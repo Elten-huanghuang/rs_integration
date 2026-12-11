@@ -3,10 +3,9 @@ package com.huanghuang.rsintegration.machine.client;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 
-import com.huanghuang.rsintegration.ModItems;
-import com.huanghuang.rsintegration.machine.client.MachineTabHandler;
+import com.huanghuang.rsintegration.core.RsiItems;
 import com.huanghuang.rsintegration.machine.client.data.BindingCache;
-import com.huanghuang.rsintegration.network.binding.BindingInfo;
+import com.huanghuang.rsintegration.network.binding.model.BindingInfo;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
@@ -18,8 +17,6 @@ import net.minecraftforge.client.event.ScreenEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.ModList;
 import org.lwjgl.glfw.GLFW;
-import com.huanghuang.rsintegration.machine.client.MachineFavoritesClient;
-import com.huanghuang.rsintegration.machine.client.MachineTabRenderer;
 import com.huanghuang.rsintegration.mods.bd.BeyondDimensionsVersion;
 import net.minecraft.world.item.Items;
 import net.minecraftforge.api.distmarker.OnlyIn;
@@ -205,7 +202,7 @@ public final class BeyondDimensionsMachineHubClient {
         resonanceBackpackX = Math.max(0, left - 18);
         resonanceBackpackY = machineCenterY
                 + (machineCenterAvailable ? MACHINE_CENTER_SIZE + 2 : 0);
-        boolean available = ModItems.DIMENSIONAL_RESONANCE_DISK != null;
+        boolean available = RsiItems.DIMENSIONAL_RESONANCE_DISK != null;
         boolean hovered = available
                 && mouseX >= resonanceBackpackX
                 && mouseX < resonanceBackpackX + MACHINE_CENTER_SIZE
@@ -215,7 +212,7 @@ public final class BeyondDimensionsMachineHubClient {
         if (!available) return;
         g.blit(hovered ? BD_SLOT_HOVER : BD_SLOT, resonanceBackpackX, resonanceBackpackY,
                 0, 0, BD_ICON_SIZE, BD_ICON_SIZE, BD_ICON_SIZE, BD_ICON_SIZE);
-        ItemStack icon = new ItemStack(ModItems.DIMENSIONAL_RESONANCE_DISK.get());
+        ItemStack icon = new ItemStack(RsiItems.DIMENSIONAL_RESONANCE_DISK.get());
         g.renderItem(icon, resonanceBackpackX, resonanceBackpackY);
     }
 

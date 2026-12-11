@@ -2,11 +2,21 @@ package com.huanghuang.rsintegration.mods.embers;
 
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.graph.CraftNode;
+import com.huanghuang.rsintegration.crafting.graph.InferenceModeHooks;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.util.ModIds;
 
 /** 代理必须使用执行图已承诺的材料布局。 */
 public final class EreAlchemyDelegateMode {
+    static {
+        register();
+    }
+
+    public static void register() {
+        InferenceModeHooks.register(ModIds.ID_EMBERS_ALCHEMY,
+                EreAlchemyDelegateMode::shouldUseInference,
+                EreAlchemyDelegateMode::seedModeEnabled);
+    }
 
     private EreAlchemyDelegateMode() {}
 

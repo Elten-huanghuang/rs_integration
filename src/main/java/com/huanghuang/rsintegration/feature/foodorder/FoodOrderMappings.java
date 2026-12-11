@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.feature.foodorder;
 
-import com.huanghuang.rsintegration.ModItems;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiItems;
+import com.huanghuang.rsintegration.core.RsiCore;
 import net.minecraft.world.item.Item;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -15,7 +15,7 @@ import net.minecraftforge.registries.MissingMappingsEvent;
  * {@code rs_integration:order_terminal}。这里在存档加载时把旧 ID 重映射到新物品，
  * 避免玩家背包/箱子里的终端变成空气。</p>
  */
-@Mod.EventBusSubscriber(modid = RSIntegrationMod.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE)
+@Mod.EventBusSubscriber(modid = RsiCore.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class FoodOrderMappings {
 
     private static final String LEGACY_MOD_ID = "rsfoodorder";
@@ -28,7 +28,7 @@ public final class FoodOrderMappings {
         for (MissingMappingsEvent.Mapping<Item> mapping
                 : event.getMappings(ForgeRegistries.Keys.ITEMS, LEGACY_MOD_ID)) {
             if (TERMINAL_PATH.equals(mapping.getKey().getPath())) {
-                mapping.remap(ModItems.ORDER_TERMINAL.get());
+                mapping.remap(RsiItems.ORDER_TERMINAL.get());
             }
         }
     }

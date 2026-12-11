@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.client.config;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.ConfigEditPolicy;
 import com.huanghuang.rsintegration.config.CraftingClientConfigSpec;
 import com.huanghuang.rsintegration.config.ConfigEditorModel;
@@ -42,13 +42,13 @@ final class ConfigScreenSave {
 
     private static void saveFile(ConfigFile file) {
         ModConfig config = ConfigTracker.INSTANCE.fileMap().get(file.fileName());
-        if (config == null || !config.getModId().equals(RSIntegrationMod.MOD_ID)
+        if (config == null || !config.getModId().equals(RsiCore.MOD_ID)
                 || !CraftingClientConfigSpec.matches(config.getSpec(), file.spec())) {
             throw new IllegalStateException("Missing registered config: " + file.fileName());
         }
         config.save();
         file.spec().afterReload();
-        ModList.get().getModContainerById(RSIntegrationMod.MOD_ID).orElseThrow()
+        ModList.get().getModContainerById(RsiCore.MOD_ID).orElseThrow()
                 .dispatchConfigEvent(new ModConfigEvent.Reloading(config));
     }
 }

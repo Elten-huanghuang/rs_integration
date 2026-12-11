@@ -1,10 +1,10 @@
 package com.huanghuang.rsintegration.mods.casualnessdelight;
+import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mods.IModIntegration;
 import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
-import com.huanghuang.rsintegration.mods.casualnessdelight.DeepFryingRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.util.ModIds;
 import net.minecraftforge.common.ForgeConfigSpec;
@@ -30,16 +30,19 @@ public final class CasualnessDelightRSModule implements IModIntegration {
 
     @Override
     public void registerModType() {
-        ModType.register(ModIds.ID_CD_DEEP_FRYING_PAN,
+        BatchDelegateRegistry.register(ModIds.ID_CD_DEEP_FRYING_PAN,
                 new String[]{DeepFryingRecipeHandler.RECIPE_CLASS},
                 new String[]{"deep_frying_pan"},
                 new String[]{ModIds.ID_CD_DEEP_FRYING_PAN},
-                ModType.delegateSupplier(
+                BatchDelegateRegistry.delegateSupplier(
                         "com.huanghuang.rsintegration.mods.casualnessdelight.DeepFryingPanBatchDelegate"))
                 .confirmPureProjection("炸锅由共享账本预留整叠输入，结果通过锅位附近的世界掉落捕获结算");
         ModType.configureJei(ModIds.ID_CD_DEEP_FRYING_PAN,
                 new String[][]{{"casualness_delight:deep_frying", ModIds.ID_CD_DEEP_FRYING_PAN}},
                 new String[][]{{DeepFryingRecipeHandler.RECIPE_CLASS, ModIds.ID_CD_DEEP_FRYING_PAN}});
+        ModType.registerClassClassifier("casualness_delight_deep_frying", className ->
+                className.startsWith(DeepFryingRecipeHandler.RECIPE_CLASS)
+                        ? ModType.findById(ModIds.ID_CD_DEEP_FRYING_PAN) : null);
     }
 
     @Override

@@ -2,8 +2,9 @@ package com.huanghuang.rsintegration.network.gui;
 
 import net.minecraft.network.chat.Component;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.util.RsiChatNotifier;
+import com.huanghuang.rsintegration.api.ApiServiceRegistry;
 import com.huanghuang.rsintegration.api.machine.gui.MachineGuiOpener;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -33,22 +34,20 @@ import java.util.concurrent.ConcurrentHashMap;
  * Each supported mod registers its opener during mod init.
  */
 public final class BlockGuiRegistry {
-    private static final Map<BlockEntityType<?>, MachineGuiOpener> OPENERS = new ConcurrentHashMap<>();
-
     private BlockGuiRegistry() {}
 
     /** Register a GUI opener for a specific BlockEntityType. */
     public static boolean register(BlockEntityType<?> type, MachineGuiOpener opener) {
-        boolean registered = OPENERS.putIfAbsent(
+        boolean registered = ApiServiceRegistry.registerMachineGuiOpener(
                 Objects.requireNonNull(type),
-                Objects.requireNonNull(opener)) == null;
-        RSIntegrationMod.LOGGER.debug("[RSI-MachineGUI] Registered opener for {}", type);
+                Objects.requireNonNull(opener));
+        RsiCore.LOGGER.debug("[RSI-MachineGUI] Registered opener for {}", type);
         return registered;
     }
 
     /** Check if a BlockEntityType has a registered GUI opener. */
     public static boolean hasGui(BlockEntityType<?> type) {
-        return OPENERS.containsKey(type);
+        return ApiServiceRegistry.machineGuiOpeners().containsKey(type);
     }
 
     /** Open the GUI for a bound machine.
@@ -59,19 +58,19 @@ public final class BlockGuiRegistry {
         if (server == null) return false;
         var level = server.getLevel(dim);
         if (level == null) {
-            RSIntegrationMod.LOGGER.warn("[RSI-MachineGUI] openGui failed: dimension not found {}", dim);
+            RsiCore.LOGGER.warn("[RSI-MachineGUI] openGui failed: dimension not found {}", dim);
             return false;
         }
         // Remote requests may keep an active machine loaded after opening, but
         // must never revive an unloaded target chunk.
         if (!level.hasChunkAt(pos)) {
-            RSIntegrationMod.LOGGER.warn("[RSI-MachineGUI] openGui denied: chunk not loaded at {} dim={}", pos, dim);
+            RsiCore.LOGGER.warn("[RSI-MachineGUI] openGui denied: chunk not loaded at {} dim={}", pos, dim);
             RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.MACHINE, "rsi.error.chunk_unloaded");
             return false;
         }
         var blockState = level.getBlockState(pos);
         String blockId = ForgeRegistries.BLOCKS.getKey(blockState.getBlock()).toString();
-        RSIntegrationMod.LOGGER.debug("[RSI-MachineGUI] openGui: block={} at {} dim={}", blockId, pos, dim);
+        RsiCore.LOGGER.debug("[RSI-MachineGUI] openGui: block={} at {} dim={}", blockId, pos, dim);
         // Authorize the remote container access (no distance limit)
         RemoteGuiAuth.authorize(player, dim, pos, blockId);
         BlockEntity be = level.getBlockEntity(pos);
@@ -82,19 +81,19 @@ public final class BlockGuiRegistry {
             success = RemoteMenuConstructionContext.withTarget(player, level,
                     () -> openAtTarget(player, dim, pos, level, be));
         } catch (RuntimeException exception) {
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-MachineGUI] Menu construction failed for {} at {} dim={}",
                     blockId, pos, dim, exception);
         }
         if (!success) {
             if (clientSnapshotSent) PlaceboRemoteMenuSnapshotPacket.clear(player);
-            RSIntegrationMod.LOGGER.warn("[RSI-MachineGUI] openGui failed for {} at {}: be={} beType={} isMenuProvider={}",
+            RsiCore.LOGGER.warn("[RSI-MachineGUI] openGui failed for {} at {}: be={} beType={} isMenuProvider={}",
                     blockId, pos, be != null ? "present" : "null",
                     be != null ? be.getType().toString() : "N/A",
                     be instanceof MenuProvider);
             RemoteGuiAuth.deauthorize(player.getUUID(), null);
         } else if (!RemoteGuiAuth.bindOpenedMenu(player)) {
-            RSIntegrationMod.LOGGER.warn("[RSI-MachineGUI] GUI opened without bindable remote menu at {}", pos);
+            RsiCore.LOGGER.warn("[RSI-MachineGUI] GUI opened without bindable remote menu at {}", pos);
             player.closeContainer();
             return false;
         }
@@ -118,7 +117,7 @@ public final class BlockGuiRegistry {
     private static boolean openAtTarget(ServerPlayer player, ResourceKey<Level> dim, BlockPos pos,
                                         ServerLevel level, BlockEntity be) {
         if (be != null) {
-            MachineGuiOpener opener = OPENERS.get(be.getType());
+            MachineGuiOpener opener = (MachineGuiOpener) ApiServiceRegistry.machineGuiOpeners().get(be.getType());
             if (opener != null) {
                 // 公共 opener 是明确的优先策略；失败后不再执行可能有副作用的原生交互。
                 return openWithRegisteredOpener(player, opener, be, dim, pos);
@@ -152,10 +151,10 @@ public final class BlockGuiRegistry {
     private static boolean openWithBlockEntity(ServerPlayer player, BlockEntity be,
                                                 ResourceKey<Level> dim, BlockPos pos) {
         if (!(be instanceof MenuProvider provider)) {
-            RSIntegrationMod.LOGGER.warn("[RSI-MachineGUI] No opener registered for {} at {}", be.getType(), pos);
+            RsiCore.LOGGER.warn("[RSI-MachineGUI] No opener registered for {} at {}", be.getType(), pos);
             return false;
         }
-        RSIntegrationMod.LOGGER.debug("[RSI-MachineGUI] Opening GUI for {} at {} dim={}", be.getType(), pos, dim);
+        RsiCore.LOGGER.debug("[RSI-MachineGUI] Opening GUI for {} at {} dim={}", be.getType(), pos, dim);
         var previous = player.containerMenu;
         NetworkHooks.openScreen(player, provider, pos);
         return menuOpened(player, previous);
@@ -182,13 +181,13 @@ public final class BlockGuiRegistry {
         var state = level.getBlockState(pos);
         MenuProvider provider = state.getMenuProvider(level, pos);
         if (provider != null) {
-            RSIntegrationMod.LOGGER.debug("[RSI-MachineGUI] Opening GUI via block state for {} at {} dim={}",
+            RsiCore.LOGGER.debug("[RSI-MachineGUI] Opening GUI via block state for {} at {} dim={}",
                     state.getBlock(), pos, dim);
             AbstractContainerMenu previous = player.containerMenu;
             player.openMenu(provider);
             return menuOpened(player, previous);
         }
-        RSIntegrationMod.LOGGER.warn("[RSI-MachineGUI] No BlockEntity and no MenuProvider at {} (block={})",
+        RsiCore.LOGGER.warn("[RSI-MachineGUI] No BlockEntity and no MenuProvider at {} (block={})",
                 pos, state.getBlock());
         return false;
     }
@@ -217,17 +216,17 @@ public final class BlockGuiRegistry {
         }
         // 第三方方块可能已经打开菜单却返回 PASS，此时不能再次尝试打开。
         if (menuOpened(player, previous)) {
-            RSIntegrationMod.LOGGER.debug("[RSI-MachineGUI] Opened via Block.use() for {} at {}",
+            RsiCore.LOGGER.debug("[RSI-MachineGUI] Opened via Block.use() for {} at {}",
                     state.getBlock(), pos);
             return true;
         }
-        RSIntegrationMod.LOGGER.warn("[RSI-MachineGUI] Block.use() returned {} for {} at {}",
+        RsiCore.LOGGER.warn("[RSI-MachineGUI] Block.use() returned {} for {} at {}",
                 result, state.getBlock(), pos);
         return false;
     }
 
     /** Get the number of registered openers (for diagnostics). */
     public static int size() {
-        return OPENERS.size();
+        return ApiServiceRegistry.machineGuiOpeners().size();
     }
 }

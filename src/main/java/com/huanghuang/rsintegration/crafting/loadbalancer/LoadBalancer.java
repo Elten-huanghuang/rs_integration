@@ -1,10 +1,9 @@
 package com.huanghuang.rsintegration.crafting.loadbalancer;
 
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.api.RSIMachineAccessor;
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate;
-import com.huanghuang.rsintegration.mods.ironfurnaces.IronFurnaceMachinePriority;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry.BoundMachine;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
@@ -124,37 +123,49 @@ public final class LoadBalancer {
         return filterAvailable(machines, server, null);
     }
 
+    public static boolean isMachineAvailable(@Nullable ServerLevel level, BlockPos pos,
+                                             @Nullable IBatchDelegate delegate) {
+        if (level == null || !level.isLoaded(pos)) return false;
+        BlockEntity be = level.getBlockEntity(pos);
+        if (be == null || be.isRemoved()) {
+            return delegate != null && delegate.acceptsMachineWithoutBlockEntity(level, pos);
+        }
+        if (be instanceof RSIMachineAccessor acc && acc.rsi$isBusy()) {
+            RsiCore.debug("[RSI-LoadBalancer] Machine at {} is busy, skipping", pos);
+            return false;
+        }
+        return true;
+    }
+
     public static List<BoundMachine> filterAvailable(List<BoundMachine> machines, MinecraftServer server,
                                                      @Nullable IBatchDelegate delegate) {
         List<BoundMachine> available = new ArrayList<>(machines.size());
-        for (BoundMachine m : machines) {
-            BlockPos pos = m.pos();
-            var dimKey = ResourceKey.create(
-                    Registries.DIMENSION, m.dim());
-            ServerLevel level = server.getLevel(dimKey);
-            if (level == null) continue;
-            if (!level.isLoaded(pos)) continue;
-
-            BlockEntity be = level.getBlockEntity(pos);
-            if (be == null || be.isRemoved()) {
-                if (delegate != null && delegate.acceptsMachineWithoutBlockEntity(level, pos)) {
-                    available.add(m);
-                }
-                continue;
+        net.minecraft.resources.ResourceLocation lastDim = null;
+        ServerLevel lastLevel = null;
+        boolean hasIronFurnace = false;
+        for (int i = 0, n = machines.size(); i < n; i++) {
+            BoundMachine m = machines.get(i);
+            net.minecraft.resources.ResourceLocation dim = m.dim();
+            ServerLevel level;
+            if (dim.equals(lastDim)) {
+                level = lastLevel;
+            } else {
+                level = server.getLevel(ResourceKey.create(Registries.DIMENSION, dim));
+                lastDim = dim;
+                lastLevel = level;
             }
-
-            // Busy check via Mixin interface (no-op when Mixin not yet implemented)
-            if (be instanceof RSIMachineAccessor acc && acc.rsi$isBusy()) {
-                RSIntegrationMod.debug("[RSI-LoadBalancer] Machine at {} is busy, skipping", pos);
-                continue;
-            }
-
+            if (!isMachineAvailable(level, m.pos(), delegate)) continue;
             available.add(m);
+            if (!hasIronFurnace && MachinePriorityRegistry.hasPriority(m.blockKey())) {
+                hasIronFurnace = true;
+            }
         }
         // Iron Furnaces bindings carry the concrete furnace tier in blockKey.
         // Prefer faster tiers consistently, otherwise inventory/binding order
         // can make a slow ordinary furnace win over a faster bound furnace.
-        available.sort(IronFurnaceMachinePriority.comparator());
+        if (hasIronFurnace && available.size() > 1) {
+            available.sort(MachinePriorityRegistry.comparator());
+        }
         return available;
     }
 

@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mixin.refinedstorage;
 
-import com.huanghuang.rsintegration.feature.experience.ExperienceFluidNormalization;
+import com.huanghuang.rsintegration.crafting.fluid.token.ExperienceFluidNormalization;
 import com.refinedmods.refinedstorage.api.network.INetwork;
 import com.refinedmods.refinedstorage.api.util.Action;
 import com.refinedmods.refinedstorage.apiimpl.network.Network;

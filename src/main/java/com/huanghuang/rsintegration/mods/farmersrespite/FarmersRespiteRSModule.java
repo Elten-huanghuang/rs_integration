@@ -1,13 +1,13 @@
 package com.huanghuang.rsintegration.mods.farmersrespite;
+import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
-import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks;
+import com.huanghuang.rsintegration.crafting.service.CraftPrerequisiteChecks;
 import com.huanghuang.rsintegration.mods.farmersrespite.kettle.FRKettleBatchDelegate;
 import com.huanghuang.rsintegration.util.ModIds;
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mods.IModIntegration;
 import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
-import com.huanghuang.rsintegration.mods.farmersrespite.FarmersRespiteRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import net.minecraftforge.common.ForgeConfigSpec;
 import net.minecraftforge.fml.DistExecutor;
@@ -33,21 +33,21 @@ public final class FarmersRespiteRSModule implements IModIntegration {
 
     @Override
     public void registerModType() {
-        ModType.register("farmersrespite_kettle",
+        BatchDelegateRegistry.register("farmersrespite_kettle",
                 new String[]{"umpaz.farmersrespite.common.crafting.KettleRecipe"},
                 new String[]{"kettle"},
                 new String[]{"farmersrespite_kettle"},
-                ModType.delegateSupplier("com.huanghuang.rsintegration.mods.farmersrespite.kettle.FRKettleBatchDelegate"));
+                BatchDelegateRegistry.delegateSupplier("com.huanghuang.rsintegration.mods.farmersrespite.kettle.FRKettleBatchDelegate"));
         ModType.configureJei("farmersrespite_kettle",
                 new String[][]{{"farmersrespite:brewing"}},
                 new String[][]{{"umpaz.farmersrespite.common.crafting.KettleRecipe", "farmersrespite_kettle"}});
 
         // General fallback
-        ModType.register("farmersrespite",
+        BatchDelegateRegistry.register("farmersrespite",
                 new String[]{"umpaz.farmersrespite."},
                 new String[]{"farmersrespite"},
                 new String[0],
-                ModType.delegateSupplier("com.huanghuang.rsintegration.mods.farmersrespite.kettle.FRKettleBatchDelegate"));
+                BatchDelegateRegistry.delegateSupplier("com.huanghuang.rsintegration.mods.farmersrespite.kettle.FRKettleBatchDelegate"));
         ModType.configureJei("farmersrespite",
                 new String[][]{{"farmersrespite:brewing", "farmersrespite_kettle"}},
                 new String[][]{{"umpaz.farmersrespite.", "farmersrespite"}});

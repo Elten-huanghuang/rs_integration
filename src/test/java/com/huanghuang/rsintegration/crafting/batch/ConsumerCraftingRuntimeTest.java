@@ -1,9 +1,10 @@
 package com.huanghuang.rsintegration.crafting.batch;
+import com.huanghuang.rsintegration.crafting.service.ConsumerCraftingRuntime;
 
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.api.consumer.ConsumerOutputDestination;
 import com.huanghuang.rsintegration.api.consumer.ConsumerOutputResult;
 import com.huanghuang.rsintegration.api.consumer.ConsumerPlanningPreferences;
@@ -14,10 +15,10 @@ import com.huanghuang.rsintegration.api.execution.CollectedOutput;
 import com.huanghuang.rsintegration.api.recipe.OutputKind;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.plan.RecipeChoice;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
 import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
 import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;

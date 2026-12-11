@@ -1,8 +1,8 @@
 package com.huanghuang.rsintegration.crafting.monitor;
 
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
-import com.huanghuang.rsintegration.crafting.progress.CraftMaterialView;
-import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftMaterialView;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.quantity.CompactQuantityFormat;
 import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
 import com.huanghuang.rsintegration.util.SharedText;

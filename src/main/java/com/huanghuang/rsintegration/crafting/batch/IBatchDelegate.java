@@ -7,7 +7,7 @@ import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.graph.CraftNode.MachineTarget;
 import com.huanghuang.rsintegration.crafting.graph.InputDemand;
-import com.huanghuang.rsintegration.crafting.progress.MachineCycleProgress;
+import com.huanghuang.rsintegration.crafting.progress.model.MachineCycleProgress;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -19,12 +19,18 @@ import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.util.List;
 
-public interface IBatchDelegate {
+public interface IBatchDelegate extends ProductionExpectation {
 
     MachineOperation machineOperation();
 
     /** 拒绝不能重放的冻结机器状态，不得退回复用普通委托。 */
     default boolean bindFrozenMachine(MachineTarget target) { return false; }
+
+    /** 是否属于余烬推断等试错型代理。 */
+    default boolean isInferenceDelegate() { return false; }
+
+    /** 是否在图节点执行时按规划阶段选定的类别材料布局发料。 */
+    default boolean usesPlannedCategoryMaterials() { return false; }
 
     /** 产物审计只比较物品类型，保留机器写入的附魔、耐久和能力等实际 NBT。 */
     static boolean matchesProducedItem(@Nullable ItemStack actual, @Nullable ItemStack expected) {
@@ -33,7 +39,7 @@ public interface IBatchDelegate {
                 && ItemStack.isSameItem(actual, expected);
     }
 
-    record ExpectedProduction(ItemStack item, int count) {
+    record ExpectedProduction(ItemStack item, int count) implements ProductionExpectation.Expected {
         public ExpectedProduction {
             item = item == null ? ItemStack.EMPTY : item.copyWithCount(1);
             count = Math.max(0, count);

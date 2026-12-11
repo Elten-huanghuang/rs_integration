@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.network.gui;
+import com.huanghuang.rsintegration.machine.MachineInteractionCheckEvent;
 
-import com.huanghuang.rsintegration.network.gui.RemoteGuiAuth;
 import com.huanghuang.rsintegration.network.ProtectionChecker;
 import com.huanghuang.rsintegration.util.RsiChatNotifier;
 import com.refinedmods.refinedstorage.blockentity.grid.GridBlockEntity;

@@ -27,7 +27,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /** Prevents dedicated-server recipe indexing from entering client-only result methods. */
-final class RecipeResultMethodSafety {
+public final class RecipeResultMethodSafety {
     private static final String CLIENT_PREFIX = "net/minecraft/client/";
     private static final Map<Class<?>, Boolean> SAFE_CACHE = new ConcurrentHashMap<>();
 

@@ -1,8 +1,8 @@
 package com.huanghuang.rsintegration.mods.wizardsreborn;
 
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
-import com.huanghuang.rsintegration.crafting.MaterialAccess;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
@@ -11,7 +11,6 @@ import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
 import com.huanghuang.rsintegration.mods.common.MachineWaterSupply;
-import com.huanghuang.rsintegration.mods.wizardsreborn.WRAlchemyRecipeHandler;
 import com.huanghuang.rsintegration.mods.wizardsreborn.WRAlchemyRecipeHandler.MachineInput;
 import com.huanghuang.rsintegration.storage.StorageOperationStatus;
 import net.minecraft.core.BlockPos;

@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mixin.minecraft;
 
-import com.huanghuang.rsintegration.crafting.plan.client.PlanBackgroundClient;
-import com.huanghuang.rsintegration.crafting.progress.CraftFailureClientCommands;
+import com.huanghuang.rsintegration.crafting.ui.PlanBackgroundClient;
+import com.huanghuang.rsintegration.crafting.progress.client.CraftFailureClientCommands;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Style;
 import org.spongepowered.asm.mixin.Mixin;

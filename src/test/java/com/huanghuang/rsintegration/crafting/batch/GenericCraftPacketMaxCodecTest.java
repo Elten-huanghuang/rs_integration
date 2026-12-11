@@ -1,4 +1,7 @@
 package com.huanghuang.rsintegration.crafting.batch;
+import com.huanghuang.rsintegration.crafting.service.GenericCraftPacket;
+import com.huanghuang.rsintegration.crafting.service.GenericCraftPacketCodec;
+import com.huanghuang.rsintegration.crafting.service.PrepareIntermediateMaterialsPacket;
 
 import io.netty.buffer.Unpooled;
 import io.netty.handler.codec.DecoderException;

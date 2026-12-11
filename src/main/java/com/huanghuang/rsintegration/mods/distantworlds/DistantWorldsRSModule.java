@@ -1,12 +1,12 @@
 package com.huanghuang.rsintegration.mods.distantworlds;
+import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
 import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
-import com.huanghuang.rsintegration.crafting.RecipeIndex.Entry;
+import com.huanghuang.rsintegration.recipe.model.RecipeCatalogEntry;
 import net.minecraft.resources.ResourceLocation;
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mods.IModIntegration;
-import com.huanghuang.rsintegration.mods.distantworlds.client.DistantWorldsClientSetup;
 import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import net.minecraftforge.common.ForgeConfigSpec;
@@ -29,11 +29,11 @@ public final class DistantWorldsRSModule implements IModIntegration {
 
     @Override
     public void registerModType() {
-        ModType.register(LithumAltarRecipeResolver.TYPE_ID,
+        BatchDelegateRegistry.register(LithumAltarRecipeResolver.TYPE_ID,
                 new String[]{LithumAltarRecipeWrapper.class.getName()},
                 new String[]{"lithum_core", "lithum_altar"},
                 new String[]{LithumAltarRecipeResolver.TYPE_ID},
-                ModType.delegateSupplier("com.huanghuang.rsintegration.mods.distantworlds.LithumAltarBatchDelegate"));
+                BatchDelegateRegistry.delegateSupplier("com.huanghuang.rsintegration.mods.distantworlds.LithumAltarBatchDelegate"));
         ModType.configureJei(LithumAltarRecipeResolver.TYPE_ID,
                 new String[][]{{"rs_integration:lithum_altar_firon", LithumAltarRecipeResolver.TYPE_ID}},
                 new String[][]{{LithumAltarRecipeWrapper.class.getName(), LithumAltarRecipeResolver.TYPE_ID}});
@@ -72,7 +72,7 @@ public final class DistantWorldsRSModule implements IModIntegration {
                 ResourceLocation id = ResourceLocation.fromNamespaceAndPath(LithumAltarRecipeResolver.MOD_ID,
                         definition.currentRecipe());
                 if (!capture.seen().add(id) || !LithumAltarRecipeResolver.isComplete(definition)) return;
-                var entry = new Entry(new LithumAltarRecipeWrapper(id, definition), type,
+                var entry = new RecipeCatalogEntry(new LithumAltarRecipeWrapper(id, definition), type,
                         ResourceLocation.fromNamespaceAndPath("rs_integration", "lithum_altar_firon"));
                 capture.addDeterministicEntry(entry, definition.output());
             });
@@ -84,6 +84,6 @@ public final class DistantWorldsRSModule implements IModIntegration {
 
     @Override
     public Supplier<DistExecutor.SafeRunnable> clientInitSupplier() {
-        return () -> DistantWorldsClientSetup::initClient;
+        return null; // Client init registered in ClientEventBootstrap.
     }
 }

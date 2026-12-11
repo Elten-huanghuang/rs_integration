@@ -82,12 +82,14 @@ public final class PreviewInventoryModel {
         return shortages > 0 ? Status.MISSING : complete && !demandOverflow ? Status.READY : Status.REPLAN;
     }
 
-    public List<PlanInventoryUpdatePacket.Entry> drain(boolean full) {
+    public record Row(int row, long available, long missing) {}
+
+    public List<Row> drain(boolean full) {
         Iterable<IngredientKey> changed = full ? keys : dirty;
-        List<PlanInventoryUpdatePacket.Entry> result = new ArrayList<>();
+        List<Row> result = new ArrayList<>();
         for (IngredientKey key : changed) {
             long have = current.getOrDefault(key, 0L);
-            result.add(new PlanInventoryUpdatePacket.Entry(indices.get(key), have, missingAmount(key, have)));
+            result.add(new Row(indices.get(key), have, missingAmount(key, have)));
         }
         dirty.clear();
         return List.copyOf(result);

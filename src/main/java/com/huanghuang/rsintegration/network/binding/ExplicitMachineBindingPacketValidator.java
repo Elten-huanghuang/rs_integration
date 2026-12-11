@@ -5,7 +5,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraftforge.fml.ModList;
 
-final class ExplicitMachineBindingPacketValidator {
+public final class ExplicitMachineBindingPacketValidator {
     private ExplicitMachineBindingPacketValidator() {}
 
     static void bind(ServerPlayer player, BlockPos pos, InteractionHand hand) {
@@ -22,7 +22,7 @@ final class ExplicitMachineBindingPacketValidator {
     private static boolean tryOpenApotheosisSpawner(ServerPlayer player, BlockPos pos) {
         try {
             Class<?> handler = Class.forName(
-                    "com.huanghuang.rsintegration.mods.apotheosis.ApothSpawnerInteractionHandler");
+                    "com.huanghuang.rsintegration.mods.apotheosis.service.ApothSpawnerInteractionHandler");
             return (boolean) handler.getMethod("tryOpenExplicit", ServerPlayer.class, BlockPos.class)
                     .invoke(null, player, pos);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {

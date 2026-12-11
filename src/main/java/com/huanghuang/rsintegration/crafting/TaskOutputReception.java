@@ -4,7 +4,7 @@ import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey.ResourceKind;
-import com.huanghuang.rsintegration.feature.experience.ExperienceFluidNormalization;
+import com.huanghuang.rsintegration.crafting.fluid.token.ExperienceFluidNormalization;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
@@ -183,7 +183,7 @@ public final class TaskOutputReception {
         }
     }
 
-    public static final class Session implements AutoCloseable {
+    public static final class Session implements AutoCloseable, com.huanghuang.rsintegration.storage.StorageOutputReception {
         public Writer writer() { return new Writer(this); }
         private final Thread owner = Thread.currentThread();
         private final Map<IntegrationResourceKey, Long> pending = new LinkedHashMap<>();

@@ -17,16 +17,18 @@ public record IntegrationResourceKey(
         FLUID
     }
 
+    private static final CompoundTag EMPTY_IDENTITY = new CompoundTag();
+
     public IntegrationResourceKey {
         if (kind == null || id == null) {
             throw new IllegalArgumentException("kind and id are required");
         }
-        identity = identity == null ? new CompoundTag() : identity.copy();
+        identity = (identity == null || identity.isEmpty()) ? EMPTY_IDENTITY : identity.copy();
     }
 
     @Override
     public CompoundTag identity() {
-        return identity.copy();
+        return identity.isEmpty() ? new CompoundTag() : identity.copy();
     }
 
     public static IntegrationResourceKey item(ItemStack stack) {
@@ -34,12 +36,7 @@ public record IntegrationResourceKey(
             throw new IllegalArgumentException("item stack must not be empty");
         }
         ResourceLocation itemId = BuiltInRegistries.ITEM.getKey(stack.getItem());
-        CompoundTag tag = stack.getTag();
-        return new IntegrationResourceKey(
-                ResourceKind.ITEM,
-                itemId,
-                tag == null ? new CompoundTag() : tag
-        );
+        return new IntegrationResourceKey(ResourceKind.ITEM, itemId, stack.getTag());
     }
 
     public static IntegrationResourceKey fluid(FluidStack stack) {
@@ -47,11 +44,6 @@ public record IntegrationResourceKey(
             throw new IllegalArgumentException("fluid stack must not be empty");
         }
         ResourceLocation fluidId = ForgeRegistries.FLUIDS.getKey(stack.getFluid());
-        CompoundTag tag = stack.getTag();
-        return new IntegrationResourceKey(
-                ResourceKind.FLUID,
-                fluidId,
-                tag == null ? new CompoundTag() : tag
-        );
+        return new IntegrationResourceKey(ResourceKind.FLUID, fluidId, stack.getTag());
     }
 }

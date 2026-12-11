@@ -2,7 +2,7 @@ package com.huanghuang.rsintegration.mixin.moonstone;
 
 
 import com.google.common.collect.Multimap;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.feature.resonance.bridge.ResonanceInventoryBridge;
 import com.huanghuang.rsintegration.util.ThreadLocalStack;
@@ -74,7 +74,7 @@ public abstract class NineSwordBooksMixin {
         Player player = rsi$players.peek();
         if (player != null && player.tickCount % 40 == 0 && extra > 0) {
             // 仅在启用详细调试日志时输出等效剑数统计，避免高频刷日志。
-            RSIntegrationMod.debug("[RSI-NineSwords] size() hotbar={}, diskExtra={}, total={}",
+            RsiCore.debug("[RSI-NineSwords] size() hotbar={}, diskExtra={}, total={}",
                     originalSize, extra, finalSize);
         }
 

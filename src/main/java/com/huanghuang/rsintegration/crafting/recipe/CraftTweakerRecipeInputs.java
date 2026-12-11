@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.crafting.recipe;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
 import net.minecraft.world.item.ItemStack;
@@ -18,8 +18,7 @@ public final class CraftTweakerRecipeInputs {
     private CraftTweakerRecipeInputs() {}
 
     @Nullable
-    static List<IngredientSpec> tryExtractCraftTweakerSpecs(Object recipe) {
-        if (recipe == null || !recipe.getClass().getName()
+    public static List<IngredientSpec> tryExtractCraftTweakerSpecs(Object recipe) {        if (recipe == null || !recipe.getClass().getName()
                 .startsWith("com.blamejared.crafttweaker.api.recipe.type.CT")) {
             return null;
         }
@@ -29,7 +28,7 @@ public final class CraftTweakerRecipeInputs {
             collectCraftTweakerSpecs(ingredients, result);
             return result.stream().anyMatch(spec -> !spec.isEmpty()) ? result : null;
         } catch (ReflectiveOperationException e) {
-            RSIntegrationMod.LOGGER.debug("[RSI] CraftTweaker ingredient metadata unavailable for {}",
+            RsiCore.LOGGER.debug("[RSI] CraftTweaker ingredient metadata unavailable for {}",
                     recipe.getClass().getName(), e);
             return null;
         }
@@ -83,8 +82,7 @@ public final class CraftTweakerRecipeInputs {
     }
 
     @Nullable
-    static ItemStack fixedReplacement(Object recipe, int specIndex) {
-        try {
+    public static ItemStack fixedReplacement(Object recipe, int specIndex) {        try {
             Object raw = recipe.getClass().getMethod("getCtIngredients").invoke(recipe);
             List<Object> ingredients = new ArrayList<>();
             flattenIngredients(raw, ingredients);

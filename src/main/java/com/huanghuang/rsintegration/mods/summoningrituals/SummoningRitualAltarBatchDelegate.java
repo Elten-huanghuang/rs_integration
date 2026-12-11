@@ -4,12 +4,12 @@ import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
-import com.huanghuang.rsintegration.crafting.IngredientMatcher;
+import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.PreparationMessageScope;
@@ -111,10 +111,10 @@ public final class SummoningRitualAltarBatchDelegate extends AbstractBatchDelega
         this.inserted.clear();
         this.prepared = false;
         this.preparationAltar = null;
-        RSIntegrationMod.LOGGER.debug(
+        RsiCore.LOGGER.debug(
                 "[RSI-SummoningRituals] Prepared recipe={} altar={} slots={} missing={}",
                 recipeId, pos, handler.getSlots(), missingMaterials.size());
-        RSIntegrationMod.LOGGER.info(
+        RsiCore.LOGGER.info(
                 "[RSI-SummoningRituals] Recipe roles recipe={} catalyst={} inputs={} handler={} slots={} catalystSlot={}",
                 recipeId, catalyst, recipeInputs, handler.getClass().getName(), handler.getSlots(),
                 SummoningRitualInventoryOps.catalystSlot(handler));
@@ -237,7 +237,7 @@ public final class SummoningRitualAltarBatchDelegate extends AbstractBatchDelega
         for (PreparedMaterial material : orderedMaterials) {
             ItemStack stack = material.stack().copy();
             IngredientSpec spec = material.spec();
-            RSIntegrationMod.LOGGER.info(
+            RsiCore.LOGGER.info(
                     "[RSI-SummoningRituals] Placing prepared material recipe={} role={} item={} count={} catalystMatch={} slot={}",
                     recipe.getId(), spec.role(), stack.getItem(), stack.getCount(), matchesCatalyst(stack),
                     spec.role() == DemandRole.CATALYST
@@ -249,7 +249,7 @@ public final class SummoningRitualAltarBatchDelegate extends AbstractBatchDelega
                 remainder = SummoningRitualInventoryOps.insertMaterial(handler, stack, inserted);
             }
             if (!remainder.isEmpty()) {
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI-SummoningRituals] Altar insertion incomplete recipe={} slotRole={} remainder={}x{}",
                         recipe.getId(), spec.role(), remainder.getItem(), remainder.getCount());
                 rollbackPreparedItems(handler);
@@ -319,7 +319,7 @@ public final class SummoningRitualAltarBatchDelegate extends AbstractBatchDelega
                         ? SummoningRitualInventoryOps.insertCatalyst(handler, toRestore, restored)
                         : SummoningRitualInventoryOps.insertMaterial(handler, toRestore, restored);
                 if (!restoreRemainder.isEmpty()) {
-                    RSIntegrationMod.LOGGER.error(
+                    RsiCore.LOGGER.error(
                             "[RSI-SummoningRituals] Failed restoring recycle remainder at {} slot={} stack={}x{}",
                             altarPos, slot, restoreRemainder.getItem(), restoreRemainder.getCount());
                 }

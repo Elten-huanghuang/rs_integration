@@ -3,8 +3,8 @@ package com.huanghuang.rsintegration.mods.tacz;
 import com.huanghuang.rsintegration.recipe.AbstractRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.world.item.ItemStack;
@@ -48,7 +48,7 @@ public final class TaczRecipeHandler extends AbstractRecipeHandler {
             Object value = m.invoke(recipe);
             if (value instanceof ItemStack result && !result.isEmpty()) return result.copy();
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Recipe] TACZ getOutput probe failed", e);
+            RsiCore.LOGGER.debug("[RSI-Recipe] TACZ getOutput probe failed", e);
         }
         // Older/generated TACZ recipes expose the result wrapper instead of a
         // directly initialized ItemStack. Unwrap it before falling back to the
@@ -62,7 +62,7 @@ public final class TaczRecipeHandler extends AbstractRecipeHandler {
                 if (value instanceof ItemStack result && !result.isEmpty()) return result.copy();
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Recipe] TACZ result-wrapper probe failed", e);
+            RsiCore.LOGGER.debug("[RSI-Recipe] TACZ result-wrapper probe failed", e);
         }
         // Resource-generated recipes can reach the catalog before TACZ has run
         // its result-wrapper initialization hook.  Initialize once and retry
@@ -74,7 +74,7 @@ public final class TaczRecipeHandler extends AbstractRecipeHandler {
             Object value = getOutput.invoke(recipe);
             if (value instanceof ItemStack result && !result.isEmpty()) return result.copy();
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Recipe] TACZ init/output probe failed", e);
+            RsiCore.LOGGER.debug("[RSI-Recipe] TACZ init/output probe failed", e);
         }
 
         // 1. Standard 1.20+ RegistryAccess overload
@@ -82,7 +82,7 @@ public final class TaczRecipeHandler extends AbstractRecipeHandler {
             ItemStack result = recipe.getResultItem(registryAccess);
             if (result != null && !result.isEmpty()) return result.copy();
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Recipe] reflection probe failed", e);
+            RsiCore.LOGGER.debug("[RSI-Recipe] reflection probe failed", e);
         }
 
         // 2. No-arg getResultItem() — deprecated but many mod authors override
@@ -96,7 +96,7 @@ public final class TaczRecipeHandler extends AbstractRecipeHandler {
         } catch (NoSuchMethodException ignored) {
             // 1.20.1 的 Recipe 接口没有无参重载，属于正常情况。
         } catch (ReflectiveOperationException e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Recipe] reflection probe failed", e);
+            RsiCore.LOGGER.debug("[RSI-Recipe] reflection probe failed", e);
         }
 
         // 3. Other common result method names
@@ -108,7 +108,7 @@ public final class TaczRecipeHandler extends AbstractRecipeHandler {
             } catch (NoSuchMethodException ignored) {
                 // 不同 TACZ 版本只提供其中一部分访问器。
             } catch (ReflectiveOperationException e) {
-                RSIntegrationMod.LOGGER.debug("[RSI-Recipe] reflection probe failed", e);
+                RsiCore.LOGGER.debug("[RSI-Recipe] reflection probe failed", e);
             }
         }
 
@@ -137,7 +137,7 @@ public final class TaczRecipeHandler extends AbstractRecipeHandler {
                         }
                     }
                 } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Recipe] reflection probe failed", e);
+            RsiCore.LOGGER.debug("[RSI-Recipe] reflection probe failed", e);
         }
             }
             scan = scan.getSuperclass();

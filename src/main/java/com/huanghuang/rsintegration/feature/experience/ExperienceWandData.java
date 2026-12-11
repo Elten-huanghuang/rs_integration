@@ -6,7 +6,7 @@ import net.minecraft.world.item.ItemStack;
 import java.util.UUID;
 
 /** 杖内仅保管已扣款的余液；客户端设置包不能写入这些字段。 */
-final class ExperienceWandData {
+public final class ExperienceWandData {
     private static final String KEY = "ExperienceRuntime";
     static final String PENDING_TARGET = "PendingTarget";
 

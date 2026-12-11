@@ -6,7 +6,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraftforge.client.event.RenderTooltipEvent;
 
 /** 共振盘独有的像素外框与轻微老电视信号效果。 */
-final class ResonanceTooltipArt {
+public final class ResonanceTooltipArt {
     static final int HEADER_SPACE = 14;
     static final int SIDE_SPACE = 14;
     static final int BOTTOM_SPACE = 6;
@@ -32,7 +32,7 @@ final class ResonanceTooltipArt {
     }
 
     static void reserveFrameSpace(RenderTooltipEvent.Pre event) {
-        DiskTooltipBackground.reserveFrameSpace(event, HORIZONTAL_SPACE / 2, HORIZONTAL_SPACE / 2,
+        DiskTooltipFrame.reserveFrameSpace(event, HORIZONTAL_SPACE / 2, HORIZONTAL_SPACE / 2,
                 HEADER_SPACE + TOP_OUTSET + 5, BOTTOM_SPACE + 6);
     }
 

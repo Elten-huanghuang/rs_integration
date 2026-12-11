@@ -4,7 +4,7 @@ import com.huanghuang.rsintegration.mods.common.ReflectiveMenuBatchDelegate;
 
 public final class ApprenticeCodexWorkbenchBatchDelegate extends ReflectiveMenuBatchDelegate {
     public ApprenticeCodexWorkbenchBatchDelegate() {
-        super(ApprenticeCodexRSModule.WORKBENCH_RECIPE,
+        super(ApprenticeCodexRecipeHandler.WORKBENCH_RECIPE,
                 "jp.aquafactory.apprenticecodex.block.spellcasterworkbench.SpellcasterWorkbenchMenu",
                 "apprenticecodex:spellcaster_workbench", 3, 3, false);
     }

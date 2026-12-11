@@ -1,10 +1,15 @@
 package com.huanghuang.rsintegration.crafting.batch;
+import com.huanghuang.rsintegration.crafting.service.CraftIngredientPlanMath;
+import com.huanghuang.rsintegration.crafting.service.CraftTerminalSteps;
+import com.huanghuang.rsintegration.crafting.service.PreviewBindingCapture;
+import com.huanghuang.rsintegration.crafting.service.RecipeAvailabilityChecker;
+import com.huanghuang.rsintegration.crafting.service.RecipeAvailabilityRequestPacket;
 
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.crafting.DirectMaterialAllocator;
-import com.huanghuang.rsintegration.crafting.ExecutionEquivalence;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.crafting.recipe.ops.DirectMaterialAllocator;
+import com.huanghuang.rsintegration.crafting.graph.ExecutionEquivalence;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
@@ -16,9 +21,9 @@ import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.mods.summoningrituals.SummoningRitualAltarBatchDelegate;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import io.netty.buffer.Unpooled;
@@ -444,7 +449,7 @@ class CraftingBatchConsolidatedTest3 {
                 boolean alreadyStocked, boolean itemOutput) {
             ModType type = ModType.findById("summoning_rituals");
             if (type == null) {
-                type = ModType.register("summoning_rituals", new String[0], new String[0],
+                type = BatchDelegateRegistry.register("summoning_rituals", new String[0], new String[0],
                         new String[0], SummoningRitualAltarBatchDelegate::new);
             }
             List<ScaledIngredientSpec> specs = alreadyStocked ? List.of() : List.of(

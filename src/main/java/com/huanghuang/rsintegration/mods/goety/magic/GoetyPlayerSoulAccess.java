@@ -7,7 +7,7 @@ import net.minecraft.world.entity.player.Player;
 import java.lang.reflect.Method;
 
 /** Goety 玩家能力灵魂的统一反射边界。 */
-final class GoetyPlayerSoulAccess {
+public final class GoetyPlayerSoulAccess {
     private GoetyPlayerSoulAccess() {}
 
     static int souls(Player player) {
@@ -16,11 +16,35 @@ final class GoetyPlayerSoulAccess {
         return Math.max(0, staticInt("getSESouls", player));
     }
 
+    private static final ThreadLocal<Integer> REFILL_SUPPRESSION_DEPTH =
+            ThreadLocal.withInitial(() -> 0);
+
+    static AutoCloseable suspendRefill() {
+        int previous = REFILL_SUPPRESSION_DEPTH.get();
+        REFILL_SUPPRESSION_DEPTH.set(previous + 1);
+        return new AutoCloseable() {
+            private boolean closed;
+            @Override
+            public void close() {
+                if (closed) return;
+                closed = true;
+                if (previous <= 0) REFILL_SUPPRESSION_DEPTH.remove();
+                else REFILL_SUPPRESSION_DEPTH.set(previous);
+            }
+        };
+    }
+
+    static boolean isRefillSuppressed() {
+        return REFILL_SUPPRESSION_DEPTH.get() > 0;
+    }
+
     static int consume(Player player, int requested) {
         if (player == null || requested <= 0) return 0;
         boolean decreased;
-        try (GoetySoulRefill.Scope ignored = GoetySoulRefill.suspend()) {
+        try (var ignored = suspendRefill()) {
             decreased = staticBoolean("decreaseSESouls", player, requested);
+        } catch (Exception ignored) {
+            return 0;
         }
         if (!decreased) return 0;
         staticVoid("sendSEUpdatePacket", player);

@@ -6,7 +6,7 @@ import com.huanghuang.rsintegration.api.storage.StorageLink;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.feature.goety.brewing.NativeCauldronActions;
 import com.huanghuang.rsintegration.mods.goety.magic.GoetySoulCraftingTask;
-import com.huanghuang.rsintegration.util.PlayerUtils;
+import com.huanghuang.rsintegration.storage.transfer.PlayerUtils;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;

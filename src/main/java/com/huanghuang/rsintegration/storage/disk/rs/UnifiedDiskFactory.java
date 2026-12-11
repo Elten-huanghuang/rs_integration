@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.storage.disk.rs;
 
-import com.huanghuang.rsintegration.ModItems;
+import com.huanghuang.rsintegration.core.RsiItems;
 import com.refinedmods.refinedstorage.api.storage.disk.IStorageDisk;
 import com.refinedmods.refinedstorage.api.storage.disk.IStorageDiskFactory;
 import net.minecraft.nbt.CompoundTag;
@@ -23,7 +23,7 @@ public final class UnifiedDiskFactory implements IStorageDiskFactory<ItemStack> 
 
     @Override public ItemStack createDiskItem(IStorageDisk<ItemStack> disk, UUID id) {
         if (!(disk instanceof UnifiedDiskRoot root) || !root.compatible() || !root.id().equals(id)) throw new IllegalArgumentException("统一盘代理身份不一致");
-        ItemStack stack = new ItemStack(ModItems.UNIFIED_STORAGE_DISK.get());
+        ItemStack stack = new ItemStack(RsiItems.UNIFIED_STORAGE_DISK.get());
         UnifiedDiskItem item = (UnifiedDiskItem) stack.getItem();
         item.setIdentity(stack, id, root.worldId());
         return stack;

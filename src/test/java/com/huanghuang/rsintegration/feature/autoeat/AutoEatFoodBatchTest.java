@@ -1,4 +1,5 @@
 package com.huanghuang.rsintegration.feature.autoeat;
+import com.huanghuang.rsintegration.feature.autoeat.model.AutoEatMode;
 
 import com.huanghuang.rsintegration.api.RSIAutoEatFoodSources;
 import com.huanghuang.rsintegration.api.RSIAutoEatFoodSources.Context;
@@ -6,7 +7,7 @@ import com.huanghuang.rsintegration.api.RSIAutoEatFoodSources.Source;
 import com.huanghuang.rsintegration.api.RSIAutoEatFoodSources.TakeResult;
 import com.huanghuang.rsintegration.storage.StorageBackendId;
 import com.huanghuang.rsintegration.storage.StorageItemKey;
-import com.huanghuang.rsintegration.storage.StorageRestockSupport.Extraction;
+import com.huanghuang.rsintegration.storage.service.StorageRestockSupport.Extraction;
 import com.huanghuang.rsintegration.storage.StoredItem;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.nbt.CompoundTag;

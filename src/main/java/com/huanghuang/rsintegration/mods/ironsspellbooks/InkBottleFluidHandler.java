@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.ironsspellbooks;
 
+import com.huanghuang.rsintegration.crafting.fluid.FluidContainerHooks;
 import com.huanghuang.rsintegration.crafting.fluid.WaterBottleFluidSupport;
 import com.huanghuang.rsintegration.feature.experience.ExperienceBottleSupport;
 import net.minecraft.world.item.Item;
@@ -13,6 +14,14 @@ import javax.annotation.Nullable;
 
 /** 终端与容器配方共用的局部装瓶能力，不给玻璃瓶全局添加能力。 */
 public final class InkBottleFluidHandler implements IFluidHandlerItem {
+    static {
+        register();
+    }
+
+    public static void register() {
+        FluidContainerHooks.registerHandler(InkBottleFluidHandler::create);
+    }
+
     private final ItemStack bottle;
     private FluidStack content = FluidStack.EMPTY;
     private ItemStack filledBottle = ItemStack.EMPTY;

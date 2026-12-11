@@ -4,7 +4,7 @@ import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate;
@@ -31,7 +31,7 @@ import net.minecraftforge.items.ItemHandlerHelper;
 import net.minecraftforge.registries.ForgeRegistries;
 import org.jetbrains.annotations.NotNull;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftStorageEndpoints;
 import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.IItemHandlerModifiable;
 
@@ -81,20 +81,20 @@ extends AbstractBatchDelegate {
             return false;
         }
         if (!isAlchemyTabletBlock(lvl, pos)) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Embers] No Alchemy Tablet block at {}", pos);
+            RsiCore.LOGGER.warn("[RSI-Embers] No Alchemy Tablet block at {}", pos);
             CraftChatNotifier.sendError(player, Component.translatable("rsi.embers.error.not_tablet"));
             return false;
         }
         BlockEntity be = lvl.getBlockEntity(pos);
         if (!isAlchemyTabletBlockEntity(be)) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Embers] Alchemy Tablet block found at {}, but its block entity is unavailable", pos);
+            RsiCore.LOGGER.warn("[RSI-Embers] Alchemy Tablet block found at {}, but its block entity is unavailable", pos);
             CraftChatNotifier.sendError(player, Component.translatable("rsi.embers.error.tablet_data_unavailable"));
             return false;
         }
         this.tablet = be;
         Recipe r = lvl.getRecipeManager().byKey(recipeId).orElse(null);
         if (r == null || !EmbersReflection.alchemyRecipeClass.isInstance(r)) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Embers] Recipe {} is not an AlchemyRecipe", (Object)recipeId);
+            RsiCore.LOGGER.warn("[RSI-Embers] Recipe {} is not an AlchemyRecipe", (Object)recipeId);
             CraftChatNotifier.sendError(player, Component.translatable("rsi.embers.error.not_alchemy_recipe", recipeId.toString()));
             return false;
         }
@@ -106,14 +106,14 @@ extends AbstractBatchDelegate {
         Ingredient tabletIngredient = Reflect.getField((Object)this.recipe, "tablet")
                 .filter(Ingredient.class::isInstance).map(Ingredient.class::cast).orElse(null);
         if (inputs.size() != this.code.size()) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Embers] Code/input count mismatch: {} code entries, {} inputs",
+            RsiCore.LOGGER.warn("[RSI-Embers] Code/input count mismatch: {} code entries, {} inputs",
                     this.code.size(), inputs.size());
             return false;
         }
         this.materials = EreAlchemyMaterials.create(tabletIngredient, this.code, inputs);
         this.pedestals = EreAlchemyBatchDelegate.scanPedestals((Level)lvl, pos);
         if (this.pedestals.size() < this.code.size()) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Embers] Pedestal count mismatch: {} available, {} needed", (Object)this.pedestals.size(), (Object)this.code.size());
+            RsiCore.LOGGER.warn("[RSI-Embers] Pedestal count mismatch: {} available, {} needed", (Object)this.pedestals.size(), (Object)this.code.size());
             CraftChatNotifier.sendError(player, pedestalScanFailure(
                     lvl, pos, this.code.size(), this.pedestals.size()));
             return false;
@@ -133,7 +133,7 @@ extends AbstractBatchDelegate {
             if (topInv != null) {
                 ItemStack topStack = readInventoryStack(topInv);
                 if (!topStack.isEmpty()) {
-                    RSIntegrationMod.LOGGER.warn("[RSI-Embers] Pedestal top at {} still occupied after recycle: {}", (Object)p.pos(), (Object)topStack);
+                    RsiCore.LOGGER.warn("[RSI-Embers] Pedestal top at {} still occupied after recycle: {}", (Object)p.pos(), (Object)topStack);
                     CraftChatNotifier.sendError(player, Component.translatable("rsi.embers.error.pedestal_top_occupied", p.pos().toShortString(), topStack.getHoverName()));
                     return false;
                 }
@@ -141,22 +141,22 @@ extends AbstractBatchDelegate {
             BlockEntity bottomBE = lvl.getBlockEntity(p.pos().below());
             if (bottomBE == null || !EmbersReflection.alchemyPedestalBEClass.isInstance(bottomBE)) {
                 String reason = bottomBE == null ? "missing block entity" : "type=" + bottomBE.getClass().getSimpleName();
-                RSIntegrationMod.LOGGER.warn("[RSI-Embers] Pedestal bottom at {} missing or invalid: {}", (Object)p.pos().below(), (Object)reason);
+                RsiCore.LOGGER.warn("[RSI-Embers] Pedestal bottom at {} missing or invalid: {}", (Object)p.pos().below(), (Object)reason);
                 CraftChatNotifier.sendError(player, Component.translatable("rsi.embers.error.pedestal_bottom_invalid", p.pos().below().toShortString(), reason));
                 return false;
             }
             if (bottomBE.isRemoved()) {
-                RSIntegrationMod.LOGGER.debug("[RSI-Embers] Pedestal bottom at {} isRemoved=true but BE type valid \u2014 ignoring spurious flag", (Object)p.pos().below());
+                RsiCore.LOGGER.debug("[RSI-Embers] Pedestal bottom at {} isRemoved=true but BE type valid \u2014 ignoring spurious flag", (Object)p.pos().below());
             }
             bottomInv = Reflect.getField((Object)bottomBE, "inventory").orElse(null);
             if (bottomInv == null) continue;
             ItemStack bottomStack = readInventoryStack(bottomInv);
             if (bottomStack.isEmpty()) continue;
-            RSIntegrationMod.LOGGER.warn("[RSI-Embers] Pedestal bottom at {} still occupied after recycle: {}", (Object)p.pos().below(), (Object)bottomStack);
+            RsiCore.LOGGER.warn("[RSI-Embers] Pedestal bottom at {} still occupied after recycle: {}", (Object)p.pos().below(), (Object)bottomStack);
             CraftChatNotifier.sendError(player, Component.translatable("rsi.embers.error.pedestal_bottom_occupied", p.pos().below().toShortString(), bottomStack.getHoverName()));
             return false;
         }
-        RSIntegrationMod.LOGGER.debug("[RSI-Embers] validateAndInit OK: recipe={} pedestals={}", (Object)recipeId, (Object)this.pedestals.size());
+        RsiCore.LOGGER.debug("[RSI-Embers] validateAndInit OK: recipe={} pedestals={}", (Object)recipeId, (Object)this.pedestals.size());
         return true;
     }
 
@@ -181,14 +181,14 @@ extends AbstractBatchDelegate {
         }
         Object outHandler = Reflect.getField((Object)this.tablet, "outputHandler").orElse(null);
         if (outHandler != null && !(outputStack = Reflect.invoke(outHandler, "getStackInSlot", 0).map(o -> (ItemStack)o).orElse(ItemStack.EMPTY)).isEmpty()) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Embers] Tablet output slot not empty \u2014 previous craft?");
+            RsiCore.LOGGER.warn("[RSI-Embers] Tablet output slot not empty \u2014 previous craft?");
             CraftChatNotifier.sendError(player, Component.translatable("rsi.embers.error.tablet_output_occupied"));
             return false;
         }
         int expectedMaterialCount = this.materials != null
                 ? this.materials.entries().size() : 1 + 2 * this.code.size();
         if (materials.size() < expectedMaterialCount) {
-            RSIntegrationMod.LOGGER.error("[RSI-Embers] Material count mismatch: expected >= {}, got {}", (Object)expectedMaterialCount, (Object)materials.size());
+            RsiCore.LOGGER.error("[RSI-Embers] Material count mismatch: expected >= {}, got {}", (Object)expectedMaterialCount, (Object)materials.size());
             return false;
         }
         if (this.reusingCatalysts && !hasCompleteRetainedCatalysts()) return false;
@@ -213,7 +213,7 @@ extends AbstractBatchDelegate {
                         writeInventoryStack(bottomInv, aspect);
                     }
                 } else {
-                    RSIntegrationMod.LOGGER.error("[RSI-Embers] No bottom pedestal at {}", (Object)bottomPos);
+                    RsiCore.LOGGER.error("[RSI-Embers] No bottom pedestal at {}", (Object)bottomPos);
                     CraftChatNotifier.sendError(player, Component.translatable("rsi.embers.error.bottom_pedestal_missing"));
                     this.clearAllSlots();
                     return false;
@@ -232,12 +232,12 @@ extends AbstractBatchDelegate {
                 this.waitingForEmber = true;
                 this.emberWaitDeadline = this.level.getGameTime()
                         + EmbersBeamCannonIgnition.ENERGY_WAIT_TICKS;
-                RSIntegrationMod.LOGGER.debug(
+                RsiCore.LOGGER.debug(
                         "[RSI-Embers] Beam Cannon is below 1000 Ember; waiting up to 10 seconds");
                 return true;
             }
             if (ignition != EmbersBeamCannonIgnition.Result.STARTED) {
-                RSIntegrationMod.LOGGER.warn("[RSI-Embers] Beam Cannon ignition failed: {}", ignition);
+                RsiCore.LOGGER.warn("[RSI-Embers] Beam Cannon ignition failed: {}", ignition);
                 CraftChatNotifier.sendError(player, Component.translatable(ignition.translationKey()));
                 this.clearAllSlots();
                 releaseAlchemyLease();
@@ -247,7 +247,7 @@ extends AbstractBatchDelegate {
             return true;
         }
         catch (Exception e) {
-            RSIntegrationMod.LOGGER.error("[RSI-Embers] Material placement failed:", (Throwable)e);
+            RsiCore.LOGGER.error("[RSI-Embers] Material placement failed:", (Throwable)e);
             CraftChatNotifier.sendError(player, Component.translatable("rsi.embers.error.placement_failed"));
             this.clearAllSlots();
             releaseAlchemyLease();
@@ -279,7 +279,7 @@ extends AbstractBatchDelegate {
             if (ignition == EmbersBeamCannonIgnition.Result.STARTED) {
                 this.waitingForEmber = false;
                 this.craftStarted = true;
-                RSIntegrationMod.LOGGER.debug(
+                RsiCore.LOGGER.debug(
                         "[RSI-Embers] Beam Cannon reached 1000 Ember and started the Alchemy Tablet");
                 return workingObservation();
             }
@@ -290,14 +290,14 @@ extends AbstractBatchDelegate {
                 if (this.player != null) {
                     CraftChatNotifier.sendError(this.player, Component.translatable(ignition.translationKey()));
                 }
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI-Embers] Beam Cannon still below 1000 Ember after 10 seconds");
                 return failObservation("Beam Cannon did not reach 1000 Ember within 10 seconds");
             }
             if (this.player != null) {
                 CraftChatNotifier.sendError(this.player, Component.translatable(ignition.translationKey()));
             }
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-Embers] Beam Cannon ignition failed while waiting for Ember: {}", ignition);
             return failObservation("Beam Cannon ignition failed: " + ignition);
         }
@@ -307,13 +307,13 @@ extends AbstractBatchDelegate {
     @Override
     protected boolean isMachineCraftFinished(ServerLevel level, BlockEntity be) {
         if (this.tablet == null) {
-            RSIntegrationMod.debug("[RSI-Embers] isCraftComplete: tablet is null");
+            RsiCore.debug("[RSI-Embers] isCraftComplete: tablet is null");
             return true;
         }
         int progress = Reflect.getIntField(be, "progress").orElse(-1);
         boolean complete = this.craftStarted && progress == 0;
         if (complete) {
-            RSIntegrationMod.debug("[RSI-Embers] isCraftComplete=TRUE: craftStarted={} progress={}",
+            RsiCore.debug("[RSI-Embers] isCraftComplete=TRUE: craftStarted={} progress={}",
                     (Object)this.craftStarted, (Object)progress);
         }
         return complete;
@@ -338,7 +338,7 @@ extends AbstractBatchDelegate {
         this.craftStarted = false;
         this.waitingForEmber = false;
         if (this.tablet == null) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Embers] collectResult: tablet is null");
+            RsiCore.LOGGER.debug("[RSI-Embers] collectResult: tablet is null");
             return ItemStack.EMPTY;
         }
 
@@ -350,16 +350,16 @@ extends AbstractBatchDelegate {
 
         // Primary: check outputHandler (where result goes if no IBin)
         Object outHandler = Reflect.getField((Object)this.tablet, "outputHandler").orElse(null);
-        RSIntegrationMod.LOGGER.debug("[RSI-Embers] collectResult: outputHandler found={}", (Object)(outHandler != null));
+        RsiCore.LOGGER.debug("[RSI-Embers] collectResult: outputHandler found={}", (Object)(outHandler != null));
         if (outHandler != null) {
             result = Reflect.invoke(outHandler, "extractItem", 0, 64, false)
                     .map(o -> (ItemStack)o).orElse(ItemStack.EMPTY);
-            RSIntegrationMod.LOGGER.debug("[RSI-Embers] collectResult: outputHandler extractItem isEmpty={}",
+            RsiCore.LOGGER.debug("[RSI-Embers] collectResult: outputHandler extractItem isEmpty={}",
                     (Object)result.isEmpty());
             if (!result.isEmpty()) {
                 ((BlockEntity) this.tablet).setChanged();
                 this.clearAllSlots(true);
-                RSIntegrationMod.LOGGER.debug("[RSI-Embers] Collected result from outputHandler: {} x{}",
+                RsiCore.LOGGER.debug("[RSI-Embers] Collected result from outputHandler: {} x{}",
                         (Object)result.getHoverName().getString(), (Object)result.getCount());
                 return result;
             }
@@ -369,28 +369,28 @@ extends AbstractBatchDelegate {
         BlockPos below = this.machinePos.below();
         if (!this.level.isLoaded(below)) return ItemStack.EMPTY;
         BlockEntity be = this.level.getBlockEntity(below);
-        RSIntegrationMod.LOGGER.debug("[RSI-Embers] collectResult: IBin below check — EmbersReflection.ibinClass={} be={} isInstance={}",
+        RsiCore.LOGGER.debug("[RSI-Embers] collectResult: IBin below check — EmbersReflection.ibinClass={} be={} isInstance={}",
                 (Object)(EmbersReflection.ibinClass != null), (Object)(be != null),
                 (Object)(EmbersReflection.ibinClass != null && be != null && EmbersReflection.ibinClass.isInstance(be)));
         if (EmbersReflection.ibinClass != null && be != null && EmbersReflection.ibinClass.isInstance(be)) {
             Object binInv = Reflect.invoke((Object)be, "getInventory").orElse(null);
-            RSIntegrationMod.LOGGER.debug("[RSI-Embers] collectResult: binInv found={}", (Object)(binInv != null));
+            RsiCore.LOGGER.debug("[RSI-Embers] collectResult: binInv found={}", (Object)(binInv != null));
             if (binInv != null) {
                 result = Reflect.invoke(binInv, "extractItem", 0, 64, false)
                         .map(o -> (ItemStack)o).orElse(ItemStack.EMPTY);
-                RSIntegrationMod.LOGGER.debug("[RSI-Embers] collectResult: IBin extractItem isEmpty={}",
+                RsiCore.LOGGER.debug("[RSI-Embers] collectResult: IBin extractItem isEmpty={}",
                         (Object)result.isEmpty());
                 if (!result.isEmpty()) {
                     be.setChanged();
                     this.clearAllSlots(true);
-                    RSIntegrationMod.LOGGER.debug("[RSI-Embers] Collected result from IBin: {} x{}",
+                    RsiCore.LOGGER.debug("[RSI-Embers] Collected result from IBin: {} x{}",
                             (Object)result.getHoverName().getString(), (Object)result.getCount());
                     return result;
                 }
             }
         }
 
-        RSIntegrationMod.LOGGER.warn("[RSI-Embers] collectResult: NO RESULT FOUND in outputHandler or IBin");
+        RsiCore.LOGGER.warn("[RSI-Embers] collectResult: NO RESULT FOUND in outputHandler or IBin");
         return ItemStack.EMPTY;
     }
 
@@ -542,7 +542,7 @@ extends AbstractBatchDelegate {
                                      ServerPlayer player,
                                      @Nullable CraftStorageEndpoint endpoint) {
         if (endpoint == null) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Embers] No RS network for recycling, clearing pedestals anyway");
+            RsiCore.LOGGER.warn("[RSI-Embers] No RS network for recycling, clearing pedestals anyway");
         }
         ArrayList<ItemStack> recycled = new ArrayList<ItemStack>();
         BlockEntity tabletBE = level.getBlockEntity(tabletPos);
@@ -593,7 +593,7 @@ extends AbstractBatchDelegate {
                     leftover = CraftStorageEndpoint.insertInternal(endpoint, player, s, false)
                             .remainder().orElse(ItemStack.EMPTY);
                     if (!leftover.isEmpty()) {
-                        RSIntegrationMod.LOGGER.warn("[RSI-Embers] Recycle partial: {} x{} \u2192 leftover {}", (Object)s.getHoverName().getString(), (Object)s.getCount(), (Object)leftover.getCount());
+                        RsiCore.LOGGER.warn("[RSI-Embers] Recycle partial: {} x{} \u2192 leftover {}", (Object)s.getHoverName().getString(), (Object)s.getCount(), (Object)leftover.getCount());
                         ItemHandlerHelper.giveItemToPlayer(player, (ItemStack)leftover);
                     }
                     ++totalRecycled;
@@ -607,7 +607,7 @@ extends AbstractBatchDelegate {
                     ItemHandlerHelper.giveItemToPlayer(player, (ItemStack)itemStack);
                 }
             }
-            RSIntegrationMod.LOGGER.debug("[RSI-Embers] Recycled {} blocking items from previous craft", (Object)recycled.size());
+            RsiCore.LOGGER.debug("[RSI-Embers] Recycled {} blocking items from previous craft", (Object)recycled.size());
         }
     }
 
@@ -681,7 +681,7 @@ extends AbstractBatchDelegate {
                 if (stack.isEmpty()) continue;
                 leftover = storageEndpoint() == null ? stack : insertIntoStorage(player, stack, false);
                 if (leftover.isEmpty()) continue;
-                RSIntegrationMod.LOGGER.warn("[RSI-Embers] Refund partial: {} x{}", (Object)leftover.getHoverName().getString(), (Object)leftover.getCount());
+                RsiCore.LOGGER.warn("[RSI-Embers] Refund partial: {} x{}", (Object)leftover.getHoverName().getString(), (Object)leftover.getCount());
                 if (this.player == null) continue;
                 ItemHandlerHelper.giveItemToPlayer(this.player, (ItemStack)leftover);
             }

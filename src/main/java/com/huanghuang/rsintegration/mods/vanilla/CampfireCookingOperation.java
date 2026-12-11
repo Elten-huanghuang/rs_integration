@@ -2,7 +2,7 @@ package com.huanghuang.rsintegration.mods.vanilla;
 
 import com.huanghuang.rsintegration.crafting.TaskOutputReception;
 import com.huanghuang.rsintegration.crafting.batch.OutputContract;
-import com.huanghuang.rsintegration.crafting.progress.MachineCycleProgress;
+import com.huanghuang.rsintegration.crafting.progress.model.MachineCycleProgress;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
@@ -46,7 +46,10 @@ public final class CampfireCookingOperation {
     }
 
     public static OutputContract outputContract(ItemStack result) {
-        return VanillaMachineBatchDelegate.vanillaPrimaryOutputContract(result, OutputContract.Source.WORLD, null);
+        if (result == null || result.isEmpty()) return OutputContract.none();
+        return new OutputContract(java.util.List.of(new OutputContract.Port(
+                "vanilla:primary", null, result, result.getCount(),
+                OutputContract.Kind.PRIMARY, OutputContract.Source.WORLD)));
     }
 
     @Nullable

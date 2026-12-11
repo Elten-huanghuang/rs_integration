@@ -1,8 +1,8 @@
 package com.huanghuang.rsintegration.mods.forbidden;
 
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.crafting.RecipeIndex.Entry;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.recipe.model.RecipeCatalogEntry;
 import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
 import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs.Capture;
 import com.huanghuang.rsintegration.util.ItemStackUtils;
@@ -46,7 +46,7 @@ final class FaVirtualRecipeSource {
                     "com.stal111.forbidden_arcanus.common.block.entity.forge.ritual.result.UpgradeTierResult");
             faAvailable = true;
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RecipeIndex] FA classes not available", e);
+            RsiCore.LOGGER.debug("[RecipeIndex] FA classes not available", e);
             faAvailable = false;
         }
     }
@@ -70,7 +70,7 @@ final class FaVirtualRecipeSource {
             ItemStack stack = new ItemStack(faForgeBlockItem);
             return (ItemStack) faSetTierOnStack.invoke(null, stack, upgradedTier);
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RecipeIndex] FA upgrade output failed", e);
+            RsiCore.LOGGER.warn("[RecipeIndex] FA upgrade output failed", e);
             return ItemStack.EMPTY;
         }
     }
@@ -84,13 +84,13 @@ final class FaVirtualRecipeSource {
             if (main instanceof Ingredient ing && !ing.isEmpty()) {
                 ItemStack[] items = ing.getItems();
                 if (items.length > 0 && !items[0].isEmpty()) {
-                    RSIntegrationMod.LOGGER.debug("[RecipeIndex] FA fallback output for {}: {}",
+                    RsiCore.LOGGER.debug("[RecipeIndex] FA fallback output for {}: {}",
                             id, ItemStackUtils.registryId(items[0]));
                     return items[0].copy();
                 }
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RecipeIndex] FA fallback output failed for {}", id, e);
+            RsiCore.LOGGER.warn("[RecipeIndex] FA fallback output failed for {}", id, e);
         }
         return ItemStack.EMPTY;
     }
@@ -133,11 +133,11 @@ final class FaVirtualRecipeSource {
                     Method getTo = Reflect.findMethod(result.getClass(), "getUpgradedTier", new Class<?>[0]);
                     if (getFrom != null) from = (int) getFrom.invoke(result);
                     if (getTo != null) to = (int) getTo.invoke(result);
-                } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RecipeIndex] tier read failed", e); }
+                } catch (Exception e) { RsiCore.LOGGER.debug("[RecipeIndex] tier read failed", e); }
                 output = makeUpgradeOutput(to);
                 if (output.isEmpty()) return;
                 FaRitualWrapper wrapper = new FaRitualWrapper(id, ritual, output, from, to);
-                Entry entryObj = new Entry(wrapper, ModType.byId(ModIds.FORBIDDEN_ARCANUS),
+                RecipeCatalogEntry entryObj = new RecipeCatalogEntry(wrapper, ModType.byId(ModIds.FORBIDDEN_ARCANUS),
                         new ResourceLocation(ModIds.FORBIDDEN_ARCANUS, "hephaestus_forge"));
                 capture.entries().computeIfAbsent(output.getItem(),
                         k -> new ArrayList<>()).add(entryObj);
@@ -152,7 +152,7 @@ final class FaVirtualRecipeSource {
             if (output.isEmpty()) return;
 
             FaRitualWrapper wrapper = new FaRitualWrapper(id, ritual, output);
-            Entry entryObj = new Entry(wrapper, ModType.byId(ModIds.FORBIDDEN_ARCANUS),
+            RecipeCatalogEntry entryObj = new RecipeCatalogEntry(wrapper, ModType.byId(ModIds.FORBIDDEN_ARCANUS),
                     new ResourceLocation(ModIds.FORBIDDEN_ARCANUS, "hephaestus_forge"));
             if (fixedOutput) {
                 capture.addDeterministicEntry(entryObj, output);
@@ -160,7 +160,7 @@ final class FaVirtualRecipeSource {
                 capture.entries().computeIfAbsent(output.getItem(), k -> new ArrayList<>()).add(entryObj);
             }
         } catch (Exception failure) {
-            RSIntegrationMod.LOGGER.debug("[RecipeIndex] 无法索引禁忌仪式 {}", id, failure);
+            RsiCore.LOGGER.debug("[RecipeIndex] 无法索引禁忌仪式 {}", id, failure);
         }
     }
 }

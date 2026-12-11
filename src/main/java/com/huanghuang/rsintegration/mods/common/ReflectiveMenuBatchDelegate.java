@@ -1,17 +1,17 @@
 package com.huanghuang.rsintegration.mods.common;
 
-import com.huanghuang.rsintegration.crafting.MaterialAccess;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
-import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
+import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.recipe.ops.RecipeIngredients;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
-import com.huanghuang.rsintegration.crafting.IngredientMatcher;
+import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;
-import com.huanghuang.rsintegration.crafting.batch.InstantBatchDelegate;
+import com.huanghuang.rsintegration.crafting.service.InstantBatchDelegate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
@@ -142,7 +142,7 @@ public abstract class ReflectiveMenuBatchDelegate extends InstantBatchDelegate {
         try {
             created = provider.createMenu(-1, player.getInventory(), player);
         } catch (RuntimeException e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-MenuCraft] Cannot create {} at {}", menuClass, pos, e);
+            RsiCore.LOGGER.warn("[RSI-MenuCraft] Cannot create {} at {}", menuClass, pos, e);
             return false;
         }
         if (created == null || !created.getClass().getName().equals(menuClass)) return false;
@@ -179,7 +179,7 @@ public abstract class ReflectiveMenuBatchDelegate extends InstantBatchDelegate {
             Slot resultSlot = menu.getSlot(resultSlotIndex);
             ItemStack displayed = resultSlot.getItem().copy();
             if (!matchesExpected(displayed)) {
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI-MenuCraft] Output mismatch for {} at {}: expected={}, actual={}",
                         recipe.getId(), pos, expected, displayed);
                 results.clear();

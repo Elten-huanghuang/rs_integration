@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.network.binding;
+import com.huanghuang.rsintegration.network.binding.model.BindingInfo;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.network.binding.MachineBindingService.PlayerEndpoint;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
@@ -43,7 +44,7 @@ public final class MachineBindingSnapshotService {
         try {
             bindings = MachineBindingInfoFactory.fromEndpoints(endpoints);
         } catch (RuntimeException exception) {
-            RSIntegrationMod.LOGGER.debug("[RSI] Failed to convert binding snapshot for {}", playerId, exception);
+            RsiCore.LOGGER.debug("[RSI] Failed to convert binding snapshot for {}", playerId, exception);
             return;
         }
         long snapshotGeneration = generation.incrementAndGet();

@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.api;
 
-import com.huanghuang.rsintegration.crafting.plan.PlanExtensionState;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.List;
@@ -16,7 +15,7 @@ public final class RSIPlanExtensions {
 
     /** 在客户端初始化时按模组命名空间注册；同一 ID 只接受一次。 */
     public static boolean register(ResourceLocation id, Provider provider) {
-        return PlanExtensionState.register(id, provider);
+        return ApiServiceRegistry.registerOrdered(RSIPlanExtensions.class, id, provider);
     }
 
     @FunctionalInterface

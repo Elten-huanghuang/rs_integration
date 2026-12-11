@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.api.consumer;
 
+import com.huanghuang.rsintegration.api.ApiServiceRegistry;
 import com.huanghuang.rsintegration.api.ApiVersion;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
@@ -131,6 +132,6 @@ public interface RSICraftConsumerApi {
      * 获取 Consumer API 入口。RSI 未加载时返回空。
      */
     static Optional<RSICraftConsumerApi> get() {
-        return RSIConsumerServices.current();
+        return ApiServiceRegistry.get(RSICraftConsumerApi.class);
     }
 }

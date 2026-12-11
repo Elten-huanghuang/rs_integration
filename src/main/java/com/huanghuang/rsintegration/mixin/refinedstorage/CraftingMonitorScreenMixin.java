@@ -8,11 +8,11 @@ import com.huanghuang.rsintegration.crafting.monitor.MonitorMaterialCell;
 import com.huanghuang.rsintegration.crafting.monitor.MonitorPanel;
 import com.huanghuang.rsintegration.crafting.monitor.MonitorTaskView;
 import com.huanghuang.rsintegration.crafting.plan.client.CraftingPlanScreen;
-import com.huanghuang.rsintegration.crafting.plan.client.PlanBackgroundClient;
-import com.huanghuang.rsintegration.crafting.plan.client.PlanScreenHost;
+import com.huanghuang.rsintegration.crafting.ui.PlanBackgroundClient;
+import com.huanghuang.rsintegration.crafting.ui.PlanScreenHost;
 import com.huanghuang.rsintegration.crafting.plan.client.PlanningTasksScreen;
-import com.huanghuang.rsintegration.crafting.progress.CraftMaterialView;
-import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftMaterialView;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressTracker;
 import com.huanghuang.rsintegration.mods.rs.monitor.MonitorMenuAccess;
 import com.huanghuang.rsintegration.mods.rs.monitor.MonitorNavigationAccess;
@@ -280,7 +280,7 @@ public abstract class CraftingMonitorScreenMixin extends BaseScreen<CraftingMoni
     @Unique
     private void rsi$openDiagnostics() {
         if (!(getCurrentTab() instanceof RsiMonitorTask rsi)) return;
-        Screen failure = CraftProgressTracker.createFailureScreen(null, rsi.craftId(), () -> rsi$setPlanPage(null));
+        Screen failure = com.huanghuang.rsintegration.crafting.progress.client.CraftFailureScreen.create(null, rsi.craftId(), () -> rsi$setPlanPage(null));
         if (failure != null) rsi$setPlanPage(failure);
     }
 

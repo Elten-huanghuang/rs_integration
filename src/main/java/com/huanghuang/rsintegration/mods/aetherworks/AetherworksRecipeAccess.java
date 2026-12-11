@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.aetherworks;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.util.LogSampler;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.world.item.ItemStack;
@@ -139,7 +139,7 @@ final class AetherworksRecipeAccess {
     private static void logFailure(Class<?> recipeClass, String member, Throwable failure) {
         String key = recipeClass.getName() + '#' + member + ':' + failure.getClass().getName();
         if (FAILURE_LOGS.allow(key)) {
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI-Aetherworks] Cached recipe accessor failed for {}#{}",
                     recipeClass.getName(), member, failure);
         }

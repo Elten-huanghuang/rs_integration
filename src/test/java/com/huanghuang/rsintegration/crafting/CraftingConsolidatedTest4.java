@@ -1,9 +1,16 @@
 package com.huanghuang.rsintegration.crafting;
+import com.huanghuang.rsintegration.feature.resonance.bridge.ResonanceCraftingSource;
+import com.huanghuang.rsintegration.crafting.catalog.RecipeIndex;
+import com.huanghuang.rsintegration.crafting.graph.ExecutionEquivalence;
+import com.huanghuang.rsintegration.crafting.planning.SelfAmplifyingRecipePolicy;
+import com.huanghuang.rsintegration.crafting.runtime.AsyncCraftChain;
+import com.huanghuang.rsintegration.crafting.runtime.ProgressWatchdog;
+import com.huanghuang.rsintegration.crafting.runtime.StackPoolTransaction;
 
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.model.ProductionTarget;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.graph.CraftNode;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;

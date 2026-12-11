@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.feature.ftbquests.client;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.feature.ftbquests.FtbQuestSubmissionScanner;
 import com.huanghuang.rsintegration.feature.ftbquests.QuestSubmissionSnapshot;
 import dev.ftb.mods.ftbquests.client.ClientQuestFile;
@@ -65,7 +65,7 @@ public final class FtbQuestJeiRuntime {
         REGISTERED.clear();
         REGISTERED.addAll(snapshots);
         refreshState.refreshed();
-        RSIntegrationMod.LOGGER.info("[RSI-JEI] Refreshed FTB Quest submission entries: {}",
+        RsiCore.LOGGER.info("[RSI-JEI] Refreshed FTB Quest submission entries: {}",
                 snapshots.size());
     }
 

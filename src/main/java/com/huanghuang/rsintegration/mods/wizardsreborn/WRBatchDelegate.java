@@ -1,18 +1,18 @@
 package com.huanghuang.rsintegration.mods.wizardsreborn;
 
-import com.huanghuang.rsintegration.crafting.MaterialAccess;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
 import com.huanghuang.rsintegration.crafting.recipe.ReflectiveRecipeIngredients;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
-import com.huanghuang.rsintegration.crafting.batch.OperationInputRecovery;
-import com.huanghuang.rsintegration.crafting.batch.OperationInputRecovery.Input;
+import com.huanghuang.rsintegration.crafting.service.OperationInputRecovery;
+import com.huanghuang.rsintegration.crafting.service.OperationInputRecovery.Input;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.crafting.batch.OutputContract;
 import com.huanghuang.rsintegration.crafting.TaskOutputReception;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
-import com.huanghuang.rsintegration.crafting.MaterialMatcher;
+import com.huanghuang.rsintegration.crafting.matcher.MaterialMatcher;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
@@ -23,16 +23,15 @@ import net.minecraft.world.Containers;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.SimpleContainer;
-import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.crafting.batch.DrivenMachineDelegate;
+import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.crafting.service.DrivenMachineDelegate;
 import com.huanghuang.rsintegration.reflection.probes.WRReflection;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.mixin.wizardsreborn.ArcaneWorkbenchBlockEntityAccessor;
-import com.huanghuang.rsintegration.mixin.wizardsreborn.ArcaneIteratorBlockEntityAccessor;
-import com.huanghuang.rsintegration.mixin.wizardsreborn.CrystalBlockEntityAccessor;
-import com.huanghuang.rsintegration.mixin.wizardsreborn.WissenCrystallizerBlockEntityAccessor;
-import com.huanghuang.rsintegration.mods.wizardsreborn.WRRecipeHandler;
+import com.huanghuang.rsintegration.mixin.wizardsreborn.accessor.ArcaneWorkbenchBlockEntityAccessor;
+import com.huanghuang.rsintegration.mixin.wizardsreborn.accessor.ArcaneIteratorBlockEntityAccessor;
+import com.huanghuang.rsintegration.mixin.wizardsreborn.accessor.CrystalBlockEntityAccessor;
+import com.huanghuang.rsintegration.mixin.wizardsreborn.accessor.WissenCrystallizerBlockEntityAccessor;
 import com.huanghuang.rsintegration.util.Reflect;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -188,7 +187,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
         }
         BlockEntity blockEntity = level.getBlockEntity(pos);
         if (blockEntity == null) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] BE null at bound pos ({},{},{}) dim={}",
+            RsiCore.LOGGER.warn("[RSI-Batch-WR] BE null at bound pos ({},{},{}) dim={}",
                     pos.getX(), pos.getY(), pos.getZ(), dim);
             return false;
         }
@@ -205,7 +204,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
         } else if (WRReflection.crystalRitualBEClass != null && WRReflection.crystalRitualBEClass.isInstance(be)) {
             machineType = MachineType.CRYSTAL_RITUAL;
         } else {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] Unsupported BE type: {}", be.getClass().getName());
+            RsiCore.LOGGER.warn("[RSI-Batch-WR] Unsupported BE type: {}", be.getClass().getName());
             return false;
         }
 
@@ -222,7 +221,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
         // fallback for older/addon recipe implementations we do not recognize.
         MachineType expected = expectedMachineType(recipeId, foundRecipe.getClass());
         if (expected != MachineType.UNKNOWN && expected != machineType) {
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI-Batch-WR] Type mismatch: recipe={} class={} expects {}, machine is {}",
                     recipeId, foundRecipe.getClass().getName(), expected, machineType);
             return false;
@@ -245,7 +244,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
                 if (!hasIteratorPedestalCapacity(ingredients.size(), availablePedestals)) {
                     this.insufficientPedestalsRequired = ingredients.size();
                     this.insufficientPedestalsAvailable = availablePedestals;
-                    RSIntegrationMod.LOGGER.debug(
+                    RsiCore.LOGGER.debug(
                             "[RSI-Batch-WR] validateAndInit rejected {}: insufficient Arcane Iterator pedestals (have {}, need {})",
                             recipeId, availablePedestals, ingredients.size());
                     return false;
@@ -255,7 +254,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
 
         // 投料前检查当前能量，避免为机器无法启动的配方预留材料。
         if (!checkWissen()) {
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI-Batch-WR] validateAndInit rejected {}: {}",
                     recipeId, requirementFailureDetail());
             return false;
@@ -263,7 +262,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
 
         this.waitTicks = 0;
 
-        RSIntegrationMod.LOGGER.debug("[RSI-Batch-WR] validateAndInit OK: recipe={} type={}", recipeId, machineType);
+        RsiCore.LOGGER.debug("[RSI-Batch-WR] validateAndInit OK: recipe={} type={}", recipeId, machineType);
         return true;
     }
 
@@ -342,7 +341,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
             case WISSEN_CRYSTALLIZER: {
                 int size = getContainerSize(be);
                 if (size < 0) {
-                    RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] Cannot determine crystallizer container size for {}",
+                    RsiCore.LOGGER.warn("[RSI-Batch-WR] Cannot determine crystallizer container size for {}",
                             be.getClass().getName());
                     return false;
                 }
@@ -370,11 +369,11 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
                 try {
                     pedestalRefs = getIteratorPedestals();
                 } catch (Exception e) {
-                    RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] Failed to get iterator pedestals", e);
+                    RsiCore.LOGGER.warn("[RSI-Batch-WR] Failed to get iterator pedestals", e);
                     return false;
                 }
                 if (pedestalRefs == null) {
-                    RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] getPedestals() returned null for ArcaneIterator at {}", myPos);
+                    RsiCore.LOGGER.warn("[RSI-Batch-WR] getPedestals() returned null for ArcaneIterator at {}", myPos);
                     return false;
                 }
                 // If pedestals hold items but the iterator isn't actively
@@ -393,14 +392,14 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
                     }
                 }
                 if (hadStray) {
-                    RSIntegrationMod.LOGGER.debug("[RSI-Batch-WR] Recovered stray pedestal items for iterator at {}", myPos);
+                    RsiCore.LOGGER.debug("[RSI-Batch-WR] Recovered stray pedestal items for iterator at {}", myPos);
                 }
                 break;
             }
             case ARCANE_WORKBENCH: {
                 ItemStackHandler handler = getWorkbenchItemHandler(be);
                 if (handler == null) {
-                    RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] Cannot get itemHandler for ArcaneWorkbench at {}", myPos);
+                    RsiCore.LOGGER.warn("[RSI-Batch-WR] Cannot get itemHandler for ArcaneWorkbench at {}", myPos);
                     return false;
                 }
                 int slots = handler.getSlots();
@@ -483,7 +482,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
         try {
             if (be instanceof CrystalBlockEntityAccessor accessor) {
                 if (accessor.rsi$isRitualStarted()) {
-                    RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] [step 1/6] startRitual is true — ritual already running");
+                    RsiCore.LOGGER.warn("[RSI-Batch-WR] [step 1/6] startRitual is true — ritual already running");
                     CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.ritual_already_running"));
                     return false;
                 }
@@ -494,8 +493,8 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
                     return false;
                 }
             }
-        } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-Batch-WR] [step 1/6] startRitual check exception", e); }
-        RSIntegrationMod.LOGGER.debug("[RSI-Batch-WR] [step 1/6] startRitual OK");
+        } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Batch-WR] [step 1/6] startRitual check exception", e); }
+        RsiCore.LOGGER.debug("[RSI-Batch-WR] [step 1/6] startRitual OK");
 
         // [Step 2] Cooldown expired
         try {
@@ -505,13 +504,13 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
             if (cooldown != null) {
                 int cd = cooldown;
                 if (cd > 0) {
-                    RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] [step 2/6] cooldown={} — still cooling down", cd);
+                    RsiCore.LOGGER.warn("[RSI-Batch-WR] [step 2/6] cooldown={} — still cooling down", cd);
                     CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.crystal_cooldown"));
                     return false;
                 }
             }
-        } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-Batch-WR] [step 2/6] cooldown check exception", e); }
-        RSIntegrationMod.LOGGER.debug("[RSI-Batch-WR] [step 2/6] cooldown OK");
+        } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Batch-WR] [step 2/6] cooldown check exception", e); }
+        RsiCore.LOGGER.debug("[RSI-Batch-WR] [step 2/6] cooldown OK");
 
         // [Step 3] Crystal must already be in the crystal block (placed by player).
         //    RS does NOT supply the crystal — the player chooses the correct
@@ -520,14 +519,14 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
         try {
             Object crystalItem = Reflect.getMethodOrThrow(be.getClass(), "getCrystalItem", "getCrystalItem").invoke(be);
             if (crystalItem == null || ((ItemStack) crystalItem).isEmpty()) {
-                RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] [step 3/6] getCrystalItem() returned null/empty — no crystal in block at {}", myPos);
+                RsiCore.LOGGER.warn("[RSI-Batch-WR] [step 3/6] getCrystalItem() returned null/empty — no crystal in block at {}", myPos);
                 CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.crystal_ritual_no_crystal"));
                 return false;
             }
-            RSIntegrationMod.LOGGER.debug("[RSI-Batch-WR] [step 3/6] crystal item present: {}",
+            RsiCore.LOGGER.debug("[RSI-Batch-WR] [step 3/6] crystal item present: {}",
                     ((ItemStack) crystalItem).getHoverName().getString());
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] [step 3/6] Failed to read crystal item from CrystalBlockEntity", e);
+            RsiCore.LOGGER.warn("[RSI-Batch-WR] [step 3/6] Failed to read crystal item from CrystalBlockEntity", e);
             CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.crystal_ritual_no_crystal"));
             return false;
         }
@@ -536,22 +535,22 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
         BlockPos below = myPos.below();
         BlockEntity belowBE = level.getBlockEntity(below);
         if (belowBE == null) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] [step 4/6] Block below at {} is null (no BE)", below);
+            RsiCore.LOGGER.warn("[RSI-Batch-WR] [step 4/6] Block below at {} is null (no BE)", below);
             CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.runic_pedestal_missing"));
             return false;
         }
         if (WRReflection.runicPedestalBEClass == null) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] [step 4/6] WRReflection.runicPedestalBEClass is null (not loaded)");
+            RsiCore.LOGGER.warn("[RSI-Batch-WR] [step 4/6] WRReflection.runicPedestalBEClass is null (not loaded)");
             CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.runic_pedestal_missing"));
             return false;
         }
         if (!WRReflection.runicPedestalBEClass.isInstance(belowBE)) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] [step 4/6] Block below at {} is {} (expected RunicPedestalBlockEntity)",
+            RsiCore.LOGGER.warn("[RSI-Batch-WR] [step 4/6] Block below at {} is {} (expected RunicPedestalBlockEntity)",
                     below, belowBE.getClass().getName());
             CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.runic_pedestal_missing"));
             return false;
         }
-        RSIntegrationMod.LOGGER.debug("[RSI-Batch-WR] [step 4/6] runic pedestal present at {}", below);
+        RsiCore.LOGGER.debug("[RSI-Batch-WR] [step 4/6] runic pedestal present at {}", below);
 
         // [Step 5] Runic pedestal must have a runic plate
         try {
@@ -559,15 +558,15 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
                     WRReflection.runicPedestalBEClass, "hasRunicPlate", new Class<?>[0]);
             if (hasPlate != null) {
                 if (!(boolean) hasPlate.invoke(belowBE)) {
-                    RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] [step 5/6] hasRunicPlate() returned false");
+                    RsiCore.LOGGER.warn("[RSI-Batch-WR] [step 5/6] hasRunicPlate() returned false");
                     CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.no_runic_plate"));
                     return false;
                 }
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Batch-WR] [step 5/6] hasRunicPlate check exception", e);
+            RsiCore.LOGGER.debug("[RSI-Batch-WR] [step 5/6] hasRunicPlate check exception", e);
         }
-        RSIntegrationMod.LOGGER.debug("[RSI-Batch-WR] [step 5/6] hasRunicPlate OK");
+        RsiCore.LOGGER.debug("[RSI-Batch-WR] [step 5/6] hasRunicPlate OK");
 
         // [Step 6] Ritual must be crystal_infusion type
         try {
@@ -576,32 +575,32 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
             if (getRitual != null) {
                 Object ritual = getRitual.invoke(belowBE);
                 if (ritual == null) {
-                    RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] [step 6/6] getCrystalRitual() returned null");
+                    RsiCore.LOGGER.warn("[RSI-Batch-WR] [step 6/6] getCrystalRitual() returned null");
                     CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.ritual_id_mismatch"));
                     return false;
                 }
-                RSIntegrationMod.LOGGER.debug("[RSI-Batch-WR] [step 6/6] ritual class={}", ritual.getClass().getName());
+                RsiCore.LOGGER.debug("[RSI-Batch-WR] [step 6/6] ritual class={}", ritual.getClass().getName());
                 nativeCrystalOutput = be instanceof WRCrystalOutputHook
                         && ritual instanceof WRCrystalOutputHook.NativeInfusion;
                 Method getId = Reflect.findMethod(
                         ritual.getClass(), "getId", new Class<?>[0]);
                 if (getId != null) {
                     String id = (String) getId.invoke(ritual);
-                    RSIntegrationMod.LOGGER.debug("[RSI-Batch-WR] [step 6/6] ritual id='{}'", id);
+                    RsiCore.LOGGER.debug("[RSI-Batch-WR] [step 6/6] ritual id='{}'", id);
                     if (!"wizards_reborn:crystal_infusion".equals(id)) {
-                        RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] [step 6/6] Ritual type mismatch: expected crystal_infusion, got '{}'",
+                        RsiCore.LOGGER.warn("[RSI-Batch-WR] [step 6/6] Ritual type mismatch: expected crystal_infusion, got '{}'",
                                 id);
                         CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.ritual_id_mismatch"));
                         return false;
                     }
                 } else {
-                    RSIntegrationMod.LOGGER.debug("[RSI-Batch-WR] [step 6/6] getId method not found on {}", ritual.getClass().getName());
+                    RsiCore.LOGGER.debug("[RSI-Batch-WR] [step 6/6] getId method not found on {}", ritual.getClass().getName());
                 }
             } else {
-                RSIntegrationMod.LOGGER.debug("[RSI-Batch-WR] [step 6/6] getCrystalRitual method not found on {}", WRReflection.runicPedestalBEClass.getName());
+                RsiCore.LOGGER.debug("[RSI-Batch-WR] [step 6/6] getCrystalRitual method not found on {}", WRReflection.runicPedestalBEClass.getName());
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Batch-WR] [step 6/6] ritual ID check exception", e);
+            RsiCore.LOGGER.debug("[RSI-Batch-WR] [step 6/6] ritual ID check exception", e);
         }
 
         // Crystal Infusion does not expose a normal inventory busy flag. Once
@@ -610,7 +609,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
         // limited to the ritual area and never touches the crystal or runic plate.
         recoverIdleCrystalPedestals(player, level);
 
-        RSIntegrationMod.LOGGER.debug("[RSI-Batch-WR] Crystal setup validation PASSED at {}", myPos);
+        RsiCore.LOGGER.debug("[RSI-Batch-WR] Crystal setup validation PASSED at {}", myPos);
         return true;
     }
 
@@ -637,14 +636,14 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
                 recovered++;
             }
             if (recovered > 0) {
-                RSIntegrationMod.LOGGER.info(
+                RsiCore.LOGGER.info(
                         "[RSI-Batch-WR] Recovered {} stale Crystal Infusion pedestal stack(s) at {}",
                         recovered, myPos);
             }
         } catch (Exception e) {
             // Recovery is best-effort. The normal placement checks still reject
             // an occupied pedestal rather than risking an overwrite or loss.
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI-Batch-WR] Could not inspect Crystal Infusion pedestals for recovery", e);
         }
     }
@@ -677,7 +676,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
         // validateCrystalSetup), not on a pedestal from RS extraction.
         List<Ingredient> ingredients = ReflectiveRecipeIngredients.extractIngredients(recipe);
         if (ingredients == null || ingredients.isEmpty()) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] Failed to get ingredients from recipe: {}", recipe.getId());
+            RsiCore.LOGGER.warn("[RSI-Batch-WR] Failed to get ingredients from recipe: {}", recipe.getId());
             return false;
         }
 
@@ -756,7 +755,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
             }
             syncBlockEntity(be);
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] wissenWandFunction invoke failed, rolling back", e);
+            RsiCore.LOGGER.warn("[RSI-Batch-WR] wissenWandFunction invoke failed, rolling back", e);
             clearFilledSlots(!usingSharedLedger);
 
             return false;
@@ -770,19 +769,19 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
         try {
             pedestals = getIteratorPedestals();
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] Failed to get pedestals from ArcaneIterator", e);
+            RsiCore.LOGGER.warn("[RSI-Batch-WR] Failed to get pedestals from ArcaneIterator", e);
             return false;
         }
         this.pedestalRefs = pedestals;
 
         if (ingredients.isEmpty()) {
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-Batch-WR] Arcane Iterator start rejected for {}: recipe has no ingredients",
                     recipe.getId());
             return false;
         }
         if (!hasIteratorPedestalCapacity(ingredients.size(), pedestals.size())) {
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-Batch-WR] Arcane Iterator start rejected for {}: insufficient pedestals (have {}, need {})",
                     recipe.getId(), pedestals.size(), ingredients.size());
             CraftChatNotifier.sendError(player, Component.translatable(
@@ -845,7 +844,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
                 placedPedestalItems.put(pedestal, stack.copy());
                 syncBlockEntity(pedestal);
             } catch (RuntimeException failure) {
-                RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] 迭代器底座 {} 投料失败", i + offset, failure);
+                RsiCore.LOGGER.warn("[RSI-Batch-WR] 迭代器底座 {} 投料失败", i + offset, failure);
                 return false;
             }
         }
@@ -870,7 +869,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
         try {
             syncBlockEntity(be);
         } catch (RuntimeException failure) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] 迭代器已启动，但同步失败", failure);
+            RsiCore.LOGGER.warn("[RSI-Batch-WR] 迭代器已启动，但同步失败", failure);
         }
         return true;
     }
@@ -901,7 +900,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
     private boolean tryStartArcaneWorkbench(ServerPlayer player, List<Ingredient> ingredients) {
         ItemStackHandler itemHandler = getWorkbenchItemHandler(be);
         if (itemHandler == null) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] Failed to get itemHandler from ArcaneWorkbench");
+            RsiCore.LOGGER.warn("[RSI-Batch-WR] Failed to get itemHandler from ArcaneWorkbench");
             return false;
         }
 
@@ -953,7 +952,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
             }
             syncBlockEntity(be);
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] wissenWandFunction invoke failed, rolling back", e);
+            RsiCore.LOGGER.warn("[RSI-Batch-WR] wissenWandFunction invoke failed, rolling back", e);
             clearFilledSlotsForHandler(itemHandler, !usingSharedLedger);
 
             return false;
@@ -967,10 +966,10 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
         if (ritual == null) {
             try {
                 ritual = Reflect.getMethodOrThrow(be.getClass(), "getCrystalRitual", "getCrystalRitual").invoke(be);
-            } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", e); }
+            } catch (Exception e) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", e); }
         }
         if (ritual == null) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] Failed to extract ritual data");
+            RsiCore.LOGGER.warn("[RSI-Batch-WR] Failed to extract ritual data");
             return false;
         }
 
@@ -978,7 +977,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
         try {
             area = Reflect.getMethodOrThrow(ritual.getClass(), "getArea", "getArea", be.getClass()).invoke(ritual, be);
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] Failed to get ritual area", e);
+            RsiCore.LOGGER.warn("[RSI-Batch-WR] Failed to get ritual area", e);
             return false;
         }
 
@@ -988,7 +987,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
             pedestals = (List<?>) Reflect.getMethodOrThrow(WRReflection.crystalRitualClass, "getPedestalsWithArea", "getPedestalsWithArea", Level.class, BlockPos.class, WRReflection.ritualAreaClass)
                     .invoke(null, level, myPos, area);
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] Failed to find arcane pedestals for crystal ritual", e);
+            RsiCore.LOGGER.warn("[RSI-Batch-WR] Failed to find arcane pedestals for crystal ritual", e);
             return false;
         }
 
@@ -1044,7 +1043,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
                 placedPedestalItems.put(ped, taken.copy());
                 syncBlockEntity(ped);
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] Failed to place item on crystal pedestal {}: {}", i, e.getMessage());
+                RsiCore.LOGGER.warn("[RSI-Batch-WR] Failed to place item on crystal pedestal {}: {}", i, e.getMessage());
                 clearFilledPedestals(!usingSharedLedger);
 
                 return false;
@@ -1058,7 +1057,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
             }
             syncBlockEntity(be);
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] Failed to invoke wissenWandFunction on crystal block", e);
+            RsiCore.LOGGER.warn("[RSI-Batch-WR] Failed to invoke wissenWandFunction on crystal block", e);
             clearCrystalOutput();
             clearFilledPedestals(!usingSharedLedger);
 
@@ -1144,7 +1143,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
         // has entered the machine and this delegate can safely settle the
         // committed reservation now. The chain's later refund is then a no-op.
         if (!ok && !craftStarted && sharedLedger != null && sharedLedger.isCommitted()) {
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI-Batch-WR] Start rejected before machine activation; refunding shared ledger");
             sharedLedger.refundCommittedToEndpoint(storageEndpoint(), player);
         }
@@ -1155,13 +1154,13 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
         if (!checkWissen()) return false;
         int totalSlots = getContainerSize(be);
         if (totalSlots <= 0) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] Cannot determine crystallizer container size for {}",
+            RsiCore.LOGGER.warn("[RSI-Batch-WR] Cannot determine crystallizer container size for {}",
                     be.getClass().getName());
             CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.machine_not_found"));
             return false;
         }
         if (materials.size() > totalSlots) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] Not enough slots: need {}, have {}",
+            RsiCore.LOGGER.warn("[RSI-Batch-WR] Not enough slots: need {}, have {}",
                     materials.size(), totalSlots);
             CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.wr.error.slots_insufficient", materials.size(), totalSlots));
@@ -1192,7 +1191,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
             }
             syncBlockEntity(be);
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] wissenWandFunction invoke failed, rolling back", e);
+            RsiCore.LOGGER.warn("[RSI-Batch-WR] wissenWandFunction invoke failed, rolling back", e);
             clearFilledSlots(!usingSharedLedger);
             return false;
         }
@@ -1278,7 +1277,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
             }
             syncBlockEntity(be);
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] wissenWandFunction invoke failed, rolling back", e);
+            RsiCore.LOGGER.warn("[RSI-Batch-WR] wissenWandFunction invoke failed, rolling back", e);
             clearFilledSlotsForHandler(itemHandler, !usingSharedLedger);
             return false;
         }
@@ -1290,7 +1289,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
         if (ritual == null) {
             try {
                 ritual = Reflect.getMethodOrThrow(be.getClass(), "getCrystalRitual", "getCrystalRitual").invoke(be);
-            } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", e); }
+            } catch (Exception e) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", e); }
         }
         if (ritual == null) return false;
 
@@ -1616,7 +1615,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
                             fromMachine = mainStack;
                         }
                     }
-                } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI] mainPedestal probe failed", e); }
+                } catch (Exception e) { RsiCore.LOGGER.debug("[RSI] mainPedestal probe failed", e); }
 
                 // 侧边底座仅收取匹配目标的产物。
                 if (fromMachine.isEmpty() && pedestalRefs != null) {
@@ -1676,7 +1675,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
                                 }
                             }
                         }
-                    } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI] getItemsResult fallback failed", e); }
+                    } catch (Exception e) { RsiCore.LOGGER.debug("[RSI] getItemsResult fallback failed", e); }
                 }
 
                 // 最后检查迭代器自己的槽位。
@@ -1687,7 +1686,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
                             setContainerItem(be, 0, ItemStack.EMPTY);
                             fromMachine = result;
                         }
-                    } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", e); }
+                    } catch (Exception e) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", e); }
                 }
                 break;
             }
@@ -1736,7 +1735,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
                         }
                     }
                 } catch (Exception e) {
-                    RSIntegrationMod.LOGGER.debug("[RSI-Batch-WR] getItemsResult failed", e);
+                    RsiCore.LOGGER.debug("[RSI-Batch-WR] getItemsResult failed", e);
                 }
                 if (!fromMachine.isEmpty()) break;
 
@@ -1850,7 +1849,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
                         if (handler != null) handler.setStackInSlot(idx, ItemStack.EMPTY);
                         break;
                 }
-            } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", e); }
+            } catch (Exception e) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", e); }
         }
         // Also recover any item left in the workbench's output handler
         if (machineType == MachineType.ARCANE_WORKBENCH) {
@@ -1863,7 +1862,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
                         outHandler.setStackInSlot(0, ItemStack.EMPTY);
                     }
                 }
-            } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", e); }
+            } catch (Exception e) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", e); }
         }
         // Also recover any items left in crystallizer non-input slots
         if (machineType == MachineType.WISSEN_CRYSTALLIZER) {
@@ -1877,7 +1876,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
                         setContainerItem(be, i, ItemStack.EMPTY);
                     }
                 }
-            } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", e); }
+            } catch (Exception e) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", e); }
         }
     }
 
@@ -1888,7 +1887,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
                 ItemStack stack = handler.getStackInSlot(idx);
                 if (refund && !stack.isEmpty()) returnItem(stack);
                 handler.setStackInSlot(idx, ItemStack.EMPTY);
-            } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", e); }
+            } catch (Exception e) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", e); }
         }
     }
 
@@ -1900,7 +1899,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
                 if (refund && !stack.isEmpty()) returnItem(stack);
                 setContainerItem(ped, 0, ItemStack.EMPTY);
                 syncBlockEntity(ped);
-            } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", e); }
+            } catch (Exception e) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", e); }
         }
     }
 
@@ -1931,7 +1930,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
         if (stack.isEmpty()) return;
         ServerLevel level = resolveMachineLevel((ServerLevel) null);
         if (level == null || myPos == null) {
-            RSIntegrationMod.LOGGER.error(
+            RsiCore.LOGGER.error(
                     "[RSI-WR] Cannot place refund {} x{} — no level or machine pos; item retained in machine",
                     stack.getHoverName().getString(), stack.getCount());
             return;
@@ -1949,7 +1948,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
             f.setAccessible(true);
             return (ItemStackHandler) f.get(be);
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] Failed to get itemHandler from {}", be.getClass().getName(), e);
+            RsiCore.LOGGER.warn("[RSI-Batch-WR] Failed to get itemHandler from {}", be.getClass().getName(), e);
             return null;
         }
     }
@@ -1963,7 +1962,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
             f.setAccessible(true);
             return (ItemStackHandler) f.get(be);
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] Failed to get itemOutputHandler from {}", be.getClass().getName(), e);
+            RsiCore.LOGGER.warn("[RSI-Batch-WR] Failed to get itemOutputHandler from {}", be.getClass().getName(), e);
             return null;
         }
     }
@@ -2071,7 +2070,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
         try {
             Method m = Reflect.findMethod(recipe.getClass(), methodName, new Class<?>[0]);
             if (m != null) return (int) m.invoke(recipe);
-        } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-Batch-WR] Failed to read recipe {}", methodName, e); }
+        } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Batch-WR] Failed to read recipe {}", methodName, e); }
         return 0;
     }
 
@@ -2079,7 +2078,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
         try {
             Method m = Reflect.findMethod(recipe.getClass(), "getWissen", new Class<?>[0]);
             if (m != null) return (int) m.invoke(recipe);
-        } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-Batch-WR] Failed to read wissen cost", e); }
+        } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Batch-WR] Failed to read wissen cost", e); }
         return 0;
     }
 
@@ -2096,7 +2095,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
         try {
             Method m = Reflect.findMethod(be.getClass(), "getWissen", new Class<?>[0]);
             if (m != null) return (int) m.invoke(be);
-        } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-Batch-WR] Failed to read current wissen", e); }
+        } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Batch-WR] Failed to read current wissen", e); }
         // Fallback: try reading the public `wissen` field directly
         try {
             Field f = Reflect.findField(be.getClass(), "wissen").orElse(null);
@@ -2104,7 +2103,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
                 f.setAccessible(true);
                 return f.getInt(be);
             }
-        } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-Batch-WR] Failed to read wissen field", e); }
+        } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Batch-WR] Failed to read wissen field", e); }
         return -1; // can't determine — fail safe
     }
 
@@ -2116,7 +2115,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
                     field.setAccessible(true);
                     try {
                         return field.get(recipe);
-                    } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", e); }
+                    } catch (Exception e) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", e); }
                 }
             }
             clazz = clazz.getSuperclass();
@@ -2178,11 +2177,11 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
         try {
             Method m = Reflect.findMethod(be.getClass(), "getWissen", new Class<?>[0]);
             if (m != null) return (int) m.invoke(be);
-        } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-Batch-WR] readCurrentWissen method failed", e); }
+        } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Batch-WR] readCurrentWissen method failed", e); }
         try {
             Field f = Reflect.findField(be.getClass(), "wissen").orElse(null);
             if (f != null) { f.setAccessible(true); return f.getInt(be); }
-        } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-Batch-WR] readCurrentWissen field failed", e); }
+        } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Batch-WR] readCurrentWissen field failed", e); }
         return -1;
     }
 }

@@ -16,25 +16,25 @@ import java.util.UUID;
 /** RS SavedData 中只存轻量代理；没有租约的根代理不暴露可读写库存。 */
 public final class UnifiedDiskRoot implements IStorageDisk<ItemStack> {
     public static final ResourceLocation FACTORY_ID = new ResourceLocation("rs_integration", "unified");
-    private final UnifiedDiskManager manager;
+    private final UnifiedDiskHost manager;
     private final UUID id, worldId, owner;
     private final CompoundTag reference;
 
-    public UnifiedDiskRoot(UnifiedDiskManager manager, UUID id, UUID worldId, UUID owner) {
+    public UnifiedDiskRoot(UnifiedDiskHost manager, UUID id, UUID worldId, UUID owner) {
         this.manager = manager; this.id = id; this.worldId = worldId; this.owner = owner;
         reference = new CompoundTag();
         reference.putInt("Format", 1); reference.putUUID("Disk", id); reference.putUUID("World", worldId);
         if (owner != null) reference.putUUID("Owner", owner);
     }
 
-    public UnifiedDiskRoot(UnifiedDiskManager manager, CompoundTag reference) {
+    public UnifiedDiskRoot(UnifiedDiskHost manager, CompoundTag reference) {
         this.manager = manager; this.reference = reference.copy();
         id = reference.hasUUID("Disk") ? reference.getUUID("Disk") : null;
         worldId = reference.hasUUID("World") ? reference.getUUID("World") : null;
         owner = reference.hasUUID("Owner") ? reference.getUUID("Owner") : null;
     }
 
-    public UnifiedDiskManager manager() { return manager; }
+    public UnifiedDiskHost manager() { return manager; }
     public UUID id() { return id; }
     public UUID worldId() { return worldId; }
     public boolean compatible() { return id != null && worldId != null && reference.getInt("Format") == 1; }

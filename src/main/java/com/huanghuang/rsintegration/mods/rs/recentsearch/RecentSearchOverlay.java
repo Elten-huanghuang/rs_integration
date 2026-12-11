@@ -94,11 +94,12 @@ final class RecentSearchOverlay {
     }
 
     static void render(GuiGraphics graphics, Font font, SearchWidget field,
-                       Layout layout, int selectedIndex, int mouseX, int mouseY) {
+                       Layout layout, int selectedIndex, boolean currentFavorite,
+                       int mouseX, int mouseY) {
         graphics.pose().pushPose();
         graphics.pose().translate(0, 0, 450);
         try {
-            renderCurrentFavorite(graphics, field, layout, mouseX, mouseY);
+            renderCurrentFavorite(graphics, field, layout, currentFavorite, mouseX, mouseY);
             if (!layout.hasPanel()) {
                 renderTooltip(graphics, font, field, layout, mouseX, mouseY);
                 return;
@@ -220,7 +221,8 @@ final class RecentSearchOverlay {
     }
 
     private static void renderCurrentFavorite(GuiGraphics graphics, SearchWidget field,
-                                              Layout layout, int mouseX, int mouseY) {
+                                              Layout layout, boolean currentFavorite,
+                                              int mouseX, int mouseY) {
         if (!layout.favoritesEnabled() || field.getValue().isBlank()) return;
         boolean hovered = contains(mouseX, mouseY, layout.currentFavoriteX(),
                 layout.currentFavoriteY(), ACTION_SIZE, field.getHeight());
@@ -230,8 +232,7 @@ final class RecentSearchOverlay {
                 hovered ? 0xFFCFCFCF : PANEL_BACKGROUND);
         drawStar(graphics, layout.currentFavoriteX() + 1,
                 layout.currentFavoriteY() + 1,
-                RecentSearchClient.isCurrentQueryFavorite()
-                        ? FAVORITE_COLOR : FAVORITE_INACTIVE);
+                currentFavorite ? FAVORITE_COLOR : FAVORITE_INACTIVE);
     }
 
     private static void renderTooltip(GuiGraphics graphics, Font font, SearchWidget field,

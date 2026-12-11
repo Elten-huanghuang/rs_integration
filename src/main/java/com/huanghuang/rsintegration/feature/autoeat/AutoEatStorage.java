@@ -2,11 +2,11 @@ package com.huanghuang.rsintegration.feature.autoeat;
 
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.storage.StoragePermission;
-import com.huanghuang.rsintegration.storage.StorageRestockSupport;
+import com.huanghuang.rsintegration.storage.service.StorageRestockSupport;
 import com.huanghuang.rsintegration.storage.StorageSnapshot;
 import com.huanghuang.rsintegration.storage.StorageSnapshotResult;
 import com.huanghuang.rsintegration.storage.StoredItem;
-import com.huanghuang.rsintegration.util.PlayerUtils;
+import com.huanghuang.rsintegration.storage.transfer.PlayerUtils;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 
@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.Optional;
 
 /** 一键进食使用的通用存储视图。 */
-final class AutoEatStorage {
+public final class AutoEatStorage {
     private final CraftStorageEndpoint endpoint;
     private final StorageSnapshot snapshot;
 

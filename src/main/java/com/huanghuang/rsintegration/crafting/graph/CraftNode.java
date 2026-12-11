@@ -3,7 +3,7 @@ package com.huanghuang.rsintegration.crafting.graph;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
-import com.huanghuang.rsintegration.magic.MagicResourceCost;
+import com.huanghuang.rsintegration.magic.model.MagicResourceCost;
 
 import javax.annotation.Nullable;
 import java.util.List;

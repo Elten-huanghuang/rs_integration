@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.reflection.probes;
 
-import com.huanghuang.rsintegration.reflection.contract.ContractValidation;
+import com.huanghuang.rsintegration.reflection.contract.ContractRegistry;
 import com.huanghuang.rsintegration.reflection.contract.ReflectionContract;
 import com.huanghuang.rsintegration.util.ModIds;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -30,9 +30,9 @@ public final class CasualnessDelightReflection {
                 + className.substring(className.lastIndexOf('.') + 1);
         try {
             Field targetField = CasualnessDelightReflection.class.getDeclaredField(fieldName);
-            ContractValidation.register(new ReflectionContract(
+            ContractRegistry.register(new ReflectionContract(
                     ModIds.CASUALNESS_DELIGHT, description, className, false));
-            ContractValidation.registerTarget(description, targetField);
+            ContractRegistry.registerTarget(description, targetField);
         } catch (NoSuchFieldException e) {
             throw new RuntimeException("CasualnessDelightReflection field not found: " + fieldName, e);
         }

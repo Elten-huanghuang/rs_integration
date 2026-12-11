@@ -1,4 +1,5 @@
 package com.huanghuang.rsintegration.crafting;
+import com.huanghuang.rsintegration.crafting.runtime.StackPoolTransaction;
 
 import com.huanghuang.rsintegration.crafting.graph.MaterialBroker;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;

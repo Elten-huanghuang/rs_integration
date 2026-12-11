@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.feature.autoeat;
 
-final class AutoEatHungerPolicy {
+public final class AutoEatHungerPolicy {
 
     private AutoEatHungerPolicy() {}
 

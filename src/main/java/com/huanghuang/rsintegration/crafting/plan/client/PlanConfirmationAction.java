@@ -3,7 +3,7 @@ package com.huanghuang.rsintegration.crafting.plan.client;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.PreviewInventoryModel;
 /** 库存未知不等于路线失效；只有确实需要补全或改路时才发起新搜索。 */
-enum PlanConfirmationAction {
+public enum PlanConfirmationAction {
     CONFIRM(null, false),
     CHECK_STOCK("rsi.plan.inventory.check_confirm", false),
     FIND_ALTERNATIVE("rsi.plan.inventory.missing_confirm", true),

@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting.planning;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
 
-import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.api.RSICraftingMaterialSources;
 import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources;
@@ -12,10 +13,8 @@ import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponseDraft;
 import com.huanghuang.rsintegration.crafting.plan.PlanOutcome;
-import com.huanghuang.rsintegration.feature.resonance.bridge.ResonanceInventoryBridge;
-import com.huanghuang.rsintegration.mods.lychee.LycheeVirtualCatalysts;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftStorageEndpoints;
 import com.huanghuang.rsintegration.storage.StorageReference;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
 import com.huanghuang.rsintegration.network.binding.MachineFavoritesSavedData;
@@ -55,13 +54,13 @@ public final class PlanningStateValidator {
 
     public static boolean revalidate(ServerPlayer player, PlanningSnapshot snapshot,
                                      ResourceKey<Level> dimension, BlockPos lookupPos,
-                                     PlanRequestService requests) {
+                                     RequestGenerationGate requests) {
         return revalidate(player, snapshot, dimension, lookupPos, requests, null);
     }
 
     public static boolean revalidate(ServerPlayer player, PlanningSnapshot snapshot,
                                      ResourceKey<Level> dimension, BlockPos lookupPos,
-                                     PlanRequestService requests,
+                                     RequestGenerationGate requests,
                                      @Nullable StorageReference selectedReference) {
         if (player.hasDisconnected() || player.isRemoved()
                 || !CraftPlanningRevision.isCurrent(snapshot.recipeRevision())
@@ -131,7 +130,7 @@ public final class PlanningStateValidator {
                 return rejectState(snapshot, true, "unresolved-plan", "resolved", "unresolved");
             }
             if (quotedGraph != null) return revalidateInitialSupply(player, snapshot, endpoint, quotedGraph);
-            var shortage = MaterialSources.describeKnownInitialShortage(
+            var shortage = com.huanghuang.rsintegration.crafting.graph.InitialMaterialPlan.describeKnownInitialShortage(
                     player, endpoint, graph, snapshot.preferences().materialSources());
             if (shortage.isEmpty()) return ExecutionState.CURRENT;
             LOGGER.debug("[RSI-PlanValidation] 初始库存不足 recipe={} player={} {}",
@@ -242,7 +241,7 @@ public final class PlanningStateValidator {
     public static boolean revalidatePreview(ServerPlayer player, PlanningSnapshot snapshot,
                                             PlanResponseDraft draft,
                                             ResourceKey<Level> dimension, BlockPos lookupPos,
-                                            PlanRequestService requests,
+                                            RequestGenerationGate requests,
                                             @Nullable StorageReference selectedReference) {
         if (player.hasDisconnected() || player.isRemoved()
                 || !CraftPlanningRevision.isCurrent(snapshot.recipeRevision())
@@ -446,17 +445,28 @@ public final class PlanningStateValidator {
         return separator < 0 ? String.valueOf(fingerprint) : fingerprint.substring(0, separator);
     }
 
-    /** 生成所选存储网络的指纹，与后端实现无关。 */
+    /** 生成所选存储网络的指纹，与后端实现无关；使用顺序无关双累积混合哈希，避免 O(N log N) 排序与 toString。 */
     public static String networkFingerprint(@Nullable StorageReference reference,
                                              Map<StackKey, Long> available) {
-        int inventoryHash = 1;
-        for (Map.Entry<StackKey, Long> entry : available.entrySet().stream()
-                .sorted(Map.Entry.comparingByKey(Comparator.comparing(StackKey::toString))).toList()) {
-            inventoryHash = 31 * inventoryHash + entry.getKey().hashCode();
-            inventoryHash = 31 * inventoryHash + Long.hashCode(entry.getValue());
+        long sum = 0L;
+        long xor = 0L;
+        int count = 0;
+        for (Map.Entry<StackKey, Long> entry : available.entrySet()) {
+            long value = entry.getValue() == null ? 0L : entry.getValue();
+            long h = mix64(((long) entry.getKey().hashCode() << 32) ^ (value * 0x9E3779B97F4A7C15L));
+            sum += h;
+            xor ^= h;
+            count++;
         }
+        long combined = mix64(sum ^ Long.rotateLeft(xor, 19) ^ ((long) count * 0xBF58476D1CE4E5B9L));
         return (reference == null ? "none" : reference.backendId().value() + "@" + reference.networkId())
-                + ':' + Integer.toHexString(inventoryHash);
+                + ':' + Long.toHexString(combined);
+    }
+
+    private static long mix64(long z) {
+        z = (z ^ (z >>> 30)) * 0xBF58476D1CE4E5B9L;
+        z = (z ^ (z >>> 27)) * 0x94D049BB133111EBL;
+        return z ^ (z >>> 31);
     }
 
     @Nullable
@@ -505,6 +515,6 @@ public final class PlanningStateValidator {
      * 展示一个执行侧已经判定不可用的配方来源（例如树里是 Lychee、实际却走 Embers）。
      */
     private static int virtualCatalystMask(ServerPlayer player) {
-        return LycheeVirtualCatalysts.catalystMask(ResonanceInventoryBridge.getViews(player));
+        return VirtualCatalystHooks.combinedMask(player);
     }
 }

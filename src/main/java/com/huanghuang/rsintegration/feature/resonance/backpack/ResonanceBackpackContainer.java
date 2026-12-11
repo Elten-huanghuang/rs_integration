@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.feature.resonance.backpack;
 
-import com.huanghuang.rsintegration.ModItems;
+import com.huanghuang.rsintegration.core.RsiItems;
 import com.huanghuang.rsintegration.feature.resonance.api.ResonanceStorageMenu;
 import com.huanghuang.rsintegration.feature.resonance.api.ResonanceStorageView;
 import net.minecraft.network.FriendlyByteBuf;
@@ -16,6 +16,14 @@ import net.minecraft.world.item.ItemStack;
 import com.huanghuang.rsintegration.feature.resonance.api.ResonanceStackRules;
 
 public class ResonanceBackpackContainer extends AbstractContainerMenu implements ResonanceStorageMenu {
+    static {
+        registerAuthenticatedMenuCheck();
+    }
+
+    public static void registerAuthenticatedMenuCheck() {
+        com.huanghuang.rsintegration.network.RSIntegrationNetwork.registerAuthenticatedMenuCheck(
+                menu -> menu instanceof ResonanceBackpackContainer backpack && backpack.usesBackend("refinedstorage"));
+    }
 
     static final int DISK_SLOTS = 36;
     private static final int DISK_ROWS = 4;
@@ -26,7 +34,7 @@ public class ResonanceBackpackContainer extends AbstractContainerMenu implements
 
     public ResonanceBackpackContainer(int containerId, Inventory playerInv,
                                       ResonanceStorageView disk) {
-        this(containerId, playerInv, disk, ModItems.RESONANCE_BACKPACK.get());
+        this(containerId, playerInv, disk, RsiItems.RESONANCE_BACKPACK.get());
     }
 
     ResonanceBackpackContainer(int containerId, Inventory playerInv,
@@ -40,7 +48,7 @@ public class ResonanceBackpackContainer extends AbstractContainerMenu implements
 
     public ResonanceBackpackContainer(int containerId, Inventory playerInv,
                                       FriendlyByteBuf buf) {
-        super(ModItems.RESONANCE_BACKPACK.get(), containerId);
+        super(RsiItems.RESONANCE_BACKPACK.get(), containerId);
         this.disk = null;
         this.diskInventory = new SimpleContainer(DISK_SLOTS);
         layoutSlots(playerInv, false);

@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.jei.client;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.mods.apotheosis.ApotheosisGemCuttingCatalog;
 import com.huanghuang.rsintegration.mods.crockpot.BirdcageEggCatalog;
 import com.huanghuang.rsintegration.mods.pmmo.client.PmmoSalvageRecipe;
@@ -39,7 +39,7 @@ final class JeiRecipeIdentity {
     private static ResourceLocation unwrapJeiId(ResourceLocation id) {
         ResourceLocation normalized = RecipeIdNormalizer.normalize(id);
         if (id != null && !id.equals(normalized)) {
-            RSIntegrationMod.LOGGER.debug("[RSI-JEI-Mixin] unwrapJeiId: {} -> {}", id, normalized);
+            RsiCore.LOGGER.debug("[RSI-JEI-Mixin] unwrapJeiId: {} -> {}", id, normalized);
         }
         return normalized;
     }
@@ -79,7 +79,7 @@ final class JeiRecipeIdentity {
                     if (found instanceof Recipe<?> r) return r.getId();
                 }
             } catch (Throwable e) {
-                RSIntegrationMod.LOGGER.debug("[RSI-JEI-Mixin] Scroll Forge ID recovery failed", e);
+                RsiCore.LOGGER.debug("[RSI-JEI-Mixin] Scroll Forge ID recovery failed", e);
             }
             return null;
         }
@@ -100,7 +100,7 @@ final class JeiRecipeIdentity {
                     if (found instanceof Recipe<?> r) return r.getId();
                 }
             } catch (Throwable e) {
-                RSIntegrationMod.LOGGER.debug("[RSI-JEI-Mixin] Arcane Anvil ID recovery failed", e);
+                RsiCore.LOGGER.debug("[RSI-JEI-Mixin] Arcane Anvil ID recovery failed", e);
             }
             return null;
         }
@@ -129,7 +129,7 @@ final class JeiRecipeIdentity {
                 Object result = getRL.invoke(recipe);
                 if (result instanceof ResourceLocation id) return unwrapJeiId(id);
             }
-        } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-JEI-Mixin] getResourceLocation failed", e); }
+        } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-JEI-Mixin] getResourceLocation failed", e); }
 
         // FA-specific: Ritual is a Java Record stored in FARegistries.RITUAL custom registry
         if (className.startsWith("com.stal111.forbidden_arcanus")) {
@@ -159,7 +159,7 @@ final class JeiRecipeIdentity {
                     if (itemId != null) return new ResourceLocation("crabbersdelight", "crab_trap_loot/" + itemId.getNamespace() + "/" + itemId.getPath());
                 }
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.debug("[RSI-JEI-Mixin] CrabTrapRecipeWrapper getId failed", e);
+                RsiCore.LOGGER.debug("[RSI-JEI-Mixin] CrabTrapRecipeWrapper getId failed", e);
             }
             return null;
         }
@@ -180,7 +180,7 @@ final class JeiRecipeIdentity {
             if (brewingId != null) return brewingId;
         }
 
-        RSIntegrationMod.LOGGER.warn("[RSI-JEI-Mixin] getRecipeId failed for {} — no strategy succeeded", className);
+        RsiCore.LOGGER.warn("[RSI-JEI-Mixin] getRecipeId failed for {} — no strategy succeeded", className);
         return null;
     }
 
@@ -209,7 +209,7 @@ final class JeiRecipeIdentity {
                     .invoke(null, machine, output);
             return found instanceof Recipe<?> recipe ? recipe.getId() : null;
         } catch (Throwable e) {
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI-JEI-Mixin] Iron's Spell Books displayed-output ID recovery failed", e);
             return null;
         }
@@ -255,7 +255,7 @@ final class JeiRecipeIdentity {
             ItemStack output = firstStack(display, "getOutput", "getResult");
             return findBrewingCatalogId(input, reagent, output);
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-JEI-Mixin] brewing catalog ID lookup failed", e);
+            RsiCore.LOGGER.debug("[RSI-JEI-Mixin] brewing catalog ID lookup failed", e);
             return null;
         }
     }
@@ -309,7 +309,7 @@ final class JeiRecipeIdentity {
                 }
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-JEI-Mixin] TLM altar recipe ID lookup failed", e);
+            RsiCore.LOGGER.warn("[RSI-JEI-Mixin] TLM altar recipe ID lookup failed", e);
         }
         return null;
     }
@@ -337,7 +337,7 @@ final class JeiRecipeIdentity {
                     ? BirdcageEggCatalog.MEAT_EGG_ID
                     : BirdcageEggCatalog.MONSTER_MEAT_EGG_ID;
         } catch (ReflectiveOperationException e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-JEI-Mixin] Birdcage egg display ID recovery failed", e);
+            RsiCore.LOGGER.debug("[RSI-JEI-Mixin] Birdcage egg display ID recovery failed", e);
             return null;
         }
     }
@@ -353,7 +353,7 @@ final class JeiRecipeIdentity {
                 }
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-JEI-Mixin] getMarketEntryId failed", e);
+            RsiCore.LOGGER.debug("[RSI-JEI-Mixin] getMarketEntryId failed", e);
         }
         return null;
     }

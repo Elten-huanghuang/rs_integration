@@ -5,8 +5,8 @@ import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 
 import java.lang.reflect.Method;
 
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.NonNullList;
@@ -78,7 +78,7 @@ public final class EnchantalCoolerRecipeHandler extends AbstractRecipeHandler {
             Object value = method.invoke(recipe);
             if (value instanceof ItemStack stack && !stack.isEmpty()) return stack.copy();
         } catch (ReflectiveOperationException e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Recipe] Enchantal Cooler getContainer failed", e);
+            RsiCore.LOGGER.debug("[RSI-Recipe] Enchantal Cooler getContainer failed", e);
         }
         for (Class<?> type = recipe.getClass(); type != null; type = type.getSuperclass()) {
             try {
@@ -90,7 +90,7 @@ public final class EnchantalCoolerRecipeHandler extends AbstractRecipeHandler {
             } catch (NoSuchFieldException ignored) {
                 // Continue through compatibility subclasses.
             } catch (ReflectiveOperationException e) {
-                RSIntegrationMod.LOGGER.debug(
+                RsiCore.LOGGER.debug(
                         "[RSI-Recipe] Enchantal Cooler container field failed", e);
                 return ItemStack.EMPTY;
             }
@@ -138,7 +138,7 @@ public final class EnchantalCoolerRecipeHandler extends AbstractRecipeHandler {
             inputItemsField = c.getDeclaredField("inputItems");
             inputItemsField.setAccessible(true);
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Recipe] reflection probe failed", e);
+            RsiCore.LOGGER.debug("[RSI-Recipe] reflection probe failed", e);
         }
     }
 }

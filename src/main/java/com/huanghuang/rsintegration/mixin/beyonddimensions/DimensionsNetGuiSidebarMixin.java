@@ -1,9 +1,9 @@
 package com.huanghuang.rsintegration.mixin.beyonddimensions;
 
-import com.huanghuang.rsintegration.crafting.plan.client.PlanTooltips;
-import com.huanghuang.rsintegration.crafting.progress.ExecutionMonitorClient;
+import com.huanghuang.rsintegration.crafting.ui.PlanTooltips;
+import com.huanghuang.rsintegration.crafting.progress.client.ExecutionMonitorClient;
 import com.huanghuang.rsintegration.feature.autoeat.client.AutoEatClientEvents;
-import com.huanghuang.rsintegration.client.gui.CraftingUiStyle;
+import com.huanghuang.rsintegration.client.gui.style.CraftingUiStyle;
 import com.wintercogs.beyonddimensions.client.gui.widget.LeftButtonSidebar;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;

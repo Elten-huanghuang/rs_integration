@@ -37,7 +37,7 @@ public final class UnifiedDiskTooltipClient {
         }
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.player == null || minecraft.getConnection() == null
-                || !UnifiedDiskTooltipPackets.visible(minecraft.player, identity.world, identity.disk)) {
+                || !UnifiedDiskItem.visible(minecraft.player, identity.world, identity.disk)) {
             return new UnifiedDiskTooltip.View(null, true, expanded);
         }
         long now = System.nanoTime();

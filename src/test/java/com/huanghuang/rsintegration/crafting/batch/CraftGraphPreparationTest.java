@@ -1,13 +1,15 @@
 package com.huanghuang.rsintegration.crafting.batch;
+import com.huanghuang.rsintegration.crafting.service.CraftPlanningApplicationService;
+import com.huanghuang.rsintegration.crafting.service.CraftPureExecutionPlanner;
 
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Items;

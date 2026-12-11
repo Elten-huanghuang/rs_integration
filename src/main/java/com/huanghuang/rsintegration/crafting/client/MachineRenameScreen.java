@@ -3,15 +3,15 @@ package com.huanghuang.rsintegration.crafting.client;
 import com.huanghuang.rsintegration.client.gui.ControlCenterChrome;
 import com.huanghuang.rsintegration.client.gui.ControlCenterChrome.FlatButton;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
-import com.huanghuang.rsintegration.crafting.plan.client.PlanFlatEditBox;
-import com.huanghuang.rsintegration.crafting.plan.client.PlanTooltips;
-import com.huanghuang.rsintegration.crafting.plan.client.PlanUiDraw;
-import com.huanghuang.rsintegration.crafting.plan.client.PlanWorkspaceChrome;
+import com.huanghuang.rsintegration.crafting.ui.PlanFlatEditBox;
+import com.huanghuang.rsintegration.crafting.ui.PlanTooltips;
+import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
+import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceChrome;
 import com.huanghuang.rsintegration.machine.client.MachineDisplayNameResolver;
 import com.huanghuang.rsintegration.machine.client.MachineTabRenderer;
 import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
-import com.huanghuang.rsintegration.network.binding.BindingInfo;
-import com.huanghuang.rsintegration.network.binding.BindingStorage;
+import com.huanghuang.rsintegration.network.binding.model.BindingInfo;
+import com.huanghuang.rsintegration.network.binding.model.BindingStorage;
 import com.huanghuang.rsintegration.network.binding.MachineRenamePacket;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.util.SharedText;
@@ -136,7 +136,7 @@ final class MachineRenameScreen extends Screen {
         ItemStack icon = MachineTabRenderer.resolveIcon(machine);
         if (!icon.isEmpty()) FluidTokenRenderer.render(g, icon, panelX + 16, panelY + 46);
         String original = MachineDisplayNameResolver.defaultDisplayName(machine).getString();
-        String location = SharedText.DETAIL_PAIR.text(MachineManagementScreen.dimensionLabel(machine.dim()),
+        String location = SharedText.DETAIL_PAIR.text(SharedText.dimensionName(machine.dim()).getString(),
                 machine.pos().toShortString()).getString();
         g.drawString(font, PlanWorkspaceChrome.fitText(font, original, panelWidth - 54),
                 panelX + 42, panelY + 44, Color.TEXT.value(), false);

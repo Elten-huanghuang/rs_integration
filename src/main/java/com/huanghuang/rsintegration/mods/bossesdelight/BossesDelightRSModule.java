@@ -1,10 +1,10 @@
 package com.huanghuang.rsintegration.mods.bossesdelight;
+import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mods.IModIntegration;
 import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
-import com.huanghuang.rsintegration.mods.bossesdelight.BossesDelightRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.util.ModIds;
 import net.minecraftforge.common.ForgeConfigSpec;
@@ -35,7 +35,7 @@ public final class BossesDelightRSModule implements IModIntegration {
 
     @Override
     public void registerModType() {
-        ModType.register(ModIds.ID_BD_SOUL_COOKING_POT,
+        BatchDelegateRegistry.register(ModIds.ID_BD_SOUL_COOKING_POT,
                 new String[]{BossesDelightRecipeHandler.RECIPE_CLASS},
                 new String[]{"soul_cooking_pot"},
                 new String[]{ModIds.ID_BD_SOUL_COOKING_POT},

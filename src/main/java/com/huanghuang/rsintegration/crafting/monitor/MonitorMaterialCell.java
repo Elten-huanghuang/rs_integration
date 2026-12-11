@@ -2,10 +2,10 @@ package com.huanghuang.rsintegration.crafting.monitor;
 
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
-import com.huanghuang.rsintegration.crafting.plan.client.PlanTooltips;
-import com.huanghuang.rsintegration.crafting.plan.client.PlanUiDraw;
-import com.huanghuang.rsintegration.crafting.plan.client.PlanWorkspaceChrome;
-import com.huanghuang.rsintegration.crafting.progress.CraftMaterialView;
+import com.huanghuang.rsintegration.crafting.ui.PlanTooltips;
+import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
+import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceChrome;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftMaterialView;
 import com.huanghuang.rsintegration.crafting.quantity.CompactQuantityFormat;
 import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
 import net.minecraft.ChatFormatting;

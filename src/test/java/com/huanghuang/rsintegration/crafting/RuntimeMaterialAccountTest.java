@@ -1,4 +1,8 @@
 package com.huanghuang.rsintegration.crafting;
+import com.huanghuang.rsintegration.feature.resonance.bridge.ResonanceCraftingSource;
+import com.huanghuang.rsintegration.crafting.graph.InitialMaterialPlan;
+import com.huanghuang.rsintegration.crafting.runtime.GlobalMaterialCoordinator;
+import com.huanghuang.rsintegration.crafting.runtime.RuntimeMaterialAccount;
 
 import com.huanghuang.rsintegration.crafting.recovery.MaterialTransferAuditLedger;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
@@ -34,9 +38,9 @@ import com.huanghuang.rsintegration.storage.StorageSnapshotResult;
 import com.huanghuang.rsintegration.storage.StoredItem;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.huanghuang.rsintegration.crafting.recovery.FluidRecoveryStore;
-import com.huanghuang.rsintegration.crafting.recovery.FluidRecoveryDelivery;
+import com.huanghuang.rsintegration.crafting.recovery.delivery.FluidRecoveryDelivery;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
-import com.huanghuang.rsintegration.util.PlayerUtils;
+import com.huanghuang.rsintegration.storage.transfer.PlayerUtils;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
@@ -635,9 +639,9 @@ class RuntimeMaterialAccountTest extends BootstrapTest {
 
         try (var resonance = mockStatic(ResonanceCraftingSource.class)) {
             resonance.when(() -> ResonanceCraftingSource.viewsFor(endpoint, player)).thenReturn(List.of(view));
-            assertTrue(MaterialSources.describeKnownInitialShortage(player, endpoint, graph,
+            assertTrue(InitialMaterialPlan.describeKnownInitialShortage(player, endpoint, graph,
                     MaterialSourceSelection.ALL).isEmpty());
-            assertTrue(MaterialSources.describeKnownInitialShortage(player, endpoint, graph,
+            assertTrue(InitialMaterialPlan.describeKnownInitialShortage(player, endpoint, graph,
                     MaterialSourceSelection.ALL).isPresent());
         }
         verify(view, never()).extractExactView(anyInt(), any(), anyInt(), anyBoolean());
@@ -649,14 +653,14 @@ class RuntimeMaterialAccountTest extends BootstrapTest {
         var material = GOLD.toStack(1);
         var nativePlan = initialPlan(material, InputConsumption.consumed(), null);
         var quotedPlan = initialPlan(material, InputConsumption.consumed(), ResourceLocation.parse("test:quote"));
-        assertTrue(MaterialSources.describeKnownInitialShortage(player, endpoint, nativePlan,
+        assertTrue(InitialMaterialPlan.describeKnownInitialShortage(player, endpoint, nativePlan,
                 MaterialSourceSelection.ALL).isPresent());
-        assertTrue(MaterialSources.describeKnownInitialShortage(player, endpoint, quotedPlan,
+        assertTrue(InitialMaterialPlan.describeKnownInitialShortage(player, endpoint, quotedPlan,
                 MaterialSourceSelection.ALL).isEmpty());
 
         doReturn(StorageSnapshotResult.failure(StorageSnapshotStatus.FAILED, StorageDiagnosticCode.BACKEND_EXCEPTION))
                 .when(session).snapshotItems(eq(player), eq(Set.of(material.getItem())));
-        assertTrue(MaterialSources.describeKnownInitialShortage(player, endpoint, nativePlan,
+        assertTrue(InitialMaterialPlan.describeKnownInitialShortage(player, endpoint, nativePlan,
                 MaterialSourceSelection.ALL).isEmpty());
     }
 

@@ -4,7 +4,7 @@ import com.huanghuang.rsintegration.util.PinyinUtil;
 
 import java.util.Locale;
 
-final class MaterialSearchMatcher {
+public final class MaterialSearchMatcher {
 
     private MaterialSearchMatcher() {}
 

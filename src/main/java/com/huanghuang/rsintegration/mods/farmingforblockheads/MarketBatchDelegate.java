@@ -1,13 +1,13 @@
 package com.huanghuang.rsintegration.mods.farmingforblockheads;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
 import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs.Capture;
-import com.huanghuang.rsintegration.crafting.RecipeIndex.Entry;
+import com.huanghuang.rsintegration.recipe.model.RecipeCatalogEntry;
 import com.huanghuang.rsintegration.util.ModIds;
 import java.util.Collection;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.batch.VirtualExchangeBatchDelegate;
 import com.huanghuang.rsintegration.crafting.recipe.VirtualExchangeRecipe;
 import com.huanghuang.rsintegration.reflection.probes.FarmingForBlockheadsReflection;
@@ -51,7 +51,7 @@ public final class MarketBatchDelegate extends VirtualExchangeBatchDelegate {
             marketRegistryInstance = instanceField.get(null);
             available = marketRegistryInstance != null;
         } catch (Exception exception) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Market] MarketRegistry not available", exception);
+            RsiCore.LOGGER.debug("[RSI-Market] MarketRegistry not available", exception);
             available = false;
         }
     }
@@ -99,7 +99,7 @@ public final class MarketBatchDelegate extends VirtualExchangeBatchDelegate {
 
     private static void warnValidation(String reason, String format, Object... arguments) {
         if (VALIDATION_LOGS.allow(reason)) {
-            RSIntegrationMod.LOGGER.warn(format, arguments);
+            RsiCore.LOGGER.warn(format, arguments);
         }
     }
 
@@ -125,7 +125,7 @@ public final class MarketBatchDelegate extends VirtualExchangeBatchDelegate {
             Method getEntryById = Reflect.findMethod(registryClass,
                     "getEntryById", new Class<?>[]{UUID.class});
             if (getEntryById == null) {
-                RSIntegrationMod.LOGGER.warn("[RSI-Market] getEntryById method not found");
+                RsiCore.LOGGER.warn("[RSI-Market] getEntryById method not found");
                 return null;
             }
             Object entry = getEntryById.invoke(
@@ -133,7 +133,7 @@ public final class MarketBatchDelegate extends VirtualExchangeBatchDelegate {
                             ? null : marketRegistryInstance, entryId);
             return entry == null ? null : wrapEntry(entry);
         } catch (Exception exception) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Market] Failed to resolve entry {}", entryId, exception);
+            RsiCore.LOGGER.warn("[RSI-Market] Failed to resolve entry {}", entryId, exception);
             return null;
         }
     }
@@ -156,7 +156,7 @@ public final class MarketBatchDelegate extends VirtualExchangeBatchDelegate {
             if (output.isEmpty() || cost.isEmpty()) return null;
             return new MarketRecipeWrapper(entryId, output, cost);
         } catch (Exception exception) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Market] Failed to wrap entry", exception);
+            RsiCore.LOGGER.debug("[RSI-Market] Failed to wrap entry", exception);
             return null;
         }
     }
@@ -194,7 +194,7 @@ public final class MarketBatchDelegate extends VirtualExchangeBatchDelegate {
             if (!(wrapEntry(entry) instanceof MarketRecipeWrapper recipe)) return;
             ItemStack output = recipe.getResultItem(capture.level().registryAccess());
             if (ItemStack.isSameItem(output, recipe.costItem()) || !capture.seen().add(recipe.getId())) return;
-            var indexed = new Entry(recipe, ModType.FARMINGFORBLOCKHEADS_MARKET,
+            var indexed = new RecipeCatalogEntry(recipe, ModType.FARMINGFORBLOCKHEADS_MARKET,
                     ResourceLocation.fromNamespaceAndPath(ModIds.FARMINGFORBLOCKHEADS, "market"));
             capture.addDeterministicEntry(indexed, output);
         });

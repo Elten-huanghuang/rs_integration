@@ -7,7 +7,7 @@ import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponsePacket;
 import com.huanghuang.rsintegration.crafting.plan.PreviewInventoryModel;
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
-import com.huanghuang.rsintegration.client.recipe.JeiCraftingPlanContext;
+import com.huanghuang.rsintegration.client.recipe.screen.JeiCraftingPlanContext;
 import com.huanghuang.rsintegration.client.recipe.JeiNetworkItemCache;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import io.netty.buffer.Unpooled;
@@ -166,7 +166,7 @@ class PlanInventoryClientStateTest extends BootstrapTest {
         inventory.update(key, 4);
         assertEquals(PreviewInventoryModel.Status.MISSING, inventory.status());
         assertTrue(client.accept(new PlanInventoryUpdatePacket(10, 11, 1, true,
-                inventory.status(), 0, 1, inventory.drain(true))));
+                inventory.status(), 0, 1, PlanInventoryUpdatePacket.entries(inventory.drain(true)))));
         var shortages = MissingMaterialBookmarkList.textEntries(client.view());
         assertEquals(1, shortages.size());
         assertEquals(Items.WHEAT, shortages.get(0).bookmark().getItem());
@@ -174,13 +174,13 @@ class PlanInventoryClientStateTest extends BootstrapTest {
 
         inventory.update(key, 5);
         assertTrue(client.accept(new PlanInventoryUpdatePacket(10, 11, 2, false,
-                inventory.status(), 0, 1, inventory.drain(false))));
+                inventory.status(), 0, 1, PlanInventoryUpdatePacket.entries(inventory.drain(false)))));
         assertEquals(2, MissingMaterialBookmarkList.textEntries(client.view()).get(0).missingCount());
 
         inventory.update(key, 7);
         assertEquals(PreviewInventoryModel.Status.REPLAN, inventory.status());
         assertTrue(client.accept(new PlanInventoryUpdatePacket(10, 11, 3, false,
-                inventory.status(), 0, 1, inventory.drain(false))));
+                inventory.status(), 0, 1, PlanInventoryUpdatePacket.entries(inventory.drain(false)))));
         assertTrue(MissingMaterialBookmarkList.textEntries(client.view()).isEmpty());
         assertTrue(MissingMaterialBookmarkList.unitemizedShortages(preview).isEmpty());
     }
@@ -198,13 +198,13 @@ class PlanInventoryClientStateTest extends BootstrapTest {
 
         assertEquals(PreviewInventoryModel.Status.MISSING, inventory.status());
         assertTrue(client.accept(new PlanInventoryUpdatePacket(10, 11, 1, true,
-                inventory.status(), 0, 1, inventory.drain(true))));
+                inventory.status(), 0, 1, PlanInventoryUpdatePacket.entries(inventory.drain(true)))));
         assertEquals(10, client.view().materials().get(material).missingCount());
 
         inventory.update(material, 10);
         assertEquals(PreviewInventoryModel.Status.REPLAN, inventory.status());
         assertTrue(client.accept(new PlanInventoryUpdatePacket(10, 11, 2, false,
-                inventory.status(), 0, 1, inventory.drain(false))));
+                inventory.status(), 0, 1, PlanInventoryUpdatePacket.entries(inventory.drain(false)))));
         assertTrue(MissingMaterialBookmarkList.textEntries(client.view()).isEmpty());
     }
 

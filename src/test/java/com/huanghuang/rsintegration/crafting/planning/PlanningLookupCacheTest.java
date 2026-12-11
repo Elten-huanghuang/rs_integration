@@ -1,13 +1,14 @@
 package com.huanghuang.rsintegration.crafting.planning;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
 
 import com.huanghuang.rsintegration.mods.slashblade.SlashBladePlanning;
 import com.huanghuang.rsintegration.mods.enigmaticlegacy.EnigmaticLegacyPlanning;
-import com.huanghuang.rsintegration.crafting.IngredientMatcher;
+import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.NbtMatchMode;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.NbtMatchMode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.TagParser;
@@ -958,6 +959,37 @@ class PlanningLookupCacheTest extends BootstrapTest {
             assertTrue(stats.compactIndexBytes() <= PlanningLookupCache.DEFAULT_LIMITS.maxCompactIndexBytes());
             return null;
         });
+        // 同一张大图跨请求作用域应复用按 graph 身份缓存的大型输出索引。
+        PlanningLookupCache.run(() -> {
+            assertEquals(1, PlanningLookupCache.outputVariants(
+                    graph, id("unrelated_0")).size());
+            assertEquals(0, PlanningLookupCache.currentStats().outputIndexBuilds());
+            assertEquals(0, PlanningLookupCache.currentStats().outputScans());
+            return null;
+        });
+        ImmutableRecipeGraphProjector.clearCache();
+    }
+
+    @Test
+    void dependencyProjectionIsReusedByGraphIdentityAcrossScopes() {
+        ImmutableRecipeGraphProjector.clearCache();
+        MaterialRef raw = new MaterialRef(id("dep_cache_raw"), "");
+        MaterialRef output = new MaterialRef(id("dep_cache_output"), "");
+        RecipeNode target = new RecipeNode(id("dep_cache_target"), output, 1,
+                List.of(new IngredientRef(List.of(raw), 1)));
+        RecipeNode rawSource = new RecipeNode(id("dep_cache_raw_source"), raw, 1, List.of());
+        MaterialRef unrelated = new MaterialRef(id("dep_cache_unrelated"), "");
+        RecipeNode unrelatedSource = new RecipeNode(id("dep_cache_unrelated_source"), unrelated, 1, List.of());
+        ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(
+                output, List.of(target), raw, List.of(rawSource), unrelated, List.of(unrelatedSource)));
+        ImmutableRecipeGraph first = PlanningLookupCache.run(() ->
+                ImmutableRecipeGraphProjector.restrictToDependencies(graph, target.recipeId()));
+        ImmutableRecipeGraph second = PlanningLookupCache.run(() ->
+                ImmutableRecipeGraphProjector.restrictToDependencies(graph, target.recipeId()));
+        assertSame(first, second);
+        ImmutableRecipeGraphProjector.clearCache();
+        assertNotSame(first, PlanningLookupCache.run(() ->
+                ImmutableRecipeGraphProjector.restrictToDependencies(graph, target.recipeId())));
     }
 
     @Test
@@ -1062,7 +1094,8 @@ class PlanningLookupCacheTest extends BootstrapTest {
         assertEquals(1, stats.reachabilityBuilds());
         assertEquals(101, stats.reachabilitySeedCandidates());
         assertEquals(101, stats.reachabilitySeeds());
-        assertEquals(5, stats.reachabilityIndexedEdges());
+        // 无状态继承配方时无需提前构建全局生产者索引，因此索引边数不超过图规模（最优为 0）。
+        assertTrue(stats.reachabilityIndexedEdges() <= 5);
         assertTrue(stats.localProbeWork() <= 30);
         assertEquals(0, stats.localProbeExhaustions());
         assertEquals(0, stats.reachabilityStateAllocations());

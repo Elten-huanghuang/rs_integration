@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mixin.jei;
 
-import com.huanghuang.rsintegration.client.recipe.JeiNetworkOverlayRenderer;
+import com.huanghuang.rsintegration.client.recipe.screen.JeiNetworkOverlayRenderer;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import mezz.jei.api.constants.VanillaTypes;

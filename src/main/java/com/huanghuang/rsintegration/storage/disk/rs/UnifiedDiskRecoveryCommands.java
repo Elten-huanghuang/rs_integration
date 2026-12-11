@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.storage.disk.rs;
 
-import com.huanghuang.rsintegration.ModItems;
+import com.huanghuang.rsintegration.core.RsiItems;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
@@ -66,7 +66,7 @@ public final class UnifiedDiskRecoveryCommands {
 
     static int recover(CommandSourceStack source, UUID id) throws CommandSyntaxException {
         ServerPlayer player = source.getPlayerOrException();
-        ItemStack replacement = new ItemStack(ModItems.UNIFIED_STORAGE_DISK.get());
+        ItemStack replacement = new ItemStack(RsiItems.UNIFIED_STORAGE_DISK.get());
         try {
             UnifiedDiskManager.get(source.getLevel()).restoreIdentity(id, replacement);
             if (!player.getInventory().add(replacement)) {

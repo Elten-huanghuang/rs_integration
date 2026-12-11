@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mods.goety.magic;
 
 import com.huanghuang.rsintegration.magic.MagicResourceEndpoint;
-import com.huanghuang.rsintegration.magic.MagicResourceKind;
+import com.huanghuang.rsintegration.magic.model.MagicResourceKind;
 
 import com.Polarice3.Goety.utils.SEHelper;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;

@@ -1,8 +1,9 @@
 package com.huanghuang.rsintegration.client.gui;
+import com.huanghuang.rsintegration.client.gui.style.CraftingUiStyle;
 
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
-import com.huanghuang.rsintegration.feature.uibackground.client.UiBackgroundStore;
-import com.huanghuang.rsintegration.feature.uibackground.client.UiBackgroundTarget;
+import com.huanghuang.rsintegration.client.gui.style.UiBackgroundStore;
+import com.huanghuang.rsintegration.client.gui.style.UiBackgroundTarget;
 import com.huanghuang.rsintegration.feature.uibackground.client.UiBackgroundTemplate;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -16,6 +17,10 @@ public final class CraftingThemeWheel {
         public boolean contains(double mouseX, double mouseY) {
             return mouseX >= x && mouseX < x + width && mouseY >= y && mouseY < y + height;
         }
+    }
+
+    static Component themeName(CraftingUiTheme theme) {
+        return Component.translatable("config.rs_integration.crafting_theme." + theme.name().toLowerCase(java.util.Locale.ROOT));
     }
 
     public record Layout(int x, int y, int radiusX, int radiusY, int cardWidth, int cardHeight) {
@@ -109,11 +114,11 @@ public final class CraftingThemeWheel {
         });
         for (int i = first; i < end; i++) {
             Card card = layout.card(i);
-            String name = CraftingUiStyle.fit(font, CraftingThemeButton.themeName(themes[i]).getString(), card.width - 10);
+            String name = CraftingUiStyle.fit(font, themeName(themes[i]).getString(), card.width - 10);
             centered(graphics, font, name, card.x + card.width / 2, card.y + card.height - 12,
                     i == highlighted ? 0xFFFFE6B1 : 0xFFDFE9F3);
         }
-        var lines = font.split(CraftingThemeButton.themeName(themes[highlighted]), 74);
+        var lines = font.split(themeName(themes[highlighted]), 74);
         int lineCount = Math.min(2, lines.size());
         int textY = layout.y - (lineCount > 1 ? 17 : 8);
         for (int i = 0; i < lineCount; i++) {

@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.mods.lychee;
+import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.batch.HandlerVirtualExchangeBatchDelegate;
 import com.huanghuang.rsintegration.mods.IModIntegration;
@@ -13,8 +14,8 @@ import java.util.List;
 public final class LycheeRSModule implements IModIntegration {
 
     public static final LycheeRSModule INSTANCE = new LycheeRSModule();
-    public static final String TYPE_ID = "lychee_item_inside_virtual";
-    public static final String BLOCK_INTERACTING_TYPE_ID = "lychee_block_interacting";
+    public static final String TYPE_ID = LycheeVirtualRecipeHandler.TYPE_ID;
+    public static final String BLOCK_INTERACTING_TYPE_ID = LycheeBlockInteractingRecipeHandler.BLOCK_INTERACTING_TYPE_ID;
 
     private LycheeRSModule() {}
 
@@ -26,10 +27,10 @@ public final class LycheeRSModule implements IModIntegration {
 
     @Override
     public void registerModType() {
-        ModType.registerVirtual(TYPE_ID,
+        BatchDelegateRegistry.registerVirtual(TYPE_ID,
                 new String[]{"snownee.lychee.item_inside.ItemInsideRecipe"},
                 HandlerVirtualExchangeBatchDelegate::new);
-        ModType.register(BLOCK_INTERACTING_TYPE_ID,
+        BatchDelegateRegistry.register(BLOCK_INTERACTING_TYPE_ID,
                 new String[]{"snownee.lychee.interaction.BlockInteractingRecipe"},
                 new String[]{"hydraulic_press"}, new String[0],
                 LycheeBlockInteractingBatchDelegate::new);
@@ -57,5 +58,7 @@ public final class LycheeRSModule implements IModIntegration {
     }
 
     @Override public void registerNetworkPackets() {}
-    @Override public void initCommon() {}
+    @Override public void initCommon() {
+        LycheeVirtualCatalysts.register();
+    }
 }

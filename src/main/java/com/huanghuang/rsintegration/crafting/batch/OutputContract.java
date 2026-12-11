@@ -2,7 +2,7 @@ package com.huanghuang.rsintegration.crafting.batch;
 
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.api.recipe.OutputSemantics;
-import com.huanghuang.rsintegration.crafting.graph.OutputProbability;
+import com.huanghuang.rsintegration.crafting.model.OutputProbability;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 
@@ -49,9 +49,9 @@ public record OutputContract(List<Port> ports) {
     }
 
     /** 缓冲派发已有发料计划时，按该计划建立产物账目。 */
-    public static OutputContract fromPlan(InputBufferPlan plan) {
-        if (plan == null || plan.outputs().isEmpty()) return none();
-        return new OutputContract(plan.outputs());
+    public static OutputContract fromPorts(List<Port> ports) {
+        if (ports == null || ports.isEmpty()) return none();
+        return new OutputContract(ports);
     }
 
     public record Port(

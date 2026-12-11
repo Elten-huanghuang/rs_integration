@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.crafting.plan.client;
 
-final class PlanQuantityControls {
+public final class PlanQuantityControls {
     static final int BUTTON_DEBOUNCE_TICKS = 4;
     static final int INPUT_DEBOUNCE_TICKS = 12;
 

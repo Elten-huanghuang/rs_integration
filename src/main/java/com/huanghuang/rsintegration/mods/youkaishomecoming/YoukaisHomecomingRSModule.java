@@ -1,19 +1,28 @@
 package com.huanghuang.rsintegration.mods.youkaishomecoming;
+import com.huanghuang.rsintegration.mods.youkaishomecoming.common.YoukaiRegistryIds;
+import com.huanghuang.rsintegration.mods.youkaishomecoming.common.YoukaisHomecomingRecipeHandler;
+import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
-import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks;
+import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.crafting.service.CraftPrerequisiteChecks;
 import com.huanghuang.rsintegration.mods.youkaishomecoming.moka.MokaPotBatchDelegate;
 import com.huanghuang.rsintegration.mods.youkaishomecoming.steamer.SteamerBatchDelegate;
 import com.huanghuang.rsintegration.mods.youkaishomecoming.ferment.FermentationTankBatchDelegate;
 import com.huanghuang.rsintegration.util.ModIds;
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.batch.GenericBatchDelegate;
 import com.huanghuang.rsintegration.mods.IModIntegration;
 import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.Recipe;
 import net.minecraftforge.common.ForgeConfigSpec;
 import net.minecraftforge.fml.DistExecutor;
 
+import java.lang.reflect.Method;
 import java.util.List;
 import java.util.function.Supplier;
 
@@ -22,6 +31,32 @@ public final class YoukaisHomecomingRSModule implements IModIntegration {
     public static final YoukaisHomecomingRSModule INSTANCE = new YoukaisHomecomingRSModule();
 
     private YoukaisHomecomingRSModule() {}
+
+    private static ModType classifyCookingPotRecipe(Recipe<?> recipe) {
+        if (!recipe.getClass().getName().startsWith("dev.xkmc.youkaishomecoming.content.pot.cooking.")) {
+            return null;
+        }
+        try {
+            Method getResult = recipe.getClass().getMethod("getResult");
+            ItemStack result = (ItemStack) getResult.invoke(recipe);
+            if (!result.isEmpty() && result.hasCraftingRemainingItem()) {
+                ItemStack container = result.getCraftingRemainingItem();
+                ResourceLocation key = BuiltInRegistries.ITEM.getKey(container.getItem());
+                if ("short_iron_pot".equals(key.getPath())) {
+                    return ModType.byId("youkaishomecoming_cooking_short");
+                }
+                if ("stockpot".equals(key.getPath())) {
+                    return ModType.byId("youkaishomecoming_cooking_large");
+                }
+                if ("small_iron_pot".equals(key.getPath())) {
+                    return ModType.byId("youkaishomecoming_cooking_small");
+                }
+            }
+        } catch (Exception e) {
+            RsiCore.LOGGER.warn("[RSI] Cooking pot recipe classification failed", e);
+        }
+        return ModType.byId("youkaishomecoming_cooking_small");
+    }
 
     @Override
     public ForgeConfigSpec.BooleanValue configFlag() {
@@ -41,21 +76,21 @@ public final class YoukaisHomecomingRSModule implements IModIntegration {
     @Override
     public void registerModType() {
         // ── Moka Pot ──
-        ModType.register("youkaishomecoming_moka",
+        BatchDelegateRegistry.register("youkaishomecoming_moka",
                 new String[]{"dev.xkmc.youkaishomecoming.content.pot.moka.MokaRecipe"},
                 new String[]{"moka_pot", "moka"},
                 new String[]{"youkaishomecoming_moka"},
-                ModType.delegateSupplier("com.huanghuang.rsintegration.mods.youkaishomecoming.moka.MokaPotBatchDelegate"));
+                BatchDelegateRegistry.delegateSupplier("com.huanghuang.rsintegration.mods.youkaishomecoming.moka.MokaPotBatchDelegate"));
         ModType.configureJei("youkaishomecoming_moka",
                 new String[][]{{"youkaishomecoming:moka"}},
                 new String[][]{{"dev.xkmc.youkaishomecoming.content.pot.moka.MokaRecipe", "youkaishomecoming_moka"}});
 
         // ── Fermentation Tank ──
-        ModType.register("youkaishomecoming_ferment",
+        BatchDelegateRegistry.register("youkaishomecoming_ferment",
                 new String[]{"dev.xkmc.youkaishomecoming.content.pot.ferment.SimpleFermentationRecipe"},
                 new String[]{"fermentation_tank"},
                 new String[]{"youkaishomecoming_ferment"},
-                ModType.delegateSupplier("com.huanghuang.rsintegration.mods.youkaishomecoming.ferment.FermentationTankBatchDelegate"));
+                BatchDelegateRegistry.delegateSupplier("com.huanghuang.rsintegration.mods.youkaishomecoming.ferment.FermentationTankBatchDelegate"));
         ModType.configureJei("youkaishomecoming_ferment",
                 new String[][]{
                         {"youkaishomecoming:ferment", "youkaishomecoming_ferment"},
@@ -64,11 +99,11 @@ public final class YoukaisHomecomingRSModule implements IModIntegration {
                 new String[][]{{"dev.xkmc.youkaishomecoming.content.pot.ferment.SimpleFermentationRecipe", "youkaishomecoming_ferment"}});
 
         // ── Steamer Pot ──
-        ModType.register("youkaishomecoming_steamer",
+        BatchDelegateRegistry.register("youkaishomecoming_steamer",
                 new String[]{"dev.xkmc.youkaishomecoming.content.pot.steamer.SteamingRecipe"},
                 new String[]{"steamer_pot", "steamer"},
                 new String[]{"youkaishomecoming_steamer"},
-                ModType.delegateSupplier("com.huanghuang.rsintegration.mods.youkaishomecoming.steamer.SteamerBatchDelegate"));
+                BatchDelegateRegistry.delegateSupplier("com.huanghuang.rsintegration.mods.youkaishomecoming.steamer.SteamerBatchDelegate"));
         ModType.configureJei("youkaishomecoming_steamer",
                 new String[][]{
                         {"youkaishomecoming:steaming", "youkaishomecoming_steamer"},
@@ -77,11 +112,11 @@ public final class YoukaisHomecomingRSModule implements IModIntegration {
                 new String[][]{{"dev.xkmc.youkaishomecoming.content.pot.steamer.SteamingRecipe", "youkaishomecoming_steamer"}});
 
         // ── Kettle ──
-        ModType.register("youkaishomecoming_kettle",
+        BatchDelegateRegistry.register("youkaishomecoming_kettle",
                 new String[]{"dev.xkmc.youkaishomecoming.content.pot.kettle.KettleRecipe"},
                 new String[]{"kettle"},
                 new String[]{"youkaishomecoming_kettle"},
-                ModType.delegateSupplier("com.huanghuang.rsintegration.mods.youkaishomecoming.kettle.KettleBatchDelegate"));
+                BatchDelegateRegistry.delegateSupplier("com.huanghuang.rsintegration.mods.youkaishomecoming.kettle.KettleBatchDelegate"));
         ModType.configureJei("youkaishomecoming_kettle",
                 new String[][]{
                         {"youkaishomecoming:kettle", "youkaishomecoming_kettle"},
@@ -94,11 +129,11 @@ public final class YoukaisHomecomingRSModule implements IModIntegration {
         // tell which pot a recipe needs — class-name prefix alone can't
         // distinguish them since all PotCookingRecipe subclasses share the
         // same package.
-        ModType.register("youkaishomecoming_cooking_small",
+        BatchDelegateRegistry.register("youkaishomecoming_cooking_small",
                 new String[]{"dev.xkmc.youkaishomecoming.content.pot.cooking."},
                 new String[]{"cooking_small"},
                 new String[]{"youkaishomecoming_cooking_small"},
-                ModType.delegateSupplier("com.huanghuang.rsintegration.mods.youkaishomecoming.cooking.SmallPotBatchDelegate"));
+                BatchDelegateRegistry.delegateSupplier("com.huanghuang.rsintegration.mods.youkaishomecoming.cooking.SmallPotBatchDelegate"));
         ModType.configureJei("youkaishomecoming_cooking_small",
                 new String[][]{
                         {"youkaishomecoming:pot_cooking", "youkaishomecoming_cooking_small"},
@@ -106,11 +141,11 @@ public final class YoukaisHomecomingRSModule implements IModIntegration {
                 },
                 new String[][]{{"dev.xkmc.youkaishomecoming.content.pot.cooking.", "youkaishomecoming_cooking_small"}});
 
-        ModType.register("youkaishomecoming_cooking_short",
+        BatchDelegateRegistry.register("youkaishomecoming_cooking_short",
                 new String[]{"dev.xkmc.youkaishomecoming.content.pot.cooking."},
                 new String[]{"cooking_short"},
                 new String[]{"youkaishomecoming_cooking_short"},
-                ModType.delegateSupplier("com.huanghuang.rsintegration.mods.youkaishomecoming.cooking.ShortPotBatchDelegate"));
+                BatchDelegateRegistry.delegateSupplier("com.huanghuang.rsintegration.mods.youkaishomecoming.cooking.ShortPotBatchDelegate"));
         ModType.configureJei("youkaishomecoming_cooking_short",
                 new String[][]{
                         {"youkaishomecoming:pot_cooking", "youkaishomecoming_cooking_short"},
@@ -118,24 +153,26 @@ public final class YoukaisHomecomingRSModule implements IModIntegration {
                 },
                 new String[][]{{"dev.xkmc.youkaishomecoming.content.pot.cooking.", "youkaishomecoming_cooking_short"}});
 
-        ModType.register("youkaishomecoming_cooking_large",
+        BatchDelegateRegistry.register("youkaishomecoming_cooking_large",
                 new String[]{"dev.xkmc.youkaishomecoming.content.pot.cooking."},
                 new String[]{"cooking_large", "stockpot"},
                 new String[]{"youkaishomecoming_cooking_large"},
-                ModType.delegateSupplier("com.huanghuang.rsintegration.mods.youkaishomecoming.cooking.LargePotBatchDelegate"));
+                BatchDelegateRegistry.delegateSupplier("com.huanghuang.rsintegration.mods.youkaishomecoming.cooking.LargePotBatchDelegate"));
         ModType.configureJei("youkaishomecoming_cooking_large",
                 new String[][]{
                         {"youkaishomecoming:pot_cooking", "youkaishomecoming_cooking_large"},
                         {"youkaisfeasts:stock_cooking", "youkaishomecoming_cooking_large"}
                 },
                 new String[][]{{"dev.xkmc.youkaishomecoming.content.pot.cooking.", "youkaishomecoming_cooking_large"}});
+        ModType.registerRecipeClassifier("youkaishomecoming_cooking_pot",
+                YoukaisHomecomingRSModule::classifyCookingPotRecipe);
 
         // ── Cuisine Board ──
-        ModType.register("youkaishomecoming_cuisine",
+        BatchDelegateRegistry.register("youkaishomecoming_cuisine",
                 new String[]{"dev.xkmc.youkaishomecoming.content.pot.table.recipe."},
                 new String[]{"cuisine_board"},
                 new String[]{"youkaishomecoming_cuisine"},
-                ModType.delegateSupplier("com.huanghuang.rsintegration.mods.youkaishomecoming.cuisine.CuisineBoardBatchDelegate"));
+                BatchDelegateRegistry.delegateSupplier("com.huanghuang.rsintegration.mods.youkaishomecoming.cuisine.CuisineBoardBatchDelegate"));
         ModType.configureJei("youkaishomecoming_cuisine",
                 new String[][]{
                         {"youkaishomecoming:cuisine", "youkaishomecoming_cuisine"},
@@ -144,7 +181,7 @@ public final class YoukaisHomecomingRSModule implements IModIntegration {
                 new String[][]{{"dev.xkmc.youkaishomecoming.content.pot.table.recipe.CuisineRecipe", "youkaishomecoming_cuisine"}});
 
         // ── General fallback ──
-        ModType.register("youkaishomecoming",
+        BatchDelegateRegistry.register("youkaishomecoming",
                 new String[]{"dev.xkmc.youkaishomecoming.content."},
                 new String[]{"youkaishomecoming"},
                 new String[0],

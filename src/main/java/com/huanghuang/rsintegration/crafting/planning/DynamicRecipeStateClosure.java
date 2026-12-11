@@ -1,10 +1,13 @@
 package com.huanghuang.rsintegration.crafting.planning;
+import com.huanghuang.rsintegration.crafting.planning.model.CooperativePlanningExecutor;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
+import com.huanghuang.rsintegration.crafting.planning.model.PlanningThreadContext;
 
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.NbtMatchMode;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.NbtMatchMode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
 import net.minecraft.resources.ResourceLocation;
 
 import javax.annotation.Nullable;
@@ -20,7 +23,7 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.TimeUnit;
 
 /** 只在请求内展开；配方 ID 不变，输出桶按完整的冻结输入绑定保留不同节点。 */
-final class DynamicRecipeStateClosure {
+public final class DynamicRecipeStateClosure {
     private DynamicRecipeStateClosure() {}
 
     static ImmutableRecipeGraph bind(
@@ -41,6 +44,11 @@ final class DynamicRecipeStateClosure {
                                      List<IngredientRef> roots, Budget budget) {
         return PlanningLookupCache.run(() -> {
             budget.check();
+            // 图中无任何冻结变体或状态继承配方时，直接 O(1) 跳过反向遍历与生产者索引构建。
+            if (graph.frozenVariants().isEmpty() && !graph.hasStatefulRecipes()) {
+                PlanningThreadContext.throwIfCancelled();
+                return graph;
+            }
             List<IngredientRef> normalized = PureDemandNormalizer.mergeEquivalent(roots);
             if (!graph.frozenVariants().isEmpty()) {
                 ImmutableRecipeGraph bound = expandFrozenVariants(graph, normalized, budget);
@@ -79,7 +87,7 @@ final class DynamicRecipeStateClosure {
                 MaterialRef wanted = demand.alternatives().get(i);
                 for (RecipeNode recipe : candidates.getOrDefault(wanted.itemId(), List.of())) {
                     budget.node();
-                    if (ImmutableRecipeGraphProjector.matchesAlternative(recipe.output(), wanted, demand.modeAt(i))
+                    if (RecipeMaterialProjection.matchesAlternative(recipe.output(), wanted, demand.modeAt(i))
                             && accepted.add(recipe)) {
                         pending.addAll(recipe.inputs());
                     }

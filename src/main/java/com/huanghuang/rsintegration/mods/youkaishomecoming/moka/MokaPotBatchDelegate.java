@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mods.youkaishomecoming.moka;
 
-import com.huanghuang.rsintegration.crafting.MaterialAccess;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
@@ -12,7 +12,7 @@ import java.util.Arrays;
 import java.lang.reflect.Modifier;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
@@ -24,7 +24,7 @@ import com.huanghuang.rsintegration.crafting.batch.ParallelBatchSizing;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mods.common.IdleInventoryEvacuator;
-import com.huanghuang.rsintegration.mods.youkaishomecoming.YoukaisHomecomingRecipeHandler;
+import com.huanghuang.rsintegration.mods.youkaishomecoming.common.YoukaisHomecomingRecipeHandler;
 import com.huanghuang.rsintegration.reflection.probes.YHKReflection;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -307,7 +307,7 @@ public final class MokaPotBatchDelegate extends AbstractBatchDelegate {
 
         BlockEntity be = myLevel.getBlockEntity(myPos);
         if (be == null || !isMokaBE(be)) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Moka] BE not found or not MokaBE at {} class={}",
+            RsiCore.LOGGER.warn("[RSI-Moka] BE not found or not MokaBE at {} class={}",
                     myPos, be != null ? be.getClass().getName() : "null");
             CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.machine_not_found"));
             forceChunkLoad(false);
@@ -317,7 +317,7 @@ public final class MokaPotBatchDelegate extends AbstractBatchDelegate {
         probeReflection();
 
         if (!isHeated(be)) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Moka] Not heated at {}", myPos);
+            RsiCore.LOGGER.debug("[RSI-Moka] Not heated at {}", myPos);
             CraftChatNotifier.sendError(player, Component.translatable("rsi.youkaishomecoming.no_heat"));
             forceChunkLoad(false);
             return false;
@@ -331,7 +331,7 @@ public final class MokaPotBatchDelegate extends AbstractBatchDelegate {
 
         IItemHandler handler = getInventory(be);
         if (handler == null || handler.getSlots() < INVENTORY_SIZE) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Moka] Inventory not found or too small: handler={} slots={}",
+            RsiCore.LOGGER.warn("[RSI-Moka] Inventory not found or too small: handler={} slots={}",
                     handler != null ? handler.getClass().getName() : "null",
                     handler != null ? handler.getSlots() : -1);
             forceChunkLoad(false);
@@ -343,7 +343,7 @@ public final class MokaPotBatchDelegate extends AbstractBatchDelegate {
         }
         int evacuated = evacuateIdleInventory(handler, getCookTime(be), this::refund);
         if (evacuated < 0) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Moka] Pot is busy or could not be cleared at {}", myPos);
+            RsiCore.LOGGER.warn("[RSI-Moka] Pot is busy or could not be cleared at {}", myPos);
             forceChunkLoad(false);
             return false;
         }
@@ -386,7 +386,7 @@ public final class MokaPotBatchDelegate extends AbstractBatchDelegate {
             }
             ItemStack remainder = handler.insertItem(i, mat.copy(), false);
             if (!remainder.isEmpty()) {
-                RSIntegrationMod.LOGGER.warn("[RSI-Moka] addItem rejected {} -- remainder={}",
+                RsiCore.LOGGER.warn("[RSI-Moka] addItem rejected {} -- remainder={}",
                         mat.getHoverName().getString(), remainder.getHoverName().getString());
                 rollbackPlacedInputs(handler, i + 1, !container.isEmpty());
                 be.setChanged();
@@ -556,7 +556,7 @@ public final class MokaPotBatchDelegate extends AbstractBatchDelegate {
         if (reflectionProbed) return;
         reflectionProbed = true;
         if (YHKReflection.mokaMakerBEClass == null) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Moka] YHKReflection moka probe not ready");
+            RsiCore.LOGGER.warn("[RSI-Moka] YHKReflection moka probe not ready");
             return;
         }
         try {
@@ -587,7 +587,7 @@ public final class MokaPotBatchDelegate extends AbstractBatchDelegate {
             if (isHeatedMethod != null) {
                 isHeatedMethod.setAccessible(true);
             } else {
-                RSIntegrationMod.LOGGER.warn("[RSI-Moka] isHeated method not found on {} hierarchy",
+                RsiCore.LOGGER.warn("[RSI-Moka] isHeated method not found on {} hierarchy",
                         YHKReflection.mokaMakerBEClass.getName());
             }
 
@@ -601,11 +601,11 @@ public final class MokaPotBatchDelegate extends AbstractBatchDelegate {
                     waterPropertyField = findFieldInHierarchy(YHKReflection.mokaMakerBlockClass, "WATER");
                     if (waterPropertyField != null) waterPropertyField.setAccessible(true);
                 } catch (Exception e) {
-                    RSIntegrationMod.LOGGER.warn("[RSI-MokaPot] WATER property reflection failed", e);
+                    RsiCore.LOGGER.warn("[RSI-MokaPot] WATER property reflection failed", e);
                 }
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Moka] Reflection probe failed", e);
+            RsiCore.LOGGER.warn("[RSI-Moka] Reflection probe failed", e);
         }
     }
 
@@ -659,7 +659,7 @@ public final class MokaPotBatchDelegate extends AbstractBatchDelegate {
                 inventoryField = YHKReflection.mokaMakerBEClass.getSuperclass().getDeclaredField("inventory");
                 inventoryField.setAccessible(true);
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn("[RSI-MokaPot] inventoryField access failed", e);
+                RsiCore.LOGGER.warn("[RSI-MokaPot] inventoryField access failed", e);
             }
         }
         if (inventoryField != null) {
@@ -667,7 +667,7 @@ public final class MokaPotBatchDelegate extends AbstractBatchDelegate {
                 Object val = inventoryField.get(be);
                 if (val instanceof IItemHandler h) return h;
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn("[RSI-MokaPot] inventoryField get failed", e);
+                RsiCore.LOGGER.warn("[RSI-MokaPot] inventoryField get failed", e);
             }
         }
         // Fallback: getInventory() public method (capability wrapper, ~7 slots)
@@ -675,7 +675,7 @@ public final class MokaPotBatchDelegate extends AbstractBatchDelegate {
             try {
                 return (IItemHandler) inventoryMethod.invoke(be);
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn("[RSI-MokaPot] inventoryMethod invoke failed", e);
+                RsiCore.LOGGER.warn("[RSI-MokaPot] inventoryMethod invoke failed", e);
             }
         }
         // Last resort: capability
@@ -695,7 +695,7 @@ public final class MokaPotBatchDelegate extends AbstractBatchDelegate {
                         myLevel, myPos);
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Moka] isHeated invoke failed", e);
+            RsiCore.LOGGER.debug("[RSI-Moka] isHeated invoke failed", e);
         }
         return true; // can't check, assume heated so we don't block
     }
@@ -706,7 +706,7 @@ public final class MokaPotBatchDelegate extends AbstractBatchDelegate {
             try {
                 return (ItemStack) addItemMethod.invoke(be, stack);
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn("[RSI-MokaPot] addItemMethod invoke failed", e);
+                RsiCore.LOGGER.warn("[RSI-MokaPot] addItemMethod invoke failed", e);
             }
         }
         // Fallback: insert into inventory directly
@@ -725,7 +725,7 @@ public final class MokaPotBatchDelegate extends AbstractBatchDelegate {
                 if (prop instanceof BooleanProperty bp && state.hasProperty(bp))
                     return state.getValue(bp);
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn("[RSI-MokaPot] hasWater reflection failed", e);
+                RsiCore.LOGGER.warn("[RSI-MokaPot] hasWater reflection failed", e);
             }
         }
         for (var prop : state.getProperties()) {
@@ -743,7 +743,7 @@ public final class MokaPotBatchDelegate extends AbstractBatchDelegate {
                     return myLevel.setBlock(myPos, state.setValue(bp, value), 3);
                 }
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn("[RSI-MokaPot] setWaterProperty reflection failed", e);
+                RsiCore.LOGGER.warn("[RSI-MokaPot] setWaterProperty reflection failed", e);
             }
         }
         for (var prop : state.getProperties()) {

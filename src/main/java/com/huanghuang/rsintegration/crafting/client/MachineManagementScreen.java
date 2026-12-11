@@ -4,20 +4,19 @@ import com.huanghuang.rsintegration.util.SharedText;
 import com.huanghuang.rsintegration.client.gui.ControlCenterChrome;
 import com.huanghuang.rsintegration.client.gui.ControlCenterChrome.FlatButton;
 import com.huanghuang.rsintegration.client.gui.ControlCenterChrome.NavTabButton;
-import com.huanghuang.rsintegration.client.gui.CraftingPanelBounds;
+import com.huanghuang.rsintegration.client.gui.style.CraftingPanelBounds;
 import com.huanghuang.rsintegration.client.gui.CraftingThemeButton;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
-import com.huanghuang.rsintegration.crafting.plan.client.PlanFlatEditBox;
-import com.huanghuang.rsintegration.crafting.plan.client.PlanScreenHost;
-import com.huanghuang.rsintegration.crafting.plan.client.PlanTooltips;
-import com.huanghuang.rsintegration.crafting.plan.client.PlanUiDraw;
-import com.huanghuang.rsintegration.crafting.plan.client.PlanWorkspaceChrome;
-import com.huanghuang.rsintegration.crafting.plan.client.PlanningTasksScreen;
-import com.huanghuang.rsintegration.crafting.progress.ExecutionMonitorClient;
-import com.huanghuang.rsintegration.crafting.progress.CraftProgressScreen;
-import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
+import com.huanghuang.rsintegration.crafting.ui.CraftWorkspaceNavigation;
+import com.huanghuang.rsintegration.crafting.ui.PlanBackgroundClient;
+import com.huanghuang.rsintegration.crafting.ui.PlanFlatEditBox;
+import com.huanghuang.rsintegration.crafting.ui.PlanScreenHost;
+import com.huanghuang.rsintegration.crafting.ui.PlanTooltips;
+import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
+import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceChrome;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressTracker;
-import com.huanghuang.rsintegration.feature.uibackground.client.UiBackgroundTarget;
+import com.huanghuang.rsintegration.client.gui.style.UiBackgroundTarget;
 import com.huanghuang.rsintegration.machine.client.MachineDisplayNameResolver;
 import com.huanghuang.rsintegration.machine.client.MachineEntryPolicy;
 import com.huanghuang.rsintegration.machine.client.MachinePreferenceClient;
@@ -25,7 +24,7 @@ import com.huanghuang.rsintegration.machine.client.MachineTabHandler;
 import com.huanghuang.rsintegration.machine.client.MachineTabRenderer;
 import com.huanghuang.rsintegration.machine.client.data.BindingCache;
 import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
-import com.huanghuang.rsintegration.network.binding.BindingInfo;
+import com.huanghuang.rsintegration.network.binding.model.BindingInfo;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -44,6 +43,16 @@ import java.util.List;
 
 /** 平铺的绑定机器中心：工业卡片、拼音搜索、状态筛选、改名、收藏/解绑，以及右键框选自动化黑名单。 */
 public final class MachineManagementScreen extends Screen implements CraftingPanelBounds {
+    static {
+        registerNavigation();
+    }
+
+    public static void registerNavigation() {
+        CraftWorkspaceNavigation.registerMachines(
+                (parent, host) -> new MachineManagementScreen(parent, View.ALL_BOUND, host),
+                () -> new MachineManagementScreen(null, View.GUI_ONLY),
+                MachineManagementScreen.class::isInstance);
+    }
     public enum View {
         GUI_ONLY,
         ALL_BOUND
@@ -171,7 +180,7 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
 
         plansButton = addRenderableWidget(new NavTabButton(nav.tabX(0), nav.tabY(), tabW, 20,
                 Component.translatable("rsi.planning.tasks.open"), false,
-                PlanningTasksScreen::taskCount, PlanningTasksScreen::hasAttentionPlans, b -> openPlans())
+                PlanBackgroundClient::taskCount, PlanBackgroundClient::hasAttentionPlans, b -> openPlans())
                 .tip(PlanTooltips.action(
                         "rsi.planning.tasks.open",
                         "rsi.control_center.nav.plans.body",
@@ -184,8 +193,7 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
                 host == null ? MachineManagementScreen::hasFailedExecution : host::rsi$monitorNeedsAttention,
                 b -> {
                     if (host != null) host.rsi$setPlanPage(null);
-                    else if (minecraft != null && parent instanceof CraftProgressScreen) minecraft.setScreen(parent);
-                    else if (minecraft != null) ExecutionMonitorClient.open();
+                    else if (minecraft != null) CraftWorkspaceNavigation.openMonitorOrReturn(parent);
                 })
                 .tip(PlanTooltips.action(
                         "rsi.planning.tasks.executions",
@@ -302,9 +310,9 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
     }
 
     private void openPlans() {
-        if (parent instanceof PlanningTasksScreen) showPage(parent);
+        if (CraftWorkspaceNavigation.isPlansScreen(parent)) showPage(parent);
         else if (host != null) host.rsi$openPlans();
-        else showPage(new PlanningTasksScreen(this));
+        else CraftWorkspaceNavigation.openPlansOrReturn(parent, this, this::showPage);
     }
 
     private void showPage(@Nullable Screen page) {

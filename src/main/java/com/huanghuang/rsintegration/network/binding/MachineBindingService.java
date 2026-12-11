@@ -1,6 +1,8 @@
 package com.huanghuang.rsintegration.network.binding;
+import com.huanghuang.rsintegration.network.binding.model.BindingStorage;
+import com.huanghuang.rsintegration.network.binding.model.MachineEndpointId;
 
-import com.huanghuang.rsintegration.util.PlayerUtils;
+import com.huanghuang.rsintegration.storage.transfer.PlayerUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
@@ -15,6 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 连接器 NBT 与服务端权威机器绑定索引之间的兼容门面。
@@ -24,6 +27,34 @@ import java.util.UUID;
  */
 public final class MachineBindingService {
     public static final String KEY_BOOK_ID = "rsi_binding_book_id";
+    private static final int CURIOS_PREPARE_INTERVAL_TICKS = 20;
+    private static final Map<UUID, CarriedScanState> CARRIED_SCAN_STATE = new ConcurrentHashMap<>();
+
+    private record CarriedScanState(int inventoryTimesChanged, long lastCuriosScanTick, boolean hasLegacyBindings) {}
+
+    static {
+        registerStorageDelegate();
+    }
+
+    public static void registerStorageDelegate() {
+        BindingStorage.registerDelegate(new BindingStorage.StoreDelegate() {
+            @Override public List<BindingStorage.BindingEntry> getBindings(MinecraftServer server, ItemStack stack) {
+                return MachineBindingService.getBindings(server, stack);
+            }
+            @Override public boolean addBinding(MinecraftServer server, ItemStack stack, ResourceLocation dim, BlockPos pos,
+                                                String blockKey, @Nullable String blockRegKey,
+                                                @Nullable ItemStack displayStack, @Nullable UUID ownerId) {
+                return MachineBindingService.addBinding(server, stack, dim, pos, blockKey, blockRegKey, displayStack, ownerId);
+            }
+            @Override public boolean removeBinding(MinecraftServer server, ItemStack stack, ResourceLocation dim, BlockPos pos) {
+                return MachineBindingService.removeBinding(server, stack, dim, pos);
+            }
+            @Override public boolean replaceBindingBlockKey(MinecraftServer server, ItemStack stack, ResourceLocation dim,
+                                                            BlockPos pos, String expectedBlockKey, String replacementBlockKey) {
+                return MachineBindingService.replaceBindingBlockKey(server, stack, dim, pos, expectedBlockKey, replacementBlockKey);
+            }
+        });
+    }
 
     private MachineBindingService() {}
 
@@ -164,20 +195,69 @@ public final class MachineBindingService {
 
     public static void prepareHeldBooks(ServerPlayer player) {
         if (player.server == null || !player.server.isSameThread()) return;
-        AltarBindingRegistry.forEachInventoryGroup(player, stacks -> {
-            for (ItemStack stack : stacks) prepareHeldBook(player, stack);
-        });
+        boolean[] legacy = {false};
+        for (ItemStack stack : com.huanghuang.rsintegration.storage.transfer.PlayerUtils.allCarriedStacks(player)) {
+            if (!stack.isEmpty() && prepareHeldBook(player, stack)) legacy[0] = true;
+        }
+        var inv = player.getInventory();
+        if (inv != null) {
+            CARRIED_SCAN_STATE.put(player.getUUID(), new CarriedScanState(
+                    inv.getTimesChanged(),
+                    player.server.getTickCount(),
+                    legacy[0]));
+        }
     }
 
-    public static void prepareHeldBook(ServerPlayer player, ItemStack stack) {
+    /** 仅在背包变化或达到 Curios 复查间隔时扫描，避免每 tick 全背包和反射开销。 */
+    public static void prepareHeldBooksIfNeeded(ServerPlayer player) {
+        if (player.server == null || !player.server.isSameThread()) return;
+        var inv = player.getInventory();
+        if (inv == null) {
+            prepareHeldBooks(player);
+            return;
+        }
+        int invChanged = inv.getTimesChanged();
+        long tick = player.server.getTickCount();
+        CarriedScanState prev = CARRIED_SCAN_STATE.get(player.getUUID());
+        if (prev != null && prev.inventoryTimesChanged() == invChanged
+                && tick - prev.lastCuriosScanTick() < CURIOS_PREPARE_INTERVAL_TICKS) {
+            return;
+        }
+        prepareHeldBooks(player);
+    }
+
+    /** 判断玩家背包是否可能含未迁移旧终端；已知干净且背包未变时 O(1) 跳过全背包扫描。 */
+    static boolean mayCarryLegacyBindings(ServerPlayer player) {
+        CarriedScanState state = CARRIED_SCAN_STATE.get(player.getUUID());
+        var inv = player.getInventory();
+        if (state == null || state.hasLegacyBindings() || inv == null) return true;
+        return state.inventoryTimesChanged() != inv.getTimesChanged();
+    }
+
+    static void clearPlayerState(UUID playerId) {
+        CARRIED_SCAN_STATE.remove(playerId);
+    }
+
+    static void clearAllState() {
+        CARRIED_SCAN_STATE.clear();
+    }
+
+    public static boolean prepareHeldBook(ServerPlayer player, ItemStack stack) {
         if (stack == null || stack.isEmpty() || !stack.hasTag()
-                || player.server == null || !player.server.isSameThread()) return;
+                || player.server == null || !player.server.isSameThread()) return false;
         CompoundTag tag = stack.getTag();
         if (tag.contains(BindingStorage.KEY_BINDINGS) || tag.contains("aec_bound_x")) {
-            if (!BindingStorage.readLegacyBindings(stack).isEmpty()) ensureBook(stack, player.server, player.getUUID());
-        } else if (bookId(stack) != null) {
-            MachineBindingSavedData.get(player.server).claimOwner(bookId(stack), player.getUUID());
+            if (!BindingStorage.readLegacyBindings(stack).isEmpty()) {
+                ensureBook(stack, player.server, player.getUUID());
+                return false;
+            }
+            return true;
         }
+        UUID id = bookId(stack);
+        if (id != null) {
+            MachineBindingSavedData.get(player.server).claimOwner(id, player.getUUID());
+        }
+        return false;
     }
 
     private static UUID ensureBook(ItemStack stack, MinecraftServer server,

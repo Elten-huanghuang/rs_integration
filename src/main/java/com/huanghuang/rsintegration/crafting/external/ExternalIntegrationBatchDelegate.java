@@ -1,4 +1,5 @@
 package com.huanghuang.rsintegration.crafting.external;
+import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
 import net.minecraft.core.RegistryAccess;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
@@ -62,17 +63,17 @@ import com.huanghuang.rsintegration.api.recipe.RecipeExecutionKind;
 import com.huanghuang.rsintegration.api.recipe.RecipeIntegration;
 import com.huanghuang.rsintegration.api.recipe.RecipeView;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
-import com.huanghuang.rsintegration.crafting.TaskFluidAccess;
-import com.huanghuang.rsintegration.crafting.MaterialMatcher;
-import com.huanghuang.rsintegration.crafting.progress.MachineCycleProgress;
-import com.huanghuang.rsintegration.crafting.batch.ReceivingMachineDelegate;
+import com.huanghuang.rsintegration.crafting.graph.TaskFluidAccess;
+import com.huanghuang.rsintegration.crafting.matcher.MaterialMatcher;
+import com.huanghuang.rsintegration.crafting.progress.model.MachineCycleProgress;
+import com.huanghuang.rsintegration.crafting.service.ReceivingMachineDelegate;
 import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;
 import com.huanghuang.rsintegration.crafting.batch.OperationStartContext;
 import com.huanghuang.rsintegration.crafting.batch.OutputAccounting;
 import com.huanghuang.rsintegration.crafting.batch.OutputContract;
 import com.huanghuang.rsintegration.crafting.batch.ParallelBatchSizing;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
-import com.huanghuang.rsintegration.crafting.graph.OutputProbability;
+import com.huanghuang.rsintegration.crafting.model.OutputProbability;
 import com.huanghuang.rsintegration.crafting.recovery.FluidRecoveryStore;
 import com.huanghuang.rsintegration.storage.StorageFluidKey;
 import com.huanghuang.rsintegration.storage.StorageFluidOperationResult;
@@ -125,6 +126,11 @@ import static com.huanghuang.rsintegration.util.ServerLevelLookup.resolveLevel;
  */
 public final class ExternalIntegrationBatchDelegate extends ReceivingMachineDelegate implements ProductionEvidence {
     private static final Logger LOGGER = LogManager.getLogger("RS Integration");
+    static {
+        com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry.registerDelegate(
+                com.huanghuang.rsintegration.registry.ModType.EXTERNAL_INTEGRATION,
+                ExternalIntegrationBatchDelegate::new);
+    }
     private final Supplier<RSIIntegrationApi> apiProvider;
     private final boolean retainChunks;
     private ServerLevel level;
@@ -134,7 +140,13 @@ public final class ExternalIntegrationBatchDelegate extends ReceivingMachineDele
     private RecipeView recipeView;
     private MachineIntegration machineIntegration;
     private MachineContext machineContext;
+    private MachineContext observeMachineContext;
     private MachineDescriptor descriptor;
+    private List<MachineItemPort> inputItemPorts = List.of();
+    private List<MachineItemPort> outputItemPorts = List.of();
+    private List<MachineFluidPort> inputFluidPorts = List.of();
+    private List<MachineFluidPort> outputFluidPorts = List.of();
+    private boolean allOutputsPermitEmpty;
     private MachineStateProvider stateProvider;
     private RecipeExecutionKind executionKind;
     private RecipeExecutionIntegration executionIntegration;
@@ -307,11 +319,17 @@ public final class ExternalIntegrationBatchDelegate extends ReceivingMachineDele
     @Override
     public boolean acceptsFixedOutput() {
         // 增量取出产物不等于机器安全结束，异步执行仍须可靠的结束信号。
-        return executionKind == RecipeExecutionKind.STANDARD_IO && recipeView != null && descriptor != null
-                && !recipeView.outputs().isEmpty()
-                && (stateProvider != null || descriptor.executionMode() == MachineExecutionMode.IMMEDIATE_ON_INSERT)
-                && recipeView.outputs().stream().noneMatch(output -> output.dynamicIdentity()
-                || output.sourceInputEntryId() != null);
+        if (executionKind != RecipeExecutionKind.STANDARD_IO || recipeView == null || descriptor == null
+                || recipeView.outputs().isEmpty()
+                || (stateProvider == null && descriptor.executionMode() != MachineExecutionMode.IMMEDIATE_ON_INSERT)) {
+            return false;
+        }
+        List<OutputDeclaration> outs = recipeView.outputs();
+        for (int i = 0, n = outs.size(); i < n; i++) {
+            OutputDeclaration output = outs.get(i);
+            if (output.dynamicIdentity() || output.sourceInputEntryId() != null) return false;
+        }
+        return true;
     }
 
     private void prepareReceptionBatch() {
@@ -563,11 +581,37 @@ public final class ExternalIntegrationBatchDelegate extends ReceivingMachineDele
             }
         }
         this.machinePos = pos.immutable();
+        this.observeMachineContext = new MachineContext(machine.id(), level, this.machinePos, null);
         this.recipe = found;
         this.recipeIntegration = recipeClaim.winner();
         this.recipeView = projection.view();
+        boolean permitEmpty = true;
+        List<OutputDeclaration> outs = this.recipeView.outputs();
+        for (int i = 0, n = outs.size(); i < n; i++) {
+            if (!outs.get(i).permitsEmptyResult()) {
+                permitEmpty = false;
+                break;
+            }
+        }
+        this.allOutputsPermitEmpty = permitEmpty;
         this.plannedBatchOperations = 1;
         this.descriptor = machineDescriptor;
+        List<MachineItemPort> inItems = new ArrayList<>();
+        List<MachineItemPort> outItems = new ArrayList<>();
+        for (MachineItemPort port : machineDescriptor.itemPorts()) {
+            if (port.direction() == InputOutputAccess.INPUT) inItems.add(port);
+            else if (port.direction() == InputOutputAccess.OUTPUT) outItems.add(port);
+        }
+        this.inputItemPorts = List.copyOf(inItems);
+        this.outputItemPorts = List.copyOf(outItems);
+        List<MachineFluidPort> inFluids = new ArrayList<>();
+        List<MachineFluidPort> outFluids = new ArrayList<>();
+        for (MachineFluidPort port : machineDescriptor.fluidPorts()) {
+            if (port.direction() == InputOutputAccess.INPUT) inFluids.add(port);
+            else if (port.direction() == InputOutputAccess.OUTPUT) outFluids.add(port);
+        }
+        this.inputFluidPorts = List.copyOf(inFluids);
+        this.outputFluidPorts = List.copyOf(outFluids);
         this.stateProvider = provider;
         this.executionKind = executionKind;
         this.executionIntegration = custom;
@@ -673,29 +717,11 @@ public final class ExternalIntegrationBatchDelegate extends ReceivingMachineDele
             return failPreparedStart(
                     "prepared material list is incomplete");
         }
-        snapshotSlots(inputBaseline,
-                descriptor.itemPorts().stream()
-                        .filter(port -> port.direction() == InputOutputAccess.INPUT)
-                        .toList());
-        snapshotSlots(outputBaseline,
-                descriptor.itemPorts().stream()
-                        .filter(port -> port.direction() == InputOutputAccess.OUTPUT)
-                        .toList());
-        snapshotFluidSlots(
-                fluidInputBaseline,
-                descriptor.fluidPorts().stream()
-                        .filter(port ->
-                                port.direction() == InputOutputAccess.INPUT)
-                        .toList()
-        );
+        snapshotSlots(inputBaseline, inputItemPorts);
+        snapshotSlots(outputBaseline, outputItemPorts);
+        snapshotFluidSlots(fluidInputBaseline, inputFluidPorts);
         fluidInputSnapshotCaptured = true;
-        snapshotFluidSlots(
-                fluidOutputBaseline,
-                descriptor.fluidPorts().stream()
-                        .filter(port ->
-                                port.direction() == InputOutputAccess.OUTPUT)
-                        .toList()
-        );
+        snapshotFluidSlots(fluidOutputBaseline, outputFluidPorts);
         Map<SlotKey, Integer> consumedBaselineInputs =
                 new LinkedHashMap<>();
         if (!hasOutputCapacity(player)) {
@@ -781,15 +807,10 @@ public final class ExternalIntegrationBatchDelegate extends ReceivingMachineDele
         if (stateProvider != null) {
             MachineState state;
             try {
-                state = stateProvider.readState(
-                        new MachineContext(
-                                machineIntegration.id(),
-                                level,
-                                machinePos,
-                                null
-                        ),
-                        blockEntity
-                );
+                MachineContext ctx = observeMachineContext != null && observeMachineContext.level() == level
+                        ? observeMachineContext
+                        : new MachineContext(machineIntegration.id(), level, machinePos, null);
+                state = stateProvider.readState(ctx, blockEntity);
             } catch (RuntimeException | LinkageError exception) {
                 return failObservation(
                         "state provider failed: " + exception.getClass().getName());
@@ -839,7 +860,7 @@ public final class ExternalIntegrationBatchDelegate extends ReceivingMachineDele
                 && descriptor.executionMode()
                 == MachineExecutionMode.IMMEDIATE_ON_INSERT
                 && level.getGameTime() - startedAtTick > 1L) {
-            if (recipeView.outputs().stream().allMatch(OutputDeclaration::permitsEmptyResult)) {
+            if (allOutputsPermitEmpty) {
                 // 即时机器也必须确认消费已完成，不能把空输出槽当成完成信号。
                 return consumedInputsAreEmpty() ? doneObservation() : workingObservation();
             }

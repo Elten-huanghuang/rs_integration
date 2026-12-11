@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mixin.jei;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.plan.client.ClientRecipeExclusions;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
@@ -60,7 +60,7 @@ public abstract class RecipeBookmarkButtonControllerMixin {
             }
             bookmarked = bookmarks.contains(recipeBookmark);
         } else if (!ClientRecipeExclusions.toggle(recipeId)) {
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-JEI-Bookmark] 无法保存递归禁用偏好 recipe={}", recipeId);
         }
         cir.setReturnValue(true);

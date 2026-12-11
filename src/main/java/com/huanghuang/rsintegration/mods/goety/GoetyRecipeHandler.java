@@ -4,24 +4,22 @@ import com.huanghuang.rsintegration.recipe.AbstractRecipeHandler;
 
 import java.lang.reflect.Field;
 
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.mods.goety.GoetyDynamicRitualRecipe;
-import com.huanghuang.rsintegration.mods.goety.GoetyRitualPolicy;
 import com.huanghuang.rsintegration.util.Reflect;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
-import com.huanghuang.rsintegration.mods.goety.GoetyRSModule;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 
 public final class GoetyRecipeHandler extends AbstractRecipeHandler {
+    public static final String BRAZIER_TYPE_ID = "goety_brazier";
 
     private final String modTypeId;
     private final String supportedRecipeClass;
@@ -37,7 +35,7 @@ public final class GoetyRecipeHandler extends AbstractRecipeHandler {
 
     public static GoetyRecipeHandler brazier() {
         return new GoetyRecipeHandler(
-                GoetyRSModule.BRAZIER_TYPE_ID,
+                BRAZIER_TYPE_ID,
                 BRAZIER_CLASS);
     }
 
@@ -47,6 +45,11 @@ public final class GoetyRecipeHandler extends AbstractRecipeHandler {
                 .map(ritual -> GoetyRitualPolicy.classify(recipe, ritual)
                         == GoetyRitualPolicy.Execution.MANUAL_CONFIRMATION)
                 .orElse(true);
+    }
+
+    @Override
+    public boolean isManualConfirmationRecipe(Recipe<?> recipe) {
+        return requiresManualConfirmation(recipe);
     }
 
     @Override
@@ -185,7 +188,7 @@ public final class GoetyRecipeHandler extends AbstractRecipeHandler {
                     }
                 }
             }
-        } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-Goety] Ritual output probe failed", e); }
+        } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Goety] Ritual output probe failed", e); }
 
         // Scan fields for an output ItemStack
         Class<?> scan = recipe.getClass();
@@ -196,7 +199,7 @@ public final class GoetyRecipeHandler extends AbstractRecipeHandler {
                 try {
                     ItemStack s = (ItemStack) f.get(recipe);
                     if (s != null && !s.isEmpty()) return s.copy();
-                } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-Goety] Field probe {} failed", f.getName(), e); }
+                } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Goety] Field probe {} failed", f.getName(), e); }
             }
             scan = scan.getSuperclass();
         }
@@ -225,7 +228,7 @@ public final class GoetyRecipeHandler extends AbstractRecipeHandler {
                 if (act.isPresent() && act.get() instanceof Ingredient aing && !aing.isEmpty()) {
                     result.add(new IngredientSpec(aing, 1));
                 }
-            } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-Goety] getActivationItem probe failed", e); }
+            } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Goety] getActivationItem probe failed", e); }
         }
 
         return result.isEmpty() ? null : result;

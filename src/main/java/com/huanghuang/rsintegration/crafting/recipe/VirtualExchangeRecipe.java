@@ -20,4 +20,13 @@ public interface VirtualExchangeRecipe {
     default List<ItemStack> secondaryItems(RegistryAccess access) {
         return List.of();
     }
+
+    /** 是否为可走贸易站直接兑换计划快速路径的虚拟交易。 */
+    default boolean isDirectMarketTrade() {
+        return false;
+    }
+
+    default ItemStack directTradeCost() {
+        return ItemStack.EMPTY;
+    }
 }

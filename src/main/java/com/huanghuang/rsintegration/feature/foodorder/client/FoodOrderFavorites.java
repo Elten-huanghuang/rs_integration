@@ -18,7 +18,7 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 
 /** 收藏按物品 ID 保存在客户端，缺失模组的 ID 也保留，重进游戏不会丢失。 */
-final class FoodOrderFavorites {
+public final class FoodOrderFavorites {
     private static final int SCHEMA = 1;
     private static final int MAX_ENTRIES = 5000;
     private static final long MAX_FILE_BYTES = 1_048_576L;

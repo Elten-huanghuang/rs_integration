@@ -2,7 +2,7 @@ package com.huanghuang.rsintegration.feature.autoeat.client;
 
 import com.huanghuang.rsintegration.util.SharedText;
 import com.huanghuang.rsintegration.util.PinyinUtil;
-import com.huanghuang.rsintegration.feature.autoeat.AutoEatMode;
+import com.huanghuang.rsintegration.feature.autoeat.model.AutoEatMode;
 import com.huanghuang.rsintegration.feature.autoeat.network.UpdateBlacklistPacket;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import net.minecraft.client.gui.GuiGraphics;

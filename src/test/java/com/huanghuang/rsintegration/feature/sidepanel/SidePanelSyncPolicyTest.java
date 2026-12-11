@@ -1,4 +1,5 @@
 package com.huanghuang.rsintegration.feature.sidepanel;
+import com.huanghuang.rsintegration.feature.sidepanel.model.SidePanelSyncPolicy;
 
 import org.junit.jupiter.api.Test;
 

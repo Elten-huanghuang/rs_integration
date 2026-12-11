@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mods.cthulhucreatures;
 
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.recipe.AbstractRecipeHandler;
 import com.huanghuang.rsintegration.util.ModIds;
@@ -15,7 +15,8 @@ import java.lang.reflect.Method;
 import java.util.List;
 
 public final class FleshAltarRecipeHandler extends AbstractRecipeHandler {
-    public static final String RECIPE_CLASS = CthulhuCreaturesRSModule.PACKAGE + "FleshAltarRecipe";
+    public static final String PACKAGE = "cn.blockforge.generated.nirvanabossboss7206f.";
+    public static final String RECIPE_CLASS = PACKAGE + "FleshAltarRecipe";
 
     static {
         registerRecipePrefixes(FleshAltarRecipeHandler.class, RECIPE_CLASS);
@@ -50,7 +51,7 @@ public final class FleshAltarRecipeHandler extends AbstractRecipeHandler {
             return List.of(new IngredientSpec(ingredients.get(0), first),
                     new IngredientSpec(ingredients.get(1), second));
         } catch (ReflectiveOperationException | ClassCastException exception) {
-            RSIntegrationMod.LOGGER.warn("[RSI-FleshAltar] 无法读取祭坛配方数量 {}", recipe.getId(), exception);
+            RsiCore.LOGGER.warn("[RSI-FleshAltar] 无法读取祭坛配方数量 {}", recipe.getId(), exception);
             return null;
         }
     }

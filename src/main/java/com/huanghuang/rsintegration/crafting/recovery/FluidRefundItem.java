@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.crafting.recovery;
 
-import com.huanghuang.rsintegration.crafting.recovery.FluidVoucherRecovery.RestoreResult;
-import com.huanghuang.rsintegration.ModItems;
+import com.huanghuang.rsintegration.core.RsiItems;
+import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
@@ -22,17 +22,28 @@ import java.util.List;
 
 /** 玩家持有的流体退款物品：一个物品保存完整的流体 NBT 和 mB 数量。 */
 public final class FluidRefundItem extends Item {
+    public enum RestoreResult { STORED, PARTIAL, NO_SPACE, NO_PERMISSION, INVALID, UNAVAILABLE, UNKNOWN }
+
+    public interface VoucherHandler {
+        RestoreResult use(ServerPlayer player, ItemStack held);
+        @Nullable RestoreResult atBlock(ServerPlayer player, ItemStack held, BlockPos pos);
+    }
+
+    private static volatile VoucherHandler voucherHandler;
+
+    public static void installVoucherHandler(VoucherHandler handler) {        voucherHandler = handler;
+    }
+
     private static final String FLUID = "Fluid";
     private static final String NETWORK = "Network";
 
     public FluidRefundItem() { super(new Properties().stacksTo(1)); }
 
     public static ItemStack create(CompoundTag fluid, @Nullable String networkId) {
-        return create(ModItems.FLUID_REFUND.get(), fluid, networkId);
+        return create(RsiItems.FLUID_REFUND.get(), fluid, networkId);
     }
 
-    static ItemStack create(Item item, CompoundTag fluid, @Nullable String networkId) {
-        if (!fluid.contains("FluidName", Tag.TAG_STRING) || fluid.getInt("Amount") <= 0) {
+    public static ItemStack create(Item item, CompoundTag fluid, @Nullable String networkId) {        if (!fluid.contains("FluidName", Tag.TAG_STRING) || fluid.getInt("Amount") <= 0) {
             throw new IllegalArgumentException("流体退款缺少有效的身份或数量");
         }
         ItemStack result = new ItemStack(item);
@@ -65,7 +76,8 @@ public final class FluidRefundItem extends Item {
         if (!(player instanceof ServerPlayer serverPlayer)) {
             return InteractionResultHolder.sidedSuccess(held, level.isClientSide);
         }
-        RestoreResult result = FluidVoucherRecovery.use(serverPlayer, held);
+        VoucherHandler handler = voucherHandler;
+        RestoreResult result = handler == null ? RestoreResult.UNAVAILABLE : handler.use(serverPlayer, held);
         showResult(serverPlayer, result);
         return result == RestoreResult.UNAVAILABLE || result == RestoreResult.INVALID
                 ? InteractionResultHolder.fail(held) : InteractionResultHolder.consume(held);
@@ -74,21 +86,21 @@ public final class FluidRefundItem extends Item {
     @Override
     public InteractionResult useOn(UseOnContext context) {
         if (!(context.getPlayer() instanceof ServerPlayer player)) return InteractionResult.PASS;
-        RestoreResult result = FluidVoucherRecovery.atBlock(player, context.getItemInHand(), context.getClickedPos());
+        VoucherHandler handler = voucherHandler;
+        RestoreResult result = handler == null ? null : handler.atBlock(player, context.getItemInHand(), context.getClickedPos());
         if (result == null) return InteractionResult.PASS;
         showResult(player, result);
         return InteractionResult.CONSUME;
     }
 
-    static CompoundTag rawFluid(ItemStack stack) {
-        return stack.getTag() == null ? new CompoundTag() : stack.getTag().getCompound(FLUID);
+    public static CompoundTag rawFluid(ItemStack stack) {        return stack.getTag() == null ? new CompoundTag() : stack.getTag().getCompound(FLUID);
     }
 
     private static FluidStack fluid(ItemStack stack) {
         return FluidStack.loadFluidStackFromNBT(rawFluid(stack));
     }
 
-    static void showResult(ServerPlayer player, RestoreResult result) {
+    public static void showResult(ServerPlayer player, RestoreResult result) {
         String key = switch (result) {
             case STORED -> "rsi.fluid_recovery.item_stored";
             case PARTIAL -> "rsi.fluid_recovery.item_partial";

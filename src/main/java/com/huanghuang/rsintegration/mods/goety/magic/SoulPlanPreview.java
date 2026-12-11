@@ -1,7 +1,8 @@
 package com.huanghuang.rsintegration.mods.goety.magic;
+import com.huanghuang.rsintegration.magic.route.BdReservationBridge;
 
 import com.huanghuang.rsintegration.magic.MagicDiskStore;
-import com.huanghuang.rsintegration.magic.MagicResourceKind;
+import com.huanghuang.rsintegration.magic.model.MagicResourceKind;
 import com.huanghuang.rsintegration.magic.MagicResourceReservations;
 
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;

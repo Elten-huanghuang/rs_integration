@@ -1,4 +1,5 @@
 package com.huanghuang.rsintegration.crafting;
+import com.huanghuang.rsintegration.crafting.runtime.AsyncCraftChain;
 
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
@@ -21,7 +22,7 @@ import com.huanghuang.rsintegration.crafting.graph.NodeOutputAccumulator.Publica
 import com.huanghuang.rsintegration.crafting.graph.OutputDeclaration;
 import com.huanghuang.rsintegration.crafting.model.OutputKind;
 import com.huanghuang.rsintegration.crafting.graph.OutputPortId;
-import com.huanghuang.rsintegration.crafting.graph.OutputProbability;
+import com.huanghuang.rsintegration.crafting.model.OutputProbability;
 import com.huanghuang.rsintegration.crafting.graph.RootAllocation;
 import com.huanghuang.rsintegration.crafting.graph.RootDemand;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;

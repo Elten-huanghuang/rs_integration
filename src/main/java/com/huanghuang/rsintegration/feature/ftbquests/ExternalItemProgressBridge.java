@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.feature.ftbquests;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.util.ModIds;
@@ -29,9 +29,16 @@ public final class ExternalItemProgressBridge {
     private static volatile boolean enabled;
     private static boolean initialized;
 
+    static {
+        com.huanghuang.rsintegration.util.ExternalItemProgressHooks.register(
+                ExternalItemProgressBridge::enqueue, ExternalItemProgressBridge::enqueueCrafted);
+    }
+
     private ExternalItemProgressBridge() {}
 
     public static void initialize() {
+        com.huanghuang.rsintegration.util.ExternalItemProgressHooks.register(
+                ExternalItemProgressBridge::enqueue, ExternalItemProgressBridge::enqueueCrafted);
         initialized = true;
         refreshEnabled();
     }
@@ -44,9 +51,9 @@ public final class ExternalItemProgressBridge {
                 && !ModList.get().isLoaded(ModIds.YZZZ_OPTIMIZATION);
         if (!enabled) clearPending();
         if (enabled) {
-            RSIntegrationMod.LOGGER.info("Enabled FTB Quests progress for external and crafted RS insertions");
+            RsiCore.LOGGER.info("Enabled FTB Quests progress for external and crafted RS insertions");
         } else if (ModList.get().isLoaded(ModIds.YZZZ_OPTIMIZATION)) {
-            RSIntegrationMod.LOGGER.info("FTB external item progress disabled because yzzzoptimization already provides it");
+            RsiCore.LOGGER.info("FTB external item progress disabled because yzzzoptimization already provides it");
         }
     }
 
@@ -67,7 +74,7 @@ public final class ExternalItemProgressBridge {
         Map<MaterialKey, Long> playerPending = pending.computeIfAbsent(
                 playerId, ignored -> new LinkedHashMap<>());
         if (!playerPending.containsKey(key) && playerPending.size() >= MAX_PENDING_ITEMS_PER_PLAYER) {
-            RSIntegrationMod.LOGGER.warn("Dropping FTB progress item for {}: per-player queue limit reached",
+            RsiCore.LOGGER.warn("Dropping FTB progress item for {}: per-player queue limit reached",
                     player.getGameProfile().getName());
             return;
         }
@@ -77,7 +84,7 @@ public final class ExternalItemProgressBridge {
             UUID oldest = pending.keySet().iterator().next();
             pending.remove(oldest);
             deadlines.remove(oldest);
-            RSIntegrationMod.LOGGER.warn("Dropping oldest FTB progress queue: player limit reached");
+            RsiCore.LOGGER.warn("Dropping oldest FTB progress queue: player limit reached");
         }
     }
 
@@ -107,7 +114,7 @@ public final class ExternalItemProgressBridge {
             try {
                 FtbQuestExternalItemDetector.detect(player, playerEntry.getValue());
             } catch (LinkageError | RuntimeException exception) {
-                RSIntegrationMod.LOGGER.warn("Failed to apply external item progress for {}",
+                RsiCore.LOGGER.warn("Failed to apply external item progress for {}",
                         player.getGameProfile().getName(), exception);
             }
             EXTERNAL_DEADLINES.remove(playerId);
@@ -131,7 +138,7 @@ public final class ExternalItemProgressBridge {
                 FtbQuestCraftedItemDetector.detect(player, playerEntry.getValue());
                 FtbQuestExternalItemDetector.detect(player, playerEntry.getValue());
             } catch (LinkageError | RuntimeException exception) {
-                RSIntegrationMod.LOGGER.warn("Failed to apply crafted item progress for {}",
+                RsiCore.LOGGER.warn("Failed to apply crafted item progress for {}",
                         player.getGameProfile().getName(), exception);
             }
             CRAFTED_DEADLINES.remove(playerId);

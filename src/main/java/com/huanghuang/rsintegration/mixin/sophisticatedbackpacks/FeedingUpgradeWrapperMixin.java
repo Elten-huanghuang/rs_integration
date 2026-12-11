@@ -65,7 +65,13 @@ public abstract class FeedingUpgradeWrapperMixin
                                              CallbackInfoReturnable<Boolean> cir) {
         if (this.rsi$storageReference == null) return;
 
-        if (!(player instanceof ServerPlayer serverPlayer)) {
+        if (!(player instanceof ServerPlayer serverPlayer) || missingFood <= 0) {
+            cir.setReturnValue(false);
+            cir.cancel();
+            return;
+        }
+        FilterLogic filter = getFilterLogic();
+        if (filter == null) {
             cir.setReturnValue(false);
             cir.cancel();
             return;
@@ -83,12 +89,10 @@ public abstract class FeedingUpgradeWrapperMixin
             return;
         }
 
-        FilterLogic filter = getFilterLogic();
-        if (filter == null) {
-            cir.setReturnValue(false);
-            cir.cancel();
-            return;
-        }
+        boolean hurt = player.getHealth() < player.getMaxHealth() - 0.1F;
+        boolean feedWhenHurt = shouldFeedImmediatelyWhenHurt();
+        RSFeedingPolicy.HungerRule hungerRule = RSFeedingPolicy.HungerRule.valueOf(
+                getFeedAtHungerLevel().name());
 
         for (StoredItem storedItem : snapshotResult.snapshot().orElseThrow().items()) {
             ItemStack rsStack = storedItem.stack();
@@ -100,11 +104,8 @@ public abstract class FeedingUpgradeWrapperMixin
             if (foodProps == null || foodProps.getNutrition() <= 0) continue;
 
             int foodValue = foodProps.getNutrition();
-            boolean hurt = player.getHealth() < player.getMaxHealth() - 0.1F;
-            RSFeedingPolicy.HungerRule hungerRule = RSFeedingPolicy.HungerRule.valueOf(
-                    getFeedAtHungerLevel().name());
             if (!RSFeedingPolicy.canFeed(hungerRule, missingFood, foodValue,
-                    hurt, shouldFeedImmediatelyWhenHurt())) continue;
+                    hurt, feedWhenHurt)) continue;
 
             StorageOperationResult extraction = StorageBackpackUtils.extractExact(
                     session, serverPlayer, rsStack, 1, false);

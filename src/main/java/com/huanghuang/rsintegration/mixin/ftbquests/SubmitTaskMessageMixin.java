@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mixin.ftbquests;
 
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.feature.ftbquests.FtbQuestObjectId;
 import com.huanghuang.rsintegration.feature.ftbquests.NativeItemTaskSubmissionService;
 import dev.ftb.mods.ftbquests.net.SubmitTaskMessage;
@@ -44,7 +44,7 @@ public abstract class SubmitTaskMessageMixin {
             file.withPlayerContext(player, () -> handled[0] =
                     NativeItemTaskSubmissionService.handleExplicitSubmission(itemTask, data, player));
         } catch (RuntimeException | LinkageError exception) {
-            RSIntegrationMod.LOGGER.error(
+            RsiCore.LOGGER.error(
                     "[RSI-FTBQuests] Submission hook failed for task {}; continuing native packet",
                     FtbQuestObjectId.getId(task), exception);
         }

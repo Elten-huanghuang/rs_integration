@@ -2,7 +2,7 @@ package com.huanghuang.rsintegration.mixin.sophisticatedbackpacks;
 
 
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.util.TrackedNetworkInsertion;
+import com.huanghuang.rsintegration.storage.transfer.TrackedNetworkInsertion;
 import com.refinedmods.refinedstorage.api.network.INetwork;
 import com.refinedmods.refinedstorage.api.network.security.Permission;
 import com.refinedmods.refinedstorage.apiimpl.network.node.GridNetworkNode;

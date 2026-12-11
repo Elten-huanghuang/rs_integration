@@ -58,7 +58,7 @@ public record MachineAutomationBlockBatchPacket(List<MachineFavoriteKey> keys,
                     }
                 }
                 if (valid.isEmpty()) {
-                    MachineNetworkHandler.sendMachineFavoritesSync(player);
+                    MachineFavoritesSyncPacket.sendTo(player);
                     return;
                 }
                 int changed = MachineFavoritesSavedData.get(player.server)
@@ -71,7 +71,7 @@ public record MachineAutomationBlockBatchPacket(List<MachineFavoriteKey> keys,
                                     : "rsi.machine.automation_batch_enabled",
                             changed), true);
                 }
-                MachineNetworkHandler.sendMachineFavoritesSync(player);
+                MachineFavoritesSyncPacket.sendTo(player);
             });
         }
         context.setPacketHandled(true);

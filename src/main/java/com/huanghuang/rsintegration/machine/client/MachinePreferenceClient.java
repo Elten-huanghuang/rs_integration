@@ -3,8 +3,8 @@ package com.huanghuang.rsintegration.machine.client;
 
 
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
-import com.huanghuang.rsintegration.network.binding.BindingStorage;
-import com.huanghuang.rsintegration.network.binding.BindingInfo;
+import com.huanghuang.rsintegration.network.binding.model.BindingStorage;
+import com.huanghuang.rsintegration.network.binding.model.BindingInfo;
 import com.huanghuang.rsintegration.network.binding.MachineFavoriteKey;
 import com.huanghuang.rsintegration.network.machine.MachineAutomationBlockTogglePacket;
 import com.huanghuang.rsintegration.network.machine.MachineAutomationBlockBatchPacket;

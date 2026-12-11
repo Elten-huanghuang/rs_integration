@@ -1,10 +1,12 @@
 package com.huanghuang.rsintegration.crafting.planning;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
+import com.huanghuang.rsintegration.crafting.planning.model.PlanningThreadContext;
 
 import com.huanghuang.rsintegration.crafting.plan.MaxCraftableSearch;
 import com.huanghuang.rsintegration.crafting.plan.MaxCraftableSearch.Verdict;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
 import com.huanghuang.rsintegration.config.CraftingPlanningConfig;
 
 import java.util.List;
@@ -14,7 +16,7 @@ import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
 /** Runs the entire maximum search against one immutable snapshot and one worker task. */
-final class AsyncMaxCraftablePlanningService {
+public final class AsyncMaxCraftablePlanningService {
     private final AsyncPlanningCoordinator coordinator;
 
     AsyncMaxCraftablePlanningService(AsyncPlanningCoordinator coordinator) {

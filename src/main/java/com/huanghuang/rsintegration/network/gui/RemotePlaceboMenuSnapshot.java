@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.network.gui;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.level.Level;
@@ -46,7 +46,7 @@ public final class RemotePlaceboMenuSnapshot {
             if (blockEntity != null) blockEntity.setLevel(level);
             return blockEntity;
         } catch (RuntimeException exception) {
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-MachineGUI] Failed to construct client Placebo menu snapshot at {}",
                     pos, exception);
             return null;

@@ -1,7 +1,8 @@
 package com.huanghuang.rsintegration.crafting;
+import com.huanghuang.rsintegration.crafting.runtime.NetworkOutputReception;
 
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
-import com.huanghuang.rsintegration.storage.rs.RefinedStorageOutputReception;
+import com.huanghuang.rsintegration.crafting.runtime.RefinedStorageOutputReception;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.refinedmods.refinedstorage.api.network.INetwork;
 import com.refinedmods.refinedstorage.api.util.Action;

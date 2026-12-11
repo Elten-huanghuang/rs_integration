@@ -1,8 +1,8 @@
 package com.huanghuang.rsintegration.storage.rs;
 
 import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
-import com.huanghuang.rsintegration.util.InsertedStackDelta;
-import com.huanghuang.rsintegration.util.TrackedNetworkInsertion;
+import com.huanghuang.rsintegration.storage.transfer.InsertedStackDelta;
+import com.huanghuang.rsintegration.storage.transfer.TrackedNetworkInsertion;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 

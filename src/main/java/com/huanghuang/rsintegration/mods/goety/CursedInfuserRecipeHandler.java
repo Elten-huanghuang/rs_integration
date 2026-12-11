@@ -2,7 +2,7 @@ package com.huanghuang.rsintegration.mods.goety;
 
 import com.huanghuang.rsintegration.recipe.AbstractRecipeHandler;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.world.item.ItemStack;

@@ -1,11 +1,12 @@
 package com.huanghuang.rsintegration.crafting.plan.client;
+import com.huanghuang.rsintegration.crafting.ui.PlanBackgroundClient;
+import com.huanghuang.rsintegration.crafting.ui.PlanScreenHost;
+import com.huanghuang.rsintegration.crafting.ui.PlanningProgressTracker;
 
 import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnostic;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
-import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.crafting.progress.CraftClientChat;
-import com.huanghuang.rsintegration.feature.goety.client.GoetyRsiClient;
-import com.huanghuang.rsintegration.feature.goety.integration.BrewMaterialPlan;
+import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.crafting.ui.CraftClientChat;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.language.I18n;
@@ -47,7 +48,7 @@ public final class PlanResponseClientPacketHandler {
                 PlanBackgroundClient.detach(requestId);
             }
         }
-        RSIntegrationMod.LOGGER.debug(
+        RsiCore.LOGGER.debug(
                 "[RSI-PlanPkt] enqueueWork running on client thread: recipeId={}",
                 plan.recipeId());
         // 成功、失败和取消都必须结束本地 loading，不能只处理成功响应。
@@ -60,7 +61,7 @@ public final class PlanResponseClientPacketHandler {
             var mc = Minecraft.getInstance();
             // 页面内的候选切换必须把错误交回页面状态机，才能回滚这次草稿选择并
             // 重开原节点。旧实现只发聊天栏消息，pending 选择会永久残留。
-            CraftingPlanScreen existing = PlanScreenHost.currentPlan();
+            CraftingPlanScreen existing = CraftingPlanScreen.current();
             if (existing != null) {
                 if (existing.acceptResponse(requestId, plan)) return;
                 // 其他独立任务的失败仍需提示；已取消请求已在入口过滤。
@@ -170,24 +171,30 @@ public final class PlanResponseClientPacketHandler {
         return descriptionItemIds.get(descriptionId);
     }
 
+    private static final java.util.List<java.util.function.BiPredicate<PlanResponse, Long>> PLAN_INTERCEPTORS =
+            new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    public static void registerPlanInterceptor(java.util.function.BiPredicate<PlanResponse, Long> interceptor) {
+        if (interceptor != null && !PLAN_INTERCEPTORS.contains(interceptor)) PLAN_INTERCEPTORS.add(interceptor);
+    }
+
     private static void openScreen(PlanResponse plan, long requestId) {
-        if (BrewMaterialPlan.isTarget(plan.recipeId())) {
-            GoetyRsiClient.acceptPlan(plan, requestId);
-            return;
+        for (var interceptor : PLAN_INTERCEPTORS) {
+            if (interceptor.test(plan, requestId)) return;
         }
-        RSIntegrationMod.LOGGER.debug(
+        RsiCore.LOGGER.debug(
                 "[RSI-PlanPkt] openScreen called: success={} steps={} graphNodes={}",
                 plan.success(), plan.steps().size(),
                 plan.graph() != null ? plan.graph().nodes().size() : 0);
         var mc = Minecraft.getInstance();
         if (mc.player == null) {
-            RSIntegrationMod.LOGGER.warn("[RSI-PlanPkt] openScreen ABORT: mc.player is null");
+            RsiCore.LOGGER.warn("[RSI-PlanPkt] openScreen ABORT: mc.player is null");
             return;
         }
-        CraftingPlanScreen existing = PlanScreenHost.currentPlan();
+        CraftingPlanScreen existing = CraftingPlanScreen.current();
         if (existing != null) {
             // 页面按待处理请求校验响应；根节点切换后，响应 ID 会不同于旧方案。
-            RSIntegrationMod.LOGGER.debug("[RSI-PlanPkt] openScreen UPDATE: refreshing plan for {}",
+            RsiCore.LOGGER.debug("[RSI-PlanPkt] openScreen UPDATE: refreshing plan for {}",
                     plan.recipeId());
             if (existing.acceptResponse(requestId, plan)) return;
             PlanBackgroundClient.detach(requestId);
@@ -203,9 +210,9 @@ public final class PlanResponseClientPacketHandler {
         }
         try {
             mc.setScreen(new CraftingPlanScreen(plan, requestId));
-            RSIntegrationMod.LOGGER.debug("[RSI-PlanPkt] CraftingPlanScreen opened successfully");
+            RsiCore.LOGGER.debug("[RSI-PlanPkt] CraftingPlanScreen opened successfully");
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.error("[RSI-PlanPkt] Failed to open CraftingPlanScreen:", e);
+            RsiCore.LOGGER.error("[RSI-PlanPkt] Failed to open CraftingPlanScreen:", e);
         }
     }
 
@@ -215,7 +222,7 @@ public final class PlanResponseClientPacketHandler {
                 ? Component.literal(plan.targetName())
                 : plan.targetResult().getHoverName();
         CraftClientChat.sendRaw(PlanBackgroundClient.readyMessage(targetName, requestId));
-        RSIntegrationMod.LOGGER.debug(
+        RsiCore.LOGGER.debug(
                 "[RSI-PlanPkt] cached background plan: request={} recipe={}",
                 requestId, plan.recipeId());
         return true;

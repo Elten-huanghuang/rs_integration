@@ -1,15 +1,15 @@
 package com.huanghuang.rsintegration.recipe.catalog;
+import com.huanghuang.rsintegration.recipe.model.RecipeCatalogEntry;
 
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.crafting.RecipeIndex.Entry;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.crafting.model.CanonicalNbt;
 import com.huanghuang.rsintegration.crafting.model.MachineSlotBinding;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.NbtMatchMode;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.NbtMatchMode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
-import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
+import com.huanghuang.rsintegration.crafting.recipe.CraftingRecipeSupport;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.mojang.logging.LogUtils;
 import io.netty.buffer.Unpooled;
@@ -86,7 +86,7 @@ public final class NativeRecipeCatalogCache {
     }
 
     public record Key(ResourceLocation id, byte[] fingerprint) {}
-    public record Row(List<Map.Entry<Item, Entry>> entries, List<RecipeNode> nodes) {}
+    public record Row(List<Map.Entry<Item, RecipeCatalogEntry>> entries, List<RecipeNode> nodes) {}
     private record Slice(int offset, int length) {}
     private record Loaded(byte[] environment, byte[] payload, Map<ResourceLocation, Slice> index) {}
 
@@ -116,7 +116,7 @@ public final class NativeRecipeCatalogCache {
         }
         if (!hashStack(digest, recipe.getResultItem(registries))) return null;
         if (recipe instanceof CraftingRecipe crafting) {
-            var specs = RecipeIngredients.extractCraftingIngredientSpecs(crafting);
+            var specs = CraftingRecipeSupport.extractRawCraftingIngredientSpecs(crafting);
             hash(digest, Integer.toString(specs.size()));
             for (var spec : specs) {
                 hash(digest, spec.role().name());
@@ -186,7 +186,7 @@ public final class NativeRecipeCatalogCache {
         }
     }
 
-    public void remember(Key key, List<Map.Entry<Item, Entry>> entries, List<RecipeNode> nodes) {
+    public void remember(Key key, List<Map.Entry<Item, RecipeCatalogEntry>> entries, List<RecipeNode> nodes) {
         if (output == null || full || entries.isEmpty() && nodes.isEmpty()) return;
         try {
             var row = buffer(512, MAX_ROW_BYTES);
@@ -263,11 +263,11 @@ public final class NativeRecipeCatalogCache {
         }
     }
 
-    static boolean writeRow(FriendlyByteBuf buffer, List<Map.Entry<Item, Entry>> entries, List<RecipeNode> nodes) {
+    static boolean writeRow(FriendlyByteBuf buffer, List<Map.Entry<Item, RecipeCatalogEntry>> entries, List<RecipeNode> nodes) {
         writeSize(buffer, entries.size());
         for (var pair : entries) {
             buffer.writeResourceLocation(BuiltInRegistries.ITEM.getKey(pair.getKey()));
-            Entry entry = pair.getValue();
+            RecipeCatalogEntry entry = pair.getValue();
             buffer.writeUtf(entry.modType().id());
             buffer.writeResourceLocation(entry.recipeTypeId());
             buffer.writeBoolean(entry.nbtSensitive());
@@ -303,12 +303,12 @@ public final class NativeRecipeCatalogCache {
 
     static Row readRow(FriendlyByteBuf buffer, Recipe<?> recipe) {
         int entryCount = readSize(buffer);
-        List<Map.Entry<Item, Entry>> entries = new ArrayList<>(entryCount);
+        List<Map.Entry<Item, RecipeCatalogEntry>> entries = new ArrayList<>(entryCount);
         for (int i = 0; i < entryCount; i++) {
             Item output = BuiltInRegistries.ITEM.getOptional(buffer.readResourceLocation()).orElseThrow();
             ModType type = ModType.findById(buffer.readUtf());
             if (type == null) throw new IllegalArgumentException("未知的配方缓存类型");
-            entries.add(Map.entry(output, new Entry(recipe, type, buffer.readResourceLocation(), buffer.readBoolean())));
+            entries.add(Map.entry(output, new RecipeCatalogEntry(recipe, type, buffer.readResourceLocation(), buffer.readBoolean())));
         }
         int nodeCount = readSize(buffer);
         List<RecipeNode> nodes = new ArrayList<>(nodeCount);

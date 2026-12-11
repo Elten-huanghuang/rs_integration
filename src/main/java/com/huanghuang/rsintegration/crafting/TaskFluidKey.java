@@ -8,8 +8,8 @@ import net.minecraftforge.registries.ForgeRegistries;
 import java.util.Objects;
 
 /** 任务账户内部使用的类型化流体身份，数量不包含在键中。 */
-record TaskFluidKey(ResourceLocation fluidId, CompoundTag tag) {
-    TaskFluidKey {
+public record TaskFluidKey(ResourceLocation fluidId, CompoundTag tag) {
+    public TaskFluidKey {
         Objects.requireNonNull(fluidId, "fluidId");
         tag = tag == null ? new CompoundTag() : tag.copy();
     }
@@ -19,7 +19,7 @@ record TaskFluidKey(ResourceLocation fluidId, CompoundTag tag) {
         return tag.copy();
     }
 
-    static TaskFluidKey of(FluidStack stack) {
+    public static TaskFluidKey of(FluidStack stack) {
         Objects.requireNonNull(stack, "stack");
         if (stack.isEmpty()) throw new IllegalArgumentException("流体不能为空");
         ResourceLocation id = ForgeRegistries.FLUIDS.getKey(stack.getFluid());
@@ -27,7 +27,7 @@ record TaskFluidKey(ResourceLocation fluidId, CompoundTag tag) {
         return new TaskFluidKey(id, stack.getTag());
     }
 
-    FluidStack toStack(int amount) {
+    public FluidStack toStack(int amount) {
         if (amount <= 0) return FluidStack.EMPTY;
         var fluid = ForgeRegistries.FLUIDS.getValue(fluidId);
         if (fluid == null) return FluidStack.EMPTY;

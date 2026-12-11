@@ -37,17 +37,14 @@ public final class FluidContainerJeiRuntime implements ISimpleRecipeManagerPlugi
     @Nullable private List<FluidContainerRecipe> catalog;
     private int cursor;
 
-    FluidContainerJeiRuntime(IIngredientManager ingredients) {
-        items = ingredients.getIngredientHelper(VanillaTypes.ITEM_STACK);
+    public FluidContainerJeiRuntime(IIngredientManager ingredients) {        items = ingredients.getIngredientHelper(VanillaTypes.ITEM_STACK);
         fluids = ingredients.getIngredientHelper(ForgeTypes.FLUID_STACK);
     }
 
-    void start(IRecipeManager manager) {
-        this.manager = manager;
+    public void start(IRecipeManager manager) {        this.manager = manager;
     }
 
-    void stop() {
-        update(null);
+    public void stop() {        update(null);
         manager = null;
     }
 
@@ -62,8 +59,7 @@ public final class FluidContainerJeiRuntime implements ISimpleRecipeManagerPlugi
         }
     }
 
-    void update(@Nullable List<FluidContainerRecipe> ready) {
-        var type = FluidContainerRecipeCategory.TYPE;
+    public void update(@Nullable List<FluidContainerRecipe> ready) {        var type = FluidContainerRecipeCategory.TYPE;
         if (catalog != ready) {
             if (manager != null) manager.hideRecipeCategory(type);
             if (cursor != 0) completedRevision++;

@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.api.resonance;
 
+import com.huanghuang.rsintegration.api.ApiServiceRegistry;
 import com.huanghuang.rsintegration.api.ApiVersion;
 import net.minecraft.server.level.ServerPlayer;
 
@@ -27,6 +28,6 @@ public interface RSIResonanceApi {
     ResonanceResult<ResonanceInventory> openInventory(ServerPlayer player);
 
     static Optional<RSIResonanceApi> get() {
-        return RSIResonanceServices.current();
+        return ApiServiceRegistry.get(RSIResonanceApi.class);
     }
 }

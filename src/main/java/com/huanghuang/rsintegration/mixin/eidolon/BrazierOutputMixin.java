@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mixin.eidolon;
 
-import com.huanghuang.rsintegration.crafting.batch.NativeItemOutput;
+import com.huanghuang.rsintegration.crafting.service.NativeItemOutput;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.Unique;

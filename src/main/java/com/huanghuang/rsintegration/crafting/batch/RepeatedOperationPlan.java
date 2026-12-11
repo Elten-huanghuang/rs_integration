@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
-import com.huanghuang.rsintegration.crafting.IngredientMatcher;
+import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayList;

@@ -2,7 +2,7 @@ package com.huanghuang.rsintegration.mods.goety.magic;
 
 import com.huanghuang.rsintegration.magic.MagicResourceInteraction;
 import com.huanghuang.rsintegration.magic.MagicGridItemTransfer;
-import com.huanghuang.rsintegration.magic.MagicResourceKind;
+import com.huanghuang.rsintegration.magic.model.MagicResourceKind;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.storage.disk.core.UnifiedDiskCore;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;

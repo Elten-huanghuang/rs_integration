@@ -1,8 +1,8 @@
 package com.huanghuang.rsintegration.machine.client;
 
 import com.huanghuang.rsintegration.machine.client.data.BindingCache;
-import com.huanghuang.rsintegration.network.binding.BindingInfo;
-import com.huanghuang.rsintegration.network.binding.BindingStorage;
+import com.huanghuang.rsintegration.network.binding.model.BindingInfo;
+import com.huanghuang.rsintegration.network.binding.model.BindingStorage;
 import com.huanghuang.rsintegration.network.binding.MachineFavoriteKey;
 import java.util.List;
 import net.minecraft.core.BlockPos;

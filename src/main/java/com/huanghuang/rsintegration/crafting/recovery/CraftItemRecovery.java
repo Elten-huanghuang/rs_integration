@@ -1,8 +1,6 @@
 package com.huanghuang.rsintegration.crafting.recovery;
 
-import com.huanghuang.rsintegration.util.PlayerUtils;
-import com.huanghuang.rsintegration.crafting.recovery.MaterialTransferAuditLedger.Resolved;
-import com.huanghuang.rsintegration.crafting.recovery.MaterialTransferAuditLedger.RefundJournal;
+import com.huanghuang.rsintegration.util.inventory.PlayerInventorySupport;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.IntArrayTag;
 import net.minecraft.nbt.ListTag;
@@ -28,13 +26,13 @@ public final class CraftItemRecovery extends SavedData {
     private static final int MAX_CLAIM_STACKS = 64;
     private final Map<UUID, Deque<ItemStack>> pending = new LinkedHashMap<>();
     private final Set<UUID> processedRefundIds = new LinkedHashSet<>();
-    private RefundJournal refundJournal = new RefundJournal();
+    private RefundDecisionStore refundJournal = new RefundDecisionStore();
 
     public CraftItemRecovery() {
     }
 
     CraftItemRecovery(CompoundTag tag) {
-        refundJournal = new RefundJournal(tag);
+        refundJournal = new RefundDecisionStore(tag);
         ListTag entries = tag.getList("pending", Tag.TAG_COMPOUND);
         for (Tag value : entries) {
             CompoundTag entry = (CompoundTag) value;
@@ -87,15 +85,15 @@ public final class CraftItemRecovery extends SavedData {
         return true;
     }
 
-    @Nullable public Resolved refundDecision(UUID attemptId) { return refundJournal.decision(attemptId); }
-    public List<Resolved> refundDecisions() { return refundJournal.decisions(); }
+    @Nullable CompoundTag refundDecisionTag(UUID attemptId) { return refundJournal.decisionTag(attemptId); }
+    List<CompoundTag> refundDecisionTags() { return refundJournal.decisionTags(); }
 
     public boolean hasLegacyRefund(UUID attemptId) {
         return refundJournal.hasLegacyRefund(attemptId, processedRefundIds);
     }
 
-    public boolean lockRefundDecision(Resolved decision) {
-        if (!refundJournal.lock(decision, processedRefundIds)) return false;
+    boolean lockRefundDecisionTag(UUID attemptId, CompoundTag serializedDecision) {
+        if (!refundJournal.lock(attemptId, serializedDecision, processedRefundIds)) return false;
         setDirty();
         return true;
     }
@@ -109,7 +107,7 @@ public final class CraftItemRecovery extends SavedData {
             ItemStack stored = queue.peekFirst();
             ItemStack remainder;
             try {
-                remainder = PlayerUtils.insertIntoPlayerInventory(player, stored.copy());
+                remainder = PlayerInventorySupport.insertIntoPlayerInventory(player, stored.copy());
             } catch (RuntimeException ignored) {
                 break;
             }

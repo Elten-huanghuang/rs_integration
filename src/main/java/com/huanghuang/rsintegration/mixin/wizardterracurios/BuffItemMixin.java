@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mixin.wizardterracurios;
 
 import com.huanghuang.rsintegration.feature.resonance.bridge.ResonanceInventoryBridge;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.util.Reflect;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
@@ -39,7 +39,7 @@ public abstract class BuffItemMixin {
             try {
                 applyBuff.invoke(null, player, stack);
             } catch (ReflectiveOperationException | RuntimeException exception) {
-                RSIntegrationMod.LOGGER.debug(
+                RsiCore.LOGGER.debug(
                         "[RSI-WizardTerraCurios] Failed to apply resonance-disk buff", exception);
             }
         }

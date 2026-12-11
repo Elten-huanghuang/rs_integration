@@ -1,16 +1,14 @@
 package com.huanghuang.rsintegration.mods.forbidden;
+import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
 import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
 import net.minecraft.resources.ResourceLocation;
-import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks;
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.crafting.service.CraftPrerequisiteChecks;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mods.IModIntegration;
-import com.huanghuang.rsintegration.mods.ModCraftNetworkHandlers;
 import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
-import com.huanghuang.rsintegration.mods.forbidden.ClibanoRecipeHandler;
-import com.huanghuang.rsintegration.mods.forbidden.FaRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.util.ModIds;
 import net.minecraftforge.common.ForgeConfigSpec;
@@ -35,20 +33,20 @@ public final class FARSModule implements IModIntegration {
 
     @Override
     public void registerModType() {
-        ModType.register("forbidden_arcanus",
+        BatchDelegateRegistry.register("forbidden_arcanus",
                 new String[]{"com.stal111.forbidden_arcanus."},
                 new String[]{"forbidden_arcanus"},
                 new String[0],
-                ModType.delegateSupplier("com.huanghuang.rsintegration.mods.forbidden.FaBatchDelegate"));
+                BatchDelegateRegistry.delegateSupplier("com.huanghuang.rsintegration.mods.forbidden.FaBatchDelegate"));
         ModType.configureJei("forbidden_arcanus",
                 new String[][]{{"forbidden_arcanus:hephaestus_smithing", "hephaestus_forge"}, {"forbidden_arcanus:hephaestus_forge_upgrading", "hephaestus_forge"}, {"forbidden_arcanus:hephaestus_forge", "hephaestus_forge"}},
                 new String[][]{{"com.stal111.forbidden_arcanus.", "hephaestus_forge"}});
 
-        ModType.register(ModIds.ID_FA_CLIBANO,
+        BatchDelegateRegistry.register(ModIds.ID_FA_CLIBANO,
                 new String[]{"com.stal111.forbidden_arcanus.common.recipe.ClibanoRecipe"},
                 new String[]{"clibano"},
                 new String[]{ModIds.ID_FA_CLIBANO},
-                ModType.delegateSupplier("com.huanghuang.rsintegration.mods.forbidden.ClibanoBatchDelegate"));
+                BatchDelegateRegistry.delegateSupplier("com.huanghuang.rsintegration.mods.forbidden.ClibanoBatchDelegate"));
         ModType.configureJei(ModIds.ID_FA_CLIBANO,
                 new String[][]{{"forbidden_arcanus:clibano_combustion", ModIds.ID_FA_CLIBANO}},
                 new String[][]{{"com.stal111.forbidden_arcanus.common.recipe.ClibanoRecipe", ModIds.ID_FA_CLIBANO}});
@@ -83,9 +81,16 @@ public final class FARSModule implements IModIntegration {
         ModRecipeHandlers.register(new ClibanoRecipeHandler());
     }
 
+    private static boolean faRegistered;
+
     @Override
     public void registerNetworkPackets() {
-        ModCraftNetworkHandlers.registerFa();
+        if (faRegistered) return;
+        faRegistered = true;
+        com.huanghuang.rsintegration.network.packet.NetworkHandler.CHANNEL.registerMessage(
+                com.huanghuang.rsintegration.network.packet.NetworkPacketIds.FA_CRAFT,
+                FaCraftPacket.class, FaCraftPacket::encode, FaCraftPacket::decode, FaCraftPacket::handle,
+                java.util.Optional.of(net.minecraftforge.network.NetworkDirection.PLAY_TO_SERVER));
     }
 
     @Override
@@ -95,6 +100,6 @@ public final class FARSModule implements IModIntegration {
                 ModIds.FORBIDDEN_ARCANUS.equals(id.getNamespace()) ? level.getRecipeManager().byKey(
                         ResourceLocation.fromNamespaceAndPath(id.getNamespace(), "smithing/" + id.getPath()))
                         .orElse(null) : null);
-        RSIntegrationMod.LOGGER.debug("Forbidden & Arcanus RS module common init done.");
+        RsiCore.LOGGER.debug("Forbidden & Arcanus RS module common init done.");
     }
 }

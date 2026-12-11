@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.magic;
+import com.huanghuang.rsintegration.magic.model.MagicResourceKind;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.refinedmods.refinedstorage.api.network.INetwork;
 import net.minecraft.server.level.ServerPlayer;
@@ -169,7 +170,7 @@ public final class MagicGridItemTransfer {
             accepted -= accepted % stackCount;
         }
         if (accepted <= 0) {
-            RSIntegrationMod.debug("[RSI-Magic] 充入失败：{} 库存未收下任何量（没有已挂载的盘或容量已满）", kind.id());
+            RsiCore.debug("[RSI-Magic] 充入失败：{} 库存未收下任何量（没有已挂载的盘或容量已满）", kind.id());
             return 0;
         }
         int acceptedNow = Math.toIntExact(accepted);
@@ -183,7 +184,7 @@ public final class MagicGridItemTransfer {
             removed = after == UNKNOWN ? 0 : Math.max(0, balance - after);
         }
         if (removed <= 0) {
-            RSIntegrationMod.debug("[RSI-Magic] 充入失败：{} 容器未扣减（余额 {}）", kind.id(), balance);
+            RsiCore.debug("[RSI-Magic] 充入失败：{} 容器未扣减（余额 {}）", kind.id(), balance);
             return 0;
         }
         if (removed != acceptedNow) {
@@ -201,14 +202,14 @@ public final class MagicGridItemTransfer {
                     removed = Math.max(0, removed - corrected);
                 }
                 acceptedNow = Math.min(acceptedNow, removed);
-                RSIntegrationMod.debug("[RSI-Magic] 充入对账失败：{} 库存可收 {}，容器实扣 {}，按实扣量入账",
+                RsiCore.debug("[RSI-Magic] 充入对账失败：{} 库存可收 {}，容器实扣 {}，按实扣量入账",
                         kind.id(), acceptedNow, removed);
             }
         }
         if (acceptedNow <= 0) return 0;
         storage.insert(kind, acceptedNow, true);
         if (removed != acceptedNow)
-            RSIntegrationMod.debug("[RSI-Magic] 充入部分完成：{} 库存收下 {}，容器实扣 {}", kind.id(), acceptedNow, removed);
+            RsiCore.debug("[RSI-Magic] 充入部分完成：{} 库存收下 {}，容器实扣 {}", kind.id(), acceptedNow, removed);
         return acceptedNow;
     }
 
@@ -220,7 +221,7 @@ public final class MagicGridItemTransfer {
         if (accepted <= 0) return 0;
         long applied = storage.insert(kind, accepted, true);
         if (applied != accepted) {
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-Magic] 创造容器入账不一致：{} 预检 {}，实际 {}",
                     kind.id(), accepted, applied);
         }
@@ -248,9 +249,9 @@ public final class MagicGridItemTransfer {
         if (refund > 0) {
             long back = storage.insert(kind, refund, true);
             if (back != refund)
-                RSIntegrationMod.debug("[RSI-Magic] 取出回滚不全：{} 退回 {}，库存只收下 {}", kind.id(), refund, back);
+                RsiCore.debug("[RSI-Magic] 取出回滚不全：{} 退回 {}，库存只收下 {}", kind.id(), refund, back);
         }
-        RSIntegrationMod.debug("[RSI-Magic] 取出部分完成：{} 已写回容器 {}，退回库存 {}", kind.id(), kept, refund);
+        RsiCore.debug("[RSI-Magic] 取出部分完成：{} 已写回容器 {}，退回库存 {}", kind.id(), kept, refund);
         return kept;
     }
 

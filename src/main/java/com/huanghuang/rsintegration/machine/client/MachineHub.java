@@ -4,11 +4,9 @@ package com.huanghuang.rsintegration.machine.client;
 import com.huanghuang.rsintegration.util.PinyinUtil;
 import com.huanghuang.rsintegration.config.ClientSyncedConfig;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.machine.client.MachineTabHandler;
-import com.huanghuang.rsintegration.machine.client.BindingSyncChunkAccumulator;
 import com.huanghuang.rsintegration.machine.client.data.BindingCache;
 import com.huanghuang.rsintegration.machine.client.data.MachineStatusCache;
-import com.huanghuang.rsintegration.network.binding.BindingInfo;
+import com.huanghuang.rsintegration.network.binding.model.BindingInfo;
 import com.huanghuang.rsintegration.network.binding.MachineFavoriteKey;
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.Mth;
@@ -253,7 +251,7 @@ public final class MachineHub {
      */
     public static void refreshMachines() {
         INSTANCE.machines.clear();
-        INSTANCE.machines.addAll(MachineTabHandler.getAllMachines());
+        INSTANCE.machines.addAll(MachineEntryPolicy.selectableMachines());
         INSTANCE.refilter();
         if (INSTANCE.machines.isEmpty() && INSTANCE.state != State.HIDDEN) {
             // There is no valid hub content left. Clear it now so the side

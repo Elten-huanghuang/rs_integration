@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.client.recipe;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.crafting.fluid.FluidContainerRecipe;
 import com.huanghuang.rsintegration.util.SharedText;
 import mezz.jei.api.forge.ForgeTypes;

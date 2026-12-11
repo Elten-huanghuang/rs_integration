@@ -1,10 +1,13 @@
 package com.huanghuang.rsintegration.crafting;
+import com.huanghuang.rsintegration.crafting.runtime.AsyncCraftChain;
+import com.huanghuang.rsintegration.crafting.runtime.CraftNodeRuntime;
+import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.crafting.batch.CraftTerminalSteps;
+import com.huanghuang.rsintegration.crafting.service.CraftTerminalSteps;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.graph.ConcurrentNodeExecutor;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
@@ -122,7 +125,7 @@ class SummoningRitualGraphDispatchTest extends BootstrapTest {
 
         ModType type = ModType.findById("summoning_rituals");
         if (type == null) {
-            type = ModType.register("summoning_rituals", new String[0], new String[0],
+            type = BatchDelegateRegistry.register("summoning_rituals", new String[0], new String[0],
                     new String[0], SummoningRitualAltarBatchDelegate::new);
         }
         Recipe<?> recipe = mock(Recipe.class);

@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mods.ironsspellbooks;
 
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
@@ -16,14 +16,18 @@ import net.minecraft.world.item.crafting.Ingredient;
 import java.util.List;
 
 public final class IronSpellBooksRecipeHandler implements ModRecipeHandler {
-    @Override public ModType modType() { return ModType.byId(IronSpellBooksRSModule.SCROLL_FORGE_TYPE); }
+    public static final String SCROLL_FORGE_TYPE = "irons_spellbooks_scroll_forge";
+    public static final String ARCANE_ANVIL_TYPE = "irons_spellbooks_arcane_anvil";
+    public static final String ALCHEMIST_CAULDRON_TYPE = "irons_spellbooks_alchemist_cauldron";
+
+    @Override public ModType modType() { return ModType.byId(SCROLL_FORGE_TYPE); }
     @Override public ModType modType(Recipe<?> recipe) {
         // 三种工作站共用配方类，执行和绑定必须使用配方声明的具体机器。
         IronSpellBooksRecipe ironRecipe = (IronSpellBooksRecipe) recipe;
         return ModType.byId(switch (ironRecipe.machine()) {
-            case SCROLL_FORGE -> IronSpellBooksRSModule.SCROLL_FORGE_TYPE;
-            case ARCANE_ANVIL -> IronSpellBooksRSModule.ARCANE_ANVIL_TYPE;
-            case ALCHEMIST_CAULDRON -> IronSpellBooksRSModule.ALCHEMIST_CAULDRON_TYPE;
+            case SCROLL_FORGE -> SCROLL_FORGE_TYPE;
+            case ARCANE_ANVIL -> ARCANE_ANVIL_TYPE;
+            case ALCHEMIST_CAULDRON -> ALCHEMIST_CAULDRON_TYPE;
         });
     }
     @Override public boolean canHandle(Recipe<?> recipe) { return recipe instanceof IronSpellBooksRecipe; }

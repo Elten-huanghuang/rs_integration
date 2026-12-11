@@ -1,14 +1,14 @@
 package com.huanghuang.rsintegration.mods.arsnouveau;
+import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
-import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks;
-import com.huanghuang.rsintegration.magic.MagicResourceKind;
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.crafting.service.CraftPrerequisiteChecks;
+import com.huanghuang.rsintegration.magic.model.MagicResourceKind;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mods.IModIntegration;
 import com.huanghuang.rsintegration.mods.ModCraftNetworkHandlers;
 import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
-import com.huanghuang.rsintegration.mods.arsnouveau.ArsNouveauRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.util.ModIds;
 import net.minecraftforge.common.ForgeConfigSpec;
@@ -61,12 +61,12 @@ public final class ArsNouveauRSModule implements IModIntegration {
     @Override
     public void registerModType() {
         // Imbuement Chamber
-        ModType.register(
+        BatchDelegateRegistry.register(
                 ModIds.ID_ARS_IMBUEMENT,
                 new String[]{"com.hollingsworth.arsnouveau.common.crafting.recipes.ImbuementRecipe"},
                 new String[]{"imbuement", "chamber"},
                 new String[]{"imbuement"},
-                ModType.delegateSupplier("com.huanghuang.rsintegration.mods.arsnouveau.ArsImbuementBatchDelegate")
+                BatchDelegateRegistry.delegateSupplier("com.huanghuang.rsintegration.mods.arsnouveau.ArsImbuementBatchDelegate")
         );
 
         ModType.configureJei(
@@ -76,7 +76,7 @@ public final class ArsNouveauRSModule implements IModIntegration {
         );
 
         // Enchanting Apparatus
-        ModType.register(
+        BatchDelegateRegistry.register(
                 ModIds.ID_ARS_APPARATUS,
                 new String[]{
                         "com.hollingsworth.arsnouveau.api.enchanting_apparatus.EnchantingApparatusRecipe",
@@ -85,7 +85,7 @@ public final class ArsNouveauRSModule implements IModIntegration {
                 },
                 new String[]{"apparatus", "enchanting"},
                 new String[]{"apparatus", "enchanting"},
-                ModType.delegateSupplier("com.huanghuang.rsintegration.mods.arsnouveau.ArsApparatusBatchDelegate")
+                BatchDelegateRegistry.delegateSupplier("com.huanghuang.rsintegration.mods.arsnouveau.ArsApparatusBatchDelegate")
         );
 
         ModType.configureJei(
@@ -103,12 +103,12 @@ public final class ArsNouveauRSModule implements IModIntegration {
         );
 
         // Scribes' Table glyph crafting
-        ModType.register(
+        BatchDelegateRegistry.register(
                 ModIds.ID_ARS_SCRIBES_TABLE,
                 new String[]{"com.hollingsworth.arsnouveau.common.crafting.recipes.GlyphRecipe"},
                 new String[]{"glyph", "scribes"},
                 new String[]{"glyph", "scribes"},
-                ModType.delegateSupplier(
+                BatchDelegateRegistry.delegateSupplier(
                         "com.huanghuang.rsintegration.mods.arsnouveau.ArsScribesTableBatchDelegate")
         );
 
@@ -179,6 +179,6 @@ public final class ArsNouveauRSModule implements IModIntegration {
 
     @Override
     public void initCommon() {
-        RSIntegrationMod.LOGGER.debug("Ars Nouveau RS module common init done.");
+        RsiCore.LOGGER.debug("Ars Nouveau RS module common init done.");
     }
 }

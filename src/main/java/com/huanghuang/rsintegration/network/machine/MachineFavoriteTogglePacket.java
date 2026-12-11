@@ -39,7 +39,7 @@ public record MachineFavoriteTogglePacket(MachineFavoriteKey key) {
                                 MachineFavoritesSavedData.MAX_FAVORITES), true);
                     }
                 }
-                MachineNetworkHandler.sendMachineFavoritesSync(player);
+                MachineFavoritesSyncPacket.sendTo(player);
             });
         }
         context.setPacketHandled(true);

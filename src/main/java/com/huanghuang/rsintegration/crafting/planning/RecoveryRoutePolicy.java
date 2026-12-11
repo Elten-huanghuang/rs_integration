@@ -1,14 +1,14 @@
 package com.huanghuang.rsintegration.crafting.planning;
 
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.Map;
 
 /** 回收是特定配方的一条消耗边，不是罐头或剑刃本身的属性。档位只影响搜索顺序。 */
-enum RecoveryRoutePolicy {
+public enum RecoveryRoutePolicy {
     NORMAL, CONTAINER_RECOVERY, EQUIPMENT_RECOVERY;
 
     private record Rule(String handler, ResourceLocation type, ResourceLocation input, RecoveryRoutePolicy tier) {}

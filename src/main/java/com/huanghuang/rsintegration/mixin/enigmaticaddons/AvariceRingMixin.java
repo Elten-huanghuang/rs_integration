@@ -2,7 +2,7 @@ package com.huanghuang.rsintegration.mixin.enigmaticaddons;
 
 
 import auviotre.enigmatic.addon.contents.items.AvariceRing;
-import com.huanghuang.rsintegration.mixin.minecraft.InventoryAccessor;
+import com.huanghuang.rsintegration.mixin.minecraft.accessor.InventoryAccessor;
 import com.huanghuang.rsintegration.feature.resonance.bridge.ClientDiskData;
 import com.huanghuang.rsintegration.feature.resonance.bridge.ResonanceInventoryBridge;
 import net.minecraft.core.NonNullList;

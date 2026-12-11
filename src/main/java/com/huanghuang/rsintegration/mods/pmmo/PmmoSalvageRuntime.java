@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.pmmo;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceLocation;
@@ -58,7 +58,7 @@ public final class PmmoSalvageRuntime {
         try {
             return evaluate(recipe.target(), levels(player));
         } catch (ReflectiveOperationException | LinkageError exception) {
-            RSIntegrationMod.LOGGER.debug("[RSI-PMMO] Player level lookup failed", exception);
+            RsiCore.LOGGER.debug("[RSI-PMMO] Player level lookup failed", exception);
             return new Eligibility(EligibilityState.LOOKUP_FAILED, List.of());
         }
     }
@@ -130,7 +130,7 @@ public final class PmmoSalvageRuntime {
             coreClass.getMethod("awardXP", List.class, Map.class)
                     .invoke(core, members, new HashMap<>(awards));
         } catch (ReflectiveOperationException | LinkageError exception) {
-            RSIntegrationMod.LOGGER.warn("[RSI-PMMO] Salvage succeeded but XP award failed", exception);
+            RsiCore.LOGGER.warn("[RSI-PMMO] Salvage succeeded but XP award failed", exception);
         }
     }
 }

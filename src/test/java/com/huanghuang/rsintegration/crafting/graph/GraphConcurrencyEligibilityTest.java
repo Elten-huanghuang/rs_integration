@@ -1,4 +1,5 @@
 package com.huanghuang.rsintegration.crafting.graph;
+import com.huanghuang.rsintegration.crafting.batch.GraphConcurrencyEligibility;
 
 import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;
 import org.junit.jupiter.api.Test;

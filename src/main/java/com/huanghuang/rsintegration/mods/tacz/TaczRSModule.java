@@ -1,11 +1,11 @@
 package com.huanghuang.rsintegration.mods.tacz;
+import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mods.IModIntegration;
 import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
-import com.huanghuang.rsintegration.mods.tacz.TaczRecipeHandler;
 import net.minecraftforge.common.ForgeConfigSpec;
 import net.minecraftforge.fml.DistExecutor;
 
@@ -30,7 +30,7 @@ public final class TaczRSModule implements IModIntegration {
 
     @Override
     public void registerModType() {
-        ModType.register("tacz",
+        BatchDelegateRegistry.register("tacz",
                 new String[]{"com.tacz.guns.crafting.GunSmithTableRecipe"},
                 new String[]{"gun_smith_table_a", "gun_smith_table_b", "gun_smith_table_c"},
                 new String[0],
@@ -42,6 +42,8 @@ public final class TaczRSModule implements IModIntegration {
 
     @Override
     public void registerBindingTargets() {
+        com.huanghuang.rsintegration.network.binding.AltarBindingRegistry.registerDisplayRecipeFilter(
+                "tacz", TaczWorkbenchCompatibility::accepts);
         BindingEventHandler.registerTarget(new BindingEventHandler.MachineBindingTarget(
                 "tacz", ModType.byId("tacz"),
                 RSIntegrationConfig.ENABLE_TACZ,

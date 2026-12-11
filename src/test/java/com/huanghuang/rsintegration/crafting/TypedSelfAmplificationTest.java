@@ -1,14 +1,16 @@
 package com.huanghuang.rsintegration.crafting;
+import com.huanghuang.rsintegration.crafting.catalog.RecipeIndex;
+import com.huanghuang.rsintegration.recipe.model.RecipeCatalogEntry;
 
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.graph.CraftNode;
 import com.electronwill.nightconfig.core.CommentedConfig;
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.crafting.batch.CraftPlanningApplicationService;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
+import com.huanghuang.rsintegration.crafting.service.CraftPlanningApplicationService;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
 import com.huanghuang.rsintegration.mods.embers.EreAlchemyRSModule;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
@@ -90,7 +92,7 @@ class TypedSelfAmplificationTest extends BootstrapTest {
     @Test
     void businessAndDebugEntriesReadFrozenCandidatesAndShortageChain() {
         var recipe = craftingRecipe("entry_compass", Items.COMPASS, 1, Items.IRON_INGOT);
-        var indexEntries = Map.of(Items.COMPASS, List.of(new RecipeIndex.Entry(recipe, ModType.GENERIC, ResourceLocation.parse("minecraft:crafting"), false)));
+        var indexEntries = Map.of(Items.COMPASS, List.of(new RecipeCatalogEntry(recipe, ModType.GENERIC, ResourceLocation.parse("minecraft:crafting"), false)));
         var level = mock(ServerLevel.class);
         when(level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
         var manager = mock(RecipeManager.class);

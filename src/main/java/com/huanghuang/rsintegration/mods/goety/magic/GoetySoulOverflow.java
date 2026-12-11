@@ -82,7 +82,7 @@ public final class GoetySoulOverflow {
         int networkId = binding.get().data().getInt("networkId");
         try {
             Class<?> type = Class.forName(
-                    "com.huanghuang.rsintegration.storage.bd.BeyondDimensionsSoulStorage");
+                    "com.huanghuang.rsintegration.mods.goety.magic.BeyondDimensionsSoulStorage");
             Method insert = type.getMethod("insert", ServerPlayer.class, int.class, int.class);
             return (int) insert.invoke(null, player, networkId, amount);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {

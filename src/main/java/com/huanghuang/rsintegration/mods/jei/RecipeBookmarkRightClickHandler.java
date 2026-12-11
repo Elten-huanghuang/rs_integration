@@ -1,8 +1,8 @@
 package com.huanghuang.rsintegration.mods.jei;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.plan.client.ClientRecipeExclusions;
-import com.huanghuang.rsintegration.mixin.jei.RecipeBookmarkButtonAccess;
+import com.huanghuang.rsintegration.mixin.jei.accessor.RecipeBookmarkButtonAccess;
 import com.mojang.blaze3d.platform.InputConstants;
 import mezz.jei.common.input.IInternalKeyMappings;
 import mezz.jei.gui.input.IUserInputHandler;
@@ -46,7 +46,7 @@ public final class RecipeBookmarkRightClickHandler implements IUserInputHandler 
                 access.rsi$getBookmarks().remove(access.rsi$getRecipeBookmark());
             }
         } else if (!ClientRecipeExclusions.toggle(recipeId)) {
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-JEI-Bookmark] 无法保存递归禁用偏好 recipe={}", recipeId);
         }
         button.tick();

@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.command;
+import com.huanghuang.rsintegration.storage.StorageBackendRuntime;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.quantity.CompactQuantityFormat;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 import com.huanghuang.rsintegration.storage.StorageBackendId;
@@ -37,7 +38,7 @@ import net.minecraftforge.fml.common.Mod;
 import java.util.concurrent.CompletableFuture;
 
 /** Explicit RS-only smoke tests; never selected by normal gameplay code. */
-@Mod.EventBusSubscriber(modid = RSIntegrationMod.MOD_ID)
+@Mod.EventBusSubscriber(modid = RsiCore.MOD_ID)
 public final class StorageTestCommand {
     private static final StorageBackendId RS = new StorageBackendId("refinedstorage");
 
@@ -171,7 +172,7 @@ public final class StorageTestCommand {
 
     private static StorageSession resolve(ServerPlayer player, CommandContext<CommandSourceStack> context) {
         for (StorageBackendResolution resolution
-                : RSIntegrationMod.STORAGE_BACKENDS.registry().resolveDefaultResultsForPlayer(player)) {
+                : StorageBackendRuntime.global().registry().resolveDefaultResultsForPlayer(player)) {
             if (!RS.equals(resolution.backendId())) continue;
             StorageResolutionResult result = resolution.result();
             if (result.resolved()) return result.session().orElseThrow();

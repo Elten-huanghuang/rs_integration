@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.farmersrespite.kettle;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.reflection.probes.FRReflection;
 import net.minecraft.client.Minecraft;
@@ -125,7 +125,7 @@ public final class FRKettleRecipeSupport {
                         output.copyWithCount(output.getCount() * pours));
             }
         } catch (ReflectiveOperationException | RuntimeException e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-FRKettle] 装瓶配方读取失败", e);
+            RsiCore.LOGGER.debug("[RSI-FRKettle] 装瓶配方读取失败", e);
         }
         return null;
     }

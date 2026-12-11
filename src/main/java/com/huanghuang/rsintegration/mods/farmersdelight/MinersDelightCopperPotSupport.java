@@ -1,10 +1,10 @@
 package com.huanghuang.rsintegration.mods.farmersdelight;
 
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.mods.farmersdelight.FarmersDelightRecipeHandler;
+import com.huanghuang.rsintegration.crafting.recipe.RecipeAliasHooks;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.util.ModIds;
 import net.minecraft.core.BlockPos;
@@ -41,7 +41,37 @@ public final class MinersDelightCopperPotSupport {
     private static volatile Field conversionMapField;
     private static volatile boolean conversionMapProbed;
 
+    private static final RecipeAliasHooks.AliasSupport ALIAS = new RecipeAliasHooks.AliasSupport() {
+        @Override public String aliasModTypeId() { return ModIds.ID_MD_COPPER_POT; }
+        @Override public boolean isCompatibleRecipe(@Nullable Recipe<?> recipe) {
+            return recipe != null && MinersDelightCopperPotSupport.isCompatibleRecipe(recipe);
+        }
+        @Override public boolean isRequestedAlias(ServerPlayer player, Recipe<?> recipe,
+                                                  @Nullable ResourceLocation dimension, @Nullable BlockPos position) {
+            return isRequestedCopperPot(player, recipe, dimension, position);
+        }
+        @Override public ItemStack convertResult(ItemStack original) {
+            return MinersDelightCopperPotSupport.convertResult(original);
+        }
+        @Override @Nullable public List<IngredientSpec> adaptIngredientSpecs(
+                @Nullable ModType type, @Nullable List<IngredientSpec> specs, Recipe<?> recipe, RegistryAccess access) {
+            return MinersDelightCopperPotSupport.adaptIngredientSpecs(type, specs, recipe, access);
+        }
+        @Override @Nullable public List<IngredientSpec> adaptIngredientSpecs(
+                @Nullable List<IngredientSpec> specs, Recipe<?> recipe, RegistryAccess access) {
+            return MinersDelightCopperPotSupport.adaptIngredientSpecs(specs, recipe, access);
+        }
+    };
+
+    static {
+        register();
+    }
+
     private MinersDelightCopperPotSupport() {}
+
+    public static void register() {
+        RecipeAliasHooks.register(ALIAS);
+    }
 
     public static boolean isCookingRecipe(Recipe<?> recipe) {
         return recipe != null && COOKING_RECIPE.equals(recipe.getClass().getName());
@@ -189,7 +219,7 @@ public final class MinersDelightCopperPotSupport {
             Object value = conversionMapField.get(null);
             return value instanceof Map<?, ?> map ? (Map<Item, Item>) map : Map.of();
         } catch (ReflectiveOperationException exception) {
-            RSIntegrationMod.LOGGER.debug("[RSI-MinersDelight] Cannot read cup conversion map", exception);
+            RsiCore.LOGGER.debug("[RSI-MinersDelight] Cannot read cup conversion map", exception);
             return Map.of();
         }
     }
@@ -202,7 +232,7 @@ public final class MinersDelightCopperPotSupport {
                     "com.sammy.minersdelight.logic.CupConversionReloadListener");
             conversionMapField = listener.getField("BOWL_TO_CUP");
         } catch (ReflectiveOperationException exception) {
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-MinersDelight] Cup conversion map is unavailable", exception);
         }
     }

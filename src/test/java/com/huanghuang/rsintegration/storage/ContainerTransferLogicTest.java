@@ -1,4 +1,5 @@
 package com.huanghuang.rsintegration.storage;
+import com.huanghuang.rsintegration.storage.service.ContainerTransferLogic;
 
 import com.huanghuang.rsintegration.api.transfer.RSIContainerTransferProcessors.Modifier;
 import com.huanghuang.rsintegration.api.transfer.RSIContainerTransferProcessors.Target;
@@ -16,6 +17,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.Optional;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -98,6 +100,34 @@ class ContainerTransferLogicTest extends BootstrapTest {
 
             assertTrue(processing.detach(slot, original, 8, recovered::add).isEmpty());
             assertEquals(8, slot.getItem().getCount());
+            assertTrue(recovered.isEmpty());
+        }
+
+        @Test
+        void doesNotRestoreSourceWhenDestinationMutatesButReturnsNoReceipt() {
+            var slot = filledSlot(new ItemStackHandler(1));
+            var stored = new ArrayList<ItemStack>();
+            var audit = new ArrayList<ItemStack>();
+            int inserted = processing.transfer(slot, original, offered -> {
+                assertTrue(slot.getItem().isEmpty());
+                stored.add(offered.copyWithCount(3));
+                return Optional.empty();
+            }, recovered::add, audit::add);
+
+            assertEquals(-1, inserted);
+            assertTrue(slot.getItem().isEmpty());
+            assertTrue(recovered.isEmpty());
+            assertEquals(3, stored.get(0).getCount());
+            assertEquals(8, audit.get(0).getCount());
+        }
+
+        @Test
+        void restoresOnlyConfirmedRemainderAfterPartialInsertion() {
+            var slot = filledSlot(new ItemStackHandler(1));
+            int inserted = processing.transfer(slot, original, offered -> Optional.of(offered.copyWithCount(5)),
+                    recovered::add, stack -> { throw new AssertionError("Unexpected audit"); });
+            assertEquals(3, inserted);
+            assertEquals(5, slot.getItem().getCount());
             assertTrue(recovered.isEmpty());
         }
     }

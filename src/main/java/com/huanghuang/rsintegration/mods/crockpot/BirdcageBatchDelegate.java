@@ -1,11 +1,11 @@
 package com.huanghuang.rsintegration.mods.crockpot;
 
-import com.huanghuang.rsintegration.crafting.MaterialAccess;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
@@ -13,7 +13,6 @@ import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
-import com.huanghuang.rsintegration.mods.crockpot.ParrotFeedingRecipeHandler;
 import com.huanghuang.rsintegration.reflection.probes.CrockPotReflection;
 import com.mojang.datafixers.util.Pair;
 import net.minecraft.core.BlockPos;
@@ -187,7 +186,7 @@ public final class BirdcageBatchDelegate extends AbstractBatchDelegate {
             markCraftStarted();
             return true;
         } catch (ReflectiveOperationException e) {
-            RSIntegrationMod.LOGGER.error("[RSI-Birdcage] Failed to feed caged parrot", e);
+            RsiCore.LOGGER.error("[RSI-Birdcage] Failed to feed caged parrot", e);
             return false;
         }
     }

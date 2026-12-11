@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.feature.voidupgrade;
 
-import com.huanghuang.rsintegration.ModItems;
+import com.huanghuang.rsintegration.core.RsiItems;
 import com.refinedmods.refinedstorage.api.network.INetwork;
 import com.refinedmods.refinedstorage.api.network.node.INetworkNode;
 import com.refinedmods.refinedstorage.apiimpl.network.node.GridNetworkNode;
@@ -87,7 +87,7 @@ public final class VoidUpgradeManager {
     }
 
     private static boolean isUpgrade(ItemStack stack) {
-        return !stack.isEmpty() && ModItems.RS_VOID_UPGRADE != null
-                && stack.is(ModItems.RS_VOID_UPGRADE.get());
+        return !stack.isEmpty() && RsiItems.RS_VOID_UPGRADE != null
+                && stack.is(RsiItems.RS_VOID_UPGRADE.get());
     }
 }

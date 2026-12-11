@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.mods.ironsspellbooks;
 
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
+import com.huanghuang.rsintegration.registry.ModType;
 import net.minecraft.core.NonNullList;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.resources.ResourceLocation;
@@ -22,6 +23,21 @@ import java.util.List;
 
 /** One concrete NBT-sensitive operation exposed by an Iron's Spell Books workstation. */
 public final class IronSpellBooksRecipe implements Recipe<Container> {
+    static {
+        ModType.registerRecipeClassifier("irons_spellbooks", recipe -> {
+            if (!(recipe instanceof IronSpellBooksRecipe isb)) return null;
+            Machine m = isb.machine();
+            return ModType.byId(switch (String.valueOf(m)) {
+                case "SCROLL_FORGE" -> "irons_spellbooks_scroll_forge";
+                case "ALCHEMIST_CAULDRON" -> "irons_spellbooks_alchemist_cauldron";
+                default -> "irons_spellbooks_arcane_anvil";
+            });
+        });
+    }
+
+    public static final RecipeType<IronSpellBooksRecipe> TYPE =
+            RecipeType.simple(new ResourceLocation("rs_integration", "irons_spellbooks"));
+
     public enum Machine { SCROLL_FORGE, ARCANE_ANVIL, ALCHEMIST_CAULDRON }
 
     private final ResourceLocation id;
@@ -123,7 +139,7 @@ public final class IronSpellBooksRecipe implements Recipe<Container> {
     @Override public ItemStack getResultItem(RegistryAccess access) { return output.copy(); }
     @Override public ResourceLocation getId() { return id; }
     @Override public RecipeSerializer<?> getSerializer() { return null; }
-    @Override public RecipeType<?> getType() { return IronSpellBooksRecipeCatalog.TYPE; }
+    @Override public RecipeType<?> getType() { return TYPE; }
 
     @Override
     public NonNullList<Ingredient> getIngredients() {

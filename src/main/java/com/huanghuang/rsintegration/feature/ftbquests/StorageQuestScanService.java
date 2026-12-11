@@ -1,10 +1,10 @@
 package com.huanghuang.rsintegration.feature.ftbquests;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
-import com.huanghuang.rsintegration.mixin.ftbquests.ItemTaskSequenceAccessor;
-import com.huanghuang.rsintegration.storage.StorageRestockSupport;
+import com.huanghuang.rsintegration.mixin.ftbquests.accessor.ItemTaskSequenceAccessor;
+import com.huanghuang.rsintegration.storage.service.StorageRestockSupport;
 import com.huanghuang.rsintegration.storage.StorageSnapshot;
 import com.huanghuang.rsintegration.storage.StorageSnapshotResult;
 import com.huanghuang.rsintegration.util.CuriosAccess;
@@ -96,7 +96,7 @@ public final class StorageQuestScanService {
                 }
             }
         } catch (RuntimeException | LinkageError exception) {
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-FTBQuests] Full item-task storage snapshot unavailable for {}",
                     player.getGameProfile().getName(), exception);
             RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.QUEST, "rsi.ftb_quest.storage_scan.failed");
@@ -275,7 +275,7 @@ public final class StorageQuestScanService {
             } catch (RuntimeException | LinkageError exception) {
                 // 失败的批次也占用预算，避免异常任务绕过每 tick 的数量上限。
                 remainingServerBudget -= allowance;
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI-FTBQuests] Failed to scan {} tasks for team {}",
                         job.kind.logName,
                         job.teamId, exception);
@@ -436,7 +436,7 @@ public final class StorageQuestScanService {
                 }
             }
         } catch (RuntimeException | LinkageError exception) {
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI-FTBQuests] Automatic retrospective storage snapshot unavailable for {}",
                     player.getGameProfile().getName(), exception);
         }

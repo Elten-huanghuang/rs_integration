@@ -1,15 +1,15 @@
 package com.huanghuang.rsintegration.mods.youkaishomecoming.cuisine;
 
-import com.huanghuang.rsintegration.crafting.MaterialAccess;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.crafting.batch.DrivenMachineDelegate;
+import com.huanghuang.rsintegration.crafting.service.DrivenMachineDelegate;
 import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;
 import com.huanghuang.rsintegration.reflection.probes.YHKReflection;
 import net.minecraft.core.BlockPos;
@@ -89,7 +89,7 @@ public final class CuisineBoardBatchDelegate extends DrivenMachineDelegate {
     List<IngredientSpec> recipeSlots() {
         List<Ingredient> ingredients = CuisineRecipeMaterials.collect(recipe);
         if (ingredients.isEmpty()) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Cuisine] No ingredients found for {}", recipe.getId());
+            RsiCore.LOGGER.warn("[RSI-Cuisine] No ingredients found for {}", recipe.getId());
             return null;
         }
         List<IngredientSpec> specs = new ArrayList<>();
@@ -147,7 +147,7 @@ public final class CuisineBoardBatchDelegate extends DrivenMachineDelegate {
 
         BlockEntity be = myLevel.getBlockEntity(myPos);
         if (be == null || !isCuisineBE(be)) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Cuisine] BE not found or not CuisineBE at {} class={}",
+            RsiCore.LOGGER.warn("[RSI-Cuisine] BE not found or not CuisineBE at {} class={}",
                     myPos, be != null ? be.getClass().getName() : "null");
             CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.machine_not_found"));
             forceChunkLoad(false);
@@ -183,7 +183,7 @@ public final class CuisineBoardBatchDelegate extends DrivenMachineDelegate {
                 if (result <= 0) continue;
                 it.remove();
                 progress = true;
-                RSIntegrationMod.LOGGER.debug("[RSI-Cuisine] addItem ok, consumed {} of {}",
+                RsiCore.LOGGER.debug("[RSI-Cuisine] addItem ok, consumed {} of {}",
                         result, single.getHoverName().getString());
             }
 
@@ -193,7 +193,7 @@ public final class CuisineBoardBatchDelegate extends DrivenMachineDelegate {
             int er = addItem(be, ItemStack.EMPTY);
             if (er > 0) {
                 progress = true;
-                RSIntegrationMod.LOGGER.debug("[RSI-Cuisine] empty click advanced model");
+                RsiCore.LOGGER.debug("[RSI-Cuisine] empty click advanced model");
             }
 
             if (!progress) stuck++;
@@ -207,10 +207,10 @@ public final class CuisineBoardBatchDelegate extends DrivenMachineDelegate {
         }
 
         if (!pending.isEmpty()) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Cuisine] {} items could not be placed:",
+            RsiCore.LOGGER.warn("[RSI-Cuisine] {} items could not be placed:",
                     pending.size());
             for (ItemStack left : pending) {
-                RSIntegrationMod.LOGGER.warn("[RSI-Cuisine]   - {}", left.getHoverName().getString());
+                RsiCore.LOGGER.warn("[RSI-Cuisine]   - {}", left.getHoverName().getString());
             }
             addToPlayer(be, player);
             forceChunkLoad(false);
@@ -218,7 +218,7 @@ public final class CuisineBoardBatchDelegate extends DrivenMachineDelegate {
         }
 
         be.setChanged();
-        RSIntegrationMod.LOGGER.debug("[RSI-Cuisine] {} items placed on board", materials.size());
+        RsiCore.LOGGER.debug("[RSI-Cuisine] {} items placed on board", materials.size());
         return true;
     }
 
@@ -239,7 +239,7 @@ public final class CuisineBoardBatchDelegate extends DrivenMachineDelegate {
             }
             int r = addItem(be, ItemStack.EMPTY);
             if (r <= 0) break;
-            RSIntegrationMod.LOGGER.debug("[RSI-Cuisine] empty click advanced model (step {})", i);
+            RsiCore.LOGGER.debug("[RSI-Cuisine] empty click advanced model (step {})", i);
         }
 
         // Try complete -- returns result when model is fully assembled
@@ -251,7 +251,7 @@ public final class CuisineBoardBatchDelegate extends DrivenMachineDelegate {
 
         resultItem = completeModelGetResult(model, myLevel);
         if (!resultItem.isEmpty()) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Cuisine] Assembly complete, result={}",
+            RsiCore.LOGGER.debug("[RSI-Cuisine] Assembly complete, result={}",
                     resultItem.getHoverName().getString());
             be.setChanged();
             return true;
@@ -269,7 +269,7 @@ public final class CuisineBoardBatchDelegate extends DrivenMachineDelegate {
 
         if (!resultItem.isEmpty()) {
             ItemStack r = resultItem.copy();
-            RSIntegrationMod.LOGGER.debug("[RSI-Cuisine] collectResult: returning {}",
+            RsiCore.LOGGER.debug("[RSI-Cuisine] collectResult: returning {}",
                     r.getHoverName().getString());
             craftDone = true;
             resultItem = ItemStack.EMPTY;
@@ -285,7 +285,7 @@ public final class CuisineBoardBatchDelegate extends DrivenMachineDelegate {
             Object model = getModel(be);
             if (model == null) {
                 // Board is empty -- nothing to collect, craft was manually completed
-                RSIntegrationMod.LOGGER.debug("[RSI-Cuisine] collectResult: board empty, already taken");
+                RsiCore.LOGGER.debug("[RSI-Cuisine] collectResult: board empty, already taken");
                 craftDone = true;
                 return ItemStack.EMPTY;
             }
@@ -299,7 +299,7 @@ public final class CuisineBoardBatchDelegate extends DrivenMachineDelegate {
         }
 
         craftDone = true;
-        RSIntegrationMod.LOGGER.warn("[RSI-Cuisine] collectResult: no result available");
+        RsiCore.LOGGER.warn("[RSI-Cuisine] collectResult: no result available");
         return ItemStack.EMPTY;
     }
 
@@ -342,7 +342,7 @@ public final class CuisineBoardBatchDelegate extends DrivenMachineDelegate {
         if (reflectionProbed) return;
         reflectionProbed = true;
         if (YHKReflection.cuisineBoardBEClass == null) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Cuisine] YHKReflection cuisine probe not ready");
+            RsiCore.LOGGER.warn("[RSI-Cuisine] YHKReflection cuisine probe not ready");
             return;
         }
         try {
@@ -368,7 +368,7 @@ public final class CuisineBoardBatchDelegate extends DrivenMachineDelegate {
             }
 
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Cuisine] Reflection probe failed", e);
+            RsiCore.LOGGER.warn("[RSI-Cuisine] Reflection probe failed", e);
         }
     }
 
@@ -400,7 +400,7 @@ public final class CuisineBoardBatchDelegate extends DrivenMachineDelegate {
             try {
                 return (int) addItemMethod.invoke(be, stack);
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn("[RSI-CuisineBoard] addItem reflection failed", e);
+                RsiCore.LOGGER.warn("[RSI-CuisineBoard] addItem reflection failed", e);
             }
         }
         return -1;
@@ -411,7 +411,7 @@ public final class CuisineBoardBatchDelegate extends DrivenMachineDelegate {
             try {
                 return (boolean) addToPlayerMethod.invoke(be, player);
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn("[RSI-CuisineBoard] addToPlayer reflection failed", e);
+                RsiCore.LOGGER.warn("[RSI-CuisineBoard] addToPlayer reflection failed", e);
             }
         }
         return false;
@@ -422,7 +422,7 @@ public final class CuisineBoardBatchDelegate extends DrivenMachineDelegate {
             try {
                 return (boolean) performToolActionMethod.invoke(be, tool);
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn("[RSI-CuisineBoard] performToolAction reflection failed", e);
+                RsiCore.LOGGER.warn("[RSI-CuisineBoard] performToolAction reflection failed", e);
             }
         }
         return false;
@@ -433,7 +433,7 @@ public final class CuisineBoardBatchDelegate extends DrivenMachineDelegate {
             try {
                 return getModelMethod.invoke(be);
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn("[RSI-CuisineBoard] getModel reflection failed", e);
+                RsiCore.LOGGER.warn("[RSI-CuisineBoard] getModel reflection failed", e);
             }
         }
         return null;
@@ -449,7 +449,7 @@ public final class CuisineBoardBatchDelegate extends DrivenMachineDelegate {
                     }
                 }
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn("[RSI-CuisineBoard] completeModelGetResult reflection failed", e);
+                RsiCore.LOGGER.warn("[RSI-CuisineBoard] completeModelGetResult reflection failed", e);
             }
         }
         return ItemStack.EMPTY;
@@ -460,7 +460,7 @@ public final class CuisineBoardBatchDelegate extends DrivenMachineDelegate {
             try {
                 clearMethod.invoke(be);
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn("[RSI-CuisineBoard] clearModel reflection failed", e);
+                RsiCore.LOGGER.warn("[RSI-CuisineBoard] clearModel reflection failed", e);
             }
         }
     }
@@ -487,7 +487,7 @@ public final class CuisineBoardBatchDelegate extends DrivenMachineDelegate {
         // the result), don't refund anything -- that would duplicate items.
         Object model = getModel(be);
         if (model == null) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Cuisine] clearAndRefund: board empty, skipping refund");
+            RsiCore.LOGGER.debug("[RSI-Cuisine] clearAndRefund: board empty, skipping refund");
             return;
         }
 

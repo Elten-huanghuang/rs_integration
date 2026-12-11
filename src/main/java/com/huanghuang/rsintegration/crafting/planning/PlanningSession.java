@@ -1,4 +1,6 @@
 package com.huanghuang.rsintegration.crafting.planning;
+import com.huanghuang.rsintegration.crafting.planning.model.CooperativePlanningExecutor;
+import com.huanghuang.rsintegration.crafting.planning.model.PlanningThreadContext;
 
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicBoolean;

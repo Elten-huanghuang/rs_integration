@@ -2,11 +2,11 @@ package com.huanghuang.rsintegration.feature.goety;
 
 import com.Polarice3.Goety.common.blocks.entities.ModBlockEntities;
 import com.Polarice3.Goety.common.blocks.entities.BrewCauldronBlockEntity;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.api.RSIIntegrationApi;
 import com.huanghuang.rsintegration.api.machine.gui.RSIMachineGuiApi;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.feature.goety.brewing.CauldronInteraction;
+import com.huanghuang.rsintegration.feature.goety.menu.CauldronInteraction;
 import com.huanghuang.rsintegration.feature.goety.integration.CauldronSoulAutomation;
 import com.huanghuang.rsintegration.feature.goety.menu.GoetyRsiMenus;
 import com.huanghuang.rsintegration.feature.goety.network.BrewNetwork;
@@ -19,14 +19,15 @@ import org.apache.logging.log4j.Logger;
 
 /** Loaded only after the owning mod confirms Goety is installed. */
 public final class GoetyCauldronFeature {
-    public static final String MOD_ID = RSIntegrationMod.MOD_ID;
-    public static final Logger LOGGER = RSIntegrationMod.LOGGER;
+    public static final String MOD_ID = RsiCore.MOD_ID;
+    public static final Logger LOGGER = RsiCore.LOGGER;
 
     private GoetyCauldronFeature() {}
 
     public static void initialize(IEventBus bus) {
         GoetyRsiMenus.MENUS.register(bus);
         BrewNetwork.register();
+        com.huanghuang.rsintegration.feature.goety.menu.WitchCauldronMenu.registerNetworkHandlers();
         bus.addListener(GoetyCauldronFeature::commonSetup);
         MinecraftForge.EVENT_BUS.register(CauldronInteraction.class);
         MinecraftForge.EVENT_BUS.register(CauldronSoulAutomation.class);

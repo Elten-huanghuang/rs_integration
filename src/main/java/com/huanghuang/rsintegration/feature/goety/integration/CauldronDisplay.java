@@ -1,4 +1,5 @@
 package com.huanghuang.rsintegration.feature.goety.integration;
+import com.huanghuang.rsintegration.feature.goety.brewing.GoetyCauldronCompat;
 
 import com.Polarice3.Goety.common.blocks.BrewCauldronBlock;
 import com.Polarice3.Goety.common.blocks.entities.BrewCauldronBlockEntity;

@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.feature.foodorder;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
@@ -38,7 +38,7 @@ public final class FoodOrderFoods {
                     items.add(item);
                 }
             } catch (Throwable throwable) {
-                RSIntegrationMod.LOGGER.debug(
+                RsiCore.LOGGER.debug(
                         "[RSI-FoodOrder] 跳过无法判定可食用的物品 {}", item, throwable);
             }
         }

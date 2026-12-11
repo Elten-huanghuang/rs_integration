@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.rs.monitor;
 
-import com.huanghuang.rsintegration.crafting.progress.MonitorNavigationResultPacket.Result;
+import com.huanghuang.rsintegration.crafting.progress.protocol.MonitorNavigationResultPacket.Result;
 import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
 import com.huanghuang.rsintegration.storage.StorageReference;
 import com.huanghuang.rsintegration.storage.rs.RefinedStorageBackend;
@@ -22,6 +22,16 @@ import java.util.Comparator;
 
 /** 只通过 RS 原生菜单工厂导航；每次按服务端当前网络重新检查目标。 */
 public final class RsMonitorNavigationServer {
+    static {
+        registerOpener();
+    }
+
+    public static void registerOpener() {
+        com.huanghuang.rsintegration.crafting.progress.protocol.MonitorOpenPacket.registerBackendOpener(
+                new com.huanghuang.rsintegration.storage.StorageBackendId("refinedstorage"),
+                RsMonitorNavigationServer::openForTask);
+    }
+
     private RsMonitorNavigationServer() {}
 
     public static Result openForTask(ServerPlayer player, StorageReference reference, boolean ownsCraft) {

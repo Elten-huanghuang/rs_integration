@@ -1,4 +1,7 @@
 package com.huanghuang.rsintegration.feature.foodorder;
+import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderEntry;
+import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderKind;
+import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderSnapshot;
 
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.network.chat.Component;

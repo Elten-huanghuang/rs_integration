@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.immortalersdelight;
 
-import com.huanghuang.rsintegration.crafting.batch.MachineSlotOwnershipPolicy;
+import com.huanghuang.rsintegration.crafting.service.MachineSlotOwnershipPolicy;
 
 import net.minecraft.world.item.ItemStack;
 

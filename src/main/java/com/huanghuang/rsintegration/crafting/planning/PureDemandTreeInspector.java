@@ -1,12 +1,13 @@
 package com.huanghuang.rsintegration.crafting.planning;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
+import com.huanghuang.rsintegration.crafting.planning.model.PlanningThreadContext;
 
-import com.huanghuang.rsintegration.crafting.SelfAmplifyingRecipePolicy;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.config.CraftingPlanningConfig;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.NbtMatchMode;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.NbtMatchMode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
 import net.minecraft.resources.ResourceLocation;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
@@ -108,13 +109,12 @@ public final class PureDemandTreeInspector {
 
         List<IngredientRef> roots = PureDemandNormalizer.mergeEquivalent(
                 SelfAmplifyingRecipePolicy.scaleTargetInputs(target, repeatCount));
-        Map<MaterialRef, Long> available = longCounts(supplied);
         try {
-            graph = DynamicRecipeStateClosure.bind(graph, available, roots);
+            graph = DynamicRecipeStateClosure.bind(graph, supplied, roots);
         } catch (DynamicRecipeStateClosure.LimitReached limit) {
             return new Result(Status.NODE_LIMIT, 0, null, targetUsesReusableCatalyst);
         }
-        Walker walker = new Walker(graph, available, Math.max(1, maxNodes),
+        Walker walker = new Walker(graph, supplied, Math.max(1, maxNodes),
                 reusableCatalystOutputIds, pureIncompatibleOutputIds, deadlineNanos);
         Coverage targetCoverage = Coverage.COVERED;
         for (IngredientRef input : roots) {
@@ -200,7 +200,7 @@ public final class PureDemandTreeInspector {
         private boolean coProductRouteAvailable;
         private MaterialRef firstUnresolved;
 
-        private Walker(ImmutableRecipeGraph graph, Map<MaterialRef, Long> available,
+        private Walker(ImmutableRecipeGraph graph, Map<MaterialRef, ? extends Number> available,
                        int maxNodes, Set<ResourceLocation> reusableCatalystOutputIds,
                        Set<ResourceLocation> pureIncompatibleOutputIds, long deadlineNanos) {
             this.graph = graph;
@@ -305,9 +305,30 @@ public final class PureDemandTreeInspector {
             return System.nanoTime() >= deadlineNanos;
         }
 
+        private static boolean isSingleExactPlain(IngredientRef ingredient) {
+            if (ingredient.alternatives().size() != 1 || ingredient.mixedModes()
+                    || ingredient.nbtMatchMode() != NbtMatchMode.EXACT
+                    || ingredient.transition() != null) return false;
+            return isExactPlainMaterial(ingredient.alternatives().get(0));
+        }
+
+        private static boolean isExactPlainMaterial(MaterialRef material) {
+            return material.nbt().isEmpty() && !material.runtimeNbt() && !material.constrainedNbt()
+                    && !ImmutableRecipeGraphProjector.isVanillaPotionId(material.itemId());
+        }
+
         private long consumeAcrossAlternatives(IngredientRef ingredient) {
+            long needed = routingCount(ingredient.count());
+            if (needed == 0L) return 0L;
+            if (isSingleExactPlain(ingredient)) {
+                MaterialRef exact = ingredient.alternatives().get(0);
+                long available = ledger.count(exact);
+                if (available < needed) return needed - available;
+                ledger.set(exact, available - needed);
+                return 0L;
+            }
             Ledger.Mark mark = ledger.mark();
-            long remaining = routingCount(ingredient.count());
+            long remaining = needed;
             for (MaterialRef stocked : ledger.matching(ingredient)) {
                 long available = ledger.count(stocked);
                 if (available <= 0) continue;
@@ -322,11 +343,19 @@ public final class PureDemandTreeInspector {
 
         private long consumeMatching(MaterialRef requested, long count,
                                      NbtMatchMode mode) {
+            if (count <= 0L) return 0L;
+            if (mode == NbtMatchMode.EXACT && isExactPlainMaterial(requested)) {
+                long available = ledger.count(requested);
+                if (available <= 0L) return count;
+                long take = Math.min(available, count);
+                ledger.set(requested, available - take);
+                return count - take;
+            }
             long remaining = count;
+            IngredientRef probe = new IngredientRef(List.of(requested), count, mode);
             for (MaterialRef stocked : ledger.byItem(requested.itemId())) {
                 long available = ledger.count(stocked);
-                if (available <= 0 || !ImmutableRecipeGraphProjector.matchesIngredient(stocked,
-                        new IngredientRef(List.of(requested), count, mode))) continue;
+                if (available <= 0 || !ImmutableRecipeGraphProjector.matchesIngredient(stocked, probe)) continue;
                 long take = Math.min(available, remaining);
                 ledger.set(stocked, available - take);
                 remaining -= take;
@@ -519,95 +548,151 @@ public final class PureDemandTreeInspector {
                     .allMatch(material -> reusableCatalystOutputIds.contains(material.itemId()));
         }
 
-        /** 库存数量可按检查点回滚；分组保留已经见过的变体。 */
+        /** 覆盖式库存账本：零拷贝直读底层库存，仅追踪变更键；物品族索引按需懒建。 */
         private static final class Ledger {
             private record Change(MaterialRef material, long previousCount) {}
             private record Mark(int stockChanges) {}
 
-            private final Map<MaterialRef, Long> stock = new HashMap<>();
-            private final Map<ResourceLocation, List<MaterialRef>> byItem = new HashMap<>();
-            private final Set<MaterialRef> initialOrder;
+            private final Map<MaterialRef, ? extends Number> base;
+            private final Map<MaterialRef, Long> overrides = new HashMap<>(16);
+            private Map<ResourceLocation, List<MaterialRef>> lazyBaseByItem;
+            private Map<ResourceLocation, List<MaterialRef>> addedByItem;
             private Map<MaterialRef, Integer> orderPositions;
             private final List<Change> changes = new ArrayList<>();
-            private Ledger(Map<MaterialRef, Long> available) {
-                initialOrder = available.keySet();
-                // longCounts 已按顺序冻结此次探测的正库存；只修改本账本的数量。
-                available.forEach((material, count) -> {
-                    stock.put(material, count);
-                    byItem.computeIfAbsent(material.itemId(), ignored -> new ArrayList<>()).add(material);
-                });
+
+            private Ledger(Map<MaterialRef, ? extends Number> available) {
+                this.base = available;
             }
 
             private Mark mark() {
                 return new Mark(changes.size());
             }
 
+            private long baseCount(MaterialRef material) {
+                Number n = base.get(material);
+                if (n == null) return 0L;
+                long v = n.longValue();
+                return v > 0L ? v : 0L;
+            }
+
             private long count(MaterialRef material) {
-                return stock.getOrDefault(material, 0L);
+                Long edited = overrides.get(material);
+                return edited != null ? edited : baseCount(material);
             }
 
             private long countAcrossAlternatives(IngredientRef ingredient) {
-                long remaining = routingCount(ingredient.count());
+                long needed = routingCount(ingredient.count());
+                if (needed == 0L) return 0L;
+                if (isSingleExactPlain(ingredient)) {
+                    return Math.min(needed, count(ingredient.alternatives().get(0)));
+                }
+                long remaining = needed;
                 for (MaterialRef stocked : matching(ingredient)) {
                     long available = count(stocked);
                     if (available <= 0) continue;
                     remaining -= Math.min(available, remaining);
                     if (remaining == 0) break;
                 }
-                return routingCount(ingredient.count()) - remaining;
+                return needed - remaining;
             }
 
             private Iterable<MaterialRef> matching(IngredientRef ingredient) {
                 if (ingredient.alternatives().size() == 1) {
-                    return byItem(ingredient.alternatives().get(0).itemId()).stream()
-                            .filter(material -> ImmutableRecipeGraphProjector.matchesIngredient(material, ingredient))
-                            .toList();
+                    List<MaterialRef> bucket = byItem(ingredient.alternatives().get(0).itemId());
+                    if (bucket.isEmpty()) return List.of();
+                    List<MaterialRef> matched = new ArrayList<>(bucket.size());
+                    for (int i = 0, n = bucket.size(); i < n; i++) {
+                        MaterialRef material = bucket.get(i);
+                        if (ImmutableRecipeGraphProjector.matchesIngredient(material, ingredient)) {
+                            matched.add(material);
+                        }
+                    }
+                    return matched;
                 }
                 LinkedHashSet<MaterialRef> candidates = new LinkedHashSet<>();
                 for (MaterialRef alternative : ingredient.alternatives()) {
-                    candidates.addAll(byItem.getOrDefault(alternative.itemId(), List.of()));
+                    candidates.addAll(byItem(alternative.itemId()));
                 }
                 candidates.removeIf(material -> !ImmutableRecipeGraphProjector.matchesIngredient(
                         material, ingredient));
                 if (candidates.size() <= 1) return candidates;
                 Map<MaterialRef, Integer> positions = orderPositions();
-                return candidates.stream()
-                        .sorted(Comparator.comparingInt(material ->
-                                positions.getOrDefault(material, Integer.MAX_VALUE)))
-                        .toList();
+                List<MaterialRef> sorted = new ArrayList<>(candidates);
+                sorted.sort(Comparator.comparingInt(material ->
+                        positions.getOrDefault(material, Integer.MAX_VALUE)));
+                return sorted;
             }
 
             private Map<MaterialRef, Integer> orderPositions() {
                 if (orderPositions == null) {
-                    // 跨桶时才需要全局顺序。后来产出的变体仍排在初始库存之后。
-                    var positions = new HashMap<MaterialRef, Integer>();
-                    for (MaterialRef material : initialOrder) positions.put(material, positions.size());
-                    orderPositions = positions;
+                    if (base instanceof StockViews.IndexedStockMap indexed) {
+                        orderPositions = indexed.orderPositions();
+                    } else {
+                        // 跨桶时才需要全局顺序。后来产出的变体仍排在初始库存之后。
+                        var positions = new HashMap<MaterialRef, Integer>();
+                        for (var entry : base.entrySet()) {
+                            if (entry.getKey() != null && entry.getValue() != null && entry.getValue().longValue() > 0L) {
+                                positions.put(entry.getKey(), positions.size());
+                            }
+                        }
+                        orderPositions = positions;
+                    }
                 }
                 return orderPositions;
             }
 
+            private List<MaterialRef> baseVariants(ResourceLocation itemId) {
+                if (base instanceof StockViews.FrozenStockMap frozen) {
+                    return frozen.variantsByItem(itemId);
+                }
+                if (lazyBaseByItem == null) {
+                    Map<ResourceLocation, List<MaterialRef>> built = new HashMap<>();
+                    for (var entry : base.entrySet()) {
+                        if (entry.getKey() != null && entry.getValue() != null && entry.getValue().longValue() > 0L) {
+                            built.computeIfAbsent(entry.getKey().itemId(), ignored -> new ArrayList<>(1))
+                                    .add(entry.getKey());
+                        }
+                    }
+                    lazyBaseByItem = built;
+                }
+                return lazyBaseByItem.getOrDefault(itemId, List.of());
+            }
+
             private List<MaterialRef> byItem(ResourceLocation itemId) {
-                return byItem.getOrDefault(itemId, List.of());
+                List<MaterialRef> baseList = baseVariants(itemId);
+                List<MaterialRef> added = addedByItem == null ? null : addedByItem.get(itemId);
+                if (added == null || added.isEmpty()) return baseList;
+                if (baseList.isEmpty()) return added;
+                List<MaterialRef> combined = new ArrayList<>(baseList.size() + added.size());
+                combined.addAll(baseList);
+                for (int i = 0, n = added.size(); i < n; i++) {
+                    MaterialRef m = added.get(i);
+                    if (!baseList.contains(m)) combined.add(m);
+                }
+                return combined;
             }
 
             private void set(MaterialRef material, long count) {
-                long previous = stock.getOrDefault(material, 0L);
-                if (previous == count) return;
+                long normalized = Math.max(0L, count);
+                long previous = count(material);
+                if (previous == normalized) return;
                 changes.add(new Change(material, previous));
-                if (count <= 0) {
-                    stock.remove(material);
+                if (normalized == baseCount(material)) {
+                    overrides.remove(material);
                 } else {
-                    stock.put(material, count);
-                    List<MaterialRef> variants = byItem.computeIfAbsent(material.itemId(),
-                            ignored -> new ArrayList<>());
+                    overrides.put(material, normalized);
+                }
+                if (normalized > 0L && baseCount(material) == 0L) {
+                    if (addedByItem == null) addedByItem = new HashMap<>(4);
+                    List<MaterialRef> variants = addedByItem.computeIfAbsent(material.itemId(),
+                            ignored -> new ArrayList<>(1));
                     if (!variants.contains(material)) variants.add(material);
                 }
             }
 
             private void add(MaterialRef material, long count) {
                 if (count <= 0) return;
-                long current = stock.getOrDefault(material, 0L);
+                long current = count(material);
                 set(material, Long.MAX_VALUE - current < count
                         ? Long.MAX_VALUE : current + count);
             }
@@ -615,8 +700,11 @@ public final class PureDemandTreeInspector {
             private void rollback(Mark mark) {
                 while (changes.size() > mark.stockChanges()) {
                     Change change = changes.remove(changes.size() - 1);
-                    if (change.previousCount() <= 0) stock.remove(change.material());
-                    else stock.put(change.material(), change.previousCount());
+                    if (change.previousCount() == baseCount(change.material())) {
+                        overrides.remove(change.material());
+                    } else {
+                        overrides.put(change.material(), change.previousCount());
+                    }
                 }
             }
         }
@@ -629,16 +717,5 @@ public final class PureDemandTreeInspector {
 
     private static long routingCount(long count) {
         return Math.max(0L, count);
-    }
-
-    private static Map<MaterialRef, Long> longCounts(
-            Map<MaterialRef, ? extends Number> supplied) {
-        Map<MaterialRef, Long> counts = new LinkedHashMap<>();
-        supplied.forEach((material, count) -> {
-            if (material != null && count != null && count.longValue() > 0L) {
-                counts.put(material, count.longValue());
-            }
-        });
-        return counts;
     }
 }

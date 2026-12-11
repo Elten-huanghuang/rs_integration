@@ -1,16 +1,18 @@
 package com.huanghuang.rsintegration.crafting.planning;
+import com.huanghuang.rsintegration.crafting.planning.model.PlanningThreadContext;
+import com.huanghuang.rsintegration.recipe.model.RecipeCatalogEntry;
 
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.crafting.RecipeIndex;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Recipe;
 
@@ -19,6 +21,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
@@ -190,10 +193,20 @@ public interface DynamicTargetRecipeProvider {
                 && (base == null || base.isEmpty());
     }
 
+    /** 配方目录访问端口，由 RecipeIndex 启动时安装，避免 planning 层回指 crafting 根包。 */
+    interface CatalogLookup {
+        Map<Item, ? extends List<? extends RecipeCatalogEntry>> recipesByItem(ServerLevel level);
+        Set<ResourceLocation> pureIncompatibleOutputIds(ServerLevel level);
+    }
+
+    static void installCatalogLookup(CatalogLookup lookup) {
+        Registry.catalogLookup = lookup;
+    }
+
     /** 库存相关的候选与点选目标共用主线程冻结边界，均不写回全局配方目录。 */
     @FunctionalInterface
     interface Dependency {
-        List<RecipeNode> freeze(RecipeIndex.Entry entry, ServerPlayer player,
+        List<RecipeNode> freeze(RecipeCatalogEntry entry, ServerPlayer player,
                                 Map<StackKey, ? extends Number> stock, CaptureBudget budget);
     }
 
@@ -205,15 +218,18 @@ public interface DynamicTargetRecipeProvider {
     static Function<ResourceLocation, List<RecipeNode>> dependencyLookup(
             ServerPlayer player, Map<StackKey, ? extends Number> stock, CaptureBudget budget) {
         var providers = Registry.dependencies;
-        if (providers.isEmpty()) return null;
-        var index = RecipeIndex.get(player.serverLevel());
-        var outputs = RecipeIndex.pureIncompatibleOutputIds(player.serverLevel());
+        var catalog = Registry.catalogLookup;
+        if (providers.isEmpty() || catalog == null) return null;
+        var index = catalog.recipesByItem(player.serverLevel());
+        var outputs = catalog.pureIncompatibleOutputIds(player.serverLevel());
         return id -> {
             if (!outputs.contains(id)) return List.of();
             var item = BuiltInRegistries.ITEM.getOptional(id).orElse(null);
             if (item == null) return List.of();
             List<RecipeNode> nodes = new ArrayList<>();
-            for (var entry : index.getOrDefault(item, List.of())) {
+            List<? extends RecipeCatalogEntry> entries = index.get(item);
+            if (entries == null) return List.of();
+            for (var entry : entries) {
                 for (var registered : providers) {
                     if (registered.supports().test(entry.recipe())) {
                         try {
@@ -225,7 +241,7 @@ public interface DynamicTargetRecipeProvider {
                                 }
                             }
                         } catch (FreezeLimit limit) {
-                            RSIntegrationMod.LOGGER.warn("[RSI-plan] 前置配方冻结超限 recipe={} output={} detail={}",
+                            RsiCore.LOGGER.warn("[RSI-plan] 前置配方冻结超限 recipe={} output={} detail={}",
                                     entry.recipe().getId(), id, limit.getMessage());
                             throw limit;
                         }
@@ -248,6 +264,7 @@ public interface DynamicTargetRecipeProvider {
         private record Entry(Predicate<Recipe<?>> supports, DynamicTargetRecipeProvider provider,
                              DisplayOptions options) {}
         private record DependencyEntry(Predicate<Recipe<?>> supports, Dependency provider) {}
+        private static volatile CatalogLookup catalogLookup;
         private static volatile List<Entry> providers = List.of();
         private static volatile List<DependencyEntry> dependencies = List.of();
 

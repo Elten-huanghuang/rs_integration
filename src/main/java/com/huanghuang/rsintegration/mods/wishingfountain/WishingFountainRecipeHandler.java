@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.wishingfountain;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 import net.minecraft.core.RegistryAccess;
@@ -12,12 +12,13 @@ import java.util.ArrayList;
 import java.util.List;
 
 public final class WishingFountainRecipeHandler implements ModRecipeHandler {
+    public static final String TYPE_ID = "wishing_fountain";
     public static final String RECIPE_CLASS =
             "io.github.poisonsheep.wishingfountain.recipe.WFRecipe";
 
     @Override
     public ModType modType() {
-        return ModType.byId(WishingFountainRSModule.TYPE_ID);
+        return ModType.byId(TYPE_ID);
     }
 
     @Override

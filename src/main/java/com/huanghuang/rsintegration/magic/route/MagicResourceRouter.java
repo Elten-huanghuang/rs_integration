@@ -1,9 +1,7 @@
 package com.huanghuang.rsintegration.magic.route;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.magic.MagicResourceDiagnostics;
-import com.huanghuang.rsintegration.magic.MagicResourceKind;
-import com.huanghuang.rsintegration.magic.MagicResourceRouteCounters;
+import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.magic.model.MagicResourceKind;
 import net.minecraft.resources.ResourceLocation;
 
 import javax.annotation.Nullable;
@@ -32,6 +30,12 @@ import java.util.Map;
  * 所以预览与执行各调一次也不会分叉。</p>
  */
 public final class MagicResourceRouter {
+    private static final MagicResourceRouter GLOBAL = new MagicResourceRouter();
+
+    public static MagicResourceRouter global() {
+        return GLOBAL;
+    }
+
     private final Map<MagicResourceKind, List<MagicStorageBackendDescriptor>> byKind =
             new EnumMap<>(MagicResourceKind.class);
     private final List<MagicStorageBackendDescriptor> all = new ArrayList<>();
@@ -134,11 +138,11 @@ public final class MagicResourceRouter {
 
     /** 启动时打印一次路由表；只读声明，不触碰任何库存或原生 API。 */
     public void logRouteTable() {
-        RSIntegrationMod.LOGGER.info("[RSI-Magic] 资源路由表：");
+        RsiCore.LOGGER.info("[RSI-Magic] 资源路由表：");
         for (MagicResourceKind kind : MagicResourceKind.values()) {
             List<MagicStorageBackendDescriptor> candidates = candidates(kind);
             if (candidates.isEmpty()) {
-                RSIntegrationMod.LOGGER.info(
+                RsiCore.LOGGER.info(
                         "[RSI-Magic]   kind={} backends=[] （当前安装组合下无后端）", kind.id());
                 continue;
             }
@@ -148,9 +152,9 @@ public final class MagicResourceRouter {
                 line.append(descriptor.id()).append('(').append(descriptor.priority())
                         .append(", channel=").append(descriptor.channel(kind)).append(')');
             }
-            RSIntegrationMod.LOGGER.info("[RSI-Magic]   kind={} backends=[{}]", kind.id(), line);
+            RsiCore.LOGGER.info("[RSI-Magic]   kind={} backends=[{}]", kind.id(), line);
         }
-        RSIntegrationMod.LOGGER.info(
+        RsiCore.LOGGER.info(
                 "[RSI-Magic] SOUL 空间管辖：权威后端由链路端点决定，priority 仅在全局池模式兜底");
     }
 }

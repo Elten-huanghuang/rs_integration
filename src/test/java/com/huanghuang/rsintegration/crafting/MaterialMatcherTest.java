@@ -1,4 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
+import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
+import com.huanghuang.rsintegration.crafting.matcher.MaterialMatcher;
 
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;

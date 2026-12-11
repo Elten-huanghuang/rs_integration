@@ -1,11 +1,11 @@
 package com.huanghuang.rsintegration.mods.tetra.client;
+import com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.mods.jei.TetraJeiItemBridge;
-import com.huanghuang.rsintegration.mods.jei.TetraWorkbenchJeiFilterRefreshRegistry;
-import com.huanghuang.rsintegration.mods.jei.RSJeiPlugin;
-import com.huanghuang.rsintegration.network.packet.JeiNetworkInventoryPacket;
+import com.huanghuang.rsintegration.mods.jei.support.TetraJeiItemBridge;
+import com.huanghuang.rsintegration.mods.jei.support.TetraWorkbenchJeiFilterRefreshRegistry;
+import com.huanghuang.rsintegration.network.sync.JeiNetworkInventoryPacket;
 import mezz.jei.api.constants.VanillaTypes;
 import mezz.jei.api.runtime.IJeiRuntime;
 import net.minecraft.client.Minecraft;
@@ -93,7 +93,7 @@ public final class TetraWorkbenchMaterialState {
             String message = failure.getClass().getName() + ": " + failure.getMessage();
             if (!message.equals(lastFailure)) {
                 lastFailure = message;
-                RSIntegrationMod.LOGGER.warn("[RSI-Tetra] Failed to read workbench materials: {}", message);
+                RsiCore.LOGGER.warn("[RSI-Tetra] Failed to read workbench materials: {}", message);
             }
             setState(false, List.of());
         }
@@ -146,7 +146,7 @@ public final class TetraWorkbenchMaterialState {
             addSchematics(schematics, tile, blockEntity, target, slot, minecraft);
         }
         if (schematics.isEmpty()) {
-            RSIntegrationMod.LOGGER.info(
+            RsiCore.LOGGER.info(
                     "[RSI-Tetra] Workbench slot '{}' has no available schematics for target {}",
                     slot, target.getItem());
             setState(true, List.of());
@@ -180,7 +180,7 @@ public final class TetraWorkbenchMaterialState {
                 }
             }
         }
-        RSIntegrationMod.LOGGER.info(
+        RsiCore.LOGGER.info(
                 "[RSI-Tetra] Workbench slot '{}' schematic '{}' resolved {} material stacks",
                 slot, selected == null ? "<slot candidates>" : invoke(selected, "getKey"),
                 resolved.size());
@@ -332,7 +332,7 @@ public final class TetraWorkbenchMaterialState {
                 || !indexedSortData.equals(candidateSortData);
         if (changed) {
             candidateVersion++;
-            RSIntegrationMod.LOGGER.info("[RSI-Tetra] JEI material filter changed: active={}, candidates={}",
+            RsiCore.LOGGER.info("[RSI-Tetra] JEI material filter changed: active={}, candidates={}",
                     nextActive, indexed.size());
         }
         active = nextActive;
@@ -514,7 +514,7 @@ public final class TetraWorkbenchMaterialState {
     }
 
     private static void updateJeiHoverPreview(AbstractContainerScreen<?> screen) {
-        IJeiRuntime runtime = RSJeiPlugin.getRuntime();
+        IJeiRuntime runtime = RecipeBrowserBridge.jeiRuntime();
         if (runtime == null) {
             clearJeiHoverPreview(screen);
             return;
@@ -596,7 +596,7 @@ public final class TetraWorkbenchMaterialState {
             lastJeiPreviewIngredientKey = JeiNetworkInventoryPacket.key(hovered);
             lastJeiPreviewResult = preview == null ? ItemStack.EMPTY : preview.copy();
             boolean validPreview = preview != null && !preview.isEmpty();
-            RSIntegrationMod.LOGGER.info(
+            RsiCore.LOGGER.info(
                     "[RSI-Tetra] JEI hover preview material {}: inputCount={}, valid={}, result={}, "
                             + "targetTagHash={}, previewTagHash={}",
                     hovered.getItem(), previewMaterialCount, validPreview,
@@ -607,7 +607,7 @@ public final class TetraWorkbenchMaterialState {
             String message = failure.getClass().getSimpleName() + ": " + failure.getMessage();
             if (!message.equals(lastPreviewFailure)) {
                 lastPreviewFailure = message;
-                RSIntegrationMod.LOGGER.warn("[RSI-Tetra] Failed to preview JEI material: {}", message);
+                RsiCore.LOGGER.warn("[RSI-Tetra] Failed to preview JEI material: {}", message);
             }
             clearJeiHoverPreview(screen);
         }
@@ -629,7 +629,7 @@ public final class TetraWorkbenchMaterialState {
     private static void expireUncachedJeiPreview(AbstractContainerScreen<?> screen) {
         if (RSIntegrationConfig.TETRA_JEI_PREVIEW_CACHE.get()
                 || lastJeiPreviewKey == null) return;
-        IJeiRuntime runtime = RSJeiPlugin.getRuntime();
+        IJeiRuntime runtime = RecipeBrowserBridge.jeiRuntime();
         if (runtime == null) {
             clearJeiHoverPreview(screen);
             return;

@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.mods.ironfurnaces;
+import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mods.IModIntegration;
 import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
@@ -32,14 +33,14 @@ public final class IronFurnacesRSModule implements IModIntegration {
     public void registerModType() {
         // Binding-only type. Cooking recipes retain their vanilla machine types
         // and resolve this binding through AltarBindingRegistry's compatibility rule.
-        ModType.register(TYPE_ID,
+        BatchDelegateRegistry.register(TYPE_ID,
                 new String[0],
                 new String[]{"ironfurnaces"},
                 new String[]{TYPE_ID},
                 IronFurnacesBatchDelegate::new);
-        ModType.register(BLAST_TYPE_ID, new String[0], new String[0],
+        BatchDelegateRegistry.register(BLAST_TYPE_ID, new String[0], new String[0],
                 new String[]{BLAST_TYPE_ID}, IronFurnacesBatchDelegate::new);
-        ModType.register(SMOKER_TYPE_ID, new String[0], new String[0],
+        BatchDelegateRegistry.register(SMOKER_TYPE_ID, new String[0], new String[0],
                 new String[]{SMOKER_TYPE_ID}, IronFurnacesBatchDelegate::new);
     }
 
@@ -66,5 +67,7 @@ public final class IronFurnacesRSModule implements IModIntegration {
     public void registerNetworkPackets() {}
 
     @Override
-    public void initCommon() {}
+    public void initCommon() {
+        IronFurnaceMachinePriority.register();
+    }
 }

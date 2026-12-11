@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.feature.doll.client;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.feature.doll.DollBlock;
 import com.huanghuang.rsintegration.feature.doll.DollBlockEntity;
 import com.huanghuang.rsintegration.feature.doll.DollDisplayStyle;
@@ -22,7 +22,7 @@ import org.joml.Matrix4f;
 public final class DollBlockEntityRenderer implements BlockEntityRenderer<DollBlockEntity> {
 
     private static final ResourceLocation SKIN_TEXTURE =
-            new ResourceLocation(RSIntegrationMod.MOD_ID, "textures/block/huang_love_doll.png");
+            new ResourceLocation(RsiCore.MOD_ID, "textures/block/huang_love_doll.png");
     private static final float UNIT = 1.0F / 16.0F;
     /** 坐姿玩偶总高 13.8 像素，倒立翻转枢轴取其半高使头顶恰好贴地。 */
     private static final float MODEL_HALF_HEIGHT = 6.9F * UNIT;

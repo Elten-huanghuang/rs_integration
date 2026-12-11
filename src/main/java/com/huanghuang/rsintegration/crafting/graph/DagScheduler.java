@@ -27,6 +27,8 @@ public final class DagScheduler {
     }
 
     private final List<NodeId> order = new ArrayList<>();
+    private final Map<NodeId, Integer> orderPositions = new HashMap<>();
+    private NodeState[] stateByPos = new NodeState[0];
     private final Map<NodeId, Set<NodeId>> retryDependencies = new HashMap<>();
     private final Consumer<NodeId> nodeBecameReady;
     private final Map<NodeId, NodeState> states = new HashMap<>();
@@ -102,15 +104,29 @@ public final class DagScheduler {
                 dependencies.computeIfAbsent(node.id(), ignored -> new HashSet<>()).add(node.physicalRun().previous());
             }
         }
+        int basePos = order.size();
         order.addAll(graph.topologicalOrder());
+        if (stateByPos.length < order.size()) {
+            stateByPos = java.util.Arrays.copyOf(stateByPos, order.size());
+        }
+        int pos = basePos;
         for (NodeId nodeId : graph.topologicalOrder()) {
             Set<NodeId> nodeDependencies = dependencies.getOrDefault(nodeId, Set.of());
-            states.put(nodeId, nodeDependencies.isEmpty() ? NodeState.READY : NodeState.BLOCKED);
+            NodeState initial = nodeDependencies.isEmpty() ? NodeState.READY : NodeState.BLOCKED;
+            orderPositions.put(nodeId, pos);
+            stateByPos[pos++] = initial;
+            states.put(nodeId, initial);
             if (nodeDependencies.isEmpty()) ready.add(nodeId);
             for (NodeId dependency : nodeDependencies) {
                 dependents.computeIfAbsent(dependency, ignored -> new LinkedHashSet<>()).add(nodeId);
             }
         }
+    }
+
+    private void setState(NodeId nodeId, NodeState state) {
+        states.put(nodeId, state);
+        Integer pos = orderPositions.get(nodeId);
+        if (pos != null) stateByPos[pos] = state;
     }
 
     public List<NodeId> claimReady(int limit) {
@@ -121,7 +137,7 @@ public final class DagScheduler {
             NodeId nodeId = iterator.next();
             iterator.remove();
             requireState(nodeId, NodeState.READY);
-            states.put(nodeId, NodeState.RUNNING);
+            setState(nodeId, NodeState.RUNNING);
             claimed.add(nodeId);
         }
         return List.copyOf(claimed);
@@ -147,7 +163,7 @@ public final class DagScheduler {
         if (stopping) throw new IllegalStateException("cannot claim while stopping: " + nodeId);
         requireState(nodeId, NodeState.READY);
         ready.remove(nodeId);
-        states.put(nodeId, NodeState.RUNNING);
+        setState(nodeId, NodeState.RUNNING);
     }
 
     /** Claim the first ready node accepted by {@code predicate}, preserving ready order. */
@@ -165,14 +181,14 @@ public final class DagScheduler {
     public void releaseClaim(NodeId nodeId) {
         requireState(nodeId, NodeState.RUNNING);
         if (stopping) {
-            states.put(nodeId, NodeState.CANCELLED);
+            setState(nodeId, NodeState.CANCELLED);
             return;
         }
         if (!retryDependenciesMet(nodeId)) {
-            states.put(nodeId, NodeState.BLOCKED);
+            setState(nodeId, NodeState.BLOCKED);
             return;
         }
-        states.put(nodeId, NodeState.READY);
+        setState(nodeId, NodeState.READY);
         ready.add(nodeId);
     }
 
@@ -184,14 +200,24 @@ public final class DagScheduler {
     public void succeed(NodeId nodeId, Predicate<NodeId> readiness) {
         Objects.requireNonNull(readiness, "readiness");
         requireState(nodeId, NodeState.RUNNING);
-        states.put(nodeId, NodeState.SUCCEEDED);
+        setState(nodeId, NodeState.SUCCEEDED);
         succeededCount++;
         if (stopping) return;
-        for (NodeId dependent : dependents.getOrDefault(nodeId, Set.of())) {
+        Set<NodeId> deps = dependents.get(nodeId);
+        if (deps == null || deps.isEmpty()) return;
+        for (NodeId dependent : deps) {
             if (states.get(dependent) != NodeState.BLOCKED) continue;
-            boolean allSucceeded = dependencies.getOrDefault(dependent, Set.of()).stream()
-                    .allMatch(dependency -> states.get(dependency) == NodeState.SUCCEEDED);
-            if (retryDependenciesMet(dependent) && allSucceeded && readiness.test(dependent)) {
+            boolean allSucceeded = true;
+            Set<NodeId> reqs = dependencies.get(dependent);
+            if (reqs != null) {
+                for (NodeId dependency : reqs) {
+                    if (states.get(dependency) != NodeState.SUCCEEDED) {
+                        allSucceeded = false;
+                        break;
+                    }
+                }
+            }
+            if (allSucceeded && retryDependenciesMet(dependent) && readiness.test(dependent)) {
                 markReady(dependent);
             }
         }
@@ -201,8 +227,13 @@ public final class DagScheduler {
     public void refreshBlocked(Predicate<NodeId> readiness) {
         Objects.requireNonNull(readiness, "readiness");
         if (stopping) return;
-        for (NodeId nodeId : order) {
-            refreshBlockedNode(nodeId, readiness);
+        int n = order.size();
+        for (int i = 0; i < n; i++) {
+            if (stateByPos[i] != NodeState.BLOCKED) continue;
+            NodeId nodeId = order.get(i);
+            if (retryDependenciesMet(nodeId) && readiness.test(nodeId)) {
+                markReady(nodeId);
+            }
         }
     }
 
@@ -216,45 +247,47 @@ public final class DagScheduler {
         }
         for (int index = candidates.nextSetBit(0); index >= 0;
              index = candidates.nextSetBit(index + 1)) {
-            refreshBlockedNode(order.get(index), readiness);
-        }
-    }
-
-    private void refreshBlockedNode(NodeId nodeId, Predicate<NodeId> readiness) {
-        if (states.get(nodeId) != NodeState.BLOCKED) return;
-        if (retryDependenciesMet(nodeId) && readiness.test(nodeId)) {
-            markReady(nodeId);
+            if (stateByPos[index] != NodeState.BLOCKED) continue;
+            NodeId nodeId = order.get(index);
+            if (retryDependenciesMet(nodeId) && readiness.test(nodeId)) {
+                markReady(nodeId);
+            }
         }
     }
 
     private void markReady(NodeId nodeId) {
-        retryDependencies.remove(nodeId);
-        states.put(nodeId, NodeState.READY);
+        if (!retryDependencies.isEmpty()) retryDependencies.remove(nodeId);
+        setState(nodeId, NodeState.READY);
         ready.add(nodeId);
         nodeBecameReady.accept(nodeId);
     }
 
     private boolean retryDependenciesMet(NodeId nodeId) {
-        return retryDependencies.getOrDefault(nodeId, Set.of()).stream()
-                .allMatch(id -> states.get(id) == NodeState.SUCCEEDED);
+        if (retryDependencies.isEmpty()) return true;
+        Set<NodeId> retries = retryDependencies.get(nodeId);
+        if (retries == null || retries.isEmpty()) return true;
+        for (NodeId id : retries) {
+            if (states.get(id) != NodeState.SUCCEEDED) return false;
+        }
+        return true;
     }
 
     public void fail(NodeId nodeId) {
         requireState(nodeId, NodeState.RUNNING);
-        states.put(nodeId, NodeState.FAILED);
+        setState(nodeId, NodeState.FAILED);
         failedNode = nodeId;
         stopScheduling();
     }
 
     void failRunningDuringStop(NodeId nodeId) {
         requireState(nodeId, NodeState.RUNNING);
-        states.put(nodeId, NodeState.FAILED);
+        setState(nodeId, NodeState.FAILED);
         if (failedNode == null) failedNode = nodeId;
     }
 
     void cancelRunningDuringStop(NodeId nodeId) {
         requireState(nodeId, NodeState.RUNNING);
-        states.put(nodeId, NodeState.CANCELLED);
+        setState(nodeId, NodeState.CANCELLED);
     }
 
     public void stopScheduling() {
@@ -265,6 +298,12 @@ public final class DagScheduler {
         for (Map.Entry<NodeId, NodeState> entry : states.entrySet()) {
             if (entry.getValue() == NodeState.READY || entry.getValue() == NodeState.BLOCKED) {
                 entry.setValue(NodeState.CANCELLED);
+            }
+        }
+        for (int i = 0, n = order.size(); i < n; i++) {
+            NodeState s = stateByPos[i];
+            if (s == NodeState.READY || s == NodeState.BLOCKED) {
+                stateByPos[i] = NodeState.CANCELLED;
             }
         }
     }

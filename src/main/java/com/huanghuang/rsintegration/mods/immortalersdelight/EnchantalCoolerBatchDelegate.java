@@ -1,12 +1,12 @@
 package com.huanghuang.rsintegration.mods.immortalersdelight;
 
-import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
+import com.huanghuang.rsintegration.crafting.recipe.ops.RecipeIngredients;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate;
@@ -16,14 +16,14 @@ import com.huanghuang.rsintegration.crafting.batch.OutputContract;
 import com.huanghuang.rsintegration.crafting.batch.ParallelBatchSizing;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mods.common.IdleInventoryEvacuator;
-import com.huanghuang.rsintegration.crafting.MaterialMatcher;
+import com.huanghuang.rsintegration.crafting.matcher.MaterialMatcher;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
 import com.huanghuang.rsintegration.crafting.consumption.FuelMath;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.reflection.probes.ImmersalsDelightReflection;
@@ -320,17 +320,17 @@ public final class EnchantalCoolerBatchDelegate extends AbstractBatchDelegate {
 
         BlockEntity be = myLevel.getBlockEntity(myPos);
         if (be == null) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-Cooler] BlockEntity missing at {}", myPos);
+            RsiCore.LOGGER.warn("[RSI-Batch-Cooler] BlockEntity missing at {}", myPos);
             return false;
         }
         if (!ImmersalsDelightReflection.enchantalCoolerBEClass.isInstance(be)) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-Cooler] Wrong BE type: {}", be.getClass().getName());
+            RsiCore.LOGGER.warn("[RSI-Batch-Cooler] Wrong BE type: {}", be.getClass().getName());
             return false;
         }
 
         IItemHandler itemHandler = getInventory(be);
         if (itemHandler == null || itemHandler.getSlots() < 7) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-Cooler] Cannot access item handler");
+            RsiCore.LOGGER.warn("[RSI-Batch-Cooler] Cannot access item handler");
             return false;
         }
         List<IngredientSpec> inputSpecs = EnchantalCoolerRecipeHandler.getInputSpecs(recipe);
@@ -338,7 +338,7 @@ public final class EnchantalCoolerBatchDelegate extends AbstractBatchDelegate {
         PreparedMaterials prepared = splitPreparedMaterials(
                 materials, inputSpecs != null ? inputSpecs.size() : 0, requiredContainer);
         if (prepared == null) {
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-Batch-Cooler] Planned materials do not match recipe {} inputs/container",
                     recipe.getId());
             return false;
@@ -354,7 +354,7 @@ public final class EnchantalCoolerBatchDelegate extends AbstractBatchDelegate {
         activeOperations = operations;
         long materialCount = inputMaterials.stream().filter(s -> !s.isEmpty()).count();
         if (materialCount > INPUT_SLOTS) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-Cooler] Recipe {} has {} ingredients but only {} input slots",
+            RsiCore.LOGGER.warn("[RSI-Batch-Cooler] Recipe {} has {} ingredients but only {} input slots",
                     recipe.getId(), materialCount, INPUT_SLOTS);
             return false;
         }
@@ -369,7 +369,7 @@ public final class EnchantalCoolerBatchDelegate extends AbstractBatchDelegate {
         if (evacuated > 0) be.setChanged();
         if (evacuated < 0
                 || !acquireIdleInventory(itemHandler, be)) {
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-Batch-Cooler] Refusing recipe {} because cooler at {} is already busy",
                     recipe.getId(), myPos);
             return false;
@@ -382,7 +382,7 @@ public final class EnchantalCoolerBatchDelegate extends AbstractBatchDelegate {
             ItemStack batch = mat.copy();
             if (!itemHandler.insertItem(simulatedSlot, batch, true).isEmpty()) {
                 resetInventoryLease();
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI-Batch-Cooler] Input slot {} rejected {} during preflight",
                         simulatedSlot, batch);
                 return false;
@@ -393,7 +393,7 @@ public final class EnchantalCoolerBatchDelegate extends AbstractBatchDelegate {
                 && (!itemHandler.getStackInSlot(CONTAINER_SLOT).isEmpty()
                 || !itemHandler.insertItem(CONTAINER_SLOT, containerMaterial, true).isEmpty())) {
             resetInventoryLease();
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-Batch-Cooler] Container slot rejected planned {} during preflight",
                     containerMaterial);
             return false;
@@ -414,7 +414,7 @@ public final class EnchantalCoolerBatchDelegate extends AbstractBatchDelegate {
             ItemStack remainder = itemHandler.insertItem(slot, batch, false);
             recordSlotSupply(slot, batch, batch.getCount() - remainder.getCount());
             if (!remainder.isEmpty()) {
-                RSIntegrationMod.LOGGER.warn("[RSI-Batch-Cooler] Failed to insert into slot {}: {}",
+                RsiCore.LOGGER.warn("[RSI-Batch-Cooler] Failed to insert into slot {}: {}",
                         slot, remainder);
                 return rollbackRejectedStart(itemHandler, be);
             }
@@ -431,7 +431,7 @@ public final class EnchantalCoolerBatchDelegate extends AbstractBatchDelegate {
         if (!requiredContainer.isEmpty()) {
             ItemStack existing = itemHandler.getStackInSlot(CONTAINER_SLOT);
             if (!existing.isEmpty()) {
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI-Batch-Cooler] Recipe {} container slot became occupied by {}",
                         recipe.getId(), existing);
                 return rollbackRejectedStart(itemHandler, be);
@@ -446,12 +446,12 @@ public final class EnchantalCoolerBatchDelegate extends AbstractBatchDelegate {
         }
 
         if (!matchesExpectedRecipe(itemHandler)) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-Cooler] {} at {}", startFailureDetail, myPos);
+            RsiCore.LOGGER.warn("[RSI-Batch-Cooler] {} at {}", startFailureDetail, myPos);
             return rollbackRejectedStart(itemHandler, be);
         }
 
         markCraftStarted();
-        RSIntegrationMod.LOGGER.debug("[RSI-Batch-Cooler] Materials inserted, cooling should start next tick");
+        RsiCore.LOGGER.debug("[RSI-Batch-Cooler] Materials inserted, cooling should start next tick");
         return true;
     }
 
@@ -661,7 +661,7 @@ public final class EnchantalCoolerBatchDelegate extends AbstractBatchDelegate {
                     + ", selected " + (selected == null ? "none" : selected);
         } catch (RuntimeException e) {
             startFailureDetail = "enchantal cooler recipe lookup failed for " + recipe.getId();
-            RSIntegrationMod.LOGGER.debug("[RSI-Batch-Cooler] {}", startFailureDetail, e);
+            RsiCore.LOGGER.debug("[RSI-Batch-Cooler] {}", startFailureDetail, e);
         }
         return false;
     }
@@ -946,28 +946,28 @@ public final class EnchantalCoolerBatchDelegate extends AbstractBatchDelegate {
                 inventoryField = coolerClass.getDeclaredField("inventory");
                 inventoryField.setAccessible(true);
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI-Batch-Cooler] Inventory reflection probe failed", e);
             }
             try {
                 residualDyeField = coolerClass.getDeclaredField("residualDye");
                 residualDyeField.setAccessible(true);
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI-Batch-Cooler] Residual dye reflection probe failed", e);
             }
             try {
                 cookingTotalTimeField = coolerClass.getDeclaredField("cookingTotalTime");
                 cookingTotalTimeField.setAccessible(true);
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI-Batch-Cooler] Cooking progress reflection probe failed", e);
             }
             try {
                 isFuelMethod = coolerClass.getMethod("isFuel", ItemStack.class);
                 isFuelMethod.setAccessible(true);
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI-Batch-Cooler] Fuel validation reflection probe failed", e);
             }
             reflectionProbed = true;
@@ -979,7 +979,7 @@ public final class EnchantalCoolerBatchDelegate extends AbstractBatchDelegate {
         if (inventoryField != null) {
             try {
                 return (IItemHandler) inventoryField.get(be);
-            } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-Batch-Cooler] field access failed", e); }
+            } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Batch-Cooler] field access failed", e); }
         }
         return be.getCapability(ForgeCapabilities.ITEM_HANDLER)
                 .resolve().orElse(null);
@@ -1001,7 +1001,7 @@ public final class EnchantalCoolerBatchDelegate extends AbstractBatchDelegate {
         try {
             return Math.max(0, cookingTotalTimeField.getInt(be));
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI-Batch-Cooler] Cooking progress access failed", e);
             return Integer.MAX_VALUE;
         }
@@ -1014,7 +1014,7 @@ public final class EnchantalCoolerBatchDelegate extends AbstractBatchDelegate {
         try {
             return Boolean.TRUE.equals(isFuelMethod.invoke(be, stack));
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI-Batch-Cooler] Fuel validation failed", e);
             return false;
         }

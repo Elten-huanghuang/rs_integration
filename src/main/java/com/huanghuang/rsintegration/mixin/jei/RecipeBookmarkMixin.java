@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mixin.jei;
 
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import mezz.jei.api.recipe.category.IRecipeCategory;
 import mezz.jei.gui.bookmarks.RecipeBookmark;
 import net.minecraft.resources.ResourceLocation;
@@ -32,7 +32,7 @@ public class RecipeBookmarkMixin {
         } catch (NoSuchFieldException ignored) {
             // Most JEI recipes do not carry RSI's optional injected id field.
         } catch (ReflectiveOperationException | ClassCastException e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-JEI-Bookmark] recipe id probe failed: {}",
+            RsiCore.LOGGER.debug("[RSI-JEI-Bookmark] recipe id probe failed: {}",
                     recipe.getClass().getName());
         }
 

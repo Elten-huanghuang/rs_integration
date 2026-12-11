@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.api.recipe;
 
-import com.huanghuang.rsintegration.api.IntegrationFingerprints;
+import com.huanghuang.rsintegration.api.FingerprintCodec;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import net.minecraft.resources.ResourceLocation;
 
@@ -39,7 +39,67 @@ public record RecipeView(
      * 返回根据当前视图内容重新计算的稳定 fingerprint。
      */
     public String definitionFingerprint() {
-        return IntegrationFingerprints.recipeDefinition(this);
+        StringBuilder canonical = new StringBuilder("v1|");
+        FingerprintCodec.appendResourceLocation(canonical, recipeId);
+        FingerprintCodec.appendResourceLocation(canonical, processId);
+        FingerprintCodec.appendInt(canonical, materials.size());
+        for (MaterialRequirement material : materials) {
+            FingerprintCodec.appendResourceLocation(canonical, material.entryId());
+            FingerprintCodec.appendInt(canonical, material.ingredient().alternatives().size());
+            material.ingredient().alternatives().forEach(alternative ->
+                    FingerprintCodec.appendResourceKey(canonical, alternative.resource()));
+            FingerprintCodec.appendString(canonical, material.ingredient().matchMode().name());
+            FingerprintCodec.appendLong(canonical, material.amount());
+            appendConsumption(canonical, material.consumption());
+            FingerprintCodec.appendString(canonical, material.inputGroup());
+            FingerprintCodec.appendNullableInt(canonical, material.inputSlot());
+            FingerprintCodec.appendBoolean(canonical, material.recursive());
+        }
+        FingerprintCodec.appendInt(canonical, fluids.size());
+        for (FluidRequirement fluid : fluids) {
+            FingerprintCodec.appendResourceLocation(canonical, fluid.entryId());
+            FingerprintCodec.appendInt(canonical, fluid.fluid().alternatives().size());
+            fluid.fluid().alternatives().forEach(resource ->
+                    FingerprintCodec.appendResourceKey(canonical, resource));
+            FingerprintCodec.appendString(canonical, fluid.fluid().matchMode().name());
+            FingerprintCodec.appendLong(canonical, fluid.amount());
+            appendConsumption(canonical, fluid.consumption());
+            FingerprintCodec.appendString(canonical, fluid.inputGroup());
+            FingerprintCodec.appendNullableInt(canonical, fluid.inputSlot());
+            FingerprintCodec.appendBoolean(canonical, fluid.recursive());
+        }
+        FingerprintCodec.appendInt(canonical, outputs.size());
+        for (OutputDeclaration declaration : outputs) {
+            FingerprintCodec.appendResourceLocation(canonical, declaration.portId());
+            FingerprintCodec.appendString(canonical, declaration.outputGroup());
+            FingerprintCodec.appendResourceKey(canonical, declaration.resource());
+            FingerprintCodec.appendLong(canonical, declaration.amount().min());
+            FingerprintCodec.appendLong(canonical, declaration.amount().max());
+            FingerprintCodec.appendString(canonical, declaration.outputKind().name());
+            OutputProbability probability = declaration.probability();
+            FingerprintCodec.appendString(canonical, probability.mode().name());
+            FingerprintCodec.appendNullableDouble(canonical, probability.chance());
+            FingerprintCodec.appendInt(canonical, probability.maxAttempts());
+            FingerprintCodec.appendString(canonical, probability.rollGroup());
+            FingerprintCodec.appendBoolean(canonical, declaration.dynamicIdentity());
+            FingerprintCodec.appendBoolean(canonical, declaration.targetProducing());
+            FingerprintCodec.appendNullableResourceLocation(canonical, declaration.sourceInputEntryId());
+        }
+        FingerprintCodec.appendBoolean(canonical, flags.recursivePlanning());
+        FingerprintCodec.appendBoolean(canonical, flags.targetProduction());
+        FingerprintCodec.appendBoolean(canonical, flags.deterministicOutput());
+        FingerprintCodec.appendBoolean(canonical, flags.runtimeDependentIdentity());
+        FingerprintCodec.appendBoolean(canonical, flags.requiresFuel());
+        FingerprintCodec.appendBoolean(canonical, flags.supportsBatching());
+        FingerprintCodec.appendBoolean(canonical, flags.orderedInputs());
+        return "v1:" + FingerprintCodec.digest(canonical.toString());
+    }
+
+    private static void appendConsumption(StringBuilder output, InputConsumption consumption) {
+        FingerprintCodec.appendString(output, consumption.kind().name());
+        FingerprintCodec.appendInt(output, consumption.damagePerUse());
+        FingerprintCodec.appendLong(output, consumption.fuelBurnTicksPerOperation());
+        FingerprintCodec.appendNullableResourceLocation(output, consumption.linkedOutputPortId());
     }
 
     /** 包含概率缺失或可变数量的输出；不等价于所有输出都不可递归。 */

@@ -1,14 +1,16 @@
 package com.huanghuang.rsintegration.crafting.batch;
+import com.huanghuang.rsintegration.crafting.service.GenericCraftPacket;
+import com.huanghuang.rsintegration.crafting.service.GenericCraftPacketCodec;
 
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.electronwill.nightconfig.core.CommentedConfig;
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.crafting.AsyncCraftChain;
-import com.huanghuang.rsintegration.crafting.AsyncCraftManager;
-import com.huanghuang.rsintegration.crafting.progress.CraftMaterialView;
+import com.huanghuang.rsintegration.crafting.runtime.AsyncCraftChain;
+import com.huanghuang.rsintegration.crafting.runtime.AsyncCraftManager;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftMaterialView;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
@@ -20,10 +22,10 @@ import com.huanghuang.rsintegration.crafting.model.OutputKind;
 import com.huanghuang.rsintegration.crafting.graph.TerminalGraphComposer;
 import com.huanghuang.rsintegration.crafting.planning.AsyncPlanningCoordinator;
 import com.huanghuang.rsintegration.crafting.planning.AsyncPurePlanningService;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
 import com.huanghuang.rsintegration.crafting.planning.PlanningSnapshot;
 import com.huanghuang.rsintegration.crafting.planning.PurePlanGraphAdapter;
 import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
@@ -496,7 +498,7 @@ class LargeOrderPipelineTest extends BootstrapTest {
             when(recipes.byKey(any())).thenReturn(Optional.empty());
             when(level.getRecipeManager()).thenReturn(recipes);
             when(server.getRecipeManager()).thenReturn(recipes);
-            type = ModType.register("large_order_pipeline", new String[0], new String[0], new String[0],
+            type = BatchDelegateRegistry.register("large_order_pipeline", new String[0], new String[0], new String[0],
                     () -> new CountingMachine(this));
             bindings = mockStatic(AltarBindingRegistry.class);
             bindings.when(() -> AltarBindingRegistry.getBoundMachinesForRecipe(any(), any(), any()))

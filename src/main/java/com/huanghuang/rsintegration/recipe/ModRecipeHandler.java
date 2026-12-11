@@ -1,9 +1,7 @@
 package com.huanghuang.rsintegration.recipe;
 import com.huanghuang.rsintegration.crafting.consumption.RecipeConsumption;
-import com.huanghuang.rsintegration.recipe.InstantRecipePolicy;
-import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.crafting.model.MachineSlotBinding;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.api.recipe.OutputSemantics;
@@ -12,11 +10,11 @@ import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.model.OutputKind;
-import com.huanghuang.rsintegration.crafting.graph.OutputProbability;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
-import com.huanghuang.rsintegration.crafting.planning.FrozenTerminalPlan;
+import com.huanghuang.rsintegration.crafting.model.OutputProbability;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.model.FrozenTerminalPlan;
 import java.util.ArrayList;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerPlayer;
@@ -136,6 +134,24 @@ public interface ModRecipeHandler {
     /** 根据已绑定机器的实际状态调整递归材料；默认保持配方声明。 */
     @Nonnull
     default List<IngredientSpec> getPlanningIngredients(
+            @Nonnull Recipe<?> recipe,
+            @Nullable ServerPlayer player,
+            @Nonnull List<IngredientSpec> ingredients,
+            boolean inferenceRequested) {
+        return getPlanningIngredients(recipe, player, ingredients);
+    }
+
+    /** 是否属于需要玩家手动确认单次执行的特殊仪式。 */
+    default boolean isManualConfirmationRecipe(@Nonnull Recipe<?> recipe) {
+        return false;
+    }
+
+    /** 是否禁止走跳过图规划的直出捷径（例如切割板依赖工具校验）。 */
+    default boolean blocksDirectTerminalShortcut(@Nonnull Recipe<?> recipe) {
+        return false;
+    }
+
+    default List<IngredientSpec> getPlanningIngredients(
             @Nonnull Recipe<?> recipe, @Nullable ServerPlayer player,
             @Nullable List<IngredientSpec> ingredients) {
         return ingredients == null ? List.of() : ingredients;
@@ -201,6 +217,10 @@ public interface ModRecipeHandler {
 
     /** Secondary/byproduct outputs. Default empty — most mods don't have them. */
     @Nonnull
+    default boolean isStaticVanillaHandler() { return false; }
+
+    default boolean hasCustomSecondaryOutputs(@Nonnull Recipe<?> recipe) { return false; }
+
     default List<ItemStack> getSecondaryOutputs(@Nonnull Recipe<?> recipe, @Nonnull RegistryAccess access) {
         return List.of();
     }

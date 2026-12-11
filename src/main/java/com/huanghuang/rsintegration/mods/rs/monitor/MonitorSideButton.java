@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.rs.monitor;
 
-import com.huanghuang.rsintegration.client.gui.CraftingUiStyle;
+import com.huanghuang.rsintegration.client.gui.style.CraftingUiStyle;
 import com.huanghuang.rsintegration.config.CraftingUiColors;
 import com.refinedmods.refinedstorage.screen.BaseScreen;
 import com.refinedmods.refinedstorage.screen.widget.sidebutton.SideButton;

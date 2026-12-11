@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mods.ironsspellbooks;
 
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
@@ -45,7 +45,7 @@ public final class IronAlchemistJeiBridge {
                                 + key.spellId().getPath() + "/" + key.level()));
             });
         } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
-            RSIntegrationMod.LOGGER.debug("[RSI-IronSpells] 原生炼金锅 JEI 配方解析失败", failure);
+            RsiCore.LOGGER.debug("[RSI-IronSpells] 原生炼金锅 JEI 配方解析失败", failure);
             return null;
         }
     }

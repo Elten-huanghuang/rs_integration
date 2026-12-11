@@ -3,15 +3,15 @@ package com.huanghuang.rsintegration.mixin.refinedstorage;
 
 import com.huanghuang.rsintegration.network.machine.MachineNetworkHandler;
 
-import com.huanghuang.rsintegration.ModItems;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiItems;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.ClientSyncedConfig;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.machine.client.MachineHub;
 import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelModule;
 import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelNetworkHandler;
 import com.huanghuang.rsintegration.machine.client.MachineTabHandler;
-import com.huanghuang.rsintegration.network.binding.BindingInfo;
+import com.huanghuang.rsintegration.network.binding.model.BindingInfo;
 import com.refinedmods.refinedstorage.api.network.grid.GridType;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
@@ -68,7 +68,7 @@ public abstract class GridScreenMachineTabMixin {
             rsi$bindingSyncRequested = true;
             MachineHub.hideImmediate();
             if (RSSidePanelModule.isEnabled()) {
-                RSSidePanelNetworkHandler.sendRequestSync();
+                com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelRequestPacket.sendRequestSync();
             } else {
                 MachineNetworkHandler.sendBindingSyncRequest();
             }
@@ -85,7 +85,7 @@ public abstract class GridScreenMachineTabMixin {
                         (sideButton.getY() - topPos) + sideButton.getHeight());
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-RS-Mixin] side button layout probe failed", e);
+            RsiCore.LOGGER.debug("[RSI-RS-Mixin] side button layout probe failed", e);
         }
 
         // ── Machine Center button ──
@@ -151,8 +151,8 @@ public abstract class GridScreenMachineTabMixin {
             gfx.setColor(1.0F, 1.0F, 1.0F, 1.0F);
             RenderSystem.disableBlend();
         }
-        if (rsi$resonanceDiskIcon == null && ModItems.RESONANCE_STORAGE_DISK != null) {
-            rsi$resonanceDiskIcon = new ItemStack(ModItems.RESONANCE_STORAGE_DISK.get());
+        if (rsi$resonanceDiskIcon == null && RsiItems.RESONANCE_STORAGE_DISK != null) {
+            rsi$resonanceDiskIcon = new ItemStack(RsiItems.RESONANCE_STORAGE_DISK.get());
         }
         if (rsi$resonanceDiskIcon != null) {
             gfx.renderItem(rsi$resonanceDiskIcon, rsi$resonanceBackpackRelX + 1,

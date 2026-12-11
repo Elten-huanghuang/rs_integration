@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.recipe.viewer;
 
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.network.binding.BindingStorage.BindingEntry;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.network.binding.model.BindingStorage.BindingEntry;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;

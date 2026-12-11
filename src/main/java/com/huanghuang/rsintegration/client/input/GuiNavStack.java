@@ -3,13 +3,11 @@ package com.huanghuang.rsintegration.client.input;
 
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;import java.lang.reflect.Field;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraftforge.event.TickEvent;
 
 import com.huanghuang.rsintegration.config.GuiTimingConfig;
-import com.huanghuang.rsintegration.machine.client.MachineHub;
-import com.huanghuang.rsintegration.machine.client.MachineHubRenderer;
 import com.huanghuang.rsintegration.network.gui.ReturnToRSPacket;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
@@ -86,7 +84,7 @@ public final class GuiNavStack {
                     return;
                 }
             } catch (NoSuchMethodException e) {
-                RSIntegrationMod.LOGGER.debug("[RSI-SidePanel] reflection probe failed", e);
+                RsiCore.LOGGER.debug("[RSI-SidePanel] reflection probe failed", e);
             }
 
             // 2. Scan all declared fields across the class hierarchy for any object
@@ -107,7 +105,7 @@ public final class GuiNavStack {
                 clazz = clazz.getSuperclass();
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-GuiNav] Failed to extract grid position", e);
+            RsiCore.LOGGER.debug("[RSI-GuiNav] Failed to extract grid position", e);
         }
     }
 
@@ -128,7 +126,7 @@ public final class GuiNavStack {
                 Object result = m.invoke(obj);
                 if (result instanceof BlockEntity be) return be;
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.debug("[RSI-SidePanel] reflection probe failed", e);
+                RsiCore.LOGGER.debug("[RSI-SidePanel] reflection probe failed", e);
             }
         }
         return null;
@@ -137,7 +135,7 @@ public final class GuiNavStack {
     private static void cachePos(BlockEntity be, String source) {
         cachedGridPos = be.getBlockPos();
         cachedGridDim = Minecraft.getInstance().player.level().dimension().location();
-        RSIntegrationMod.LOGGER.debug("[RSI-GuiNav] Cached grid pos via {}: {} dim={}",
+        RsiCore.LOGGER.debug("[RSI-GuiNav] Cached grid pos via {}: {} dim={}",
                 source, cachedGridPos, cachedGridDim);
     }
 
@@ -159,7 +157,7 @@ public final class GuiNavStack {
 
         // Send packet to server to re-open RS Grid (if we have a position)
         if (cachedGridPos != null && cachedGridDim != null) {
-            RSIntegrationMod.LOGGER.debug("[RSI-GuiNav] Requesting return to RS Grid at {} dim={}",
+            RsiCore.LOGGER.debug("[RSI-GuiNav] Requesting return to RS Grid at {} dim={}",
                     cachedGridPos, cachedGridDim);
             NetworkHandler.CHANNEL.sendToServer(
                     new ReturnToRSPacket(cachedGridDim, cachedGridPos));
@@ -182,9 +180,10 @@ public final class GuiNavStack {
 
     @SubscribeEvent
     public static void onClientTick(TickEvent.ClientTickEvent event) {
+        if (event.phase != TickEvent.Phase.END || pendingRestores <= 0) return;
         long now = System.currentTimeMillis();
-        if (pendingRestores > 0 && hasPushTimedOut(now, pushTimestamp, configuredPushTimeoutMs())) {
-            RSIntegrationMod.LOGGER.debug("[RSI-GuiNav] Push timeout ({}ms) — clearing stale state",
+        if (hasPushTimedOut(now, pushTimestamp, configuredPushTimeoutMs())) {
+            RsiCore.LOGGER.debug("[RSI-GuiNav] Push timeout ({}ms) — clearing stale state",
                     now - pushTimestamp);
             clearPending();
         }
@@ -207,15 +206,20 @@ public final class GuiNavStack {
         clearPending();
     }
 
+    private static volatile java.util.function.Consumer<ScreenEvent.Render.Post> gridOverlayRenderer;
+
+    public static void registerGridOverlayRenderer(java.util.function.Consumer<ScreenEvent.Render.Post> renderer) {
+        gridOverlayRenderer = renderer;
+    }
+
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onScreenRenderPost(ScreenEvent.Render.Post event) {
-        if (!MachineHub.isVisible()) return;
+        var renderer = gridOverlayRenderer;
+        if (renderer == null) return;
         Screen screen = event.getScreen();
-        if (!(screen instanceof AbstractContainerScreen<?> acs)) return;
+        if (!(screen instanceof AbstractContainerScreen<?>)) return;
         if (!isRefinedStorageGrid(screen)) return;
-
-        MachineHubRenderer.render(event.getGuiGraphics(), acs.getGuiLeft(), acs.getGuiTop(),
-                acs.getXSize(), event.getMouseX(), event.getMouseY());
+        renderer.accept(event);
     }
 
     /** Resolve the optional RS screen by name so BD-only clients can load this class. */

@@ -12,8 +12,16 @@ import java.util.Map;
 import java.util.UUID;
 
 /** 异步背包 tick 只登记玩家，建盘和物品身份写入在服务器 tick 结束时执行。 */
-final class UnifiedDiskInventoryInitialization {
+public final class UnifiedDiskInventoryInitialization {
     private static final Map<MinecraftServer, Map<UUID, ServerPlayer>> PENDING = new IdentityHashMap<>();
+
+    static {
+        registerHook();
+    }
+
+    public static void registerHook() {
+        UnifiedDiskItem.registerInitRequester(UnifiedDiskInventoryInitialization::request);
+    }
 
     private UnifiedDiskInventoryInitialization() {}
 

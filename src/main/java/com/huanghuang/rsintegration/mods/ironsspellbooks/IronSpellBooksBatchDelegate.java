@@ -1,15 +1,15 @@
 package com.huanghuang.rsintegration.mods.ironsspellbooks;
 
-import com.huanghuang.rsintegration.crafting.MaterialAccess;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;
-import com.huanghuang.rsintegration.crafting.batch.InstantBatchDelegate;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.crafting.service.InstantBatchDelegate;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.mods.common.IdleInventoryEvacuator;
 import io.redspace.ironsspellbooks.api.registry.SpellRegistry;
 import io.redspace.ironsspellbooks.api.registry.SchoolRegistry;
@@ -201,7 +201,7 @@ public final class IronSpellBooksBatchDelegate extends InstantBatchDelegate {
         if (returned < 0) return false;
 
         if (returned > 0) {
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI-IronSpells] Returned {} pre-existing Scroll Forge items to RS at {}",
                     returned, pos);
         }
@@ -241,7 +241,7 @@ public final class IronSpellBooksBatchDelegate extends InstantBatchDelegate {
         results.clear();
         results.add(scaled);
         done = !scaled.isEmpty();
-        RSIntegrationMod.LOGGER.debug(
+        RsiCore.LOGGER.debug(
                 "[RSI-IronSpells] Created validated deterministic Scroll Forge output {} for {}",
                 scaled, recipe.getId());
         return done;
@@ -294,7 +294,7 @@ public final class IronSpellBooksBatchDelegate extends InstantBatchDelegate {
     }
 
     private boolean fail(String reason, ItemStack displayed, List<ItemStack> materials) {
-        RSIntegrationMod.LOGGER.warn(
+        RsiCore.LOGGER.warn(
                 "[RSI-IronSpells] {} for {} at {}: expected={}, displayed={}, materials={}",
                 reason, recipe == null ? "unknown" : recipe.getId(), pos, expected, displayed,
                 materials);

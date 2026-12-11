@@ -7,7 +7,6 @@ import com.huanghuang.rsintegration.crafting.plan.ParallelPlan;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.PlanStep;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
-import com.huanghuang.rsintegration.mods.embers.EmbersMachineHints;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
@@ -730,7 +729,7 @@ public final class PlanTreeModel {
             node.missingCount = a.missingCount();
         }
         if (node.step != null) {
-            node.hints = EmbersMachineHints.tooltipKeys(node.step.modType()).stream()
+            node.hints = PlanTreeHintHooks.tooltipKeys(node.step.modType()).stream()
                     .<Component>map(Component::translatable).toList();
             PlanResponse.StepIssue issue = plan.stepIssues().get(node.step.recipeId());
             if (issue != null) {

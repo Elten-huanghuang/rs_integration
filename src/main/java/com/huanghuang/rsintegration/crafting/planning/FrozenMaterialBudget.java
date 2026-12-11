@@ -4,8 +4,8 @@ import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources.Budget;
 import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources.Share;
 import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources.StockSnapshot;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 
@@ -15,7 +15,7 @@ import java.util.List;
 import java.util.Map;
 
 /** 搜索请求独享的报价索引和预算；报价身份不会进入实物库存。 */
-final class FrozenMaterialBudget {
+public final class FrozenMaterialBudget {
     private final Budget budget;
     private final Map<ResourceLocation, List<MaterialRef>> byItem = new LinkedHashMap<>();
     private final Map<MaterialRef, StackKey> identities = new LinkedHashMap<>();

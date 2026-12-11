@@ -6,7 +6,7 @@ import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.crafting.TaskOutputReception;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.phys.AABB;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate;
@@ -72,7 +72,7 @@ public final class CookingMachineBatchDelegate extends AbstractBatchDelegate {
             try {
                 return (IBatchDelegate) Class.forName(IRON_DELEGATE).getDeclaredConstructor().newInstance();
             } catch (ReflectiveOperationException | LinkageError exception) {
-                RSIntegrationMod.LOGGER.error("[RSI-IronFurnaces] Failed to create cooking delegate", exception);
+                RsiCore.LOGGER.error("[RSI-IronFurnaces] Failed to create cooking delegate", exception);
                 return null;
             }
         }

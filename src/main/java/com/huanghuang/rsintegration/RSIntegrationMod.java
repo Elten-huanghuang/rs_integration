@@ -1,21 +1,24 @@
 package com.huanghuang.rsintegration;
+import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
+import com.huanghuang.rsintegration.registry.ModType;
 
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
 import com.huanghuang.rsintegration.mods.vanilla.brewing.VanillaBrewingCatalog;
 import com.huanghuang.rsintegration.crafting.fluid.FluidContainerCatalog;
 import com.huanghuang.rsintegration.crafting.fluid.FluidContainerCatalogSyncPacket;
 import com.huanghuang.rsintegration.mods.crabbersdelight.CrabTrapRecipeResolver;
-import com.huanghuang.rsintegration.crafting.recipe.RecipeOutputIdentity;
-import com.huanghuang.rsintegration.crafting.recovery.FluidRecoveryDelivery;
+import com.huanghuang.rsintegration.recipe.RecipeOutputIdentity;
+import com.huanghuang.rsintegration.crafting.recovery.delivery.FluidRecoveryDelivery;
 import com.huanghuang.rsintegration.mods.sophisticatedbackpacks.SophisticatedBackpacksItems;
-import com.huanghuang.rsintegration.reflection.contract.ContractValidation;
+import com.huanghuang.rsintegration.reflection.ContractValidation;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.config.RSStorageConfig;
 import com.huanghuang.rsintegration.storage.disk.UnifiedDiskEnabledCondition;
 import com.huanghuang.rsintegration.feature.unifiedgrid.UnifiedGridUpdatePacket;
-import com.huanghuang.rsintegration.crafting.AsyncCraftManager;
+import com.huanghuang.rsintegration.crafting.runtime.AsyncCraftManager;
 import com.huanghuang.rsintegration.crafting.batch.BatchCraftNetworkHandler;
-import com.huanghuang.rsintegration.crafting.batch.CraftExecutionService;
+import com.huanghuang.rsintegration.crafting.service.CraftExecutionService;
 import com.huanghuang.rsintegration.mods.IModIntegration;
 import com.huanghuang.rsintegration.mods.aether.AetherRSModule;
 import com.huanghuang.rsintegration.mods.apotheosis.ApotheosisRSModule;
@@ -41,8 +44,8 @@ import com.huanghuang.rsintegration.mods.forbidden.FARSModule;
 import com.huanghuang.rsintegration.mods.goety.magic.GoetySoulBackends;
 import com.huanghuang.rsintegration.magic.MagicResourceTaskLedger;
 import com.huanghuang.rsintegration.crafting.recovery.MaterialTransferAuditLedger;
-import com.huanghuang.rsintegration.magic.MagicStorageBackendHealth;
-import com.huanghuang.rsintegration.magic.MagicStorageBackends;
+import com.huanghuang.rsintegration.magic.route.MagicStorageBackendHealth;
+import com.huanghuang.rsintegration.magic.route.MagicStorageBackends;
 import com.huanghuang.rsintegration.magic.route.AuthorityPolicy;
 import com.huanghuang.rsintegration.magic.route.MagicResourceRouter;
 import com.huanghuang.rsintegration.mods.goety.GoetyRSModule;
@@ -68,7 +71,7 @@ import com.huanghuang.rsintegration.mods.quark.QuarkRSModule;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
 import com.huanghuang.rsintegration.network.binding.AltarBinding;
 import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
-import com.huanghuang.rsintegration.network.binding.BeyondDimensionsBindingHook;
+import com.huanghuang.rsintegration.network.binding.bd.BeyondDimensionsBindingHook;
 import com.huanghuang.rsintegration.network.binding.BindingSyncRequestRateLimiter;
 import com.huanghuang.rsintegration.network.binding.ExplicitMachineBindingPacket;
 import com.huanghuang.rsintegration.network.binding.MachineBindingSnapshotService;
@@ -89,7 +92,6 @@ import com.huanghuang.rsintegration.feature.experience.ExperienceWandService;
 import com.huanghuang.rsintegration.feature.anvilmemory.AnvilMemoryClient;
 import com.huanghuang.rsintegration.feature.anvilmemory.AnvilMemoryEvents;
 import com.huanghuang.rsintegration.feature.anvilmemory.AnvilMemoryNetworkHandler;
-import com.huanghuang.rsintegration.client.ClientEventBootstrap;
 import com.huanghuang.rsintegration.feature.update.UpdateCheckClient;
 import com.huanghuang.rsintegration.client.storage.StorageClientBootstrap;
 import com.huanghuang.rsintegration.feature.ftbquests.CheckmarkConfirmService;
@@ -101,8 +103,8 @@ import com.huanghuang.rsintegration.crafting.CraftOutputInterceptor;
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
 import com.huanghuang.rsintegration.crafting.external.ExternalIntegrationRuntime;
 import com.huanghuang.rsintegration.crafting.external.ExternalOperationRecoveryService;
-import com.huanghuang.rsintegration.crafting.RecipeIndex;
-import com.huanghuang.rsintegration.crafting.batch.CraftRequestCoordinator;
+import com.huanghuang.rsintegration.crafting.catalog.RecipeIndex;
+import com.huanghuang.rsintegration.crafting.service.CraftRequestCoordinator;
 import com.huanghuang.rsintegration.network.craftingstation.CraftingStationModePacket;
 import com.huanghuang.rsintegration.network.craftingstation.StonecutterRecipeSelectPacket;
 import com.huanghuang.rsintegration.network.craftingstation.CraftingStationJeiTransferPacket;
@@ -114,17 +116,17 @@ import com.huanghuang.rsintegration.network.machine.MachineNetworkHandler;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.mods.embers.EreAlchemyLock;
 import com.huanghuang.rsintegration.mods.ironfurnaces.IronFurnacesBatchDelegate;
-import com.huanghuang.rsintegration.mods.jei.JeiCheatDropPacket;
-import com.huanghuang.rsintegration.mods.jei.JeiStoragePullPacket;
+import com.huanghuang.rsintegration.mods.jei.support.JeiCheatDropPacket;
+import com.huanghuang.rsintegration.mods.jei.support.JeiStoragePullPacket;
 import com.huanghuang.rsintegration.mods.rs.recentsearch.RecentSearchClient;
 import com.huanghuang.rsintegration.network.packet.ConfigSyncPacket;
-import com.huanghuang.rsintegration.network.packet.JeiNetworkInventoryPacket;
-import com.huanghuang.rsintegration.network.packet.JeiNetworkInventoryResyncRequestPacket;
+import com.huanghuang.rsintegration.network.sync.JeiNetworkInventoryPacket;
+import com.huanghuang.rsintegration.network.sync.JeiNetworkInventoryResyncRequestPacket;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelNetworkHandler;
 import com.huanghuang.rsintegration.network.packet.NetworkPacketIds;
-import com.huanghuang.rsintegration.network.packet.ResonanceNetworkHandler;
-import com.huanghuang.rsintegration.network.packet.StorageSearchTextPacket;
+import com.huanghuang.rsintegration.feature.resonance.network.ResonanceNetworkHandler;
+import com.huanghuang.rsintegration.network.sync.StorageSearchTextPacket;
 import com.huanghuang.rsintegration.mods.rs.RSBulkTransferPacket;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.mods.enigmaticlegacy.EnigmaticLegacyPlanning;
@@ -134,10 +136,10 @@ import com.huanghuang.rsintegration.feature.resonance.api.ResonanceStorageResolv
 import com.huanghuang.rsintegration.feature.resonance.bd.BDResonanceDiskAccess;
 import com.huanghuang.rsintegration.feature.resonance.bd.BDResonanceDiskItem;
 import com.huanghuang.rsintegration.feature.resonance.passive.PassiveEffectEngine;
-import com.huanghuang.rsintegration.network.packet.JeiNetworkInventorySyncManager;
+import com.huanghuang.rsintegration.network.sync.JeiNetworkInventorySyncManager;
 import com.huanghuang.rsintegration.crafting.plan.server.PreviewInventorySyncManager;
 import com.huanghuang.rsintegration.machine.client.MachineFavoritesClient;
-import com.huanghuang.rsintegration.client.input.WorldPickClient;
+import com.huanghuang.rsintegration.feature.sidepanel.client.WorldPickClient;
 import com.huanghuang.rsintegration.machine.client.data.MachineStatusCache;
 import com.huanghuang.rsintegration.storage.StorageBackendDescriptors;
 import com.huanghuang.rsintegration.storage.StorageBackendLoadResult;
@@ -200,7 +202,7 @@ public final class RSIntegrationMod {
             "botania_apothecary", "botania_brewery", "botania_elven_trade",
             "botania_mana_pool", "botania_pure_daisy", "botania_runic_altar",
             "botania_terra_plate", "mythicbotany_mana_infuser",
-            "confluence", "crabbersdelight", "crockpot",
+            "confluence", ModIds.CRABBERS_DELIGHT, "crockpot",
             "distant_worlds_lithum_altar", "eidolon", "eidolon_worktable",
             "farmersdelight", "farmersdelight_cooking_pot", "miners_delight_copper_pot",
             "twilightdelight_fiery_cooking_pot",
@@ -228,48 +230,31 @@ public final class RSIntegrationMod {
             "youkaishomecoming_kettle", "youkaishomecoming_moka",
             "youkaishomecoming_steamer", "wishing_fountain");
 
-    public static final String MOD_ID = "rs_integration";
-    public static final String MOD_NAME = "RS Integration";
-    public static final Logger LOGGER = LogManager.getLogger(MOD_NAME);
-    public static final int[] RS_FLOW_COLORS = {0x3355FF, 0x7733FF, 0xCC33FF, 0x3355FF};
-    public static final StorageBackendRuntime STORAGE_BACKENDS = new StorageBackendRuntime();
+    public static final String MOD_ID = RsiCore.MOD_ID;
+    public static final String MOD_NAME = RsiCore.MOD_NAME;
+    public static final Logger LOGGER = RsiCore.LOGGER;
+    public static final int[] RS_FLOW_COLORS = RsiCore.RS_FLOW_COLORS;
+    public static final StorageBackendRuntime STORAGE_BACKENDS = StorageBackendRuntime.global();
     /** 魔法资源到存储后端的路由；内置后端在 onCommonSetup 里注册。 */
-    public static final MagicResourceRouter MAGIC_ROUTER = new MagicResourceRouter();
-
-    // 缓存诊断开关，避免每条日志重复读取配置。
-    private static volatile boolean verboseLogging;
+    public static final MagicResourceRouter MAGIC_ROUTER = MagicResourceRouter.global();
 
     public static void refreshConfigCache() {
-        verboseLogging = RSIntegrationConfig.DIAGNOSTIC_VERBOSE_LOGGING.get();
-        // 未启用诊断时保持 INFO，避免尚未迁移的直接 debug 调用刷满日志。
-        Configurator.setLevel(LOGGER.getName(), verboseLogging ? Level.DEBUG : Level.INFO);
+        RsiCore.setVerboseLogging(RSIntegrationConfig.DIAGNOSTIC_VERBOSE_LOGGING.get());
     }
 
     /** 仅当诊断详细日志已启用时输出。 */
     public static void debug(String format, Object... args) {
-        if (verboseLogging) {
-            LOGGER.debug(format, args);
-        }
+        RsiCore.debug(format, args);
     }
 
     /** 在热路径构造诊断参数前检查开关，避免无效字符串和展示物品计算。 */
     public static boolean isDebugLoggingEnabled() {
-        return verboseLogging && LOGGER.isDebugEnabled();
+        return RsiCore.isDebugLoggingEnabled();
     }
-
-    private static volatile IEventBus modBus;
 
     /** 按需获取当前模组事件总线，避免仅访问 RSIntegrationMod.LOGGER 时触发 Forge 加载上下文初始化。 */
     public static IEventBus modBus() {
-        IEventBus bus = modBus;
-        if (bus != null) return bus;
-        FMLJavaModLoadingContext context = FMLJavaModLoadingContext.get();
-        if (context == null) {
-            throw new IllegalStateException("Mod event bus is unavailable outside Forge mod loading");
-        }
-        bus = context.getModEventBus();
-        modBus = bus;
-        return bus;
+        return RsiCore.modBus();
     }
 
     private record ModuleEntry(String modId, ForgeConfigSpec.BooleanValue configFlag,
@@ -362,12 +347,13 @@ public final class RSIntegrationMod {
             // 原模组热可可配方引用 Forge 的可选牛奶流体，须在注册事件前启用。
             ForgeMod.enableMilkFluid();
         }
-        RSIIntegrationServices.initialize();
+        RsiApiBootstrap.initialize();
         if (ModList.get().isLoaded(ModIds.GOETY)) {
             GoetyCauldronFeature.initialize(bus);
         }
         RSIntegrationConfig.register();
         RSStorageConfig.register();
+        ModType.setCustomGuiModsSupplier(() -> RSIntegrationConfig.CUSTOM_GUI_MACHINE_MODS.get());
         bus.addListener((ModConfigEvent.Loading e) -> {
             RSIntegrationConfig.migratePlanningHudLayout(e.getConfig());
             if (e.getConfig().getSpec() == RSIntegrationConfig.COMMON_SPEC) {
@@ -399,6 +385,11 @@ public final class RSIntegrationMod {
         if (ModList.get().isLoaded(ModIds.SOPHISTICATED_BACKPACKS)) {
             SophisticatedBackpacksItems.init(bus);
         }
+        if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)) {
+            ModItems.setInfiniteDiskFactories(
+                    RSOptionalBootstrap::createInfiniteWaterDisk,
+                    RSOptionalBootstrap::createInfiniteLavaDisk);
+        }
         ModItems.init(bus);
         DollRegistry.register(bus);
         ExperienceFluids.register(bus);
@@ -408,7 +399,7 @@ public final class RSIntegrationMod {
             RSOptionalBootstrap.registerBindings();
             RsMonitorMenus.register(bus);
         }
-        if (ModList.get().isLoaded("beyonddimensions")) {
+        if (ModList.get().isLoaded(ModIds.BEYOND_DIMENSIONS)) {
             ModItems.registerOptionalBeyondDimensions(bus,
                     BDResonanceDiskItem::new);
         }
@@ -418,7 +409,7 @@ public final class RSIntegrationMod {
         DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
                 () -> () -> DollClientSetup.register(bus));
         if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)
-                || ModList.get().isLoaded("beyonddimensions")) {
+                || ModList.get().isLoaded(ModIds.BEYOND_DIMENSIONS)) {
             DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
                     () -> ContainerTransferClient::registerKeyMappings);
             DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
@@ -437,7 +428,7 @@ public final class RSIntegrationMod {
                     () -> WorldPickClient::init);
         }
         if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)
-                || ModList.get().isLoaded("beyonddimensions")) {
+                || ModList.get().isLoaded(ModIds.BEYOND_DIMENSIONS)) {
             DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
                     () -> StorageClientBootstrap::register);
         }
@@ -450,7 +441,7 @@ public final class RSIntegrationMod {
                 (ServerStoppingEvent event) -> {
                     ExternalOperationRecoveryService.serverStopping(
                             event.getServer());
-                    RSIIntegrationServices.stop();
+                    RsiApiBootstrap.stop();
                 });
         MinecraftForge.EVENT_BUS.register(
                 ExternalItemProgressBridge.class);
@@ -531,7 +522,13 @@ public final class RSIntegrationMod {
     }
 
     private void onCommonSetup(final FMLCommonSetupEvent event) {
+        VirtualRecipeCatalogs.registerCatalogProjector(RecipeIndex::projectCatalogRecipe);
         event.enqueueWork(() -> CraftingHelper.register(new UnifiedDiskEnabledCondition.Serializer()));
+        com.huanghuang.rsintegration.mods.ironsspellbooks.InkBottleFluidHandler.register();
+        com.huanghuang.rsintegration.mods.ironsspellbooks.AlchemistBottleSupport.register();
+        com.huanghuang.rsintegration.mods.lychee.LycheeVirtualCatalysts.register();
+        com.huanghuang.rsintegration.mods.embers.EreAlchemyDelegateMode.register();
+        com.huanghuang.rsintegration.crafting.recovery.delivery.FluidVoucherRecovery.install();
         VanillaBrewingCatalog.registerCatalog(VirtualRecipeCatalogs.server());
         FluidContainerCatalog.registerCatalog(VirtualRecipeCatalogs.server());
         StorageBackendLoadResult rsBackend = STORAGE_BACKENDS.load(
@@ -553,7 +550,7 @@ public final class RSIntegrationMod {
             LOGGER.info("[RSI-Storage] Optional backend {} was not registered: {}",
                     bdBackend.backendId(), bdBackend.status());
         }
-        if (ModList.get().isLoaded("beyonddimensions")) {
+        if (ModList.get().isLoaded(ModIds.BEYOND_DIMENSIONS)) {
             try {
                 Class<?> type = Class.forName(
                         "com.huanghuang.rsintegration.api.magic.BdMagicApi");
@@ -597,8 +594,11 @@ public final class RSIntegrationMod {
             module.registerRecipeHandler();
             module.registerNetworkPackets();
             module.initCommon();
-            DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                    () -> module.clientInitSupplier().get()::run);
+            Supplier<DistExecutor.SafeRunnable> clientInit = module.clientInitSupplier();
+            if (clientInit != null) {
+                DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
+                        () -> clientInit.get()::run);
+            }
         }
 
         if (enabled(RSIntegrationConfig.ENABLE_FARMINGFORBLOCKHEADS, ModIds.FARMINGFORBLOCKHEADS))
@@ -619,21 +619,21 @@ public final class RSIntegrationMod {
                     ));
         }
 
-        if (ModList.get().isLoaded("crabbersdelight")) {
+        if (ModList.get().isLoaded(ModIds.CRABBERS_DELIGHT)) {
             CrabTrapRecipeResolver.registerLookup(VirtualRecipeCatalogs.server());
-            ModType.register("crabbersdelight",
+            BatchDelegateRegistry.register(ModIds.CRABBERS_DELIGHT,
                     new String[]{
                             "com.huanghuang.rsintegration.mods.crabbersdelight.CrabTrapLootWrapper"
                     },
-                    new String[]{"crab_trap", "crabbersdelight"},
-                    new String[]{"crabbersdelight"},
-                    ModType.delegateSupplier("com.huanghuang.rsintegration.mods.crabbersdelight.CrabTrapBatchDelegate"));
+                    new String[]{"crab_trap", ModIds.CRABBERS_DELIGHT},
+                    new String[]{ModIds.CRABBERS_DELIGHT},
+                    BatchDelegateRegistry.delegateSupplier("com.huanghuang.rsintegration.mods.crabbersdelight.CrabTrapBatchDelegate"));
             BindingEventHandler.registerTarget(
                     new BindingEventHandler.MachineBindingTarget(
-                            "crabbersdelight", ModType.byId("crabbersdelight"),
+                            ModIds.CRABBERS_DELIGHT, ModType.byId(ModIds.CRABBERS_DELIGHT),
                             RSIntegrationConfig.ENABLE_MACHINE_GUI_TABS,
                             List.of("alabaster.crabbersdelight.common.block.CrabTrapBlock"),
-                            "crabbersdelight", true
+                            ModIds.CRABBERS_DELIGHT, true
                     ));
         }
 
@@ -642,14 +642,14 @@ public final class RSIntegrationMod {
             String cookingDelegateClass = "com.huanghuang.rsintegration.mods.vanilla.CookingMachineBatchDelegate";
 
             // 閳光偓閳光偓 Furnace 閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓
-            ModType.register("vanilla_furnace",
+            BatchDelegateRegistry.register("vanilla_furnace",
                     new String[]{
                             "net.minecraft.world.item.crafting.SmeltingRecipe",
                             "cech12.brickfurnace.crafting.BrickSmeltingRecipe"
                     },
                     new String[]{"furnace"},
                     new String[]{"vanilla_furnace"},
-                    ModType.delegateSupplier(cookingDelegateClass));
+                    BatchDelegateRegistry.delegateSupplier(cookingDelegateClass));
             ModType.configureJei("vanilla_furnace",
                     new String[][]{
                             {"minecraft:smelting", "vanilla_furnace"},
@@ -667,14 +667,14 @@ public final class RSIntegrationMod {
                             "vanilla_furnace"));
 
             // 閳光偓閳光偓 Blast Furnace 閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓
-            ModType.register("vanilla_blast_furnace",
+            BatchDelegateRegistry.register("vanilla_blast_furnace",
                     new String[]{
                             "net.minecraft.world.item.crafting.BlastingRecipe",
                             "cech12.brickfurnace.crafting.BrickBlastingRecipe"
                     },
                     new String[]{"blast_furnace"},
                     new String[]{"vanilla_blast_furnace"},
-                    ModType.delegateSupplier(cookingDelegateClass));
+                    BatchDelegateRegistry.delegateSupplier(cookingDelegateClass));
             ModType.configureJei("vanilla_blast_furnace",
                     new String[][]{
                             {"minecraft:blasting", "vanilla_blast_furnace"},
@@ -692,14 +692,14 @@ public final class RSIntegrationMod {
                             "vanilla_blast_furnace"));
 
             // 閳光偓閳光偓 Smoker 閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓
-            ModType.register("vanilla_smoker",
+            BatchDelegateRegistry.register("vanilla_smoker",
                     new String[]{
                             "net.minecraft.world.item.crafting.SmokingRecipe",
                             "cech12.brickfurnace.crafting.BrickSmokingRecipe"
                     },
                     new String[]{"smoker"},
                     new String[]{"vanilla_smoker"},
-                    ModType.delegateSupplier(cookingDelegateClass));
+                    BatchDelegateRegistry.delegateSupplier(cookingDelegateClass));
             ModType.configureJei("vanilla_smoker",
                     new String[][]{
                             {"minecraft:smoking", "vanilla_smoker"},
@@ -724,11 +724,11 @@ public final class RSIntegrationMod {
 
             // 农夫乐事负责营火配方和绑定。若同时注册原版营火，同前缀的后注册类型会胜出，导致按错误类型查绑定。
             if (!ModList.get().isLoaded("farmersdelight")) {
-                ModType.register("vanilla_campfire",
+                BatchDelegateRegistry.register("vanilla_campfire",
                         new String[]{"net.minecraft.world.item.crafting.CampfireCookingRecipe"},
                         new String[]{"campfire"},
                         new String[]{"vanilla_campfire"},
-                        ModType.delegateSupplier(delegateClass));
+                        BatchDelegateRegistry.delegateSupplier(delegateClass));
                 ModType.configureJei("vanilla_campfire",
                         new String[][]{{"minecraft:campfire_cooking", "vanilla_campfire"}},
                         new String[][]{{"net.minecraft.world.item.crafting.CampfireCookingRecipe", "vanilla_campfire"}});
@@ -740,11 +740,11 @@ public final class RSIntegrationMod {
                                 "vanilla_campfire", false));
             }
 
-            ModType.register("vanilla_stonecutter",
+            BatchDelegateRegistry.register("vanilla_stonecutter",
                     new String[]{"net.minecraft.world.item.crafting.StonecutterRecipe"},
                     new String[]{"stonecutter"},
                     new String[]{"vanilla_stonecutter"},
-                    ModType.delegateSupplier(delegateClass));
+                    BatchDelegateRegistry.delegateSupplier(delegateClass));
             ModType.configureJei("vanilla_stonecutter",
                     new String[][]{{"minecraft:stonecutting", "vanilla_stonecutter"}},
                     new String[][]{{"net.minecraft.world.item.crafting.StonecutterRecipe", "vanilla_stonecutter"}});
@@ -755,11 +755,11 @@ public final class RSIntegrationMod {
                             List.of("net.minecraft.world.level.block.StonecutterBlock"),
                             "vanilla_stonecutter"));
 
-            ModType.register("vanilla_brewing_stand",
+            BatchDelegateRegistry.register("vanilla_brewing_stand",
                     new String[]{"com.huanghuang.rsintegration.mods.vanilla.brewing.VanillaBrewingRecipeDefinition"},
                     new String[]{"brewing_stand"},
                     new String[]{"vanilla_brewing_stand"},
-                    ModType.delegateSupplier("com.huanghuang.rsintegration.mods.vanilla.brewing.BrewingStandBatchDelegate"));
+                    BatchDelegateRegistry.delegateSupplier("com.huanghuang.rsintegration.mods.vanilla.brewing.BrewingStandBatchDelegate"));
             ModType.configureJei("vanilla_brewing_stand",
                     new String[][]{{"minecraft:brewing", "vanilla_brewing_stand"}},
                     new String[][]{{"com.huanghuang.rsintegration.mods.vanilla.brewing.VanillaBrewingRecipeDefinition",
@@ -772,11 +772,11 @@ public final class RSIntegrationMod {
                             "vanilla_brewing_stand"));
 
             // 铁砧仅提供 JEI 远程打开入口。
-            ModType.register("vanilla_anvil",
+            BatchDelegateRegistry.register("vanilla_anvil",
                     new String[0],
                     new String[]{"anvil"},
                     new String[]{"vanilla_anvil"},
-                    ModType.delegateSupplier(delegateClass));
+                    BatchDelegateRegistry.delegateSupplier(delegateClass));
             BindingEventHandler.registerTarget(
                     new BindingEventHandler.MachineBindingTarget(
                             "minecraft", ModType.byId("vanilla_anvil"),
@@ -785,14 +785,14 @@ public final class RSIntegrationMod {
                             "vanilla_anvil"));
 
             // 锻造台使用独立类型，避免沿用熔炉族的展示和绑定。
-            ModType.register("smithing",
+            BatchDelegateRegistry.register("smithing",
                     new String[]{
                             "net.minecraft.world.item.crafting.SmithingTransformRecipe",
                             "net.minecraft.world.item.crafting.SmithingTrimRecipe"
                     },
                     new String[]{"smithing_table"},
                     new String[]{"smithing"},
-                    ModType.delegateSupplier("com.huanghuang.rsintegration.mods.vanilla.VanillaMachineBatchDelegate"));
+                    BatchDelegateRegistry.delegateSupplier("com.huanghuang.rsintegration.mods.vanilla.VanillaMachineBatchDelegate"));
             BindingEventHandler.registerTarget(
                     new BindingEventHandler.MachineBindingTarget(
                             "minecraft", ModType.byId("smithing"),
@@ -862,21 +862,104 @@ public final class RSIntegrationMod {
         MachineRenamePacket.register();
         // 统一注册机器交互与绑定同步包，RS 与 Beyond Dimensions 共用同一套协议。
         if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)
-                || ModList.get().isLoaded("beyonddimensions")) {
+                || ModList.get().isLoaded(ModIds.BEYOND_DIMENSIONS)) {
             MachineNetworkHandler.registerPackets(NetworkHandler.CHANNEL);
             MachineNetworkHandler.registerEvents();
             MachineBindingSyncBridge.install(
                     player -> MachineNetworkHandler.sendCurrentState(player, true));
         }
-        CraftExecutionService.installRuntimePorts();
+        com.huanghuang.rsintegration.crafting.service.SupplementalPlanningCoordinator.installRuntimePorts();
+        com.huanghuang.rsintegration.crafting.CraftFluidRecovery.registerDeliveryHook();
+        com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftStorageEndpoints.registerRuntimeHooks();
+        com.huanghuang.rsintegration.crafting.ExtractionLedger.registerBindingHook(
+                new com.huanghuang.rsintegration.crafting.ExtractionLedger.BindingResolverHook() {
+                    @Override public java.util.Optional<com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint> resolveBinding(
+                            net.minecraft.server.level.ServerPlayer player,
+                            @javax.annotation.Nullable net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dim,
+                            @javax.annotation.Nullable net.minecraft.core.BlockPos pos) {
+                        return com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftStorageEndpoints.resolveBinding(player, dim, pos);
+                    }
+                    @Override public net.minecraft.world.item.ItemStack tryExtractFromBindings(
+                            net.minecraft.server.level.ServerPlayer player,
+                            @javax.annotation.Nullable net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dim,
+                            @javax.annotation.Nullable net.minecraft.core.BlockPos pos,
+                            net.minecraft.world.item.crafting.Ingredient ingredient, int count) {
+                        return com.huanghuang.rsintegration.network.binding.AltarBindingRegistry.tryExtractFromBindings(player, dim, pos, ingredient, count);
+                    }
+                });
+        com.huanghuang.rsintegration.crafting.service.CraftExecutionRequestService.registerFaModifierOpener(
+                com.huanghuang.rsintegration.network.machine.OpenBoundMachineGuiPacket::openSmithingForFaModifier);
+        com.huanghuang.rsintegration.feature.resonance.bridge.ResonanceCraftingSource.registerHook();
+        com.huanghuang.rsintegration.recipe.ModRecipeHandlers.registerIfAbsent(
+                new com.huanghuang.rsintegration.mods.vanilla.VanillaMachineRecipeHandler());
+        com.huanghuang.rsintegration.recipe.ModRecipeHandlers.registerIfAbsent(
+                new com.huanghuang.rsintegration.mods.vanilla.SmithingRecipeHandler());
+        com.huanghuang.rsintegration.mods.vanilla.SmithingRecipeHandler.registerTrimTargets();
+        com.huanghuang.rsintegration.recipe.ModRecipeHandlers.registerIfAbsent(
+                new com.huanghuang.rsintegration.mods.vanilla.brewing.VanillaBrewingRecipeHandler());
+        com.huanghuang.rsintegration.recipe.ModRecipeHandlers.registerIfAbsent(
+                new com.huanghuang.rsintegration.crafting.fluid.FluidContainerRecipeHandler());
+        com.huanghuang.rsintegration.network.binding.AltarBindingRegistry.registerCompatibilityCheck(
+                (recipe, type, blockKey) -> {
+                    var handler = com.huanghuang.rsintegration.recipe.ModRecipeHandlers.claimFor(recipe).winner();
+                    if (handler == null || handler.modType(recipe) == com.huanghuang.rsintegration.registry.ModType.GENERIC) {
+                        handler = com.huanghuang.rsintegration.recipe.ModRecipeHandlers.handlerFor(type);
+                    }
+                    return handler == null || handler.isCompatibleBinding(recipe, blockKey);
+                });
+        com.huanghuang.rsintegration.feature.resonance.magic.ResonantMagicBindingHandler.register();
+        com.huanghuang.rsintegration.network.binding.BindingEventHandler.registerExcludedBlock(
+                com.huanghuang.rsintegration.feature.goety.brewing.CauldronAccess::isTarget);
+        com.huanghuang.rsintegration.mods.goetydelight.GoetyDelightCookingPotSupport.registerBindingHook();
+        com.huanghuang.rsintegration.crafting.external.ExternalIntegrationRuntime.registerBindingHook();
+        com.huanghuang.rsintegration.crafting.fluid.FluidContainerCatalog.registerHandlerValidator();
+        com.huanghuang.rsintegration.network.binding.MachineBindingService.registerStorageDelegate();
+        com.huanghuang.rsintegration.network.binding.BindingEventHandler.registerRootPosResolver();
+        com.huanghuang.rsintegration.feature.resonance.backpack.ResonanceBackpackContainer.registerAuthenticatedMenuCheck();
         FluidContainerCatalogSyncPacket.register();
-        BatchCraftNetworkHandler.register();
+        com.huanghuang.rsintegration.crafting.wiring.CraftNetworkRegistry.register();
+        if (ModList.get().isLoaded(ModIds.FTB_QUESTS)) {
+            var ch = NetworkHandler.CHANNEL;
+            ch.registerMessage(com.huanghuang.rsintegration.network.packet.NetworkPacketIds.FTB_QUEST_SUBMISSION_REQUEST,
+                    com.huanghuang.rsintegration.feature.ftbquests.QuestSubmissionRequestPacket.class,
+                    com.huanghuang.rsintegration.feature.ftbquests.QuestSubmissionRequestPacket::encode,
+                    com.huanghuang.rsintegration.feature.ftbquests.QuestSubmissionRequestPacket::decode,
+                    com.huanghuang.rsintegration.feature.ftbquests.QuestSubmissionRequestPacket::handle,
+                    java.util.Optional.of(net.minecraftforge.network.NetworkDirection.PLAY_TO_SERVER));
+            ch.registerMessage(com.huanghuang.rsintegration.network.packet.NetworkPacketIds.FTB_QUEST_MISSING_BOOKMARK,
+                    com.huanghuang.rsintegration.feature.ftbquests.QuestMissingBookmarkPacket.class,
+                    com.huanghuang.rsintegration.feature.ftbquests.QuestMissingBookmarkPacket::encode,
+                    com.huanghuang.rsintegration.feature.ftbquests.QuestMissingBookmarkPacket::decode,
+                    com.huanghuang.rsintegration.feature.ftbquests.QuestMissingBookmarkPacket::handle,
+                    java.util.Optional.of(net.minecraftforge.network.NetworkDirection.PLAY_TO_CLIENT));
+            ch.registerMessage(com.huanghuang.rsintegration.network.packet.NetworkPacketIds.FTB_QUEST_CONFIRM_CHECKMARKS,
+                    com.huanghuang.rsintegration.feature.ftbquests.CheckmarkConfirmPacket.class,
+                    com.huanghuang.rsintegration.feature.ftbquests.CheckmarkConfirmPacket::encode,
+                    com.huanghuang.rsintegration.feature.ftbquests.CheckmarkConfirmPacket::decode,
+                    com.huanghuang.rsintegration.feature.ftbquests.CheckmarkConfirmPacket::handle,
+                    java.util.Optional.of(net.minecraftforge.network.NetworkDirection.PLAY_TO_SERVER));
+            ch.registerMessage(com.huanghuang.rsintegration.network.packet.NetworkPacketIds.FTB_QUEST_STORAGE_SCAN,
+                    com.huanghuang.rsintegration.feature.ftbquests.StorageQuestScanPacket.class,
+                    com.huanghuang.rsintegration.feature.ftbquests.StorageQuestScanPacket::encode,
+                    com.huanghuang.rsintegration.feature.ftbquests.StorageQuestScanPacket::decode,
+                    com.huanghuang.rsintegration.feature.ftbquests.StorageQuestScanPacket::handle,
+                    java.util.Optional.of(net.minecraftforge.network.NetworkDirection.PLAY_TO_SERVER));
+        }
         if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)) {
             CraftingStationModePacket.register();
             StonecutterRecipeSelectPacket.register();
             CraftingStationJeiTransferPacket.register();
             AnvilNamePacket.register();
             UnifiedGridUpdatePacket.register();
+            com.huanghuang.rsintegration.feature.unifiedgrid.UnifiedGridActionPacket.register();
+            com.huanghuang.rsintegration.feature.unifiedgrid.UnifiedGridActionPacket.registerServerHandler((player, packet) -> {
+                if (player.containerMenu instanceof com.refinedmods.refinedstorage.container.GridContainerMenu menu
+                        && menu.containerId == packet.containerId()
+                        && menu instanceof com.huanghuang.rsintegration.feature.unifiedgrid.UnifiedGridMenuAccess access) {
+                    var session = access.rsi$unifiedSession();
+                    if (session != null) session.handle(packet);
+                }
+            });
             RSBulkTransferPacket.register();
         }
         // 共振存储由 RS 和更高维度共用，同步包独立于可选后端注册。
@@ -915,7 +998,7 @@ public final class RSIntegrationMod {
         MinecraftForge.EVENT_BUS.register(PreviewInventorySyncManager.class);
 
         if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)
-                || ModList.get().isLoaded("beyonddimensions")) {
+                || ModList.get().isLoaded(ModIds.BEYOND_DIMENSIONS)) {
             MinecraftForge.EVENT_BUS.register(AltarBindingRegistry.class);
         }
 
@@ -952,13 +1035,13 @@ public final class RSIntegrationMod {
                 CraftRequestCoordinator.onPlayerLogout(sp.getUUID());
                 VillagerTradeLockService
                         .remove(sp.getUUID());
-                RSIIntegrationServices.clearPlayer(
+                RsiApiBootstrap.clearPlayer(
                         sp.getUUID());
             }
         });
         // 启动分片采集会话；完整配方扫描由后续 tick 逐步推进。
         MinecraftForge.EVENT_BUS.addListener((ServerStartedEvent e) -> {
-            RSIIntegrationServices.resumeAfterStop();
+            RsiApiBootstrap.resumeAfterStop();
             MaterialTransferAuditLedger.get(e.getServer()).replayRefunds(e.getServer());
             ExternalOperationRecoveryService.serverStarted(
                     e.getServer());
@@ -983,7 +1066,7 @@ public final class RSIntegrationMod {
                 } else if (RecipeIndex.generationBuildFailed()) {
                     FluidContainerCatalog.discardStagedServerCatalog();
                 }
-                RSIIntegrationServices.tick(
+                RsiApiBootstrap.tick(
                         e.getServer().overworld());
                 ExternalOperationRecoveryService.tick(
                         e.getServer());
@@ -1032,12 +1115,12 @@ public final class RSIntegrationMod {
         FoodOrderEvents.register();
         ExperienceWandNetwork.register();
         MinecraftForge.EVENT_BUS.register(ExperienceWandService.class);
-        if (ModList.get().isLoaded("beyonddimensions")) {
+        if (ModList.get().isLoaded(ModIds.BEYOND_DIMENSIONS)) {
             ResonanceStorageResolvers.register(BDResonanceDiskAccess::resolve);
         }
         if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)) {
             RSOptionalBootstrap.registerCommon();
-        } else if (ModList.get().isLoaded("beyonddimensions")) {
+        } else if (ModList.get().isLoaded(ModIds.BEYOND_DIMENSIONS)) {
             MinecraftForge.EVENT_BUS.register(
                     PassiveEffectEngine.class);
         }
@@ -1062,6 +1145,8 @@ public final class RSIntegrationMod {
                 "[RSI-API] registration accepted recipes={} machines={}",
                 RSIIntegrationServices.recipeRegistrations().size(),
                 RSIIntegrationServices.machineRegistrations().size());
+        BatchDelegateRegistry.registerDelegate(ModType.EXTERNAL_INTEGRATION,
+                com.huanghuang.rsintegration.crafting.external.ExternalIntegrationBatchDelegate::new);
         ExternalIntegrationRuntime.initialize();
     }
 

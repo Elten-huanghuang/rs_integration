@@ -1,4 +1,5 @@
 package com.huanghuang.rsintegration.magic;
+import com.huanghuang.rsintegration.magic.model.MagicResourceKind;
 
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;

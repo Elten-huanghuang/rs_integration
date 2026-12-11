@@ -1,17 +1,17 @@
 package com.huanghuang.rsintegration.mods.avaritia;
 
-import com.huanghuang.rsintegration.crafting.MaterialAccess;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
-import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
+import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.recipe.ops.RecipeIngredients;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;
-import com.huanghuang.rsintegration.crafting.batch.InstantBatchDelegate;
+import com.huanghuang.rsintegration.crafting.service.InstantBatchDelegate;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -79,7 +79,7 @@ public final class CraftingTableBatchDelegate extends InstantBatchDelegate {
         machineTier = machineTier(blockId);
         recipeTier = recipeTier(found);
         if (machineTier > 0 && recipeTier > 0 && machineTier != recipeTier) {
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI-Batch-CT] Tier mismatch: recipe={} requires tier {} but {} at {} is tier {}",
                     recipeId, recipeTier, blockId, pos, machineTier);
             return false;
@@ -93,7 +93,7 @@ public final class CraftingTableBatchDelegate extends InstantBatchDelegate {
             gridSlots = handler.getSlots();
         }
 
-        RSIntegrationMod.LOGGER.debug("[RSI-Batch-CT] validateAndInit OK: recipe={} pos={} block={} tier={}/{} gridSlots={}",
+        RsiCore.LOGGER.debug("[RSI-Batch-CT] validateAndInit OK: recipe={} pos={} block={} tier={}/{} gridSlots={}",
                 recipeId, pos, blockId, recipeTier, machineTier, gridSlots);
         return true;
     }
@@ -168,13 +168,13 @@ public final class CraftingTableBatchDelegate extends InstantBatchDelegate {
 
         String beClassName = be.getClass().getName();
         if (!isCraftingTableBlockEntity(beClassName)) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-CT] Unsupported crafting-table block entity {} at {}", beClassName, myPos);
+            RsiCore.LOGGER.warn("[RSI-Batch-CT] Unsupported crafting-table block entity {} at {}", beClassName, myPos);
             return false;
         }
 
         IItemHandler handler = getHandler(be);
         if (handler == null) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-CT] No IItemHandler at {}", myPos);
+            RsiCore.LOGGER.warn("[RSI-Batch-CT] No IItemHandler at {}", myPos);
             return false;
         }
 
@@ -188,13 +188,13 @@ public final class CraftingTableBatchDelegate extends InstantBatchDelegate {
         for (int slot = 0; slot < materials.size(); slot++) {
             ItemStack mat = materials.get(slot);
             if (slot >= handler.getSlots()) {
-                RSIntegrationMod.LOGGER.warn("[RSI-Batch-CT] Grid overflow at {}: need > {} slots", myPos, handler.getSlots());
+                RsiCore.LOGGER.warn("[RSI-Batch-CT] Grid overflow at {}: need > {} slots", myPos, handler.getSlots());
                 return false;
             }
             if (mat == null || mat.isEmpty()) continue;
             ItemStack remainder = handler.insertItem(slot, mat.copy(), false);
             if (!remainder.isEmpty()) {
-                RSIntegrationMod.LOGGER.warn("[RSI-Batch-CT] Failed to insert into slot {} at {}", slot, myPos);
+                RsiCore.LOGGER.warn("[RSI-Batch-CT] Failed to insert into slot {} at {}", slot, myPos);
                 refundGrid(handler, player);
                 return false;
             }
@@ -205,7 +205,7 @@ public final class CraftingTableBatchDelegate extends InstantBatchDelegate {
             Method matchMethod = recipe.getClass().getMethod("matches", IItemHandler.class);
             boolean matched = (boolean) matchMethod.invoke(recipe, handler);
             if (!matched) {
-                RSIntegrationMod.LOGGER.warn("[RSI-Batch-CT] Recipe mismatch at {}", myPos);
+                RsiCore.LOGGER.warn("[RSI-Batch-CT] Recipe mismatch at {}", myPos);
                 refundGrid(handler, player);
                 return false;
             }
@@ -218,7 +218,7 @@ public final class CraftingTableBatchDelegate extends InstantBatchDelegate {
             Method remainMethod = null;
             try {
                 remainMethod = recipe.getClass().getMethod("getRemainingItems", IItemHandler.class);
-            } catch (NoSuchMethodException e) { RSIntegrationMod.LOGGER.debug("[RSI-Batch-CT] getRemainingItems not found", e); }
+            } catch (NoSuchMethodException e) { RsiCore.LOGGER.debug("[RSI-Batch-CT] getRemainingItems not found", e); }
             if (remainMethod != null) {
                 @SuppressWarnings("unchecked")
                 List<ItemStack> remains = (List<ItemStack>) remainMethod.invoke(recipe, handler);
@@ -238,7 +238,7 @@ public final class CraftingTableBatchDelegate extends InstantBatchDelegate {
                 }
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.error("[RSI-Batch-CT] Assemble failed at {}", myPos, e);
+            RsiCore.LOGGER.error("[RSI-Batch-CT] Assemble failed at {}", myPos, e);
             refundGrid(handler, player);
             return false;
         }
@@ -246,7 +246,7 @@ public final class CraftingTableBatchDelegate extends InstantBatchDelegate {
         clearGrid(handler);
         craftDone = true;
         be.setChanged();
-        RSIntegrationMod.LOGGER.debug("[RSI-Batch-CT] Craft complete at {}, result={}", myPos, cachedResult.getDisplayName().getString());
+        RsiCore.LOGGER.debug("[RSI-Batch-CT] Craft complete at {}, result={}", myPos, cachedResult.getDisplayName().getString());
         return true;
     }
 

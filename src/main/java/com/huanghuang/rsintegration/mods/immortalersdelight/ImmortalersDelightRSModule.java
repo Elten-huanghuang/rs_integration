@@ -1,13 +1,13 @@
 package com.huanghuang.rsintegration.mods.immortalersdelight;
+import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
-import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks;
+import com.huanghuang.rsintegration.crafting.service.CraftPrerequisiteChecks;
 import com.huanghuang.rsintegration.util.ModIds;
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.batch.HandlerVirtualExchangeBatchDelegate;
 import com.huanghuang.rsintegration.mods.IModIntegration;
 import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
-import com.huanghuang.rsintegration.mods.immortalersdelight.EnchantalCoolerRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import net.minecraftforge.common.ForgeConfigSpec;
 import net.minecraftforge.fml.DistExecutor;
@@ -18,7 +18,7 @@ import java.util.function.Supplier;
 public final class ImmortalersDelightRSModule implements IModIntegration {
 
     public static final ImmortalersDelightRSModule INSTANCE = new ImmortalersDelightRSModule();
-    public static final String HOT_SPRING_TYPE_ID = "immortalers_delight_hot_spring";
+    public static final String HOT_SPRING_TYPE_ID = ImmortalersDelightHotSpringRecipeHandler.HOT_SPRING_TYPE_ID;
 
     private ImmortalersDelightRSModule() {}
 
@@ -34,7 +34,7 @@ public final class ImmortalersDelightRSModule implements IModIntegration {
 
     @Override
     public void registerModType() {
-        ModType.register("immortalers_delight",
+        BatchDelegateRegistry.register("immortalers_delight",
                 new String[]{
                         "com.renyigesai.immortalers_delight.recipe.EnchantalCoolerRecipe",
                         "com.renyigesai.immortalers_delight.recipe.PillagerKnifeAddPotionRecipe"
@@ -48,7 +48,7 @@ public final class ImmortalersDelightRSModule implements IModIntegration {
                         {"com.renyigesai.immortalers_delight.recipe.EnchantalCoolerRecipe", "immortalers_delight"},
                         {"com.renyigesai.immortalers_delight.recipe.PillagerKnifeAddPotionRecipe", "immortalers_delight"}
                 });
-        ModType.registerVirtual(HOT_SPRING_TYPE_ID,
+        BatchDelegateRegistry.registerVirtual(HOT_SPRING_TYPE_ID,
                 new String[]{ImmortalersDelightHotSpringRecipeHandler.RECIPE_CLASS},
                 HandlerVirtualExchangeBatchDelegate::new);
         ModType.configureJei(HOT_SPRING_TYPE_ID,
@@ -79,7 +79,30 @@ public final class ImmortalersDelightRSModule implements IModIntegration {
     public void registerNetworkPackets() {}
 
     @Override
-    public void initCommon() {}
+    public void initCommon() {
+        com.huanghuang.rsintegration.crafting.batch.ModPlanningHooks.registerFuelHook(
+                new com.huanghuang.rsintegration.crafting.batch.ModPlanningHooks.PreviewFuelHook() {
+                    @Override
+                    public net.minecraft.network.chat.Component checkFuelShortage(
+                            String modTypeId,
+                            net.minecraft.server.level.ServerPlayer player,
+                            net.minecraft.resources.ResourceLocation recipeId,
+                            net.minecraft.resources.ResourceLocation dim,
+                            net.minecraft.core.BlockPos pos,
+                            java.util.Map<com.huanghuang.rsintegration.crafting.model.StackKey, Long> available,
+                            int repeatCount) {
+                        if (!ModIds.IMMORTERS_DELIGHT.equals(modTypeId)) return null;
+                        long requiredFuel = repeatCount;
+                        long availableFuel = EnchantalCoolerBatchDelegate.availableFuelUnits(
+                                player, recipeId, dim, pos, available);
+                        if (availableFuel < requiredFuel) {
+                            return net.minecraft.network.chat.Component.translatable(
+                                    "rsi.cooler.fuel_shortage", requiredFuel, availableFuel);
+                        }
+                        return null;
+                    }
+                });
+    }
 
     @Override
     public Supplier<DistExecutor.SafeRunnable> clientInitSupplier() {

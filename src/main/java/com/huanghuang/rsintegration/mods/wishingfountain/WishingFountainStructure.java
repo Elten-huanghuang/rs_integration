@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.wishingfountain;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -104,7 +104,7 @@ public final class WishingFountainStructure {
             Object value = field.get(entity);
             return value instanceof IItemHandlerModifiable handler ? handler : null;
         } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI-WishingFountain] Could not access material handler at {}",
                     entity.getBlockPos(), failure);
             return null;
@@ -132,7 +132,7 @@ public final class WishingFountainStructure {
             }
             return positions;
         } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI-WishingFountain] Could not read structure positions at {}",
                     entity.getBlockPos(), failure);
             return List.of();

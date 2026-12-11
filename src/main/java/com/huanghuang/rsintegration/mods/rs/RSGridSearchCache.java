@@ -1,9 +1,9 @@
 package com.huanghuang.rsintegration.mods.rs;
+import com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.util.PinyinUtil;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.mods.jei.RSJeiPlugin;
 import com.refinedmods.refinedstorage.screen.grid.GridScreen;
 import com.refinedmods.refinedstorage.screen.grid.stack.IGridStack;
 import com.refinedmods.refinedstorage.screen.grid.view.IGridView;
@@ -376,7 +376,7 @@ public final class RSGridSearchCache {
                 long sortStarted = System.nanoTime();
                 view.forceSort();
                 long sortMicros = (System.nanoTime() - sortStarted) / 1_000L;
-                RSIntegrationMod.LOGGER.debug(
+                RsiCore.LOGGER.debug(
                         "[RSI Grid Search] query={} sort={}us {}",
                         expectedQuery, sortMicros, metricsSnapshot());
             } else {
@@ -630,14 +630,14 @@ public final class RSGridSearchCache {
         lastRemovedStableKeys = replacement.removedKeys().size();
         lastAddedStableKeys = replacement.addedKeys().size();
         lastFallbackUuidKeys = fallbackUuidKeys;
-        RSIntegrationMod.LOGGER.debug(
+        RsiCore.LOGGER.debug(
                 "[RSI Grid Search] grid snapshot overlap: old={} new={} retained={} removed={} added={} fallbackUuid={} stacks={}",
                 lastOldStableKeys, lastNewStableKeys, lastRetainedStableKeys,
                 lastRemovedStableKeys, lastAddedStableKeys, lastFallbackUuidKeys,
                 PRESENT_STACKS.size());
         if (lastOldStableKeys > 0 && lastNewStableKeys > 0
                 && lastRetainedStableKeys == 0) {
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI Grid Search] disjoint stable-key samples: old={} new={}",
                     sampleStableKeys(replacement.removedKeys()),
                     sampleStableKeys(replacement.addedKeys()));
@@ -687,7 +687,7 @@ public final class RSGridSearchCache {
         deferredEmptyView = view;
         if (newlyDeferred) {
             candidateDeferredEmptySnapshots++;
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI Grid Search] deferred transient empty grid snapshot: retainedStacks={} grace={}ms",
                     PRESENT_STACKS.size(),
                     RSIntegrationConfig.GRID_SEARCH_EMPTY_SNAPSHOT_GRACE_MS.get());
@@ -1005,7 +1005,7 @@ public final class RSGridSearchCache {
 
     private static void ensureGlobalPrewarm(Minecraft minecraft) {
         if (diskState != DiskState.READY && diskState != DiskState.DISABLED) return;
-        var runtime = RSJeiPlugin.getRuntime();
+        var runtime = RecipeBrowserBridge.jeiRuntime();
         if (runtime == null || diskContext == null) return;
         boolean catalogueEnabled = RSIntegrationConfig.GRID_SEARCH_JEI_CATALOGUE_PREWARM.get();
         if (prewarmInitialized && diskContext.equals(prewarmContext)
@@ -1024,7 +1024,7 @@ public final class RSGridSearchCache {
         try {
             prewarmStacks = List.copyOf(runtime.getIngredientManager().getAllItemStacks());
         } catch (RuntimeException exception) {
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI Grid Search] JEI item catalogue is not ready for prewarm", exception);
             return;
         }
@@ -1134,7 +1134,7 @@ public final class RSGridSearchCache {
                 && MOD_WAITERS.isEmpty();
         if (catalogueReady && !cataloguePrewarmCompletionLogged) {
             cataloguePrewarmCompletionLogged = true;
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI Grid Search] JEI catalogue prewarm complete: items={} hits={} builds={} build={}us",
                     prewarmTotal, prewarmTooltipHits, prewarmTooltipBuilds,
                     prewarmTooltipNanos / 1_000L);
@@ -1146,7 +1146,7 @@ public final class RSGridSearchCache {
                 && isCandidateIndexSettled(PREWARM_MODES);
         if (gridIndexReady && !gridIndexCompletionLogged) {
             gridIndexCompletionLogged = true;
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI Grid Search] RS grid index ready: {}",
                     metricsSnapshot());
         }
@@ -1400,7 +1400,7 @@ public final class RSGridSearchCache {
         matchNanos += elapsed;
         matchMaxNanos = Math.max(matchMaxNanos, elapsed);
         publishCurrentTerm(job, true);
-        RSIntegrationMod.debug(
+        RsiCore.debug(
                 "[RSI Grid Search] term mode={} text={} path={} candidates={} matches={} version={}",
                 job.currentTerm.mode(), job.currentTerm.text(), job.candidateSource,
                 job.candidates.size(), job.matches.size(), job.sourceVersion);
@@ -1695,7 +1695,7 @@ public final class RSGridSearchCache {
                 CANDIDATE_INDEX_DUE_NANOS[index] = System.nanoTime()
                         + RSIntegrationConfig.GRID_SEARCH_CANDIDATE_REBUILD_DELAY_MS.get()
                         * 1_000_000L;
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI Grid Search] Failed to build candidate index for mode {}",
                         completion.mode(), completion.failure());
                 continue;
@@ -1832,7 +1832,7 @@ public final class RSGridSearchCache {
         if (!normalizedQuery.equals("#" + term.text()) || MATCH_CACHE.containsKey(term)
                 || JEI_SEEDED_TERMS.contains(term)) return;
 
-        var runtime = RSJeiPlugin.getRuntime();
+        var runtime = RecipeBrowserBridge.jeiRuntime();
         if (runtime == null) return;
         var filter = runtime.getIngredientFilter();
         if (!normalizedQuery.equals(filter.getFilterText().trim().toLowerCase(Locale.ROOT))) return;
@@ -1908,7 +1908,7 @@ public final class RSGridSearchCache {
                 try {
                     GridSearchDiskStore.migrate(legacyPath, path);
                 } catch (IOException exception) {
-                    RSIntegrationMod.LOGGER.debug(
+                    RsiCore.LOGGER.debug(
                             "[RSI Grid Search] Failed to migrate the legacy disk cache", exception);
                 }
                 GridSearchDiskStore.LoadResult result = GridSearchDiskStore.load(
@@ -1918,7 +1918,7 @@ public final class RSGridSearchCache {
             });
         } catch (RejectedExecutionException exception) {
             diskState = DiskState.READY;
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI Grid Search] Disk cache load queue is busy", exception);
         }
     }
@@ -1934,7 +1934,7 @@ public final class RSGridSearchCache {
             trimStableCache();
             diskState = DiskState.READY;
             if (load.result().corrupt()) {
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI Grid Search] Ignored a damaged tooltip search cache");
             }
             for (Map.Entry<UUID, Entry> cachedEntry : CACHE.entrySet()) {
@@ -1943,7 +1943,7 @@ public final class RSGridSearchCache {
                 hydrateTooltipFromDisk(cachedEntry.getKey(), entry);
             }
             scheduleCurrentQuery();
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI Grid Search] Loaded {} stable tooltip entries in {}us (accepted={})",
                     diskLoadedEntries, diskLoadNanos / 1_000L, load.result().accepted());
         }
@@ -1959,7 +1959,7 @@ public final class RSGridSearchCache {
                 diskSaveDueNanos = System.nanoTime()
                         + RSIntegrationConfig.GRID_SEARCH_DISK_CACHE_SAVE_DELAY_MS.get()
                         * 1_000_000L;
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI Grid Search] Failed to save tooltip search cache", save.failure());
             }
         }
@@ -2172,7 +2172,7 @@ public final class RSGridSearchCache {
         } catch (RuntimeException | LinkageError exception) {
             lines.add(stack.getName());
         }
-        var runtime = RSJeiPlugin.getRuntime();
+        var runtime = RecipeBrowserBridge.jeiRuntime();
         if (runtime != null) {
             var manager = runtime.getIngredientManager();
             manager.createTypedIngredient(stack.getIngredient())
@@ -2193,7 +2193,7 @@ public final class RSGridSearchCache {
         } catch (RuntimeException | LinkageError exception) {
             lines.add(stack.getHoverName().getString());
         }
-        var runtime = RSJeiPlugin.getRuntime();
+        var runtime = RecipeBrowserBridge.jeiRuntime();
         if (runtime != null) {
             var manager = runtime.getIngredientManager();
             manager.createTypedIngredient(stack)
@@ -2217,7 +2217,7 @@ public final class RSGridSearchCache {
 
     @Nullable
     private static String buildJeiTags(ItemStack stack) {
-        var runtime = RSJeiPlugin.getRuntime();
+        var runtime = RecipeBrowserBridge.jeiRuntime();
         if (runtime == null) return null;
         StringBuilder builder = clearBuilder();
         try {

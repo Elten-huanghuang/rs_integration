@@ -55,12 +55,11 @@ public final class FrozenKey {
                     + "（变化字段: " + fields + "），拒绝开放该条目写入");
         }
     }
-    public static final int MAX_BYTES = 1048576;
+    public static final int MAX_BYTES = NbtIdentity.MAX_BYTES;
     private final Kind kind;
     private final Object type;
     private final CompoundTag tag;
     private final CompoundTag caps;
-    private final boolean malformed;
     private final byte[] payload;
     private final int hash;
     private final Object template;
@@ -86,11 +85,8 @@ public final class FrozenKey {
         this.caps = hasCaps ? payload.getCompound("ForgeCaps").copy() : null;
         if (query != null && query.kind == kind && query.type == type && sameContent(query)) {
             this.hash = query.hash;
-            this.malformed = query.malformed;
         } else {
-            NbtIdentity.Result result = NbtIdentity.inspect(payload);
-            this.hash = 31 * (31 * kind.hashCode() + type.hashCode()) + result.hash();
-            this.malformed = result.malformed();
+            this.hash = 31 * (31 * kind.hashCode() + type.hashCode()) + NbtIdentity.inspect(payload);
         }
         this.payload = original == null ? encode(payload) : original.clone();
         if (this.payload.length > MAX_BYTES) throw new IllegalArgumentException("统一盘资源身份过大");
@@ -99,17 +95,27 @@ public final class FrozenKey {
                 && !payload.contains("ForgeCaps");
     }
 
+    private static final java.util.concurrent.ConcurrentHashMap<Object, String> RESOURCE_ID_CACHE =
+            new java.util.concurrent.ConcurrentHashMap<>(512);
+
+    private static String resourceIdString(Kind kind, Object type) {
+        String cached = RESOURCE_ID_CACHE.get(type);
+        if (cached != null) return cached;
+        String resolved = (kind == Kind.ITEM ? ForgeRegistries.ITEMS.getKey((Item) type)
+                : ForgeRegistries.FLUIDS.getKey((Fluid) type)).toString();
+        String raced = RESOURCE_ID_CACHE.putIfAbsent(type, resolved);
+        return raced != null ? raced : resolved;
+    }
+
     /** 临时查询只冻结身份，不生成保存字节或返回模板；不能放入库存。 */
-    private FrozenKey(Kind kind, Object type, CompoundTag tag, CompoundTag caps) {
+    private FrozenKey(Kind kind, Object type, CompoundTag tag, CompoundTag caps, boolean defensiveCopy) {
         this.kind = kind;
         this.type = type;
-        this.tag = tag == null ? null : tag.copy();
-        this.caps = caps == null ? null : caps.copy();
-        String id = (kind == Kind.ITEM ? ForgeRegistries.ITEMS.getKey((Item) type)
-                : ForgeRegistries.FLUIDS.getKey((Fluid) type)).toString();
-        NbtIdentity.Result result = NbtIdentity.inspectResource(kind == Kind.FLUID, id, this.tag, this.caps);
-        this.hash = 31 * (31 * kind.hashCode() + type.hashCode()) + result.hash();
-        this.malformed = result.malformed();
+        this.tag = !defensiveCopy || tag == null ? tag : tag.copy();
+        this.caps = !defensiveCopy || caps == null ? caps : caps.copy();
+        String id = resourceIdString(kind, type);
+        this.hash = 31 * (31 * kind.hashCode() + type.hashCode())
+                + NbtIdentity.inspectResource(kind == Kind.FLUID, id, this.tag, this.caps);
         this.payload = null;
         this.template = null;
         this.plain = false;
@@ -124,12 +130,25 @@ public final class FrozenKey {
         if (source.isEmpty()) throw new IllegalArgumentException("空物品不能作为资源身份");
         // 带能力物品沿用复制后归一化的路径，避免 count 相关能力在复制时改变身份。
         if (!source.areCapsCompatible((CapabilityDispatcher) null)) return item(source);
-        return new FrozenKey(Kind.ITEM, source.getItem(), source.getTag(), null);
+        return new FrozenKey(Kind.ITEM, source.getItem(), source.getTag(), null, true);
     }
 
     public static FrozenKey queryFluid(FluidStack source) {
         if (source.isEmpty()) throw new IllegalArgumentException("空流体不能作为资源身份");
-        return new FrozenKey(Kind.FLUID, source.getFluid(), source.getTag(), null);
+        return new FrozenKey(Kind.FLUID, source.getFluid(), source.getTag(), null, true);
+    }
+
+    /** 同步即时查表用瞬态查询键：零 tag 深拷贝；调用方必须确保方法内不修改 source 且绝不持久保存该键。 */
+    public static FrozenKey ephemeralQueryItem(ItemStack source) {
+        if (source.isEmpty()) throw new IllegalArgumentException("空物品不能作为资源身份");
+        if (!source.areCapsCompatible((CapabilityDispatcher) null)) return item(source);
+        return new FrozenKey(Kind.ITEM, source.getItem(), source.getTag(), null, false);
+    }
+
+    /** 同步即时查表用瞬态流体查询键：零 tag 深拷贝；调用方必须确保方法内不修改 source 且绝不持久保存该键。 */
+    public static FrozenKey ephemeralQueryFluid(FluidStack source) {
+        if (source.isEmpty()) throw new IllegalArgumentException("空流体不能作为资源身份");
+        return new FrozenKey(Kind.FLUID, source.getFluid(), source.getTag(), null, false);
     }
 
     public static FrozenKey item(ItemStack source) {
@@ -283,9 +302,7 @@ public final class FrozenKey {
     }
     @Override public boolean equals(Object other) {
         return this == other || other instanceof FrozenKey key && hash == key.hash
-                && kind == key.kind && type == key.type && (malformed || key.malformed
-                ? Arrays.equals(StorageIdentityBytes.exact(identity()), StorageIdentityBytes.exact(key.identity()))
-                : sameContent(key));
+                && kind == key.kind && type == key.type && sameContent(key);
     }
 
     private static byte[] encode(CompoundTag tag) {

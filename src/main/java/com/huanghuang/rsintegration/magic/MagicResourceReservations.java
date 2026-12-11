@@ -1,4 +1,5 @@
 package com.huanghuang.rsintegration.magic;
+import com.huanghuang.rsintegration.magic.model.MagicResourceKind;
 
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 import com.huanghuang.rsintegration.storage.disk.core.UnifiedDiskCore;
@@ -43,7 +44,7 @@ public final class MagicResourceReservations {
 
     /** 在当前已挂载的盘上预留，返回可继续提取的凭据。 */
     public static Pool reserve(UnifiedDiskManager manager, MagicResourceKind kind, long requested) {
-        return reserve(manager == null ? List.of() : MagicDiskStore.mountedDisks(manager),
+        return reserve(manager == null ? List.of() : MagicDiskLookup.mountedDisks(manager),
                 kind, requested);
     }
 
@@ -53,7 +54,7 @@ public final class MagicResourceReservations {
         Pool pool = new Pool(kind);
         if (disks == null || disks.isEmpty() || requested <= 0) return pool;
         synchronized (LOCK) {
-            long left = Math.min(requested, MagicDiskStore.capacity(disks, kind));
+            long left = Math.min(requested, MagicDiskLookup.capacity(disks, kind));
             for (UnifiedDiskCore disk : disks) {
                 if (left <= 0) break;
                 long available = Math.max(0, disk.magicAmount(kind) - reserved(disk.diskId, kind));
@@ -74,7 +75,7 @@ public final class MagicResourceReservations {
         if (manager == null || requested <= 0) return 0;
         long moved = 0;
         synchronized (LOCK) {
-            for (UnifiedDiskCore disk : MagicDiskStore.mountedDisks(manager)) {
+            for (UnifiedDiskCore disk : MagicDiskLookup.mountedDisks(manager)) {
                 if (moved >= requested) break;
                 long want = requested - moved;
                 long free = Math.max(0, disk.magicAmount(kind) - reserved(disk.diskId, kind));

@@ -4,7 +4,7 @@ import com.huanghuang.rsintegration.crafting.graph.BrokerAssetLots.InitialRange;
 import com.huanghuang.rsintegration.crafting.graph.BrokerAssetLots.Lot;
 import com.huanghuang.rsintegration.crafting.graph.BrokerAssetLots.Publication;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
-import com.huanghuang.rsintegration.crafting.MaterialMatcher;
+import com.huanghuang.rsintegration.crafting.matcher.MaterialMatcher;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 
@@ -218,8 +218,7 @@ public final class MaterialBroker {
     public boolean canReserve(List<Request> requests) {
         requireOwnerThread();
         Objects.requireNonNull(requests, "requests");
-        List<Request> immutableRequests = List.copyOf(requests);
-        return canAllocate(immutableRequests);
+        return canAllocate(requests);
     }
 
     /**
@@ -230,8 +229,10 @@ public final class MaterialBroker {
         requireOwnerThread();
         Objects.requireNonNull(requests, "requests");
         List<Request> shortages = new ArrayList<>();
-        for (Request request : requests) {
-            long remaining = unmetQuantity(request, null);
+        for (int i = 0, n = requests.size(); i < n; i++) {
+            Request request = requests.get(i);
+            long avail = lots.availableTotal(request.source(), request.material());
+            long remaining = Math.max(0L, request.quantity() - avail);
             if (remaining > 0L) {
                 shortages.add(new Request(request.source(), request.material(), remaining));
             }
@@ -256,9 +257,43 @@ public final class MaterialBroker {
     }
 
     private boolean canAllocate(List<Request> requests) {
-        Map<Publication, Long> used = requests.size() > 1 ? new HashMap<>() : null;
-        for (Request request : requests) {
-            if (unmetQuantity(request, used) != 0L) return false;
+        int n = requests.size();
+        if (n == 0) return true;
+        if (n == 1) {
+            Request req = requests.get(0);
+            return lots.availableTotal(req.source(), req.material()) >= req.quantity();
+        }
+        // 多请求先用桶可用总量零分配快速检测；仅存在重复 (source, material) 桶时合并计数。
+        Map<BrokerAssetLots.Bucket, Long> usedByBucket = null;
+        for (int i = 0; i < n; i++) {
+            Request req = requests.get(i);
+            BrokerAssetLots.Bucket bucket = lots.bucket(req.source(), req.material());
+            if (bucket == null || bucket.availableTotal < req.quantity()) return false;
+            if (usedByBucket != null) {
+                long prev = usedByBucket.getOrDefault(bucket, 0L);
+                if (bucket.availableTotal - prev < req.quantity()) return false;
+                usedByBucket.put(bucket, prev + req.quantity());
+            } else if (i > 0) {
+                // 检查是否与先前某个请求共享同一个桶；大多数节点每口来源独立，零哈希分配。
+                boolean dup = false;
+                for (int j = 0; j < i; j++) {
+                    Request earlier = requests.get(j);
+                    if (lots.bucket(earlier.source(), earlier.material()) == bucket) {
+                        dup = true;
+                        break;
+                    }
+                }
+                if (dup) {
+                    usedByBucket = new HashMap<>(n * 2);
+                    for (int j = 0; j <= i; j++) {
+                        Request r = requests.get(j);
+                        BrokerAssetLots.Bucket b = lots.bucket(r.source(), r.material());
+                        long prev = usedByBucket.getOrDefault(b, 0L);
+                        if (b.availableTotal - prev < r.quantity()) return false;
+                        usedByBucket.put(b, prev + r.quantity());
+                    }
+                }
+            }
         }
         return true;
     }
@@ -294,9 +329,11 @@ public final class MaterialBroker {
         List<Claim> claims = new ArrayList<>(planned.size());
         for (Map.Entry<Lot, Long> entry : planned.entrySet()) {
             Lot lot = entry.getKey();
-            lot.available -= entry.getValue();
-            lot.reserved += entry.getValue();
-            claims.add(new Claim(lot, entry.getValue()));
+            long qty = entry.getValue();
+            lot.changeAvailable(-qty);
+            lot.reserved += qty;
+            if (lot.available == 0L && lot.bucket != null) lot.bucket.advanceExhausted();
+            claims.add(new Claim(lot, qty));
         }
         ReservationToken token = new ReservationToken(nextToken++);
         reservations.put(token, new Reservation(owner, List.copyOf(claims), ReservationState.RESERVED));
@@ -320,7 +357,7 @@ public final class MaterialBroker {
         for (Claim claim : reservation.claims) {
             Lot lot = claim.lot;
             lot.reserved -= claim.quantity;
-            lot.available += claim.quantity;
+            lot.changeAvailable(claim.quantity);
             if (claim.quantity > 0L) markAvailabilityIncreased(lot.source);
         }
         reservation.state = ReservationState.RELEASED;
@@ -365,7 +402,7 @@ public final class MaterialBroker {
         for (Claim claim : reservation.claims) {
             Lot lot = claim.lot;
             lot.committed -= claim.quantity;
-            lot.available += claim.quantity;
+            lot.changeAvailable(claim.quantity);
             if (claim.quantity > 0L) markAvailabilityIncreased(lot.source);
         }
         reservation.state = ReservationState.REFUNDED;
@@ -407,7 +444,7 @@ public final class MaterialBroker {
                 int giveBack = (int) Math.min(refundable, stack.getCount());
                 stack.shrink(giveBack);
                 lot.reserved -= giveBack;
-                lot.available += giveBack;
+                lot.changeAvailable(giveBack);
                 markAvailabilityIncreased(lot.source);
                 claim.quantity -= giveBack;
                 refundable -= giveBack;
@@ -441,7 +478,7 @@ public final class MaterialBroker {
                 int giveBack = (int) Math.min(refundable, stack.getCount());
                 stack.shrink(giveBack);
                 lot.committed -= giveBack;
-                lot.available += giveBack;
+                lot.changeAvailable(giveBack);
                 markAvailabilityIncreased(lot.source);
                 claim.quantity -= giveBack;
                 refundable -= giveBack;
@@ -471,7 +508,7 @@ public final class MaterialBroker {
                 int giveBack = (int) Math.min(refundable, stack.getCount());
                 stack.shrink(giveBack);
                 lot.committed -= giveBack;
-                lot.available += giveBack;
+                lot.changeAvailable(giveBack);
                 markAvailabilityIncreased(lot.source);
                 claim.quantity -= giveBack;
                 refundable -= giveBack;
@@ -482,10 +519,15 @@ public final class MaterialBroker {
     private Map<Lot, Long> plan(List<Request> requests) {
         // 缺料复查通常没有任何可分配批次，等首次分配时再创建计划表。
         Map<Lot, Long> planned = null;
-        for (Request request : requests) {
+        for (int i = 0, n = requests.size(); i < n; i++) {
+            Request request = requests.get(i);
             long remaining = request.quantity();
-            for (Publication publication : lots.matching(request.source(), request.material())) {
-                if (remaining <= 0) break;
+            BrokerAssetLots.Bucket bucket = lots.bucket(request.source(), request.material());
+            if (bucket == null || bucket.availableTotal < remaining) return null;
+            List<Publication> pubs = bucket.publications;
+            for (int p = bucket.firstAvailableIndex, pn = pubs.size(); p < pn && remaining > 0; p++) {
+                Publication publication = pubs.get(p);
+                if (publication.available() <= 0L) continue;
                 for (long chunk = 0; chunk < publication.count() && remaining > 0; chunk++) {
                     Lot lot = publication.materialize(chunk);
                     long available = lot.available;
@@ -528,11 +570,7 @@ public final class MaterialBroker {
 
     public long available(MaterialSource source, MaterialKey material) {
         requireOwnerThread();
-        long total = 0L;
-        for (Publication publication : lots.matching(source, material)) {
-            total = saturatingAdd(total, publication.available());
-        }
-        return total;
+        return lots.availableTotal(source, material);
     }
 
     /** 已发布但尚未物理结算的资产，包括可用、预留和已提交。 */
@@ -590,17 +628,23 @@ public final class MaterialBroker {
         if (quantity <= 0) throw new IllegalArgumentException("take quantity must be positive");
         long remaining = quantity;
         List<ItemStack> drained = new ArrayList<>();
-        for (Publication publication : lots.matching(source, material)) {
-            if (remaining <= 0) break;
-            for (long chunk = 0; chunk < publication.count() && remaining > 0; chunk++) {
-                Lot lot = publication.materialize(chunk);
-                int take = (int) Math.min(lot.available, remaining);
-                if (take <= 0) continue;
-                drained.add(lot.stack.copyWithCount(take));
-                lot.available -= take;
-                lot.delivered += take;
-                remaining -= take;
+        BrokerAssetLots.Bucket bucket = lots.bucket(source, material);
+        if (bucket != null && bucket.availableTotal > 0L) {
+            List<Publication> pubs = bucket.publications;
+            for (int p = bucket.firstAvailableIndex, pn = pubs.size(); p < pn && remaining > 0; p++) {
+                Publication publication = pubs.get(p);
+                if (publication.available() <= 0L) continue;
+                for (long chunk = 0; chunk < publication.count() && remaining > 0; chunk++) {
+                    Lot lot = publication.materialize(chunk);
+                    int take = (int) Math.min(lot.available, remaining);
+                    if (take <= 0) continue;
+                    drained.add(lot.stack.copyWithCount(take));
+                    lot.changeAvailable(-take);
+                    lot.delivered += take;
+                    remaining -= take;
+                }
             }
+            bucket.advanceExhausted();
         }
         return List.copyOf(drained);
     }
@@ -632,9 +676,11 @@ public final class MaterialBroker {
         for (Publication publication : lots.order()) {
             if (!(publication instanceof Lot lot)
                     || !(lot.source instanceof MaterialSource.ProducerOutput) || lot.available <= 0) continue;
-            drained.add(lot.stack.copyWithCount(Math.toIntExact(lot.available)));
-            lot.delivered += lot.available;
-            lot.available = 0;
+            long avail = lot.available;
+            drained.add(lot.stack.copyWithCount(Math.toIntExact(avail)));
+            lot.delivered += avail;
+            lot.changeAvailable(-avail);
+            if (lot.bucket != null) lot.bucket.advanceExhausted();
         }
         return List.copyOf(drained);
     }

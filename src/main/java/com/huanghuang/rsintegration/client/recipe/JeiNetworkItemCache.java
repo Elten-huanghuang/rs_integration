@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.client.recipe;
 
-import com.huanghuang.rsintegration.network.packet.JeiNetworkInventoryPacket;
-import com.huanghuang.rsintegration.network.packet.JeiNetworkInventoryResyncRequestPacket;
+import com.huanghuang.rsintegration.network.sync.JeiNetworkInventoryPacket;
+import com.huanghuang.rsintegration.network.sync.JeiNetworkInventoryResyncRequestPacket;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.storage.StorageReference;
 import net.minecraft.nbt.CompoundTag;

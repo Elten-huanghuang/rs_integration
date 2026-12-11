@@ -2,7 +2,7 @@ package com.huanghuang.rsintegration.reflection.probes;
 
 import java.lang.reflect.Field;
 
-import com.huanghuang.rsintegration.reflection.contract.ContractValidation;
+import com.huanghuang.rsintegration.reflection.contract.ContractRegistry;
 import com.huanghuang.rsintegration.reflection.contract.ReflectionContract;
 import com.huanghuang.rsintegration.util.ModIds;
 
@@ -53,8 +53,8 @@ public final class WRReflection {
         String description = MOD + "." + className.substring(className.lastIndexOf('.') + 1);
         try {
             Field targetField = WRReflection.class.getDeclaredField(fieldName);
-            ContractValidation.register(new ReflectionContract(MOD, description, className, required));
-            ContractValidation.registerTarget(description, targetField);
+            ContractRegistry.register(new ReflectionContract(MOD, description, className, required));
+            ContractRegistry.registerTarget(description, targetField);
         } catch (NoSuchFieldException e) {
             throw new RuntimeException("WRReflection field not found: " + fieldName, e);
         }

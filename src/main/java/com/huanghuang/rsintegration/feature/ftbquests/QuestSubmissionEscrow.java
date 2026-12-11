@@ -10,7 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** 在各目标结算前暂存从库存提取的任务物品。 */
-final class QuestSubmissionEscrow implements AutoCloseable {
+public final class QuestSubmissionEscrow implements AutoCloseable {
 
     record Entry(long taskId, int count, ExtractionLedger.ReservationToken token) {}
 

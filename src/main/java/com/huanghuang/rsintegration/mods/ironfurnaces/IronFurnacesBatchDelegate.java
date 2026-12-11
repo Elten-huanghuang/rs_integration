@@ -1,20 +1,20 @@
 package com.huanghuang.rsintegration.mods.ironfurnaces;
 
-import com.huanghuang.rsintegration.crafting.MaterialAccess;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
-import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
+import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.recipe.ops.RecipeIngredients;
 import com.huanghuang.rsintegration.crafting.support.CraftingText;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.crafting.TaskOutputReception;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftStorageEndpoints;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
-import com.huanghuang.rsintegration.crafting.batch.ReceivingMachineDelegate;
+import com.huanghuang.rsintegration.crafting.service.ReceivingMachineDelegate;
 import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;
 import com.huanghuang.rsintegration.crafting.batch.InputBufferContract;
 import com.huanghuang.rsintegration.crafting.batch.InputBufferPlan;
@@ -131,7 +131,7 @@ public final class IronFurnacesBatchDelegate extends ReceivingMachineDelegate {
         plannedOperations = available;
         plannedFactoryLanes = factoryMode
                 ? Math.min(profile.laneCount(), requiredFactoryLanes(physicalBatch, laneCapacity, rainbowMode)) : 1;
-        RSIntegrationMod.debug(
+        RsiCore.debug(
                 "[RSI-IronFurnaces] batch plan factory={} rainbow={} requested={} physicalBatch={} lanes={} laneCapacity={}",
                 factoryMode, rainbowMode, remainingOperations, physicalBatch,
                 plannedFactoryLanes, laneCapacity);
@@ -513,7 +513,7 @@ public final class IronFurnacesBatchDelegate extends ReceivingMachineDelegate {
                 }
             }
             plannedFactoryLanes = layout.lanes().size();
-            RSIntegrationMod.debug(
+            RsiCore.debug(
                     "[RSI-IronFurnaces] physical factory batch pos={} rainbow={} operations={} remaining={} laneCounts={}",
                     pos, rainbowMode, operations, queuedOperations - operations,
                     layout.lanes().stream().map(lane -> lane.input().getCount()).toList());
@@ -720,7 +720,7 @@ public final class IronFurnacesBatchDelegate extends ReceivingMachineDelegate {
             // remains useful for diagnostics but must not strand a completed
             // batch when slot timing differs.
             boolean aggregateDone = expectedTotal > 0 && capturedTotal >= expectedTotal;
-            RSIntegrationMod.debug(
+            RsiCore.debug(
                     "[RSI-IronFurnaces] factory observation pos={} expectedTotal={} capturedTotal={} allLanesDone={} working={} queued={}",
                     pos, expectedTotal, capturedTotal, allDone, observedWorking, queuedOperations);
             boolean complete = outputBatch() != null ? receivedAndPhysicallyIdle(current)
@@ -831,7 +831,7 @@ public final class IronFurnacesBatchDelegate extends ReceivingMachineDelegate {
             if (output.isEmpty()) continue;
             ItemStack captured = output.copy();
             capturedFactoryOutputCounts[lane] += captured.getCount();
-            RSIntegrationMod.debug("[RSI-IronFurnaces] captured factory output lane={} slot={} count={}",
+            RsiCore.debug("[RSI-IronFurnaces] captured factory output lane={} slot={} count={}",
                     lane, outputSlot, captured.getCount());
             current.setItem(outputSlot, ItemStack.EMPTY);
             receiveDirectOutput(captured, destination);

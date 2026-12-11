@@ -1,8 +1,8 @@
 package com.huanghuang.rsintegration.network.machine;
 
 import com.huanghuang.rsintegration.machine.bd.BeyondDimensionsMachineOperations;
-import com.huanghuang.rsintegration.network.binding.MachineEndpointId;
-import com.huanghuang.rsintegration.network.binding.BindingInfo;
+import com.huanghuang.rsintegration.network.binding.model.MachineEndpointId;
+import com.huanghuang.rsintegration.network.binding.model.BindingInfo;
 import com.huanghuang.rsintegration.network.binding.MachineFavoriteKey;
 import com.huanghuang.rsintegration.network.binding.MachineRenamePacket;
 import com.huanghuang.rsintegration.util.ModIds;

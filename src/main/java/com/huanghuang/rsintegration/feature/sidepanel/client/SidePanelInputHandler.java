@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.feature.sidepanel.client;
 
-import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelClient;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.util.Mth;
 import org.lwjgl.glfw.GLFW;
@@ -14,17 +13,17 @@ public final class SidePanelInputHandler {
 
     // Re-export layout constants used by hit-testing so callers
     // (and the renderer) can reference them from one place.
-    public static final int GRID_W           = RSSidePanelClient.GRID_W;
-    public static final int HEADER_H         = RSSidePanelClient.HEADER_H;
-    public static final int SIDE_BTN_SIZE    = RSSidePanelClient.SIDE_BTN_SIZE;
-    public static final int SIDE_BTN_GAP     = RSSidePanelClient.SIDE_BTN_GAP;
+    public static final int GRID_W           = SidePanelLayout.GRID_W;
+    public static final int HEADER_H         = SidePanelLayout.HEADER_H;
+    public static final int SIDE_BTN_SIZE    = SidePanelLayout.SIDE_BTN_SIZE;
+    public static final int SIDE_BTN_GAP     = SidePanelLayout.SIDE_BTN_GAP;
     public static final int SIDE_BTN_PITCH   = SIDE_BTN_SIZE + SIDE_BTN_GAP;
-    public static final int SIDE_BTN_FLOAT_X = RSSidePanelClient.SIDE_BTN_FLOAT_X;
-    public static final int SCROLLBAR_X      = RSSidePanelClient.SCROLLBAR_X;
-    public static final int SLOT_SIZE        = RSSidePanelClient.SLOT_SIZE;
-    public static final int COLUMNS          = RSSidePanelClient.COLUMNS;
-    public static final int GRID_ITEM_X      = RSSidePanelClient.GRID_ITEM_X;
-    public static final int BOTTOM_H         = RSSidePanelClient.BOTTOM_H;
+    public static final int SIDE_BTN_FLOAT_X = SidePanelLayout.SIDE_BTN_FLOAT_X;
+    public static final int SCROLLBAR_X      = SidePanelLayout.SCROLLBAR_X;
+    public static final int SLOT_SIZE        = SidePanelLayout.SLOT_SIZE;
+    public static final int COLUMNS          = SidePanelLayout.COLUMNS;
+    public static final int GRID_ITEM_X      = SidePanelLayout.GRID_ITEM_X;
+    public static final int BOTTOM_H         = SidePanelLayout.BOTTOM_H;
 
     private SidePanelInputHandler() {}
 

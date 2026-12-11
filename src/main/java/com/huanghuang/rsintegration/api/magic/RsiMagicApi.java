@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.api.magic;
 
 import com.huanghuang.rsintegration.magic.MagicResourceEndpoint;
-import com.huanghuang.rsintegration.magic.MagicResourceKind;
+import com.huanghuang.rsintegration.magic.model.MagicResourceKind;
 import com.huanghuang.rsintegration.magic.MagicResourceNetworkPool;
 import com.refinedmods.refinedstorage.api.network.INetwork;
 import net.minecraft.server.MinecraftServer;

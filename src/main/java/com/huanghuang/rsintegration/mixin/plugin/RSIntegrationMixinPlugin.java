@@ -344,7 +344,7 @@ public final class RSIntegrationMixinPlugin implements IMixinConfigPlugin {
             return isClassPresent("com.stal111.forbidden_arcanus.common.block.entity.clibano.ClibanoMainBlockEntity")
                     && hasMethod(targetClassName, "getBurnDuration");
         }
-        if (mixinClassName.contains("wizardsreborn.ArcaneWorkbenchBlockEntityAccessor")) {
+        if (mixinClassName.contains("wizardsreborn.accessor.ArcaneWorkbenchBlockEntityAccessor")) {
             return isClassPresent("mod.maxbogomol.wizards_reborn.common.block.arcane_workbench.ArcaneWorkbenchBlockEntity")
                     && hasField(targetClassName, "itemHandler")
                     && hasField(targetClassName, "itemOutputHandler")
@@ -353,7 +353,7 @@ public final class RSIntegrationMixinPlugin implements IMixinConfigPlugin {
                     && hasField(targetClassName, "wissen")
                     && hasMethod(targetClassName, "wissenWandFunction");
         }
-        if (mixinClassName.contains("wizardsreborn.ArcaneIteratorBlockEntityAccessor")) {
+        if (mixinClassName.contains("wizardsreborn.accessor.ArcaneIteratorBlockEntityAccessor")) {
             return hasField(targetClassName, "startCraft")
                     && hasField(targetClassName, "wissenInCraft")
                     && hasField(targetClassName, "wissenIsCraft")
@@ -364,13 +364,13 @@ public final class RSIntegrationMixinPlugin implements IMixinConfigPlugin {
                     && hasMethod(targetClassName, "getPedestals")
                     && hasMethod(targetClassName, "getMainPedestal");
         }
-        if (mixinClassName.contains("wizardsreborn.WissenCrystallizerBlockEntityAccessor")) {
+        if (mixinClassName.contains("wizardsreborn.accessor.WissenCrystallizerBlockEntityAccessor")) {
             return hasField(targetClassName, "startCraft")
                     && hasField(targetClassName, "wissenInCraft")
                     && hasField(targetClassName, "wissen")
                     && hasMethod(targetClassName, "wissenWandFunction");
         }
-        if (mixinClassName.contains("wizardsreborn.CrystalBlockEntityAccessor")) {
+        if (mixinClassName.contains("wizardsreborn.accessor.CrystalBlockEntityAccessor")) {
             return hasField(targetClassName, "startRitual")
                     && hasField(targetClassName, "cooldown")
                     && hasMethod(targetClassName, "wissenWandFunction");
@@ -427,7 +427,7 @@ public final class RSIntegrationMixinPlugin implements IMixinConfigPlugin {
             return isClassPresent("dev.ftb.mods.ftbquests.quest.reward.ItemReward")
                     && hasMethod(targetClassName, "claim");
         }
-        if (mixinClassName.contains("ftbquests.ItemTaskSequenceAccessor")) {
+        if (mixinClassName.contains("ftbquests.accessor.ItemTaskSequenceAccessor")) {
             return isClassPresent("dev.ftb.mods.ftbquests.quest.task.Task")
                     && hasMethod(targetClassName, "checkTaskSequence");
         }
@@ -507,7 +507,7 @@ public final class RSIntegrationMixinPlugin implements IMixinConfigPlugin {
             return hasMethod(targetClassName, "getFilterLogic")
                     && hasMethod(targetClassName, "shouldPickupItems");
         }
-        if (mixinClassName.contains("jei.BookmarkOverlayAccessor")) {
+        if (mixinClassName.contains("jei.accessor.BookmarkOverlayAccessor")) {
             return hasField(targetClassName, "bookmarkList");
         }
         if (mixinClassName.endsWith("jei.BookmarkOverlayConfigButtonMixin")) {
@@ -558,7 +558,7 @@ public final class RSIntegrationMixinPlugin implements IMixinConfigPlugin {
         if (mixinClassName.contains("jei.RecipeGuiLayoutsMixin")) {
             return hasField(targetClassName, "recipeLayoutsWithButtons");
         }
-        if (mixinClassName.contains("jei.RecipesGuiMixin")) {
+        if (mixinClassName.contains("jei.accessor.RecipesGuiMixin")) {
             return hasMethod(targetClassName, "updateLayout");
         }
         if (mixinClassName.contains("jei.FluidContainerRecipeGuiLogicMixin")) {
@@ -601,7 +601,7 @@ public final class RSIntegrationMixinPlugin implements IMixinConfigPlugin {
                     && isClassPresent("mezz.jei.api.gui.inputs.IJeiUserInput")
                     && isClassPresent("mezz.jei.api.gui.builder.ITooltipBuilder");
         }
-        if (mixinClassName.endsWith("jei.RecipeBookmarkButtonAccess")
+        if (mixinClassName.endsWith("jei.accessor.RecipeBookmarkButtonAccess")
                 || mixinClassName.endsWith("jei.RecipeBookmarkButtonMixin")
                 || mixinClassName.endsWith("jei.GuiIconToggleButtonInputHandlerMixin")) {
             return hasLegacyJeiInputApi()

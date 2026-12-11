@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.mods.arsnouveau;
+import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.util.ModIds;
 import net.minecraft.world.item.crafting.Recipe;
 import org.junit.jupiter.api.BeforeAll;
@@ -25,7 +26,7 @@ class ArsNouveauRecipeHandlerModTypeTest {
 
     private static void registerType(String id, String keyword) {
         if (ModType.byId(id) == ModType.GENERIC) {
-            ModType.register(id, new String[0], new String[]{keyword},
+            BatchDelegateRegistry.register(id, new String[0], new String[]{keyword},
                     new String[]{keyword}, () -> null);
         }
     }

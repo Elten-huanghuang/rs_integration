@@ -3,11 +3,11 @@ package com.huanghuang.rsintegration.mods.wizardsreborn;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.mixin.wizardsreborn.ArcaneIteratorBlockEntityAccessor;
-import com.huanghuang.rsintegration.mixin.wizardsreborn.ArcaneWorkbenchBlockEntityAccessor;
-import com.huanghuang.rsintegration.mixin.wizardsreborn.CrystalBlockEntityAccessor;
-import com.huanghuang.rsintegration.mixin.wizardsreborn.WissenCrystallizerBlockEntityAccessor;
+import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.mixin.wizardsreborn.accessor.ArcaneIteratorBlockEntityAccessor;
+import com.huanghuang.rsintegration.mixin.wizardsreborn.accessor.ArcaneWorkbenchBlockEntityAccessor;
+import com.huanghuang.rsintegration.mixin.wizardsreborn.accessor.CrystalBlockEntityAccessor;
+import com.huanghuang.rsintegration.mixin.wizardsreborn.accessor.WissenCrystallizerBlockEntityAccessor;
 import com.huanghuang.rsintegration.util.Reflect;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -39,7 +39,7 @@ public final class WRContainerHelper {
             }
             return true;
         } catch (Exception | LinkageError e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-WR] Cannot invoke wissenWandFunction safely", e);
+            RsiCore.LOGGER.warn("[RSI-WR] Cannot invoke wissenWandFunction safely", e);
             return false;
         }
     }
@@ -66,7 +66,7 @@ public final class WRContainerHelper {
                     try {
                         return (SimpleContainer) field.get(be);
                     } catch (Exception e) {
-                        RSIntegrationMod.LOGGER.debug("[RSI-WR] reflection probe failed", e);
+                        RsiCore.LOGGER.debug("[RSI-WR] reflection probe failed", e);
                     }
                 }
             }
@@ -79,7 +79,7 @@ public final class WRContainerHelper {
         try {
             return type.getDeclaredFields();
         } catch (LinkageError e) {
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-WR] Skipping fields on {} because a side-only type is unavailable: {}",
                     type.getName(), e.toString());
             return new Field[0];
@@ -97,7 +97,7 @@ public final class WRContainerHelper {
             } catch (NoSuchMethodException e) {
                 clazz = clazz.getSuperclass();
             } catch (Exception | LinkageError e) {
-                RSIntegrationMod.LOGGER.warn("[RSI-WR] Container reflection failed", e);
+                RsiCore.LOGGER.warn("[RSI-WR] Container reflection failed", e);
                 return null;
             }
         }
@@ -115,17 +115,17 @@ public final class WRContainerHelper {
         // 1. WR BlockSimpleInventory.inventorySize() (no "get" prefix)
         m = Reflect.findMethod(bc, "inventorySize", new Class<?>[0]);
         if (m != null) { try { return (int) m.invoke(be); } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-WR] inventorySize() invoke failed for {}", beName, e);
+            RsiCore.LOGGER.debug("[RSI-WR] inventorySize() invoke failed for {}", beName, e);
         }}
         // 2. Alternative: getInventorySize()
         m = Reflect.findMethod(bc, "getInventorySize", new Class<?>[0]);
         if (m != null) { try { return (int) m.invoke(be); } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-WR] getInventorySize() invoke failed for {}", beName, e);
+            RsiCore.LOGGER.debug("[RSI-WR] getInventorySize() invoke failed for {}", beName, e);
         }}
         // 3. Vanilla: getContainerSize() (BaseContainerBlockEntity)
         m = Reflect.findMethod(bc, "getContainerSize", new Class<?>[0]);
         if (m != null) { try { return (int) m.invoke(be); } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-WR] getContainerSize() invoke failed for {}", beName, e);
+            RsiCore.LOGGER.debug("[RSI-WR] getContainerSize() invoke failed for {}", beName, e);
         }}
         // 4. getItemHandler() → IItemHandler.getSlots() or Container.getContainerSize()
         m = Reflect.findMethod(bc, "getItemHandler", new Class<?>[0]);
@@ -141,7 +141,7 @@ public final class WRContainerHelper {
                     if (gm != null) return (int) gm.invoke(h);
                 }
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.debug("[RSI-WR] getItemHandler() invoke failed for {}", beName, e);
+                RsiCore.LOGGER.debug("[RSI-WR] getItemHandler() invoke failed for {}", beName, e);
             }
         }
         // 5. Forge capabilities
@@ -153,13 +153,13 @@ public final class WRContainerHelper {
         // 7. SRG name
         m = Reflect.findMethod(bc, "m_6643_", new Class<?>[0]);
         if (m != null) { try { return (int) m.invoke(be); } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-WR] m_6643_() invoke failed for {}", beName, e);
+            RsiCore.LOGGER.debug("[RSI-WR] m_6643_() invoke failed for {}", beName, e);
         }}
         // 8. createItemHandler() factory (last resort)
         SimpleContainer sc = getSimpleContainer(be);
         if (sc != null) return sc.getContainerSize();
 
-        RSIntegrationMod.LOGGER.warn("[RSI-WR] getContainerSize failed for {} — superclass={}, fields: {}",
+        RsiCore.LOGGER.warn("[RSI-WR] getContainerSize failed for {} — superclass={}, fields: {}",
                 beName, bc.getSuperclass() != null ? bc.getSuperclass().getName() : "<none>",
                 getFieldTypes(bc));
         return -1;
@@ -171,7 +171,7 @@ public final class WRContainerHelper {
         Class<?> bc = be.getClass();
         Method m = Reflect.findMethod(bc, "getItem", new Class<?>[]{int.class});
         if (m != null) { try { return (ItemStack) m.invoke(be, slot); } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-WR] reflection probe failed", e);
+            RsiCore.LOGGER.debug("[RSI-WR] reflection probe failed", e);
         }}
         m = Reflect.findMethod(bc, "getItemHandler", new Class<?>[0]);
         if (m != null) {
@@ -186,7 +186,7 @@ public final class WRContainerHelper {
                     if (gm != null) return (ItemStack) gm.invoke(h, slot);
                 }
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.debug("[RSI-WR] reflection probe failed", e);
+                RsiCore.LOGGER.debug("[RSI-WR] reflection probe failed", e);
             }
         }
         IItemHandler cap = getForgeItemHandler(be);
@@ -195,7 +195,7 @@ public final class WRContainerHelper {
         if (live != null) return live.getItem(slot);
         m = Reflect.findMethod(bc, "m_8020_", new Class<?>[]{int.class});
         if (m != null) { try { return (ItemStack) m.invoke(be, slot); } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-WR] reflection probe failed", e);
+            RsiCore.LOGGER.debug("[RSI-WR] reflection probe failed", e);
         }}
         SimpleContainer sc = getSimpleContainer(be);
         if (sc != null) return sc.getItem(slot);
@@ -206,7 +206,7 @@ public final class WRContainerHelper {
         Class<?> bc = be.getClass();
         Method m = Reflect.findMethod(bc, "setItem", new Class<?>[]{int.class, ItemStack.class});
         if (m != null) { try { m.invoke(be, slot, stack); return; } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-WR] reflection probe failed", e);
+            RsiCore.LOGGER.debug("[RSI-WR] reflection probe failed", e);
         }}
         m = Reflect.findMethod(bc, "getItemHandler", new Class<?>[0]);
         if (m != null) {
@@ -221,7 +221,7 @@ public final class WRContainerHelper {
                     if (sm != null) { sm.invoke(h, slot, stack); return; }
                 }
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.debug("[RSI-WR] reflection probe failed", e);
+                RsiCore.LOGGER.debug("[RSI-WR] reflection probe failed", e);
             }
         }
         IItemHandler cap = getForgeItemHandler(be);
@@ -242,11 +242,11 @@ public final class WRContainerHelper {
         if (live != null) { live.setItem(slot, stack); return; }
         m = Reflect.findMethod(bc, "m_6836_", new Class<?>[]{int.class, ItemStack.class});
         if (m != null) { try { m.invoke(be, slot, stack); return; } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-WR] reflection probe failed", e);
+            RsiCore.LOGGER.debug("[RSI-WR] reflection probe failed", e);
         }}
         SimpleContainer sc = getSimpleContainer(be);
         if (sc != null) { sc.setItem(slot, stack); return; }
-        RSIntegrationMod.LOGGER.warn("[RSI-WR] Failed to set container item for {}", be.getClass().getName());
+        RsiCore.LOGGER.warn("[RSI-WR] Failed to set container item for {}", be.getClass().getName());
     }
 
     // ── Client sync ────────────────────────────────────────────────

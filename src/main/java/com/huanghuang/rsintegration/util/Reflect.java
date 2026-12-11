@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.util;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import net.minecraft.world.item.crafting.Ingredient;
 import org.apache.logging.log4j.Logger;
 import java.util.function.Supplier;
@@ -20,7 +20,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class Reflect {
 
-    private static final Logger LOG = RSIntegrationMod.LOGGER;
+    private static final Logger LOG = RsiCore.LOGGER;
     private static final String TAG = "[RSI-Reflect]";
 
     private static final ConcurrentHashMap<String, Optional<Field>> fieldCache = new ConcurrentHashMap<>();

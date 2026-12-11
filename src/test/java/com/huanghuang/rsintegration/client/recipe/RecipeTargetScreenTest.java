@@ -1,8 +1,9 @@
 package com.huanghuang.rsintegration.client.recipe;
+import com.huanghuang.rsintegration.client.recipe.screen.RecipeTargetScreen;
 
-import com.huanghuang.rsintegration.crafting.plan.client.PlanFlatEditBox;
+import com.huanghuang.rsintegration.crafting.ui.PlanFlatEditBox;
 import com.huanghuang.rsintegration.crafting.planning.DynamicTargetRecipeProvider.Variant;
-import com.huanghuang.rsintegration.feature.uibackground.client.UiBackgroundRenderer;
+import com.huanghuang.rsintegration.client.gui.style.UiBackgroundRenderer;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.client.GameNarrator;
 import net.minecraft.client.Minecraft;

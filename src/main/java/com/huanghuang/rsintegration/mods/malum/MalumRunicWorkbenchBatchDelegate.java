@@ -1,15 +1,15 @@
 package com.huanghuang.rsintegration.mods.malum;
 
-import com.huanghuang.rsintegration.crafting.MaterialAccess;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
-import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
+import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.recipe.ops.RecipeIngredients;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import java.lang.reflect.Field;
-import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.crafting.batch.InstantBatchDelegate;
+import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.crafting.service.InstantBatchDelegate;
 import com.huanghuang.rsintegration.reflection.probes.MalumReflection;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
@@ -95,7 +95,7 @@ public final class MalumRunicWorkbenchBatchDelegate extends InstantBatchDelegate
             be.setChanged();
         }
 
-        RSIntegrationMod.LOGGER.debug("[RSI-Batch-Runic] validateAndInit OK: recipe={}", recipeId);
+        RsiCore.LOGGER.debug("[RSI-Batch-Runic] validateAndInit OK: recipe={}", recipeId);
         return true;
     }
 
@@ -180,7 +180,7 @@ public final class MalumRunicWorkbenchBatchDelegate extends InstantBatchDelegate
         be.setChanged();
 
         this.craftDone = true;
-        RSIntegrationMod.LOGGER.debug("[RSI-Batch-Runic] Craft started (instant): recipe={}", recipe.getId());
+        RsiCore.LOGGER.debug("[RSI-Batch-Runic] Craft started (instant): recipe={}", recipe.getId());
         return true;
     }
 
@@ -235,7 +235,7 @@ public final class MalumRunicWorkbenchBatchDelegate extends InstantBatchDelegate
         be.setChanged();
 
         this.craftDone = true;
-        RSIntegrationMod.LOGGER.debug("[RSI-Batch-Runic] Craft started with materials: recipe={}", recipe.getId());
+        RsiCore.LOGGER.debug("[RSI-Batch-Runic] Craft started with materials: recipe={}", recipe.getId());
         return true;
     }
 
@@ -330,7 +330,7 @@ public final class MalumRunicWorkbenchBatchDelegate extends InstantBatchDelegate
             Object inv = f.get(be);
             if (inv instanceof IItemHandler handler) return handler;
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Runic] Inventory fallback reflection failed", e);
+            RsiCore.LOGGER.warn("[RSI-Runic] Inventory fallback reflection failed", e);
         }
         return null;
     }
@@ -341,7 +341,7 @@ public final class MalumRunicWorkbenchBatchDelegate extends InstantBatchDelegate
             itemHandler.getClass().getMethod("setStackInSlot", int.class, ItemStack.class)
                     .invoke(itemHandler, slot, stack);
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Batch-Runic] setSlot failed", e);
+            RsiCore.LOGGER.debug("[RSI-Batch-Runic] setSlot failed", e);
         }
     }
 

@@ -1,11 +1,11 @@
 package com.huanghuang.rsintegration.mods.emi;
 
 import com.huanghuang.rsintegration.util.SharedText;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.client.recipe.CraftButtonTextures;
-import com.huanghuang.rsintegration.client.recipe.RecipeAvailabilityClient;
+import com.huanghuang.rsintegration.client.recipe.screen.RecipeAvailabilityClient;
 import com.huanghuang.rsintegration.mods.embers.EmbersMachineHints;
-import com.huanghuang.rsintegration.client.recipe.AltarCraftButtons;
+import com.huanghuang.rsintegration.client.recipe.screen.AltarCraftButtons;
 import dev.emi.emi.api.widget.Bounds;
 import dev.emi.emi.api.widget.Widget;
 import net.minecraft.client.gui.GuiGraphics;
@@ -56,7 +56,7 @@ final class EmiCraftButtonWidget extends Widget {
         try {
             action.run();
         } catch (RuntimeException exception) {
-            RSIntegrationMod.LOGGER.error("[RSI-EMI] Button action failed for {}", spec.recipeId(), exception);
+            RsiCore.LOGGER.error("[RSI-EMI] Button action failed for {}", spec.recipeId(), exception);
         }
         return true;
     }

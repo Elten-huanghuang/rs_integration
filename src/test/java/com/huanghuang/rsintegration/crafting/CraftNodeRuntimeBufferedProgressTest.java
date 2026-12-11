@@ -1,17 +1,26 @@
 package com.huanghuang.rsintegration.crafting;
+import com.huanghuang.rsintegration.crafting.graph.OperationExecutionKernel;
+import com.huanghuang.rsintegration.crafting.graph.OperationResourceCoordinator;
+import com.huanghuang.rsintegration.crafting.runtime.AsyncCraftChain;
+import com.huanghuang.rsintegration.crafting.runtime.CraftFailureCode;
+import com.huanghuang.rsintegration.crafting.runtime.CraftNodeRuntime;
+import com.huanghuang.rsintegration.crafting.runtime.ProgressWatchdog;
+import com.huanghuang.rsintegration.crafting.runtime.TerminationCoordinator;
+import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.batch.MachineOperation;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.electronwill.nightconfig.core.CommentedConfig;
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.OperationLifecycle;
-import com.huanghuang.rsintegration.crafting.batch.SlotOutputReception;
+import com.huanghuang.rsintegration.crafting.service.SlotOutputReception;
 import com.huanghuang.rsintegration.crafting.batch.OperationStartContext;
 import com.huanghuang.rsintegration.crafting.batch.CountedOperationMaterials;
 import com.huanghuang.rsintegration.crafting.batch.CountedOperationMaterials.Origin;
@@ -31,14 +40,14 @@ import com.huanghuang.rsintegration.crafting.graph.NodeOutputAccumulator;
 import com.huanghuang.rsintegration.crafting.graph.OutputDeclaration;
 import com.huanghuang.rsintegration.crafting.model.OutputKind;
 import com.huanghuang.rsintegration.crafting.graph.OutputPortId;
-import com.huanghuang.rsintegration.crafting.graph.OutputProbability;
+import com.huanghuang.rsintegration.crafting.model.OutputProbability;
 import com.huanghuang.rsintegration.crafting.graph.OperationBudget;
 import com.huanghuang.rsintegration.crafting.graph.OperationId;
 import com.huanghuang.rsintegration.crafting.loadbalancer.ParallelCraftGroup;
-import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.Reason;
-import com.huanghuang.rsintegration.mixin.minecraft.ItemEntityAccessor;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot.Reason;
+import com.huanghuang.rsintegration.mixin.minecraft.accessor.ItemEntityAccessor;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry.BoundMachine;
-import com.huanghuang.rsintegration.storage.rs.RefinedStorageOutputReception;
+import com.huanghuang.rsintegration.crafting.runtime.RefinedStorageOutputReception;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.refinedmods.refinedstorage.api.network.INetwork;
 import com.refinedmods.refinedstorage.api.util.Action;
@@ -63,6 +72,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 import org.mockito.ArgumentCaptor;
@@ -72,7 +82,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftStorageEndpoints;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -147,7 +157,7 @@ class CraftNodeRuntimeBufferedProgressTest extends BootstrapTest {
         AtomicBoolean safelyFinished = new AtomicBoolean();
         AtomicInteger outputSlot = new AtomicInteger();
         AtomicInteger cleanups = new AtomicInteger();
-        ModType type = ModType.register("test_multi_batch_network_reception",
+        ModType type = BatchDelegateRegistry.register("test_multi_batch_network_reception",
                 new String[0], new String[0], new String[0], () -> new BufferedDelegate() {
                     private int operations;
                     private TaskOutputReception.Writer reception;
@@ -242,7 +252,7 @@ class CraftNodeRuntimeBufferedProgressTest extends BootstrapTest {
     @Test
     void parallelObservationReadsGroupStateAndRuntimePollsWorkerInOrder() {
         List<String> calls = new ArrayList<>();
-        ModType type = ModType.register("test_transfer_before_observe", new String[0], new String[0],
+        ModType type = BatchDelegateRegistry.register("test_transfer_before_observe", new String[0], new String[0],
                 new String[0], () -> new BufferedDelegate() {
                     @Override public OperationOutputSource outputSource() {
                         return OperationOutputSource.incremental(current -> { calls.add("transfer"); }, super.outputSource()); }
@@ -271,7 +281,7 @@ class CraftNodeRuntimeBufferedProgressTest extends BootstrapTest {
         List<ItemStack> recovered = new ArrayList<>();
         var batch = new AtomicReference<TaskOutputReception.Batch>();
         {
-            ModType type = ModType.register("test_received_output_cancel", new String[0], new String[0],
+            ModType type = BatchDelegateRegistry.register("test_received_output_cancel", new String[0], new String[0],
                     new String[0], () -> new BufferedDelegate() {
                         @Override public boolean start(OperationStartContext context) {
                             batch.get().activate();
@@ -304,7 +314,7 @@ class CraftNodeRuntimeBufferedProgressTest extends BootstrapTest {
         AtomicBoolean finished = new AtomicBoolean();
         var batch = new AtomicReference<TaskOutputReception.Batch>();
         {
-            ModType type = ModType.register("test_received_output_progress", new String[0], new String[0],
+            ModType type = BatchDelegateRegistry.register("test_received_output_progress", new String[0], new String[0],
                     new String[0], () -> new BufferedDelegate() {
                         @Override public boolean start(OperationStartContext context) {
                             batch.get().activate();
@@ -348,7 +358,7 @@ class CraftNodeRuntimeBufferedProgressTest extends BootstrapTest {
 
     @Test
     void malumRuntimeNbtCaptureSettlesAndStartsTheNextReservedOperation() {
-        ModType type = ModType.register("test_malum_runtime_nbt_capture",
+        ModType type = BatchDelegateRegistry.register("test_malum_runtime_nbt_capture",
                 new String[0], new String[0], new String[0], () -> new BufferedDelegate() {
                     @Override public int preferredParallelBatchSize(int operations, int workers) {
                         return 1;
@@ -391,7 +401,7 @@ class CraftNodeRuntimeBufferedProgressTest extends BootstrapTest {
     void completedWorkerMayReleaseItsMachineContextBeforeGraphPublishesOutput() {
         AtomicBoolean contextValid = new AtomicBoolean(true);
         AtomicInteger cleanups = new AtomicInteger();
-        ModType type = ModType.register("test_completed_context_release",
+        ModType type = BatchDelegateRegistry.register("test_completed_context_release",
                 new String[0], new String[0], new String[0], () -> new BufferedDelegate() {
                     @Override public boolean validateExecutionContext(ServerPlayer current) {
                         return contextValid.get();
@@ -428,7 +438,7 @@ class CraftNodeRuntimeBufferedProgressTest extends BootstrapTest {
         AtomicBoolean contextValid = new AtomicBoolean(true);
         AtomicInteger collections = new AtomicInteger();
         AtomicInteger cleanups = new AtomicInteger();
-        ModType type = ModType.register("test_invalid_context_before_settlement",
+        ModType type = BatchDelegateRegistry.register("test_invalid_context_before_settlement",
                 new String[0], new String[0], new String[0], () -> new BufferedDelegate() {
                     @Override public boolean validateExecutionContext(ServerPlayer current) {
                         return contextValid.get();
@@ -460,7 +470,7 @@ class CraftNodeRuntimeBufferedProgressTest extends BootstrapTest {
     @Test
     void defaultWindowUsesNativeCapacityBeyond256() {
         assertEquals(0, RSIntegrationConfig.CRAFTING_EXECUTION_WINDOW.get());
-        ModType type = ModType.register("test_native_capacity",
+        ModType type = BatchDelegateRegistry.register("test_native_capacity",
                 new String[0], new String[0], new String[0], () -> new BufferedDelegate() {
                     @Override public int preferredParallelBatchSize(int operations, int workers) {
                         return 4096;
@@ -477,7 +487,7 @@ class CraftNodeRuntimeBufferedProgressTest extends BootstrapTest {
 
     @Test
     void partialRecoveryProofIsSpentOnceAcrossInitialVirtualAndProducerInputs() {
-        ModType type = ModType.register("test_mixed_recovery",
+        ModType type = BatchDelegateRegistry.register("test_mixed_recovery",
                 new String[0], new String[0], new String[0], () -> new BufferedDelegate() {
                     @Override public List<ItemStack> failureRecoveredInputs() {
                         return List.of(new ItemStack(Items.IRON_INGOT, 35));
@@ -507,7 +517,7 @@ class CraftNodeRuntimeBufferedProgressTest extends BootstrapTest {
     @Test
     void missingRecoveryAccountingDoesNotEraseAnotherWorkersProofOrRefundUnknownInputs() {
         AtomicInteger created = new AtomicInteger();
-        ModType type = ModType.register("test_incomplete_recovery",
+        ModType type = BatchDelegateRegistry.register("test_incomplete_recovery",
                 new String[0], new String[0], new String[0], () -> {
                     boolean audited = created.getAndIncrement() == 0;
                     return new BufferedDelegate() {
@@ -645,6 +655,55 @@ class CraftNodeRuntimeBufferedProgressTest extends BootstrapTest {
         assertEquals(operations, group.getCompletedOperations());
     }
 
+    @ParameterizedTest
+    @CsvSource({"4, false, 4", "0, false, 1", "4, true, 1"})
+    void workerUsesActualBufferCapacityOrStartsOneOperationWithoutBuffer(
+            int capacity, boolean mismatchedEntry, int expectedBatch) {
+        int operations = 8;
+        List<Integer> startedAmounts = new ArrayList<>();
+        List<Boolean> bufferedStarts = new ArrayList<>();
+        ModType type = BatchDelegateRegistry.register("test_buffer_capacity_" + capacity + "_" + mismatchedEntry,
+                new String[0], new String[0], new String[0], () -> new BufferedDelegate() {
+                    @Override public int preferredParallelBatchSize(int total, int workers) { return 8; }
+                    @Override public boolean supportsInputBuffer() { return true; }
+                    @Override public InputBufferPlan inputBufferPlan(int requested) {
+                        int count = Math.min(requested, capacity);
+                        if (count == 0) return InputBufferPlan.none();
+                        String id = mismatchedEntry ? "unbound" : "slot:0";
+                        return new InputBufferPlan(count, List.of(new InputBufferPlan.InputSlot(
+                                id, 0, new ItemStack(Items.IRON_INGOT, count), 1,
+                                InputConsumption.consumed())), List.of());
+                    }
+                    @Override public boolean start(OperationStartContext context) {
+                        startedAmounts.add(context.inputSlots().get(0).getCount());
+                        bufferedStarts.add(context.buffered());
+                        return true;
+                    }
+                });
+        var machine = new BoundMachine(Level.OVERWORLD.location(), BlockPos.ZERO, type, "test");
+        var group = new ParallelCraftGroup(List.of(machine), type,
+                ResourceLocation.parse("test:buffer_capacity"), player, operations);
+        var ledger = mock(ExtractionLedger.class);
+        startBulkGroup(group, ledger, false);
+
+        assertEquals(expectedBatch, group.getRunningOperations());
+        var runtime = runtime(group);
+        for (int i = 0; i < operations; i++) {
+            produceOutput();
+            tick.incrementAndGet();
+            assertEquals(i + 1 == operations ? ConcurrentNodeExecutor.Observation.SUCCEEDED
+                    : ConcurrentNodeExecutor.Observation.WORKING, runtime.observe());
+        }
+        int batches = operations / expectedBatch;
+        assertEquals(Collections.nCopies(batches, expectedBatch), startedAmounts);
+        assertEquals(Collections.nCopies(batches, expectedBatch > 1), bufferedStarts);
+        assertEquals(operations, group.getCompletedOperations());
+        var settled = stackLists();
+        verify(ledger, times(batches)).releaseCommittedEntries(settled.capture());
+        assertEquals(startedAmounts, settled.getAllValues().stream()
+                .map(stacks -> stacks.stream().mapToInt(ItemStack::getCount).sum()).toList());
+    }
+
     @Test
     void fiftyMillionCompactOperationsStartWithoutExpandingAndRefundOnlyQueuedInputs() {
         int operations = 50_000_000;
@@ -677,7 +736,7 @@ class CraftNodeRuntimeBufferedProgressTest extends BootstrapTest {
 
     @Test
     void rejectedCompactBatchRecoversOnlyUncompletedInputs() {
-        ModType type = ModType.register("test_rejected_compact",
+        ModType type = BatchDelegateRegistry.register("test_rejected_compact",
                 new String[0], new String[0], new String[0], () -> new BufferedDelegate() {
                     @Override public boolean start(OperationStartContext context) {
                         produceOutput();
@@ -711,7 +770,7 @@ class CraftNodeRuntimeBufferedProgressTest extends BootstrapTest {
         ItemStack bow = new ItemStack(Items.BOW);
         bow.getOrCreateTag().putString("source", "previous_step");
         ItemStack shard = new ItemStack(Items.AMETHYST_SHARD);
-        ModType type = ModType.register("test_rejected_unchanged_" + throwsOnStart,
+        ModType type = BatchDelegateRegistry.register("test_rejected_unchanged_" + throwsOnStart,
                 new String[0], new String[0], new String[0], () -> new BufferedDelegate() {
                     @Override public MaterialPlan materialPlan() {
                         return MaterialPlan.graphSlots(List.of(
@@ -882,7 +941,7 @@ class CraftNodeRuntimeBufferedProgressTest extends BootstrapTest {
                 return catalyst.isEmpty() ? List.of() : List.of(catalyst);
             }
         };
-        ModType type = ModType.register("test_buffered_catalyst_return",
+        ModType type = BatchDelegateRegistry.register("test_buffered_catalyst_return",
                 new String[0], new String[0], new String[0], () -> delegate);
         BoundMachine machine = new BoundMachine(Level.OVERWORLD.location(), BlockPos.ZERO, type, "test");
         ParallelCraftGroup group = new ParallelCraftGroup(
@@ -991,7 +1050,7 @@ class CraftNodeRuntimeBufferedProgressTest extends BootstrapTest {
                 collectReusableMaterials(player);
             }
         }
-        ModType type = ModType.register("test_fresh_catalyst_" + rejectHandoff,
+        ModType type = BatchDelegateRegistry.register("test_fresh_catalyst_" + rejectHandoff,
                 new String[0], new String[0], new String[0], OwnedCatalystDelegate::new);
         BoundMachine machine = new BoundMachine(Level.OVERWORLD.location(), BlockPos.ZERO, type, "test");
         ParallelCraftGroup group = new ParallelCraftGroup(
@@ -1066,7 +1125,7 @@ class CraftNodeRuntimeBufferedProgressTest extends BootstrapTest {
     @Test
     void parallelWorkerWorkIsForwardedBeforeAnyOutputAndResetForTheNextOperation() {
         AtomicLong work = new AtomicLong();
-        ModType type = ModType.register("test_machine_work_progress",
+        ModType type = BatchDelegateRegistry.register("test_machine_work_progress",
                 new String[0], new String[0], new String[0], () -> new BufferedDelegate() {
                     @Override
                     public int preferredParallelBatchSize(int operations, int workers) { return 1; }
@@ -1176,7 +1235,7 @@ class CraftNodeRuntimeBufferedProgressTest extends BootstrapTest {
         int expectedStarts = (operations + 63) / 64;
         OperationBudget globalBudget = new OperationBudget(1, expectedStarts);
         OperationBudget craftBudget = new OperationBudget(1, expectedStarts);
-        ModType type = ModType.registerVirtual("test_virtual_operation_resources",
+        ModType type = BatchDelegateRegistry.registerVirtual("test_virtual_operation_resources",
                 new String[0], () -> new BufferedDelegate() {
                     @Override
                     public BatchConcurrencyCapabilities concurrencyCapabilities() {
@@ -1281,7 +1340,7 @@ class CraftNodeRuntimeBufferedProgressTest extends BootstrapTest {
     }
 
     private ParallelCraftGroup createGroup(int operations) {
-        ModType type = ModType.register("test_buffered_progress",
+        ModType type = BatchDelegateRegistry.register("test_buffered_progress",
                 new String[0], new String[0], new String[0], BufferedDelegate::new);
         BoundMachine machine = new BoundMachine(new ResourceLocation("minecraft", "overworld"),
                 BlockPos.ZERO, type, "test");

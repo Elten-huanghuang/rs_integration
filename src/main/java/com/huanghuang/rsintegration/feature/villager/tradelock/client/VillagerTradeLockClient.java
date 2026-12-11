@@ -21,6 +21,10 @@ public final class VillagerTradeLockClient {
     private static int emiPollTicks;
     private static List<ItemStack> lastSnapshot = List.of();
 
+    static {
+        RecipeBrowserBridge.addFavoriteAddedListener(VillagerTradeLockClient::markDirty);
+    }
+
     private VillagerTradeLockClient() {}
 
     public static void markDirty() {

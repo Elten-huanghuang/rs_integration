@@ -1,4 +1,6 @@
 package com.huanghuang.rsintegration.network.binding;
+import com.huanghuang.rsintegration.network.binding.model.BindingStorage;
+import com.huanghuang.rsintegration.network.binding.model.MachineEndpointId;
 
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.network.packet.NetworkPacketIds;

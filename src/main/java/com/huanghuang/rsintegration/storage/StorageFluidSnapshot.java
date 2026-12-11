@@ -1,8 +1,11 @@
 package com.huanghuang.rsintegration.storage;
 
+import net.minecraft.resources.ResourceLocation;
 import net.minecraftforge.fluids.FluidStack;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -14,6 +17,7 @@ public final class StorageFluidSnapshot {
     private final StorageBackendId backendId;
     private final List<StoredFluid> fluids;
     private final Map<StorageFluidKey, Long> amounts;
+    private final Map<ResourceLocation, List<StoredFluid>> fluidsById;
     private final Set<StorageFluidKey> infiniteFluids;
 
     public StorageFluidSnapshot(
@@ -45,10 +49,15 @@ public final class StorageFluidSnapshot {
                     fluid.key(), fluid.amount(), StorageFluidSnapshot::saturatedAdd);
         }
         List<StoredFluid> stored = new ArrayList<>(normalized.size());
-        normalized.forEach((key, amount) ->
-                stored.add(new StoredFluid(key, amount)));
+        Map<ResourceLocation, List<StoredFluid>> byId = new HashMap<>(Math.max(4, normalized.size() * 4 / 3 + 1));
+        normalized.forEach((key, amount) -> {
+            StoredFluid entry = new StoredFluid(key, amount);
+            stored.add(entry);
+            byId.computeIfAbsent(key.fluidId(), ignored -> new ArrayList<>(1)).add(entry);
+        });
         this.fluids = List.copyOf(stored);
-        this.amounts = Map.copyOf(normalized);
+        this.amounts = Collections.unmodifiableMap(normalized);
+        this.fluidsById = byId;
     }
 
     public StorageBackendId backendId() {
@@ -72,10 +81,15 @@ public final class StorageFluidSnapshot {
     }
 
     public long countMatching(StorageFluidKey template, boolean exactTag) {
+        if (exactTag && backendId.equals(template.backendId())) {
+            return amounts.getOrDefault(template, 0L);
+        }
+        List<StoredFluid> bucket = fluidsById.get(template.fluidId());
+        if (bucket == null) return 0L;
         long total = 0L;
-        for (StoredFluid fluid : fluids) {
-            if (!fluid.key().fluidId().equals(template.fluidId())) continue;
-            if (exactTag && !fluid.key().tag().equals(template.tag())) continue;
+        for (int i = 0, n = bucket.size(); i < n; i++) {
+            StoredFluid fluid = bucket.get(i);
+            if (exactTag && !fluid.key().sameTag(template)) continue;
             total = saturatedAdd(total, fluid.amount());
         }
         return total;

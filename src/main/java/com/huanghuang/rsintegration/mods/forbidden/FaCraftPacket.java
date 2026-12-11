@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.forbidden;
 
-import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
 import com.huanghuang.rsintegration.crafting.support.CraftingText;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
@@ -13,7 +13,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 
 import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
-import com.huanghuang.rsintegration.storage.StorageRestockSupport;
+import com.huanghuang.rsintegration.storage.service.StorageRestockSupport;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.TagParser;
 import net.minecraftforge.common.util.FakePlayer;
@@ -21,12 +21,12 @@ import net.minecraftforge.common.util.FakePlayer;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
 import com.huanghuang.rsintegration.network.ProtectionChecker;
-import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.crafting.batch.CraftExecutionService;
-import com.huanghuang.rsintegration.crafting.batch.CraftPlanningApplicationService;
+import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.crafting.service.CraftExecutionService;
+import com.huanghuang.rsintegration.crafting.service.CraftPlanningApplicationService;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
-import com.huanghuang.rsintegration.crafting.MaterialAccess;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
+import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftStorageEndpoints;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.MaterialSources;
 import com.huanghuang.rsintegration.reflection.probes.FAReflection;
@@ -91,7 +91,7 @@ public final class FaCraftPacket {
             try {
                 tryCraft(player, packet.ritualId, packet.dim, packet.pos);
             } catch (Exception | LinkageError e) {
-                RSIntegrationMod.LOGGER.error("[RSI-FA] Ritual craft failed for {}:", packet.ritualId, e);
+                RsiCore.LOGGER.error("[RSI-FA] Ritual craft failed for {}:", packet.ritualId, e);
                 CraftChatNotifier.sendError(player, Component.translatable("rsi.fa.error.craft_failed"));
             }
         });
@@ -214,7 +214,7 @@ public final class FaCraftPacket {
                     return null;
                 }
             }
-        } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-FA] Reflection probe failed", e); }
+        } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-FA] Reflection probe failed", e); }
 
         // 确认没有正在进行的仪式。
         Object ritualManager = FaRitualHelper.invoke(be, "getRitualManager");
@@ -228,7 +228,7 @@ public final class FaCraftPacket {
                 CraftChatNotifier.sendWarn(player, Component.translatable("rsi.fa.warn.ritual_active"));
                 return null;
             }
-        } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", e); }
+        } catch (Exception e) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", e); }
 
         // 检查所需强化器。
         try {
@@ -264,7 +264,7 @@ public final class FaCraftPacket {
                 }
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.error("[RSI-FA] Enhancer check failed", e);
+            RsiCore.LOGGER.error("[RSI-FA] Enhancer check failed", e);
             CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.fa.error.enhancer_check_failed", e.toString()));
             return null;
@@ -296,7 +296,7 @@ public final class FaCraftPacket {
                 if (stack.isEmpty()) {
                     emptyPedestals.add(ped);
                 }
-            } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", e); }
+            } catch (Exception e) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", e); }
         }
 
         // 读取本次仪式的现行材料条件。
@@ -368,7 +368,7 @@ public final class FaCraftPacket {
                     }
                 }
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.error("[RSI-FA] Placement failed for ritual {}:", ritualId, e);
+                RsiCore.LOGGER.error("[RSI-FA] Placement failed for ritual {}:", ritualId, e);
                 rollbackAll(player, be, filledPedestals, endpoint);
                 CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.prepare_failed"));
                 return;
@@ -391,7 +391,7 @@ public final class FaCraftPacket {
                 Reflect.getMethodOrThrow(FAReflection.ritualManagerClass, "updateValidRitual", "updateValidRitual", FAReflection.essencesDefinitionClass)
                         .invoke(ritualManager, curEssences);
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.debug("[RSI-FA] cachedIngredients/updateValidRitual failed", e);
+                RsiCore.LOGGER.debug("[RSI-FA] cachedIngredients/updateValidRitual failed", e);
             }
 
             // 查找可用的仪式启动道具。
@@ -400,7 +400,7 @@ public final class FaCraftPacket {
             final ItemStack starterStack = starterResult.stack();
             final CraftStorageEndpoint starterEndpoint = starterResult.sourceEndpoint();
             if (starterStack.isEmpty()) {
-                RSIntegrationMod.LOGGER.debug("[RSI-FA] tryCraft: no usable RitualStarterItem in inventory or RS");
+                RsiCore.LOGGER.debug("[RSI-FA] tryCraft: no usable RitualStarterItem in inventory or RS");
                 CraftChatNotifier.sendError(player, Component.translatable("rsi.fa.error.missing_starter_item"));
                 rollbackAll(player, be, filledPedestals, endpoint);
                 return;
@@ -408,7 +408,7 @@ public final class FaCraftPacket {
 
             // 扣除预留材料后才请求启动仪式。
             if (!ledger.commitToEndpoint(endpoint, player)) {
-                RSIntegrationMod.LOGGER.error("[RSI-FA] Ledger commit failed for ritual {}", ritualId);
+                RsiCore.LOGGER.error("[RSI-FA] Ledger commit failed for ritual {}", ritualId);
                 rollbackAll(player, be, filledPedestals, endpoint);
                 if (starterEndpoint != null) FaRitualHelper.returnStarterToSource(MaterialAccess.EXTERNAL, starterStack, player, starterEndpoint);
                 CraftChatNotifier.sendError(player, Component.translatable("rsi.fa.error.craft_failed"));
@@ -430,7 +430,7 @@ public final class FaCraftPacket {
                         .invoke(ritualManager, essencesStorage, proxy);
 
                 if (callback.rejected) {
-                    RSIntegrationMod.LOGGER.debug("[RSI-FA] tryStartRitual: ritual rejected by forge");
+                    RsiCore.LOGGER.debug("[RSI-FA] tryStartRitual: ritual rejected by forge");
                     rollbackAll(player, be, filledPedestals, endpoint);
                     if (starterEndpoint != null) FaRitualHelper.returnStarterToSource(MaterialAccess.EXTERNAL, starterStack, player, starterEndpoint);
                     CraftChatNotifier.sendError(player, Component.translatable("rsi.fa.warn.ritual_rejected"));
@@ -438,13 +438,13 @@ public final class FaCraftPacket {
                 }
             } catch (InvocationTargetException e) {
                 Throwable root = e.getCause() != null ? e.getCause() : e;
-                RSIntegrationMod.LOGGER.error("[RSI-FA] tryStartRitual failed — forge rejected", root);
+                RsiCore.LOGGER.error("[RSI-FA] tryStartRitual failed — forge rejected", root);
                 rollbackAll(player, be, filledPedestals, endpoint);
                 if (starterEndpoint != null) FaRitualHelper.returnStarterToSource(MaterialAccess.EXTERNAL, starterStack, player, starterEndpoint);
                 CraftChatNotifier.sendError(player, Component.translatable("rsi.fa.error.craft_failed"));
                 return;
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.error("[RSI-FA] Failed to start ritual {}:", ritualId, e);
+                RsiCore.LOGGER.error("[RSI-FA] Failed to start ritual {}:", ritualId, e);
                 rollbackAll(player, be, filledPedestals, endpoint);
                 if (starterEndpoint != null) {
                     FaRitualHelper.returnStarterToSource(MaterialAccess.EXTERNAL, starterStack, player, starterEndpoint);
@@ -462,7 +462,7 @@ public final class FaCraftPacket {
                 resultName = rs.getDisplayName();
             }
             player.displayClientMessage(Component.translatable("rsi.fa.info.ritual_started", resultName), true);
-            RSIntegrationMod.LOGGER.debug("[RSI-FA] Player {} started FA ritual '{}'",
+            RsiCore.LOGGER.debug("[RSI-FA] Player {} started FA ritual '{}'",
                     player.getName().getString(), ritualId);
         }
     }
@@ -511,7 +511,7 @@ public final class FaCraftPacket {
                 }
                 Reflect.getMethodOrThrow(FAReflection.pedestalBEClass, "clearStack", "clearStack", Level.class, boolean.class)
                         .invoke(ped, null, false);
-            } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", e); }
+            } catch (Exception e) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", e); }
         }
         try {
             int mainSlot = FaRitualHelper.getMainSlot();
@@ -523,7 +523,7 @@ public final class FaCraftPacket {
                 if (!leftover.isEmpty()) ItemHandlerHelper.giveItemToPlayer(player, leftover);
             }
             FaRitualHelper.setForgeSlot(forge, mainSlot, ItemStack.EMPTY);
-        } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", e); }
+        } catch (Exception e) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", e); }
     }
 
 

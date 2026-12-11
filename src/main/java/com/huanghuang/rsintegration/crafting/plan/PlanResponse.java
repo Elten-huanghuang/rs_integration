@@ -2,7 +2,6 @@ package com.huanghuang.rsintegration.crafting.plan;
 
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
-import com.huanghuang.rsintegration.feature.ftbquests.QuestSubmissionTargetIds;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -69,8 +68,31 @@ public record PlanResponse(
         storageNetworks = storageNetworks == null ? List.of() : List.copyOf(storageNetworks);
         diagnostics = diagnostics == null ? List.of() : List.copyOf(diagnostics);
         if (outcome == null) {
-            outcome = PlanOutcome.infer(success, materials, missing, executionBlocked);
+            boolean hasShortage = materials != null && materials.values().stream()
+                    .anyMatch(availability -> availability != null && availability.missingCount() > 0);
+            outcome = PlanOutcome.infer(success, hasShortage, missing, executionBlocked);
         }
+    }
+
+    /** 草稿只汇总已分配的外部材料，不把未结算的需求提示当成缺料。 */
+    static Map<IngredientKey, Availability> completedAllocations(
+            @Nullable PlanGraphView graph, Map<StackKey, Long> snapshotStock) {
+        if (graph == null) return Map.of();
+        Map<IngredientKey, Long> needed = new LinkedHashMap<>();
+        graph.visitInitialAllocations((stack, count) -> {
+            if (stack == null || stack.isEmpty() || count <= 0L) return;
+            needed.merge(IngredientKey.of(stack), count,
+                    com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath::add);
+        });
+        Map<IngredientKey, Long> extensionAmounts = graph.extensionAmounts();
+        Map<IngredientKey, Availability> materials = new LinkedHashMap<>();
+        needed.forEach((key, count) -> {
+            long available = com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath.add(
+                    snapshotStock.getOrDefault(StackKey.of(key.stack(1), true), 0L),
+                    extensionAmounts.getOrDefault(key, 0L));
+            materials.put(key, new Availability(count, available, 0L));
+        });
+        return Collections.unmodifiableMap(materials);
     }
 
     /** 预算耗尽时保留目标、重算参数、已完成的展示图和已结算材料。 */
@@ -82,7 +104,7 @@ public record PlanResponse(
                                           IntegrationDiagnostic diagnostic) {
         return new PlanResponse(false, "", output.copy(),
                 List.of(new PlanStep(recipe, output.copy(), repeat, List.of())),
-                PlanMaterialBill.completedAllocations(graph, snapshotStock), List.of(), recipe.toString(),
+                completedAllocations(graph, snapshotStock), List.of(), recipe.toString(),
                 null, dimension == null ? null : dimension.toString(),
                 position == null ? 0 : position.getX(), position == null ? 0 : position.getY(),
                 position == null ? 0 : position.getZ(), List.of(), repeat,

@@ -1,9 +1,7 @@
 package com.huanghuang.rsintegration.crafting.recipe;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.mods.malum.LodestoneRecipeInputs;
-import com.huanghuang.rsintegration.mods.wizardsreborn.WRIngredientPolicy;
 import com.huanghuang.rsintegration.util.Reflect;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
@@ -42,8 +40,7 @@ public final class ReflectiveRecipeIngredients {
     /** 缓存探测不到的 className::methodName，避免重复反射失败。 */
     private static final Set<String> methodAbsenceMarkers = ConcurrentHashMap.newKeySet();
 
-    static void clearCache() {
-        ingredientCache.clear();
+    public static void clearCache() {        ingredientCache.clear();
         emptyIngredientMarkers.clear();
         ingredientFieldCache.clear();
         methodAbsenceMarkers.clear();
@@ -74,7 +71,7 @@ public final class ReflectiveRecipeIngredients {
         }
 
         List<Ingredient> result = tryGetIngredients(recipe, "getIngredients");
-        if (result != null) return cacheAndReturn(recipeId, WRIngredientPolicy.filterWRCrystal(recipe, result));
+        if (result != null) return cacheAndReturn(recipeId, RecipeIngredientHooks.filterIngredients(recipe, result));
 
         Class<?> scan = clazz;
         while (scan != null && scan != Object.class) {
@@ -85,9 +82,9 @@ public final class ReflectiveRecipeIngredients {
                     try {
                         List<?> list = (List<?>) field.get(recipe);
                         if (!list.isEmpty() && list.get(0) instanceof Ingredient) {
-                            return cacheAndReturn(recipeId, WRIngredientPolicy.filterWRCrystal(recipe, (List<Ingredient>) list));
+                            return cacheAndReturn(recipeId, RecipeIngredientHooks.filterIngredients(recipe, (List<Ingredient>) list));
                         }
-                    } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", e); }
+                    } catch (Exception e) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", e); }
                 }
             }
             scan = scan.getSuperclass();
@@ -95,7 +92,7 @@ public final class ReflectiveRecipeIngredients {
 
         for (String name : new String[]{"getInputs", "getInputItems"}) {
             result = tryGetIngredients(recipe, name);
-            if (result != null) return cacheAndReturn(recipeId, WRIngredientPolicy.filterWRCrystal(recipe, result));
+            if (result != null) return cacheAndReturn(recipeId, RecipeIngredientHooks.filterIngredients(recipe, result));
         }
 
         result = tryExtractStepBasedIngredients(recipe);
@@ -105,10 +102,10 @@ public final class ReflectiveRecipeIngredients {
         if (result != null) return cacheAndReturn(recipeId, result);
 
         result = scanAllFieldsForIngredients(recipe);
-        if (result != null) return cacheAndReturn(recipeId, WRIngredientPolicy.filterWRCrystal(recipe, result));
+        if (result != null) return cacheAndReturn(recipeId, RecipeIngredientHooks.filterIngredients(recipe, result));
 
-        result = LodestoneRecipeInputs.extractLodestoneIngredients(recipe);
-        if (result != null) result = WRIngredientPolicy.filterWRCrystal(recipe, result);
+        result = RecipeIngredientHooks.tryExtractFallbackIngredients(recipe);
+        if (result != null) result = RecipeIngredientHooks.filterIngredients(recipe, result);
         if (result != null) return cacheAndReturn(recipeId, result);
 
         if (recipeId != null) emptyIngredientMarkers.add(recipeId);
@@ -145,7 +142,7 @@ public final class ReflectiveRecipeIngredients {
         } catch (NoSuchMethodException e) {
             methodAbsenceMarkers.add(key);
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed: {}.{}", clazz.getSimpleName(), methodName);
+            RsiCore.LOGGER.debug("[RSI] Reflection probe failed: {}.{}", clazz.getSimpleName(), methodName);
         }
         return null;
     }
@@ -209,7 +206,7 @@ public final class ReflectiveRecipeIngredients {
         } catch (NoSuchMethodException e) {
             methodAbsenceMarkers.add(key);
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed: {}.getSteps", clazz.getSimpleName());
+            RsiCore.LOGGER.debug("[RSI] Reflection probe failed: {}.getSteps", clazz.getSimpleName());
         }
         return null;
     }
@@ -253,8 +250,7 @@ public final class ReflectiveRecipeIngredients {
 
     @Nullable
     @SuppressWarnings("unchecked")
-    static List<IngredientSpec> tryExtractRitualBasedSpecs(Object recipe) {
-        List<IngredientSpec> specs = new ArrayList<>();
+    public static List<IngredientSpec> tryExtractRitualBasedSpecs(Object recipe) {        List<IngredientSpec> specs = new ArrayList<>();
 
         try {
             Field mainField = Reflect.findField(recipe.getClass(), "mainIngredient").orElse(null);
@@ -263,7 +259,7 @@ public final class ReflectiveRecipeIngredients {
                 Ingredient main = (Ingredient) mainField.get(recipe);
                 if (main != null && !main.isEmpty()) specs.add(new IngredientSpec(main, 1));
             }
-        } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", e); }
+        } catch (Exception e) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", e); }
 
         try {
             Field inputsField = Reflect.findField(recipe.getClass(), "inputs").orElse(null);
@@ -287,11 +283,11 @@ public final class ReflectiveRecipeIngredients {
                                     specs.add(new IngredientSpec(ing, amt));
                                 }
                             }
-                        } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", e); }
+                        } catch (Exception e) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", e); }
                     }
                 }
             }
-        } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", e); }
+        } catch (Exception e) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", e); }
 
         return specs.isEmpty() ? null : specs;
     }

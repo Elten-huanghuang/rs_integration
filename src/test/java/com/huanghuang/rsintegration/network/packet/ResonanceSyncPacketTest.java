@@ -1,4 +1,5 @@
 package com.huanghuang.rsintegration.network.packet;
+import com.huanghuang.rsintegration.feature.resonance.network.ResonanceSyncPacket;
 
 import com.huanghuang.rsintegration.feature.resonance.bridge.ClientDiskData;
 import com.huanghuang.rsintegration.mods.lychee.LycheeVirtualCatalysts;

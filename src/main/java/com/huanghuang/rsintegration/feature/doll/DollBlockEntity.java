@@ -52,7 +52,7 @@ public class DollBlockEntity extends BlockEntity implements Nameable {
     private int clientLaughDuration = LAUGH_DURATION_TICKS;
 
     public DollBlockEntity(BlockPos pos, BlockState state) {
-        this(DollRegistry.DOLL_BLOCK_ENTITY.get(), pos, state);
+        this(DollBlockState.blockEntityType(), pos, state);
     }
 
     DollBlockEntity(BlockEntityType<?> type, BlockPos pos, BlockState state) {
@@ -107,7 +107,7 @@ public class DollBlockEntity extends BlockEntity implements Nameable {
     @Override
     public AABB getRenderBoundingBox() {
         BlockState state = getBlockState();
-        if (state.hasProperty(DollBlock.STYLE) && state.getValue(DollBlock.STYLE) == DollDisplayStyle.BIG) {
+        if (state.hasProperty(DollBlockState.STYLE) && state.getValue(DollBlockState.STYLE) == DollDisplayStyle.BIG) {
             // 2x2x2 巨型玩偶放大超出单格，扩大视锥包围盒避免视角边缘闪烁消失。
             return new AABB(worldPosition).inflate(1.0, 1.5, 1.0);
         }
@@ -120,7 +120,7 @@ public class DollBlockEntity extends BlockEntity implements Nameable {
     }
 
     private boolean startLaughingInternal(Level level, BlockPos pos, BlockState state, int depth) {
-        if (level.isClientSide || laughRemainingTicks > 0 || state.getValue(DollBlock.LAUGHING)) {
+        if (level.isClientSide || laughRemainingTicks > 0 || state.getValue(DollBlockState.LAUGHING)) {
             return false;
         }
         pendingLaughDelayTicks = 0;
@@ -130,12 +130,12 @@ public class DollBlockEntity extends BlockEntity implements Nameable {
         spreadTriggered = false;
         setChanged();
 
-        level.setBlock(pos, state.setValue(DollBlock.LAUGHING, true), Block.UPDATE_ALL);
+        level.setBlock(pos, state.setValue(DollBlockState.LAUGHING, true), Block.UPDATE_ALL);
         level.blockEvent(pos, state.getBlock(), EVENT_START_LAUGH, LAUGH_DURATION_TICKS);
 
         float pitch = depth == 0 ? 1.0F : computeContagionPitch(level.random);
         float volume = computeLaughVolume(depth);
-        level.playSound(null, pos, DollRegistry.HUANG_LOVE_LAUGH.get(), SoundSource.BLOCKS, volume, pitch);
+        level.playSound(null, pos, DollBlockState.laughSound(), SoundSource.BLOCKS, volume, pitch);
         return true;
     }
 
@@ -144,7 +144,7 @@ public class DollBlockEntity extends BlockEntity implements Nameable {
         if (nextDepth <= 0 || nextDepth > MAX_CONTAGION_DEPTH) {
             return false;
         }
-        if (laughRemainingTicks > 0 || pendingLaughDelayTicks > 0 || state.getValue(DollBlock.LAUGHING)) {
+        if (laughRemainingTicks > 0 || pendingLaughDelayTicks > 0 || state.getValue(DollBlockState.LAUGHING)) {
             return false;
         }
         pendingLaughDelayTicks = Math.max(1, delayTicks);
@@ -181,7 +181,7 @@ public class DollBlockEntity extends BlockEntity implements Nameable {
 
     /** 返回当前大笑已持续的连续 tick 数（含帧间插值），未大笑时返回 -1。 */
     public float getClientLaughElapsedTicks(float partialTick) {
-        if (level == null || !getBlockState().getValue(DollBlock.LAUGHING)) {
+        if (level == null || !getBlockState().getValue(DollBlockState.LAUGHING)) {
             return -1.0F;
         }
         if (clientLaughStartTick < 0L) {
@@ -218,8 +218,8 @@ public class DollBlockEntity extends BlockEntity implements Nameable {
                 entity.spreadTriggered = true;
                 spreadLaughToNeighbors(level, pos, entity.laughDepth + 1);
             }
-            if (entity.laughRemainingTicks == 0 && state.getValue(DollBlock.LAUGHING)) {
-                level.setBlock(pos, state.setValue(DollBlock.LAUGHING, false), Block.UPDATE_ALL);
+            if (entity.laughRemainingTicks == 0 && state.getValue(DollBlockState.LAUGHING)) {
+                level.setBlock(pos, state.setValue(DollBlockState.LAUGHING, false), Block.UPDATE_ALL);
             }
             return;
         }
@@ -234,9 +234,9 @@ public class DollBlockEntity extends BlockEntity implements Nameable {
             return;
         }
 
-        if (state.getValue(DollBlock.LAUGHING)) {
+        if (state.getValue(DollBlockState.LAUGHING)) {
             // 存档重载后若处于残留的笑姿状态，自动恢复为静止状态。
-            level.setBlock(pos, state.setValue(DollBlock.LAUGHING, false), Block.UPDATE_ALL);
+            level.setBlock(pos, state.setValue(DollBlockState.LAUGHING, false), Block.UPDATE_ALL);
         }
     }
 
@@ -255,7 +255,7 @@ public class DollBlockEntity extends BlockEntity implements Nameable {
                 continue;
             }
             BlockState neighborState = level.getBlockState(cursor);
-            if (!(neighborState.getBlock() instanceof DollBlock) || neighborState.getValue(DollBlock.LAUGHING)) {
+            if (!neighborState.hasProperty(DollBlockState.LAUGHING) || neighborState.getValue(DollBlockState.LAUGHING)) {
                 continue;
             }
             BlockEntity neighborEntity = level.getBlockEntity(cursor);
@@ -278,7 +278,7 @@ public class DollBlockEntity extends BlockEntity implements Nameable {
     private record NeighborDoll(DollBlockEntity entity, BlockState state, double distance) {}
 
     public static void clientTick(Level level, BlockPos pos, BlockState state, DollBlockEntity entity) {
-        if (!state.getValue(DollBlock.LAUGHING)) {
+        if (!state.getValue(DollBlockState.LAUGHING)) {
             entity.clientLaughStartTick = -1L;
             return;
         }
@@ -299,9 +299,9 @@ public class DollBlockEntity extends BlockEntity implements Nameable {
     }
 
     private static void spawnLaughParticle(Level level, BlockPos pos, BlockState state, RandomSource random) {
-        Direction facing = state.getValue(DollBlock.FACING);
-        DollDisplayStyle style = state.hasProperty(DollBlock.STYLE)
-                ? state.getValue(DollBlock.STYLE) : DollDisplayStyle.NORMAL;
+        Direction facing = state.getValue(DollBlockState.FACING);
+        DollDisplayStyle style = state.hasProperty(DollBlockState.STYLE)
+                ? state.getValue(DollBlockState.STYLE) : DollDisplayStyle.NORMAL;
         float scale = style.scale();
         double x = pos.getX() + 0.5 + facing.getStepX() * 0.12 * scale + (random.nextDouble() - 0.5) * 0.45 * scale;
         double y = pos.getY() + 0.78 * scale + random.nextDouble() * 0.25 * scale;

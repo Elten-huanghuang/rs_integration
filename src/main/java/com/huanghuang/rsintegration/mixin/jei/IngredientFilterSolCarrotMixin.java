@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mixin.jei;
 
 
-import com.huanghuang.rsintegration.mods.jei.JeiIngredientFilterRefresh;
+import com.huanghuang.rsintegration.mods.jei.support.JeiIngredientFilterRefresh;
 import com.huanghuang.rsintegration.mods.jei.SolCarrotJeiSearchRefresh;
 import mezz.jei.gui.ingredients.IngredientFilter;
 import org.spongepowered.asm.mixin.Mixin;

@@ -3,7 +3,7 @@ package com.huanghuang.rsintegration.mods.lychee;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.recipe.InstantRecipePolicy;
@@ -41,12 +41,13 @@ public final class LycheeVirtualRecipeHandler implements ModRecipeHandler {
     private static final Substrate DEEP_AETHER_POISON = new Substrate(
             "deep_aether:poison", LycheeVirtualCatalysts.DEEP_AETHER_POISON_BUCKET, true);
 
+    public static final String TYPE_ID = "lychee_item_inside_virtual";
     private static final Map<String, Substrate> SUPPORTED_RECIPES = createSupportedRecipes();
 
     @Nonnull
     @Override
     public ModType modType() {
-        return ModType.byId(LycheeRSModule.TYPE_ID);
+        return ModType.byId(TYPE_ID);
     }
 
     @Override

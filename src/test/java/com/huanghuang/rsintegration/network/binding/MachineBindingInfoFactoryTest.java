@@ -1,4 +1,7 @@
 package com.huanghuang.rsintegration.network.binding;
+import com.huanghuang.rsintegration.network.binding.model.BindingInfo;
+import com.huanghuang.rsintegration.network.binding.model.BindingStorage;
+import com.huanghuang.rsintegration.network.binding.model.MachineEndpointId;
 
 import com.huanghuang.rsintegration.network.binding.MachineBindingService.PlayerEndpoint;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;

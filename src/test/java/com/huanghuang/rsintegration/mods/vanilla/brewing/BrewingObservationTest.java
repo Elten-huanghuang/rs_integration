@@ -2,7 +2,7 @@ package com.huanghuang.rsintegration.mods.vanilla.brewing;
 
 import com.huanghuang.rsintegration.crafting.batch.MachineOperation.CraftPhase;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.mixin.minecraft.BrewingStandAccessor;
+import com.huanghuang.rsintegration.mixin.minecraft.accessor.BrewingStandAccessor;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;

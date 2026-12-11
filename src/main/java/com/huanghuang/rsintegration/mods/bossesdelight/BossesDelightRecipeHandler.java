@@ -4,7 +4,7 @@ import com.huanghuang.rsintegration.mods.farmersdelight.FarmersDelightRecipeHand
 import com.huanghuang.rsintegration.recipe.AbstractRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.util.ModIds;
 import net.minecraft.core.RegistryAccess;
@@ -67,8 +67,15 @@ public final class BossesDelightRecipeHandler extends AbstractRecipeHandler {
 
     @Override public boolean cacheByRecipeClass() { return false; }
 
+    /** 只接受灵魂锅自己的配方类，且排除玩家给锅具点亮的特殊配方。 */
+    public static boolean isSupportedRecipe(Recipe<?> candidate) {
+        return candidate != null
+                && RECIPE_CLASS.equals(candidate.getClass().getName())
+                && !candidate.isSpecial();
+    }
+
     @Override public boolean indexPrimaryOutput(Recipe<?> recipe) {
-        return SoulCookingPotBatchDelegate.isSupportedRecipe(recipe);
+        return isSupportedRecipe(recipe);
     }
 
     @Override
@@ -84,7 +91,7 @@ public final class BossesDelightRecipeHandler extends AbstractRecipeHandler {
     @Nullable
     @Override
     public List<IngredientSpec> getIngredients(Recipe<?> recipe) {
-        if (!SoulCookingPotBatchDelegate.isSupportedRecipe(recipe)) return null;
+        if (!isSupportedRecipe(recipe)) return null;
         List<IngredientSpec> inputs = new ArrayList<>();
         for (Ingredient ingredient : recipe.getIngredients()) {
             if (!ingredient.isEmpty()) inputs.add(new IngredientSpec(ingredient, 1));

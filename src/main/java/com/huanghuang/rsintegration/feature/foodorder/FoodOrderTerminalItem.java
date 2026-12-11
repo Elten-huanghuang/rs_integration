@@ -19,6 +19,11 @@ import java.util.List;
 
 /** 点餐终端：手持右键打开界面。 */
 public final class FoodOrderTerminalItem extends Item {
+    private static volatile Runnable clientOpener = () -> {};
+
+    public static void registerClientOpener(Runnable opener) {
+        if (opener != null) clientOpener = opener;
+    }
 
     public FoodOrderTerminalItem() {
         super(new Item.Properties().stacksTo(1).fireResistant());
@@ -34,7 +39,7 @@ public final class FoodOrderTerminalItem extends Item {
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
         if (level.isClientSide) {
-            DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> FoodOrderClient::openScreen);
+            DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> clientOpener.run());
         }
         return InteractionResultHolder.sidedSuccess(stack, level.isClientSide);
     }

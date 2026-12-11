@@ -29,7 +29,7 @@ public record ReforgingRestockResultPacket(Status status, int inserted, int miss
     public static void handle(ReforgingRestockResultPacket packet, Supplier<NetworkEvent.Context> contextSupplier) {
         NetworkEvent.Context context = contextSupplier.get();
         context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> ReforgingRestockClientPacketHandler.handle(packet)));
+                () -> () -> com.huanghuang.rsintegration.network.packet.ClientPacketBridge.dispatch(packet)));
         context.setPacketHandled(true);
     }
 }

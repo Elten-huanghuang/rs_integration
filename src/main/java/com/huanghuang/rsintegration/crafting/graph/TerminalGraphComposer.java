@@ -1,4 +1,5 @@
 package com.huanghuang.rsintegration.crafting.graph;
+import com.huanghuang.rsintegration.crafting.model.OutputProbability;
 
 import com.huanghuang.rsintegration.crafting.model.OutputKind;
 

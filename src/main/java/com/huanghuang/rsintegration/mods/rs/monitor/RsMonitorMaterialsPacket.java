@@ -3,8 +3,8 @@ package com.huanghuang.rsintegration.mods.rs.monitor;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenPacketCodec;
 import com.huanghuang.rsintegration.crafting.network.CraftClientPacketBridge;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
-import com.huanghuang.rsintegration.crafting.monitor.MonitorMaterialCodec;
-import com.huanghuang.rsintegration.crafting.progress.CraftMaterialView;
+import com.huanghuang.rsintegration.crafting.monitor.protocol.MonitorMaterialCodec;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftMaterialView;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraftforge.network.NetworkEvent;
 

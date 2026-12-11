@@ -1,13 +1,13 @@
 package com.huanghuang.rsintegration.feature.resonance.bd;
 
-import com.huanghuang.rsintegration.ModItems;
+import com.huanghuang.rsintegration.core.RsiItems;
 import com.huanghuang.rsintegration.storage.StorageResolutionResult;
 import com.huanghuang.rsintegration.storage.StorageBackendId;
-import com.huanghuang.rsintegration.storage.bd.BeyondDimensionsReflection;
+import com.huanghuang.rsintegration.reflection.probes.BeyondDimensionsReflection;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
-import com.huanghuang.rsintegration.util.PlayerUtils;
+import com.huanghuang.rsintegration.storage.transfer.PlayerUtils;
 import com.huanghuang.rsintegration.util.RsiChatNotifier;
 
 import javax.annotation.Nullable;
@@ -25,7 +25,7 @@ public final class BDResonanceDiskAccess {
 
     @Nullable
     public static BDResonanceDiskView resolve(ServerPlayer player) {
-        if (ModItems.DIMENSIONAL_RESONANCE_DISK == null) return null;
+        if (RsiItems.DIMENSIONAL_RESONANCE_DISK == null) return null;
         ItemStack stack = findDiskStack(player);
         if (stack.isEmpty()) return null;
         if (!isBound(stack)) return null;
@@ -51,8 +51,8 @@ public final class BDResonanceDiskAccess {
     }
 
     public static boolean isDisk(ItemStack stack) {
-        return !stack.isEmpty() && ModItems.DIMENSIONAL_RESONANCE_DISK != null
-                && stack.is(ModItems.DIMENSIONAL_RESONANCE_DISK.get());
+        return !stack.isEmpty() && RsiItems.DIMENSIONAL_RESONANCE_DISK != null
+                && stack.is(RsiItems.DIMENSIONAL_RESONANCE_DISK.get());
     }
 
     @Nullable

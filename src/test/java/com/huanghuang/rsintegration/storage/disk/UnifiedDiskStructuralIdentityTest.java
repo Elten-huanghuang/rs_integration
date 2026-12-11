@@ -2,7 +2,12 @@ package com.huanghuang.rsintegration.storage.disk;
 
 import com.huanghuang.rsintegration.storage.disk.core.FrozenKey;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
+import com.huanghuang.rsintegration.storage.StorageBackendId;
 import com.huanghuang.rsintegration.storage.StorageIdentityBytes;
+import com.huanghuang.rsintegration.storage.StorageItemKey;
+import com.huanghuang.rsintegration.storage.StorageSnapshot;
+import com.huanghuang.rsintegration.storage.StoredItem;
+import com.huanghuang.rsintegration.storage.disk.persistence.DiskFileStore;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -13,9 +18,13 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraftforge.fluids.FluidStack;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -87,16 +96,43 @@ class UnifiedDiskStructuralIdentityTest extends BootstrapTest {
         }
     }
 
-    @Test void signedZerosAndMalformedUnicodeKeepPreviousEncodingSemantics() throws Exception {
+    @Test void signedZerosKeepPreviousEncodingSemantics() throws Exception {
         var constructor = DoubleTag.class.getDeclaredConstructor(double.class); constructor.setAccessible(true);
         CompoundTag a = new CompoundTag(), b = new CompoundTag();
         a.put("zero", constructor.newInstance(-0.0)); b.putDouble("zero", 0);
-        a.putString("string", "\uD800"); b.putString("string", "?");
         assertArrayEquals(StorageIdentityBytes.exact(a), StorageIdentityBytes.exact(b));
         assertEquals(FrozenKey.item(item(a)), FrozenKey.queryItem(item(b)));
         assertEquals(FrozenKey.item(item(a)).hashCode(), FrozenKey.queryItem(item(b)).hashCode());
-        a = new CompoundTag(); b = new CompoundTag(); a.putInt("\uD800", 1); b.putInt("?", 1);
-        assertEquals(FrozenKey.item(item(a)), FrozenKey.item(item(b)));
+    }
+
+    @Test void loneSurrogatesStayDistinctInSnapshotsAndAfterDiskReload(@TempDir Path root) throws Exception {
+        var core = UnifiedDiskCoreTest.core(8);
+        var files = new DiskFileStore(root);
+        var backend = new StorageBackendId("refinedstorage");
+        var stacks = List.of(textVariant("value", "\uD800"), textVariant("value", "?"),
+                textVariant("value", "\uDC00"), textVariant("\uD800", "x"), textVariant("?", "x"));
+        var stored = new ArrayList<StoredItem>();
+        for (int i = 0; i < stacks.size(); i++) {
+            ItemStack stack = stacks.get(i);
+            assertEquals(i + 1, core.insertItem(stack, i + 1, true));
+            stored.add(new StoredItem(StorageItemKey.fromItemStack(backend, stack), i + 1));
+        }
+        var snapshot = new StorageSnapshot(backend, stored);
+        assertEquals(stacks.size(), snapshot.items().size());
+        files.save(DiskFileStore.Snapshot.freeze(core), null);
+        var loaded = files.load(core.worldId, core.diskId);
+        assertEquals(stacks.size(), loaded.items.size());
+        for (int i = 0; i < stacks.size(); i++) {
+            ItemStack stack = stacks.get(i);
+            assertEquals(i + 1, snapshot.countExact(stored.get(i).key()));
+            assertEquals(i + 1, loaded.items.amount(FrozenKey.queryItem(stack)));
+        }
+    }
+
+    private ItemStack textVariant(String key, String value) {
+        CompoundTag tag = new CompoundTag();
+        tag.putString(key, value);
+        return item(tag);
     }
 
     @Test void fluidQueriesAndPromotionNeverRetainCallerMutableArrays() {

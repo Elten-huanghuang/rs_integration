@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.pmmo.client;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.mods.pmmo.PmmoRSModule;
 import com.huanghuang.rsintegration.util.SharedText;
 import mezz.jei.api.gui.builder.IRecipeLayoutBuilder;
@@ -25,7 +25,7 @@ import java.util.Map;
 
 public final class PmmoSalvageRecipeCategory implements IRecipeCategory<PmmoSalvageRecipe> {
     public static final RecipeType<PmmoSalvageRecipe> TYPE = RecipeType.create(
-            RSIntegrationMod.MOD_ID, "pmmo_salvage", PmmoSalvageRecipe.class);
+            RsiCore.MOD_ID, "pmmo_salvage", PmmoSalvageRecipe.class);
     private static final int WIDTH = 154;
     private static final int HEIGHT = 76;
 

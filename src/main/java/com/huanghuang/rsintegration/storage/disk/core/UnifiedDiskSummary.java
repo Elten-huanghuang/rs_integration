@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.storage.disk.core;
 
-import com.huanghuang.rsintegration.magic.MagicResourceKind;
+import com.huanghuang.rsintegration.magic.model.MagicResourceKind;
 
 import java.util.Arrays;
 

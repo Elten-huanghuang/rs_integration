@@ -1,12 +1,12 @@
 package com.huanghuang.rsintegration.feature.sidepanel;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.api.RSIItemRetrieval;
 import com.huanghuang.rsintegration.api.RSIItemRetrieval.*;
 import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelOperationResultPacket.ErrorCode;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftStorageEndpoints;
 import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
-import com.huanghuang.rsintegration.util.TrackedNetworkInsertion;
+import com.huanghuang.rsintegration.storage.transfer.TrackedNetworkInsertion;
 import com.refinedmods.refinedstorage.api.network.INetwork;
 import com.refinedmods.refinedstorage.api.network.security.Permission;
 import com.refinedmods.refinedstorage.api.util.Action;
@@ -28,6 +28,29 @@ import java.util.UUID;
 import java.util.function.Supplier;
 
 public final class RSSidePanelClickPacket {
+    private static final java.util.concurrent.atomic.AtomicLong CLIENT_OPERATION_IDS =
+            new java.util.concurrent.atomic.AtomicLong(1L);
+
+    public static long sendClick(ItemStack targetItem, byte action, boolean isShift, UUID panelId) {
+        long operationId = CLIENT_OPERATION_IDS.getAndUpdate(current ->
+                current >= Long.MAX_VALUE ? 1L : current + 1L);
+        RSSidePanelClickPacket packet = new RSSidePanelClickPacket(
+                targetItem, action, isShift, panelId, operationId);
+        com.huanghuang.rsintegration.network.packet.NetworkHandler.CHANNEL.sendToServer(packet);
+        return packet.operationId;
+    }
+
+    public static long sendDragDistribute(List<ItemStack> items) {
+        RSSidePanelClickPacket packet = new RSSidePanelClickPacket(items);
+        com.huanghuang.rsintegration.network.packet.NetworkHandler.CHANNEL.sendToServer(packet);
+        return packet.operationId;
+    }
+
+    public static long sendInsert(ItemStack carried, boolean isRightClick) {
+        RSSidePanelClickPacket packet = new RSSidePanelClickPacket(carried, isRightClick);
+        com.huanghuang.rsintegration.network.packet.NetworkHandler.CHANNEL.sendToServer(packet);
+        return packet.operationId;
+    }
 
     public static final byte ACTION_EXTRACT_ONE = 0;
     public static final byte ACTION_EXTRACT_STACK = 1;
@@ -163,12 +186,13 @@ public final class RSSidePanelClickPacket {
                             packet.isShift, packet.panelId);
                 }
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn("[RSI] Side-panel operation failed for {}",
+                RsiCore.LOGGER.warn("[RSI] Side-panel operation failed for {}",
                         player.getGameProfile().getName(), e);
                 result = OperationResult.failure(packet.panelId,
                         RSSidePanelOperationResultPacket.ErrorCode.INTERNAL_ERROR);
             }
-            RSSidePanelNetworkHandler.sendOperationResult(player, packet.operationId, result);
+            RSSidePanelOperationResultPacket.send(player, packet.operationId,
+                    result.success(), result.stackId(), result.actualCount(), result.errorCode());
         });
         context.setPacketHandled(true);
     }
@@ -277,7 +301,7 @@ public final class RSSidePanelClickPacket {
         try {
             return handleSingleClickImpl(player, targetItem, action, isShift, panelId);
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI] handleSingleClick failed for {}", player.getGameProfile().getName(), e);
+            RsiCore.LOGGER.warn("[RSI] handleSingleClick failed for {}", player.getGameProfile().getName(), e);
             return ItemStack.EMPTY;
         } finally {
             syncCursorSlot(player);
@@ -292,7 +316,7 @@ public final class RSSidePanelClickPacket {
 
         if (network.getSecurityManager() != null
                 && !network.getSecurityManager().hasPermission(Permission.EXTRACT, player)) {
-            RSIntegrationMod.LOGGER.debug("[RSI] Extract blocked by security manager for {}", player.getGameProfile().getName());
+            RsiCore.LOGGER.debug("[RSI] Extract blocked by security manager for {}", player.getGameProfile().getName());
             return ItemStack.EMPTY;
         }
         if (!network.canRun()) return ItemStack.EMPTY;
@@ -410,7 +434,7 @@ public final class RSSidePanelClickPacket {
                 nim.drainEnergy(player, extractCost);
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI] Energy drain failed after extraction", e);
+            RsiCore.LOGGER.warn("[RSI] Energy drain failed after extraction", e);
         }
 
         // Delta is handled by the storage-cache listener registered in
@@ -442,7 +466,7 @@ public final class RSSidePanelClickPacket {
             // Security check — matches RS ItemGridHandler.onInsert
             if (network.getSecurityManager() != null
                     && !network.getSecurityManager().hasPermission(Permission.INSERT, player)) {
-                RSIntegrationMod.LOGGER.debug("[RSI] Insert blocked by security manager for {}", player.getGameProfile().getName());
+                RsiCore.LOGGER.debug("[RSI] Insert blocked by security manager for {}", player.getGameProfile().getName());
                 return;
             }
             if (!network.canRun()) return;
@@ -482,13 +506,13 @@ public final class RSSidePanelClickPacket {
                     nim.drainEnergy(player, insertCost);
                 }
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn("[RSI] Energy drain failed after insertion", e);
+                RsiCore.LOGGER.warn("[RSI] Energy drain failed after insertion", e);
             }
 
             // Delta is handled by the storage-cache listener registered in
             // RSSidePanelNetworkHandler — matches RS native pattern.
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI] handleInsert failed for {}", player.getGameProfile().getName(), e);
+            RsiCore.LOGGER.warn("[RSI] handleInsert failed for {}", player.getGameProfile().getName(), e);
         } finally {
             // Always sync cursor — the client clears it optimistically before
             // sending the packet. Every server path (success, early return,
@@ -503,7 +527,7 @@ public final class RSSidePanelClickPacket {
 
         if (network.getSecurityManager() != null
                 && !network.getSecurityManager().hasPermission(Permission.EXTRACT, player)) {
-            RSIntegrationMod.LOGGER.debug("[RSI] Drag-distribute blocked by security manager for {}", player.getGameProfile().getName());
+            RsiCore.LOGGER.debug("[RSI] Drag-distribute blocked by security manager for {}", player.getGameProfile().getName());
             return;
         }
         if (!network.canRun()) return;
@@ -536,7 +560,7 @@ public final class RSSidePanelClickPacket {
                 nim.drainEnergy(player, extractCost);
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI] Energy drain failed after drag-distribute", e);
+            RsiCore.LOGGER.warn("[RSI] Energy drain failed after drag-distribute", e);
         }
 
         // Delta is handled by the storage-cache listener.

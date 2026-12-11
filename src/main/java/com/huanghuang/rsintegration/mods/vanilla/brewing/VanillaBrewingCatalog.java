@@ -1,14 +1,15 @@
 package com.huanghuang.rsintegration.mods.vanilla.brewing;
+import com.huanghuang.rsintegration.recipe.model.RecipeCatalogEntry;
 
 import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
 import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs.Capture;
 import java.lang.reflect.Method;
 
 import com.mojang.logging.LogUtils;
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.crafting.RecipeIndex;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
+import com.huanghuang.rsintegration.crafting.catalog.RecipeIndex;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
@@ -46,7 +47,7 @@ public final class VanillaBrewingCatalog {
 
     private VanillaBrewingCatalog() {}
 
-    public static synchronized int index(Level level, Map<Item, List<RecipeIndex.Entry>> index,
+    public static synchronized int index(Level level, Map<Item, List<RecipeCatalogEntry>> index,
                                          Set<ResourceLocation> seen) {
         return index(level, index, seen, null);
     }
@@ -56,7 +57,7 @@ public final class VanillaBrewingCatalog {
      * 炼药配方不由 RecipeManager 管理；缺少投影时，预览和执行会看到不同的药水来源。
      */
     public static synchronized int index(
-            Level level, Map<Item, List<RecipeIndex.Entry>> index,
+            Level level, Map<Item, List<RecipeCatalogEntry>> index,
             Set<ResourceLocation> seen,
             Map<ImmutableRecipeGraph.MaterialRef, List<ImmutableRecipeGraph.RecipeNode>> projected) {
         IncrementalIndex build = incrementalIndex(level, index, seen, projected);
@@ -65,7 +66,7 @@ public final class VanillaBrewingCatalog {
     }
 
     public static synchronized IncrementalIndex incrementalIndex(
-            Level level, Map<Item, List<RecipeIndex.Entry>> index,
+            Level level, Map<Item, List<RecipeCatalogEntry>> index,
             Set<ResourceLocation> seen,
             @Nullable Map<ImmutableRecipeGraph.MaterialRef, List<ImmutableRecipeGraph.RecipeNode>> projected) {
         List<ItemStack> items = itemCandidates();
@@ -79,7 +80,7 @@ public final class VanillaBrewingCatalog {
 
     /** 在主线程上分片探测注册表，每次从上次的位置继续。 */
     public static final class IncrementalIndex {
-        private final Map<Item, List<RecipeIndex.Entry>> index;
+        private final Map<Item, List<RecipeCatalogEntry>> index;
         private final Set<ResourceLocation> seen;
         @Nullable
         private final Map<ImmutableRecipeGraph.MaterialRef, List<ImmutableRecipeGraph.RecipeNode>> projected;
@@ -103,13 +104,13 @@ public final class VanillaBrewingCatalog {
         private final List<ItemStack> acceptedReagents = new ArrayList<>();
         private List<VanillaBrewingRecipeDefinition> existingDefinitions = List.of();
 
-        IncrementalIndex(Map<Item, List<RecipeIndex.Entry>> index, Set<ResourceLocation> seen,
+        IncrementalIndex(Map<Item, List<RecipeCatalogEntry>> index, Set<ResourceLocation> seen,
                          List<ItemStack> inputs, List<ItemStack> reagents, List<IBrewingRecipe> forgeRecipes,
                          @Nullable Map<ImmutableRecipeGraph.MaterialRef, List<ImmutableRecipeGraph.RecipeNode>> projected) {
             this(index, seen, inputs, reagents, forgeRecipes, projected, CLIENT_BY_ID);
         }
 
-        IncrementalIndex(Map<Item, List<RecipeIndex.Entry>> index,
+        IncrementalIndex(Map<Item, List<RecipeCatalogEntry>> index,
                          Set<ResourceLocation> seen,
                          List<ItemStack> inputs, List<ItemStack> reagents,
                          List<IBrewingRecipe> forgeRecipes,
@@ -257,7 +258,7 @@ public final class VanillaBrewingCatalog {
             if (projected != null) projectDefinition(projected, definition);
             if (seen.add(definition.getId())) {
                 index.computeIfAbsent(definition.outputUnit().getItem(), ignored -> new ArrayList<>())
-                        .add(new RecipeIndex.Entry(definition,
+                        .add(new RecipeCatalogEntry(definition,
                                 ModType.byId("vanilla_brewing_stand"),
                                 new ResourceLocation("minecraft", "brewing"), true));
                 indexedCount++;
@@ -271,7 +272,7 @@ public final class VanillaBrewingCatalog {
      * 对提供确切转换映射的实现，直接读取该映射。
      */
     private static void indexDeclaredMappings(IBrewingRecipe brewing,
-                                              Map<Item, List<RecipeIndex.Entry>> index,
+                                              Map<Item, List<RecipeCatalogEntry>> index,
                                               Set<ResourceLocation> seen,
                                               Map<ResourceLocation, VanillaBrewingRecipeDefinition> definitions) {
         try {
@@ -299,7 +300,7 @@ public final class VanillaBrewingCatalog {
     }
 
     private static void addDefinition(ItemStack input, ItemStack reagent, ItemStack output,
-                                      Map<Item, List<RecipeIndex.Entry>> index,
+                                      Map<Item, List<RecipeCatalogEntry>> index,
                                       Set<ResourceLocation> seen,
                                       Map<ResourceLocation, VanillaBrewingRecipeDefinition> definitions) {
         if (output == null || output.isEmpty() || ItemStack.isSameItemSameTags(input, output)) return;
@@ -309,7 +310,7 @@ public final class VanillaBrewingCatalog {
                 new VanillaBrewingRecipeDefinition(id, input, reagent, output);
         definitions.put(id, definition);
         index.computeIfAbsent(output.getItem(), ignored -> new ArrayList<>())
-                .add(new RecipeIndex.Entry(definition,
+                .add(new RecipeCatalogEntry(definition,
                         ModType.byId("vanilla_brewing_stand"),
                         new ResourceLocation("minecraft", "brewing"), true));
     }
@@ -387,6 +388,22 @@ public final class VanillaBrewingCatalog {
     }
 
     public static void registerCatalog(VirtualRecipeCatalogs registry) {
+        com.huanghuang.rsintegration.crafting.tree.RecipePreviewHooks.registerProvider(
+                new com.huanghuang.rsintegration.crafting.tree.RecipePreviewHooks.Provider() {
+                    @Override
+                    public boolean handles(ResourceLocation recipeId) {
+                        return recipeId != null
+                                && "rs_integration".equals(recipeId.getNamespace())
+                                && recipeId.getPath().startsWith("vanilla_brewing/");
+                    }
+
+                    @Override
+                    @Nullable
+                    public net.minecraft.world.item.crafting.Recipe<?> resolveRecipe(
+                            Level level, ResourceLocation recipeId) {
+                        return byId(recipeId);
+                    }
+                });
         registry.register("vanilla brewing", 60, VanillaBrewingCatalog::openCatalog,
                 VanillaBrewingCatalog::invalidate, null);
     }

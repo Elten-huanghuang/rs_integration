@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.feature.resonance.bd;
 
 import com.huanghuang.rsintegration.feature.resonance.api.ResonanceStorageView;
-import com.huanghuang.rsintegration.storage.bd.BeyondDimensionsReflection;
+import com.huanghuang.rsintegration.reflection.probes.BeyondDimensionsReflection;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 

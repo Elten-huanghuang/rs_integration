@@ -1,4 +1,6 @@
 package com.huanghuang.rsintegration.magic;
+import com.huanghuang.rsintegration.magic.model.MagicResourceCost;
+import com.huanghuang.rsintegration.magic.model.MagicResourceKind;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;

@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.crockpot;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.model.CanonicalNbt;
 import com.huanghuang.rsintegration.crafting.consumption.FuelMath;
@@ -107,7 +107,7 @@ public final class CrockPotFuelPolicy {
         try {
             return ForgeHooks.getBurnTime(stack, null);
         } catch (RuntimeException failure) {
-            RSIntegrationMod.LOGGER.warn("[RSI-CrockPot] 燃料检测失败：{}", stack, failure);
+            RsiCore.LOGGER.warn("[RSI-CrockPot] 燃料检测失败：{}", stack, failure);
             return 0;
         }
     }

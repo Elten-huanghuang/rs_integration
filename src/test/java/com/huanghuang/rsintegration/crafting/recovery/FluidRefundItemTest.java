@@ -1,9 +1,11 @@
 package com.huanghuang.rsintegration.crafting.recovery;
+import com.huanghuang.rsintegration.crafting.recovery.delivery.FluidRefundInteraction;
+import com.huanghuang.rsintegration.crafting.recovery.delivery.FluidVoucherRecovery;
 
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.crafting.support.MaterialAvailabilityCache;
-import com.huanghuang.rsintegration.crafting.NetworkOutputReception;
+import com.huanghuang.rsintegration.crafting.runtime.NetworkOutputReception;
 import com.huanghuang.rsintegration.crafting.TaskOutputReception;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.storage.StorageOperationMode;
@@ -71,16 +73,16 @@ class FluidRefundItemTest extends BootstrapTest {
         when(network.insertFluid(any(), eq(400), eq(Action.PERFORM)))
                 .thenReturn(new FluidStack(Fluids.WATER, 400));
         try (MockedStatic<MaterialAvailabilityCache> materials = mockStatic(MaterialAvailabilityCache.class)) {
-            assertEquals(FluidVoucherRecovery.RestoreResult.PARTIAL,
+            assertEquals(FluidRefundItem.RestoreResult.PARTIAL,
                     FluidVoucherRecovery.restore(player, voucher, network));
             assertEquals(1, voucher.getCount());
             assertEquals(400, voucher.getTag().getCompound("Fluid").getInt("Amount"));
-            assertEquals(FluidVoucherRecovery.RestoreResult.NO_SPACE,
+            assertEquals(FluidRefundItem.RestoreResult.NO_SPACE,
                     FluidVoucherRecovery.restore(player, voucher, network));
             assertEquals(400, voucher.getTag().getCompound("Fluid").getInt("Amount"));
             when(network.insertFluid(any(), eq(400), eq(Action.PERFORM)))
                     .thenReturn(FluidStack.EMPTY);
-            assertEquals(FluidVoucherRecovery.RestoreResult.STORED,
+            assertEquals(FluidRefundItem.RestoreResult.STORED,
                     FluidVoucherRecovery.restore(player, voucher, network));
         }
         assertTrue(voucher.isEmpty());
@@ -96,7 +98,7 @@ class FluidRefundItemTest extends BootstrapTest {
         when(network.canRun()).thenReturn(true);
         when(network.insertFluid(any(), eq(250), eq(Action.PERFORM))).thenReturn(FluidStack.EMPTY);
         try (MockedStatic<MaterialAvailabilityCache> materials = mockStatic(MaterialAvailabilityCache.class)) {
-            assertEquals(FluidVoucherRecovery.RestoreResult.STORED,
+            assertEquals(FluidRefundItem.RestoreResult.STORED,
                     FluidVoucherRecovery.restore(player, voucher, network));
         }
         assertTrue(voucher.isEmpty());
@@ -111,7 +113,7 @@ class FluidRefundItemTest extends BootstrapTest {
         when(network.canRun()).thenReturn(true);
         when(network.getSecurityManager()).thenReturn(security);
         when(security.hasPermission(Permission.INSERT, player)).thenReturn(false);
-        assertEquals(FluidVoucherRecovery.RestoreResult.NO_PERMISSION,
+        assertEquals(FluidRefundItem.RestoreResult.NO_PERMISSION,
                 FluidVoucherRecovery.restore(player, voucher, network));
         verify(network, never()).insertFluid(any(), anyInt(), any());
         assertEquals(250, voucher.getTag().getCompound("Fluid").getInt("Amount"));
@@ -138,13 +140,13 @@ class FluidRefundItemTest extends BootstrapTest {
              MockedStatic<MaterialAvailabilityCache> materials = mockStatic(MaterialAvailabilityCache.class)) {
             tokens.when(() -> FluidTokenItem.token(any(FluidStack.class))).thenAnswer(call ->
                     FluidTokenItem.token(InkFluidTestFixtures.tokenItem(), call.getArgument(0)));
-            assertEquals(FluidVoucherRecovery.RestoreResult.PARTIAL,
+            assertEquals(FluidRefundItem.RestoreResult.PARTIAL,
                     FluidVoucherRecovery.restoreEndpoint(player, voucher, endpoint));
             assertEquals(400, voucher.getTag().getCompound("Fluid").getInt("Amount"));
             assertEquals("original", voucher.getTag().getCompound("Fluid").getCompound("Tag").getString("variant"));
             doAnswer(call -> StorageOperationResult.inserted(StorageOperationMode.PERFORM,
                     call.getArgument(1), ItemStack.EMPTY)).when(session).insert(eq(player), any(ItemStack.class), eq(false));
-            assertEquals(FluidVoucherRecovery.RestoreResult.STORED,
+            assertEquals(FluidRefundItem.RestoreResult.STORED,
                     FluidVoucherRecovery.restoreEndpoint(player, voucher, endpoint));
             assertTrue(voucher.isEmpty());
         }
@@ -155,7 +157,7 @@ class FluidRefundItemTest extends BootstrapTest {
         ItemStack voucher = FluidRefundItem.create(InkFluidTestFixtures.refundItem(), raw(250), null);
         ServerPlayer player = mock(ServerPlayer.class);
         StorageSession session = mock(StorageSession.class);
-        assertEquals(FluidVoucherRecovery.RestoreResult.NO_PERMISSION,
+        assertEquals(FluidRefundItem.RestoreResult.NO_PERMISSION,
                 FluidVoucherRecovery.restoreEndpoint(player, voucher, () -> session));
         verify(session, never()).insert(eq(player), any(), eq(false));
         assertEquals(250, voucher.getTag().getCompound("Fluid").getInt("Amount"));
@@ -206,9 +208,9 @@ class FluidRefundItemTest extends BootstrapTest {
         try (var audits = mockStatic(MaterialTransferAuditLedger.class);
              var materials = mockStatic(MaterialAvailabilityCache.class)) {
             audits.when(() -> MaterialTransferAuditLedger.get(player.server)).thenReturn(ledger);
-            assertEquals(FluidVoucherRecovery.RestoreResult.UNKNOWN, FluidVoucherRecovery.restore(player, voucher, network));
+            assertEquals(FluidRefundItem.RestoreResult.UNKNOWN, FluidVoucherRecovery.restore(player, voucher, network));
             var saved = ItemStack.of(voucher.save(new CompoundTag()));
-            assertEquals(FluidVoucherRecovery.RestoreResult.UNKNOWN, FluidVoucherRecovery.restore(player, saved, network));
+            assertEquals(FluidRefundItem.RestoreResult.UNKNOWN, FluidVoucherRecovery.restore(player, saved, network));
             assertEquals(1, ledger.pendingAttempts().size());
             var attempt = ledger.pendingAttempt(saved.getTag().getUUID("RecoveryAttempt"));
             assertEquals(owner, attempt.ownerId());
@@ -234,7 +236,7 @@ class FluidRefundItemTest extends BootstrapTest {
                 assertFalse(NetworkOutputReception.canReceive(network));
                 return new FluidStack(Fluids.WATER, 100);
             });
-            assertEquals(FluidVoucherRecovery.RestoreResult.PARTIAL, FluidVoucherRecovery.restore(player, voucher, network));
+            assertEquals(FluidRefundItem.RestoreResult.PARTIAL, FluidVoucherRecovery.restore(player, voucher, network));
             verify(tracker).changed(eq(player), argThat(fluid -> fluid.getAmount() == 150));
             assertTrue(NetworkOutputReception.canReceive(network));
             assertEquals(100, FluidRefundItem.rawFluid(voucher).getInt("Amount"));
@@ -258,10 +260,10 @@ class FluidRefundItemTest extends BootstrapTest {
              var materials = mockStatic(MaterialAvailabilityCache.class)) {
             tokens.when(() -> FluidTokenItem.token(any())).thenReturn(token);
             audits.when(() -> MaterialTransferAuditLedger.get(player.server)).thenReturn(ledger);
-            assertEquals(FluidVoucherRecovery.RestoreResult.UNKNOWN,
+            assertEquals(FluidRefundItem.RestoreResult.UNKNOWN,
                     FluidVoucherRecovery.restoreEndpoint(player, voucher, () -> session));
             INetwork network = mock(INetwork.class);
-            assertEquals(FluidVoucherRecovery.RestoreResult.UNKNOWN, FluidVoucherRecovery.restore(player, voucher, network));
+            assertEquals(FluidRefundItem.RestoreResult.UNKNOWN, FluidVoucherRecovery.restore(player, voucher, network));
             verify(network, never()).insertFluid(any(), anyInt(), any());
             assertEquals(90, ledger.pendingAttempt(voucher.getTag().getUUID("RecoveryAttempt")).amount());
         }

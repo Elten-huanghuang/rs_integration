@@ -1,7 +1,11 @@
 package com.huanghuang.rsintegration.crafting;
+import com.huanghuang.rsintegration.crafting.graph.CraftingCatalystState;
+import com.huanghuang.rsintegration.crafting.runtime.CraftProductionHistory;
+import com.huanghuang.rsintegration.crafting.runtime.CraftTickWindow;
+import com.huanghuang.rsintegration.crafting.runtime.VanillaCraftingTickBudget;
 
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.crafting.recipe.RecipeOutputIdentity;
+import com.huanghuang.rsintegration.recipe.RecipeOutputIdentity;
 import com.huanghuang.rsintegration.crafting.support.CraftingText;
 import com.huanghuang.rsintegration.mods.malum.LodestoneRecipeInputs;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
@@ -19,10 +23,10 @@ import com.huanghuang.rsintegration.crafting.graph.NodeId;
 import com.huanghuang.rsintegration.crafting.graph.OutputDeclaration;
 import com.huanghuang.rsintegration.crafting.model.OutputKind;
 import com.huanghuang.rsintegration.crafting.graph.OutputPortId;
-import com.huanghuang.rsintegration.crafting.graph.OutputProbability;
+import com.huanghuang.rsintegration.crafting.model.OutputProbability;
 import com.huanghuang.rsintegration.crafting.graph.RootAllocation;
 import com.huanghuang.rsintegration.crafting.graph.RootDemand;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
 import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
 import com.huanghuang.rsintegration.mods.farmingforblockheads.MarketRecipeWrapper;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;

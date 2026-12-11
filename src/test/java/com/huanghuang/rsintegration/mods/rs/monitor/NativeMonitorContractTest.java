@@ -3,12 +3,12 @@ package com.huanghuang.rsintegration.mods.rs.monitor;
 import com.huanghuang.rsintegration.crafting.monitor.MonitorCellStyle;
 import com.huanghuang.rsintegration.crafting.monitor.MonitorDiagnostics;
 
-import com.huanghuang.rsintegration.crafting.progress.CraftOutputProgress;
-import com.huanghuang.rsintegration.crafting.progress.CraftMaterialView;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftOutputProgress;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftMaterialView;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
-import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
-import com.huanghuang.rsintegration.mixin.refinedstorage.MonitorAmountsAccessor;
-import com.huanghuang.rsintegration.mixin.refinedstorage.MonitorTaskAccessor;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot;
+import com.huanghuang.rsintegration.mixin.refinedstorage.accessor.MonitorAmountsAccessor;
+import com.huanghuang.rsintegration.mixin.refinedstorage.accessor.MonitorTaskAccessor;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.refinedmods.refinedstorage.api.autocrafting.craftingmonitor.ICraftingMonitorElement;
 import com.refinedmods.refinedstorage.api.autocrafting.task.ICraftingRequestInfo;

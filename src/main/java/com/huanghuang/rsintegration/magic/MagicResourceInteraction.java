@@ -1,4 +1,5 @@
 package com.huanghuang.rsintegration.magic;
+import com.huanghuang.rsintegration.magic.model.MagicResourceKind;
 
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;

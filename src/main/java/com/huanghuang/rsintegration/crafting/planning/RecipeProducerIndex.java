@@ -1,7 +1,9 @@
 package com.huanghuang.rsintegration.crafting.planning;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
+import com.huanghuang.rsintegration.crafting.planning.model.PlanningThreadContext;
 
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.ArrayList;
@@ -14,7 +16,7 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 
 /** 生产者索引及同一配方 ID 的附加输出变体，避免裁剪时重扫所有输出桶。 */
-final class RecipeProducerIndex {
+public final class RecipeProducerIndex {
     record InputRef(RecipeNode recipe, int port) {}
     private final Map<ResourceLocation, List<InputRef>> dependents;
     private final List<RecipeNode> inputFree;
@@ -24,13 +26,14 @@ final class RecipeProducerIndex {
     private final Map<ResourceLocation, List<MaterialRef>> additionalOutputs;
     private final Map<ResourceLocation, List<RecipeNode>> coProductProducers;
     private final Set<ResourceLocation> transitionOutputs;
+    private final long indexedEdges;
 
     private RecipeProducerIndex(Map<ResourceLocation, List<RecipeNode>> byItem,
                                 Map<ResourceLocation, List<MaterialRef>> additionalOutputs,
                                 Map<ResourceLocation, List<RecipeNode>> coProductProducers,
                                 Map<ResourceLocation, List<InputRef>> dependents,
                                 List<RecipeNode> inputFree, boolean uncertainOutputs,
-                                Set<ResourceLocation> transitionOutputs) {
+                                Set<ResourceLocation> transitionOutputs, long indexedEdges) {
         this.byItem = Map.copyOf(byItem);
         this.additionalOutputs = Map.copyOf(additionalOutputs);
         this.coProductProducers = Map.copyOf(coProductProducers);
@@ -38,6 +41,7 @@ final class RecipeProducerIndex {
         this.inputFree = List.copyOf(inputFree);
         this.uncertainOutputs = uncertainOutputs;
         this.transitionOutputs = Set.copyOf(transitionOutputs);
+        this.indexedEdges = indexedEdges;
         byItem.values().forEach(nodes::addAll);
     }
 
@@ -100,10 +104,11 @@ final class RecipeProducerIndex {
         variants.forEach((recipeId, outputs) -> additionalOutputs.put(recipeId, List.copyOf(outputs)));
         coProducts.replaceAll((ignored, nodes) -> List.copyOf(nodes));
         dependents.replaceAll((ignored, refs) -> List.copyOf(refs));
-        PlanningLookupCache.recordProducerIndexBuild(edges);
         return new RecipeProducerIndex(byItem, additionalOutputs, coProducts, dependents, inputFree,
-                uncertainOutputs, transitionOutputs);
+                uncertainOutputs, transitionOutputs, edges);
     }
+
+    long indexedEdges() { return indexedEdges; }
 
     List<RecipeNode> producers(ResourceLocation itemId) {
         return byItem.getOrDefault(itemId, List.of());

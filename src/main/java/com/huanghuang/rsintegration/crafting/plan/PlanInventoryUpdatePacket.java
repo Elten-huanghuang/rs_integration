@@ -30,6 +30,14 @@ public record PlanInventoryUpdatePacket(long requestId, long watchId, long seque
         entries = List.copyOf(entries);
     }
 
+    public static List<Entry> entries(List<PreviewInventoryModel.Row> rows) {
+        List<Entry> result = new ArrayList<>(rows.size());
+        for (PreviewInventoryModel.Row row : rows) {
+            result.add(new Entry(row.row(), row.available(), row.missing()));
+        }
+        return List.copyOf(result);
+    }
+
     public static List<PlanInventoryUpdatePacket> split(long requestId, long watchId, long sequence,
                                                        boolean full, PreviewInventoryModel.Status status,
                                                        List<Entry> entries) {

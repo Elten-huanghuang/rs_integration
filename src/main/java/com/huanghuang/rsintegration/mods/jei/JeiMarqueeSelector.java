@@ -3,11 +3,10 @@ package com.huanghuang.rsintegration.mods.jei;
 import com.huanghuang.rsintegration.crafting.plan.client.CraftingPlanScreen;
 import java.lang.reflect.Modifier;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.client.input.RSIKeyBindings;
-import com.huanghuang.rsintegration.mods.jei.RSJeiPlugin;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.systems.RenderSystem;
 import mezz.jei.api.ingredients.ITypedIngredient;
@@ -77,7 +76,7 @@ public final class JeiMarqueeSelector {
 
     public static void register() {
         MinecraftForge.EVENT_BUS.register(JeiMarqueeSelector.class);
-        RSIntegrationMod.LOGGER.debug("[RSI-JEI-Marquee] Registered");
+        RsiCore.LOGGER.debug("[RSI-JEI-Marquee] Registered");
     }
 
     public static void unregister() {
@@ -110,7 +109,7 @@ public final class JeiMarqueeSelector {
     // ═══════════════════════════════════════════════════════════
 
     private static boolean dispatchShortcut(Screen screen, InputConstants.Key input, int mx, int my) {
-        IJeiRuntime runtime = RSJeiPlugin.getRuntime();
+        IJeiRuntime runtime = RecipeBrowserBridge.jeiRuntime();
         if (runtime == null) return false;
 
         boolean typingSafe = !isAnyEditBoxFocused(screen);
@@ -161,7 +160,7 @@ public final class JeiMarqueeSelector {
             return false;
         }
 
-        IJeiRuntime runtime = RSJeiPlugin.getRuntime();
+        IJeiRuntime runtime = RecipeBrowserBridge.jeiRuntime();
         if (runtime == null) return false;
 
         if (isOverVanillaGui(screen, mx, my)) return false;
@@ -232,7 +231,7 @@ public final class JeiMarqueeSelector {
     private static boolean isOverJeiList(int mx, int my) {
         probeReflection();
         if (overlayContentsField == null) return false;
-        IJeiRuntime runtime = RSJeiPlugin.getRuntime();
+        IJeiRuntime runtime = RecipeBrowserBridge.jeiRuntime();
         if (runtime == null) return false;
         IIngredientListOverlay overlay = runtime.getIngredientListOverlay();
         if (overlay == null) return false;
@@ -267,7 +266,7 @@ public final class JeiMarqueeSelector {
     private static boolean isOverBookmarkList(int mx, int my) {
         probeReflection();
         if (bookmarkContentsField == null) return false;
-        IJeiRuntime runtime = RSJeiPlugin.getRuntime();
+        IJeiRuntime runtime = RecipeBrowserBridge.jeiRuntime();
         if (runtime == null) return false;
         IBookmarkOverlay bmOverlay = runtime.getBookmarkOverlay();
         if (bmOverlay == null) return false;
@@ -311,7 +310,7 @@ public final class JeiMarqueeSelector {
         if (screen instanceof CraftingPlanScreen) return;
         int mx = (int) event.getMouseX();
         int my = (int) event.getMouseY();
-        IJeiRuntime runtime = RSJeiPlugin.getRuntime();
+        IJeiRuntime runtime = RecipeBrowserBridge.jeiRuntime();
 
         // ── Alt + middle-click over JEI area → clear search ──
         KeyMapping km = RSIKeyBindings.KEY_CLEAR_SEARCH;
@@ -490,7 +489,7 @@ public final class JeiMarqueeSelector {
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onRender(ScreenEvent.Render.Post event) {
-        IJeiRuntime runtime = RSJeiPlugin.getRuntime();
+        IJeiRuntime runtime = RecipeBrowserBridge.jeiRuntime();
         if (runtime == null) { clearSelection(); return; }
 
         boolean anyVisible;
@@ -543,7 +542,7 @@ public final class JeiMarqueeSelector {
     // ═══════════════════════════════════════════════════════════
 
     private static void updateRealTimeSelection() {
-        IJeiRuntime runtime = RSJeiPlugin.getRuntime();
+        IJeiRuntime runtime = RecipeBrowserBridge.jeiRuntime();
         if (runtime == null) return;
 
         probeReflection();
@@ -593,7 +592,7 @@ public final class JeiMarqueeSelector {
 
     /** Toggles the ingredient slot under the mouse in the completed selection. */
     private static boolean toggleSelectionAt(int mx, int my) {
-        IJeiRuntime runtime = RSJeiPlugin.getRuntime();
+        IJeiRuntime runtime = RecipeBrowserBridge.jeiRuntime();
         if (runtime == null) return false;
 
         probeReflection();
@@ -647,7 +646,7 @@ public final class JeiMarqueeSelector {
 
     private static void batchBookmark(List<ITypedIngredient<?>> ingredients) {
         if (ingredients.isEmpty()) return;
-        IJeiRuntime runtime = RSJeiPlugin.getRuntime();
+        IJeiRuntime runtime = RecipeBrowserBridge.jeiRuntime();
         if (runtime == null) return;
 
         probeReflection();
@@ -670,15 +669,15 @@ public final class JeiMarqueeSelector {
                 Object bookmark = bookmarkCreateMethod.invoke(null, ing, im);
                 if (bookmark != null && invokeBooleanMutation(list, "add", bookmark)) added++;
             } catch (ReflectiveOperationException | LinkageError | RuntimeException e) {
-                RSIntegrationMod.LOGGER.debug("[RSI-JEI-Marquee] bookmark create failed", e);
+                RsiCore.LOGGER.debug("[RSI-JEI-Marquee] bookmark create failed", e);
             }
         }
-        RSIntegrationMod.LOGGER.debug("[RSI-JEI-Marquee] Bookmarked {} items", added);
+        RsiCore.LOGGER.debug("[RSI-JEI-Marquee] Bookmarked {} items", added);
     }
 
     private static void batchHide(List<ITypedIngredient<?>> ingredients) {
         if (ingredients.isEmpty()) return;
-        IJeiRuntime runtime = RSJeiPlugin.getRuntime();
+        IJeiRuntime runtime = RecipeBrowserBridge.jeiRuntime();
         if (runtime == null) return;
         IEditModeConfig config = runtime.getEditModeConfig();
         for (ITypedIngredient<?> ing : ingredients) {
@@ -690,7 +689,7 @@ public final class JeiMarqueeSelector {
 
     private static void batchUnbookmark(List<ITypedIngredient<?>> ingredients) {
         if (ingredients.isEmpty()) return;
-        IJeiRuntime runtime = RSJeiPlugin.getRuntime();
+        IJeiRuntime runtime = RecipeBrowserBridge.jeiRuntime();
         if (runtime == null) return;
 
         probeReflection();
@@ -713,10 +712,10 @@ public final class JeiMarqueeSelector {
                 Object bookmark = bookmarkCreateMethod.invoke(null, ing, im);
                 if (bookmark != null && invokeBooleanMutation(list, "remove", bookmark)) removed++;
             } catch (ReflectiveOperationException | LinkageError | RuntimeException e) {
-                RSIntegrationMod.LOGGER.debug("[RSI-JEI-Marquee] bookmark remove failed", e);
+                RsiCore.LOGGER.debug("[RSI-JEI-Marquee] bookmark remove failed", e);
             }
         }
-        RSIntegrationMod.LOGGER.debug("[RSI-JEI-Marquee] Unbookmarked {} items", removed);
+        RsiCore.LOGGER.debug("[RSI-JEI-Marquee] Unbookmarked {} items", removed);
     }
 
     // ═══════════════════════════════════════════════════════════
@@ -724,7 +723,7 @@ public final class JeiMarqueeSelector {
     // ═══════════════════════════════════════════════════════════
 
     private static boolean isOverVanillaGui(Screen screen, int mx, int my) {
-        IJeiRuntime runtime = RSJeiPlugin.getRuntime();
+        IJeiRuntime runtime = RecipeBrowserBridge.jeiRuntime();
         if (runtime == null) return false;
         IScreenHelper helper = runtime.getScreenHelper();
         return helper.getGuiExclusionAreas(screen)
@@ -905,7 +904,7 @@ public final class JeiMarqueeSelector {
         if (reflectionProbed) return;
         reflectionProbed = true;
         try {
-            IJeiRuntime runtime = RSJeiPlugin.getRuntime();
+            IJeiRuntime runtime = RecipeBrowserBridge.jeiRuntime();
             if (runtime == null) return;
             Object overlay = runtime.getIngredientListOverlay();
             Object bookmarkOverlay = runtime.getBookmarkOverlay();
@@ -914,7 +913,7 @@ public final class JeiMarqueeSelector {
             bookmarkListField = findField(bookmarkOverlay, "bookmarkList");
             bookmarkCreateMethod = findBookmarkCreateMethod();
         } catch (ReflectiveOperationException | LinkageError | RuntimeException e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-JEI-Marquee] Reflection probe failed", e);
+            RsiCore.LOGGER.warn("[RSI-JEI-Marquee] Reflection probe failed", e);
         }
     }
 

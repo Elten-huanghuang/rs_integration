@@ -5,7 +5,7 @@ import com.huanghuang.rsintegration.crafting.plan.PlanExtensionState;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.api.RSIPlanExtensions.SourceAllocation;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.api.RSIPlanExtensions.Context;
 import com.huanghuang.rsintegration.api.RSIPlanExtensions.Decoration;
@@ -29,7 +29,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Stream;
 
-final class PlanExtensionViewState {
+public final class PlanExtensionViewState {
     private record Response(long sequence, Decoration decoration) {}
 
     private final Map<ResourceLocation, Response> responses = new LinkedHashMap<>();
@@ -99,7 +99,7 @@ final class PlanExtensionViewState {
                     });
                 });
             } catch (RuntimeException exception) {
-                RSIntegrationMod.LOGGER.warn("[RSI-Plan] Extension {} failed", id, exception);
+                RsiCore.LOGGER.warn("[RSI-Plan] Extension {} failed", id, exception);
             }
         });
     }

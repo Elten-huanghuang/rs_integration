@@ -7,7 +7,7 @@ import java.util.NoSuchElementException;
 import java.util.Objects;
 
 /** 不可变持久队列；分支只新增自己的前缀，后续任务与父状态共享。 */
-final class PersistentTaskQueue<T> implements Iterable<T> {
+public final class PersistentTaskQueue<T> implements Iterable<T> {
     @Nullable
     private final T head;
     @Nullable

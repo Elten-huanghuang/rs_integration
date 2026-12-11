@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mixin.jei;
 
 
-import com.huanghuang.rsintegration.mods.jei.TetraJeiSortExclusion;
+import com.huanghuang.rsintegration.mods.tetra.client.TetraJeiSortExclusion;
 import com.huanghuang.rsintegration.mods.tetra.client.TetraMaterialSortMode;
 import com.huanghuang.rsintegration.mods.tetra.client.TetraWorkbenchMaterialState;
 import com.mojang.blaze3d.platform.InputConstants;

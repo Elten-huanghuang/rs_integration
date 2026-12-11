@@ -1,9 +1,9 @@
 package com.huanghuang.rsintegration.crafting.planning;
 
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.NbtMatchMode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.NbtMatchMode;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -12,14 +12,45 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-final class PureDemandNormalizer {
+public final class PureDemandNormalizer {
     private PureDemandNormalizer() {}
 
     static List<IngredientRef> mergeEquivalent(List<IngredientRef> demands) {
-        if (demands.size() < 2) return List.copyOf(demands);
+        int size = demands.size();
+        if (size < 2) return List.copyOf(demands);
 
-        Map<DemandKey, AccumulatedDemand> merged = new LinkedHashMap<>();
-        for (IngredientRef demand : demands) {
+        // 快速路径：若端口均无重复单选项且无需去重，直接零分配返回。
+        boolean canFastReturn = true;
+        for (int i = 0; i < size; i++) {
+            IngredientRef d = demands.get(i);
+            if (d.slotBinding() != null || d.mixedModes() || d.transition() != null) {
+                return List.copyOf(demands);
+            }
+            if (d.alternatives().size() != 1) {
+                canFastReturn = false;
+                break;
+            }
+        }
+        if (canFastReturn && size <= 16) {
+            boolean duplicate = false;
+            outer: for (int i = 0; i < size; i++) {
+                IngredientRef a = demands.get(i);
+                MaterialRef am = a.alternatives().get(0);
+                for (int j = i + 1; j < size; j++) {
+                    IngredientRef b = demands.get(j);
+                    if (a.nbtMatchMode() == b.nbtMatchMode() && a.role() == b.role()
+                            && a.recursive() == b.recursive() && am.equals(b.alternatives().get(0))) {
+                        duplicate = true;
+                        break outer;
+                    }
+                }
+            }
+            if (!duplicate) return List.copyOf(demands);
+        }
+
+        Map<DemandKey, AccumulatedDemand> merged = new LinkedHashMap<>(size * 4 / 3 + 1);
+        for (int i = 0; i < size; i++) {
+            IngredientRef demand = demands.get(i);
             // 保留机器整张槽位布局，不能合并相邻的同谓词端口。
             if (demand.slotBinding() != null || demand.mixedModes() || demand.transition() != null) return List.copyOf(demands);
             DemandKey key = new DemandKey(Set.copyOf(demand.alternatives()),

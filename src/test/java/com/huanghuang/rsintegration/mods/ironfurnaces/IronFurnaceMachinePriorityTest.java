@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.ironfurnaces;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry.BoundMachine;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;

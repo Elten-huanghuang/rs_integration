@@ -1,10 +1,11 @@
 package com.huanghuang.rsintegration.crafting;
+import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
 
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
 
 /** Prevents valuable equipment stored in backpacks from being used as generic materials. */
-final class InventoryProtectionPolicy {
+public final class InventoryProtectionPolicy {
 
     private InventoryProtectionPolicy() {}
 

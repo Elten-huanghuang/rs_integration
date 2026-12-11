@@ -3,7 +3,7 @@ package com.huanghuang.rsintegration.config;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.electronwill.nightconfig.core.file.CommentedFileConfig;
 import com.electronwill.nightconfig.toml.TomlParser;
-import com.huanghuang.rsintegration.client.gui.CraftingUiStyle;
+import com.huanghuang.rsintegration.client.gui.style.CraftingUiStyle;
 import com.huanghuang.rsintegration.config.ConfigEditorModel.ConfigFile;
 import com.huanghuang.rsintegration.config.ConfigEditorModel.Option;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
@@ -211,20 +211,20 @@ class CraftingUiThemeTest extends BootstrapTest {
             assertTrue(en.contains(key), "en_us.json 缺少主题翻译键: " + key);
             if (theme == CraftingUiTheme.CUSTOM) continue;
 
-            int frame = theme.treeColor(Color.FRAME);
-            int bg = theme.treeColor(Color.BACKGROUND);
-            int panel = theme.treeColor(Color.PANEL);
-            int surface = theme.treeColor(Color.SURFACE);
-            int selected = theme.treeColor(Color.SELECTED);
-            int text = theme.treeColor(Color.TEXT);
-            int muted = theme.treeColor(Color.MUTED);
-            int accent = theme.treeColor(Color.ACCENT);
-            int ready = theme.treeColor(Color.READY);
-            int warning = theme.treeColor(Color.WARNING);
-            int error = theme.treeColor(Color.ERROR);
-            int reference = theme.treeColor(Color.REFERENCE);
-            int btn = theme.craftingColor(CraftingUiColors.BUTTON);
-            int btnText = theme.craftingColor(CraftingUiColors.BUTTON_TEXT);
+            int frame = Color.FRAME.value(theme);
+            int bg = Color.BACKGROUND.value(theme);
+            int panel = Color.PANEL.value(theme);
+            int surface = Color.SURFACE.value(theme);
+            int selected = Color.SELECTED.value(theme);
+            int text = Color.TEXT.value(theme);
+            int muted = Color.MUTED.value(theme);
+            int accent = Color.ACCENT.value(theme);
+            int ready = Color.READY.value(theme);
+            int warning = Color.WARNING.value(theme);
+            int error = Color.ERROR.value(theme);
+            int reference = Color.REFERENCE.value(theme);
+            int btn = CraftingUiColors.BUTTON.argb(theme);
+            int btnText = CraftingUiColors.BUTTON_TEXT.argb(theme);
 
             assertNotEquals(frame, bg, theme + ": FRAME 必须与 BACKGROUND 区分以建立外框层级");
             assertTrue(contrast(text, panel) >= 7.0, theme + ": TEXT/PANEL 对比度不足: " + contrast(text, panel));
@@ -244,8 +244,8 @@ class CraftingUiThemeTest extends BootstrapTest {
         for (CraftingUiTheme glassTheme : List.of(CraftingUiTheme.FROSTED_GLASS, CraftingUiTheme.SMOKED_GLASS)) {
             assertTrue(glassTheme.isGlass());
             assertTrue(glassTheme.usesFrostBlur(), glassTheme + " 必须启用磨砂背景模糊");
-            int frameAlpha = (glassTheme.treeColor(Color.FRAME) >>> 24) & 0xFF;
-            int panelAlpha = (glassTheme.treeColor(Color.PANEL) >>> 24) & 0xFF;
+            int frameAlpha = (Color.FRAME.value(glassTheme) >>> 24) & 0xFF;
+            int panelAlpha = (Color.PANEL.value(glassTheme) >>> 24) & 0xFF;
             assertTrue(frameAlpha <= 0x70, glassTheme + " 外框透明度过高，失去玻璃感: " + frameAlpha);
             assertTrue(panelAlpha <= 0x80, glassTheme + " 面板透明度过高，失去玻璃感: " + panelAlpha);
         }

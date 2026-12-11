@@ -4,7 +4,7 @@ import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
@@ -15,7 +15,6 @@ import com.huanghuang.rsintegration.crafting.batch.InputBufferPlan;
 import com.huanghuang.rsintegration.crafting.batch.OutputContract;
 import com.huanghuang.rsintegration.crafting.batch.ParallelBatchSizing;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
-import com.huanghuang.rsintegration.mods.casualnessdelight.DeepFryingRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.reflection.probes.CasualnessDelightReflection;
 import net.minecraft.core.BlockPos;
@@ -443,7 +442,7 @@ public final class DeepFryingPanBatchDelegate extends AbstractBatchDelegate {
                     .invoke(be, input, player);
             return value instanceof ItemStack stack ? stack : input;
         } catch (ReflectiveOperationException | RuntimeException e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Batch-DeepFrying] addItemToCook failed", e);
+            RsiCore.LOGGER.debug("[RSI-Batch-DeepFrying] addItemToCook failed", e);
             return input;
         }
     }

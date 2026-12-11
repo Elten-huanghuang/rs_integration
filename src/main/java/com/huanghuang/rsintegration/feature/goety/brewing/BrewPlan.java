@@ -1,7 +1,6 @@
 package com.huanghuang.rsintegration.feature.goety.brewing;
 
 import com.Polarice3.Goety.common.blocks.entities.BrewCauldronBlockEntity;
-import com.huanghuang.rsintegration.feature.goety.integration.GoetyCauldronCompat;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;

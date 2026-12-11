@@ -6,7 +6,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraftforge.client.event.RenderTooltipEvent;
 
 /** 点餐终端的开放式外框，只延长直线段，保留徽记、斜纹和左下转折的原始比例。 */
-final class OrderTerminalTooltipArt {
+public final class OrderTerminalTooltipArt {
     static final int LEFT_SPACE = 14;
     static final int RIGHT_SPACE = 6;
     static final int HEADER_SPACE = 8;
@@ -24,7 +24,7 @@ final class OrderTerminalTooltipArt {
     private OrderTerminalTooltipArt() {}
 
     static void reserveFrameSpace(RenderTooltipEvent.Pre event) {
-        DiskTooltipBackground.reserveFrameSpace(event, LEFT_MARGIN, RIGHT_MARGIN, TOP_MARGIN, BOTTOM_MARGIN);
+        DiskTooltipFrame.reserveFrameSpace(event, LEFT_MARGIN, RIGHT_MARGIN, TOP_MARGIN, BOTTOM_MARGIN);
     }
 
     static boolean supportsFrame(int width, int height) {

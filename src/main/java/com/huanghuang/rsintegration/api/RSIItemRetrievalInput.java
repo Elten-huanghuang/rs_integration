@@ -1,11 +1,12 @@
 package com.huanghuang.rsintegration.api;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.BlockHitResult;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 
 import java.util.Comparator;
 import java.util.HashMap;
@@ -15,6 +16,7 @@ import java.util.Objects;
 
 /** 在客户端拦截已识别的原生取物操作。 */
 public final class RSIItemRetrievalInput {
+    private static final Logger LOGGER = LogManager.getLogger("RS Integration");
     private record Registration(ResourceLocation id, int priority, Handler handler) {}
 
     private static final Map<ResourceLocation, Registration> HANDLERS = new HashMap<>();
@@ -69,7 +71,7 @@ public final class RSIItemRetrievalInput {
                 if (Objects.requireNonNull(entry.handler().onInput(context)) == Decision.HANDLED) return true;
             } catch (RuntimeException | LinkageError failure) {
                 // 处理器可能在抛出异常前已经发出请求，不能再发一次。
-                RSIntegrationMod.LOGGER.warn("[RSI-Retrieval] Client handler {} failed", entry.id(), failure);
+                LOGGER.warn("[RSI-Retrieval] Client handler {} failed", entry.id(), failure);
                 return true;
             }
         }

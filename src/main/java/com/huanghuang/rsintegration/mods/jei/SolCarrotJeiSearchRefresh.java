@@ -1,4 +1,5 @@
 package com.huanghuang.rsintegration.mods.jei;
+import com.huanghuang.rsintegration.mods.jei.support.JeiIngredientFilterRefresh;
 
 import com.huanghuang.rsintegration.mods.rs.SolCarrotSearchStatus;
 import net.minecraft.client.Minecraft;

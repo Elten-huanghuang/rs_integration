@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.sophisticatedbackpacks;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraftforge.api.distmarker.Dist;
@@ -32,7 +32,7 @@ import java.util.Objects;
 public final class SophisticatedBackpacksItems {
 
     private static final DeferredRegister<Item> ITEMS =
-            DeferredRegister.create(ForgeRegistries.ITEMS, RSIntegrationMod.MOD_ID);
+            DeferredRegister.create(ForgeRegistries.ITEMS, RsiCore.MOD_ID);
 
     public static final RegistryObject<RSPickupUpgradeItem> RS_PICKUP_UPGRADE;
     public static final RegistryObject<MagnetUpgradeItem> RS_MAGNET_UPGRADE;

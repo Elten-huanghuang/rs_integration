@@ -1,7 +1,8 @@
 package com.huanghuang.rsintegration.crafting;
+import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
 
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
+import com.huanghuang.rsintegration.crafting.recipe.CraftingRecipeSupport;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
@@ -64,7 +65,7 @@ public final class MaterialLocks {
         if (canonical == null) {
             throw new IllegalArgumentException("invalid material lock for recipe " + recipeId);
         }
-        return RecipeIngredients.ingredientOf(canonical, IngredientMatcher.requiresNbt(original));
+        return CraftingRecipeSupport.ingredientOf(canonical, IngredientMatcher.requiresNbt(original));
     }
 
     public static List<IngredientSpec> narrowSpecs(ResourceLocation recipeId,

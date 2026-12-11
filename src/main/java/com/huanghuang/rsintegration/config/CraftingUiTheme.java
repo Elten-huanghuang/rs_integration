@@ -81,70 +81,44 @@ public enum CraftingUiTheme {
             false, true, true, Decoration.NONE);
 
     private static ForgeConfigSpec.EnumValue<CraftingUiTheme> config;
+    private static volatile java.util.function.BooleanSupplier clientLoaded = () -> false;
+    private static volatile Runnable clientSaver = () -> {};
     public enum Scope { TREE, MONITOR }
     public enum Decoration { NONE, RUNE_SIGIL, STARFIELD, BRASS_RIVETS }
 
+    private final Palette palette;
     private final boolean vanillaEdges;
     private final boolean glass;
     private final boolean frostBlur;
     private final Decoration decoration;
     private final boolean lightTheme;
-    private final int[] treeColors;
-    private final int[] craftingColors;
+
+    static void attachClientConfig(java.util.function.BooleanSupplier loaded, Runnable saver) {
+        if (loaded != null) clientLoaded = loaded;
+        if (saver != null) clientSaver = saver;
+    }
+
+    static boolean isClientLoaded() {
+        return clientLoaded.getAsBoolean();
+    }
 
     CraftingUiTheme(Palette palette) {
         this(palette, false, false, false, Decoration.NONE);
     }
 
     CraftingUiTheme(Palette palette, boolean vanillaEdges, boolean glass, boolean frostBlur, Decoration decoration) {
+        this.palette = palette;
         this.vanillaEdges = vanillaEdges;
         this.glass = glass;
         this.frostBlur = frostBlur;
         this.decoration = decoration;
-        this.lightTheme = palette != null && isLightColor(palette.panel);
-        // 预先展开完整色板，绘制每个节点和材料格时只做数组查询。
-        this.treeColors = new int[PlanUiConfig.Color.values().length];
-        this.craftingColors = new int[CraftingUiColors.values().length];
-        if (palette != null) {
-            for (PlanUiConfig.Color color : PlanUiConfig.Color.values()) {
-                treeColors[color.ordinal()] = palette.treeColor(color, lightTheme);
-            }
-            for (CraftingUiColors color : CraftingUiColors.values()) {
-                craftingColors[color.ordinal()] = palette.craftingColor(color, vanillaEdges, lightTheme);
-            }
-        }
-        // 玻璃主题保持线条与投影通透，同时确保文字与主按钮具备清晰对比度。
-        if (glass && palette != null) {
-            treeColors[PlanUiConfig.Color.SHADOW.ordinal()] = 0x18000000;
-            treeColors[PlanUiConfig.Color.GRID.ordinal()] = withAlpha(palette.border, 0x26);
-            treeColors[PlanUiConfig.Color.NODE_BORDER.ordinal()] = lightTheme
-                    ? withAlpha(0xFFFFFFFF, 0xA8)
-                    : withAlpha(0xFFC2E4FF, 0x62);
-            treeColors[PlanUiConfig.Color.TEXT_BACKDROP.ordinal()] = withAlpha(palette.background, 0xB8);
-            craftingColors[CraftingUiColors.PANEL_SHADOW.ordinal()] = 0x1A000000;
-            craftingColors[CraftingUiColors.GRID_LINE.ordinal()] = withAlpha(palette.border, 0x2C);
-            craftingColors[CraftingUiColors.HIGHLIGHT.ordinal()] = lightTheme
-                    ? withAlpha(0xFFFFFFFF, 0x8C)
-                    : withAlpha(0xFFC2E4FF, 0x4C);
-        }
-        // 完整保留石英终端的标志性亮白机壳、灰紫槽位与深色按钮文字，作为默认配色。
-        if (name().equals("QUARTZ")) {
-            treeColors[PlanUiConfig.Color.FRAME.ordinal()] = 0xFFF6F6F8;
-            treeColors[PlanUiConfig.Color.GRID.ordinal()] = 0xFFCFD0DA;
-            treeColors[PlanUiConfig.Color.NODE_BORDER.ordinal()] = palette.border;
-            treeColors[PlanUiConfig.Color.CONNECTOR.ordinal()] = 0xFF7C7F98;
-            treeColors[PlanUiConfig.Color.PRIMARY.ordinal()] = blend(palette.surface, palette.accent, 20);
-            treeColors[PlanUiConfig.Color.SHADOW.ordinal()] = 0x50000000;
-            craftingColors[CraftingUiColors.BUTTON_TEXT.ordinal()] = palette.text;
-            craftingColors[CraftingUiColors.HIGHLIGHT.ordinal()] = 0xFFFFFFFF;
-            craftingColors[CraftingUiColors.PANEL_TOP_EDGE.ordinal()] = 0xFFFFFFFF;
-            craftingColors[CraftingUiColors.PANEL_LEFT_EDGE.ordinal()] = 0xFFFFFFFF;
-            craftingColors[CraftingUiColors.EDGE_SHADOW.ordinal()] = 0xFF9294A8;
-            craftingColors[CraftingUiColors.GRID_LINE.ordinal()] = 0xFFCACBD7;
-            craftingColors[CraftingUiColors.INPUT.ordinal()] = 0xFFD0D1DF;
-            craftingColors[CraftingUiColors.PANEL_SHADOW.ordinal()] = 0x18000000;
-        }
+        this.lightTheme = palette != null && isLightColor(palette.panel());
     }
+
+    @Nullable
+    Palette palette() { return palette; }
+
+    boolean isLightTheme() { return lightTheme; }
 
     static void define(ForgeConfigSpec.Builder builder) {
         config = builder.comment("界面主题（默认 QUARTZ：石英终端）",
@@ -160,7 +134,7 @@ public enum CraftingUiTheme {
     }
 
     public static CraftingUiTheme current() {
-        if (config == null || !RSIntegrationConfig.CLIENT_SPEC.isLoaded()) return QUARTZ;
+        if (config == null || !isClientLoaded()) return QUARTZ;
         return config.get();
     }
 
@@ -220,8 +194,8 @@ public enum CraftingUiTheme {
     public boolean usesVanillaEdges() { return vanillaEdges; }
     public Decoration decoration() { return decoration; }
 
-    public int swatch() { return this == CUSTOM ? 0xFFE7C88E : treeColors[PlanUiConfig.Color.SURFACE.ordinal()] | 0xFF000000; }
-    public int swatchAccent() { return this == CUSTOM ? 0xFF8861BA : treeColors[PlanUiConfig.Color.ACCENT.ordinal()]; }
+    public int swatch() { return palette == null ? 0xFFE7C88E : palette.surface | 0xFF000000; }
+    public int swatchAccent() { return palette == null ? 0xFF8861BA : palette.accent; }
 
     public CraftingUiTheme next() {
         CraftingUiTheme[] themes = values();
@@ -236,12 +210,12 @@ public enum CraftingUiTheme {
     /** 界面快捷切换立即保存；失败时恢复原主题，不修改任何自定义色值。 */
     public static boolean select(CraftingUiTheme theme) {
         Objects.requireNonNull(theme, "主题不能为空");
-        if (config == null || !RSIntegrationConfig.CLIENT_SPEC.isLoaded()) return false;
+        if (config == null || !isClientLoaded()) return false;
         CraftingUiTheme previous = config.get();
         if (previous == theme) return true;
         config.set(theme);
         try {
-            RSIntegrationConfig.saveClientConfig();
+            clientSaver.run();
         } catch (RuntimeException failure) {
             config.set(previous);
             throw failure;
@@ -254,95 +228,20 @@ public enum CraftingUiTheme {
         return select(theme);
     }
 
-    int treeColor(PlanUiConfig.Color color) { return treeColors[color.ordinal()]; }
-    int craftingColor(CraftingUiColors color) { return craftingColors[color.ordinal()]; }
+    record Palette(int frame, int background, int panel, int surface, int hover, int selected, int border,
+                   int accent, int text, int muted, int disabled, int primary,
+                   int success, int warning, int danger, int reference, int stopping) {}
 
-    private record Palette(int frame, int background, int panel, int surface, int hover, int selected, int border,
-                           int accent, int text, int muted, int disabled, int primary,
-                           int success, int warning, int danger, int reference, int stopping) {
-        int treeColor(PlanUiConfig.Color color, boolean light) {
-            return switch (color) {
-                case FRAME -> frame;
-                case BACKGROUND -> background;
-                case PANEL, HEADER -> panel;
-                case SURFACE, ROOT, STEP, BUTTON -> surface;
-                case LEAF -> blend(background, surface, 72);
-                case HOVER -> hover;
-                case SELECTED -> selected;
-                case BORDER -> border;
-                case ACCENT, PRIMARY_BORDER -> accent;
-                case TEXT -> text;
-                case MUTED -> muted;
-                case DISABLED -> disabled;
-                case READY -> success;
-                case WARNING -> warning;
-                case ERROR -> danger;
-                case ERROR_SURFACE -> blend(surface, danger, light ? 12 : 18);
-                case CONNECTOR -> blend(border, accent, 55);
-                case CONNECTOR_PENDING -> blend(background, muted, 55);
-                case REFERENCE -> reference;
-                case REFERENCE_OVERLAY -> withAlpha(background, 0x33);
-                case SHADOW -> light ? 0x1C000000 : 0x50000000;
-                case TEXT_BACKDROP -> withAlpha(background, 0xE0);
-                case HOVER_OVERLAY -> withAlpha(accent, 0x2E);
-                case NODE_BORDER -> light ? border : blend(border, accent, 22);
-                case ACTIVE_BORDER -> blend(border, accent, 65);
-                case WARNING_SURFACE -> blend(surface, warning, light ? 12 : 16);
-                case WARNING_BORDER -> blend(border, warning, 55);
-                case PRIMARY -> primary;
-                case GRID -> blend(background, border, light ? 28 : 34);
-            };
-        }
-
-        int craftingColor(CraftingUiColors color, boolean vanillaEdges, boolean light) {
-            return switch (color) {
-                case PANEL -> panel;
-                case CANVAS, MATERIAL_STORED -> background;
-                case BORDER, SCROLLBAR_DISABLED_BORDER -> border;
-                case TEXT -> text;
-                case MUTED, HINT -> muted;
-                case ACCENT -> accent;
-                case SUCCESS -> success;
-                case WARNING -> warning;
-                case DANGER -> danger;
-                case HIGHLIGHT, PANEL_TOP_EDGE, PANEL_LEFT_EDGE -> vanillaEdges
-                        ? 0xFFFFFFFF
-                        : (light ? blend(panel, 0xFFFFFFFF, 68) : blend(surface, accent, 18));
-                case GRID_LINE -> blend(background, border, light ? 36 : 48);
-                case PANEL_SHADOW -> light ? 0x1C000000 : 0x50000000;
-                case EDGE_SHADOW -> light ? blend(border, background, 25) : background;
-                case ICON_PAPER, MONITOR_ICON_PAPER, ROW -> surface;
-                case INPUT -> light ? blend(background, surface, 45) : blend(background, surface, 65);
-                case BUTTON -> primary;
-                case BUTTON_HOVER, BUTTON_PRIMARY_HOVER -> blend(primary, 0xFFFFFFFF, 12);
-                case BUTTON_DISABLED -> blend(panel, border, 35);
-                case BUTTON_TEXT -> isLightColor(primary) ? text : 0xFFF7F7FA;
-                case SIDE_BUTTON_HOVER, ROW_HOVER -> hover;
-                case SELECTED_ROW -> selected;
-                case SCROLLBAR -> blend(border, accent, 32);
-                case SCROLLBAR_HOVER -> blend(border, accent, 62);
-                case SCROLLBAR_DISABLED -> blend(panel, border, 35);
-                case SCROLLBAR_GRIP -> isLightColor(blend(border, accent, 32)) ? text : 0xFFF2F6FA;
-                case SCROLLBAR_DISABLED_GRIP -> disabled;
-                case MATERIAL_RUNNING -> blend(background, reference, 30);
-                case MATERIAL_SCHEDULED -> blend(background, warning, 30);
-                case MATERIAL_BLOCKED -> blend(background, danger, 30);
-                case MATERIAL_STOPPING -> blend(background, stopping, 30);
-                case MATERIAL_COMPLETED -> blend(background, success, 30);
-            };
-        }
-    }
-
-    private static boolean isLightColor(int argb) {
+    static boolean isLightColor(int argb) {
         int r = (argb >>> 16) & 0xFF;
         int g = (argb >>> 8) & 0xFF;
         int b = argb & 0xFF;
         return (r * 299 + g * 587 + b * 114) / 1000 > 138;
     }
 
-    private static int withAlpha(int color, int alpha) { return color & 0x00FFFFFF | alpha << 24; }
+    static int withAlpha(int color, int alpha) { return color & 0x00FFFFFF | alpha << 24; }
 
-    private static int blend(int base, int tint, int percent) {
+    static int blend(int base, int tint, int percent) {
         int inverse = 100 - percent;
         int red = ((base >>> 16 & 255) * inverse + (tint >>> 16 & 255) * percent) / 100;
         int green = ((base >>> 8 & 255) * inverse + (tint >>> 8 & 255) * percent) / 100;

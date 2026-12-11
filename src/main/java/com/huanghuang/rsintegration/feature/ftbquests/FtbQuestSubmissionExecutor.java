@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.feature.ftbquests;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import dev.ftb.mods.ftbquests.quest.Quest;
 import dev.ftb.mods.ftbquests.quest.ServerQuestFile;
 import dev.ftb.mods.ftbquests.quest.TeamData;
@@ -10,7 +10,7 @@ import dev.ftb.mods.ftbquests.quest.reward.Reward;
 import dev.ftb.mods.ftbquests.quest.task.ItemTask;
 import com.refinedmods.refinedstorage.api.network.INetwork;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftStorageEndpoints;
 import com.huanghuang.rsintegration.util.RsiChatNotifier;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -84,7 +84,7 @@ public final class FtbQuestSubmissionExecutor {
                 // 展示列表不能完整表达 NBT、标签和自定义条件，扣料必须使用 FTB 原生匹配器。
                 var ingredient = new QuestTaskIngredient(task, List.of(requirement.displayStack()));
                 if (!escrow.reserve(FtbQuestObjectId.getId(task), ingredient, remaining)) {
-                    RSIntegrationMod.LOGGER.warn(
+                    RsiCore.LOGGER.warn(
                             "[RSI-FTBQuests] Escrow reservation failed task={} remaining={} display={}",
                             FtbQuestObjectId.getId(task), remaining, requirement.displayStack());
                     RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.QUEST, "rsi.ftb_quest.error.material_changed");
@@ -92,7 +92,7 @@ public final class FtbQuestSubmissionExecutor {
                 }
             }
             if (!escrow.commit()) {
-                RSIntegrationMod.LOGGER.warn("[RSI-FTBQuests] Escrow commit failed quest={} requirements={}",
+                RsiCore.LOGGER.warn("[RSI-FTBQuests] Escrow commit failed quest={} requirements={}",
                         FtbQuestObjectId.getId(quest), snapshot.requirements().size());
                 RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.QUEST, "rsi.ftb_quest.error.material_changed");
                 return false;

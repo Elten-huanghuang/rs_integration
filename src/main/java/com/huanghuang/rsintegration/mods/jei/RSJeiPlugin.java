@@ -1,15 +1,18 @@
 package com.huanghuang.rsintegration.mods.jei;
+import com.huanghuang.rsintegration.mods.jei.support.TetraWorkbenchJeiFilterRefreshRegistry;
+import com.huanghuang.rsintegration.mods.jei.support.TetraJeiItemBridge;
+import com.huanghuang.rsintegration.mods.tetra.client.TetraJeiSortExclusion;
 
 import java.lang.reflect.Field;
 
 import com.huanghuang.rsintegration.feature.ftbquests.client.FtbQuestJeiRuntime;
 import com.huanghuang.rsintegration.feature.ftbquests.client.FtbQuestSubmissionCategory;
 import com.huanghuang.rsintegration.feature.autoeat.client.AutoEatClientEvents;
-import com.huanghuang.rsintegration.client.recipe.RecipeAvailabilityClient;
+import com.huanghuang.rsintegration.client.recipe.screen.RecipeAvailabilityClient;
 import com.huanghuang.rsintegration.client.recipe.FluidContainerRecipeCategory;
 import com.huanghuang.rsintegration.crafting.client.MachineManagementScreen;
 import com.huanghuang.rsintegration.crafting.plan.client.PlanningTasksScreen;
-import com.huanghuang.rsintegration.crafting.progress.CraftProgressScreen;
+import com.huanghuang.rsintegration.crafting.progress.client.CraftProgressScreen;
 import net.minecraft.client.Minecraft;
 import com.huanghuang.rsintegration.machine.client.BeyondDimensionsMachineHubClient;
 import com.huanghuang.rsintegration.feature.villager.tradelock.client.VillagerTradeLockClient;
@@ -20,8 +23,8 @@ import java.util.ArrayList;
 import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.RegistryObject;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.ModItems;
+import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.core.RsiItems;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.IronSpellBooksRecipe;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.IronSpellBooksRecipeCatalog;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.client.AlchemistCauldronRecipeCategory;
@@ -30,13 +33,10 @@ import mezz.jei.api.constants.VanillaTypes;
 import net.minecraft.world.item.ItemStack;
 import com.huanghuang.rsintegration.config.ClientSyncedConfig;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.mods.jei.JeiMarqueeSelector;
-import com.huanghuang.rsintegration.mods.jei.TetraJeiItemBridge;
-import com.huanghuang.rsintegration.mods.jei.TetraJeiSortExclusion;
-import com.huanghuang.rsintegration.mods.jei.TetraWorkbenchJeiFilterRefreshRegistry;
 import com.huanghuang.rsintegration.mods.jei.client.JeiCheatShortcuts;
 import com.huanghuang.rsintegration.mods.tetra.client.TetraWorkbenchMaterialState;
 import com.huanghuang.rsintegration.mods.rs.RSGridSearchCache;
+import com.huanghuang.rsintegration.crafting.tree.RecipePreviewHooks;
 import com.huanghuang.rsintegration.mods.pmmo.client.PmmoSalvageAccess;
 import com.huanghuang.rsintegration.mods.pmmo.client.PmmoSalvageJeiBridge;
 import com.huanghuang.rsintegration.mods.pmmo.client.PmmoSalvageRecipeCategory;
@@ -70,8 +70,14 @@ import java.util.List;
 
 @JeiPlugin
 public final class RSJeiPlugin implements IModPlugin {
+    static {
+        RecipePreviewHooks.setJeiRuntimeSupplier(RSJeiPlugin::getRuntime);
+        com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge.registerJeiRuntimeSupplier(RSJeiPlugin::getRuntime);
+        com.huanghuang.rsintegration.client.storage.UnifiedDiskClientVisibility.registerJeiRefreshHook(
+                RSJeiPlugin::refreshUnifiedDiskVisibility);
+    }
 
-    private static final ResourceLocation UID = new ResourceLocation(RSIntegrationMod.MOD_ID, "main");
+    private static final ResourceLocation UID = new ResourceLocation(RsiCore.MOD_ID, "main");
 
     @Nullable
     private static IJeiRuntime cachedRuntime;
@@ -89,8 +95,8 @@ public final class RSJeiPlugin implements IModPlugin {
     }
 
     public static void refreshUnifiedDiskVisibility() {
-        if (cachedRuntime == null || ModItems.UNIFIED_STORAGE_DISK == null) return;
-        var stacks = List.of(new ItemStack(ModItems.UNIFIED_STORAGE_DISK.get()));
+        if (cachedRuntime == null || RsiItems.UNIFIED_STORAGE_DISK == null) return;
+        var stacks = List.of(new ItemStack(RsiItems.UNIFIED_STORAGE_DISK.get()));
         if (!UnifiedDiskVisibility.visible()) {
             cachedRuntime.getIngredientManager().removeIngredientsAtRuntime(VanillaTypes.ITEM_STACK, stacks);
             unifiedDiskRemoved = true;
@@ -108,8 +114,8 @@ public final class RSJeiPlugin implements IModPlugin {
             MinecraftForge.EVENT_BUS.register(fluidContainerRuntime);
         }
         jeiRuntime.getIngredientManager().removeIngredientsAtRuntime(VanillaTypes.ITEM_STACK,
-                List.of(new ItemStack(ModItems.ALCHEMIST_INK_FLUID.get()),
-                        new ItemStack(ModItems.HUANG_LOVE_DOLL.get())));
+                List.of(new ItemStack(RsiItems.ALCHEMIST_INK_FLUID.get()),
+                        new ItemStack(RsiItems.HUANG_LOVE_DOLL.get())));
         unifiedDiskRemoved = false;
         refreshUnifiedDiskVisibility();
         if (ModList.get().isLoaded(ModIds.TETRA)) TetraWorkbenchMaterialState.refreshForJei();
@@ -245,7 +251,7 @@ public final class RSJeiPlugin implements IModPlugin {
                                 mezz.jei.api.registration.IRecipeCatalystRegistration.class)
                         .invoke(null, registration);
             } catch (ReflectiveOperationException | LinkageError exception) {
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI-JEI] 无法注册 Botania 共振魔力池催化剂", exception);
             }
         }
@@ -293,9 +299,9 @@ public final class RSJeiPlugin implements IModPlugin {
                     14,  // first inventory slot
                     36   // inventory slot count
             );
-            RSIntegrationMod.LOGGER.debug("[RSI-JEI] Registered Eidolon worktable transfer handler");
+            RsiCore.LOGGER.debug("[RSI-JEI] Registered Eidolon worktable transfer handler");
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-JEI] Failed to register Eidolon worktable transfer", e);
+            RsiCore.LOGGER.warn("[RSI-JEI] Failed to register Eidolon worktable transfer", e);
         }
     }
 
@@ -335,7 +341,7 @@ public final class RSJeiPlugin implements IModPlugin {
                         }
                     });
         } catch (ReflectiveOperationException exception) {
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-JEI] Failed to register Apotheosis library exclusion area", exception);
         }
     }
@@ -355,9 +361,9 @@ public final class RSJeiPlugin implements IModPlugin {
                             return TetraJeiSortExclusion.getGuiExtraAreas(screen);
                         }
                     });
-            RSIntegrationMod.LOGGER.debug("[RSI-Tetra] Registered JEI sort menu exclusion handler");
+            RsiCore.LOGGER.debug("[RSI-Tetra] Registered JEI sort menu exclusion handler");
         } catch (ReflectiveOperationException exception) {
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI-Tetra] Tetra workbench JEI exclusion handler unavailable", exception);
         }
     }
@@ -371,7 +377,7 @@ public final class RSJeiPlugin implements IModPlugin {
             hooks.getMethod("registerGridGuiHandler", IGuiHandlerRegistration.class)
                     .invoke(null, registration);
         } catch (ReflectiveOperationException exception) {
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI-JEI] Refined Storage GUI handler unavailable", exception);
         }
     }
@@ -406,7 +412,7 @@ public final class RSJeiPlugin implements IModPlugin {
                     registration.addGuiContainerHandler((Class) raw, handler);
                 }
             } catch (ReflectiveOperationException exception) {
-                RSIntegrationMod.LOGGER.debug(
+                RsiCore.LOGGER.debug(
                         "[RSI-JEI] BD terminal exclusion handler unavailable for {}",
                         className, exception);
             }

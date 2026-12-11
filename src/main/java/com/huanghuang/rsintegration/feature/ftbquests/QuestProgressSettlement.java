@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.feature.ftbquests;
 
-final class QuestProgressSettlement {
+public final class QuestProgressSettlement {
     private QuestProgressSettlement() {}
 
     /**

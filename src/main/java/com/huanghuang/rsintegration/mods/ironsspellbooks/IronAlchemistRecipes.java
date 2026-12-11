@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mods.ironsspellbooks;
 
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import io.redspace.ironsspellbooks.api.spells.AbstractSpell;
 import io.redspace.ironsspellbooks.item.InkItem;
 import net.minecraft.resources.ResourceLocation;
@@ -43,7 +43,7 @@ final class IronAlchemistRecipes {
                     steps.each(LongStream.rangeClosed(spell.getMinLevel(), spell.getMaxLevel()).iterator(), level -> {
                         int scrollLevel = level.intValue();
                         diagnostics.read("alchemist_scroll", spell.getClass().getName(), scrollLevel, () -> {
-                            ItemStack scroll = IronSpellBooksRecipeCatalog.scrollFor(spell, scrollLevel);
+                            ItemStack scroll = IronSpellScrollHelper.scrollFor(spell, scrollLevel);
                             Object item = inkFromScroll.invoke(null, scroll);
                             if (!(item instanceof Item ink)) return null;
                             FluidStack fluid = inkFluid(ink);
@@ -60,7 +60,7 @@ final class IronAlchemistRecipes {
                 });
             });
         } catch (ReflectiveOperationException | LinkageError failure) {
-            RSIntegrationMod.LOGGER.warn("[RSI-IronSpells] 炼金锅卷轴回收配方不可用", failure);
+            RsiCore.LOGGER.warn("[RSI-IronSpells] 炼金锅卷轴回收配方不可用", failure);
         }
     }
 

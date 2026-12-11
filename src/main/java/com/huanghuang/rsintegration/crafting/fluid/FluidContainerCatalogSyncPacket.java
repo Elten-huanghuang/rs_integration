@@ -109,6 +109,7 @@ public final class FluidContainerCatalogSyncPacket {
     }
 
     public static void register() {
+        FluidContainerCatalog.setPublishBroadcaster(FluidContainerCatalogSyncPacket::broadcast);
         NetworkHandler.CHANNEL.registerMessage(NetworkPacketIds.FLUID_CONTAINER_CATALOG_SYNC,
                 FluidContainerCatalogSyncPacket.class,
                 FluidContainerCatalogSyncPacket::encode,

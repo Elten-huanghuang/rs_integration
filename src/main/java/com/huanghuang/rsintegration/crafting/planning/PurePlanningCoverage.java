@@ -1,7 +1,9 @@
 package com.huanghuang.rsintegration.crafting.planning;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
+import com.huanghuang.rsintegration.crafting.planning.model.PlanningThreadContext;
 
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
 import net.minecraft.resources.ResourceLocation;
 
 import javax.annotation.Nullable;
@@ -24,6 +26,17 @@ public final class PurePlanningCoverage {
         public static Probe notChecked() {
             return new Probe(null, Status.NOT_CHECKED);
         }
+    }
+
+    static Probe checkGap(Probe coverage, ImmutableRecipeGraph graph,
+            ResourceLocation targetId, Map<MaterialRef, Long> stock, Map<ResourceLocation, ResourceLocation> forced,
+            PlanningPreferences preferences, Set<ResourceLocation> catalystOutputs, Set<ResourceLocation> catalystRecipes,
+            int work, long deadline) {
+        if (coverage.status() != Status.GAP || coverage.uncovered() == null) return coverage;
+        PureSupplyProof.Witness witness = PureSupplyProof.proveGap(
+                coverage.uncovered(), graph, targetId, stock, forced,
+                preferences, catalystOutputs, catalystRecipes, work, deadline);
+        return witness == null ? coverage : new Probe(coverage.uncovered(), coverage.status(), witness);
     }
 
     static Probe unprojectedDependency(ImmutableRecipeGraph graph, ResourceLocation targetId,

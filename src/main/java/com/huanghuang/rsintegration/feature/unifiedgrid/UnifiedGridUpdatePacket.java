@@ -59,7 +59,7 @@ public record UnifiedGridUpdatePacket(int containerId, UUID session, GridResourc
     public static void handle(UnifiedGridUpdatePacket packet, Supplier<NetworkEvent.Context> supplier) {
         NetworkEvent.Context context = supplier.get();
         context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> UnifiedGridClientPacketHandler.handle(packet)));
+                () -> () -> com.huanghuang.rsintegration.network.packet.ClientPacketBridge.dispatch(packet)));
         context.setPacketHandled(true);
     }
 
@@ -71,6 +71,5 @@ public record UnifiedGridUpdatePacket(int containerId, UUID session, GridResourc
         NetworkHandler.CHANNEL.registerMessage(NetworkPacketIds.UNIFIED_GRID_UPDATE, UnifiedGridUpdatePacket.class,
                 UnifiedGridUpdatePacket::encode, UnifiedGridUpdatePacket::decode, UnifiedGridUpdatePacket::handle,
                 Optional.of(NetworkDirection.PLAY_TO_CLIENT));
-        UnifiedGridActionPacket.register();
     }
 }

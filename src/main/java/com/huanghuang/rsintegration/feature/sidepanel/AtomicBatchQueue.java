@@ -8,7 +8,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 
 /** Per-key queues whose producers and drains are serialized by ConcurrentHashMap. */
-final class AtomicBatchQueue<K, V> {
+public final class AtomicBatchQueue<K, V> {
     private final ConcurrentHashMap<K, List<V>> queues = new ConcurrentHashMap<>();
 
     void add(K key, V value) {

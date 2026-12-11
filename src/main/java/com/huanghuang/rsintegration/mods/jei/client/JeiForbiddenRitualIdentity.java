@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.jei.client;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.reflection.probes.FAReflection;
 
 import net.minecraft.client.Minecraft;
@@ -32,7 +32,7 @@ final class JeiForbiddenRitualIdentity {
             Object ritual = unpackFaRitual(recipe);
             var level = Minecraft.getInstance().level;
             if (level == null) {
-                RSIntegrationMod.LOGGER.warn("[RSI-JEI-Mixin] FA ritual ID: Minecraft.level is null");
+                RsiCore.LOGGER.warn("[RSI-JEI-Mixin] FA ritual ID: Minecraft.level is null");
                 return null;
             }
 
@@ -63,15 +63,15 @@ final class JeiForbiddenRitualIdentity {
                 ResourceLocation fallback = faFingerprintMatch(registry, ritual);
                 if (fallback != null) return fallback;
 
-                RSIntegrationMod.LOGGER.warn("[RSI-JEI-Mixin] FA ritual not found ({} entries, fp={})",
+                RsiCore.LOGGER.warn("[RSI-JEI-Mixin] FA ritual not found ({} entries, fp={})",
                         registry.keySet().size(), fp);
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn("[RSI-JEI-Mixin] FA registry access failed", e);
+                RsiCore.LOGGER.warn("[RSI-JEI-Mixin] FA registry access failed", e);
                 // Fallback: try per-call fingerprint match with whatever registry we have
                 return faFingerprintMatch(null, ritual);
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-JEI-Mixin] FA ritual ID lookup failed", e);
+            RsiCore.LOGGER.warn("[RSI-JEI-Mixin] FA ritual ID lookup failed", e);
         }
         return null;
     }
@@ -100,14 +100,14 @@ final class JeiForbiddenRitualIdentity {
                     }
                 } catch (Exception e) {
                     failed++;
-                    RSIntegrationMod.LOGGER.debug("[RSI-JEI-Mixin] FA cache entry failed", e);
+                    RsiCore.LOGGER.debug("[RSI-JEI-Mixin] FA cache entry failed", e);
                 }
             }
             faCacheBuilt = true;
-            RSIntegrationMod.LOGGER.debug("[RSI-JEI-Mixin] FA fingerprint cache built: {} entries (skipped={} failed={})",
+            RsiCore.LOGGER.debug("[RSI-JEI-Mixin] FA fingerprint cache built: {} entries (skipped={} failed={})",
                     faFingerprintCache.size(), skipped, failed);
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-JEI-Mixin] FA fingerprint cache build failed", e);
+            RsiCore.LOGGER.warn("[RSI-JEI-Mixin] FA fingerprint cache build failed", e);
         }
     }
 
@@ -159,7 +159,7 @@ final class JeiForbiddenRitualIdentity {
 
             return sb.toString();
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-JEI-Mixin] FA fingerprint build failed", e);
+            RsiCore.LOGGER.debug("[RSI-JEI-Mixin] FA fingerprint build failed", e);
             return "";
         }
     }
@@ -173,7 +173,7 @@ final class JeiForbiddenRitualIdentity {
             var key = (ResourceKey<? extends Registry<?>>) regKey;
             return level.registryAccess().registryOrThrow(key);
         } catch (Exception e1) {
-            RSIntegrationMod.LOGGER.debug("[RSI-JEI-Mixin] FA registryOrThrow failed, trying RegistryManager", e1);
+            RsiCore.LOGGER.debug("[RSI-JEI-Mixin] FA registryOrThrow failed, trying RegistryManager", e1);
             try {
                 Class<?> rmClass = Class.forName("net.minecraftforge.registries.RegistryManager");
                 Field activeField = rmClass.getField("ACTIVE");
@@ -188,7 +188,7 @@ final class JeiForbiddenRitualIdentity {
                     }
                 }
             } catch (Exception e2) {
-                RSIntegrationMod.LOGGER.warn("[RSI-JEI-Mixin] FA RegistryManager fallback also failed", e2);
+                RsiCore.LOGGER.warn("[RSI-JEI-Mixin] FA RegistryManager fallback also failed", e2);
             }
         }
         return null;
@@ -264,7 +264,7 @@ final class JeiForbiddenRitualIdentity {
                 }
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-JEI-Mixin] FA fingerprint match failed", e);
+            RsiCore.LOGGER.warn("[RSI-JEI-Mixin] FA fingerprint match failed", e);
         }
         return null;
     }
@@ -282,7 +282,7 @@ final class JeiForbiddenRitualIdentity {
                         && inner.getClass().getName().startsWith("com.stal111.forbidden_arcanus")) {
                     return inner;
                 }
-            } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-JEI-Mixin] ritual method probe failed", e); }
+            } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-JEI-Mixin] ritual method probe failed", e); }
         }
         return obj;
     }

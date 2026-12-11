@@ -4,7 +4,7 @@ import org.lwjgl.glfw.GLFW;
 
 import javax.annotation.Nullable;
 
-final class PlanTreeMouseGesture<T> {
+public final class PlanTreeMouseGesture<T> {
     private static final double DRAG_THRESHOLD_SQUARED = 16.0;
     private static final PanDelta NO_MOVEMENT = new PanDelta(0.0, 0.0);
 

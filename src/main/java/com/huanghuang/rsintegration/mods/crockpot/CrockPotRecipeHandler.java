@@ -3,12 +3,12 @@ package com.huanghuang.rsintegration.mods.crockpot;
 import com.huanghuang.rsintegration.recipe.AbstractRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
@@ -114,7 +114,23 @@ public final class CrockPotRecipeHandler extends AbstractRecipeHandler {
     @Override
     public List<IngredientRef> freezeTerminalInputs(Recipe<?> recipe, List<ScaledIngredientSpec> lockedItems,
                                                   int operations) {
-        return hasCategoryConstraints(recipe) ? CrockPotCategoryPlanning.freezeTerminalInputs(recipe, lockedItems) : null;
+        if (!hasCategoryConstraints(recipe)) return null;
+        int fixed = expandRequirements(recipe).stream()
+                .mapToInt(term -> (int) term.fixed().stream().filter(spec -> !spec.isEmpty()).count())
+                .max().orElse(-1);
+        if (fixed < 0) return null;
+        var inputs = new ArrayList<IngredientRef>();
+        for (var spec : lockedItems) {
+            if (spec.isEmpty()) continue;
+            var port = com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector.projectIngredient(spec);
+            if (port == null) return null;
+            inputs.add(port);
+        }
+        for (int i = fixed; i < inputs.size(); i++) {
+            var port = inputs.get(i);
+            inputs.set(i, port.withPolicy(false, port.slotBinding()));
+        }
+        return List.copyOf(inputs);
     }
 
     /**
@@ -165,7 +181,7 @@ public final class CrockPotRecipeHandler extends AbstractRecipeHandler {
 
             return specs.isEmpty() ? null : specs;
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-CrockPot] Recipe reflection failed", e);
+            RsiCore.LOGGER.debug("[RSI-CrockPot] Recipe reflection failed", e);
             return null;
         }
     }
@@ -201,7 +217,7 @@ public final class CrockPotRecipeHandler extends AbstractRecipeHandler {
             }
             return 0;
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-CrockPot] Recipe reflection failed", e);
+            RsiCore.LOGGER.debug("[RSI-CrockPot] Recipe reflection failed", e);
             return 0;
         }
     }
@@ -212,7 +228,7 @@ public final class CrockPotRecipeHandler extends AbstractRecipeHandler {
             int level = (int) m.invoke(recipe);
             return level > 0 ? level : 4;
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-CrockPot] Recipe reflection failed", e);
+            RsiCore.LOGGER.debug("[RSI-CrockPot] Recipe reflection failed", e);
             return 4;
         }
     }
@@ -237,7 +253,7 @@ public final class CrockPotRecipeHandler extends AbstractRecipeHandler {
             }
             return count;
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-CrockPot] Recipe reflection failed", e);
+            RsiCore.LOGGER.debug("[RSI-CrockPot] Recipe reflection failed", e);
             return 0;
         }
     }
@@ -263,7 +279,7 @@ public final class CrockPotRecipeHandler extends AbstractRecipeHandler {
             }
             return 0;
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-CrockPot] Recipe reflection failed", e);
+            RsiCore.LOGGER.debug("[RSI-CrockPot] Recipe reflection failed", e);
             return 0;
         }
     }
@@ -300,10 +316,10 @@ public final class CrockPotRecipeHandler extends AbstractRecipeHandler {
                 reqNames.add(name.substring(name.lastIndexOf('.') + 1));
                 if (hasCategoryConstraint(req)) return true;
             }
-            RSIntegrationMod.LOGGER.debug("[RSI-CrockPot] hasCategoryConstraints: recipe={} requirements={} result=false",
+            RsiCore.LOGGER.debug("[RSI-CrockPot] hasCategoryConstraints: recipe={} requirements={} result=false",
                     recipe.getId(), reqNames);
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-CrockPot] hasCategoryConstraints failed for {}: {}",
+            RsiCore.LOGGER.warn("[RSI-CrockPot] hasCategoryConstraints failed for {}: {}",
                     recipe.getId(), e.toString());
         }
         return false;
@@ -320,7 +336,7 @@ public final class CrockPotRecipeHandler extends AbstractRecipeHandler {
                 if (hasCategoryConstraint(getFirst.invoke(req))) return true;
                 if (hasCategoryConstraint(getSecond.invoke(req))) return true;
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.debug("[RSI-CrockPot] Recipe reflection failed", e);
+                RsiCore.LOGGER.debug("[RSI-CrockPot] Recipe reflection failed", e);
             }
         }
         return false;
@@ -345,7 +361,7 @@ public final class CrockPotRecipeHandler extends AbstractRecipeHandler {
                 collectCategoryConstraints(req, mins, maxs);
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-CrockPot] Recipe reflection failed", e);
+            RsiCore.LOGGER.debug("[RSI-CrockPot] Recipe reflection failed", e);
         }
 
         return new float[][]{mins, maxs};
@@ -378,7 +394,7 @@ public final class CrockPotRecipeHandler extends AbstractRecipeHandler {
                 collectCategoryConstraints(getSecond.invoke(req), mins, maxs);
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-CrockPot] Recipe reflection failed", e);
+            RsiCore.LOGGER.debug("[RSI-CrockPot] Recipe reflection failed", e);
         }
     }
 
@@ -422,7 +438,7 @@ public final class CrockPotRecipeHandler extends AbstractRecipeHandler {
             }
             return acc;
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-CrockPot] expandRequirements failed", e);
+            RsiCore.LOGGER.debug("[RSI-CrockPot] expandRequirements failed", e);
             return List.of(emptyTerm());
         }
     }
@@ -483,7 +499,7 @@ public final class CrockPotRecipeHandler extends AbstractRecipeHandler {
                 }
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-CrockPot] expandReq failed for {}", name, e);
+            RsiCore.LOGGER.debug("[RSI-CrockPot] expandReq failed for {}", name, e);
             return List.of(emptyTerm());
         }
     }

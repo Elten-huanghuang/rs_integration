@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.storage.rs;
 
 import com.huanghuang.rsintegration.crafting.endpoint.InternalStorageWrite;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.storage.StorageDiagnosticCode;
 import com.huanghuang.rsintegration.storage.StorageFluidOperationResult;
 import com.huanghuang.rsintegration.storage.StorageOperationMode;
@@ -47,7 +47,7 @@ public final class RefinedStorageVoucherInsert {
                     tracker.changed(player, stored);
                 }
             } catch (RuntimeException | LinkageError trackingFailed) {
-                RSIntegrationMod.LOGGER.warn("流体凭证已入网，但 RS tracker 更新失败", trackingFailed);
+                RsiCore.LOGGER.warn("流体凭证已入网，但 RS tracker 更新失败", trackingFailed);
             }
         }
         return result;

@@ -1,7 +1,8 @@
 package com.huanghuang.rsintegration.mods.sophisticatedbackpacks;
+import com.huanghuang.rsintegration.storage.StorageBackendRuntime;
 
 import com.huanghuang.rsintegration.crafting.endpoint.InternalStorageWrite;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.storage.StorageBackendId;
 import com.huanghuang.rsintegration.storage.StorageOperationResult;
 import com.huanghuang.rsintegration.storage.StorageOperationStatus;
@@ -134,7 +135,7 @@ public final class StorageBackpackUtils {
                                           ResourceKey<Level> dimension) {
         if (player == null || player.server == null) return null;
         StorageReference reference = legacyReference(position, dimension);
-        StorageResolutionResult result = RSIntegrationMod.STORAGE_BACKENDS.registry()
+        StorageResolutionResult result = StorageBackendRuntime.global().registry()
                 .resolve(reference, player);
         return result.resolved() ? result.session().orElse(null) : null;
     }
@@ -147,7 +148,7 @@ public final class StorageBackpackUtils {
 
     public static StorageSession resolve(ServerPlayer player, StorageReference reference) {
         if (player == null || reference == null || player.server == null) return null;
-        StorageResolutionResult result = RSIntegrationMod.STORAGE_BACKENDS.registry()
+        StorageResolutionResult result = StorageBackendRuntime.global().registry()
                 .resolve(reference, player);
         return result.resolved() ? result.session().orElse(null) : null;
     }
@@ -228,7 +229,7 @@ public final class StorageBackpackUtils {
             returned = InternalStorageWrite.run(
                     () -> session.insert(player, stack.copy(), false));
         } catch (RuntimeException failure) {
-            RSIntegrationMod.LOGGER.error("[RSI-Backpack] 返还失败，不重复发放：{}", stack, failure);
+            RsiCore.LOGGER.error("[RSI-Backpack] 返还失败，不重复发放：{}", stack, failure);
             return;
         }
         ItemStack remainder = returned.remainder().orElse(ItemStack.EMPTY);

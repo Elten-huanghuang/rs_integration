@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.feature.resonance.bridge;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ArrowItem;
@@ -13,7 +13,7 @@ import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
-@Mod.EventBusSubscriber(modid = RSIntegrationMod.MOD_ID)
+@Mod.EventBusSubscriber(modid = RsiCore.MOD_ID)
 public final class ResonanceBowAmmo {
     private ResonanceBowAmmo() {}
 

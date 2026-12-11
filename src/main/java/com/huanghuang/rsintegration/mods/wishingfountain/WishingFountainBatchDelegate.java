@@ -1,14 +1,14 @@
 package com.huanghuang.rsintegration.mods.wishingfountain;
 
-import com.huanghuang.rsintegration.crafting.MaterialAccess;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
-import com.huanghuang.rsintegration.util.PlayerUtils;
+import com.huanghuang.rsintegration.storage.transfer.PlayerUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
@@ -108,7 +108,7 @@ public final class WishingFountainBatchDelegate extends AbstractBatchDelegate {
         if (!hasStorageAccess()) {
             return PreparationResult.retry("Wishing Fountain is not connected to a storage backend");
         }
-        RSIntegrationMod.LOGGER.info(
+        RsiCore.LOGGER.info(
                 "[RSI-WishingFountain] Ready recipe={} core={} inputs={} backend={}",
                 recipeId, pos, structure.inputEntities().size(),
                 storageEndpoint().session().reference());
@@ -201,11 +201,11 @@ public final class WishingFountainBatchDelegate extends AbstractBatchDelegate {
             invokeWish(recipe, level, pos);
             actionInvoked = true;
             if (!consumePlacedMaterials()) {
-                RSIntegrationMod.LOGGER.error(
+                RsiCore.LOGGER.error(
                         "[RSI-WishingFountain] Wish {} produced its output, but one or more input slots could not be cleared at {}",
                         recipe.getId(), pos);
             }
-            RSIntegrationMod.LOGGER.info(
+            RsiCore.LOGGER.info(
                     "[RSI-WishingFountain] Materials placed and wish invoked recipe={} core={} slots={}",
                     recipe.getId(), pos, materials.size());
             started = true;
@@ -213,7 +213,7 @@ public final class WishingFountainBatchDelegate extends AbstractBatchDelegate {
             forceMachineChunk(level, pos, true);
             return true;
         } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
-            RSIntegrationMod.LOGGER.error(
+            RsiCore.LOGGER.error(
                     "[RSI-WishingFountain] Failed to execute recipe {} at {}",
                     recipe == null ? "unknown" : recipe.getId(), pos, failure);
             discardPlacedMaterials();
@@ -264,7 +264,7 @@ public final class WishingFountainBatchDelegate extends AbstractBatchDelegate {
                     handler.setStackInSlot(0, ItemStack.EMPTY);
                 } catch (RuntimeException | LinkageError fallbackFailure) {
                     failure.addSuppressed(fallbackFailure);
-                    RSIntegrationMod.LOGGER.error(
+                    RsiCore.LOGGER.error(
                             "[RSI-WishingFountain] Could not clear consumed material at {}",
                             input.getBlockPos(), failure);
                 }

@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.goetydelight;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.util.Reflect;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
@@ -29,6 +29,22 @@ public final class GoetyDelightCookingPotSupport {
             "net.v_black_cat.goetydelight.block.CursedIngotPotBlockEntity";
     private static final String APOCALYPTIUM_POT_ENTITY =
             "net.v_black_cat.goetydelight.compat.goetyrevelation.block.ApocalyptiumCookingPotBlockEntity";
+
+    static {
+        registerBindingHook();
+    }
+
+    public static void registerBindingHook() {
+        com.huanghuang.rsintegration.network.binding.AltarBindingRegistry.registerRecipeMachineStateRule(
+                new com.huanghuang.rsintegration.network.binding.AltarBindingRegistry.RecipeMachineStateRule() {
+                    @Override public boolean requiresLiveState(Recipe<?> recipe) {
+                        return isNecroticRecipe(recipe);
+                    }
+                    @Override public boolean accepts(BlockEntity be, Recipe<?> recipe) {
+                        return acceptsRecipe(be, recipe);
+                    }
+                });
+    }
 
     private GoetyDelightCookingPotSupport() {}
 
@@ -103,7 +119,7 @@ public final class GoetyDelightCookingPotSupport {
             Object value = method.invoke(blockEntity);
             return value instanceof IItemHandlerModifiable handler ? cookingSlots(handler) : null;
         } catch (ReflectiveOperationException | RuntimeException exception) {
-            RSIntegrationMod.LOGGER.debug("[RSI-GoetyDelight] 无法读取金属锅库存", exception);
+            RsiCore.LOGGER.debug("[RSI-GoetyDelight] 无法读取金属锅库存", exception);
             return null;
         }
     }

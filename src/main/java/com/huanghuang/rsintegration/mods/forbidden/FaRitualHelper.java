@@ -3,9 +3,9 @@ package com.huanghuang.rsintegration.mods.forbidden;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import java.lang.reflect.Field;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
-import com.huanghuang.rsintegration.crafting.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
 import com.huanghuang.rsintegration.reflection.probes.FAReflection;
 import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.util.Reflect;
@@ -22,7 +22,7 @@ import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraftforge.items.ItemHandlerHelper;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftStorageEndpoints;
 import net.minecraft.core.Direction;
 import net.minecraft.core.NonNullList;
 import net.minecraft.core.Registry;
@@ -72,11 +72,11 @@ public final class FaRitualHelper {
             // FA is optional. Cache its absence so ordinary recipe planning
             // never repeats a failing class-loader lookup.
             faRegistryUnavailable = true;
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI-FA] Forbidden Arcanus is not present; ritual integration disabled");
         } catch (ReflectiveOperationException | LinkageError ex) {
             faRegistryUnavailable = true;
-            RSIntegrationMod.LOGGER.warn("[RSI-FA] Failed to initialize ritual registry integration", ex);
+            RsiCore.LOGGER.warn("[RSI-FA] Failed to initialize ritual registry integration", ex);
         }
         return cachedFaRitualKey;
     }
@@ -123,10 +123,10 @@ public final class FaRitualHelper {
                     foundTier = true;
                     Comparable<?> val = state.getValue(prop);
                     if (val instanceof Number n) {
-                        RSIntegrationMod.LOGGER.debug("[RSI-FA] getForgeTier blockstate → {}", n.intValue());
+                        RsiCore.LOGGER.debug("[RSI-FA] getForgeTier blockstate → {}", n.intValue());
                         return n.intValue();
                     } else {
-                        RSIntegrationMod.LOGGER.debug("[RSI-FA] getForgeTier blockstate 'tier' value is not Number: {} (type={})",
+                        RsiCore.LOGGER.debug("[RSI-FA] getForgeTier blockstate 'tier' value is not Number: {} (type={})",
                                 val, val != null ? val.getClass().getName() : "null");
                     }
                 }
@@ -139,11 +139,11 @@ public final class FaRitualHelper {
                     props.append(prop.getName()).append("=").append(state.getValue(prop));
                 }
                 ResourceLocation blockId = ForgeRegistries.BLOCKS.getKey(state.getBlock());
-                RSIntegrationMod.LOGGER.debug("[RSI-FA] getForgeTier blockstate has NO 'tier' property. block={} props=[{}]",
+                RsiCore.LOGGER.debug("[RSI-FA] getForgeTier blockstate has NO 'tier' property. block={} props=[{}]",
                         blockId, props.toString());
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-FA] getForgeTier blockstate probe failed", e);
+            RsiCore.LOGGER.debug("[RSI-FA] getForgeTier blockstate probe failed", e);
         }
 
         // 2. Try BlockEntity.getTier() / getForgeTier() (older FA versions)
@@ -158,12 +158,12 @@ public final class FaRitualHelper {
                 if (getTier != null) {
                     Object val = getTier.invoke(be);
                     if (val instanceof Number n) {
-                        RSIntegrationMod.LOGGER.debug("[RSI-FA] getForgeTier method → {}", n.intValue());
+                        RsiCore.LOGGER.debug("[RSI-FA] getForgeTier method → {}", n.intValue());
                         return n.intValue();
                     }
                 }
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.debug("[RSI-FA] getForgeTier method probe failed", e);
+                RsiCore.LOGGER.debug("[RSI-FA] getForgeTier method probe failed", e);
             }
 
             // 3. Try tier / forgeTier field directly (older FA versions)
@@ -175,11 +175,11 @@ public final class FaRitualHelper {
                 if (f != null) {
                     f.setAccessible(true);
                     int v = f.getInt(be);
-                    RSIntegrationMod.LOGGER.debug("[RSI-FA] getForgeTier field → {}", v);
+                    RsiCore.LOGGER.debug("[RSI-FA] getForgeTier field → {}", v);
                     return v;
                 }
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.debug("[RSI-FA] getForgeTier field probe failed", e);
+                RsiCore.LOGGER.debug("[RSI-FA] getForgeTier field probe failed", e);
             }
 
             // 4. FA 2.2.x: ValueNotifier<HephaestusForgeLevel> forgeLevel
@@ -188,30 +188,30 @@ public final class FaRitualHelper {
                 if (flField != null) {
                     flField.setAccessible(true);
                     Object notifier = flField.get(be);
-                    RSIntegrationMod.LOGGER.debug("[RSI-FA] getForgeTier forgeLevel field found, notifier={}", notifier);
+                    RsiCore.LOGGER.debug("[RSI-FA] getForgeTier forgeLevel field found, notifier={}", notifier);
                     if (notifier != null) {
                         // ValueNotifier.get() → HephaestusForgeLevel (implements IntSupplier)
                         Object level = notifier.getClass().getMethod("get").invoke(notifier);
-                        RSIntegrationMod.LOGGER.debug("[RSI-FA] getForgeTier ValueNotifier.get() → {}", level);
+                        RsiCore.LOGGER.debug("[RSI-FA] getForgeTier ValueNotifier.get() → {}", level);
                         if (level != null) {
                             int result = (int) level.getClass().getMethod("getAsInt").invoke(level);
-                            RSIntegrationMod.LOGGER.debug("[RSI-FA] getForgeTier HephaestusForgeLevel.getAsInt() → {}", result);
+                            RsiCore.LOGGER.debug("[RSI-FA] getForgeTier HephaestusForgeLevel.getAsInt() → {}", result);
                             return result;
                         }
                     }
                 } else {
-                    RSIntegrationMod.LOGGER.debug("[RSI-FA] getForgeTier forgeLevel field NOT FOUND on {}", FAReflection.hephaestusForgeBEClass.getName());
+                    RsiCore.LOGGER.debug("[RSI-FA] getForgeTier forgeLevel field NOT FOUND on {}", FAReflection.hephaestusForgeBEClass.getName());
                 }
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.debug("[RSI-FA] getForgeTier forgeLevel probe failed", e);
+                RsiCore.LOGGER.debug("[RSI-FA] getForgeTier forgeLevel probe failed", e);
             }
         } else {
-            RSIntegrationMod.LOGGER.debug("[RSI-FA] getForgeTier BE check skipped: be={} beClass={} isInstance={}",
+            RsiCore.LOGGER.debug("[RSI-FA] getForgeTier BE check skipped: be={} beClass={} isInstance={}",
                     be != null ? be.getClass().getName() : "null",
                     FAReflection.hephaestusForgeBEClass != null ? FAReflection.hephaestusForgeBEClass.getName() : "null",
                     be != null && FAReflection.hephaestusForgeBEClass != null ? FAReflection.hephaestusForgeBEClass.isInstance(be) : false);
         }
-        RSIntegrationMod.LOGGER.debug("[RSI-FA] getForgeTier FALLBACK → 1");
+        RsiCore.LOGGER.debug("[RSI-FA] getForgeTier FALLBACK → 1");
         return 1;
     }
 
@@ -248,7 +248,7 @@ public final class FaRitualHelper {
                 if (value instanceof Number number) return number.intValue();
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-FA] Upgrade tier accessor failed: {}", getterName, e);
+            RsiCore.LOGGER.debug("[RSI-FA] Upgrade tier accessor failed: {}", getterName, e);
         }
         try {
             Field field = Reflect.findField(
@@ -258,7 +258,7 @@ public final class FaRitualHelper {
                 if (value instanceof Number number) return number.intValue();
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-FA] Upgrade tier field failed: {}", fieldName, e);
+            RsiCore.LOGGER.debug("[RSI-FA] Upgrade tier field failed: {}", fieldName, e);
         }
         return -1;
     }
@@ -306,7 +306,7 @@ public final class FaRitualHelper {
                 }
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-FA] Failed to collect enhancer modifiers", e);
+            RsiCore.LOGGER.warn("[RSI-FA] Failed to collect enhancer modifiers", e);
         }
         return modifiers;
     }
@@ -341,7 +341,7 @@ public final class FaRitualHelper {
             int curBlood  = (int) Reflect.getMethodOrThrow(FAReflection.essencesDefinitionClass, "blood", "blood").invoke(curEssences);
             int curExp    = (int) Reflect.getMethodOrThrow(FAReflection.essencesDefinitionClass, "experience", "experience").invoke(curEssences);
 
-            RSIntegrationMod.LOGGER.debug("[RSI-FA] Essence check: a={}/{}, s={}/{}, b={}/{}, e={}/{}",
+            RsiCore.LOGGER.debug("[RSI-FA] Essence check: a={}/{}, s={}/{}, b={}/{}, e={}/{}",
                     curAureal, reqAureal, curSouls, reqSouls, curBlood, reqBlood, curExp, reqExp);
 
             boolean ok = true;
@@ -367,7 +367,7 @@ public final class FaRitualHelper {
             }
             return ok;
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.error("[RSI-FA] Essence check failed", e);
+            RsiCore.LOGGER.error("[RSI-FA] Essence check failed", e);
             CraftChatNotifier.sendError(player, Component.translatable("rsi.fa.error.essence_check_failed"));
             return false;
         }
@@ -388,7 +388,7 @@ public final class FaRitualHelper {
                 }
             });
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.error("[RSI-FA] Failed to find pedestals", e);
+            RsiCore.LOGGER.error("[RSI-FA] Failed to find pedestals", e);
             return null;
         }
         return result;
@@ -409,7 +409,7 @@ public final class FaRitualHelper {
                 return cachedMainSlot;
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-FA] MAIN_SLOT lookup failed", e);
+            RsiCore.LOGGER.debug("[RSI-FA] MAIN_SLOT lookup failed", e);
         }
         return 0;
     }
@@ -421,7 +421,7 @@ public final class FaRitualHelper {
                     new Class<?>[]{int.class, ItemStack.class});
             if (m != null) { m.invoke(be, slot, stack); return; }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-FA] S1 setStack({}) failed", slot, e);
+            RsiCore.LOGGER.warn("[RSI-FA] S1 setStack({}) failed", slot, e);
         }
         // Strategy 2: setStackInSlot (MCP mapped name)
         try {
@@ -429,7 +429,7 @@ public final class FaRitualHelper {
                     new Class<?>[]{int.class, ItemStack.class});
             if (m != null) { m.invoke(be, slot, stack); return; }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-FA] S2 setStackInSlot({}) failed", slot, e);
+            RsiCore.LOGGER.warn("[RSI-FA] S2 setStackInSlot({}) failed", slot, e);
         }
         // Strategy 3: setItem (Mojang mapped name)
         try {
@@ -437,7 +437,7 @@ public final class FaRitualHelper {
                     new Class<?>[]{int.class, ItemStack.class});
             if (m != null) { m.invoke(be, slot, stack); return; }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-FA] S3 setItem({}) failed", slot, e);
+            RsiCore.LOGGER.warn("[RSI-FA] S3 setItem({}) failed", slot, e);
         }
         // Strategy 4: Forge IItemHandler capability
         try {
@@ -455,7 +455,7 @@ public final class FaRitualHelper {
                 return;
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-FA] S4 IItemHandler set({}) failed", slot, e);
+            RsiCore.LOGGER.warn("[RSI-FA] S4 IItemHandler set({}) failed", slot, e);
         }
         // Strategy 5: itemStackHandler field
         try {
@@ -472,7 +472,7 @@ public final class FaRitualHelper {
                 }
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-FA] S5 itemStackHandler field({}) failed", slot, e);
+            RsiCore.LOGGER.warn("[RSI-FA] S5 itemStackHandler field({}) failed", slot, e);
         }
         // Strategy 6: inventory / items NonNullList field
         try {
@@ -485,9 +485,9 @@ public final class FaRitualHelper {
                 return;
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-FA] S6 inventory field({}) failed", slot, e);
+            RsiCore.LOGGER.warn("[RSI-FA] S6 inventory field({}) failed", slot, e);
         }
-        RSIntegrationMod.LOGGER.warn("[RSI-FA] All slot strategies failed for set slot {}", slot);
+        RsiCore.LOGGER.warn("[RSI-FA] All slot strategies failed for set slot {}", slot);
     }
 
     static ItemStack getForgeSlot(Object be, int slot) {
@@ -497,7 +497,7 @@ public final class FaRitualHelper {
                     new Class<?>[]{int.class});
             if (m != null) return (ItemStack) m.invoke(be, slot);
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-FA] S1 getStack({}) failed", slot, e);
+            RsiCore.LOGGER.warn("[RSI-FA] S1 getStack({}) failed", slot, e);
         }
         // Strategy 2: getStackInSlot (MCP mapped name)
         try {
@@ -505,7 +505,7 @@ public final class FaRitualHelper {
                     new Class<?>[]{int.class});
             if (m != null) return (ItemStack) m.invoke(be, slot);
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-FA] S2 getStackInSlot({}) failed", slot, e);
+            RsiCore.LOGGER.warn("[RSI-FA] S2 getStackInSlot({}) failed", slot, e);
         }
         // Strategy 3: getItem (Mojang mapped name)
         try {
@@ -513,7 +513,7 @@ public final class FaRitualHelper {
                     new Class<?>[]{int.class});
             if (m != null) return (ItemStack) m.invoke(be, slot);
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-FA] S3 getItem({}) failed", slot, e);
+            RsiCore.LOGGER.warn("[RSI-FA] S3 getItem({}) failed", slot, e);
         }
         // Strategy 4: Forge IItemHandler capability
         try {
@@ -527,7 +527,7 @@ public final class FaRitualHelper {
                 if (slot < ih.getSlots()) return ih.getStackInSlot(slot);
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-FA] S4 IItemHandler get({}) failed", slot, e);
+            RsiCore.LOGGER.warn("[RSI-FA] S4 IItemHandler get({}) failed", slot, e);
         }
         // Strategy 5: itemStackHandler field
         try {
@@ -540,7 +540,7 @@ public final class FaRitualHelper {
                 }
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-FA] S5 itemStackHandler field({}) failed", slot, e);
+            RsiCore.LOGGER.warn("[RSI-FA] S5 itemStackHandler field({}) failed", slot, e);
         }
         // Strategy 6: inventory / items NonNullList field
         try {
@@ -552,7 +552,7 @@ public final class FaRitualHelper {
                 if (slot < list.size()) return list.get(slot);
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-FA] S6 inv field({}) failed", slot, e);
+            RsiCore.LOGGER.warn("[RSI-FA] S6 inv field({}) failed", slot, e);
         }
         return ItemStack.EMPTY;
     }
@@ -564,13 +564,13 @@ public final class FaRitualHelper {
         try {
             Method m = Reflect.findMethod(obj.getClass(), methodName, new Class<?>[0]);
             if (m == null) {
-                RSIntegrationMod.LOGGER.debug("[RSI-FA] invoke: method not found {}.{}",
+                RsiCore.LOGGER.debug("[RSI-FA] invoke: method not found {}.{}",
                         obj.getClass().getName(), methodName);
                 return null;
             }
             return m.invoke(obj);
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-FA] invoke failed: {}.{} —", obj.getClass().getName(), methodName, e);
+            RsiCore.LOGGER.debug("[RSI-FA] invoke failed: {}.{} —", obj.getClass().getName(), methodName, e);
             return null;
         }
     }
@@ -581,13 +581,13 @@ public final class FaRitualHelper {
         try {
             Method m = Reflect.findMethod(obj.getClass(), methodName, new Class<?>[0]);
             if (m == null) {
-                RSIntegrationMod.LOGGER.debug("[RSI-FA] invokeList: method not found {}.{}",
+                RsiCore.LOGGER.debug("[RSI-FA] invokeList: method not found {}.{}",
                         obj.getClass().getName(), methodName);
                 return null;
             }
             return (List<?>) m.invoke(obj);
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-FA] invokeList failed: {}.{} —", obj.getClass().getName(), methodName, e);
+            RsiCore.LOGGER.debug("[RSI-FA] invokeList failed: {}.{} —", obj.getClass().getName(), methodName, e);
             return null;
         }
     }
@@ -610,19 +610,19 @@ public final class FaRitualHelper {
         try {
             Method m = Reflect.findMethod(FAReflection.ritualManagerClass, "getValidRitual", new Class<?>[0]);
             if (m != null) return m.invoke(ritualManager);
-        } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-Fa] reflection probe failed", e); }
+        } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Fa] reflection probe failed", e); }
         try {
             Method m = Reflect.findMethod(FAReflection.ritualManagerClass, "getRitual", new Class<?>[0]);
             if (m != null) return m.invoke(ritualManager);
-        } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-Fa] reflection probe failed", e); }
+        } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Fa] reflection probe failed", e); }
         try {
             Field f = Reflect.findField(FAReflection.ritualManagerClass, "validRitual").orElse(null);
             if (f != null) { f.setAccessible(true); return f.get(ritualManager); }
-        } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-Fa] reflection probe failed", e); }
+        } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Fa] reflection probe failed", e); }
         try {
             Field f = Reflect.findField(FAReflection.ritualManagerClass, "ritual").orElse(null);
             if (f != null) { f.setAccessible(true); return f.get(ritualManager); }
-        } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-Fa] reflection probe failed", e); }
+        } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Fa] reflection probe failed", e); }
         return null;
     }
 
@@ -648,7 +648,7 @@ public final class FaRitualHelper {
     static StarterResult findRitualStarterItem(MaterialAccess access, ServerPlayer player,
                                                 @Nullable CraftStorageEndpoint endpoint) {
         if (FAReflection.ritualStarterItemClass == null) {
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-FA] RitualStarterItem class is unavailable; cannot validate forge ritual starters");
             return StarterResult.EMPTY;
         }
@@ -667,7 +667,7 @@ public final class FaRitualHelper {
                             .extractedStacks().stream()
                             .findFirst().map(ItemStack::copy).orElse(ItemStack.EMPTY);
                     if (!extracted.isEmpty()) return new StarterResult(extracted, endpoint);
-                    RSIntegrationMod.LOGGER.warn(
+                    RsiCore.LOGGER.warn(
                             "[RSI-FA] RitualStarterItem {} exists in storage but extraction failed",
                             itemKey(candidate));
                 }
@@ -691,7 +691,7 @@ public final class FaRitualHelper {
                     "canStartRitual", "canStartRitual", ItemStack.class)
                     .invoke(probe.getItem(), probe);
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-FA] Failed to evaluate RitualStarterItem {}: {}",
                     itemKey(stack), e.toString());
             return false;
@@ -713,7 +713,7 @@ public final class FaRitualHelper {
             return false;
         }
         if (canStartRitual(stack)) return true;
-        RSIntegrationMod.LOGGER.warn(
+        RsiCore.LOGGER.warn(
                 "[RSI-FA] Ignoring unusable RitualStarterItem {} from {} "
                         + "(remaining uses or reflection check failed)",
                 itemKey(stack), source);
@@ -750,7 +750,7 @@ public final class FaRitualHelper {
                             .invoke(item, starterStack, remaining - 1);
                 }
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn("[RSI-FA] consume BD RitualStarterItem failed", e);
+                RsiCore.LOGGER.warn("[RSI-FA] consume BD RitualStarterItem failed", e);
             }
         }
         returnStarterToSource(access, starterStack, player, endpoint);
@@ -797,7 +797,7 @@ public final class FaRitualHelper {
             ItemStack stack = new ItemStack(faForgeBlockItem);
             return (ItemStack) faSetTierOnStack.invoke(null, stack, upgradedTier);
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-FA] Upgrade output failed", e);
+            RsiCore.LOGGER.debug("[RSI-FA] Upgrade output failed", e);
             return ItemStack.EMPTY;
         }
     }
@@ -818,7 +818,7 @@ public final class FaRitualHelper {
                 }
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-FA] Fallback output failed for {}", recipeId, e);
+            RsiCore.LOGGER.debug("[RSI-FA] Fallback output failed for {}", recipeId, e);
         }
         return ItemStack.EMPTY;
     }
@@ -839,7 +839,7 @@ public final class FaRitualHelper {
                 }
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-FA] Scan failed", e);
+            RsiCore.LOGGER.debug("[RSI-FA] Scan failed", e);
         }
         return null;
     }
@@ -865,8 +865,8 @@ public final class FaRitualHelper {
                 Method getFrom = Reflect.findMethod(result.getClass(), "getRequiredTier", new Class<?>[0]);
                 Method getTo = Reflect.findMethod(result.getClass(), "getUpgradedTier", new Class<?>[0]);
                 int from = 0, to = 0;
-                try { if (getFrom != null) from = (int) getFrom.invoke(result); } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-Fa] reflection probe failed", e); }
-                try { if (getTo != null) to = (int) getTo.invoke(result); } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-Fa] reflection probe failed", e); }
+                try { if (getFrom != null) from = (int) getFrom.invoke(result); } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Fa] reflection probe failed", e); }
+                try { if (getTo != null) to = (int) getTo.invoke(result); } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Fa] reflection probe failed", e); }
                 output = makeFaUpgradeOutput(to);
                 if (!output.isEmpty()) return new FaRitualWrapper(recipeId, ritual, output, from, to);
             }
@@ -878,7 +878,7 @@ public final class FaRitualHelper {
 
             return new FaRitualWrapper(recipeId, ritual, output);
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-FA] wrapFaRitual failed for {}", recipeId, e);
+            RsiCore.LOGGER.debug("[RSI-FA] wrapFaRitual failed for {}", recipeId, e);
             return null;
         }
     }

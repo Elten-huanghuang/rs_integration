@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mods.farmersdelight;
 
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
@@ -69,7 +69,7 @@ final class ArcaneStoveSupport {
             Object value = blockEntity.getClass().getMethod("getItems").invoke(blockEntity);
             return value instanceof ItemStackHandler handler ? handler : null;
         } catch (ReflectiveOperationException | LinkageError e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-ArcaneStove] getItems probe failed", e);
+            RsiCore.LOGGER.debug("[RSI-ArcaneStove] getItems probe failed", e);
             return null;
         }
     }
@@ -88,7 +88,7 @@ final class ArcaneStoveSupport {
                     Entity.class, ItemStack.class, int.class);
             return Boolean.TRUE.equals(method.invoke(blockEntity, player, input, cookTicks));
         } catch (ReflectiveOperationException | RuntimeException e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-ArcaneStove] placeFood probe failed", e);
+            RsiCore.LOGGER.debug("[RSI-ArcaneStove] placeFood probe failed", e);
             return false;
         }
     }
@@ -187,7 +187,7 @@ final class ArcaneStoveSupport {
             if (!(result instanceof InteractionResult)) return false;
             return permanent(blockEntity) != wasPermanent || remainingBurnTicks(blockEntity) > before;
         } catch (IllegalAccessException | InvocationTargetException | RuntimeException e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-ArcaneStove] native use invocation failed", e);
+            RsiCore.LOGGER.debug("[RSI-ArcaneStove] native use invocation failed", e);
             return false;
         } finally {
             player.setItemInHand(hand, original);

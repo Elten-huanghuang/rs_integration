@@ -1,13 +1,7 @@
 package com.huanghuang.rsintegration.recipe;
 
-import com.huanghuang.rsintegration.crafting.recipe.RecipeOutputIdentity;
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.crafting.fluid.FluidContainerRecipe;
-import com.huanghuang.rsintegration.crafting.fluid.FluidContainerRecipeHandler;
-import com.huanghuang.rsintegration.crafting.planning.PlanningThreadContext;
-import com.huanghuang.rsintegration.mods.vanilla.SmithingRecipeHandler;
-import com.huanghuang.rsintegration.mods.vanilla.VanillaMachineRecipeHandler;
-import com.huanghuang.rsintegration.mods.vanilla.brewing.VanillaBrewingRecipeHandler;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.crafting.planning.model.PlanningThreadContext;
 import com.huanghuang.rsintegration.util.Reflect;
 import com.mojang.logging.LogUtils;
 import net.minecraft.core.RegistryAccess;
@@ -60,14 +54,17 @@ public final class ModRecipeHandlers {
 
     static {
         HANDLERS.add(new GenericRecipeHandler());
-        HANDLERS.add(new VanillaMachineRecipeHandler());
-        HANDLERS.add(new SmithingRecipeHandler());
-        SmithingRecipeHandler.registerTrimTargets();
-        HANDLERS.add(new VanillaBrewingRecipeHandler());
-        HANDLERS.add(new FluidContainerRecipeHandler());
         for (ModRecipeHandler handler : HANDLERS) {
             if (handler.cacheByRecipeClass()) CLASS_HANDLERS.add(handler);
         }
+    }
+
+    public static boolean isBindingCompatible(Recipe<?> recipe, ModType type, @Nullable String blockKey) {
+        ModRecipeHandler handler = claimFor(recipe).winner();
+        if (handler == null || handler.modType(recipe) == ModType.GENERIC) {
+            handler = handlerFor(type);
+        }
+        return handler == null || handler.isCompatibleBinding(recipe, blockKey);
     }
 
     public record Claim(@Nullable ModRecipeHandler winner,
@@ -85,6 +82,13 @@ public final class ModRecipeHandlers {
      * Register a mod recipe handler. Call during mod construction from
      * {@code IModIntegration.registerRecipeHandler()}.
      */
+    public static void registerIfAbsent(ModRecipeHandler handler) {
+        for (ModRecipeHandler existing : HANDLERS) {
+            if (existing.getClass() == handler.getClass()) return;
+        }
+        register(handler);
+    }
+
     public static void register(ModRecipeHandler handler) {
         HANDLERS.add(handler);
         if (handler.cacheByRecipeClass()) CLASS_HANDLERS.add(handler);
@@ -154,7 +158,7 @@ public final class ModRecipeHandlers {
     /** 只有固定的内置处理器允许复用磁盘上的静态配方投影。 */
     public static boolean usesStaticVanillaHandler(Recipe<?> recipe) {
         var winner = claimFor(recipe).winner();
-        return winner instanceof GenericRecipeHandler || winner instanceof VanillaMachineRecipeHandler;
+        return winner != null && winner.isStaticVanillaHandler();
     }
 
     /** Clear recipe-result caches. Called on /reload so new recipes take effect. */
@@ -443,9 +447,12 @@ public final class ModRecipeHandlers {
     // ── 副产物提取 ───────────────────────────────────────────────
 
     public static List<ItemStack> tryGetSecondaryOutputs(@Nullable Recipe<?> recipe, RegistryAccess access) {
-        if (recipe instanceof FluidContainerRecipe conversion) return conversion.secondaryOutputs();
+        if (recipe == null) return new ArrayList<>();
+        ModRecipeHandler winner = claimFor(recipe).winner();
+        if (winner != null && winner.hasCustomSecondaryOutputs(recipe)) {
+            return winner.getSecondaryOutputs(recipe, access);
+        }
         List<ItemStack> results = new ArrayList<>();
-        if (recipe == null) return results;
 
         Set<Object> seen = Collections.newSetFromMap(new IdentityHashMap<>());
         // 网格配方要用实际合成网格计算剩余物。
@@ -459,7 +466,7 @@ public final class ModRecipeHandlers {
             // 全量产物可能包含主产物；调用方已单独计入主产物。
             try {
                 ItemStack primary = RecipeOutputIdentity.resolveDeclaredOutput(
-                        recipe, tryGetUncachedResultItem(recipe, access));
+                        recipe, tryGetUncachedResultItem(recipe, access), claimFor(recipe).winner());
                 appendSecondaryStacks(outputs, primary, results);
             } catch (RuntimeException failure) {
                 RESULT_LOGGER.debug("[RSI-Handler] Could not resolve the primary output for {}", recipe.getClass(), failure);

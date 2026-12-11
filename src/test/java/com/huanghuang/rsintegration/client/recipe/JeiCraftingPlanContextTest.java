@@ -1,4 +1,5 @@
 package com.huanghuang.rsintegration.client.recipe;
+import com.huanghuang.rsintegration.client.recipe.screen.JeiCraftingPlanContext;
 
 import org.junit.jupiter.api.Test;
 

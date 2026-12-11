@@ -2,7 +2,7 @@ package com.huanghuang.rsintegration.crafting.plan.server;
 
 import net.minecraftforge.network.NetworkEvent;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.plan.PlanInventoryUpdatePacket;
 import com.huanghuang.rsintegration.crafting.plan.PlanInventoryWatchPacket;
@@ -10,14 +10,13 @@ import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.PreviewInventoryModel;
 import com.huanghuang.rsintegration.api.RSICraftingMaterialSources;
 import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
 import com.huanghuang.rsintegration.crafting.MaterialSources;
 import com.huanghuang.rsintegration.crafting.MaterialSourceSelection;
-import com.huanghuang.rsintegration.crafting.batch.CraftPlanningRuntime;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftStorageEndpoints;
 import com.huanghuang.rsintegration.crafting.planning.PlanCache.PublishedPlan;
 import com.huanghuang.rsintegration.crafting.planning.PlanningStateValidator;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
@@ -93,7 +92,7 @@ public final class PreviewInventorySyncManager {
             return next;
         } catch (IllegalArgumentException unsupported) {
             // 旧/特殊图若无法给出完整初始材料表，继续使用原预览，不能猜测材料分配。
-            RSIntegrationMod.LOGGER.debug("[RSI-preview] Inventory projection unavailable", unsupported);
+            RsiCore.LOGGER.debug("[RSI-preview] Inventory projection unavailable", unsupported);
             return null;
         }
     }
@@ -107,11 +106,17 @@ public final class PreviewInventorySyncManager {
         context.setPacketHandled(true);
     }
 
+    private static volatile java.util.function.BiFunction<UUID, Long, PublishedPlan> retainedPlanLookup = (u, id) -> null;
+
+    public static void installRetainedPlanLookup(java.util.function.BiFunction<UUID, Long, PublishedPlan> lookup) {
+        if (lookup != null) retainedPlanLookup = lookup;
+    }
+
     public static void watch(ServerPlayer player, PlanInventoryWatchPacket packet) {
         if (!enabled()) return;
         watch(player.getUUID(), packet, player.getServer().getTickCount(),
                 update -> NetworkHandler.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), update),
-                () -> CraftPlanningRuntime.publishedPlan(player.getUUID(), packet.requestId()));
+                () -> retainedPlanLookup.apply(player.getUUID(), packet.requestId()));
     }
 
     static void watch(UUID playerId, PlanInventoryWatchPacket packet, int tick,
@@ -181,7 +186,7 @@ public final class PreviewInventorySyncManager {
 
     @SubscribeEvent
     public static void onServerTick(TickEvent.ServerTickEvent event) {
-        if (event.phase != TickEvent.Phase.END) return;
+        if (event.phase != TickEvent.Phase.END || SESSIONS.isEmpty()) return;
         int tick = event.getServer().getTickCount();
         int poll = RSIntegrationConfig.serverInt(RSIntegrationConfig.CRAFTING_PREVIEW_INVENTORY_POLL_TICKS);
         int pending = RSIntegrationConfig.serverInt(RSIntegrationConfig.CRAFTING_PREVIEW_INVENTORY_PENDING_TICKS);
@@ -204,7 +209,7 @@ public final class PreviewInventorySyncManager {
                 state.unavailable();
                 state.send(PreviewInventoryModel.Status.UNAVAILABLE, packet -> NetworkHandler.CHANNEL.send(
                         PacketDistributor.PLAYER.with(() -> player), packet));
-                RSIntegrationMod.LOGGER.debug("[RSI-preview] Inventory update failed", failure);
+                RsiCore.LOGGER.debug("[RSI-preview] Inventory update failed", failure);
             }
         }
     }
@@ -251,6 +256,7 @@ public final class PreviewInventorySyncManager {
         long bindingGeneration;
         int lastUsedTick;
         int lastPollTick;
+        int lastInventoryTimesChanged = Integer.MIN_VALUE;
         boolean full;
         boolean invalidated;
         boolean available;
@@ -325,8 +331,11 @@ public final class PreviewInventorySyncManager {
                 send(PreviewInventoryModel.Status.UNAVAILABLE, sender);
                 return;
             }
-            if (poll || full || !pending.isEmpty() || derivedDirty) {
-                // 背包没有统一原生通知；仅在对账间隔或相关网络变化时读取，不能重复扫描网络。
+            var inv = player.getInventory();
+            boolean invChanged = inv == null ? !pending.isEmpty() : inv.getTimesChanged() != lastInventoryTimesChanged;
+            if (poll || full || derivedDirty || invChanged) {
+                if (inv != null) lastInventoryTimesChanged = inv.getTimesChanged();
+                // 背包没有统一原生通知；仅在对账间隔或背包自身变动时读取，避免无关网络增量重复扫背包与 Curios。
                 Map<IngredientKey, Long> fresh = new HashMap<>();
                 try (MaterialSourceSelection.Scope ignored = materialSources.enter()) {
                     MaterialSources.countInventoryForTypes(player, model.itemTypes()).forEach((key, amount) -> {
@@ -455,15 +464,19 @@ public final class PreviewInventorySyncManager {
                 StorageItemChangeListener listener = new StorageItemChangeListener() {
                     @Override public void onChanged(ItemStack stack, long amount) {
                         if (generation != bindingGeneration || watchId == 0 || stack.isEmpty()) return;
-                        IngredientKey key = IngredientKey.of(stack);
-                        if (model.tracks(key)) pending.put(key, Math.max(0L, amount));
+                        if (model.itemTypes().contains(stack.getItem())) {
+                            IngredientKey key = IngredientKey.of(stack);
+                            if (model.tracks(key)) pending.put(key, Math.max(0L, amount));
+                        }
                         if (watchesContainers && stack.is(Items.BUCKET)) derivedDirty = true;
                     }
 
                     @Override public void onFluidChanged(FluidStack stack, long amount) {
                         if (generation != bindingGeneration || watchId == 0 || stack.isEmpty()) return;
-                        IngredientKey key = fluidKeys.get(StorageFluidKey.fromStack(boundReference.backendId(), stack));
-                        if (key != null) pending.put(key, Math.max(0L, amount));
+                        if (!fluidKeys.isEmpty()) {
+                            IngredientKey key = fluidKeys.get(StorageFluidKey.fromStack(boundReference.backendId(), stack));
+                            if (key != null) pending.put(key, Math.max(0L, amount));
+                        }
                         if (watchesContainers && (stack.getFluid() == Fluids.WATER || stack.getFluid() == Fluids.LAVA)) derivedDirty = true;
                     }
 
@@ -476,7 +489,7 @@ public final class PreviewInventorySyncManager {
                     subscription = resolved.session().subscribeItemChanges(listener).orElse(null);
                 } catch (RuntimeException | LinkageError failure) {
                     subscription = null;
-                    RSIntegrationMod.LOGGER.debug("[RSI-preview] Falling back to inventory polling", failure);
+                    RsiCore.LOGGER.debug("[RSI-preview] Falling back to inventory polling", failure);
                 }
                 snapshot(player, resolved);
             } else available = true;
@@ -525,7 +538,7 @@ public final class PreviewInventorySyncManager {
         }
 
         void send(PreviewInventoryModel.Status status, Consumer<PlanInventoryUpdatePacket> sender) {
-            var entries = available ? model.drain(full) : List.<PlanInventoryUpdatePacket.Entry>of();
+            var entries = available ? PlanInventoryUpdatePacket.entries(model.drain(full)) : List.<PlanInventoryUpdatePacket.Entry>of();
             if (!full && entries.isEmpty() && status == lastStatus) return;
             for (var packet : PlanInventoryUpdatePacket.split(requestId, watchId, ++sequence, full, status, entries)) sender.accept(packet);
             full = false;

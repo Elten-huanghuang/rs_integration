@@ -1,22 +1,23 @@
 package com.huanghuang.rsintegration.mods.goety.magic;
+import com.huanghuang.rsintegration.magic.route.BdReservationBridge;
+import com.huanghuang.rsintegration.magic.route.MagicResourceRouter;
 
 import com.huanghuang.rsintegration.magic.MagicDiskStore;
-import com.huanghuang.rsintegration.magic.MagicResourceDiagnostics;
-import com.huanghuang.rsintegration.magic.MagicResourceKind;
+import com.huanghuang.rsintegration.magic.route.MagicResourceDiagnostics;
+import com.huanghuang.rsintegration.magic.model.MagicResourceKind;
 import com.huanghuang.rsintegration.magic.MagicResourceNetworkPool;
 import com.huanghuang.rsintegration.magic.MagicResourceReservations;
 import com.huanghuang.rsintegration.magic.MagicResourceTaskLedger;
 import com.huanghuang.rsintegration.magic.MagicResourceTaskReservation;
-import com.huanghuang.rsintegration.magic.MagicStorageBackendHealth;
+import com.huanghuang.rsintegration.magic.route.MagicStorageBackendHealth;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 import com.huanghuang.rsintegration.storage.disk.rs.UnifiedDiskManager;
 import com.huanghuang.rsintegration.storage.rs.RefinedStorageBackend;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
-import com.huanghuang.rsintegration.mods.goety.GoetySoulTotemCrafting;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftStorageEndpoints;
 import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
 import com.huanghuang.rsintegration.magic.route.BackendResolution;
 import com.huanghuang.rsintegration.magic.route.MagicScope;
@@ -112,7 +113,7 @@ public final class GoetySoulCraftingTask implements AutoCloseable {
         this.taskId = taskId;
         this.soulRoute = soulRoute;
         if (soulRoute != null) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Magic] soul route 任务={} {} 预留={}",
+            RsiCore.LOGGER.debug("[RSI-Magic] soul route 任务={} {} 预留={}",
                     mode, soulRoute.describe(), reservation == null ? 0 : reservation.remaining());
         }
     }
@@ -255,7 +256,7 @@ public final class GoetySoulCraftingTask implements AutoCloseable {
         if (networkId < 0) return false;
         try {
             Class<?> type = Class.forName(
-                    "com.huanghuang.rsintegration.storage.bd.BeyondDimensionsReflection");
+                    "com.huanghuang.rsintegration.reflection.probes.BeyondDimensionsReflection");
             Method call = type.getMethod("networkExists", int.class);
             return Boolean.TRUE.equals(call.invoke(null, networkId));
         } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
@@ -337,7 +338,7 @@ public final class GoetySoulCraftingTask implements AutoCloseable {
                     new GoetyDarkAltarNativeSoulSource(altar, player);
             Object cage = nativeSource.cage();
             if (cage == null) {
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI-Goety] Refusing direct soul start without a cursed cage: altar={}",
                         altar);
                 return false;
@@ -347,14 +348,14 @@ public final class GoetySoulCraftingTask implements AutoCloseable {
             directCoordinator = GoetySoulSourceCoordinator.create(
                     total, reservation, nativeSource);
             if (directCoordinator == null) {
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI-Goety] Refusing direct soul start: required={} available={} reserved={}",
                         total, startupAvailable, reservation.remaining());
                 return false;
             }
             directAltar = altar;
             DarkAltarSoulPort.attach(altar, cage, directCoordinator);
-            RSIntegrationMod.LOGGER.info(
+            RsiCore.LOGGER.info(
                     "[RSI-Goety] Using RS/BD network soul source directly: mode={} reserved={} available={}",
                     mode, reservation.remaining(), startupAvailable);
             return true;
@@ -368,7 +369,7 @@ public final class GoetySoulCraftingTask implements AutoCloseable {
             if (candles.isEmpty()) {
                 virtualCandle = createVirtualCandlestick(brazier);
                 if (virtualCandle == null) {
-                    RSIntegrationMod.LOGGER.warn(
+                    RsiCore.LOGGER.warn(
                             "[RSI-Goety] Failed to create a recursive-craft virtual candlestick: {}",
                             brazier.getBlockPos());
                     return false;
@@ -381,7 +382,7 @@ public final class GoetySoulCraftingTask implements AutoCloseable {
             directCoordinator = GoetySoulSourceCoordinator.create(
                     total, reservation, nativeSource);
             if (directCoordinator == null) {
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI-Goety] Refusing brazier soul start: required={} available={} reserved={}",
                         total, startupAvailable, reservation.remaining());
                 return false;
@@ -389,7 +390,7 @@ public final class GoetySoulCraftingTask implements AutoCloseable {
             directAltar = altar;
             GoetyCandleSoulPort.attach(altar, directCoordinator, candles,
                     virtualCandle, virtualCandleSpeed);
-            RSIntegrationMod.LOGGER.info(
+            RsiCore.LOGGER.info(
                     "[RSI-Goety] Using RS/BD network soul source directly for brazier: reserved={} available={} virtualCandleSpeed={}",
                     reservation.remaining(), startupAvailable, virtualCandleSpeed);
             return true;
@@ -703,7 +704,7 @@ public final class GoetySoulCraftingTask implements AutoCloseable {
                                      @Nullable CraftStorageEndpoint endpoint) {
         if (player == null) return null;
         MagicScope scope = MagicScope.of(player, endpoint);
-        BackendResolution resolution = RSIntegrationMod.MAGIC_ROUTER
+        BackendResolution resolution = MagicResourceRouter.global()
                 .resolveCounted(MagicResourceKind.SOUL, scope, true);
         return resolution.resolved() ? new SoulRoute(scope, resolution) : null;
     }
@@ -720,20 +721,20 @@ public final class GoetySoulCraftingTask implements AutoCloseable {
         if (!USE_ROUTER) return;
         if (route == null) {
             if (endpoint != null) {
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI-Magic] 灵魂链路端点「{}」没有声明管辖它的后端；本次回退旧判定并可能取不到灵魂。",
                         MagicScope.of(player, endpoint).backendName());
             }
             return;
         }
         if (route.resolution().kind() == BackendResolution.Kind.UNREACHABLE) {
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-Magic] 灵魂权威后端当前不可达；本次执行可能取不到灵魂。{}", route.describe());
             return;
         }
         if (!MagicStorageBackendHealth.hasUsableChannel(
-                RSIntegrationMod.MAGIC_ROUTER, MagicResourceKind.SOUL)) {
-            RSIntegrationMod.LOGGER.warn(
+                MagicResourceRouter.global(), MagicResourceKind.SOUL)) {
+            RsiCore.LOGGER.warn(
                     "[RSI-Magic] 灵魂注册了后端但通道全是 NONE；没有任何一条路径能读到灵魂。");
         }
     }

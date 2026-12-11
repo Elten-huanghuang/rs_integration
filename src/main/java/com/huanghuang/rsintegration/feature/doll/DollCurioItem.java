@@ -2,7 +2,7 @@ package com.huanghuang.rsintegration.feature.doll;
 
 import com.google.common.collect.HashMultimap;
 import com.google.common.collect.Multimap;
-import com.huanghuang.rsintegration.ModItems;
+import com.huanghuang.rsintegration.core.RsiItems;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
@@ -25,7 +25,7 @@ public final class DollCurioItem implements ICurioItem {
     }
 
     private static void onCommonSetup(FMLCommonSetupEvent event) {
-        event.enqueueWork(() -> CuriosApi.registerCurio(ModItems.HUANG_LOVE_DOLL.get(), new DollCurioItem()));
+        event.enqueueWork(() -> CuriosApi.registerCurio(RsiItems.HUANG_LOVE_DOLL.get(), new DollCurioItem()));
     }
 
     public static boolean isWearingDoll(LivingEntity entity) {
@@ -34,7 +34,7 @@ public final class DollCurioItem implements ICurioItem {
                 .map(slot -> {
                     IItemHandler stacks = slot.getStacks();
                     for (int index = 0; index < stacks.getSlots(); index++) {
-                        if (stacks.getStackInSlot(index).is(ModItems.HUANG_LOVE_DOLL.get())) {
+                        if (stacks.getStackInSlot(index).is(RsiItems.HUANG_LOVE_DOLL.get())) {
                             return true;
                         }
                     }

@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.malum;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.recipe.InstantRecipePolicy;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
@@ -21,13 +21,14 @@ import java.util.List;
 /** Virtualizes deterministic Malum Favor of the Void conversions. */
 public final class MalumVoidFavorVirtualRecipeHandler implements ModRecipeHandler {
 
+    public static final String VOID_FAVOR_TYPE_ID = "malum_void_favor_virtual";
     private static final String RECIPE_CLASS =
             "com.sammy.malum.common.recipe.FavorOfTheVoidRecipe";
 
     @Nonnull
     @Override
     public ModType modType() {
-        return ModType.byId(MalumRSModule.VOID_FAVOR_TYPE_ID);
+        return ModType.byId(VOID_FAVOR_TYPE_ID);
     }
 
     @Override

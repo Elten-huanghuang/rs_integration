@@ -1,25 +1,25 @@
 package com.huanghuang.rsintegration.mods.eidolon;
 
-import com.huanghuang.rsintegration.crafting.MaterialAccess;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
-import com.huanghuang.rsintegration.crafting.batch.NativeItemOutput;
+import com.huanghuang.rsintegration.crafting.service.NativeItemOutput;
 import com.huanghuang.rsintegration.crafting.batch.OutputContract;
 import com.huanghuang.rsintegration.crafting.TaskOutputReception;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
-import com.huanghuang.rsintegration.crafting.IngredientMatcher;
-import com.huanghuang.rsintegration.crafting.batch.InstantBatchDelegate;
+import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
+import com.huanghuang.rsintegration.crafting.service.InstantBatchDelegate;
 import java.util.Arrays;
 import net.minecraft.world.phys.AABB;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.reflection.probes.EidolonReflection;
-import com.huanghuang.rsintegration.util.PlayerUtils;
+import com.huanghuang.rsintegration.storage.transfer.PlayerUtils;
 import elucent.eidolon.api.ritual.Ritual;
 import elucent.eidolon.common.tile.BrazierTileEntity;
 import elucent.eidolon.recipe.RitualRecipe;
@@ -59,13 +59,13 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
                 boilingField = EidolonReflection.crucibleTileEntityClass.getDeclaredField("boiling");
                 boilingField.setAccessible(true);
             } catch (NoSuchFieldException e) {
-                RSIntegrationMod.LOGGER.warn("[RSI-Batch-Eidolon] boiling field not found");
+                RsiCore.LOGGER.warn("[RSI-Batch-Eidolon] boiling field not found");
             }
             try {
                 stepsField = EidolonReflection.crucibleTileEntityClass.getDeclaredField("steps");
                 stepsField.setAccessible(true);
             } catch (NoSuchFieldException e) {
-                RSIntegrationMod.LOGGER.warn("[RSI-Batch-Eidolon] steps field not found");
+                RsiCore.LOGGER.warn("[RSI-Batch-Eidolon] steps field not found");
             }
         }
     }
@@ -157,7 +157,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
 
         if (isWorktable) {
             if (!isWtRecipe) {
-                RSIntegrationMod.LOGGER.debug("[RSI-Batch-Eidolon] Machine-type mismatch: recipe={} is {} but bound machine is Worktable — trying next binding",
+                RsiCore.LOGGER.debug("[RSI-Batch-Eidolon] Machine-type mismatch: recipe={} is {} but bound machine is Worktable — trying next binding",
                         recipeId, foundRecipe.getClass().getSimpleName());
                 return false;
             }
@@ -167,7 +167,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
             this.pendingResult = ItemStack.EMPTY;
             this.craftCompleted = false;
             this.pendingRemainders.clear();
-            RSIntegrationMod.LOGGER.debug("[RSI-Batch-Eidolon] validateAndInit OK (worktable): recipe={}", recipeId);
+            RsiCore.LOGGER.debug("[RSI-Batch-Eidolon] validateAndInit OK (worktable): recipe={}", recipeId);
             return true;
         }
 
@@ -184,7 +184,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
                 Field f = EidolonReflection.brazierTileEntityClass.getDeclaredField("ritual");
                 f.setAccessible(true);
                 currentRitual = f.get(be);
-            } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-Eidolon] reflection probe failed", e); }
+            } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Eidolon] reflection probe failed", e); }
             if (currentRitual != null) {
                 CraftChatNotifier.sendError(player, Component.translatable("rsi.eidolon.error.ritual_busy"));
                 return false;
@@ -194,7 +194,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
                 Field f = EidolonReflection.brazierTileEntityClass.getDeclaredField("burning");
                 f.setAccessible(true);
                 burning = f.getBoolean(be);
-            } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-Eidolon] reflection probe failed", e); }
+            } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Eidolon] reflection probe failed", e); }
             if (burning) {
                 CraftChatNotifier.sendError(player, Component.translatable("rsi.eidolon.error.ritual_busy"));
                 return false;
@@ -207,7 +207,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
             this.ritualOutputId = declared.isEmpty() ? null : ritual.getRegistryName();
             this.craftCompleted = false;
             this.pendingRemainders.clear();
-            RSIntegrationMod.LOGGER.debug("[RSI-Batch-Eidolon] validateAndInit OK (ritual): recipe={}", recipeId);
+            RsiCore.LOGGER.debug("[RSI-Batch-Eidolon] validateAndInit OK (ritual): recipe={}", recipeId);
             return true;
         }
 
@@ -217,7 +217,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
             return false;
         }
         if (!EidolonReflection.crucibleRecipeClass.isInstance(foundRecipe)) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Batch-Eidolon] Machine-type mismatch: recipe={} is {} but bound machine is Crucible — trying next binding",
+            RsiCore.LOGGER.debug("[RSI-Batch-Eidolon] Machine-type mismatch: recipe={} is {} but bound machine is Crucible — trying next binding",
                     recipeId, foundRecipe.getClass().getSimpleName());
             return false;
         }
@@ -249,11 +249,11 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
                 stepsEmpty = steps == null || steps.isEmpty();
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-Eidolon] Cannot read steps field — assuming crucible is busy", e);
+            RsiCore.LOGGER.warn("[RSI-Batch-Eidolon] Cannot read steps field — assuming crucible is busy", e);
         }
 
         if (!hasWater) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Batch-Eidolon] Crucible at {} will be filled when the selected operation starts", pos);
+            RsiCore.LOGGER.debug("[RSI-Batch-Eidolon] Crucible at {} will be filled when the selected operation starts", pos);
         }
 
         if (!boiling) {
@@ -269,7 +269,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
         this.craftCompleted = false;
         this.pendingRemainders.clear();
 
-        RSIntegrationMod.LOGGER.debug("[RSI-Batch-Eidolon] validateAndInit OK: recipe={}", recipeId);
+        RsiCore.LOGGER.debug("[RSI-Batch-Eidolon] validateAndInit OK: recipe={}", recipeId);
         return true;
     }
 
@@ -320,7 +320,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
                 List<?> steps = (List<?>) stepsField.get(crucible);
                 stepsEmpty = steps == null || steps.isEmpty();
             }
-        } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-Batch-Eidolon] Reflection probe failed", e); }
+        } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Batch-Eidolon] Reflection probe failed", e); }
 
         if (!boiling) return false;
         if (!hasWater) {
@@ -329,13 +329,13 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
         if (!stepsEmpty) {
             try {
                 if (stepsField != null) stepsField.set(crucible, new ArrayList<>());
-            } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-Batch-Eidolon] Reflection probe failed", e); }
+            } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Batch-Eidolon] Reflection probe failed", e); }
         }
 
         // Collect needed items from recipe steps
         List<StepInput> stepInputs = collectSteps(recipe);
         if (stepInputs.isEmpty()) {
-            RSIntegrationMod.LOGGER.error("[RSI-Batch-Eidolon] No steps found for recipe");
+            RsiCore.LOGGER.error("[RSI-Batch-Eidolon] No steps found for recipe");
             return false;
         }
 
@@ -363,7 +363,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
             if (!matches) return false;
 
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.error("[RSI-Batch-Eidolon] Extraction/step creation failed:", e);
+            RsiCore.LOGGER.error("[RSI-Batch-Eidolon] Extraction/step creation failed:", e);
             return false;
         }
 
@@ -372,7 +372,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
 
         // Phase 2: commit all extractions atomically
         if (!ledger.commitToEndpoint(storageEndpoint(), player)) {
-            RSIntegrationMod.LOGGER.error("[RSI-Batch-Eidolon] Ledger commit failed");
+            RsiCore.LOGGER.error("[RSI-Batch-Eidolon] Ledger commit failed");
             return false;
         }
 
@@ -381,7 +381,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
             this.pendingResult = ((ItemStack) recipe.getClass().getMethod("getResult")
                     .invoke(recipe)).copy();
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.error("[RSI-Batch-Eidolon] Failed to get result:", e);
+            RsiCore.LOGGER.error("[RSI-Batch-Eidolon] Failed to get result:", e);
             refundAll();
             ledger = null;
             return false;
@@ -397,7 +397,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
                     .invoke(tank, readWaterAmount(), IFluidHandler.FluidAction.EXECUTE);
             crucible.getClass().getDeclaredField("hasWater").set(crucible, false);
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.error("[RSI-Eidolon] Crucible drain/clear failed", e);
+            RsiCore.LOGGER.error("[RSI-Eidolon] Crucible drain/clear failed", e);
             refundAll();
             ledger = null;
             return false;
@@ -406,7 +406,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
         try {
             if (stepsField != null) stepsField.set(crucible, new ArrayList<>());
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.error("[RSI-Eidolon] Crucible drain/clear failed", e);
+            RsiCore.LOGGER.error("[RSI-Eidolon] Crucible drain/clear failed", e);
             refundAll();
             ledger = null;
             return false;
@@ -415,7 +415,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
         try {
             ((BlockEntity) crucible).setChanged();
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.error("[RSI-Eidolon] Crucible setChanged failed", e);
+            RsiCore.LOGGER.error("[RSI-Eidolon] Crucible setChanged failed", e);
         }
 
         this.craftCompleted = true;
@@ -438,7 +438,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
         List<Ingredient> extraIngs = getWorktableOuterIngredients();
 
         if (coreIngs == null || coreIngs.isEmpty()) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-Eidolon] No core ingredients in worktable recipe: {}", recipe.getId());
+            RsiCore.LOGGER.warn("[RSI-Batch-Eidolon] No core ingredients in worktable recipe: {}", recipe.getId());
             return false;
         }
 
@@ -458,7 +458,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
 
         // Phase 2: Commit
         if (!ledger.commitToEndpoint(storageEndpoint(), player)) {
-            RSIntegrationMod.LOGGER.error("[RSI-Batch-Eidolon] Worktable ledger commit failed");
+            RsiCore.LOGGER.error("[RSI-Batch-Eidolon] Worktable ledger commit failed");
             return false;
         }
 
@@ -466,7 +466,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
         try {
             this.pendingResult = recipe.getResultItem(player.serverLevel().registryAccess()).copy();
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.error("[RSI-Batch-Eidolon] Failed to get worktable result:", e);
+            RsiCore.LOGGER.error("[RSI-Batch-Eidolon] Failed to get worktable result:", e);
             refundAll();
             ledger = null;
             return false;
@@ -498,7 +498,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
         if (!hasRequiredRitualHealth(level, player)) return false;
         List<IngredientSpec> required = getRitualRequiredMaterials();
         if (required == null || required.isEmpty()) {
-            RSIntegrationMod.LOGGER.error("[RSI-Batch-Eidolon] No inputs in ritual recipe: {}", recipe.getId());
+            RsiCore.LOGGER.error("[RSI-Batch-Eidolon] No inputs in ritual recipe: {}", recipe.getId());
             return false;
         }
         List<ItemStack> materials = new ArrayList<>(required.size());
@@ -509,7 +509,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
             materials.add(stack);
         }
         if (!ledger.commitToEndpoint(storageEndpoint(), player)) {
-            RSIntegrationMod.LOGGER.error("[RSI-Batch-Eidolon] Ritual ledger commit failed");
+            RsiCore.LOGGER.error("[RSI-Batch-Eidolon] Ritual ledger commit failed");
             return false;
         }
         try {
@@ -527,7 +527,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
             Field f = EidolonReflection.ritualRecipeClass.getField("reagent");
             return (Ingredient) f.get(recipe);
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Batch-Eidolon] getRitualReagent failed", e);
+            RsiCore.LOGGER.debug("[RSI-Batch-Eidolon] getRitualReagent failed", e);
             return null;
         }
     }
@@ -555,7 +555,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
             List<Ingredient> items = (List<Ingredient>) f.get(recipe);
             return items;
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Eidolon] Failed to read pedestal items", e);
+            RsiCore.LOGGER.warn("[RSI-Eidolon] Failed to read pedestal items", e);
             return null;
         }
     }
@@ -567,7 +567,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
             List<Ingredient> items = (List<Ingredient>) f.get(recipe);
             return items;
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Eidolon] Failed to read focus items", e);
+            RsiCore.LOGGER.warn("[RSI-Eidolon] Failed to read focus items", e);
             return null;
         }
     }
@@ -579,7 +579,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
             List<Ingredient> items = (List<Ingredient>) f.get(recipe);
             return items;
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Eidolon] Failed to read invariant items", e);
+            RsiCore.LOGGER.warn("[RSI-Eidolon] Failed to read invariant items", e);
             return null;
         }
     }
@@ -637,7 +637,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
             }
             return true;
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.error("[RSI-Batch-Eidolon] Failed to populate ritual structure", e);
+            RsiCore.LOGGER.error("[RSI-Batch-Eidolon] Failed to populate ritual structure", e);
             return false;
         }
     }
@@ -742,7 +742,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
         } catch (Exception e) {
             // Do not reject a ritual just because a future Eidolon release changes
             // its reflection surface; Eidolon still performs its own authoritative check.
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-Eidolon] Failed to inspect ritual health requirement", e);
+            RsiCore.LOGGER.warn("[RSI-Batch-Eidolon] Failed to inspect ritual health requirement", e);
             return true;
         }
     }
@@ -758,7 +758,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
             health.setAccessible(true);
             return health.getFloat(recipe);
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Batch-Eidolon] No readable ritual health requirement", e);
+            RsiCore.LOGGER.debug("[RSI-Batch-Eidolon] No readable ritual health requirement", e);
             return 0.0F;
         }
     }
@@ -778,7 +778,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
             tile.startBurning(player, level, myPos);
             return true;
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.error("[RSI-Batch-Eidolon] Failed to start brazier ritual", e);
+            RsiCore.LOGGER.error("[RSI-Batch-Eidolon] Failed to start brazier ritual", e);
             return false;
         }
     }
@@ -812,7 +812,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
                     recovered.add(installedReagent);
                 }
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn("[RSI-Batch-Eidolon] Failed to recover ritual reagent", e);
+                RsiCore.LOGGER.warn("[RSI-Batch-Eidolon] Failed to recover ritual reagent", e);
             }
         }
         for (RitualInputSlot slot : installedRitualInputs) {
@@ -823,7 +823,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
                     recovered.add(slot.stack);
                 }
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn("[RSI-Batch-Eidolon] Failed to clear ritual input", e);
+                RsiCore.LOGGER.warn("[RSI-Batch-Eidolon] Failed to clear ritual input", e);
             }
         }
         installedRitualInputs.clear();
@@ -876,7 +876,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
                     .getMethod("getCore").invoke(recipe);
             return core != null ? Arrays.asList(core) : null;
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Batch-Eidolon] getCore failed", e);
+            RsiCore.LOGGER.debug("[RSI-Batch-Eidolon] getCore failed", e);
             return null;
         }
     }
@@ -887,7 +887,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
                     .getMethod("getOuter").invoke(recipe);
             return outer != null ? Arrays.asList(outer) : null;
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Batch-Eidolon] getOuter failed", e);
+            RsiCore.LOGGER.debug("[RSI-Batch-Eidolon] getOuter failed", e);
             return null;
         }
     }
@@ -964,7 +964,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
                 this.pendingResult = scaledCopy(
                         recipe.getResultItem(player.serverLevel().registryAccess()), executions);
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.error("[RSI-Batch-Eidolon] Failed to get worktable result:", e);
+                RsiCore.LOGGER.error("[RSI-Batch-Eidolon] Failed to get worktable result:", e);
                 return false;
             }
             this.craftCompleted = true;
@@ -997,7 +997,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
                 List<?> steps = (List<?>) stepsField.get(crucible);
                 stepsEmpty = steps == null || steps.isEmpty();
             }
-        } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-Batch-Eidolon] Reflection probe failed", e); }
+        } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Batch-Eidolon] Reflection probe failed", e); }
 
         if (!boiling) return false;
         if (!hasWater) {
@@ -1006,7 +1006,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
         if (!stepsEmpty) {
             try {
                 if (stepsField != null) stepsField.set(crucible, new ArrayList<>());
-            } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-Batch-Eidolon] Reflection probe failed", e); }
+            } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Batch-Eidolon] Reflection probe failed", e); }
         }
 
         // Check water amount before using pre-extracted materials
@@ -1036,7 +1036,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
                     .invoke(recipe, crucibleSteps);
             if (!matches) return false;
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.error("[RSI-Batch-Eidolon] Step creation failed:", e);
+            RsiCore.LOGGER.error("[RSI-Batch-Eidolon] Step creation failed:", e);
             return false;
         }
 
@@ -1045,7 +1045,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
             this.pendingResult = ((ItemStack) recipe.getClass().getMethod("getResult")
                     .invoke(recipe)).copy();
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.error("[RSI-Batch-Eidolon] Failed to get result:", e);
+            RsiCore.LOGGER.error("[RSI-Batch-Eidolon] Failed to get result:", e);
             return false;
         }
 
@@ -1059,21 +1059,21 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
                     .invoke(tank, readWaterAmount(), IFluidHandler.FluidAction.EXECUTE);
             crucible.getClass().getDeclaredField("hasWater").set(crucible, false);
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.error("[RSI-Eidolon] Crucible drain/clear failed", e);
+            RsiCore.LOGGER.error("[RSI-Eidolon] Crucible drain/clear failed", e);
             return false;
         }
 
         try {
             if (stepsField != null) stepsField.set(crucible, new ArrayList<>());
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.error("[RSI-Eidolon] Crucible drain/clear failed", e);
+            RsiCore.LOGGER.error("[RSI-Eidolon] Crucible drain/clear failed", e);
             return false;
         }
 
         try {
             ((BlockEntity) crucible).setChanged();
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.error("[RSI-Eidolon] Crucible drain/clear failed", e);
+            RsiCore.LOGGER.error("[RSI-Eidolon] Crucible drain/clear failed", e);
             return false;
         }
 
@@ -1090,7 +1090,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
                 Field f = EidolonReflection.brazierTileEntityClass.getDeclaredField("ritualDone");
                 f.setAccessible(true);
                 return f.getBoolean(be);
-            } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-Eidolon] reflection probe failed", e); }
+            } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Eidolon] reflection probe failed", e); }
             return false;
         }
         // Crucible & worktable crafts are instant
@@ -1170,7 +1170,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
                 if (stepsField != null) stepsField.set(crucible, new ArrayList<>());
                 ((BlockEntity) crucible).setChanged();
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn("[RSI-Batch-Eidolon] Failed to clear crucible state during recovery", e);
+                RsiCore.LOGGER.warn("[RSI-Batch-Eidolon] Failed to clear crucible state during recovery", e);
             }
         }
         pendingResult = ItemStack.EMPTY;
@@ -1248,7 +1248,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
                 }
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.error("[RSI-Batch-Eidolon] Failed to collect steps", e);
+            RsiCore.LOGGER.error("[RSI-Batch-Eidolon] Failed to collect steps", e);
         }
         return result;
     }
@@ -1320,7 +1320,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
                 return f.getInt(tank);
             } catch (NoSuchFieldException e) { /* fall through */ }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-Eidolon] Failed to read current water amount", e);
+            RsiCore.LOGGER.warn("[RSI-Batch-Eidolon] Failed to read current water amount", e);
         }
         return Integer.MAX_VALUE; // can't determine -- don't block
     }
@@ -1367,7 +1367,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
                                 Field f = be.getClass().getDeclaredField("hasWater");
                                 f.setAccessible(true);
                                 hasWater = f.getBoolean(be);
-                            } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-Eidolon] reflection probe failed", e); }
+                            } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Eidolon] reflection probe failed", e); }
                             if (!hasWater) {
                                 warnings.add(Component.translatable("rsi.eidolon.warn.needs_water_fill"));
                             }
@@ -1378,7 +1378,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
                         }
                     }
                 } catch (Exception e) {
-                    RSIntegrationMod.LOGGER.debug("[RSI-Batch-Eidolon] Plan warning check failed", e);
+                    RsiCore.LOGGER.debug("[RSI-Batch-Eidolon] Plan warning check failed", e);
                 }
             }
         }
@@ -1393,7 +1393,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
                     warnings.add(Component.translatable(
                             "rsi.eidolon.warn.pedestal_items", pi.size()));
                 }
-            } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-Eidolon] reflection probe failed", e); }
+            } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Eidolon] reflection probe failed", e); }
 
             warnings.add(Component.translatable("rsi.eidolon.warn.needs_focus"));
 
@@ -1409,14 +1409,14 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
                                 Field bf = EidolonReflection.brazierTileEntityClass.getDeclaredField("burning");
                                 bf.setAccessible(true);
                                 burning = bf.getBoolean(be);
-                            } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-Eidolon] reflection probe failed", e); }
+                            } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Eidolon] reflection probe failed", e); }
                             if (burning) {
                                 warnings.add(Component.translatable("rsi.eidolon.error.ritual_busy"));
                             }
                         }
                     }
                 } catch (Exception e) {
-                    RSIntegrationMod.LOGGER.debug("[RSI-Batch-Eidolon] Plan warning check failed", e);
+                    RsiCore.LOGGER.debug("[RSI-Batch-Eidolon] Plan warning check failed", e);
                 }
             }
         }
@@ -1428,16 +1428,16 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
         try {
             Method m = recipe.getClass().getMethod("getWaterAmount");
             return (int) m.invoke(recipe);
-        } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-Eidolon] reflection probe failed", e); }
+        } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Eidolon] reflection probe failed", e); }
         try {
             Field f = recipe.getClass().getDeclaredField("waterAmount");
             f.setAccessible(true);
             return f.getInt(recipe);
-        } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-Eidolon] reflection probe failed", e); }
+        } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Eidolon] reflection probe failed", e); }
         try {
             Method m = recipe.getClass().getMethod("getWater");
             return (int) m.invoke(recipe);
-        } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-Eidolon] reflection probe failed", e); }
+        } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Eidolon] reflection probe failed", e); }
         return 1000;
     }
 

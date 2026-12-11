@@ -1,4 +1,5 @@
 package com.huanghuang.rsintegration.crafting.recovery;
+import com.huanghuang.rsintegration.crafting.recovery.delivery.FluidRecoveryDelivery;
 
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.nbt.CompoundTag;

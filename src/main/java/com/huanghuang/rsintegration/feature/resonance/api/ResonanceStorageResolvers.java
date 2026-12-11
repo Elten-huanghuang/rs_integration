@@ -12,8 +12,22 @@ import java.util.concurrent.CopyOnWriteArrayList;
 public final class ResonanceStorageResolvers {
 
     private static final CopyOnWriteArrayList<Resolver> RESOLVERS = new CopyOnWriteArrayList<>();
+    private static volatile EndpointResolver endpointResolver = (endpoint, player) -> List.of();
 
     private ResonanceStorageResolvers() {}
+
+    public static void registerEndpointResolver(EndpointResolver resolver) {
+        if (resolver != null) endpointResolver = resolver;
+    }
+
+    public static List<ResonanceStorageView> resolveForEndpoint(@Nullable Object endpoint, ServerPlayer player) {
+        return endpointResolver.resolveForEndpoint(endpoint, player);
+    }
+
+    @FunctionalInterface
+    public interface EndpointResolver {
+        List<ResonanceStorageView> resolveForEndpoint(@Nullable Object endpoint, ServerPlayer player);
+    }
 
     public static void register(Resolver resolver) {
         if (resolver != null && !RESOLVERS.contains(resolver)) RESOLVERS.addIfAbsent(resolver);

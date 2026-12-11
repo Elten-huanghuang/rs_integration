@@ -4,9 +4,9 @@ import com.huanghuang.rsintegration.crafting.recipe.VirtualExchangeRecipe;
 
 import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
 import com.huanghuang.rsintegration.crafting.fluid.FluidContainerRecipe;
-import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
+import com.huanghuang.rsintegration.crafting.recipe.ops.RecipeIngredients;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.support.RecipeStageGate;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
@@ -67,7 +67,7 @@ public final class HandlerVirtualExchangeBatchDelegate extends VirtualExchangeBa
         this.handler = resolvedHandler;
         setMachineDim(level.dimension().location());
         setMachineServer(player.server);
-        RSIntegrationMod.LOGGER.debug(
+        RsiCore.LOGGER.debug(
                 "[RSI-Instant] validated recipe={} handler={}",
                 recipeId, resolvedHandler.getClass().getSimpleName());
         return true;

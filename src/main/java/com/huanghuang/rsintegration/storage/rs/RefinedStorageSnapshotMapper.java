@@ -12,7 +12,7 @@ import java.util.function.BiConsumer;
 import java.util.function.ToLongFunction;
 
 /** Pure validation and conversion of one native RS snapshot response. */
-final class RefinedStorageSnapshotMapper {
+public final class RefinedStorageSnapshotMapper {
     private RefinedStorageSnapshotMapper() {}
 
     static StorageSnapshotResult map(RefinedStorageSnapshotRead read) {
@@ -33,10 +33,10 @@ final class RefinedStorageSnapshotMapper {
         if (exactAmount == null) throw new IllegalArgumentException("exactAmount");
         try {
             List<StoredItem> items = new ArrayList<>();
-            read.forEachInternalItem(stack -> {
+            read.forEachInternalItemWithAmount((stack, precomputed) -> {
                 if (!stack.isEmpty() && stack.getCount() > 0) {
                     try {
-                        long amount = exactAmount.applyAsLong(stack);
+                        long amount = precomputed >= 0L ? precomputed : exactAmount.applyAsLong(stack);
                         if (amount <= 0L) return;
                         items.add(new StoredItem(
                                 RefinedStorageItemKeys.fromStack(stack),

@@ -1,10 +1,10 @@
 package com.huanghuang.rsintegration.mods.malum;
 
-import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.util.SharedText;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
-import com.huanghuang.rsintegration.crafting.batch.NativeItemOutput;
+import com.huanghuang.rsintegration.crafting.service.NativeItemOutput;
 import com.huanghuang.rsintegration.crafting.TaskOutputReception;
 import java.lang.reflect.Method;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
@@ -16,7 +16,7 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.Item;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.reflection.probes.MalumReflection;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
@@ -29,7 +29,7 @@ import com.huanghuang.rsintegration.crafting.batch.ParallelBatchSizing;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
-import com.huanghuang.rsintegration.util.PlayerUtils;
+import com.huanghuang.rsintegration.storage.transfer.PlayerUtils;
 import com.huanghuang.rsintegration.util.Reflect;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -75,7 +75,7 @@ public final class MalumSpiritCrucibleBatchDelegate extends AbstractBatchDelegat
             iwcCountField = MalumReflection.ingredientWithCountClass.getDeclaredField("count");
             iwcCountField.setAccessible(true);
         } catch (NoSuchFieldException e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Crucible] IngredientWithCount fields not found", e);
+            RsiCore.LOGGER.warn("[RSI-Crucible] IngredientWithCount fields not found", e);
         }
     }
 
@@ -232,7 +232,7 @@ public final class MalumSpiritCrucibleBatchDelegate extends AbstractBatchDelegat
                         }
                     }
                 } catch (Exception e) {
-                    RSIntegrationMod.LOGGER.warn("[RSI-Malum] IngredientWithCount parse failed", e);
+                    RsiCore.LOGGER.warn("[RSI-Malum] IngredientWithCount parse failed", e);
                 }
             }
             if (!matches) {
@@ -254,7 +254,7 @@ public final class MalumSpiritCrucibleBatchDelegate extends AbstractBatchDelegat
 
         if (hadStray) {
             be.setChanged();
-            RSIntegrationMod.LOGGER.debug("[RSI-Crucible] Recovered stray items from crucible at {}", pos);
+            RsiCore.LOGGER.debug("[RSI-Crucible] Recovered stray items from crucible at {}", pos);
         }
 
         this.craftStarted = false;
@@ -515,7 +515,7 @@ public final class MalumSpiritCrucibleBatchDelegate extends AbstractBatchDelegat
                     }
                 }
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.debug("[RSI-Crucible] getRequiredMaterials input probe failed", e);
+                RsiCore.LOGGER.debug("[RSI-Crucible] getRequiredMaterials input probe failed", e);
             }
         }
 
@@ -534,7 +534,7 @@ public final class MalumSpiritCrucibleBatchDelegate extends AbstractBatchDelegat
                     }
                 }
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.debug("[RSI-Crucible] getRequiredMaterials spirits probe failed", e);
+                RsiCore.LOGGER.debug("[RSI-Crucible] getRequiredMaterials spirits probe failed", e);
             }
         });
 
@@ -625,7 +625,7 @@ public final class MalumSpiritCrucibleBatchDelegate extends AbstractBatchDelegat
                         }
                     }
                 } catch (Exception e) {
-                    RSIntegrationMod.LOGGER.debug("[RSI-Crucible] catalyst extract failed", e);
+                    RsiCore.LOGGER.debug("[RSI-Crucible] catalyst extract failed", e);
                 }
             }
         }
@@ -662,7 +662,7 @@ public final class MalumSpiritCrucibleBatchDelegate extends AbstractBatchDelegat
         be.setChanged();
         armOutput((NativeItemOutput) be);
         this.craftStarted = true;
-        RSIntegrationMod.LOGGER.debug("[RSI-Crucible] Craft started for {} at {}", recipe.getId(), myPos);
+        RsiCore.LOGGER.debug("[RSI-Crucible] Craft started for {} at {}", recipe.getId(), myPos);
         return true;
         } finally {
             if (ownsLedger) {
@@ -696,7 +696,7 @@ public final class MalumSpiritCrucibleBatchDelegate extends AbstractBatchDelegat
             }
             return reserved;
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Crucible] spirits extract failed", e);
+            RsiCore.LOGGER.debug("[RSI-Crucible] spirits extract failed", e);
             return null;
         }
     }
@@ -753,7 +753,7 @@ public final class MalumSpiritCrucibleBatchDelegate extends AbstractBatchDelegat
         be.setChanged();
         armOutput((NativeItemOutput) be);
         this.craftStarted = true;
-        RSIntegrationMod.LOGGER.debug("[RSI-Crucible] Craft started with materials for {} at {}",
+        RsiCore.LOGGER.debug("[RSI-Crucible] Craft started with materials for {} at {}",
                 recipe.getId(), myPos);
         return true;
     }
@@ -763,7 +763,7 @@ public final class MalumSpiritCrucibleBatchDelegate extends AbstractBatchDelegat
             refreshAccelerators(be, myLevel, myPos);
             return true;
         }
-        RSIntegrationMod.LOGGER.warn(
+        RsiCore.LOGGER.warn(
                 "[RSI-Crucible] Core rejected recipe {} after material placement at {}",
                 recipe.getId(), myPos);
         logRejectedState(be);
@@ -892,7 +892,7 @@ public final class MalumSpiritCrucibleBatchDelegate extends AbstractBatchDelegat
         } else {
             activeDescription = active == null ? "<none>" : active.getClass().getName();
         }
-        RSIntegrationMod.LOGGER.warn(
+        RsiCore.LOGGER.warn(
                 "[RSI-Crucible] Rejected state: activeRecipe={} catalyst={} spirits={}",
                 activeDescription, describeHandler(invCatalyst), describeHandler(invSpirits));
     }
@@ -943,7 +943,7 @@ public final class MalumSpiritCrucibleBatchDelegate extends AbstractBatchDelegat
             recalibrate.invoke(crucible, level, pos);
             return true;
         } catch (ReflectiveOperationException | RuntimeException e) {
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI-Crucible] Accelerator recalibration failed at {}", pos, e);
             return false;
         }
@@ -1020,7 +1020,7 @@ public final class MalumSpiritCrucibleBatchDelegate extends AbstractBatchDelegat
 
     @Override
     protected void clearMachineState(BlockEntity be, ServerPlayer player) {
-        RSIntegrationMod.LOGGER.warn("[RSI-Crucible] Batch failed");
+        RsiCore.LOGGER.warn("[RSI-Crucible] Batch failed");
         recoverInputs(be == crucibleBE && !be.isRemoved(), player);
         resetState();
     }
@@ -1220,7 +1220,7 @@ public final class MalumSpiritCrucibleBatchDelegate extends AbstractBatchDelegat
             handler.getClass().getMethod("setStackInSlot", int.class, ItemStack.class)
                     .invoke(handler, slot, stack.copy());
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Crucible] setSlot failed", e);
+            RsiCore.LOGGER.debug("[RSI-Crucible] setSlot failed", e);
         }
     }
 
@@ -1344,7 +1344,7 @@ public final class MalumSpiritCrucibleBatchDelegate extends AbstractBatchDelegat
             var writeback = CraftStorageEndpoint.insertInternal(endpoint, returnPlayer, stack, false);
             ItemStack leftover = writeback.remainder().orElse(ItemStack.EMPTY);
             if (writeback.remainder().isEmpty()) {
-                RSIntegrationMod.LOGGER.error("[RSI-Malum] 入库结果不确定，不重复返还：{}", stack);
+                RsiCore.LOGGER.error("[RSI-Malum] 入库结果不确定，不重复返还：{}", stack);
             }
             if (!leftover.isEmpty()) {
                 PlayerUtils.safeGiveToStorage(returnPlayer, leftover, null);
@@ -1398,7 +1398,7 @@ public final class MalumSpiritCrucibleBatchDelegate extends AbstractBatchDelegat
                         int count = Reflect.getIntField(swc, "count").orElse(0);
                         names.add(count + "x " + name);
                     }
-                } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-Crucible] spirit probe failed", e); }
+                } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Crucible] spirit probe failed", e); }
             }
             if (!names.isEmpty()) {
                 warnings.add(SharedText.SPIRIT_REQUIRED.text(String.join(", ", names)));

@@ -4,7 +4,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.resources.ResourceLocation;
 
 /** 液态经验使用低分辨率循环帧，田园厨房使用小幅木纹与独立纹饰。 */
-final class ItemTooltipArt {
+public final class ItemTooltipArt {
     private static final int BASE_WIDTH = 384;
     private static final int BASE_HEIGHT = 192;
     private static final int ATLAS_WIDTH = 256;
@@ -25,8 +25,8 @@ final class ItemTooltipArt {
     }
 
     static void draw(GuiGraphics graphics, int left, int top, int width, int height,
-                     DiskTooltipBackground.Theme theme, double phase) {
-        if (theme.artwork() == DiskTooltipBackground.Artwork.EXPERIENCE) {
+                     DiskTooltipFrame.Theme theme, double phase) {
+        if (theme.artwork() == DiskTooltipFrame.Artwork.EXPERIENCE) {
             drawLiquid(graphics, left, top, width, height, theme.background(), phase);
             if (width >= 16 && height >= 16) {
                 drawExperience(graphics, left, top, width, height, phase);

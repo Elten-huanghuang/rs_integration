@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mods.forbidden;
 
-import com.huanghuang.rsintegration.crafting.MaterialAccess;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.util.SharedText;
@@ -10,11 +10,11 @@ import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.util.CuriosAccess;
 import java.util.Map;
 import java.lang.reflect.InvocationTargetException;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.network.binding.BindingStorage;
+import com.huanghuang.rsintegration.network.binding.model.BindingStorage;
 import com.huanghuang.rsintegration.reflection.probes.FAReflection;
 import com.huanghuang.rsintegration.util.Reflect;
 import net.minecraft.core.BlockPos;
@@ -132,7 +132,7 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
                 upgradeInitialTier = forgeTier;
                 int upgradeReqTier = FaRitualHelper.readUpgradeRequiredTier(result);
                 upgradeTargetTier = FaRitualHelper.readUpgradeTargetTier(result);
-                RSIntegrationMod.LOGGER.debug(
+                RsiCore.LOGGER.debug(
                         "[RSI-Batch-FA] UpgradeTierResult ritual: current={} required={} target={}",
                         forgeTier, upgradeReqTier, upgradeTargetTier);
                 if (upgradeReqTier >= 0 && forgeTier != upgradeReqTier) {
@@ -141,7 +141,7 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
                     return false;
                 }
             }
-        } catch (Exception e) { RSIntegrationMod.debug("[RSI-Batch-FA] Reflection probe failed", e); }
+        } catch (Exception e) { RsiCore.debug("[RSI-Batch-FA] Reflection probe failed", e); }
 
         // Resolve ritual manager — must come BEFORE enhancer check
         try {
@@ -189,7 +189,7 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
                 }
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.error("[RSI-Batch-FA] Enhancer check failed", e);
+            RsiCore.LOGGER.error("[RSI-Batch-FA] Enhancer check failed", e);
             CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.fa.error.enhancer_check_failed"));
             return false;
@@ -203,7 +203,7 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
                 return false;
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-FA] Cannot check isRitualActive — assuming forge is busy", e);
+            RsiCore.LOGGER.warn("[RSI-Batch-FA] Cannot check isRitualActive — assuming forge is busy", e);
             CraftChatNotifier.sendWarn(player, Component.translatable("rsi.fa.warn.ritual_active"));
             return false;
         }
@@ -217,7 +217,7 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
                 return false;
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-FA] Cannot read forge main slot — assuming busy", e);
+            RsiCore.LOGGER.warn("[RSI-Batch-FA] Cannot read forge main slot — assuming busy", e);
             CraftChatNotifier.sendWarn(player, Component.translatable("rsi.fa.warn.ritual_active"));
             return false;
         }
@@ -235,7 +235,7 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
                 }
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-FA] Cannot scan pedestals — assuming busy", e);
+            RsiCore.LOGGER.warn("[RSI-Batch-FA] Cannot scan pedestals — assuming busy", e);
             CraftChatNotifier.sendWarn(player, Component.translatable("rsi.fa.warn.ritual_active"));
             return false;
         }
@@ -243,7 +243,7 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
         this.filledPedestals = new ArrayList<>();
         this.emptyPedestals = new ArrayList<>();
 
-        RSIntegrationMod.LOGGER.debug("[RSI-Batch-FA] validateAndInit OK: ritual={}", recipeId);
+        RsiCore.LOGGER.debug("[RSI-Batch-FA] validateAndInit OK: ritual={}", recipeId);
         return true;
     }
 
@@ -273,10 +273,10 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
         try {
             Boolean active = (Boolean) Reflect.getMethodOrThrow(FAReflection.ritualManagerClass, "isRitualActive", "isRitualActive").invoke(ritualManager);
             if (Boolean.TRUE.equals(active)) {
-                RSIntegrationMod.LOGGER.debug("[RSI-Batch-FA] startSingleOperation: altar busy, aborting");
+                RsiCore.LOGGER.debug("[RSI-Batch-FA] startSingleOperation: altar busy, aborting");
                 return false;
             }
-        } catch (Exception e) { RSIntegrationMod.debug("[RSI-Batch-FA] Reflection probe failed", e); }
+        } catch (Exception e) { RsiCore.debug("[RSI-Batch-FA] Reflection probe failed", e); }
 
         this.filledPedestals = new ArrayList<>();
 
@@ -284,11 +284,11 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
         try {
             foundPedestals = findPedestals(resolveMachineLevel(player));
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.error("[RSI-Batch-FA] startSingleOperation: pedestals not found", e);
+            RsiCore.LOGGER.error("[RSI-Batch-FA] startSingleOperation: pedestals not found", e);
             return false;
         }
         if (foundPedestals == null) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Batch-FA] startSingleOperation: findPedestals returned null");
+            RsiCore.LOGGER.debug("[RSI-Batch-FA] startSingleOperation: findPedestals returned null");
             return false;
         }
 
@@ -299,7 +299,7 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
                 if (stack.isEmpty()) {
                     availablePedestals.add(ped);
                 }
-            } catch (Exception e) { RSIntegrationMod.debug("[RSI-Batch-FA] Reflection probe failed", e); }
+            } catch (Exception e) { RsiCore.debug("[RSI-Batch-FA] Reflection probe failed", e); }
         }
 
         // Collect recipe requirements
@@ -315,7 +315,7 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
             totalSlotsNeeded += amt;
         }
         if (totalSlotsNeeded > availablePedestals.size()) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Batch-FA] startSingleOperation: insufficient pedestals (need {}, have {})",
+            RsiCore.LOGGER.debug("[RSI-Batch-FA] startSingleOperation: insufficient pedestals (need {}, have {})",
                     totalSlotsNeeded, availablePedestals.size());
             return false;
         }
@@ -325,7 +325,7 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
         if (mainIng != null && !mainIng.isEmpty()) {
             mainTemplate = MaterialAccess.ensureMaterialAvailable(player, myDim, myPos, mainIng, 1, ledger);
             if (mainTemplate.isEmpty()) {
-                RSIntegrationMod.LOGGER.debug("[RSI-Batch-FA] startSingleOperation: main ingredient extraction failed");
+                RsiCore.LOGGER.debug("[RSI-Batch-FA] startSingleOperation: main ingredient extraction failed");
                 return false;
             }
         }
@@ -339,7 +339,7 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
 
             ItemStack t = MaterialAccess.ensureMaterialAvailable(player, myDim, myPos, ing, amt, ledger);
             if (t.isEmpty()) {
-                RSIntegrationMod.LOGGER.debug("[RSI-Batch-FA] startSingleOperation: input[{}] extraction failed", i);
+                RsiCore.LOGGER.debug("[RSI-Batch-FA] startSingleOperation: input[{}] extraction failed", i);
                 return false;
             }
             inputTemplates.add(t);
@@ -347,7 +347,7 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
 
         // Phase 2: commit ledger — extract items from RS BEFORE physical placement
         if (!ledger.commitToEndpoint(storageEndpoint(), player)) {
-            RSIntegrationMod.LOGGER.error("[RSI-Batch-FA] Ledger commit failed (no items placed yet)");
+            RsiCore.LOGGER.error("[RSI-Batch-FA] Ledger commit failed (no items placed yet)");
             return false;
         }
 
@@ -372,7 +372,7 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
                 }
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.error("[RSI-Batch-FA] startSingleOperation: placement failed:", e);
+            RsiCore.LOGGER.error("[RSI-Batch-FA] startSingleOperation: placement failed:", e);
             rollbackPhysical();
             ledger.refundCommittedToEndpoint(storageEndpoint(), player);
             return false;
@@ -397,20 +397,20 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
             Reflect.getMethodOrThrow(FAReflection.ritualManagerClass, "updateValidRitual", "updateValidRitual", FAReflection.essencesDefinitionClass)
                     .invoke(ritualManager, curEssences);
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Batch-FA] cachedIngredients/updateValidRitual failed");
+            RsiCore.LOGGER.debug("[RSI-Batch-FA] cachedIngredients/updateValidRitual failed");
         }
 
         // Phase 4: require a RitualStarterItem
-        RSIntegrationMod.LOGGER.debug("[RSI-Batch-FA] (single) Searching for RitualStarterItem...");
+        RsiCore.LOGGER.debug("[RSI-Batch-FA] (single) Searching for RitualStarterItem...");
         final ItemStack starterStack = findRitualStarterItem(player);
         if (starterStack.isEmpty()) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-FA] startSingleOperation: no usable RitualStarterItem in inventory or RS");
+            RsiCore.LOGGER.warn("[RSI-Batch-FA] startSingleOperation: no usable RitualStarterItem in inventory or RS");
             CraftChatNotifier.sendError(player, Component.translatable("rsi.fa.error.missing_starter_item"));
             rollbackPhysical();
             ledger.refundCommittedToEndpoint(storageEndpoint(), player);
             return false;
         }
-        RSIntegrationMod.LOGGER.debug("[RSI-Batch-FA] (single) Found starter '{}' from {}",
+        RsiCore.LOGGER.debug("[RSI-Batch-FA] (single) Found starter '{}' from {}",
                 starterStack.getHoverName().getString(), starterFromEndpoint != null ? "storage" : "inventory");
 
         // Phase 5: start the ritual
@@ -423,15 +423,15 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
                     new Class<?>[]{FAReflection.booleanConsumerClass},
                     callback);
 
-            RSIntegrationMod.LOGGER.debug("[RSI-Batch-FA] (single) Invoking tryStartRitual with starter='{}'",
+            RsiCore.LOGGER.debug("[RSI-Batch-FA] (single) Invoking tryStartRitual with starter='{}'",
                     starterStack.getHoverName().getString());
             Reflect.getMethodOrThrow(FAReflection.ritualManagerClass, "tryStartRitual", "tryStartRitual", FAReflection.essencesStorageClass, FAReflection.booleanConsumerClass)
                     .invoke(ritualManager, essencesStorage, proxy);
-            RSIntegrationMod.LOGGER.debug("[RSI-Batch-FA] (single) tryStartRitual returned: wasCalled={} accepted={}",
+            RsiCore.LOGGER.debug("[RSI-Batch-FA] (single) tryStartRitual returned: wasCalled={} accepted={}",
                     callback.wasCalled, callback.accepted);
 
             if (callback.wasCalled && !callback.accepted) {
-                RSIntegrationMod.LOGGER.warn("[RSI-Batch-FA] startSingleOperation: ritual rejected by forge");
+                RsiCore.LOGGER.warn("[RSI-Batch-FA] startSingleOperation: ritual rejected by forge");
                 rollbackPhysical();
                 ledger.refundCommittedToEndpoint(storageEndpoint(), player);
                 returnStarterToSource(starterStack);
@@ -439,13 +439,13 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
             }
         } catch (InvocationTargetException e) {
             Throwable root = e.getCause() != null ? e.getCause() : e;
-            RSIntegrationMod.LOGGER.error("[RSI-Batch-FA] tryStartRitual failed — forge rejected", root);
+            RsiCore.LOGGER.error("[RSI-Batch-FA] tryStartRitual failed — forge rejected", root);
             rollbackPhysical();
             ledger.refundCommittedToEndpoint(storageEndpoint(), player);
             returnStarterToSource(starterStack);
             return false;
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.error("[RSI-Batch-FA] startSingleOperation: start ritual failed:", e);
+            RsiCore.LOGGER.error("[RSI-Batch-FA] startSingleOperation: start ritual failed:", e);
             rollbackPhysical();
             ledger.refundCommittedToEndpoint(storageEndpoint(), player);
             returnStarterToSource(starterStack);
@@ -515,7 +515,7 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
                 CraftChatNotifier.sendWarn(player, Component.translatable("rsi.fa.warn.ritual_active"));
                 return false;
             }
-        } catch (Exception e) { RSIntegrationMod.debug("[RSI-Batch-FA] Reflection probe failed", e); }
+        } catch (Exception e) { RsiCore.debug("[RSI-Batch-FA] Reflection probe failed", e); }
 
         this.filledPedestals = new ArrayList<>();
 
@@ -523,12 +523,12 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
         try {
             foundPedestals = findPedestals(resolveMachineLevel(player));
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.error("[RSI-Batch-FA] startPreparedOperation: pedestals not found", e);
+            RsiCore.LOGGER.error("[RSI-Batch-FA] startPreparedOperation: pedestals not found", e);
             CraftChatNotifier.sendError(player, SharedText.RITUAL_PEDESTALS_NOT_FOUND.text());
             return false;
         }
         if (foundPedestals == null) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Batch-FA] startPreparedOperation: findPedestals returned null");
+            RsiCore.LOGGER.debug("[RSI-Batch-FA] startPreparedOperation: findPedestals returned null");
             CraftChatNotifier.sendError(player, SharedText.RITUAL_PEDESTALS_NOT_FOUND.text());
             return false;
         }
@@ -538,7 +538,7 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
             try {
                 ItemStack stack = (ItemStack) Reflect.getMethodOrThrow(FAReflection.pedestalBEClass, "getStack", "getStack").invoke(ped);
                 if (stack.isEmpty()) availablePedestals.add(ped);
-            } catch (Exception e) { RSIntegrationMod.debug("[RSI-Batch-FA] Reflection probe failed", e); }
+            } catch (Exception e) { RsiCore.debug("[RSI-Batch-FA] Reflection probe failed", e); }
         }
 
         boolean hasMain = ((Ingredient) FaRitualHelper.invoke(ritual, "mainIngredient")) != null;
@@ -583,7 +583,7 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
                 }
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.error("[RSI-Batch-FA] startPreparedOperation: placement failed:", e);
+            RsiCore.LOGGER.error("[RSI-Batch-FA] startPreparedOperation: placement failed:", e);
             rollbackAll();
             CraftChatNotifier.sendError(player, Component.translatable("rsi.fa.error.craft_failed"));
             return false;
@@ -612,31 +612,31 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
             try {
                 Object vR = FaRitualHelper.getValidRitualSafe(ritualManager);
                 if (vR == null) {
-                    RSIntegrationMod.LOGGER.warn("[RSI-Batch-FA] updateValidRitual: validRitual is NULL — no ritual matched cached ingredients!");
+                    RsiCore.LOGGER.warn("[RSI-Batch-FA] updateValidRitual: validRitual is NULL — no ritual matched cached ingredients!");
                 } else if (vR != this.ritual && !vR.equals(this.ritual)) {
                     Object vRId = FaRitualHelper.invoke(vR, "resourceLocation");
                     Object expectedId = FaRitualHelper.invoke(ritual, "resourceLocation");
-                    RSIntegrationMod.LOGGER.warn("[RSI-Batch-FA] updateValidRitual: validRitual={} differs from expected={}", vRId, expectedId);
+                    RsiCore.LOGGER.warn("[RSI-Batch-FA] updateValidRitual: validRitual={} differs from expected={}", vRId, expectedId);
                 } else {
-                    RSIntegrationMod.LOGGER.debug("[RSI-Batch-FA] updateValidRitual: matched expected ritual");
+                    RsiCore.LOGGER.debug("[RSI-Batch-FA] updateValidRitual: matched expected ritual");
                 }
             } catch (Exception vEx) {
-                RSIntegrationMod.LOGGER.debug("[RSI-Batch-FA] validRitual check failed (harmless)", vEx);
+                RsiCore.LOGGER.debug("[RSI-Batch-FA] validRitual check failed (harmless)", vEx);
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-FA] cachedIngredients/updateValidRitual failed");
+            RsiCore.LOGGER.warn("[RSI-Batch-FA] cachedIngredients/updateValidRitual failed");
         }
 
         // Require a RitualStarterItem
-        RSIntegrationMod.LOGGER.debug("[RSI-Batch-FA] Searching for RitualStarterItem...");
+        RsiCore.LOGGER.debug("[RSI-Batch-FA] Searching for RitualStarterItem...");
         final ItemStack starterStack = findRitualStarterItem(player);
         if (starterStack.isEmpty()) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-FA] startPreparedOperation: no usable RitualStarterItem in inventory or RS");
+            RsiCore.LOGGER.warn("[RSI-Batch-FA] startPreparedOperation: no usable RitualStarterItem in inventory or RS");
             CraftChatNotifier.sendError(player, Component.translatable("rsi.fa.error.missing_starter_item"));
             rollbackAll();
             return false;
         }
-        RSIntegrationMod.LOGGER.debug("[RSI-Batch-FA] Found starter '{}' from {}",
+        RsiCore.LOGGER.debug("[RSI-Batch-FA] Found starter '{}' from {}",
                 starterStack.getHoverName().getString(), starterFromEndpoint != null ? "storage" : "inventory");
 
         // Start the ritual
@@ -649,62 +649,62 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
                     new Class<?>[]{FAReflection.booleanConsumerClass},
                     callback);
 
-            RSIntegrationMod.LOGGER.debug("[RSI-Batch-FA] Invoking tryStartRitual (withMaterials) with starter='{}'",
+            RsiCore.LOGGER.debug("[RSI-Batch-FA] Invoking tryStartRitual (withMaterials) with starter='{}'",
                     starterStack.getHoverName().getString());
             Reflect.getMethodOrThrow(FAReflection.ritualManagerClass, "tryStartRitual", "tryStartRitual", FAReflection.essencesStorageClass, FAReflection.booleanConsumerClass)
                     .invoke(ritualManager, essencesStorage, proxy);
-            RSIntegrationMod.LOGGER.debug("[RSI-Batch-FA] tryStartRitual (withMaterials) returned: wasCalled={} accepted={}",
+            RsiCore.LOGGER.debug("[RSI-Batch-FA] tryStartRitual (withMaterials) returned: wasCalled={} accepted={}",
                     callback.wasCalled, callback.accepted);
 
             if (callback.wasCalled && !callback.accepted) {
                 // Diagnostic dump
                 try {
                     Object vR = FaRitualHelper.getValidRitualSafe(ritualManager);
-                    RSIntegrationMod.LOGGER.warn("[RSI-Batch-FA]   validRitual={}", vR);
+                    RsiCore.LOGGER.warn("[RSI-Batch-FA]   validRitual={}", vR);
                     if (vR != null) {
                         Object vRId = FaRitualHelper.invoke(vR, "resourceLocation");
-                        RSIntegrationMod.LOGGER.warn("[RSI-Batch-FA]   validRitual.id={}", vRId);
+                        RsiCore.LOGGER.warn("[RSI-Batch-FA]   validRitual.id={}", vRId);
                         Object matched = vR == this.ritual || vR.equals(this.ritual);
-                        RSIntegrationMod.LOGGER.warn("[RSI-Batch-FA]   matches expected={}", matched);
+                        RsiCore.LOGGER.warn("[RSI-Batch-FA]   matches expected={}", matched);
                     }
                     int mainSlot = FaRitualHelper.getMainSlot();
                     ItemStack forgeStack = FaRitualHelper.getForgeSlot(forge, mainSlot);
-                    RSIntegrationMod.LOGGER.warn("[RSI-Batch-FA]   forge main slot={}: {}", mainSlot, forgeStack);
+                    RsiCore.LOGGER.warn("[RSI-Batch-FA]   forge main slot={}: {}", mainSlot, forgeStack);
                     Object curEss = Reflect.getMethodOrThrow(FAReflection.hephaestusForgeBEClass, "getEssences", "getEssences").invoke(forge);
-                    RSIntegrationMod.LOGGER.warn("[RSI-Batch-FA]   essences: a={} s={} b={} e={}",
+                    RsiCore.LOGGER.warn("[RSI-Batch-FA]   essences: a={} s={} b={} e={}",
                             Reflect.getMethodOrThrow(FAReflection.essencesDefinitionClass, "aureal", "aureal").invoke(curEss),
                             Reflect.getMethodOrThrow(FAReflection.essencesDefinitionClass, "souls", "souls").invoke(curEss),
                             Reflect.getMethodOrThrow(FAReflection.essencesDefinitionClass, "blood", "blood").invoke(curEss),
                             Reflect.getMethodOrThrow(FAReflection.essencesDefinitionClass, "experience", "experience").invoke(curEss));
                     Object req = FaRitualHelper.invoke(ritual, "essences");
-                    RSIntegrationMod.LOGGER.warn("[RSI-Batch-FA]   required: a={} s={} b={} e={}",
+                    RsiCore.LOGGER.warn("[RSI-Batch-FA]   required: a={} s={} b={} e={}",
                             FaRitualHelper.invoke(req, "aureal"), FaRitualHelper.invoke(req, "souls"),
                             FaRitualHelper.invoke(req, "blood"), FaRitualHelper.invoke(req, "experience"));
                     for (int i = 0; i < materials.size(); i++) {
-                        RSIntegrationMod.LOGGER.warn("[RSI-Batch-FA]   material[{}]={} x{}",
+                        RsiCore.LOGGER.warn("[RSI-Batch-FA]   material[{}]={} x{}",
                                 i, materials.get(i), materials.get(i).getCount());
                     }
                 } catch (Exception diagEx) {
-                    RSIntegrationMod.LOGGER.warn("[RSI-Batch-FA]   diagnostic dump failed", diagEx);
+                    RsiCore.LOGGER.warn("[RSI-Batch-FA]   diagnostic dump failed", diagEx);
                 }
                 CraftChatNotifier.sendError(player, Component.translatable("rsi.fa.warn.ritual_rejected"));
                 clearFilledPedestals();
                 try {
                     int mainSlot = FaRitualHelper.getMainSlot();
                     FaRitualHelper.setForgeSlot(forge, mainSlot, ItemStack.EMPTY);
-                } catch (Exception e) { RSIntegrationMod.debug("[RSI-Batch-FA] Reflection probe failed", e); }
+                } catch (Exception e) { RsiCore.debug("[RSI-Batch-FA] Reflection probe failed", e); }
                 returnStarterToSource(starterStack);
                 return false;
             }
         } catch (InvocationTargetException e) {
             Throwable root = e.getCause() != null ? e.getCause() : e;
-            RSIntegrationMod.LOGGER.error("[RSI-Batch-FA] tryStartRitual failed (withMaterials) — forge rejected", root);
+            RsiCore.LOGGER.error("[RSI-Batch-FA] tryStartRitual failed (withMaterials) — forge rejected", root);
             rollbackAll();
             CraftChatNotifier.sendError(player, Component.translatable("rsi.fa.error.craft_failed"));
             returnStarterToSource(starterStack);
             return false;
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.error("[RSI-Batch-FA] startPreparedOperation: start ritual failed:", e);
+            RsiCore.LOGGER.error("[RSI-Batch-FA] startPreparedOperation: start ritual failed:", e);
             rollbackAll();
             CraftChatNotifier.sendError(player, Component.translatable("rsi.fa.error.craft_failed"));
             returnStarterToSource(starterStack);
@@ -725,7 +725,7 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
                     return false;
                 }
             }
-        } catch (Exception e) { RSIntegrationMod.debug("[RSI-Batch-FA] Reflection probe failed", e); }
+        } catch (Exception e) { RsiCore.debug("[RSI-Batch-FA] Reflection probe failed", e); }
         if (!ritualEverSeenActive) return false;
         if (!tierUpgradeRitual) return true;
 
@@ -738,7 +738,7 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
                 ? currentTier >= upgradeTargetTier
                 : currentTier > upgradeInitialTier;
         if (!upgraded) {
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI-Batch-FA] Upgrade ritual ended without tier change: before={} target={} current={}",
                     upgradeInitialTier, upgradeTargetTier, currentTier);
         }
@@ -765,7 +765,7 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
                     try {
                         int mainSlot = FaRitualHelper.getMainSlot();
                         FaRitualHelper.setForgeSlot(forge, mainSlot, ItemStack.EMPTY);
-                    } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-Batch-FA] Clear slot failed", e); }
+                    } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Batch-FA] Clear slot failed", e); }
                     return itemResult.copy();
                 }
             }
@@ -775,7 +775,7 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
                 return ItemStack.EMPTY;
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Batch-FA] GetResult failed", e);
+            RsiCore.LOGGER.debug("[RSI-Batch-FA] GetResult failed", e);
         }
         try {
             int mainSlot = FaRitualHelper.getMainSlot();
@@ -813,7 +813,7 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
         try {
             int mainSlot = FaRitualHelper.getMainSlot();
             FaRitualHelper.setForgeSlot(forge, mainSlot, ItemStack.EMPTY);
-        } catch (Exception e) { RSIntegrationMod.debug("[RSI-Batch-FA] Reflection probe failed", e); }
+        } catch (Exception e) { RsiCore.debug("[RSI-Batch-FA] Reflection probe failed", e); }
         resetState();
         starterFromEndpoint = null;
         ritualEverSeenActive = false;
@@ -852,7 +852,7 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
                 }
             }
             FaRitualHelper.setForgeSlot(forge, mainSlot, ItemStack.EMPTY);
-        } catch (Exception e) { RSIntegrationMod.debug("[RSI-Batch-FA] Reflection probe failed", e); }
+        } catch (Exception e) { RsiCore.debug("[RSI-Batch-FA] Reflection probe failed", e); }
     }
 
     private void clearFilledPedestals() {
@@ -872,7 +872,7 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
                 }
                 Reflect.getMethodOrThrow(FAReflection.pedestalBEClass, "clearStack", "clearStack", Level.class, boolean.class)
                         .invoke(ped, null, false);
-            } catch (Exception e) { RSIntegrationMod.debug("[RSI-Batch-FA] Reflection probe failed", e); }
+            } catch (Exception e) { RsiCore.debug("[RSI-Batch-FA] Reflection probe failed", e); }
         }
     }
 
@@ -882,7 +882,7 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
             try {
                 Reflect.getMethodOrThrow(FAReflection.pedestalBEClass, "clearStack", "clearStack", Level.class, boolean.class)
                         .invoke(ped, null, false);
-            } catch (Exception e) { RSIntegrationMod.debug("[RSI-Batch-FA] Reflection probe failed", e); }
+            } catch (Exception e) { RsiCore.debug("[RSI-Batch-FA] Reflection probe failed", e); }
         }
     }
 
@@ -890,7 +890,7 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
         try {
             int mainSlot = FaRitualHelper.getMainSlot();
             FaRitualHelper.setForgeSlot(forge, mainSlot, ItemStack.EMPTY);
-        } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-Batch-FA] clearMainSlotNoRefund failed", e); }
+        } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Batch-FA] clearMainSlotNoRefund failed", e); }
     }
 
     // ── RitualStarterItem helpers ─────────────────────────────────
@@ -957,7 +957,7 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
         Object ritual = wrapper.ritual();
         if (ritual == null) return warnings;
 
-        RSIntegrationMod.LOGGER.debug("[RSI-Batch-FA] getPlanWarnings called for recipe={} dim={} pos={}",
+        RsiCore.LOGGER.debug("[RSI-Batch-FA] getPlanWarnings called for recipe={} dim={} pos={}",
                 recipe.getId(), dim, pos);
 
         // When dim/pos point to a non-forge machine (e.g. smithing table
@@ -970,7 +970,7 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
                 if (probeLevel != null && probeLevel.isLoaded(pos)) {
                     BlockEntity probeBe = probeLevel.getBlockEntity(pos);
                     if (probeBe == null || !FAReflection.hephaestusForgeBEClass.isInstance(probeBe)) {
-                        RSIntegrationMod.LOGGER.debug("[RSI-Batch-FA] pos is not a forge, searching player bindings...");
+                        RsiCore.LOGGER.debug("[RSI-Batch-FA] pos is not a forge, searching player bindings...");
                         // Scan player inventory + offhand + curios for a forge binding
                         List<ItemStack> allStacks = new ArrayList<>();
                         allStacks.addAll(player.getInventory().items);
@@ -992,7 +992,7 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
                             }
                         }
                         if (foundPos != null) {
-                            RSIntegrationMod.LOGGER.debug("[RSI-Batch-FA] Resolved forge from bindings: dim={} pos={}",
+                            RsiCore.LOGGER.debug("[RSI-Batch-FA] Resolved forge from bindings: dim={} pos={}",
                                     foundDim, foundPos);
                             dim = foundDim;
                             pos = foundPos;
@@ -1000,7 +1000,7 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
                     }
                 }
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.debug("[RSI-Batch-FA] Forge pos resolution failed", e);
+                RsiCore.LOGGER.debug("[RSI-Batch-FA] Forge pos resolution failed", e);
             }
         }
 
@@ -1047,7 +1047,7 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
                         }
                     }
                 } catch (Exception e) {
-                    RSIntegrationMod.LOGGER.debug("[RSI-Batch-FA] Plan essence read failed");
+                    RsiCore.LOGGER.debug("[RSI-Batch-FA] Plan essence read failed");
                 }
             }
 
@@ -1113,7 +1113,7 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
                     }
                 }
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.debug("[RSI-Batch-FA] Plan essence slot check failed");
+                RsiCore.LOGGER.debug("[RSI-Batch-FA] Plan essence slot check failed");
             }
         }
 
@@ -1140,7 +1140,7 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
                     }
                 }
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.debug("[RSI-Batch-FA] Plan tier check failed");
+                RsiCore.LOGGER.debug("[RSI-Batch-FA] Plan tier check failed");
             }
         }
 
@@ -1148,20 +1148,20 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
         if (requirements != null) {
             try {
                 List<?> requiredEnhancers = FaRitualHelper.invokeList(requirements, "enhancers");
-                RSIntegrationMod.LOGGER.debug("[RSI-Batch-FA] Plan enhancers: required={}",
+                RsiCore.LOGGER.debug("[RSI-Batch-FA] Plan enhancers: required={}",
                         requiredEnhancers != null ? requiredEnhancers.size() : "null");
                 if (requiredEnhancers != null && !requiredEnhancers.isEmpty()) {
                     List<String> reqNames = new ArrayList<>();
                     for (Object holder : requiredEnhancers) {
                         Object reqDef = Reflect.extractHolderValue(holder);
-                        RSIntegrationMod.LOGGER.debug("[RSI-Batch-FA] Plan enhancer holder {} → def {}",
+                        RsiCore.LOGGER.debug("[RSI-Batch-FA] Plan enhancer holder {} → def {}",
                                 holder != null ? holder.getClass().getSimpleName() : "null",
                                 reqDef != null ? reqDef.getClass().getSimpleName() : "null");
                         if (reqDef != null) {
                             reqNames.add(FaRitualHelper.enhancerDefName(reqDef));
                         }
                     }
-                    RSIntegrationMod.LOGGER.debug("[RSI-Batch-FA] Plan enhancer names: {} (total required: {})",
+                    RsiCore.LOGGER.debug("[RSI-Batch-FA] Plan enhancer names: {} (total required: {})",
                             reqNames, requiredEnhancers.size());
                     if (dim != null && pos != null) {
                         ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
@@ -1212,7 +1212,7 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
                             "rsi.fa.warn.cant_check_enhancers"));
                 }
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.debug("[RSI-Batch-FA] Plan enhancer check failed");
+                RsiCore.LOGGER.debug("[RSI-Batch-FA] Plan enhancer check failed");
                 warnings.add(Component.translatable(
                         "rsi.fa.warn.cant_check_enhancers"));
             }

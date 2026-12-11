@@ -1,4 +1,5 @@
 package com.huanghuang.rsintegration.crafting.tree;
+import com.huanghuang.rsintegration.client.recipe.RecipeBrowserSlowCallDiagnostics;
 
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;

@@ -1,43 +1,53 @@
 package com.huanghuang.rsintegration.feature.goety.network;
 
-import com.huanghuang.rsintegration.feature.goety.menu.WitchCauldronMenu;
-import com.huanghuang.rsintegration.feature.goety.client.GoetyRsiClient;
 import com.huanghuang.rsintegration.crafting.MaterialLocks;
 import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
+import com.huanghuang.rsintegration.network.packet.ClientPacketBridge;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.fml.DistExecutor;
 import net.minecraftforge.network.*;
 import net.minecraftforge.network.simple.SimpleChannel;
 import java.util.*;
+import java.util.function.BiConsumer;
 
 public final class BrewNetwork {
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             ResourceLocation.fromNamespaceAndPath("rs_integration", "brewing"), () -> "4", "4"::equals, "4"::equals);
+    private static volatile BiConsumer<ServerPlayer, Edit> editHandler = (p, e) -> {};
+    private static volatile BiConsumer<ServerPlayer, PlanAction> planHandler = (p, a) -> {};
+
     private BrewNetwork() {}
+
+    public static void registerServerHandlers(BiConsumer<ServerPlayer, Edit> onEdit,
+                                              BiConsumer<ServerPlayer, PlanAction> onPlan) {
+        if (onEdit != null) editHandler = onEdit;
+        if (onPlan != null) planHandler = onPlan;
+    }
+
     public static void register() {
         CHANNEL.messageBuilder(Edit.class, 0, NetworkDirection.PLAY_TO_SERVER)
                 .encoder(Edit::write).decoder(Edit::read).consumerMainThread((msg, context) -> {
                     var player = context.get().getSender();
-                    if (player != null && player.containerMenu instanceof WitchCauldronMenu menu
-                            && menu.containerId == msg.menuId && menu.stillValid(player)) menu.handle(player, msg);
+                    if (player != null) editHandler.accept(player, msg);
                     context.get().setPacketHandled(true);
                 }).add();
         CHANNEL.messageBuilder(State.class, 1, NetworkDirection.PLAY_TO_CLIENT)
                 .encoder((msg, buf) -> { buf.writeVarInt(msg.menuId); buf.writeNbt(msg.data); })
                 .decoder(buf -> new State(buf.readVarInt(), buf.readNbt()))
                 .consumerMainThread((msg, context) -> {
-                    GoetyRsiClient.accept(msg);
+                    DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> ClientPacketBridge.dispatch(msg));
                     context.get().setPacketHandled(true);
                 }).add();
         CHANNEL.messageBuilder(PlanAction.class, 2, NetworkDirection.PLAY_TO_SERVER)
                 .encoder(PlanAction::write).decoder(PlanAction::read)
                 .consumerMainThread((msg, context) -> {
                     var player = context.get().getSender();
-                    if (player != null && player.containerMenu instanceof WitchCauldronMenu menu
-                            && menu.containerId == msg.menuId && menu.stillValid(player)) menu.handlePlan(player, msg);
+                    if (player != null) planHandler.accept(player, msg);
                     context.get().setPacketHandled(true);
                 }).add();
     }

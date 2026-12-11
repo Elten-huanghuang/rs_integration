@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.embers;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.reflection.probes.EmbersReflection;
 import com.huanghuang.rsintegration.util.Reflect;
 import java.lang.reflect.Method;
@@ -74,17 +74,17 @@ final class EmbersBeamCannonIgnition {
         try {
             fire.invoke(cannon, beamDirection);
         } catch (ReflectiveOperationException | RuntimeException e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Embers] Beam Cannon at {} failed to fire",
+            RsiCore.LOGGER.warn("[RSI-Embers] Beam Cannon at {} failed to fire",
                     cannon.getBlockPos(), e);
             return Result.FIRE_FAILED;
         }
         int progressAfter = Reflect.getIntField(tablet, "progress").orElse(0);
         if (progressAfter <= progressBefore) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Embers] Beam Cannon at {} fired but tablet at {} did not start",
+            RsiCore.LOGGER.warn("[RSI-Embers] Beam Cannon at {} fired but tablet at {} did not start",
                     cannon.getBlockPos(), tablet.getBlockPos());
             return Result.FIRE_FAILED;
         }
-        RSIntegrationMod.LOGGER.debug("[RSI-Embers] Beam Cannon at {} started tablet at {}",
+        RsiCore.LOGGER.debug("[RSI-Embers] Beam Cannon at {} started tablet at {}",
                 cannon.getBlockPos(), tablet.getBlockPos());
         return Result.STARTED;
     }

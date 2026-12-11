@@ -3,7 +3,7 @@ package com.huanghuang.rsintegration.machine;
 import com.huanghuang.rsintegration.util.Reflect;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.core.BlockPos;
@@ -32,7 +32,7 @@ public final class MachineStatusReader {
             var m = Reflect.findMethod(AbstractFurnaceBlockEntity.class, name, new Class<?>[0]);
             if (m != null) return m;
         }
-        RSIntegrationMod.LOGGER.debug("[RSI-MachineStatus] isLit method not found (no mapped match)");
+        RsiCore.LOGGER.debug("[RSI-MachineStatus] isLit method not found (no mapped match)");
         return null;
     }
 
@@ -80,7 +80,7 @@ public final class MachineStatusReader {
             try {
                 lit = (boolean) IS_LIT.invoke(furnace);
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.debug("[RSI-MachineStatus] isLit invocation failed", e);
+                RsiCore.LOGGER.debug("[RSI-MachineStatus] isLit invocation failed", e);
             }
         }
 
@@ -146,7 +146,7 @@ public final class MachineStatusReader {
         try {
             return field.getInt(target);
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-MachineStatus] readIntField failed for {}", field, e);
+            RsiCore.LOGGER.debug("[RSI-MachineStatus] readIntField failed for {}", field, e);
             return 0;
         }
     }

@@ -1,11 +1,11 @@
 package com.huanghuang.rsintegration.network.machine;
 
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.machine.bd.BeyondDimensionsMachineOperations;
-import com.huanghuang.rsintegration.mods.apotheosis.ApotheosisLibraryBinding;
+import com.huanghuang.rsintegration.mods.apotheosis.service.ApotheosisLibraryBinding;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
 import com.huanghuang.rsintegration.network.gui.BlockGuiRegistry;
 import com.huanghuang.rsintegration.network.gui.GuiOpenRateLimiter;
@@ -145,10 +145,10 @@ public final class OpenBoundMachineGuiPacket {
                             .getKey(level.getBlockState(packet.pos).getBlock()).toString();
                     isStonecutter = blockId.contains("stonecutter");
                     isSmithing = blockId.contains("smithing_table");
-                    RSIntegrationMod.LOGGER.debug("[RSI-Prefill] Block={} stonecutter={} smithing={}",
+                    RsiCore.LOGGER.debug("[RSI-Prefill] Block={} stonecutter={} smithing={}",
                             blockId, isStonecutter, isSmithing);
                 } else {
-                    RSIntegrationMod.LOGGER.debug("[RSI-Prefill] BE present but not furnace: {}",
+                    RsiCore.LOGGER.debug("[RSI-Prefill] BE present but not furnace: {}",
                             be.getClass().getSimpleName());
                 }
             }

@@ -179,6 +179,7 @@ class ExperienceFluidsTest extends BootstrapTest {
 
     @Test
     void rendersWithBundledAnimatedTexturesAndOriginalColors() throws IOException {
+        ExperienceFluids.registerClientExtensionInitializer(ExperienceFluidClient::initialize);
         List<IClientFluidTypeExtensions> extensions = new ArrayList<>();
         ExperienceFluids.EXPERIENCE_TYPE.get().initializeClient(extensions::add);
         assertEquals(1, extensions.size());

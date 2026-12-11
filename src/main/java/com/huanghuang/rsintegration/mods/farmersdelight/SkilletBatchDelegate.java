@@ -1,8 +1,8 @@
 package com.huanghuang.rsintegration.mods.farmersdelight;
 
-import com.huanghuang.rsintegration.crafting.MaterialAccess;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
-import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
+import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.recipe.ops.RecipeIngredients;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
@@ -10,14 +10,14 @@ import com.huanghuang.rsintegration.crafting.batch.OperationStartContext;
 import com.huanghuang.rsintegration.crafting.batch.OutputContract;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
-import com.huanghuang.rsintegration.crafting.batch.PhysicalInputRecovery;
+import com.huanghuang.rsintegration.crafting.service.PhysicalInputRecovery;
 import com.huanghuang.rsintegration.crafting.TaskOutputReception;
 import com.huanghuang.rsintegration.mods.vanilla.CampfireCookingOperation;
 import java.util.HashSet;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.AABB;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.recipe.CampfireRecipeSupport;
@@ -185,7 +185,7 @@ public final class SkilletBatchDelegate extends AbstractBatchDelegate {
 
         BlockEntity be = myLevel.getBlockEntity(myPos);
         if (be == null) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-Skillet] BlockEntity missing at {}", myPos);
+            RsiCore.LOGGER.warn("[RSI-Batch-Skillet] BlockEntity missing at {}", myPos);
             return false;
         }
 
@@ -204,7 +204,7 @@ public final class SkilletBatchDelegate extends AbstractBatchDelegate {
         if (isArcaneStove) return tryStartArcaneStove(be, input);
         if (isSkilletBE(be)) return tryStartSkillet(be, input);
 
-        RSIntegrationMod.LOGGER.warn("[RSI-Batch-Skillet] Unknown BE type: {}", be.getClass().getName());
+        RsiCore.LOGGER.warn("[RSI-Batch-Skillet] Unknown BE type: {}", be.getClass().getName());
         return false;
     }
 
@@ -244,7 +244,7 @@ public final class SkilletBatchDelegate extends AbstractBatchDelegate {
                 recipe instanceof CampfireCookingRecipe ccr ? ccr.getCookingTime() : 200)) return false;
         arcaneSlot = findPlacedArcaneSlot(stoveItems, emptyBefore, input);
         if (arcaneSlot < 0) {
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-ArcaneStove] Native placeFood succeeded but its slot could not be identified at {}",
                     myPos);
         }
@@ -292,10 +292,10 @@ public final class SkilletBatchDelegate extends AbstractBatchDelegate {
             skilletPrevTime = -1;
             skilletStarted = true;
             placedInput = input.copy();
-            RSIntegrationMod.LOGGER.debug("[RSI-Batch-Skillet] Item added to skillet");
+            RsiCore.LOGGER.debug("[RSI-Batch-Skillet] Item added to skillet");
             return true;
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.error("[RSI-Batch-Skillet] Failed to add item", e);
+            RsiCore.LOGGER.error("[RSI-Batch-Skillet] Failed to add item", e);
             return false;
         }
     }
@@ -345,7 +345,7 @@ public final class SkilletBatchDelegate extends AbstractBatchDelegate {
                 }
                 return true;
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn("[RSI-Batch-Skillet] Unable to inspect skillet state", e);
+                RsiCore.LOGGER.warn("[RSI-Batch-Skillet] Unable to inspect skillet state", e);
                 return false;
             }
         }
@@ -375,7 +375,7 @@ public final class SkilletBatchDelegate extends AbstractBatchDelegate {
                 // that output is owned by CraftOutputInterceptor instead.
                 if (result instanceof ItemStack s && !s.isEmpty()) return s;
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.error("[RSI-Batch-Skillet] Failed to remove item", e);
+                RsiCore.LOGGER.error("[RSI-Batch-Skillet] Failed to remove item", e);
             }
             return ItemStack.EMPTY;
         }
@@ -411,7 +411,7 @@ public final class SkilletBatchDelegate extends AbstractBatchDelegate {
                     }
                 }
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn("[RSI-Skillet] Reflection read failed", e);
+                RsiCore.LOGGER.warn("[RSI-Skillet] Reflection read failed", e);
             }
         }
         recordFailureRecoveredInputs(recoveredInputs);
@@ -524,7 +524,7 @@ public final class SkilletBatchDelegate extends AbstractBatchDelegate {
             Method m = be.getClass().getMethod("isHeated");
             return (boolean) m.invoke(be);
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Skillet] Reflection read failed", e);
+            RsiCore.LOGGER.warn("[RSI-Skillet] Reflection read failed", e);
             return false;
         }
     }

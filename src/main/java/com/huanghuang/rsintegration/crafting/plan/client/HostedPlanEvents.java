@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting.plan.client;
+import com.huanghuang.rsintegration.crafting.ui.PlanScreenHost;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ScreenEvent;
@@ -9,7 +10,7 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
 /** 将事件交给当前嵌入页；原生容器继续 tick 和验证有效性。 */
-@Mod.EventBusSubscriber(modid = RSIntegrationMod.MOD_ID, value = Dist.CLIENT)
+@Mod.EventBusSubscriber(modid = RsiCore.MOD_ID, value = Dist.CLIENT)
 public final class HostedPlanEvents {
     private HostedPlanEvents() {}
 

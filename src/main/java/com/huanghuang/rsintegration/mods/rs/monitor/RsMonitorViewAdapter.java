@@ -2,11 +2,11 @@ package com.huanghuang.rsintegration.mods.rs.monitor;
 
 import com.huanghuang.rsintegration.crafting.monitor.*;
 import com.huanghuang.rsintegration.crafting.quantity.CompactQuantityFormat;
-import com.huanghuang.rsintegration.mixin.refinedstorage.MonitorAmountsAccessor;
-import com.huanghuang.rsintegration.mixin.refinedstorage.MonitorErrorAccessor;
-import com.huanghuang.rsintegration.mixin.refinedstorage.MonitorFluidAccessor;
-import com.huanghuang.rsintegration.mixin.refinedstorage.MonitorItemAccessor;
-import com.huanghuang.rsintegration.mixin.refinedstorage.MonitorTaskAccessor;
+import com.huanghuang.rsintegration.mixin.refinedstorage.accessor.MonitorAmountsAccessor;
+import com.huanghuang.rsintegration.mixin.refinedstorage.accessor.MonitorErrorAccessor;
+import com.huanghuang.rsintegration.mixin.refinedstorage.accessor.MonitorFluidAccessor;
+import com.huanghuang.rsintegration.mixin.refinedstorage.accessor.MonitorItemAccessor;
+import com.huanghuang.rsintegration.mixin.refinedstorage.accessor.MonitorTaskAccessor;
 import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
 import com.refinedmods.refinedstorage.api.autocrafting.craftingmonitor.ICraftingMonitorElement;
 import com.refinedmods.refinedstorage.api.network.grid.IGridTab;

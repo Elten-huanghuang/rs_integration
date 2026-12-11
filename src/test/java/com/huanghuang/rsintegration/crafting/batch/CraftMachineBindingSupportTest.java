@@ -1,11 +1,14 @@
 package com.huanghuang.rsintegration.crafting.batch;
+import com.huanghuang.rsintegration.crafting.service.BindingAwareGraph;
+import com.huanghuang.rsintegration.crafting.service.CraftMachineBindingSupport;
+import com.huanghuang.rsintegration.crafting.service.CraftPlanningApplicationService;
 
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.crafting.AsyncCraftManager;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.crafting.runtime.AsyncCraftManager;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
 import com.huanghuang.rsintegration.mods.aether.AetherRecipeHandler;
 import com.huanghuang.rsintegration.mods.aether.AetherRSModule;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
@@ -45,28 +48,28 @@ import static org.mockito.Mockito.when;
 class CraftMachineBindingSupportTest extends BootstrapTest {
 
     // 便于复现“模组级兜底类型 vs 具体机器子类型”的纯类型选择
-    private static final ModType COARSE = ModType.register(
+    private static final ModType COARSE = BatchDelegateRegistry.register(
             "testutil_coarse", new String[0], new String[0], new String[0],
             GenericBatchDelegate::new);
-    private static final ModType SPECIFIC = ModType.register(
+    private static final ModType SPECIFIC = BatchDelegateRegistry.register(
             "testutil_coarse_pot", new String[0], new String[0], new String[0],
             GenericBatchDelegate::new);
-    private static final ModType OTHER_MOD = ModType.register(
+    private static final ModType OTHER_MOD = BatchDelegateRegistry.register(
             "testutil_other_pot", new String[0], new String[0], new String[0],
             GenericBatchDelegate::new);
 
     // 复现原版机器家族：处理器只能声明兜底类型 vanilla_furnace，其余类型靠配方类细分
-    private static final ModType VANILLA_FURNACE = ModType.register(
+    private static final ModType VANILLA_FURNACE = BatchDelegateRegistry.register(
             "vanilla_furnace",
             new String[]{"net.minecraft.world.item.crafting.SmeltingRecipe"},
             new String[]{"furnace"}, new String[]{"vanilla_furnace"},
             GenericBatchDelegate::new);
-    private static final ModType VANILLA_BLAST_FURNACE = ModType.register(
+    private static final ModType VANILLA_BLAST_FURNACE = BatchDelegateRegistry.register(
             "vanilla_blast_furnace",
             new String[]{"net.minecraft.world.item.crafting.BlastingRecipe"},
             new String[]{"blast_furnace"}, new String[]{"vanilla_blast_furnace"},
             GenericBatchDelegate::new);
-    private static final ModType VANILLA_STONECUTTER = ModType.register(
+    private static final ModType VANILLA_STONECUTTER = BatchDelegateRegistry.register(
             "vanilla_stonecutter",
             new String[]{"net.minecraft.world.item.crafting.StonecutterRecipe"},
             new String[]{"stonecutter"}, new String[]{"vanilla_stonecutter"},
@@ -423,7 +426,7 @@ class CraftMachineBindingSupportTest extends BootstrapTest {
                     ModType.EXTERNAL_INTEGRATION.id()
             )).thenReturn(true);
 
-            CraftPlanningApplicationService.BindingAwareGraph filtered =
+            BindingAwareGraph filtered =
                     CraftPlanningApplicationService.consumerBindingAwareGraph(
                             player, graph);
 

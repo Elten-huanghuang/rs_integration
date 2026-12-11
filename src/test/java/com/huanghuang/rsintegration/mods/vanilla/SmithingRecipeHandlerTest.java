@@ -1,22 +1,23 @@
 package com.huanghuang.rsintegration.mods.vanilla;
+import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.batch.OperationStartContext.ReservedMaterial;
 
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 
-import com.huanghuang.rsintegration.crafting.IngredientMatcher;
+import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.MaterialLocks;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
 import com.huanghuang.rsintegration.crafting.planning.PurePlanGraphAdapter;
 import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
 import com.huanghuang.rsintegration.crafting.batch.CountedOperationMaterials;
 import com.huanghuang.rsintegration.crafting.batch.CountedOperationMaterials.Origin;
 import com.huanghuang.rsintegration.crafting.batch.CountedOperationMaterials.Pool;
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.BlockPos;
@@ -57,7 +58,7 @@ class SmithingRecipeHandlerTest extends BootstrapTest {
     @BeforeAll
     static void registerSmithingTypeForClassificationTest() {
         if (ModType.findById("smithing") == null) {
-            ModType.register("smithing", new String[]{
+            BatchDelegateRegistry.register("smithing", new String[]{
                     "net.minecraft.world.item.crafting.SmithingTransformRecipe",
                     "net.minecraft.world.item.crafting.SmithingTrimRecipe"
             }, new String[]{"smithing_table"}, new String[]{"smithing"}, () -> null);
@@ -96,9 +97,9 @@ class SmithingRecipeHandlerTest extends BootstrapTest {
             ItemStack demanded = new ItemStack(outputItem);
             demanded.getOrCreateTag().putInt("Unbreakable", 1);
             var specs = requireDemanded(transform, demanded);
-            assertTrue(com.huanghuang.rsintegration.crafting.IngredientMatcher.test(
+            assertTrue(com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher.test(
                     specs.get(1).ingredient(), base));
-            assertFalse(com.huanghuang.rsintegration.crafting.IngredientMatcher.test(
+            assertFalse(com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher.test(
                     specs.get(1).ingredient(), new ItemStack(base.getItem())));
             base = SmithingRecipeHandler.assembleTransform(transform, List.of(
                     new ItemStack(Items.NETHERITE_UPGRADE_SMITHING_TEMPLATE), base,

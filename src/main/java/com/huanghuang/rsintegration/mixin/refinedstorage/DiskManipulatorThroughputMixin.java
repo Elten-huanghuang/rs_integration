@@ -6,6 +6,7 @@ import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 import com.huanghuang.rsintegration.storage.disk.core.FrozenKey;
 import com.huanghuang.rsintegration.storage.disk.core.ResourceTable;
 import com.huanghuang.rsintegration.storage.disk.rs.DiskManipulatorBudget;
+import com.huanghuang.rsintegration.storage.disk.rs.DiskManipulatorMove;
 import com.huanghuang.rsintegration.storage.disk.rs.DiskManipulatorTransferSession;
 import com.huanghuang.rsintegration.storage.disk.rs.DiskManipulatorTransferSession.Step;
 import com.huanghuang.rsintegration.storage.disk.rs.UnifiedBoundDisk;
@@ -31,6 +32,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 /** 将磁盘操纵器的单次搬运转为受时间预算约束的分片批处理。 */
 @Mixin(value = DiskManipulatorNetworkNode.class, remap = false)
@@ -143,9 +145,13 @@ public abstract class DiskManipulatorThroughputMixin {
     @Unique
     private Step rsi$insertItemStep(IStorageDisk<ItemStack> disk,
                                     DiskManipulatorTransferSession<ItemStack> session, INetwork network) {
-        int compare = rsi$node().getCompare();
+        var node = rsi$node();
+        int compare = node.getCompare();
+        var server = node.getLevel().getServer();
+        UUID owner = node.getOwner() != null ? node.getOwner() : disk.getOwner();
         int maxItems = RSStorageConfig.diskManipulatorMaxItemsPerOperation();
         if (disk instanceof UnifiedBoundDisk<?> unified) {
+            if (!unified.ready()) return Step.STOP;
             ResourceTable table = unified.table();
             int size = table.size();
             if (size == 0) return Step.STOP;
@@ -167,14 +173,7 @@ public abstract class DiskManipulatorThroughputMixin {
                 return Step.SKIP;
             }
             int request = Math.min(SaturatingLongMath.clampToInt(amount), maxItems);
-            ItemStack extracted = disk.extract(key.itemStack(request), request, compare, Action.PERFORM);
-            if (extracted.isEmpty()) {
-                session.livePosition++;
-                return Step.SKIP;
-            }
-            ItemStack remainder = network.insertItem(extracted, extracted.getCount(), Action.PERFORM);
-            if (!remainder.isEmpty()) disk.insert(remainder, remainder.getCount(), Action.PERFORM);
-            int moved = extracted.getCount() - (remainder.isEmpty() ? 0 : remainder.getCount());
+            int moved = DiskManipulatorMove.item(server, owner, disk, network, key.itemStack(request), request, compare, false);
             if (table.exactSlot(key) < 0) {
                 // 删除会把末尾槽位顶到当前位置，下一轮应继续检查同一位置。
             } else if (moved <= 0) {
@@ -194,14 +193,7 @@ public abstract class DiskManipulatorThroughputMixin {
             return Step.SKIP;
         }
         int request = Math.min(source.getCount(), maxItems);
-        ItemStack extracted = disk.extract(source, request, compare, Action.PERFORM);
-        if (extracted.isEmpty()) {
-            session.cursor++;
-            return Step.SKIP;
-        }
-        ItemStack remainder = network.insertItem(extracted, extracted.getCount(), Action.PERFORM);
-        if (!remainder.isEmpty()) disk.insert(remainder, remainder.getCount(), Action.PERFORM);
-        int moved = extracted.getCount() - (remainder.isEmpty() ? 0 : remainder.getCount());
+        int moved = DiskManipulatorMove.item(server, owner, disk, network, source, request, compare, false);
         if (source.isEmpty() || moved <= 0) session.cursor++;
         return moved > 0 ? Step.PROGRESS : Step.SKIP;
     }
@@ -241,7 +233,10 @@ public abstract class DiskManipulatorThroughputMixin {
     @Unique
     private Step rsi$extractItemStep(IStorageDisk<ItemStack> disk,
                                      DiskManipulatorTransferSession<ItemStack> session, INetwork network) {
-        int compare = rsi$node().getCompare();
+        var node = rsi$node();
+        int compare = node.getCompare();
+        var server = node.getLevel().getServer();
+        UUID owner = node.getOwner() != null ? node.getOwner() : disk.getOwner();
         if (session.sources == null) {
             session.sources = rsi$itemSources(network);
             session.cursor = 0;
@@ -264,12 +259,7 @@ public abstract class DiskManipulatorThroughputMixin {
             if (free <= 0) return Step.STOP;
             request = Math.min(request, free);
         }
-        ItemStack extracted = network.extractItem(source.copy(), request, compare, Action.PERFORM);
-        if (extracted.isEmpty()) return Step.SKIP;
-        ItemStack remainder = disk.insert(extracted, extracted.getCount(), Action.PERFORM);
-        if (!remainder.isEmpty()) InternalStorageWrite.run(
-                () -> network.insertItem(remainder, remainder.getCount(), Action.PERFORM));
-        int moved = extracted.getCount() - (remainder.isEmpty() ? 0 : remainder.getCount());
+        int moved = DiskManipulatorMove.item(server, owner, disk, network, source, request, compare, true);
         if (moved > 0) session.passProgress = true;
         return moved > 0 ? Step.PROGRESS : Step.SKIP;
     }
@@ -326,9 +316,13 @@ public abstract class DiskManipulatorThroughputMixin {
     @Unique
     private Step rsi$insertFluidStep(IStorageDisk<FluidStack> disk,
                                      DiskManipulatorTransferSession<FluidStack> session, INetwork network) {
-        int compare = rsi$node().getCompare();
+        var node = rsi$node();
+        int compare = node.getCompare();
+        var server = node.getLevel().getServer();
+        UUID owner = node.getOwner() != null ? node.getOwner() : disk.getOwner();
         int maxItems = RSStorageConfig.diskManipulatorMaxItemsPerOperation();
         if (disk instanceof UnifiedBoundDisk<?> unified) {
+            if (!unified.ready()) return Step.STOP;
             ResourceTable table = unified.table();
             int size = table.size();
             if (size == 0) return Step.STOP;
@@ -345,14 +339,7 @@ public abstract class DiskManipulatorThroughputMixin {
                 return Step.SKIP;
             }
             int request = Math.min(SaturatingLongMath.clampToInt(amount), maxItems);
-            FluidStack extracted = disk.extract(key.fluidStack(request), request, compare, Action.PERFORM);
-            if (extracted.isEmpty()) {
-                session.livePosition++;
-                return Step.SKIP;
-            }
-            FluidStack remainder = network.insertFluid(extracted, extracted.getAmount(), Action.PERFORM);
-            if (!remainder.isEmpty()) disk.insert(remainder, remainder.getAmount(), Action.PERFORM);
-            int moved = extracted.getAmount() - (remainder.isEmpty() ? 0 : remainder.getAmount());
+            int moved = DiskManipulatorMove.fluid(server, owner, disk, network, key.fluidStack(request), request, compare, false);
             if (moved > 0) session.passProgress = true;
             if (table.exactSlot(key) < 0) {
                 // 删除会把末尾槽位顶到当前位置。
@@ -379,14 +366,7 @@ public abstract class DiskManipulatorThroughputMixin {
             return Step.SKIP;
         }
         int request = Math.min(source.getAmount(), maxItems);
-        FluidStack extracted = disk.extract(source, request, compare, Action.PERFORM);
-        if (extracted.isEmpty()) {
-            session.cursor++;
-            return Step.SKIP;
-        }
-        FluidStack remainder = network.insertFluid(extracted, extracted.getAmount(), Action.PERFORM);
-        if (!remainder.isEmpty()) disk.insert(remainder, remainder.getAmount(), Action.PERFORM);
-        int moved = extracted.getAmount() - (remainder.isEmpty() ? 0 : remainder.getAmount());
+        int moved = DiskManipulatorMove.fluid(server, owner, disk, network, source, request, compare, false);
         if (moved > 0) session.passProgress = true;
         if (source.isEmpty() || moved <= 0) session.cursor++;
         return moved > 0 ? Step.PROGRESS : Step.SKIP;
@@ -427,7 +407,10 @@ public abstract class DiskManipulatorThroughputMixin {
     @Unique
     private Step rsi$extractFluidStep(IStorageDisk<FluidStack> disk,
                                       DiskManipulatorTransferSession<FluidStack> session, INetwork network) {
-        int compare = rsi$node().getCompare();
+        var node = rsi$node();
+        int compare = node.getCompare();
+        var server = node.getLevel().getServer();
+        UUID owner = node.getOwner() != null ? node.getOwner() : disk.getOwner();
         if (session.sources == null) {
             session.sources = rsi$fluidSources(network);
             session.cursor = 0;
@@ -450,12 +433,7 @@ public abstract class DiskManipulatorThroughputMixin {
             if (free <= 0) return Step.STOP;
             request = Math.min(request, free);
         }
-        FluidStack extracted = network.extractFluid(source.copy(), request, compare, Action.PERFORM);
-        if (extracted.isEmpty()) return Step.SKIP;
-        FluidStack remainder = disk.insert(extracted, extracted.getAmount(), Action.PERFORM);
-        if (!remainder.isEmpty()) InternalStorageWrite.run(
-                () -> network.insertFluid(remainder, remainder.getAmount(), Action.PERFORM));
-        int moved = extracted.getAmount() - (remainder.isEmpty() ? 0 : remainder.getAmount());
+        int moved = DiskManipulatorMove.fluid(server, owner, disk, network, source, request, compare, true);
         if (moved > 0) session.passProgress = true;
         return moved > 0 ? Step.PROGRESS : Step.SKIP;
     }

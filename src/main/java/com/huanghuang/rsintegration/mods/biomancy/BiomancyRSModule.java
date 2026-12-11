@@ -1,8 +1,9 @@
 package com.huanghuang.rsintegration.mods.biomancy;
+import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
 import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
 import net.minecraft.server.level.ServerLevel;
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mods.IModIntegration;
 import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
@@ -42,7 +43,7 @@ public final class BiomancyRSModule implements IModIntegration {
                 ? new String[]{recipePrefix + recipeClass, recipePrefix + "FoodDigestingRecipe",
                         recipePrefix + "StaticDigestingRecipe"}
                 : new String[]{recipePrefix + recipeClass};
-        ModType.register(typeId,
+        BatchDelegateRegistry.register(typeId,
                 recipePrefixes,
                 new String[]{"block.biomancy." + blockId}, new String[]{typeId},
                 BiomancyBatchDelegate::new);

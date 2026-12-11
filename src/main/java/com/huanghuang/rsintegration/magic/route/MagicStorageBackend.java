@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.magic.route;
 
-import com.huanghuang.rsintegration.magic.MagicResourceKind;
+import com.huanghuang.rsintegration.magic.model.MagicResourceKind;
 import com.huanghuang.rsintegration.magic.MagicResourceNetworkPool;
 
 import javax.annotation.Nullable;
@@ -13,7 +13,7 @@ import javax.annotation.Nullable;
  * {@link #requireSupported(MagicResourceKind)}。</p>
  */
 public interface MagicStorageBackend {
-    MagicStorageBackendDescriptor descriptor();
+    MagicBackendInfo descriptor();
 
     default MagicResourceKind unsupported(@Nullable MagicResourceKind kind) {
         return kind;

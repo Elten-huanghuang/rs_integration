@@ -1,12 +1,12 @@
 package com.huanghuang.rsintegration.crafting.client;
 
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
-import com.huanghuang.rsintegration.crafting.plan.client.PlanScreenHost;
+import com.huanghuang.rsintegration.crafting.ui.PlanScreenHost;
 import com.huanghuang.rsintegration.crafting.plan.client.PlanningTasksScreen;
 import com.huanghuang.rsintegration.machine.client.MachinePreferenceClient;
 import com.huanghuang.rsintegration.machine.client.MachineTabHandler;
-import com.huanghuang.rsintegration.network.binding.BindingInfo;
-import com.huanghuang.rsintegration.network.binding.MachineEndpointId;
+import com.huanghuang.rsintegration.network.binding.model.BindingInfo;
+import com.huanghuang.rsintegration.network.binding.model.MachineEndpointId;
 import com.huanghuang.rsintegration.storage.StorageBackendId;
 import com.huanghuang.rsintegration.storage.StorageReference;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
@@ -53,6 +53,11 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class MachineManagementScreenTest extends BootstrapTest {
+    @org.junit.jupiter.api.BeforeAll
+    static void registerControlCenterNavigation() {
+        MachineManagementScreen.registerNavigation();
+        PlanningTasksScreen.registerNavigation();
+    }
     @ParameterizedTest
     @CsvSource({
             "en_us, Overworld, Nether, The End",

@@ -1,7 +1,6 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
-import com.huanghuang.rsintegration.crafting.MaterialMatcher;
-import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate.ExpectedProduction;
+import com.huanghuang.rsintegration.crafting.matcher.MaterialMatcher;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.item.ItemStack;
@@ -16,10 +15,10 @@ import java.util.Map;
 public final class OutputAccounting {
     private OutputAccounting() {}
 
-    static String describeMismatch(@Nullable ExpectedProduction expected, ItemStack actual) {
-        String target = expected == null ? "<unknown>" : describe(expected.item(), expected.count());
-        String tagDifference = expected != null && ItemStack.isSameItem(actual, expected.item())
-                && !ItemStack.isSameItemSameTags(actual, expected.item()) ? " (item tags differ)" : "";
+    public static String describeMismatch(@Nullable ItemStack expectedItem, int expectedCount, ItemStack actual) {
+        String target = expectedItem == null ? "<unknown>" : describe(expectedItem, expectedCount);
+        String tagDifference = expectedItem != null && ItemStack.isSameItem(actual, expectedItem)
+                && !ItemStack.isSameItemSameTags(actual, expectedItem) ? " (item tags differ)" : "";
         return "expected " + target + ", got " + describe(actual, actual.getCount()) + tagDifference;
     }
 
@@ -66,8 +65,8 @@ public final class OutputAccounting {
      * 旧适配器则沿用世界产物栈的数量。实际 NBT 留给最终结算验证。
      */
     public static boolean hasCapturedExpectedProduction(
-            IBatchDelegate delegate, List<ItemStack> captured) {
-        IBatchDelegate.ExpectedProduction production = delegate.getExpectedProduction();
+            ProductionExpectation delegate, List<ItemStack> captured) {
+        ProductionExpectation.Expected production = delegate.getExpectedProduction();
         ItemStack expected = production == null ? delegate.getExpectedOutput() : production.item();
         int required = production == null
                 ? (expected == null ? 0 : expected.getCount()) : production.count();

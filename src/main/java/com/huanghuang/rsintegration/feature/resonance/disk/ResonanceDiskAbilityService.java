@@ -1,7 +1,6 @@
 package com.huanghuang.rsintegration.feature.resonance.disk;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.feature.resonance.item.ResonanceDiskItem;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.feature.resonance.api.ResonanceStorageResolvers;
 import com.huanghuang.rsintegration.feature.resonance.api.ResonanceStorageView;
 import com.refinedmods.refinedstorage.apiimpl.API;
@@ -65,7 +64,7 @@ public final class ResonanceDiskAbilityService {
         var manager = API.instance().getStorageDiskManager(level);
         var storedDisk = manager.getByStack(stack);
         if (!(storedDisk instanceof ResonanceDiskWrapper disk)) {
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-Resonance] UUID {} belongs to an unexpected disk implementation: {}",
                     diskItem.getId(stack),
                     storedDisk == null ? "null" : storedDisk.getClass().getName());

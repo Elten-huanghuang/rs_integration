@@ -1,9 +1,8 @@
 package com.huanghuang.rsintegration.feature.sidepanel.client;
 
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge;
-import com.huanghuang.rsintegration.mods.jei.RSJeiPlugin;
 import mezz.jei.api.constants.VanillaTypes;
 import mezz.jei.api.recipe.IFocusFactory;
 import mezz.jei.api.recipe.RecipeIngredientRole;
@@ -20,12 +19,12 @@ public final class SidePanelJeiBridge {
 
     /** Check whether JEI runtime is available. */
     public static boolean isJeiAvailable() {
-        return RSJeiPlugin.getRuntime() != null;
+        return RecipeBrowserBridge.jeiRuntime() != null;
     }
 
     /** Get the JEI runtime (may be null). */
     public static IJeiRuntime getRuntime() {
-        return RSJeiPlugin.getRuntime();
+        return RecipeBrowserBridge.jeiRuntime();
     }
 
     /**
@@ -37,7 +36,7 @@ public final class SidePanelJeiBridge {
         try {
             RecipeBrowserBridge.setSearchText(searchText);
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-SidePanel] JEI push failed", e);
+            RsiCore.LOGGER.debug("[RSI-SidePanel] JEI push failed", e);
         }
     }
 
@@ -64,7 +63,7 @@ public final class SidePanelJeiBridge {
             // just update the tracking field without triggering a rebuild.
             return new PullResult(currentSearchText, t, false);
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-SidePanel] JEI pull failed", e);
+            RsiCore.LOGGER.debug("[RSI-SidePanel] JEI pull failed", e);
             return PullResult.NO_CHANGE;
         }
     }
@@ -74,7 +73,7 @@ public final class SidePanelJeiBridge {
         try {
             RecipeBrowserBridge.setSearchText("");
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-SidePanel] JEI clear failed", e);
+            RsiCore.LOGGER.debug("[RSI-SidePanel] JEI clear failed", e);
         }
     }
 
@@ -88,7 +87,7 @@ public final class SidePanelJeiBridge {
         if (stack == null || stack.isEmpty()) return;
         try {
             if (RecipeBrowserBridge.showRecipesOrUses(stack, usage)) return;
-            IJeiRuntime runtime = RSJeiPlugin.getRuntime();
+            IJeiRuntime runtime = RecipeBrowserBridge.jeiRuntime();
             if (runtime == null) return;
             IFocusFactory ff = runtime.getJeiHelpers().getFocusFactory();
             var focus = ff.createFocus(
@@ -96,7 +95,7 @@ public final class SidePanelJeiBridge {
                     VanillaTypes.ITEM_STACK, stack);
             runtime.getRecipesGui().show(focus);
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-SidePanel] JEI {} failed", usage ? "showUses" : "showRecipes", e);
+            RsiCore.LOGGER.warn("[RSI-SidePanel] JEI {} failed", usage ? "showUses" : "showRecipes", e);
         }
     }
 

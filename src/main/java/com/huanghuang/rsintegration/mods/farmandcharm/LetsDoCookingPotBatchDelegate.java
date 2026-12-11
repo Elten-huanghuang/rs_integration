@@ -2,13 +2,12 @@ package com.huanghuang.rsintegration.mods.farmandcharm;
 
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.OperationStartContext;
 import com.huanghuang.rsintegration.mods.common.InventoryListItemHandler;
 import com.huanghuang.rsintegration.mods.farmersdelight.CookingPotBatchDelegate;
-import com.huanghuang.rsintegration.mods.farmandcharm.LetsDoCookingPotRecipeHandler;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.NonNullList;
 import net.minecraft.core.RegistryAccess;
@@ -84,7 +83,7 @@ public abstract class LetsDoCookingPotBatchDelegate extends CookingPotBatchDeleg
         List<ItemStack> materials = context.inputSlots();
         if (materials.isEmpty()) return false;
         if (context.buffered()) {
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-Batch-LetsDo] 输入缓冲启动未成功，退回预扣材料铺料 recipe={} delegate={}",
                     recipe == null ? null : recipe.getId(), getClass().getSimpleName());
         }
@@ -208,7 +207,7 @@ public abstract class LetsDoCookingPotBatchDelegate extends CookingPotBatchDeleg
             Object value = getItems.invoke(be);
             return value instanceof NonNullList<?> list ? (NonNullList<ItemStack>) list : null;
         } catch (ReflectiveOperationException e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-LetsDo] 无法读取锅具库存", e);
+            RsiCore.LOGGER.debug("[RSI-LetsDo] 无法读取锅具库存", e);
             return null;
         }
     }

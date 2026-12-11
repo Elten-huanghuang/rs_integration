@@ -1,13 +1,13 @@
 package com.huanghuang.rsintegration.mods.youkaishomecoming.steamer;
 
-import com.huanghuang.rsintegration.crafting.MaterialAccess;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.mods.common.MachineWaterSupply;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
@@ -18,7 +18,7 @@ import com.huanghuang.rsintegration.crafting.batch.InputBufferPlan;
 import com.huanghuang.rsintegration.crafting.batch.OutputContract;
 import com.huanghuang.rsintegration.crafting.batch.ParallelBatchSizing;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
-import com.huanghuang.rsintegration.mods.youkaishomecoming.YoukaiRegistryIds;
+import com.huanghuang.rsintegration.mods.youkaishomecoming.common.YoukaiRegistryIds;
 import com.huanghuang.rsintegration.reflection.probes.YHKReflection;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -346,7 +346,7 @@ public final class SteamerBatchDelegate extends AbstractBatchDelegate {
         // 锅底与上方蒸笼可各有方块实体，绑定位置统一归一到锅底。
         BlockEntity be = findPotBase();
         if (be == null) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Steamer] Pot base not found at myPos={}", myPos);
+            RsiCore.LOGGER.warn("[RSI-Steamer] Pot base not found at myPos={}", myPos);
             CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.machine_not_found"));
             forceChunkLoad(false);
             return false;
@@ -355,7 +355,7 @@ public final class SteamerBatchDelegate extends AbstractBatchDelegate {
         probeReflection();
 
         if (!isHeated(be)) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Steamer] Not heated at {}", potPos());
+            RsiCore.LOGGER.debug("[RSI-Steamer] Not heated at {}", potPos());
             CraftChatNotifier.sendError(player, Component.translatable("rsi.youkaishomecoming.no_heat"));
             forceChunkLoad(false);
             return false;
@@ -370,7 +370,7 @@ public final class SteamerBatchDelegate extends AbstractBatchDelegate {
         // Verify racks exist and are valid
         List<OwnedRack> racks = structureRacks(be);
         if (racks.isEmpty()) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Steamer] No racks at potBase={}", potBasePos);
+            RsiCore.LOGGER.warn("[RSI-Steamer] No racks at potBase={}", potBasePos);
             CraftChatNotifier.sendError(player, Component.translatable("rsi.youkaishomecoming.rack_invalid"));
             forceChunkLoad(false);
             return false;
@@ -378,7 +378,7 @@ public final class SteamerBatchDelegate extends AbstractBatchDelegate {
 
         // Verify lid is present
         if (!hasLid(be)) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Steamer] Lid not found above potBase={}", potBasePos);
+            RsiCore.LOGGER.warn("[RSI-Steamer] Lid not found above potBase={}", potBasePos);
             CraftChatNotifier.sendError(player, Component.translatable("rsi.youkaishomecoming.lid_missing"));
             forceChunkLoad(false);
             return false;
@@ -401,7 +401,7 @@ public final class SteamerBatchDelegate extends AbstractBatchDelegate {
         }
 
         if (!inserted) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Steamer] Racks full at {}", potBasePos);
+            RsiCore.LOGGER.debug("[RSI-Steamer] Racks full at {}", potBasePos);
             CraftChatNotifier.sendError(player, Component.translatable("rsi.youkaishomecoming.steamer_full"));
             // 已铺进去的部分必须摘回来，否则会留成锅里的"残渣"。
             detachRecoveredInputs(be, placed);
@@ -738,7 +738,7 @@ public final class SteamerBatchDelegate extends AbstractBatchDelegate {
         if (reflectionProbed) return;
         reflectionProbed = true;
         if (YHKReflection.steamerBEClass == null) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Steamer] YHKReflection steamer probe not ready");
+            RsiCore.LOGGER.warn("[RSI-Steamer] YHKReflection steamer probe not ready");
             return;
         }
         try {
@@ -775,11 +775,11 @@ public final class SteamerBatchDelegate extends AbstractBatchDelegate {
                     }
                     waterPropertyField.setAccessible(true);
                 } catch (Exception e) {
-                    RSIntegrationMod.LOGGER.warn("[RSI-Steamer] Water property probe failed", e);
+                    RsiCore.LOGGER.warn("[RSI-Steamer] Water property probe failed", e);
                 }
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Steamer] Reflection probe failed", e);
+            RsiCore.LOGGER.warn("[RSI-Steamer] Reflection probe failed", e);
         }
     }
 
@@ -813,7 +813,7 @@ public final class SteamerBatchDelegate extends AbstractBatchDelegate {
             try {
                 return (List<?>) racksField.get(be);
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn("[RSI-Steamer] Failed to read racks field", e);
+                RsiCore.LOGGER.warn("[RSI-Steamer] Failed to read racks field", e);
             }
         }
         return null;
@@ -824,7 +824,7 @@ public final class SteamerBatchDelegate extends AbstractBatchDelegate {
             try {
                 return (boolean) tryAddItemMethod.invoke(rack, be, myLevel, stack);
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.error("[RSI-Steamer] Failed to add item to rack", e);
+                RsiCore.LOGGER.error("[RSI-Steamer] Failed to add item to rack", e);
             }
         }
         return false;
@@ -836,7 +836,7 @@ public final class SteamerBatchDelegate extends AbstractBatchDelegate {
             Field listField = rack.getClass().getField("list");
             return (Object[]) listField.get(rack);
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Steamer] Failed to read rack items list", e);
+            RsiCore.LOGGER.warn("[RSI-Steamer] Failed to read rack items list", e);
         }
         return null;
     }
@@ -846,7 +846,7 @@ public final class SteamerBatchDelegate extends AbstractBatchDelegate {
             try {
                 return (boolean) mayExtractMethod.invoke(itemData);
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn("[RSI-Steamer] Failed to check mayExtract", e);
+                RsiCore.LOGGER.warn("[RSI-Steamer] Failed to check mayExtract", e);
             }
         }
         return false;
@@ -857,7 +857,7 @@ public final class SteamerBatchDelegate extends AbstractBatchDelegate {
             try {
                 return (ItemStack) stackField.get(itemData);
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.error("[RSI-Steamer] Failed to read rack stack -- item may be lost", e);
+                RsiCore.LOGGER.error("[RSI-Steamer] Failed to read rack stack -- item may be lost", e);
             }
         }
         return ItemStack.EMPTY;
@@ -869,7 +869,7 @@ public final class SteamerBatchDelegate extends AbstractBatchDelegate {
                 rackSetStackMethod.invoke(itemData, be, stack);
                 return;
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.error("[RSI-Steamer] Failed to set rack stack (method)", e);
+                RsiCore.LOGGER.error("[RSI-Steamer] Failed to set rack stack (method)", e);
             }
         }
         // Fallback: direct field set
@@ -877,7 +877,7 @@ public final class SteamerBatchDelegate extends AbstractBatchDelegate {
             try {
                 stackField.set(itemData, stack);
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.error("[RSI-Steamer] Failed to set rack stack (field)", e);
+                RsiCore.LOGGER.error("[RSI-Steamer] Failed to set rack stack (field)", e);
             }
         }
     }
@@ -887,7 +887,7 @@ public final class SteamerBatchDelegate extends AbstractBatchDelegate {
             try {
                 setChangedMethod.invoke(itemData);
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn("[RSI-Steamer] Failed to mark item dirty", e);
+                RsiCore.LOGGER.warn("[RSI-Steamer] Failed to mark item dirty", e);
             }
         }
     }
@@ -903,7 +903,7 @@ public final class SteamerBatchDelegate extends AbstractBatchDelegate {
         try {
             return (boolean) isHeatedMethod.invoke(be, myLevel, potPos());
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Steamer] isHeated invoke failed", e);
+            RsiCore.LOGGER.debug("[RSI-Steamer] isHeated invoke failed", e);
         }
         return true; // can't check, assume heated so we don't block
     }
@@ -916,7 +916,7 @@ public final class SteamerBatchDelegate extends AbstractBatchDelegate {
                 if (prop instanceof BooleanProperty bp && state.hasProperty(bp))
                     return state.getValue(bp);
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn("[RSI-Steamer] Failed to read water property", e);
+                RsiCore.LOGGER.warn("[RSI-Steamer] Failed to read water property", e);
             }
         }
         for (var prop : state.getProperties()) {
@@ -937,7 +937,7 @@ public final class SteamerBatchDelegate extends AbstractBatchDelegate {
                     return myLevel.setBlock(p, state.setValue(bp, value), 3);
                 }
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn("[RSI-Steamer] Failed to set water property", e);
+                RsiCore.LOGGER.warn("[RSI-Steamer] Failed to set water property", e);
             }
         }
         for (var prop : state.getProperties()) {

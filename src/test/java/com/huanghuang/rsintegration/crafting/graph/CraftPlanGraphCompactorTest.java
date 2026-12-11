@@ -1,10 +1,11 @@
 package com.huanghuang.rsintegration.crafting.graph;
+import com.huanghuang.rsintegration.crafting.service.CraftNodeMergePolicy;
 
 import com.huanghuang.rsintegration.crafting.model.OutputKind;
 
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;

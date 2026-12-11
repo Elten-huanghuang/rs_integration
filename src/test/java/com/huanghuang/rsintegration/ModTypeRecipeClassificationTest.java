@@ -1,4 +1,6 @@
 package com.huanghuang.rsintegration;
+import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
+import com.huanghuang.rsintegration.registry.ModType;
 
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.core.RegistryAccess;
@@ -39,7 +41,7 @@ class ModTypeRecipeClassificationTest extends BootstrapTest {
     }
 
     private static ModType registerType(String id, Class<?> recipeClass) {
-        return ModType.register(id, new String[]{recipeClass.getName()},
+        return BatchDelegateRegistry.register(id, new String[]{recipeClass.getName()},
                 new String[0], new String[0], () -> null);
     }
 

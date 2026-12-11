@@ -1,17 +1,17 @@
 package com.huanghuang.rsintegration.mods.arsnouveau;
 
-import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;
-import com.huanghuang.rsintegration.crafting.batch.OperationInputRecovery;
-import com.huanghuang.rsintegration.crafting.batch.OperationInputRecovery.Input;
-import com.huanghuang.rsintegration.util.PlayerUtils;
+import com.huanghuang.rsintegration.crafting.service.OperationInputRecovery;
+import com.huanghuang.rsintegration.crafting.service.OperationInputRecovery.Input;
+import com.huanghuang.rsintegration.storage.transfer.PlayerUtils;
 import com.huanghuang.rsintegration.util.Reflect;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -180,7 +180,7 @@ public final class ArsApparatusBatchDelegate extends AbstractBatchDelegate {
         // An empty layout is valid when the recipe has no pedestal ingredients.
         this.pedestalLayout = ArsPedestalLayout.captureAllowEmpty(level, pos);
         if (this.pedestalLayout == null) {
-            RSIntegrationMod.LOGGER.warn("[RSI-ArsApparatus] Failed to capture pedestal layout");
+            RsiCore.LOGGER.warn("[RSI-ArsApparatus] Failed to capture pedestal layout");
             return false;
         }
 
@@ -192,7 +192,7 @@ public final class ArsApparatusBatchDelegate extends AbstractBatchDelegate {
             return false;
         }
 
-        RSIntegrationMod.LOGGER.debug("[RSI-ArsApparatus] Validated: recipe={}, output={}, source={}, pedestals={}",
+        RsiCore.LOGGER.debug("[RSI-ArsApparatus] Validated: recipe={}, output={}, source={}, pedestals={}",
                 recipeId, expectedOutput, sourceCost, pedestalLayout.pedestalCount());
 
         return true;
@@ -225,14 +225,14 @@ public final class ArsApparatusBatchDelegate extends AbstractBatchDelegate {
 
         BlockEntity be = level.getBlockEntity(machinePos);
         if (be == null || !(be instanceof Container container)) {
-            RSIntegrationMod.LOGGER.warn("[RSI-ArsApparatus] Machine disappeared during start");
+            RsiCore.LOGGER.warn("[RSI-ArsApparatus] Machine disappeared during start");
             refundRejectedStart(player, level, materials);
             return false;
         }
 
         // Verify machine is idle
         if (ArsTileAccess.isApparatusCrafting(be)) {
-            RSIntegrationMod.LOGGER.warn("[RSI-ArsApparatus] Machine busy at start");
+            RsiCore.LOGGER.warn("[RSI-ArsApparatus] Machine busy at start");
             refundRejectedStart(player, level, materials);
             return false;
         }
@@ -247,7 +247,7 @@ public final class ArsApparatusBatchDelegate extends AbstractBatchDelegate {
         }
 
         if (materials.isEmpty()) {
-            RSIntegrationMod.LOGGER.warn("[RSI-ArsApparatus] No materials provided");
+            RsiCore.LOGGER.warn("[RSI-ArsApparatus] No materials provided");
             return false;
         }
 
@@ -259,7 +259,7 @@ public final class ArsApparatusBatchDelegate extends AbstractBatchDelegate {
         int recovered = ArsPedestalRecovery.recover(
                 level, pedestalLayout.pedestalPositions(), player, storageEndpoint());
         if (recovered > 0) {
-            RSIntegrationMod.LOGGER.info(
+            RsiCore.LOGGER.info(
                     "[RSI-ArsApparatus] Recovered {} occupied pedestal stack(s) into RS",
                     recovered);
         }
@@ -270,7 +270,7 @@ public final class ArsApparatusBatchDelegate extends AbstractBatchDelegate {
                         recipe, materials.get(0), expectedOutput)
                 : materials.get(0);
         if (reagent.isEmpty()) {
-            RSIntegrationMod.LOGGER.warn("[RSI-ArsApparatus] Failed to prepare dynamic reagent");
+            RsiCore.LOGGER.warn("[RSI-ArsApparatus] Failed to prepare dynamic reagent");
             refundRejectedStart(player, level, materials);
             return false;
         }
@@ -278,7 +278,7 @@ public final class ArsApparatusBatchDelegate extends AbstractBatchDelegate {
 
         // Place pedestal items first (reversible if fails)
         if (!placePedestalItems(level, pedestalStacks, ownedInputs.subList(1, ownedInputs.size()))) {
-            RSIntegrationMod.LOGGER.warn("[RSI-ArsApparatus] Failed to place pedestal items");
+            RsiCore.LOGGER.warn("[RSI-ArsApparatus] Failed to place pedestal items");
             refundRejectedStart(player, level, materials);
             return false;
         }
@@ -303,7 +303,7 @@ public final class ArsApparatusBatchDelegate extends AbstractBatchDelegate {
             this.startRetryDeadline = level.getGameTime() + START_RETRY_TICKS;
             this.nextStartRetryTick = level.getGameTime() + 1L;
             this.startAttempts = 1;
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI-ArsApparatus] Native insertion did not start immediately; retrying for {} tick(s)",
                     START_RETRY_TICKS);
             return true;
@@ -411,7 +411,7 @@ public final class ArsApparatusBatchDelegate extends AbstractBatchDelegate {
         this.craftStarted = true;
         this.craftStartTick = level.getGameTime();
         this.pendingReagent = ItemStack.EMPTY;
-        RSIntegrationMod.LOGGER.debug(
+        RsiCore.LOGGER.debug(
                 "[RSI-ArsApparatus] Craft started successfully after {} attempt(s)",
                 Math.max(1, startAttempts));
     }
@@ -462,13 +462,13 @@ public final class ArsApparatusBatchDelegate extends AbstractBatchDelegate {
         // Collect any remaining items from pedestals (container remainders)
         collectPedestalRemainders(level);
 
-        RSIntegrationMod.LOGGER.debug("[RSI-ArsApparatus] Collected result: {}", result);
+        RsiCore.LOGGER.debug("[RSI-ArsApparatus] Collected result: {}", result);
         return result;
     }
 
     @Override
     protected void clearMachineState(BlockEntity be, ServerPlayer player) {
-        RSIntegrationMod.LOGGER.debug("[RSI-ArsApparatus] Clearing machine state");
+        RsiCore.LOGGER.debug("[RSI-ArsApparatus] Clearing machine state");
         if (be == activeMachine && ItemStack.isSameItemSameTags(
                 ArsTileAccess.apparatusInput(be), activeReagentTemplate)) {
             // 原生 getter/removeItem 在制作中隐藏材料，先停止本订单再审计槽位。
@@ -502,7 +502,7 @@ public final class ArsApparatusBatchDelegate extends AbstractBatchDelegate {
     public void cleanup(@Nonnull ServerPlayer player) {
         if (activeReagent != null) activeReagent.release();
         activeReagent = null;
-        RSIntegrationMod.LOGGER.debug("[RSI-ArsApparatus] Batch finished successfully");
+        RsiCore.LOGGER.debug("[RSI-ArsApparatus] Batch finished successfully");
     }
 
     @Nonnull
@@ -585,7 +585,7 @@ public final class ArsApparatusBatchDelegate extends AbstractBatchDelegate {
 
         List<BlockPos> positions = pedestalLayout.pedestalPositions();
         if (positions.size() < pedestalStacks.size()) {
-            RSIntegrationMod.LOGGER.warn("[RSI-ArsApparatus] Not enough pedestals: need {}, have {}",
+            RsiCore.LOGGER.warn("[RSI-ArsApparatus] Not enough pedestals: need {}, have {}",
                     pedestalStacks.size(), positions.size());
             return false;
         }
@@ -595,7 +595,7 @@ public final class ArsApparatusBatchDelegate extends AbstractBatchDelegate {
             BlockEntity pedestalBe = level.getBlockEntity(pedestalPos);
             if (pedestalBe instanceof Container pedestalContainer
                     && !pedestalContainer.getItem(0).isEmpty()) {
-                RSIntegrationMod.LOGGER.warn("[RSI-ArsApparatus] Pedestal at {} is occupied", pedestalPos);
+                RsiCore.LOGGER.warn("[RSI-ArsApparatus] Pedestal at {} is occupied", pedestalPos);
                 return false;
             }
         }
@@ -609,7 +609,7 @@ public final class ArsApparatusBatchDelegate extends AbstractBatchDelegate {
                 pedestalBe.setChanged();
                 activePedestalPositions.add(pedestalPos);
             } else {
-                RSIntegrationMod.LOGGER.warn("[RSI-ArsApparatus] Pedestal at {} is not a container", pedestalPos);
+                RsiCore.LOGGER.warn("[RSI-ArsApparatus] Pedestal at {} is not a container", pedestalPos);
                 return false;
             }
         }
@@ -646,7 +646,7 @@ public final class ArsApparatusBatchDelegate extends AbstractBatchDelegate {
                     if (!remainder.isEmpty()) {
                         // Store remainder for later collection
                         // For now, leave it on the pedestal - the chain will handle collection
-                        RSIntegrationMod.LOGGER.debug("[RSI-ArsApparatus] Found remainder on pedestal: {}", remainder);
+                        RsiCore.LOGGER.debug("[RSI-ArsApparatus] Found remainder on pedestal: {}", remainder);
                     }
                 }
                 // Clear the pedestal

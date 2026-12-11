@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.farmersdelight;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.world.item.ItemStack;
@@ -26,7 +26,7 @@ public final class MinersDelightCopperPotBatchDelegate extends CookingPotBatchDe
             Object value = method.invoke(blockEntity);
             return value instanceof IItemHandler handler ? handler : null;
         } catch (ReflectiveOperationException exception) {
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI-MinersDelight] Cannot access copper-pot inventory", exception);
             return null;
         }

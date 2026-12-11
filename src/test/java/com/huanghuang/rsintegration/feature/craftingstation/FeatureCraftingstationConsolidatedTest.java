@@ -1,4 +1,5 @@
 package com.huanghuang.rsintegration.feature.craftingstation;
+import com.huanghuang.rsintegration.network.binding.model.MachineTypeCompatibility;
 
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.huanghuang.rsintegration.util.ModIds;

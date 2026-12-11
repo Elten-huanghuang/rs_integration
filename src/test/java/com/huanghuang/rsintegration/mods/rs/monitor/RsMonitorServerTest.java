@@ -1,8 +1,8 @@
 package com.huanghuang.rsintegration.mods.rs.monitor;
 
-import com.huanghuang.rsintegration.crafting.AsyncCraftChain;
-import com.huanghuang.rsintegration.crafting.AsyncCraftManager;
-import com.huanghuang.rsintegration.mixin.refinedstorage.CraftingManagerNetworkAccessor;
+import com.huanghuang.rsintegration.crafting.runtime.AsyncCraftChain;
+import com.huanghuang.rsintegration.crafting.runtime.AsyncCraftManager;
+import com.huanghuang.rsintegration.mixin.refinedstorage.accessor.CraftingManagerNetworkAccessor;
 import com.huanghuang.rsintegration.storage.StorageBackendId;
 import com.huanghuang.rsintegration.storage.StorageReference;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
@@ -30,7 +30,7 @@ class RsMonitorServerTest extends BootstrapTest {
         var fixture = new Fixture();
         try (var singleton = mockStatic(AsyncCraftManager.class)) {
             singleton.when(AsyncCraftManager::getInstance).thenReturn(fixture.manager);
-            RsMonitorServer.cancel(fixture.player, fixture.packet);
+            RsMonitorServer.cancel(fixture.player, fixture.packet.containerId(), fixture.packet.session(), fixture.packet.craftId());
             verify(fixture.chain).cancel(anyString(), any(Component.class));
             verify(fixture.nativeManager, never()).cancel(any());
             verify(fixture.nativeManager, never()).update();
@@ -40,18 +40,18 @@ class RsMonitorServerTest extends BootstrapTest {
     @Test void closedMenuAndLostPermissionRejectCancellation() {
         var fixture = new Fixture();
         fixture.player.containerMenu = null;
-        RsMonitorServer.cancel(fixture.player, fixture.packet);
+        RsMonitorServer.cancel(fixture.player, fixture.packet.containerId(), fixture.packet.session(), fixture.packet.craftId());
         fixture.player.containerMenu = fixture.menu;
         when(fixture.security.hasPermission(Permission.AUTOCRAFTING, fixture.player)).thenReturn(false);
-        RsMonitorServer.cancel(fixture.player, fixture.packet);
+        RsMonitorServer.cancel(fixture.player, fixture.packet.containerId(), fixture.packet.session(), fixture.packet.craftId());
         verify(fixture.chain, never()).cancel(anyString(), any(Component.class));
     }
 
     @Test void forgedSessionAndChangedNetworkRejectCancellationBeforeTaskLookup() {
         var fixture = new Fixture();
-        RsMonitorServer.cancel(fixture.player, new RsMonitorCancelPacket(0, UUID.randomUUID(), fixture.craft));
+        RsMonitorServer.cancel(fixture.player, 0, UUID.randomUUID(), fixture.craft);
         when(fixture.network.getPosition()).thenReturn(new BlockPos(10, 64, 0));
-        RsMonitorServer.cancel(fixture.player, fixture.packet);
+        RsMonitorServer.cancel(fixture.player, fixture.packet.containerId(), fixture.packet.session(), fixture.packet.craftId());
         verify(fixture.chain, never()).cancel(anyString(), any(Component.class));
     }
 
@@ -60,11 +60,11 @@ class RsMonitorServerTest extends BootstrapTest {
         try (var singleton = mockStatic(AsyncCraftManager.class)) {
             singleton.when(AsyncCraftManager::getInstance).thenReturn(fixture.manager);
             when(fixture.chain.belongsTo(fixture.owner)).thenReturn(false);
-            RsMonitorServer.cancel(fixture.player, fixture.packet);
+            RsMonitorServer.cancel(fixture.player, fixture.packet.containerId(), fixture.packet.session(), fixture.packet.craftId());
             when(fixture.chain.belongsTo(fixture.owner)).thenReturn(true);
             when(fixture.chain.monitorStorageReference()).thenReturn(
                     new StorageReference(new StorageBackendId("beyonddimensions"), fixture.reference.networkId()));
-            RsMonitorServer.cancel(fixture.player, fixture.packet);
+            RsMonitorServer.cancel(fixture.player, fixture.packet.containerId(), fixture.packet.session(), fixture.packet.craftId());
             verify(fixture.chain, never()).cancel(anyString(), any(Component.class));
         }
     }

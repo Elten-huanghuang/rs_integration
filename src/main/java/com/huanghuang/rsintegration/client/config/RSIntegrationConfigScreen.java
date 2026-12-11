@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.client.config;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.ConfigEditorModel;
 import com.huanghuang.rsintegration.config.ConfigEditorModel.ConfigFile;
 import com.huanghuang.rsintegration.config.ConfigEditorModel.Option;
@@ -185,7 +185,7 @@ public final class RSIntegrationConfigScreen extends Screen {
             saving = false;
             failed = failure != null;
             status = tr(failed ? "save_failed" : restart ? "saved_restart" : "saved");
-            if (failed) RSIntegrationMod.LOGGER.error("[RSI-Config] 配置界面保存失败", failure);
+            if (failed) RsiCore.LOGGER.error("[RSI-Config] 配置界面保存失败", failure);
             refreshEntries();
         });
     }

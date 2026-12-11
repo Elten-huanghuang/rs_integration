@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.client.storage;
 
+import com.huanghuang.rsintegration.client.storage.DiskTooltipFrame.Artwork;
+import com.huanghuang.rsintegration.client.storage.DiskTooltipFrame.Theme;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.gui.Font;
@@ -404,8 +406,4 @@ public final class DiskTooltipBackground {
         return red << 16 | green << 8 | blue;
     }
 
-    enum Artwork { NEBULA, RESONANCE, GUIXU, EXPERIENCE, FOOD, MANA, SOURCE, DIMENSION, VOID, FLUID_STORY }
-
-    record Theme(ResourceLocation background, int glowA, int glowB,
-                 int borderA, int borderB, Artwork artwork) {}
 }

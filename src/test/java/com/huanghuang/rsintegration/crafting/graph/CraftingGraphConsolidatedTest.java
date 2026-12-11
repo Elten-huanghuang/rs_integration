@@ -1,14 +1,13 @@
 package com.huanghuang.rsintegration.crafting.graph;
+import com.huanghuang.rsintegration.crafting.model.OutputProbability;
 
 import com.huanghuang.rsintegration.crafting.model.OutputKind;
 
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.crafting.OperationExecutionKernel;
-import com.huanghuang.rsintegration.crafting.OperationResourceCoordinator;
-import com.huanghuang.rsintegration.magic.MagicResourceCost;
-import com.huanghuang.rsintegration.magic.MagicResourceKind;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.magic.model.MagicResourceCost;
+import com.huanghuang.rsintegration.magic.model.MagicResourceKind;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import java.util.ArrayList;
 import java.util.List;

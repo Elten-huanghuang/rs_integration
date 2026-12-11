@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.feature.foodorder.client;
 
-import com.huanghuang.rsintegration.feature.foodorder.FoodOrderKind;
+import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderKind;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;

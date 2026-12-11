@@ -1,4 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
+import com.huanghuang.rsintegration.crafting.runtime.AsyncCraftManager;
+import com.huanghuang.rsintegration.crafting.runtime.VanillaCraftingTickBudget;
 
 import org.junit.jupiter.api.Test;
 

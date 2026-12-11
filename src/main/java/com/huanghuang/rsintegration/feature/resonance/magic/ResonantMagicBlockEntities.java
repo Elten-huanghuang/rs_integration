@@ -1,9 +1,9 @@
 package com.huanghuang.rsintegration.feature.resonance.magic;
 
-import com.huanghuang.rsintegration.magic.MagicResourceKind;
+import com.huanghuang.rsintegration.magic.model.MagicResourceKind;
 
-import com.huanghuang.rsintegration.ModBlocks;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiBlocks;
+import com.huanghuang.rsintegration.core.RsiCore;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -18,15 +18,15 @@ import net.minecraftforge.eventbus.api.IEventBus;
 /** 共振方块实体注册；可选模组缺失时使用通用实体。 */
 public final class ResonantMagicBlockEntities {
     private static final DeferredRegister<BlockEntityType<?>> TYPES = DeferredRegister.create(
-            ForgeRegistries.BLOCK_ENTITY_TYPES, RSIntegrationMod.MOD_ID);
+            ForgeRegistries.BLOCK_ENTITY_TYPES, RsiCore.MOD_ID);
 
     public static final RegistryObject<BlockEntityType<BlockEntity>> MANA_POOL =
             TYPES.register("resonant_mana_pool", () -> BlockEntityType.Builder.of(
-                    ResonantMagicBlockEntities::createMana, ModBlocks.RESONANT_MANA_POOL.get())
+                    ResonantMagicBlockEntities::createMana, RsiBlocks.RESONANT_MANA_POOL.get())
                     .build(null));
     public static final RegistryObject<BlockEntityType<BlockEntity>> SOURCE_TANK =
             TYPES.register("resonant_source_tank", () -> BlockEntityType.Builder.of(
-                    ResonantMagicBlockEntities::createSource, ModBlocks.RESONANT_SOURCE_TANK.get())
+                    ResonantMagicBlockEntities::createSource, RsiBlocks.RESONANT_SOURCE_TANK.get())
                     .build(null));
 
     private ResonantMagicBlockEntities() {}
@@ -76,8 +76,8 @@ public final class ResonantMagicBlockEntities {
     }
 
     public static BlockEntityType<?> typeFor(Block block) {
-        if (block == ModBlocks.RESONANT_MANA_POOL.get()) return MANA_POOL.get();
-        if (block == ModBlocks.RESONANT_SOURCE_TANK.get()) return SOURCE_TANK.get();
+        if (block == RsiBlocks.RESONANT_MANA_POOL.get()) return MANA_POOL.get();
+        if (block == RsiBlocks.RESONANT_SOURCE_TANK.get()) return SOURCE_TANK.get();
         return null;
     }
 }

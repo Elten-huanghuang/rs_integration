@@ -6,8 +6,8 @@ import com.huanghuang.rsintegration.recipe.InstantRecipePolicy;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import net.minecraft.Util;
@@ -31,10 +31,38 @@ public final class SlashBladeRecipeHandler extends AbstractRecipeHandler {
     static {
         registerRecipePrefixes(SlashBladeRecipeHandler.class,
                 "mods.flammpfeil.slashblade.recipe.SlashBladeShapedRecipe");
+        registerHooks();
     }
 
     @Override
     public ModType modType() { return ModType.byId("slashblade"); }
+
+    public static void registerHooks() {
+        com.huanghuang.rsintegration.crafting.matcher.CustomMatchHooks.registerIngredientKeyMatcher(
+                SlashBladeRecipeHandler::matchesMaterialKey);
+        com.huanghuang.rsintegration.crafting.recipe.OutputRequirementHooks.register(
+                new com.huanghuang.rsintegration.crafting.recipe.OutputRequirementHooks.Hook() {
+                    @Override public boolean matchesRecipe(Recipe<?> recipe) { return isShapedBladeRecipe(recipe); }
+                    @Override public ItemStack planningOutput(Recipe<?> recipe, ItemStack declared) {
+                        return SlashBladeRecipeHandler.planningOutput(recipe, declared);
+                    }
+                    @Override public List<IngredientSpec> requireOutput(Recipe<?> recipe, List<IngredientSpec> specs,
+                                                                        RegistryAccess access, @Nullable ItemStack targetOutput) {
+                        return SlashBladeRecipeHandler.requireOutput(recipe, specs, access, targetOutput);
+                    }
+                    @Override public List<Ingredient> requireOutputIngredients(List<Ingredient> ingredients,
+                                                                               ItemStack declaredOutput, ItemStack requestedOutput) {
+                        return SlashBladePlanning.requireOutputIngredients(ingredients, declaredOutput, requestedOutput);
+                    }
+                    @Override @Nullable public net.minecraft.nbt.CompoundTag extractRequirement(Ingredient ingredient) {
+                        return SlashBladePlanning.requirement(ingredient);
+                    }
+                    @Override public boolean matchesRequirement(net.minecraft.nbt.CompoundTag requirement,
+                                                                @Nullable net.minecraft.nbt.CompoundTag actualTag) {
+                        return SlashBladePlanning.matches(requirement, actualTag);
+                    }
+                });
+    }
 
     @Override
     public InstantRecipePolicy instantRecipePolicy(Recipe<?> recipe) {
@@ -95,16 +123,7 @@ public final class SlashBladeRecipeHandler extends AbstractRecipeHandler {
 
     /** Check by implementation class first, then by the stable Forge serializer id. */
     public static boolean isSlashBladeIngredient(Ingredient ingredient) {
-        if (ingredient == null || ingredient.getClass() == Ingredient.class) return false;
-        if (ingredient.getClass().getName().equals(SB_INGREDIENT_CLASS)) return true;
-        try {
-            JsonElement json = ingredient.toJson();
-            return json.isJsonObject()
-                    && json.getAsJsonObject().has("type")
-                    && SB_INGREDIENT_TYPE.equals(json.getAsJsonObject().get("type").getAsString());
-        } catch (Exception ignored) {
-            return false;
-        }
+        return SlashBladePlanning.isSlashBladeIngredient(ingredient);
     }
 
     /**
@@ -267,7 +286,7 @@ public final class SlashBladeRecipeHandler extends AbstractRecipeHandler {
 
             return true;
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-SlashBlade] NBT fallback match failed", e);
+            RsiCore.LOGGER.debug("[RSI-SlashBlade] NBT fallback match failed", e);
             return false;
         }
     }

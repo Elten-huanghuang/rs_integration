@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.feature.sidepanel;
+import com.huanghuang.rsintegration.feature.sidepanel.model.SidePanelSyncPolicy;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.network.packet.NetworkPacketIds;
@@ -15,10 +16,10 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.world.item.ItemStack;
-import com.huanghuang.rsintegration.crafting.batch.CraftCancelPacket;
-import com.huanghuang.rsintegration.crafting.batch.CraftStatusRequestPacket;
-import com.huanghuang.rsintegration.crafting.monitor.MonitorMaterialsRequest;
-import com.huanghuang.rsintegration.crafting.batch.CraftRequestCoordinator;
+import com.huanghuang.rsintegration.crafting.service.CraftCancelPacket;
+import com.huanghuang.rsintegration.crafting.service.CraftStatusRequestPacket;
+import com.huanghuang.rsintegration.crafting.monitor.protocol.MonitorMaterialsRequest;
+import com.huanghuang.rsintegration.crafting.service.CraftRequestCoordinator;
 import com.huanghuang.rsintegration.crafting.PreviewRateLimiter;
 import com.huanghuang.rsintegration.mods.embers.EreAlchemyLock;
 import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
@@ -67,37 +68,27 @@ public final class RSSidePanelNetworkHandler {
 
     private RSSidePanelNetworkHandler() {}
 
-    public static void register() {
-        if (registered) return;
-        var ch = NetworkHandler.CHANNEL;
-        ch.registerMessage(NetworkPacketIds.SIDE_PANEL_REQUEST, RSSidePanelRequestPacket.class,
-                RSSidePanelRequestPacket::encode, RSSidePanelRequestPacket::decode, RSSidePanelRequestPacket::handle,
-                Optional.of(NetworkDirection.PLAY_TO_SERVER));
-        ch.registerMessage(NetworkPacketIds.SIDE_PANEL_SYNC, RSSidePanelSyncPacket.class,
-                RSSidePanelSyncPacket::encode, RSSidePanelSyncPacket::decode, RSSidePanelSyncPacket::handle,
-                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
-        ch.registerMessage(NetworkPacketIds.SIDE_PANEL_CLICK, RSSidePanelClickPacket.class,
-                RSSidePanelClickPacket::encode, RSSidePanelClickPacket::decode, RSSidePanelClickPacket::handle,
-                Optional.of(NetworkDirection.PLAY_TO_SERVER));
-        ch.registerMessage(NetworkPacketIds.SIDE_PANEL_DELTA, RSSidePanelDeltaPacket.class,
-                RSSidePanelDeltaPacket::encode, RSSidePanelDeltaPacket::decode, RSSidePanelDeltaPacket::handle,
-                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
-        ch.registerMessage(NetworkPacketIds.INVENTORY_TRANSFER, RSInventoryTransferPacket.class,
-                RSInventoryTransferPacket::encode, RSInventoryTransferPacket::decode, RSInventoryTransferPacket::handle,
-                Optional.of(NetworkDirection.PLAY_TO_SERVER));
-        ch.registerMessage(NetworkPacketIds.RETURN_TO_RS, ReturnToRSPacket.class,
-                ReturnToRSPacket::encode, ReturnToRSPacket::decode, ReturnToRSPacket::handle,
-                Optional.of(NetworkDirection.PLAY_TO_SERVER));
-        ch.registerMessage(NetworkPacketIds.SIDE_PANEL_OPERATION_RESULT, RSSidePanelOperationResultPacket.class,
-                RSSidePanelOperationResultPacket::encode, RSSidePanelOperationResultPacket::decode, RSSidePanelOperationResultPacket::handle,
-                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
-        ch.registerMessage(NetworkPacketIds.PLACEBO_REMOTE_MENU_SNAPSHOT,
-                PlaceboRemoteMenuSnapshotPacket.class,
-                PlaceboRemoteMenuSnapshotPacket::encode, PlaceboRemoteMenuSnapshotPacket::decode,
-                PlaceboRemoteMenuSnapshotPacket::handle,
-                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
-        registered = true;
+    private static volatile java.util.function.Consumer<MinecraftServer> refreshAdvancer = s -> {};
+    private static volatile java.util.function.BiFunction<ServerPlayer, Boolean, Boolean> refreshStarter = (p, f) -> false;
+    private static volatile java.util.function.Consumer<UUID> refreshCanceler = id -> {};
+    private static volatile Runnable refreshCancelAll = () -> {};
+    private static volatile java.util.function.Predicate<UUID> refreshActive = id -> false;
 
+    static void registerRefreshHooks(java.util.function.Consumer<MinecraftServer> advancer,
+                                     java.util.function.BiFunction<ServerPlayer, Boolean, Boolean> starter,
+                                     java.util.function.Consumer<UUID> canceler,
+                                     Runnable cancelAll,
+                                     java.util.function.Predicate<UUID> active) {
+        if (advancer != null) refreshAdvancer = advancer;
+        if (starter != null) refreshStarter = starter;
+        if (canceler != null) refreshCanceler = canceler;
+        if (cancelAll != null) refreshCancelAll = cancelAll;
+        if (active != null) refreshActive = active;
+    }
+
+    static void registerEvents() {
+        if (registered) return;
+        registered = true;
         MinecraftForge.EVENT_BUS.register(RSSidePanelNetworkHandler.class);
         MinecraftForge.EVENT_BUS.addListener(RSSidePanelNetworkHandler::onServerTickEnd);
     }
@@ -117,7 +108,7 @@ public final class RSSidePanelNetworkHandler {
 
         if (!tickFiringConfirmed) {
             tickFiringConfirmed = true;
-            RSIntegrationMod.LOGGER.debug("[RSI-Delta] onServerTickEnd is firing (listener registered OK)");
+            RsiCore.LOGGER.debug("[RSI-Delta] onServerTickEnd is firing (listener registered OK)");
         }
 
         // Never detach an RS cache listener from onInvalidated(). RS 1.12.4
@@ -129,13 +120,13 @@ public final class RSSidePanelNetworkHandler {
                     invalidation.getKey());
         }
 
-        RSSidePanelRequestPacket.advanceRefreshTasks(event.getServer());
+        refreshAdvancer.accept(event.getServer());
 
         flushPriorityRefreshes(event.getServer());
 
         if (pendingDeltas.keysSnapshot().isEmpty()) return;
 
-        RSIntegrationMod.LOGGER.debug("[RSI-Delta] Tick-end flush: {} players with pending deltas",
+        RsiCore.LOGGER.debug("[RSI-Delta] Tick-end flush: {} players with pending deltas",
                 pendingDeltas.keysSnapshot().size());
 
         for (UUID playerId : pendingDeltas.keysSnapshot()) {
@@ -144,7 +135,7 @@ public final class RSSidePanelNetworkHandler {
 
             ServerPlayer player = findPlayer(event.getServer(), playerId);
             if (player == null) {
-                RSIntegrationMod.LOGGER.warn("[RSI-Delta] Tick-end flush: player {} not found, dropping {} deltas",
+                RsiCore.LOGGER.warn("[RSI-Delta] Tick-end flush: player {} not found, dropping {} deltas",
                         playerId, deltas.size());
                 continue;
             }
@@ -182,21 +173,11 @@ public final class RSSidePanelNetworkHandler {
         return server.getPlayerList().getPlayer(playerId);
     }
 
-    public static void sendRequestSync() {
-        if (!RSSidePanelModule.isEnabled()) return;
-        CHANNEL.sendToServer(new RSSidePanelRequestPacket(true, false));
-    }
-
-    public static void sendCloseRequest() {
-        if (!RSSidePanelModule.isEnabled()) return;
-        CHANNEL.sendToServer(new RSSidePanelRequestPacket(false, true));
-    }
-
     /** Starts a server-thread refresh. The task scheduler hook is kept here so
      * packet handling never performs an unbounded scan before enqueueing. */
     public static boolean startRefresh(ServerPlayer player, boolean forceFullSync) {
-        if (!RSSidePanelModule.isEnabled()) return false;
-        return RSSidePanelRequestPacket.refreshOnServerThread(player, forceFullSync);
+        if (!RSSidePanelFeatureFlag.isEnabled()) return false;
+        return refreshStarter.apply(player, forceFullSync);
     }
 
     public static void sendSync(ServerPlayer player, List<UUID> ids, List<ItemStack> items,
@@ -204,7 +185,7 @@ public final class RSSidePanelNetworkHandler {
                                 List<Boolean> craftableFlags,
                                 int totalSlotCount, boolean networkAvailable,
                                 String networkName) {
-        if (!RSSidePanelModule.isEnabled()) return;
+        if (!RSSidePanelFeatureFlag.isEnabled()) return;
         synchronizedStackIds.put(player.getUUID(), Set.copyOf(ids));
         int total = ids.size();
         if (total <= RSSidePanelSyncPacket.CHUNK_SIZE) {
@@ -214,7 +195,7 @@ public final class RSSidePanelNetworkHandler {
                             0, 1, nextSyncGeneration(player)));
         } else {
             int totalChunks = (int) Math.ceil((double) total / RSSidePanelSyncPacket.CHUNK_SIZE);
-            RSIntegrationMod.LOGGER.debug("[RSI] Splitting sync into {} chunks ({} items > {})",
+            RsiCore.LOGGER.debug("[RSI] Splitting sync into {} chunks ({} items > {})",
                     totalChunks, total, RSSidePanelSyncPacket.CHUNK_SIZE);
             long generation = nextSyncGeneration(player);
             for (int i = 0; i < totalChunks; i++) {
@@ -233,40 +214,7 @@ public final class RSSidePanelNetworkHandler {
         MachineNetworkHandler.sendCurrentState(player, false);
     }
 
-    public static long sendClick(ItemStack targetItem, byte action, boolean isShift, UUID panelId) {
-        long operationId = nextClientOperationId();
-        RSSidePanelClickPacket packet = new RSSidePanelClickPacket(
-                targetItem, action, isShift, panelId, operationId);
-        CHANNEL.sendToServer(packet);
-        return packet.operationId;
-    }
-
-    private static long nextClientOperationId() {
-        return CLIENT_OPERATION_IDS.getAndUpdate(current ->
-                current >= Long.MAX_VALUE ? 1L : current + 1L);
-    }
-
-    public static long sendDragDistribute(List<ItemStack> items) {
-        RSSidePanelClickPacket packet = new RSSidePanelClickPacket(items);
-        CHANNEL.sendToServer(packet);
-        return packet.operationId;
-    }
-
-    public static long sendInsert(ItemStack carried, boolean isRightClick) {
-        RSSidePanelClickPacket packet = new RSSidePanelClickPacket(carried, isRightClick);
-        CHANNEL.sendToServer(packet);
-        return packet.operationId;
-    }
-
-    // ── Operation result (server → client) ─────────────────────────
-
-    /** Send the result of a side-panel operation back to the client. */
-    public static void sendOperationResult(ServerPlayer player, long operationId,
-                                           RSSidePanelClickPacket.OperationResult result) {
-        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),
-                new RSSidePanelOperationResultPacket(operationId, result.success(),
-                        result.stackId(), result.actualCount(), result.errorCode()));
-    }
+    // Client send helpers moved to RSSidePanelClickPacket / RSSidePanelRequestPacket / RSSidePanelOperationResultPacket.
 
     // ── Manual delta (for sendDeltaForItem safety net) ─────────────
 
@@ -274,7 +222,7 @@ public final class RSSidePanelNetworkHandler {
      *  Used as a safety net in {@code RSSidePanelClickPacket}. */
     public static void sendDeltaImmediate(ServerPlayer player, UUID stackId,
                                           ItemStack stack, long timestamp, boolean craftable) {
-        if (!RSSidePanelModule.isEnabled()) return;
+        if (!RSSidePanelFeatureFlag.isEnabled()) return;
         RSSidePanelDeltaPacket.send(player, stackId, stack, timestamp, craftable);
     }
 
@@ -284,7 +232,7 @@ public final class RSSidePanelNetworkHandler {
      *  Multiple changes to the same stackId within a tick are consolidated. */
     public static void queueDelta(ServerPlayer player, UUID stackId,
                                   ItemStack stack, long timestamp, boolean craftable) {
-        if (!RSSidePanelModule.isEnabled()) return;
+        if (!RSSidePanelFeatureFlag.isEnabled()) return;
         pendingDeltas.add(player.getUUID(), new RSSidePanelDeltaPacket.Entry(stackId, stack, timestamp, craftable));
     }
 
@@ -293,7 +241,7 @@ public final class RSSidePanelNetworkHandler {
     @SuppressWarnings("unchecked")
     public static boolean registerListener(ServerPlayer player,
                                            com.refinedmods.refinedstorage.api.network.INetwork network) {
-        if (!RSSidePanelModule.isEnabled()) return false;
+        if (!RSSidePanelFeatureFlag.isEnabled()) return false;
         IStorageCache<ItemStack> cache = network.getItemStorageCache();
         if (cache == null) return false;
 
@@ -337,7 +285,7 @@ public final class RSSidePanelNetworkHandler {
                 // item implementations (for example Bountiful's bounty item)
                 // load client-only classes from getHoverName().
                 var itemId = ForgeRegistries.ITEMS.getKey(stack.getItem());
-                RSIntegrationMod.LOGGER.debug("[RSI-Delta] Cache onChanged: item={} change={} id={}",
+                RsiCore.LOGGER.debug("[RSI-Delta] Cache onChanged: item={} change={} id={}",
                         itemId != null ? itemId : "unknown", change, entryId);
 
                 // Query the real remaining count from the storage cache.
@@ -384,7 +332,7 @@ public final class RSSidePanelNetworkHandler {
                 var k = ForgeRegistries.ITEMS.getKey(stack.getItem());
                 boolean craftable = k != null && entryHolder[0].craftableKeys.contains(k);
 
-                RSIntegrationMod.LOGGER.debug("[RSI-Delta] Queueing delta: player={} id={} item={} count={} craftable={}",
+                RsiCore.LOGGER.debug("[RSI-Delta] Queueing delta: player={} id={} item={} count={} craftable={}",
                         player.getName().getString(), stackId,
                         BuiltInRegistries.ITEM.getKey(toSend.getItem()),
                         absoluteCount, craftable);
@@ -426,7 +374,7 @@ public final class RSSidePanelNetworkHandler {
                 .map(Map.Entry::getKey)
                 .toList();
         if (!affected.isEmpty()) {
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI] Storage cache invalidated; rebinding {} players as one batch",
                     affected.size());
         }
@@ -471,9 +419,9 @@ public final class RSSidePanelNetworkHandler {
         if (old != null) {
             try {
                 old.cache.removeListener(old.listener);
-            } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI] Listener removal failed", e); }
+            } catch (Exception e) { RsiCore.LOGGER.debug("[RSI] Listener removal failed", e); }
         }
-        RSSidePanelRequestPacket.cancelRefresh(playerId);
+        refreshCanceler.accept(playerId);
         pendingDeltas.clear(playerId);
         synchronizedStackIds.remove(playerId);
         pendingSnapshotPriorities.remove(playerId);
@@ -492,7 +440,7 @@ public final class RSSidePanelNetworkHandler {
             try {
                 entry.cache.removeListener(entry.listener);
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.debug("[RSI] Listener removal failed during server cleanup", e);
+                RsiCore.LOGGER.debug("[RSI] Listener removal failed during server cleanup", e);
             }
         }
         playerListeners.clear();
@@ -516,11 +464,11 @@ public final class RSSidePanelNetworkHandler {
 
     /** Detach panel-only storage listeners after a common-config reload. */
     public static void onSidePanelConfigReload() {
-        if (RSSidePanelModule.isEnabled()) return;
+        if (RSSidePanelFeatureFlag.isEnabled()) return;
         for (UUID playerId : List.copyOf(playerListeners.keySet())) {
             unregisterListener(playerId, false);
         }
-        RSSidePanelRequestPacket.cancelAllRefreshTasks();
+        refreshCancelAll.run();
         for (UUID playerId : pendingDeltas.keysSnapshot()) {
             pendingDeltas.clear(playerId);
         }
@@ -543,7 +491,7 @@ public final class RSSidePanelNetworkHandler {
                 }
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI] Craftable probe failed", e);
+            RsiCore.LOGGER.debug("[RSI] Craftable probe failed", e);
         }
     }
 
@@ -563,7 +511,7 @@ public final class RSSidePanelNetworkHandler {
         for (Map.Entry<UUID, Long> entry : List.copyOf(nextPriorityRefreshTick.entrySet())) {
             if (currentTick < entry.getValue()) continue;
             UUID playerId = entry.getKey();
-            if (RSSidePanelRequestPacket.hasRefresh(playerId)) continue;
+            if (refreshActive.test(playerId)) continue;
             if (!nextPriorityRefreshTick.remove(playerId, entry.getValue())) continue;
             ServerPlayer player = findPlayer(server, playerId);
             if (player == null) {

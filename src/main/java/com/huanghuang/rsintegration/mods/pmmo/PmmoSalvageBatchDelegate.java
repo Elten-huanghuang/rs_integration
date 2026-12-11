@@ -3,7 +3,7 @@ package com.huanghuang.rsintegration.mods.pmmo;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
 import net.minecraft.core.BlockPos;
@@ -116,7 +116,7 @@ public final class PmmoSalvageBatchDelegate extends AbstractBatchDelegate {
             acceptExecution(execution);
             return true;
         } catch (ReflectiveOperationException | LinkageError | RuntimeException exception) {
-            RSIntegrationMod.LOGGER.error("[RSI-PMMO] Salvage execution failed before publication", exception);
+            RsiCore.LOGGER.error("[RSI-PMMO] Salvage execution failed before publication", exception);
             return false;
         }
     }

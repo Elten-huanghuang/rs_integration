@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.youkaishomecoming.cuisine;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
@@ -32,7 +32,7 @@ public final class CuisineRecipeMaterials {
                     .getField("FIXED").get(null);
             return collect(base, custom, variants, fixed);
         } catch (ReflectiveOperationException | RuntimeException failure) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Cuisine] 无法读取完整料理材料：recipe={}",
+            RsiCore.LOGGER.warn("[RSI-Cuisine] 无法读取完整料理材料：recipe={}",
                     recipe.getId(), failure);
             return List.of();
         }

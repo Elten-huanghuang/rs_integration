@@ -1,10 +1,10 @@
 package com.huanghuang.rsintegration.mods.aether;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.crafting.planning.FrozenTerminalPlan.CaptureFailure;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.planning.model.FrozenTerminalPlan.CaptureFailure;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
 import com.huanghuang.rsintegration.recipe.AbstractRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
@@ -25,6 +25,8 @@ public final class AetherRecipeHandler extends AbstractRecipeHandler {
 
     static {
         registerRecipePrefixes(AetherRecipeHandler.class, "com.aetherteam.aether.recipe.recipes.item.");
+        com.huanghuang.rsintegration.network.binding.AltarBindingRegistry.registerRecipeTypeOverride(
+                AetherRecipeHandler::machineTypeFor);
     }
 
     @Override

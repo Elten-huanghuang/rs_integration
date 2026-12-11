@@ -1,20 +1,21 @@
 package com.huanghuang.rsintegration.feature.resonance.passive;
 
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.util.PerformanceMonitor;
+import com.huanghuang.rsintegration.util.metrics.PerformanceMonitor;
 import com.huanghuang.rsintegration.feature.resonance.api.ResonanceStorageView;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 
 import java.util.*;
 
 public final class TickSimulator {
 
     private static Map<Item, WhitelistEntry> whitelist = Map.of();
+    private static List<? extends String> lastConfigList;
     private static int lastConfigHash = -1;
     private static final Map<ResonanceStorageView, MatchedStackCache> MATCH_CACHE =
             Collections.synchronizedMap(new WeakHashMap<>());
@@ -41,7 +42,7 @@ public final class TickSimulator {
                 ResonanceStorageView.SlotMutationResult result =
                         disk.reconcileSlotView(originalSlot, before, after);
                 if (result != ResonanceStorageView.SlotMutationResult.SUCCESS) {
-                    RSIntegrationMod.LOGGER.warn(
+                    RsiCore.LOGGER.warn(
                             "[RSI-Passive] Rejected mutation for {} in slot {}: {}",
                             entry.itemId, originalSlot, result);
                 }
@@ -86,7 +87,9 @@ public final class TickSimulator {
 
     private static void refreshWhitelist() {
         List<? extends String> configList = RSIntegrationConfig.PASSIVE_TICK_ITEMS.get();
+        if (configList == lastConfigList) return;
         int hash = configList.hashCode();
+        lastConfigList = configList;
         if (hash == lastConfigHash) return;
         lastConfigHash = hash;
 

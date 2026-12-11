@@ -1,15 +1,18 @@
 package com.huanghuang.rsintegration.mods.apotheosis.client;
 
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.mods.apotheosis.ApotheosisLibraryService.LevelAction;
+import com.huanghuang.rsintegration.crafting.plan.client.VirtualPlanTargetHooks;
+import com.huanghuang.rsintegration.mods.apotheosis.model.ApothSpawnerPlanTarget;
+import com.huanghuang.rsintegration.mods.apotheosis.network.ApothSpawnerExecutePacket;
+import com.huanghuang.rsintegration.mods.apotheosis.service.ApotheosisLibraryService.LevelAction;
 import com.huanghuang.rsintegration.mods.apotheosis.network.ApotheosisLibraryImportResultPacket;
 import com.huanghuang.rsintegration.mods.apotheosis.network.ApotheosisLibraryLevelPacket;
 import com.huanghuang.rsintegration.mods.apotheosis.network.ApotheosisLibraryScanResponsePacket;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.machine.client.data.BindingCache;
-import com.huanghuang.rsintegration.mods.apotheosis.ApotheosisLibraryBinding;
+import com.huanghuang.rsintegration.mods.apotheosis.service.ApotheosisLibraryBinding;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractButton;
@@ -34,7 +37,7 @@ public final class ApotheosisLibraryClientEvents {
     private static final String LIBRARY_SCREEN =
             "dev.shadowsoffire.apotheosis.ench.library.EnchLibraryScreen";
     private static final ResourceLocation ICON = new ResourceLocation(
-            RSIntegrationMod.MOD_ID, "textures/gui/apotheosis_library_import.png");
+            RsiCore.MOD_ID, "textures/gui/apotheosis_library_import.png");
     private static final int ROW_TOP = 31;
     private static final int ROW_HEIGHT = 20;
     private static final int BUTTON_SIZE = 9;
@@ -42,6 +45,14 @@ public final class ApotheosisLibraryClientEvents {
     private static ApotheosisLibraryImportScreen panel;
 
     private ApotheosisLibraryClientEvents() {}
+
+    public static void registerClientHooks() {
+        VirtualPlanTargetHooks.register(
+                ApothSpawnerPlanTarget.ID,
+                (dimension, pos) -> NetworkHandler.CHANNEL.sendToServer(
+                        new ApothSpawnerExecutePacket(dimension, pos, java.util.Map.of(), false)),
+                ApothSpawnerExecutePacket::refreshPreview);
+    }
 
     /**
      * COMMON config: on a dedicated server the client loads its own file, so the

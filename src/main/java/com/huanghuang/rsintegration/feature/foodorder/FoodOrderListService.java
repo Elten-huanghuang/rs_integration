@@ -1,26 +1,30 @@
 package com.huanghuang.rsintegration.feature.foodorder;
+import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderEntry;
+import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderKind;
+import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderSnapshot;
+import com.huanghuang.rsintegration.recipe.model.RecipeCatalogEntry;
 
-import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
+import com.huanghuang.rsintegration.crafting.recipe.ops.RecipeIngredients;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.api.consumer.RSICraftConsumerApi;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.MaterialSources;
-import com.huanghuang.rsintegration.crafting.RecipeIndex;
+import com.huanghuang.rsintegration.crafting.catalog.RecipeIndex;
 import com.huanghuang.rsintegration.crafting.availability.MaterialAvailability;
 import com.huanghuang.rsintegration.crafting.batch.CraftExecutionPolicy;
-import com.huanghuang.rsintegration.crafting.batch.RecipeAvailabilityChecker;
+import com.huanghuang.rsintegration.crafting.service.RecipeAvailabilityChecker;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
-import com.huanghuang.rsintegration.feature.foodorder.network.FoodOrderListPacket;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftStorageEndpoints;
+import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderListPacket;
 import com.huanghuang.rsintegration.mods.crockpot.CrockPotCategoryPlanning;
 import com.huanghuang.rsintegration.mods.crockpot.CrockPotFoodValues;
 import com.huanghuang.rsintegration.mods.crockpot.CrockPotRecipeHandler;
 import com.huanghuang.rsintegration.mods.historystages.HistoryStagesCompat;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
-import com.huanghuang.rsintegration.storage.StorageRestockSupport;
+import com.huanghuang.rsintegration.storage.service.StorageRestockSupport;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -57,9 +61,20 @@ public final class FoodOrderListService {
 
     private FoodOrderListService() {}
 
+    static volatile java.util.function.Predicate<ServerPlayer> holdingOverride;
+
+    public static boolean holding(ServerPlayer player) {
+        if (player == null) return false;
+        var override = holdingOverride;
+        if (override != null) return override.test(player);
+        if (!com.huanghuang.rsintegration.core.RsiItems.ORDER_TERMINAL.isPresent()) return false;
+        var item = com.huanghuang.rsintegration.core.RsiItems.ORDER_TERMINAL.get();
+        return player.getMainHandItem().is(item) || player.getOffhandItem().is(item);
+    }
+
     /** 客户端请求刷新；冷却期内的请求合并到队列，不能直接丢弃导致界面一直加载。 */
     public static void request(ServerPlayer player) {
-        if (player == null || !FoodOrderService.holding(player)) {
+        if (player == null || !holding(player)) {
             return;
         }
         long now = player.serverLevel().getGameTime();
@@ -76,7 +91,7 @@ public final class FoodOrderListService {
 
     /** 立即请求一次列表；实际构建仍在 tick 队列中串行执行。 */
     public static void sendNow(ServerPlayer player) {
-        if (player == null || !FoodOrderService.holding(player)) {
+        if (player == null || !holding(player)) {
             return;
         }
         PENDING.put(player.getUUID(), player.serverLevel().getGameTime());
@@ -101,7 +116,7 @@ public final class FoodOrderListService {
             iterator.remove();
             ServerPlayer player = server.getPlayerList().getPlayer(entry.getKey());
             if (player == null || player.hasDisconnected()
-                    || !FoodOrderService.holding(player)) {
+                    || !holding(player)) {
                 BUILDS.remove(entry.getKey());
                 LAST_SENT.remove(entry.getKey());
                 continue;
@@ -118,7 +133,7 @@ public final class FoodOrderListService {
             } catch (Throwable throwable) {
                 BUILDS.remove(player.getUUID());
                 PENDING.remove(player.getUUID());
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI-FoodOrder] 构建点餐列表异常，已跳过本次请求", throwable);
             }
             break;
@@ -146,7 +161,7 @@ public final class FoodOrderListService {
             snapshot = build(player);
         } catch (Throwable throwable) {
             BUILDS.remove(player.getUUID());
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-FoodOrder] 构建列表失败，返回空列表", throwable);
             snapshot = new FoodOrderSnapshot(player.serverLevel().getGameTime(),
                     List.of(), Component.translatable("rsi.food_order.error.failed"),
@@ -248,7 +263,7 @@ public final class FoodOrderListService {
     }
 
     private static FoodOrderEntry evaluateFood(ServerPlayer player, Item food,
-                                               List<RecipeIndex.Entry> recipes,
+                                               List<RecipeCatalogEntry> recipes,
                                                Map<StackKey, Long> available,
                                                int maxRecipes, long deadline) {
         FoodOrderKind kind = FoodOrderKind.NORECIPE;
@@ -257,7 +272,7 @@ public final class FoodOrderListService {
         if (recipes != null && !recipes.isEmpty()) {
             kind = FoodOrderKind.WAITING;
             int attempted = 0;
-            for (RecipeIndex.Entry entry : recipes) {
+            for (RecipeCatalogEntry entry : recipes) {
                 if (attempted++ >= maxRecipes) {
                     break;
                 }
@@ -291,7 +306,7 @@ public final class FoodOrderListService {
     }
 
     private static Evaluation evaluate(ServerPlayer player,
-                                       RecipeIndex.Entry entry, ItemStack target,
+                                       RecipeCatalogEntry entry, ItemStack target,
                                        Map<StackKey, Long> available) {
         Recipe<?> recipe = entry.recipe();
         if (recipe == null) {
@@ -355,7 +370,7 @@ public final class FoodOrderListService {
 
     private static final class BuildState {
         private final FoodOrderListProgress progress;
-        private Map<Item, List<RecipeIndex.Entry>> index;
+        private Map<Item, List<RecipeCatalogEntry>> index;
         private Map<StackKey, Long> available;
         private Component sources;
 

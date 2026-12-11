@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.machine.client;
 
 import com.huanghuang.rsintegration.machine.MachineSlotType;
-import com.huanghuang.rsintegration.network.binding.BindingInfo;
+import com.huanghuang.rsintegration.network.binding.model.BindingInfo;
 import com.huanghuang.rsintegration.network.machine.MachineCollectPacket;
 import com.huanghuang.rsintegration.network.machine.MachineInsertPacket;
 import com.huanghuang.rsintegration.network.machine.OpenBoundMachineGuiPacket;
@@ -39,7 +39,10 @@ final class MachineActionTransport {
 
     static void collect(BindingInfo info, boolean toNetwork) {
         if (info.bindingBookId() == null || info.endpointId() == null) {
-            MachineTabHandler.requestBindingSync();
+            if (net.minecraftforge.fml.ModList.get().isLoaded("refinedstorage")
+                    || net.minecraftforge.fml.ModList.get().isLoaded("beyonddimensions")) {
+                NetworkHandler.CHANNEL.sendToServer(new com.huanghuang.rsintegration.network.machine.RSBindingSyncRequestPacket());
+            }
             return;
         }
         NetworkHandler.CHANNEL.sendToServer(

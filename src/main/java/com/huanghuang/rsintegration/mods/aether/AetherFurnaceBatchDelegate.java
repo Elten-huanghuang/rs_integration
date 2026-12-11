@@ -1,9 +1,9 @@
 package com.huanghuang.rsintegration.mods.aether;
 
-import com.huanghuang.rsintegration.crafting.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
 import com.huanghuang.rsintegration.crafting.consumption.RecipeConsumption;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
-import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.recipe.ops.RecipeIngredients;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
@@ -11,24 +11,24 @@ import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import java.util.Arrays;
 import java.util.function.Consumer;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.TaskOutputReception;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
-import com.huanghuang.rsintegration.crafting.batch.ReceivingMachineDelegate;
+import com.huanghuang.rsintegration.crafting.service.ReceivingMachineDelegate;
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.InputBufferContract;
 import com.huanghuang.rsintegration.crafting.batch.InputBufferPlan;
-import com.huanghuang.rsintegration.crafting.batch.MachineSlotExtraction;
-import com.huanghuang.rsintegration.crafting.batch.MachineSlotOwnershipPolicy;
+import com.huanghuang.rsintegration.crafting.service.MachineSlotExtraction;
+import com.huanghuang.rsintegration.crafting.service.MachineSlotOwnershipPolicy;
 import com.huanghuang.rsintegration.crafting.batch.OutputContract;
 import com.huanghuang.rsintegration.crafting.batch.ParallelBatchSizing;
-import com.huanghuang.rsintegration.crafting.batch.SlotOutputReception;
+import com.huanghuang.rsintegration.crafting.service.SlotOutputReception;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.mixin.minecraft.AbstractFurnaceAccessor;
+import com.huanghuang.rsintegration.mixin.minecraft.accessor.AbstractFurnaceAccessor;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.RegistryAccess;
@@ -264,7 +264,7 @@ public final class AetherFurnaceBatchDelegate extends ReceivingMachineDelegate {
         if (inventory == null || inventory.getSlots() < (isIncubator ? 2 : 3)) return false;
         if (!inventory.getStackInSlot(0).isEmpty()) return false;
 
-        RSIntegrationMod.LOGGER.debug("[RSI-Batch-Aether] validateAndInit OK: recipe={} isIncubator={}", recipeId, isIncubator);
+        RsiCore.LOGGER.debug("[RSI-Batch-Aether] validateAndInit OK: recipe={} isIncubator={}", recipeId, isIncubator);
         return true;
     }
 
@@ -453,13 +453,13 @@ public final class AetherFurnaceBatchDelegate extends ReceivingMachineDelegate {
 
         BlockEntity be = myLevel.getBlockEntity(myPos);
         if (be == null) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-Aether] No BE at {}", myPos);
+            RsiCore.LOGGER.warn("[RSI-Batch-Aether] No BE at {}", myPos);
             return false;
         }
 
         IItemHandler handler = getInventory(be);
         if (handler == null) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-Aether] No IItemHandler at {}", myPos);
+            RsiCore.LOGGER.warn("[RSI-Batch-Aether] No IItemHandler at {}", myPos);
             return false;
         }
         if (!acquireInventory(be, handler)) return false;
@@ -526,7 +526,7 @@ public final class AetherFurnaceBatchDelegate extends ReceivingMachineDelegate {
         if (production != null) production.activate();
         be.setChanged();
         markCraftStarted();
-        RSIntegrationMod.LOGGER.debug("[RSI-Batch-Aether] Materials inserted at {}, waiting for cooking", myPos);
+        RsiCore.LOGGER.debug("[RSI-Batch-Aether] Materials inserted at {}, waiting for cooking", myPos);
         return true;
     }
 
@@ -789,7 +789,7 @@ public final class AetherFurnaceBatchDelegate extends ReceivingMachineDelegate {
                     type.getMethod(family.fuelMapMethod).invoke(null);
             return live == null ? fallbackFuelMap(family) : Map.copyOf(live);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI-Batch-Aether] {} fuel map probe failed",
                     family.name(), failure);
             return fallbackFuelMap(family);
@@ -919,7 +919,7 @@ public final class AetherFurnaceBatchDelegate extends ReceivingMachineDelegate {
             try {
                 return ((AbstractFurnaceAccessor) furnace).rsi$callGetBurnDuration(stack);
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.debug(
+                RsiCore.LOGGER.debug(
                         "[RSI-Batch-Aether] getBurnDuration probe failed, falling back to ForgeHooks",
                         e);
                 return ForgeHooks.getBurnTime(stack, null);

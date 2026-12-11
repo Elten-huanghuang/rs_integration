@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.feature.autoeat.network;
 
-import com.huanghuang.rsintegration.feature.autoeat.AutoEatMode;
+import com.huanghuang.rsintegration.feature.autoeat.model.AutoEatMode;
 import com.huanghuang.rsintegration.feature.autoeat.AutoEatBlacklistPolicy;
 import io.netty.handler.codec.DecoderException;
 import net.minecraft.network.FriendlyByteBuf;
@@ -50,7 +50,7 @@ public class BlacklistSyncPacket {
 
     public static void handle(BlacklistSyncPacket packet, Supplier<NetworkEvent.Context> ctx) {
         ctx.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> AutoEatClientPacketHandler.onBlacklistSync(packet)));
+                () -> () -> com.huanghuang.rsintegration.network.packet.ClientPacketBridge.dispatch(packet)));
         ctx.get().setPacketHandled(true);
     }
 

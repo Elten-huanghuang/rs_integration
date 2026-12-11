@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mixin.jei;
 
 
-import com.huanghuang.rsintegration.client.recipe.JeiNetworkOverlayRenderer;
+import com.huanghuang.rsintegration.client.recipe.screen.JeiNetworkOverlayRenderer;
 import mezz.jei.api.constants.VanillaTypes;
 import mezz.jei.api.ingredients.ITypedIngredient;
 import mezz.jei.gui.overlay.IngredientListRenderer;

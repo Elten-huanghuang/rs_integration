@@ -15,7 +15,7 @@ import java.util.Map;
 import java.util.Set;
 
 /** 一个窗口的库存视图；旧窗口、旧请求、重复包和不完整分片均不能改写当前材料。 */
-final class PlanInventoryClientState {
+public final class PlanInventoryClientState {
     final long requestId;
     final long watchId;
     private final List<IngredientKey> keys;

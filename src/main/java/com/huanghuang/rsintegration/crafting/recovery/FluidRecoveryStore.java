@@ -2,8 +2,6 @@ package com.huanghuang.rsintegration.crafting.recovery;
 
 import java.util.function.BooleanSupplier;
 import java.util.function.BiPredicate;
-import com.huanghuang.rsintegration.crafting.recovery.MaterialTransferAuditLedger.RefundJournal;
-import com.huanghuang.rsintegration.crafting.recovery.MaterialTransferAuditLedger.Resolved;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.IntArrayTag;
 import net.minecraft.nbt.ListTag;
@@ -32,28 +30,21 @@ public final class FluidRecoveryStore extends SavedData {
     private final Map<UUID, Map<String, Bucket>> pending = new LinkedHashMap<>();
     private final ListTag unowned = new ListTag();
     private final Set<UUID> processedRefundIds = new LinkedHashSet<>();
-    private RefundJournal refundJournal = new RefundJournal();
+    private RefundDecisionStore refundJournal = new RefundDecisionStore();
 
     private static final class Bucket {
-        final Deque<CompoundTag> entries = new ArrayDeque<>();
-        final Map<CompoundTag, CompoundTag> latest = new HashMap<>();
-
-        void add(CompoundTag entry) {
-            entries.addLast(entry);
+        public final Deque<CompoundTag> entries = new ArrayDeque<>();        public final Map<CompoundTag, CompoundTag> latest = new HashMap<>();
+        public void add(CompoundTag entry) {            entries.addLast(entry);
             latest.put(identity(entry.getCompound("fluid")), entry);
         }
 
-        void removeIndex(CompoundTag entry) {
-            CompoundTag key = identity(entry.getCompound("fluid"));
+        public void removeIndex(CompoundTag entry) {            CompoundTag key = identity(entry.getCompound("fluid"));
             if (latest.get(key) == entry) latest.remove(key);
         }
 
-        boolean isEmpty() { return entries.isEmpty(); }
-    }
+        public boolean isEmpty() { return entries.isEmpty(); }    }
 
-    FluidRecoveryStore() { }
-    FluidRecoveryStore(CompoundTag tag) {
-        refundJournal = new RefundJournal(tag);
+    public FluidRecoveryStore() { }    public FluidRecoveryStore(CompoundTag tag) {        refundJournal = new RefundDecisionStore(tag);
         for (Tag value : tag.getList("pending", Tag.TAG_COMPOUND)) {
             CompoundTag entry = ((CompoundTag) value).copy();
             if (!entry.hasUUID("owner")) {
@@ -78,8 +69,7 @@ public final class FluidRecoveryStore extends SavedData {
                 FluidRecoveryStore::new, "rs_integration_unified_grid_fluid_recovery");
     }
 
-    void retain(UUID player, FluidStack fluid) {
-        if (fluid.isEmpty()) return;
+    public void retain(UUID player, FluidStack fluid) {        if (fluid.isEmpty()) return;
         retainRaw(player, fluid.writeToNBT(new CompoundTag()), null);
     }
 
@@ -127,22 +117,18 @@ public final class FluidRecoveryStore extends SavedData {
         return true;
     }
 
-    @Nullable public Resolved refundDecision(UUID attemptId) { return refundJournal.decision(attemptId); }
-    public List<Resolved> refundDecisions() { return refundJournal.decisions(); }
-
+    @Nullable public CompoundTag refundDecisionTag(UUID attemptId) { return refundJournal.decisionTag(attemptId); }    public List<CompoundTag> refundDecisionTags() { return refundJournal.decisionTags(); }
     public boolean hasLegacyRefund(UUID attemptId) {
         return refundJournal.hasLegacyRefund(attemptId, processedRefundIds);
     }
 
-    public boolean lockRefundDecision(Resolved decision) {
-        if (!refundJournal.lock(decision, processedRefundIds)) return false;
+    public boolean lockRefundDecisionTag(UUID attemptId, CompoundTag serializedDecision) {        if (!refundJournal.lock(attemptId, serializedDecision, processedRefundIds)) return false;
         setDirty();
         return true;
     }
 
     /** 登录或执行领取命令时最多发放 32 个物品；未发出的记录保留在世界存档。 */
-    int deliver(UUID owner, BooleanSupplier hasRoom, BiPredicate<CompoundTag, String> deliver) {
-        Map<String, Bucket> byNetwork = pending.get(owner);
+    public int deliver(UUID owner, BooleanSupplier hasRoom, BiPredicate<CompoundTag, String> deliver) {        Map<String, Bucket> byNetwork = pending.get(owner);
         if (byNetwork == null) return 0;
         int claimed = 0;
         int visited = 0;

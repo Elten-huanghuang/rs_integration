@@ -1,8 +1,8 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
-import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
-import com.huanghuang.rsintegration.crafting.progress.CraftOutputProgress;
-import com.huanghuang.rsintegration.crafting.progress.CraftProgressTiming;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftOutputProgress;
+import com.huanghuang.rsintegration.crafting.progress.model.CraftProgressTiming;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;

@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
@@ -110,14 +111,18 @@ public record OperationStartContext(
         return List.copyOf(ordered);
     }
 
+    /** 缓冲绑定失败时保留原材料；派发方必须保证待交付的数量适用于非缓冲启动。 */
     public static OperationStartContext chainReserved(
             ServerPlayer player, ExtractionLedger ledger, MaterialPlan plan,
             List<ReservedMaterial> reserved, @Nullable InputBufferPlan inputBufferPlan) {
-        InputBufferPlan buffer = inputBufferPlan == null
-                ? InputBufferPlan.none()
-                : inputBufferPlan.withResolvedMaterials(reserved);
-        if (inputBufferPlan != null && inputBufferPlan.enabled() && !buffer.enabled()) {
-            throw new IllegalArgumentException("input buffer could not bind reserved materials");
+        InputBufferPlan buffer = InputBufferPlan.none();
+        if (inputBufferPlan != null && inputBufferPlan.enabled()) {
+            buffer = inputBufferPlan.withResolvedMaterials(reserved);
+            if (!buffer.enabled()) {
+                RsiCore.LOGGER.debug(
+                        "[RSI-InputBuffer] 无法将预留材料绑定到 {} 次操作的缓冲计划",
+                        inputBufferPlan.operations());
+            }
         }
         return new OperationStartContext(player, ledger, MaterialOwnership.CHAIN_RESERVED,
                 plan, reserved, buffer, null);
@@ -139,7 +144,7 @@ public record OperationStartContext(
                 MaterialPlan.none(), List.of(), InputBufferPlan.none(), null);
     }
 
-    public record ReservedMaterial(String entryId, ItemStack stack) {
+    public record ReservedMaterial(String entryId, ItemStack stack) implements ReservedMaterialEntry {
         public ReservedMaterial {
             if (entryId == null || entryId.isBlank()) {
                 throw new IllegalArgumentException("reserved material entry id must not be blank");

@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.farmersdelight;
 
-import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
+import com.huanghuang.rsintegration.crafting.recipe.ops.RecipeIngredients;
 import com.huanghuang.rsintegration.crafting.support.CraftingText;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
@@ -10,7 +10,7 @@ import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
 import java.util.Arrays;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
@@ -18,13 +18,12 @@ import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.InputBufferContract;
 import com.huanghuang.rsintegration.crafting.batch.InputBufferPlan;
-import com.huanghuang.rsintegration.crafting.batch.OperationInputRecovery;
-import com.huanghuang.rsintegration.crafting.batch.OperationInputRecovery.Input;
+import com.huanghuang.rsintegration.crafting.service.OperationInputRecovery;
+import com.huanghuang.rsintegration.crafting.service.OperationInputRecovery.Input;
 import com.huanghuang.rsintegration.crafting.batch.OutputContract;
 import com.huanghuang.rsintegration.crafting.batch.ParallelBatchSizing;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.mods.farmersdelight.FarmersDelightRecipeHandler;
 import com.huanghuang.rsintegration.mods.goetydelight.GoetyDelightCookingPotSupport;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.reflection.probes.FarmersDelightReflection;
@@ -299,14 +298,14 @@ public class CookingPotBatchDelegate extends AbstractBatchDelegate {
             holdInputs(player, plan.inputs().stream().map(InputBufferPlan.InputSlot::stack).toList());
         }
         if (!supportsInputBuffer() || plan == null || !plan.enabled()) {
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-Batch-CookingPot] 输入缓冲不可用 recipe={} pos={}",
                     recipe == null ? null : recipe.getId(), myPos);
             return false;
         }
         List<IngredientSpec> specs = recipeSlots();
         if (specs == null || plan.inputs().size() != specs.size()) {
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-Batch-CookingPot] 输入缓冲规格不一致 recipe={} planned={} required={}",
                     recipe.getId(), plan.inputs().size(), specs == null ? null : specs.size());
             return false;
@@ -324,7 +323,7 @@ public class CookingPotBatchDelegate extends AbstractBatchDelegate {
                     || input.perOperation() != spec.count() || required > Integer.MAX_VALUE
                     || input.stack().getCount() != (int) required
                     || !spec.ingredient().test(input.stack())) {
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI-Batch-CookingPot] 输入缓冲槽位校验失败 recipe={} entry={} expectedSlot={} actualSlot={} expectedCount={} actualCount={}",
                         recipe.getId(), i, expectedSlot, input == null ? null : input.slot(),
                         required, input == null ? null : input.stack().getCount());
@@ -334,7 +333,7 @@ public class CookingPotBatchDelegate extends AbstractBatchDelegate {
         }
         InputBufferPlan expected = inputBufferPlan(plan.operations());
         if (!expected.enabled() || expected.operations() != plan.operations()) {
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-Batch-CookingPot] 输入缓冲上限复校验失败 recipe={} requested={} expected={} enabled={}",
                     recipe.getId(), plan.operations(), expected.operations(), expected.enabled());
             return false;
@@ -429,17 +428,17 @@ public class CookingPotBatchDelegate extends AbstractBatchDelegate {
         }
 
         if (!myLevel.hasChunkAt(myPos)) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-CookingPot] 机器区块未加载 pos={}", myPos);
+            RsiCore.LOGGER.warn("[RSI-Batch-CookingPot] 机器区块未加载 pos={}", myPos);
             return false;
         }
 
         BlockEntity be = myLevel.getBlockEntity(myPos);
         if (be == null) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-CookingPot] BlockEntity missing at {}", myPos);
+            RsiCore.LOGGER.warn("[RSI-Batch-CookingPot] BlockEntity missing at {}", myPos);
             return false;
         }
         if (!isSupportedBlockEntity(be)) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-CookingPot] Wrong BE type: {}", be.getClass().getName());
+            RsiCore.LOGGER.warn("[RSI-Batch-CookingPot] Wrong BE type: {}", be.getClass().getName());
             return false;
         }
         if ((be instanceof FarmersSpellPotAccess || spellPot != null) && be != spellPotEntity) {
@@ -449,7 +448,7 @@ public class CookingPotBatchDelegate extends AbstractBatchDelegate {
 
         IItemHandler itemHandler = getInventory(be);
         if (itemHandler == null || itemHandler.getSlots() < inventorySize()) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-CookingPot] Cannot access item handler");
+            RsiCore.LOGGER.warn("[RSI-Batch-CookingPot] Cannot access item handler");
             return false;
         }
 
@@ -457,7 +456,7 @@ public class CookingPotBatchDelegate extends AbstractBatchDelegate {
         // every slot before reserving this operation's inputs; the old contents
         // are not owned by the new shared ledger.
         if (storageEndpoint() == null) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-CookingPot] 未选择存储端点 pos={}", myPos);
+            RsiCore.LOGGER.warn("[RSI-Batch-CookingPot] 未选择存储端点 pos={}", myPos);
             return false;
         }
         List<IngredientSpec> requiredSpecs = recipeSlots();
@@ -502,7 +501,7 @@ public class CookingPotBatchDelegate extends AbstractBatchDelegate {
         BlockEntity heatSource = arcaneStoveBelow();
         if (spellPot == null && heatSource == null && !checkCookingRequirement(player, be)) return false;
         if (!drainExistingContentsToNetwork(itemHandler)) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-CookingPot] 无法清空机器原有内容 pos={}", myPos);
+            RsiCore.LOGGER.warn("[RSI-Batch-CookingPot] 无法清空机器原有内容 pos={}", myPos);
             return false;
         }
 
@@ -541,14 +540,14 @@ public class CookingPotBatchDelegate extends AbstractBatchDelegate {
             // 原生烹饪锅按物品类型认容器；投放和回收仍使用带原始 NBT 的实物。
             if (suppliedContainer.isEmpty() || !ItemStack.isSameItem(suppliedContainer, requiredContainer)) {
                 startFailureDetail = "invalid serving container for recipe " + recipe.getId();
-                RSIntegrationMod.LOGGER.warn("[RSI-Batch-CookingPot] Planned container missing for recipe {}: {}",
+                RsiCore.LOGGER.warn("[RSI-Batch-CookingPot] Planned container missing for recipe {}: {}",
                         recipe.getId(), requiredContainer);
                 return false;
             }
             long requiredCount = (long) requiredContainer.getCount() * plannedOperations;
             if (requiredCount > Integer.MAX_VALUE || suppliedContainer.getCount() != (int) requiredCount) {
                 startFailureDetail = "wrong serving container count for recipe " + recipe.getId();
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI-Batch-CookingPot] 容器数量不匹配 recipe={} required={} supplied={} operations={}",
                         recipe.getId(), requiredCount, suppliedContainer.getCount(), plannedOperations);
                 return false;
@@ -563,7 +562,7 @@ public class CookingPotBatchDelegate extends AbstractBatchDelegate {
 
         int materialCount = ingredientIndices.size();
         if (materialCount > inputSlots()) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-CookingPot] Recipe {} has {} ingredients but only {} input slots",
+            RsiCore.LOGGER.warn("[RSI-Batch-CookingPot] Recipe {} has {} ingredients but only {} input slots",
                     recipe.getId(), materialCount, inputSlots());
             forceChunkLoad(false);
             return false;
@@ -572,7 +571,7 @@ public class CookingPotBatchDelegate extends AbstractBatchDelegate {
         int requiredInputCount = requiredSpecs == null ? 0
                 : requiredSpecs.size() - (requiredContainer.isEmpty() ? 0 : 1);
         if (requiredInputCount != materialCount) {
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-Batch-CookingPot] 食材条目数量不匹配 recipe={} required={} supplied={}",
                     recipe.getId(), requiredInputCount, materialCount);
             return false;
@@ -587,7 +586,7 @@ public class CookingPotBatchDelegate extends AbstractBatchDelegate {
             long requiredCount = (long) spec.count() * plannedOperations;
             if (requiredCount > Integer.MAX_VALUE || mat.getCount() != (int) requiredCount
                     || !spec.ingredient().test(mat)) {
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI-Batch-CookingPot] 食材校验失败 recipe={} slot={} required={} supplied={} ingredient={}",
                         recipe.getId(), slot, requiredCount, mat.getCount(),
                         CraftingText.describeIngredient(spec.ingredient()).getString());
@@ -596,7 +595,7 @@ public class CookingPotBatchDelegate extends AbstractBatchDelegate {
             }
             ItemStack remainder = placeInput(inputs.get(materialIndex), be, itemHandler, slot, mat);
             if (!remainder.isEmpty()) {
-                RSIntegrationMod.LOGGER.warn("[RSI-Batch-CookingPot] Failed to insert into slot {}: {}",
+                RsiCore.LOGGER.warn("[RSI-Batch-CookingPot] Failed to insert into slot {}: {}",
                         slot, remainder.getHoverName().getString());
                 return false;
             }
@@ -608,19 +607,19 @@ public class CookingPotBatchDelegate extends AbstractBatchDelegate {
         if (!requiredContainer.isEmpty()) {
             ItemStack existingContainer = itemHandler.getStackInSlot(containerSlot());
             if (!existingContainer.isEmpty()) {
-                RSIntegrationMod.LOGGER.warn("[RSI-Batch-CookingPot] Container slot occupied at {}", myPos);
+                RsiCore.LOGGER.warn("[RSI-Batch-CookingPot] Container slot occupied at {}", myPos);
                 return false;
             }
             ItemStack simulated = itemHandler.insertItem(containerSlot(), containerMaterial, true);
             if (!simulated.isEmpty()) {
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI-Batch-CookingPot] 容器槽模拟插入失败 pos={} remainder={}",
                         myPos, simulated.getCount());
                 return false;
             }
             ItemStack remainder = placeInput(inputs.get(inputEnd), be, itemHandler, containerSlot(), containerMaterial);
             if (!remainder.isEmpty()) {
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI-Batch-CookingPot] 容器槽实际插入失败 pos={} remainder={}",
                         myPos, remainder.getCount());
                 return false;
@@ -632,7 +631,7 @@ public class CookingPotBatchDelegate extends AbstractBatchDelegate {
             if (scrollInput != null && !installScroll(selectedScroll, scrollInput)) return false;
             spellPot.rsi$setManagedCooking(true);
         }
-        RSIntegrationMod.LOGGER.debug("[RSI-Batch-CookingPot] Materials inserted, cooking should start next tick");
+        RsiCore.LOGGER.debug("[RSI-Batch-CookingPot] Materials inserted, cooking should start next tick");
         markCraftStarted();
         return true;
     }
@@ -960,7 +959,7 @@ public class CookingPotBatchDelegate extends AbstractBatchDelegate {
             inventoryField = FarmersDelightReflection.cookingPotBEClass.getDeclaredField("inventory");
             inventoryField.setAccessible(true);
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-CookingPot] Reflection probe failed", e);
+            RsiCore.LOGGER.warn("[RSI-Batch-CookingPot] Reflection probe failed", e);
         }
     }
 
@@ -973,7 +972,7 @@ public class CookingPotBatchDelegate extends AbstractBatchDelegate {
         if (inventoryField != null) {
             try {
                 return (IItemHandler) inventoryField.get(be);
-            } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-Batch-CookingPot] reflection probe failed", e); }
+            } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Batch-CookingPot] reflection probe failed", e); }
         }
         return be.getCapability(ForgeCapabilities.ITEM_HANDLER)
                 .resolve().orElse(null);
@@ -989,7 +988,7 @@ public class CookingPotBatchDelegate extends AbstractBatchDelegate {
     private boolean checkCookingRequirement(ServerPlayer player, BlockEntity pot) {
         Component requirement = missingCookingRequirement(pot);
         if (requirement == null) return true;
-        RSIntegrationMod.LOGGER.debug("[RSI-Batch-CookingPot] Missing cooking requirement at {}: {}",
+        RsiCore.LOGGER.debug("[RSI-Batch-CookingPot] Missing cooking requirement at {}: {}",
                 myPos, requirement);
         CraftChatNotifier.sendError(player, requirement);
         return false;
@@ -1036,7 +1035,7 @@ public class CookingPotBatchDelegate extends AbstractBatchDelegate {
                 ItemStack rem = result.getCraftingRemainingItem();
                 if (!rem.isEmpty()) return rem.copyWithCount(Math.max(1, result.getCount()));
             }
-        } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-Batch-CookingPot] meal-container fallback failed", e); }
+        } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Batch-CookingPot] meal-container fallback failed", e); }
         return ItemStack.EMPTY;
     }
 
@@ -1129,7 +1128,7 @@ public class CookingPotBatchDelegate extends AbstractBatchDelegate {
             ItemStack leftover = insertIntoStorage(player, removed.copy(), false);
             if (!leftover.isEmpty()) {
                 if (player != null) ItemHandlerHelper.giveItemToPlayer(player, leftover);
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI-Batch-CookingPot] RS rejected {} stale item(s) from {}",
                         leftover.getCount(), myPos);
             }

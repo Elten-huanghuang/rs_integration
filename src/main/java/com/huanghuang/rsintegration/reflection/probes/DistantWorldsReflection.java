@@ -2,7 +2,7 @@ package com.huanghuang.rsintegration.reflection.probes;
 
 import java.lang.reflect.Field;
 
-import com.huanghuang.rsintegration.reflection.contract.ContractValidation;
+import com.huanghuang.rsintegration.reflection.contract.ContractRegistry;
 import com.huanghuang.rsintegration.reflection.contract.ReflectionContract;
 import com.huanghuang.rsintegration.util.ModIds;
 
@@ -38,8 +38,8 @@ public final class DistantWorldsReflection {
         String description = MOD + "." + className.substring(className.lastIndexOf('.') + 1);
         try {
             Field target = DistantWorldsReflection.class.getDeclaredField(fieldName);
-            ContractValidation.register(new ReflectionContract(MOD, description, className, true));
-            ContractValidation.registerTarget(description, target);
+            ContractRegistry.register(new ReflectionContract(MOD, description, className, true));
+            ContractRegistry.registerTarget(description, target);
         } catch (NoSuchFieldException e) {
             throw new IllegalStateException("DistantWorldsReflection field not found: " + fieldName, e);
         }

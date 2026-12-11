@@ -1,13 +1,13 @@
 package com.huanghuang.rsintegration.feature.sidepanel;
 
-import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
+import com.huanghuang.rsintegration.crafting.recipe.ops.RecipeIngredients;
 import com.huanghuang.rsintegration.mods.wizardsreborn.WRIngredientPolicy;
 import java.lang.reflect.Method;
 
 import com.huanghuang.rsintegration.util.Reflect;
 import com.huanghuang.rsintegration.util.RsiChatNotifier;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftStorageEndpoints;
 import java.util.HashSet;
 import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
 import net.minecraft.world.item.Item;
@@ -15,7 +15,7 @@ import net.minecraftforge.common.util.FakePlayer;
 
 import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.recovery.CraftItemRecovery;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
@@ -81,7 +81,7 @@ public final class RSInventoryTransferPacket {
             try {
                 execute(player, packet.recipeId);
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.error("[RSI-InvTransfer] Failed for {}:",
+                RsiCore.LOGGER.error("[RSI-InvTransfer] Failed for {}:",
                         packet.recipeId, e);
                 RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.STORAGE,
                         "rsi.side_panel.transfer_failed", packet.recipeId.toString());
@@ -104,13 +104,13 @@ public final class RSInventoryTransferPacket {
         }
 
         List<IngredientSpec> specs = RecipeIngredients.extractIngredientSpecs(recipe);
-        RSIntegrationMod.LOGGER.debug("[RSI-InvTransfer] Recipe {} → {} ingredient specs",
+        RsiCore.LOGGER.debug("[RSI-InvTransfer] Recipe {} → {} ingredient specs",
                 recipeId, specs != null ? specs.size() : 0);
         if (specs != null) {
             for (int i = 0; i < specs.size(); i++) {
                 IngredientSpec s = specs.get(i);
                 ItemStack[] items = s.ingredient().getItems();
-                RSIntegrationMod.LOGGER.debug("[RSI-InvTransfer]   spec[{}]: count={}, items={}",
+                RsiCore.LOGGER.debug("[RSI-InvTransfer]   spec[{}]: count={}, items={}",
                         i, s.count(), items.length > 0 ? items[0].getDescriptionId() : "(empty)");
             }
         }
@@ -207,7 +207,7 @@ public final class RSInventoryTransferPacket {
         var result = CraftStorageEndpoint.insertInternal(endpoint, player, stack, false);
         var remainder = result.remainder();
         if (remainder.isEmpty()) {
-            RSIntegrationMod.LOGGER.error("[RSI-InvTransfer] 退料写回结果不确定，不重复返还：{}（{}）",
+            RsiCore.LOGGER.error("[RSI-InvTransfer] 退料写回结果不确定，不重复返还：{}（{}）",
                     stack, result.diagnosticCode());
             return;
         }
@@ -257,7 +257,7 @@ public final class RSInventoryTransferPacket {
                                     crystalItems.add(is.getItem());
                                 }
                             } catch (Exception e) {
-                                RSIntegrationMod.LOGGER.debug("[RSI-SidePanel] reflection probe failed", e);
+                                RsiCore.LOGGER.debug("[RSI-SidePanel] reflection probe failed", e);
                             }
                         }
                     }
@@ -285,7 +285,7 @@ public final class RSInventoryTransferPacket {
                     }
                 }
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.debug("[RSI-InvTransfer] WR crystal class detection failed", e);
+                RsiCore.LOGGER.debug("[RSI-InvTransfer] WR crystal class detection failed", e);
             }
         }
 
@@ -299,7 +299,7 @@ public final class RSInventoryTransferPacket {
             }
             if (!isCrystal) filtered.add(spec);
         }
-        RSIntegrationMod.LOGGER.debug("[RSI-InvTransfer] WR crystal filter: {} specs → {} ({} crystal specs removed)",
+        RsiCore.LOGGER.debug("[RSI-InvTransfer] WR crystal filter: {} specs → {} ({} crystal specs removed)",
                 specs.size(), filtered.size(), specs.size() - filtered.size());
         return filtered;
     }

@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.feature.doll;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.util.CuriosAccess;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
@@ -17,13 +17,13 @@ import net.minecraftforge.registries.RegistryObject;
 public final class DollRegistry {
 
     private static final DeferredRegister<Block> BLOCKS =
-            DeferredRegister.create(ForgeRegistries.BLOCKS, RSIntegrationMod.MOD_ID);
+            DeferredRegister.create(ForgeRegistries.BLOCKS, RsiCore.MOD_ID);
 
     private static final DeferredRegister<BlockEntityType<?>> BLOCK_ENTITIES =
-            DeferredRegister.create(ForgeRegistries.BLOCK_ENTITY_TYPES, RSIntegrationMod.MOD_ID);
+            DeferredRegister.create(ForgeRegistries.BLOCK_ENTITY_TYPES, RsiCore.MOD_ID);
 
     private static final DeferredRegister<SoundEvent> SOUNDS =
-            DeferredRegister.create(ForgeRegistries.SOUND_EVENTS, RSIntegrationMod.MOD_ID);
+            DeferredRegister.create(ForgeRegistries.SOUND_EVENTS, RsiCore.MOD_ID);
 
     public static final RegistryObject<Block> HUANG_LOVE_DOLL = BLOCKS.register(
             "huang_love_doll",
@@ -36,7 +36,11 @@ public final class DollRegistry {
     public static final RegistryObject<SoundEvent> HUANG_LOVE_LAUGH = SOUNDS.register(
             "doll.huang_love_laugh",
             () -> SoundEvent.createVariableRangeEvent(
-                    new ResourceLocation(RSIntegrationMod.MOD_ID, "doll.huang_love_laugh")));
+                    new ResourceLocation(RsiCore.MOD_ID, "doll.huang_love_laugh")));
+
+    static {
+        DollBlockState.bind(DOLL_BLOCK_ENTITY, HUANG_LOVE_LAUGH);
+    }
 
     private DollRegistry() {}
 

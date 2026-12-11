@@ -1,17 +1,16 @@
 package com.huanghuang.rsintegration.mods.crockpot;
+import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
 import com.huanghuang.rsintegration.crafting.planning.DynamicTargetRecipeProvider;
 
 import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
 import net.minecraft.server.level.ServerLevel;
-import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks;
+import com.huanghuang.rsintegration.crafting.service.CraftPrerequisiteChecks;
 import com.huanghuang.rsintegration.util.ModIds;
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mods.IModIntegration;
 import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
-import com.huanghuang.rsintegration.mods.crockpot.CrockPotRecipeHandler;
-import com.huanghuang.rsintegration.mods.crockpot.ParrotFeedingRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import net.minecraftforge.common.ForgeConfigSpec;
 import net.minecraftforge.fml.DistExecutor;
@@ -37,12 +36,12 @@ public final class CrockPotRSModule implements IModIntegration {
 
     @Override
     public void registerModType() {
-        ModType.register("crockpot",
+        BatchDelegateRegistry.register("crockpot",
                 new String[]{"com.sihenzhang.crockpot.recipe.cooking.CrockPotCookingRecipe"},
                 new String[]{"crock_pot", "portable_crock_pot"},
                 new String[0],
                 CrockPotBatchDelegate::new);
-        ModType.register("crockpot_birdcage",
+        BatchDelegateRegistry.register("crockpot_birdcage",
                 new String[]{"com.sihenzhang.crockpot.recipe.ParrotFeedingRecipe",
                         "com.huanghuang.rsintegration.mods.crockpot.BirdcageEggRecipe"},
                 new String[]{"birdcage"},
@@ -89,7 +88,27 @@ public final class CrockPotRSModule implements IModIntegration {
     public void registerNetworkPackets() {}
 
     @Override
-    public void initCommon() {}
+    public void initCommon() {
+        CrockPotCategoryPlanning.registerCategoryHook();
+        com.huanghuang.rsintegration.crafting.batch.ModPlanningHooks.registerFuelHook(
+                new com.huanghuang.rsintegration.crafting.batch.ModPlanningHooks.PreviewFuelHook() {
+                    @Override
+                    public void addPreviewFuel(String modTypeId,
+                                               net.minecraft.world.item.crafting.Recipe<?> recipe,
+                                               boolean draftWithoutGraph,
+                                               java.util.Map<net.minecraft.world.item.Item, Long> itemAvailable,
+                                               java.util.Map<net.minecraft.world.item.Item, net.minecraft.world.item.crafting.Ingredient> itemSource,
+                                               java.util.Map<com.huanghuang.rsintegration.crafting.model.StackKey, Long> available,
+                                               java.util.Map<net.minecraft.world.item.Item, Long> neededCounts,
+                                               int repeatCount) {
+                        if (draftWithoutGraph && ModIds.CROCKPOT.equals(modTypeId)) {
+                            CrockPotFuelPolicy.addPreviewMaterials(available, itemSource, neededCounts,
+                                    com.huanghuang.rsintegration.crafting.consumption.RecipeConsumption
+                                            .estimatedFuelBurnUnits(recipe, repeatCount));
+                        }
+                    }
+                });
+    }
 
     @Override
     public Supplier<DistExecutor.SafeRunnable> clientInitSupplier() {

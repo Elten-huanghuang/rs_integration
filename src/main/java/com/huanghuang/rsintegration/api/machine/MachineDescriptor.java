@@ -1,8 +1,9 @@
 package com.huanghuang.rsintegration.api.machine;
 
-import com.huanghuang.rsintegration.api.IntegrationFingerprints;
+import com.huanghuang.rsintegration.api.FingerprintCodec;
 import net.minecraft.resources.ResourceLocation;
 
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
@@ -41,7 +42,63 @@ public record MachineDescriptor(
     }
 
     public String descriptorFingerprint() {
-        return IntegrationFingerprints.machineDescriptor(this);
+        StringBuilder canonical = new StringBuilder("machine-v1|");
+        FingerprintCodec.appendResourceLocation(canonical, machineId);
+        FingerprintCodec.appendLong(canonical, descriptorRevision);
+        FingerprintCodec.appendInt(canonical, acceptedProcesses.size());
+        acceptedProcesses.stream()
+                .map(ResourceLocation::toString)
+                .sorted()
+                .forEach(process -> FingerprintCodec.appendString(canonical, process));
+        FingerprintCodec.appendInt(canonical, itemPorts.size());
+        itemPorts.stream()
+                .sorted(Comparator.comparing(MachineItemPort::portId))
+                .forEach(port -> {
+                    FingerprintCodec.appendString(canonical, port.portId());
+                    FingerprintCodec.appendInt(canonical, port.slot());
+                    FingerprintCodec.appendNullableEnum(canonical, port.side());
+                    FingerprintCodec.appendString(canonical, port.direction().name());
+                    FingerprintCodec.appendString(canonical, port.access().name());
+                    FingerprintCodec.appendNullableString(canonical, port.inputGroup());
+                    FingerprintCodec.appendNullableString(canonical, port.outputGroup());
+                    FingerprintCodec.appendInt(canonical, port.capacity());
+                });
+        FingerprintCodec.appendInt(canonical, fluidPorts.size());
+        fluidPorts.stream()
+                .sorted(Comparator.comparing(MachineFluidPort::portId))
+                .forEach(port -> {
+                    FingerprintCodec.appendString(canonical, port.portId());
+                    FingerprintCodec.appendInt(canonical, port.tank());
+                    FingerprintCodec.appendNullableEnum(canonical, port.side());
+                    FingerprintCodec.appendString(canonical, port.direction().name());
+                    FingerprintCodec.appendString(canonical, port.access().name());
+                    FingerprintCodec.appendNullableString(canonical, port.inputGroup());
+                    FingerprintCodec.appendNullableString(canonical, port.outputGroup());
+                    FingerprintCodec.appendLong(canonical, port.capacity());
+                });
+        FingerprintCodec.appendInt(canonical, energyPorts.size());
+        energyPorts.stream()
+                .sorted(Comparator.comparing(MachineEnergyPort::capabilityId)
+                        .thenComparing(port -> String.valueOf(port.side()))
+                        .thenComparing(port -> port.direction().name()))
+                .forEach(port -> {
+                    FingerprintCodec.appendString(canonical, port.capabilityId());
+                    FingerprintCodec.appendNullableEnum(canonical, port.side());
+                    FingerprintCodec.appendString(canonical, port.direction().name());
+                    FingerprintCodec.appendLong(canonical, port.capacity());
+                });
+        FingerprintCodec.appendString(canonical, executionMode.name());
+        FingerprintCodec.appendBoolean(canonical, multiPreload);
+        FingerprintCodec.appendString(canonical, concurrency.materials().name());
+        FingerprintCodec.appendString(canonical, concurrency.outputOwnership().name());
+        FingerprintCodec.appendString(canonical, concurrency.cleanup().name());
+        FingerprintCodec.appendString(canonical, concurrency.sideEffects().name());
+        FingerprintCodec.appendString(canonical, concurrency.preparation().name());
+        FingerprintCodec.appendPositions(canonical, supportScope.supportOffsets());
+        FingerprintCodec.appendPositions(canonical, supportScope.adjacentBlocks());
+        FingerprintCodec.appendBoolean(canonical, supportScope.structural());
+        FingerprintCodec.appendBoolean(canonical, hasGui);
+        return "machine-v1:" + FingerprintCodec.digest(canonical.toString());
     }
 
     private static void validatePorts(

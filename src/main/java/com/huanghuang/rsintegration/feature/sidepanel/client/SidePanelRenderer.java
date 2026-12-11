@@ -8,11 +8,10 @@ import net.minecraft.client.resources.language.I18n;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.TooltipFlag;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.feature.sidepanel.PanelStack;
-import com.huanghuang.rsintegration.feature.sidepanel.PanelDataModel.SlotAnim;
+import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.feature.sidepanel.model.PanelStack;
+import com.huanghuang.rsintegration.feature.sidepanel.model.PanelDataModel.SlotAnim;
 import java.util.function.Function;
-import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelClient;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -85,22 +84,22 @@ public final class SidePanelRenderer {
         RenderSystem.defaultBlendFunc();
 
         Font font = Minecraft.getInstance().font;
-        int gy = panelY + RSSidePanelClient.HEADER_H;
-        int gridH = visibleRows * RSSidePanelClient.SLOT_SIZE;
+        int gy = panelY + SidePanelLayout.HEADER_H;
+        int gridH = visibleRows * SidePanelLayout.SLOT_SIZE;
 
         // ── 1. Header strip ──────────────────────────────────────
-        g.blit(RSSidePanelClient.RS_GRID_TEX, panelX, panelY, 0, 0, RSSidePanelClient.GRID_W, RSSidePanelClient.HEADER_H);
+        g.blit(SidePanelLayout.RS_GRID_TEX, panelX, panelY, 0, 0, SidePanelLayout.GRID_W, SidePanelLayout.HEADER_H);
 
         // ── 2. Row backgrounds ───────────────────────────────────
         for (int row = 0; row < visibleRows; row++) {
             int v = row == 0 ? 19 : (row == visibleRows - 1 ? 55 : 37);
-            int ry = gy + row * RSSidePanelClient.SLOT_SIZE;
-            g.blit(RSSidePanelClient.RS_GRID_TEX, panelX, ry, 0, v, RSSidePanelClient.GRID_W, RSSidePanelClient.SLOT_SIZE);
+            int ry = gy + row * SidePanelLayout.SLOT_SIZE;
+            g.blit(SidePanelLayout.RS_GRID_TEX, panelX, ry, 0, v, SidePanelLayout.GRID_W, SidePanelLayout.SLOT_SIZE);
         }
 
         // ── 3. Bottom strip ──────────────────────────────────────
         int by = gy + gridH;
-        g.blit(RSSidePanelClient.RS_GRID_TEX, panelX, by, 0, 73, RSSidePanelClient.GRID_W, RSSidePanelClient.BOTTOM_H);
+        g.blit(SidePanelLayout.RS_GRID_TEX, panelX, by, 0, 73, SidePanelLayout.GRID_W, SidePanelLayout.BOTTOM_H);
 
         // ── 4. Header content ────────────────────────────────────
         renderHeaderTitle(g, font, panelX, panelY,
@@ -118,36 +117,36 @@ public final class SidePanelRenderer {
 
         // ── 5. Side buttons ──────────────────────────────────────
         int hoveredSideButton = -1;
-        int btnX = panelX + RSSidePanelClient.SIDE_BTN_FLOAT_X;
-        int sby = panelY + RSSidePanelClient.HEADER_H + 1;
+        int btnX = panelX + SidePanelLayout.SIDE_BTN_FLOAT_X;
+        int sby = panelY + SidePanelLayout.HEADER_H + 1;
         for (int i = 0; i < 5; i++) {
-            int h = renderSideButton(g, btnX, sby + i * RSSidePanelClient.SIDE_BTN_PITCH, i,
+            int h = renderSideButton(g, btnX, sby + i * SidePanelLayout.SIDE_BTN_PITCH, i,
                     viewType, sortAsc, sortMode, searchMode, gridSize,
                     mouseX, mouseY);
             if (h >= 0) hoveredSideButton = h;
         }
 
         // ── 6. Fold button ───────────────────────────────────────
-        int foldX = panelX + RSSidePanelClient.GRID_W - 16;
+        int foldX = panelX + SidePanelLayout.GRID_W - 16;
         int foldY = panelY + 2;
         boolean foldHovered = mouseX >= foldX && mouseX < foldX + 14
                 && mouseY >= foldY && mouseY < foldY + 14;
-        g.blit(RSSidePanelClient.RS_ICONS_TEX, foldX, foldY, foldHovered ? 16 : 0, 128, 14, 14, 256, 256);
+        g.blit(SidePanelLayout.RS_ICONS_TEX, foldX, foldY, foldHovered ? 16 : 0, 128, 14, 14, 256, 256);
 
         // ── 7. Grid items ────────────────────────────────────────
         int hoveredSlotIndex = -1;
 
         for (int row = 0; row < visibleRows; row++) {
-            for (int col = 0; col < RSSidePanelClient.COLUMNS; col++) {
-                int dIdx = (scrollRow + row) * RSSidePanelClient.COLUMNS + col;
+            for (int col = 0; col < SidePanelLayout.COLUMNS; col++) {
+                int dIdx = (scrollRow + row) * SidePanelLayout.COLUMNS + col;
                 if (dIdx >= displayList.size()) break;
                 PanelStack ps = displayList.get(dIdx);
                 ItemStack stack = ps.getStack();
 
-                int itemLeft = panelX + RSSidePanelClient.GRID_ITEM_X;
-                int itemTop  = panelY + RSSidePanelClient.HEADER_H;
-                int ix = itemLeft + col * RSSidePanelClient.SLOT_SIZE + 1;
-                int iy = itemTop  + row * RSSidePanelClient.SLOT_SIZE + 1;
+                int itemLeft = panelX + SidePanelLayout.GRID_ITEM_X;
+                int itemTop  = panelY + SidePanelLayout.HEADER_H;
+                int ix = itemLeft + col * SidePanelLayout.SLOT_SIZE + 1;
+                int iy = itemTop  + row * SidePanelLayout.SLOT_SIZE + 1;
 
                 boolean hovered = mouseX >= ix - 1 && mouseX < ix + 17
                         && mouseY >= iy - 1 && mouseY < iy + 17;
@@ -186,7 +185,7 @@ public final class SidePanelRenderer {
                     }
                 } catch (Exception t) {
                     if (RENDER_ERRORED_ITEMS.add(stack.getItem())) {
-                        RSIntegrationMod.LOGGER.warn("[RSI-SidePanel] Failed render stack {} (silenced for this item)", ForgeRegistries.ITEMS.getKey(stack.getItem()), t);
+                        RsiCore.LOGGER.warn("[RSI-SidePanel] Failed render stack {} (silenced for this item)", ForgeRegistries.ITEMS.getKey(stack.getItem()), t);
                     }
                 }
 
@@ -203,7 +202,7 @@ public final class SidePanelRenderer {
                 }
 
                 // GUI icon for bound machines
-                String itemKey = RSSidePanelClient.keyOf(stack);
+                String itemKey = com.huanghuang.rsintegration.feature.sidepanel.model.PanelStack.searchKeyOf(stack);
                 if (!itemKey.isEmpty() && BindingCache.getInstance().hasGui(itemKey)) {
                     int guiIconX = ix + 10;
                     int guiIconY = iy + 10;
@@ -215,7 +214,7 @@ public final class SidePanelRenderer {
         }
 
         // ── 8. Scrollbar ─────────────────────────────────────────
-        int totalRows = (int) Math.ceil(displayList.size() / (double) RSSidePanelClient.COLUMNS);
+        int totalRows = (int) Math.ceil(displayList.size() / (double) SidePanelLayout.COLUMNS);
         renderScrollbar(g, panelX, panelY, visibleRows, scrollRow, totalRows);
 
         // ── 9. Result (tooltips are rendered by the caller at
@@ -244,7 +243,7 @@ public final class SidePanelRenderer {
         }
         int titleMaxW = 73;
         g.drawString(font, font.plainSubstrByWidth(title, titleMaxW),
-                panelX + RSSidePanelClient.GRID_ITEM_X, panelY + 7, titleColor);
+                panelX + SidePanelLayout.GRID_ITEM_X, panelY + 7, titleColor);
     }
 
     // ── Collapsed bar ────────────────────────────────────────────
@@ -257,7 +256,7 @@ public final class SidePanelRenderer {
                                            String networkName,
                                            int totalSlotCount) {
         Font font = Minecraft.getInstance().font;
-        g.blit(RSSidePanelClient.RS_GRID_TEX, panelX, panelY, 0, 0, RSSidePanelClient.GRID_W, RSSidePanelClient.HEADER_H);
+        g.blit(SidePanelLayout.RS_GRID_TEX, panelX, panelY, 0, 0, SidePanelLayout.GRID_W, SidePanelLayout.HEADER_H);
 
         String title;
         int titleColor;
@@ -271,8 +270,8 @@ public final class SidePanelRenderer {
         }
         int titleMaxW = 73;
         g.drawString(font, font.plainSubstrByWidth(title, titleMaxW),
-                panelX + RSSidePanelClient.GRID_ITEM_X, panelY + 7, titleColor);
-        g.drawString(font, "▶", panelX + RSSidePanelClient.GRID_W - 16, panelY + 5, 0xFFAAAAAA);
+                panelX + SidePanelLayout.GRID_ITEM_X, panelY + 7, titleColor);
+        g.drawString(font, "▶", panelX + SidePanelLayout.GRID_W - 16, panelY + 5, 0xFFAAAAAA);
     }
 
     // ── Side button ──────────────────────────────────────────────
@@ -288,15 +287,15 @@ public final class SidePanelRenderer {
                                         int sortMode, int searchMode,
                                         int gridSize,
                                         int mouseX, int mouseY) {
-        boolean hovered = mouseX >= bx && mouseX < bx + RSSidePanelClient.SIDE_BTN_SIZE
-                && mouseY >= by && mouseY < by + RSSidePanelClient.SIDE_BTN_SIZE;
+        boolean hovered = mouseX >= bx && mouseX < bx + SidePanelLayout.SIDE_BTN_SIZE
+                && mouseY >= by && mouseY < by + SidePanelLayout.SIDE_BTN_SIZE;
 
         var p = g.pose();
         p.pushPose();
         p.translate(0, 0, 20);
 
         int bgV = hovered ? 54 : 16;
-        g.blit(RSSidePanelClient.RS_ICONS_TEX, bx, by, 238, bgV, RSSidePanelClient.SIDE_BTN_SIZE, RSSidePanelClient.SIDE_BTN_SIZE, 256, 256);
+        g.blit(SidePanelLayout.RS_ICONS_TEX, bx, by, 238, bgV, SidePanelLayout.SIDE_BTN_SIZE, SidePanelLayout.SIDE_BTN_SIZE, 256, 256);
 
         int u = 0, v = 0;
         switch (idx) {
@@ -317,7 +316,7 @@ public final class SidePanelRenderer {
                 break;
             default: { p.popPose(); return -1; }
         }
-        g.blit(RSSidePanelClient.RS_ICONS_TEX, bx + 1, by + 1, u, v, 16, 16, 256, 256);
+        g.blit(SidePanelLayout.RS_ICONS_TEX, bx + 1, by + 1, u, v, 16, 16, 256, 256);
         p.popPose();
 
         return hovered ? idx : -1;
@@ -348,14 +347,14 @@ public final class SidePanelRenderer {
         int maxScroll = Math.max(0, totalRows - visibleRows);
         if (maxScroll <= 0) return;
 
-        int sx = panelX + RSSidePanelClient.SCROLLBAR_X;
-        int sy = panelY + RSSidePanelClient.HEADER_H + 2;
-        int trackH = visibleRows * RSSidePanelClient.SLOT_SIZE - 4;
+        int sx = panelX + SidePanelLayout.SCROLLBAR_X;
+        int sy = panelY + SidePanelLayout.HEADER_H + 2;
+        int trackH = visibleRows * SidePanelLayout.SLOT_SIZE - 4;
         int thumbH = 15;
         int trackAvail = Math.max(1, trackH - thumbH);
         int thumbY = sy + (int) Math.round((double) trackAvail * scrollRow / maxScroll);
 
-        g.blit(RSSidePanelClient.RS_ICONS_TEX, sx, thumbY, 232, 0, 12, 15, 256, 256);
+        g.blit(SidePanelLayout.RS_ICONS_TEX, sx, thumbY, 232, 0, 12, 15, 256, 256);
     }
 
     // ── Tooltips ─────────────────────────────────────────────────

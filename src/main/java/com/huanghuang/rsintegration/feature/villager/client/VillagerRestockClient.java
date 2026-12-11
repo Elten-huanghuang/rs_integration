@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.feature.villager.client;
 
 import com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge;
-import com.huanghuang.rsintegration.mixin.minecraft.MerchantScreenAccessor;
+import com.huanghuang.rsintegration.mixin.minecraft.accessor.MerchantScreenAccessor;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.feature.villager.VillagerRestockRequestPacket;
 import com.huanghuang.rsintegration.feature.villager.VillagerRestockResultPacket;

@@ -1,13 +1,13 @@
 package com.huanghuang.rsintegration.mods.youkaishomecoming.ferment;
 
-import com.huanghuang.rsintegration.crafting.MaterialAccess;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.mods.common.MachineWaterSupply;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
@@ -36,7 +36,7 @@ import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.Fluids;
 import org.jetbrains.annotations.NotNull;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
-import com.huanghuang.rsintegration.crafting.IngredientMatcher;
+import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.item.Items;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
@@ -126,7 +126,7 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
         this.inputFluidMaterial = FermentationRecipeOutputs.inputFluidMaterial(found);
         this.ownedInputFluid = FluidStack.EMPTY;
         this.pendingInputContainers = ItemStack.EMPTY;
-        RSIntegrationMod.LOGGER.debug("[RSI-Ferment] validateAndInit: recipe={} water={}mb time={}ticks inputFluid={} holders={} supported={} inputFluidF={} outFluidF={}",
+        RsiCore.LOGGER.debug("[RSI-Ferment] validateAndInit: recipe={} water={}mb time={}ticks inputFluid={} holders={} supported={} inputFluidF={} outFluidF={}",
                 recipeId, requiredWater, recipeTime, inputFluidMaterial.fluid(),
                 inputFluidMaterial.filledContainers(), inputFluidMaterial.supported(),
                 recipeInputFluidField != null, recipeOutputFluidField != null);
@@ -204,7 +204,7 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
 
         BlockEntity be = myLevel.getBlockEntity(myPos);
         if (be == null || !isFermentationBE(be)) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Ferment] BE not found or not FermentBE at {} class={}",
+            RsiCore.LOGGER.warn("[RSI-Ferment] BE not found or not FermentBE at {} class={}",
                     myPos, be != null ? be.getClass().getName() : "null");
             CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.machine_not_found"));
             forceChunkLoad(false);
@@ -231,7 +231,7 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
         // cannot be distinguished from this craft's later physical results.
         for (int i = 0; i < itemHandler.getContainerSize(); i++) {
             if (!itemHandler.getItem(i).isEmpty()) {
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI-Ferment] Inventory not empty, refusing to start recipe={} slot={} item={}",
                         recipe.getId(), i, itemHandler.getItem(i));
                 CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.machine_valid_failed", recipe.getId()));
@@ -251,7 +251,7 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
             if (ingredient.isEmpty()) continue;
             List<ItemStack> matched = takeMatchingMaterials(remainingMaterials, ingredient, 1);
             if (countItems(matched) != 1) {
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI-Ferment] Missing solid ingredient for recipe {}", recipe.getId());
                 forceChunkLoad(false);
                 return false;
@@ -264,7 +264,7 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
             fluidMaterials = takeMatchingMaterials(remainingMaterials,
                     Ingredient.of(holders), holders.getCount());
             if (countItems(fluidMaterials) != holders.getCount()) {
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI-Ferment] Missing bottled input fluid for recipe {}: need={} found={}",
                         recipe.getId(), holders.getCount(), countItems(fluidMaterials));
                 forceChunkLoad(false);
@@ -273,7 +273,7 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
         }
         remainingMaterials.removeIf(ItemStack::isEmpty);
         if (!remainingMaterials.isEmpty()) {
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-Ferment] Refusing unclassified materials for recipe {}: {}",
                     recipe.getId(), remainingMaterials);
             forceChunkLoad(false);
@@ -320,7 +320,7 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
             int accepted = fluidHandler.fill(requiredInputFluid.copy(),
                     IFluidHandler.FluidAction.SIMULATE);
             if (accepted != requiredInputFluid.getAmount()) {
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI-Ferment] Tank rejected input fluid for recipe {}: accepted={} required={}",
                         recipe.getId(), accepted, requiredInputFluid.getAmount());
                 forceChunkLoad(false);
@@ -339,7 +339,7 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
             ownedInputFluid = requiredInputFluid.copy();
             pendingInputContainers = inputFluidMaterial.emptyContainers();
             be.setChanged();
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI-Ferment] Filled planned input fluid: recipe={} fluid={} materials={} emptyContainers={}",
                     recipe.getId(), requiredInputFluid, fluidMaterials, pendingInputContainers);
         }
@@ -366,7 +366,7 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
             }
             if (!inserted) {
                 // Restore snapshot
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI-Ferment] No empty slot for input {} of recipe {}",
                         single, recipe.getId());
                 for (int i = 0; i < snapshot.length; i++) {
@@ -402,7 +402,7 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
         completionLatched = false;
         markCraftStarted();
         notifyTile(be);
-        RSIntegrationMod.LOGGER.debug("[RSI-Ferment] Started: recipe={} lidOpen={} inputs={} expected={}x{} time={}",
+        RsiCore.LOGGER.debug("[RSI-Ferment] Started: recipe={} lidOpen={} inputs={} expected={}x{} time={}",
                 recipe.getId(), previousLidOpen, describeStacks(placedInputs),
                 expectedProduction.item().getHoverName().getString(), expectedProduction.count(), recipeTime);
         return true;
@@ -450,7 +450,7 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
                     : resetAfterFullRun ? "progress-reset"
                     : transformedWhileRunning ? "running-transform"
                     : "sealed-opened-transform";
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI-Ferment] Completion latched: recipe={} reason={} lidOpen={} progress={}/{} max={} slots={}",
                     recipe.getId(), reason, lidOpen, progress, total, maxObservedProgress,
                     describeContainer(handler));
@@ -475,7 +475,7 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
 
     private List<ItemStack> collectPhysicalResults() {
         if (!completionLatched) {
-            RSIntegrationMod.LOGGER.error("[RSI-Ferment] Refusing to collect before completion: recipe={}",
+            RsiCore.LOGGER.error("[RSI-Ferment] Refusing to collect before completion: recipe={}",
                     recipe != null ? recipe.getId() : "unknown");
             return List.of();
         }
@@ -553,11 +553,11 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
             if (drained.isEmpty() || drained.getAmount() != drainAmount) return ItemStack.EMPTY;
 
             be.setChanged();
-            RSIntegrationMod.LOGGER.debug("[RSI-Ferment] Collected fluid output: {}mb → {}",
+            RsiCore.LOGGER.debug("[RSI-Ferment] Collected fluid output: {}mb → {}",
                     drained.getAmount(), result.getHoverName().getString());
             return result;
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Ferment] collectFluidOutput failed", e);
+            RsiCore.LOGGER.warn("[RSI-Ferment] collectFluidOutput failed", e);
             return ItemStack.EMPTY;
         }
     }
@@ -630,7 +630,7 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
             Object val = f.get(recipe);
             if (val instanceof List) return (List<Ingredient>) val;
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Ferment] Recipe ingredients reflection failed", e);
+            RsiCore.LOGGER.warn("[RSI-Ferment] Recipe ingredients reflection failed", e);
         }
         return List.of();
     }
@@ -788,7 +788,7 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
                 }
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Ferment] buildFluidOutputItem failed", e);
+            RsiCore.LOGGER.warn("[RSI-Ferment] buildFluidOutputItem failed", e);
         }
         return ItemStack.EMPTY;
     }
@@ -813,7 +813,7 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
         if (reflectionProbed) return;
         reflectionProbed = true;
         if (YHKReflection.fermentationTankBEClass == null) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Ferment] YHKReflection ferment probe not ready");
+            RsiCore.LOGGER.warn("[RSI-Ferment] YHKReflection ferment probe not ready");
             return;
         }
         try {
@@ -855,7 +855,7 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
                 if (recipeTimeField != null) recipeTimeField.setAccessible(true);
             }
 
-            RSIntegrationMod.LOGGER.debug("[RSI-Ferment] probeReflection: inputFluidField={} outputFluidField={} timeField={} waterField={}",
+            RsiCore.LOGGER.debug("[RSI-Ferment] probeReflection: inputFluidField={} outputFluidField={} timeField={} waterField={}",
                     recipeInputFluidField != null, recipeOutputFluidField != null,
                     recipeTimeField != null, recipeWaterField != null);
 
@@ -866,7 +866,7 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
                 holderAsStackMethod = YHKReflection.yhFluidHolderClass.getMethod("asStack", int.class);
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Ferment] Reflection probe failed", e);
+            RsiCore.LOGGER.warn("[RSI-Ferment] Reflection probe failed", e);
         }
     }
 
@@ -888,7 +888,7 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
                 Object val = itemsField.get(be);
                 if (val instanceof SimpleContainer sc) return sc;
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn("[RSI-Fermentation] getItemHandler reflection failed", e);
+                RsiCore.LOGGER.warn("[RSI-Fermentation] getItemHandler reflection failed", e);
             }
         }
         // Fallback: getCapability
@@ -905,7 +905,7 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
                 notifyTileMethod.invoke(be);
                 return;
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn("[RSI-Fermentation] notifyTile reflection failed", e);
+                RsiCore.LOGGER.warn("[RSI-Fermentation] notifyTile reflection failed", e);
             }
         }
         be.setChanged();
@@ -919,7 +919,7 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
                 if (prop instanceof BooleanProperty bp && state.hasProperty(bp))
                     return state.getValue(bp);
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn("[RSI-Fermentation] isLidOpen reflection failed", e);
+                RsiCore.LOGGER.warn("[RSI-Fermentation] isLidOpen reflection failed", e);
             }
         }
         for (var prop : state.getProperties()) {
@@ -939,7 +939,7 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
                     return;
                 }
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn("[RSI-Fermentation] setLidOpen reflection failed", e);
+                RsiCore.LOGGER.warn("[RSI-Fermentation] setLidOpen reflection failed", e);
             }
         }
         for (var prop : state.getProperties()) {
@@ -969,11 +969,11 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
                             || fluid.getFluidType().toString().contains("WATER")))) {
                         return fs.getAmount();
                     }
-                    RSIntegrationMod.LOGGER.debug("[RSI-Ferment] readRecipeWater: inputFluid present but not water: fluid={} amount={}",
+                    RsiCore.LOGGER.debug("[RSI-Ferment] readRecipeWater: inputFluid present but not water: fluid={} amount={}",
                             fluid != null ? fluid.getFluidType().toString() : "null", fs.getAmount());
                 }
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.debug("[RSI-Ferment] readRecipeWater: inputFluid read failed", e);
+                RsiCore.LOGGER.debug("[RSI-Ferment] readRecipeWater: inputFluid read failed", e);
             }
         }
         // Fallback: try via getter method
@@ -1005,7 +1005,7 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
         probeReflection();
         if (getFluidHandlerMethod != null) {
             try { return (IFluidHandler) getFluidHandlerMethod.invoke(be); }
-            catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-Ferment] getFluidHandler reflection failed", e); }
+            catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Ferment] getFluidHandler reflection failed", e); }
         }
         return be.getCapability(ForgeCapabilities.FLUID_HANDLER)
                 .resolve().orElse(null);
@@ -1036,7 +1036,7 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
             setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
         }
         if (storageEndpoint() == null && storageEndpoint() == null) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Ferment] No network, cannot get water");
+            RsiCore.LOGGER.warn("[RSI-Ferment] No network, cannot get water");
             CraftChatNotifier.sendError(player, Component.translatable("rsi.youkaishomecoming.ferment_water_warning"));
             return false;
         }
@@ -1066,7 +1066,7 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
                 Object holder = yhFluidTypeField.get(waterFluid);
                 if (holder != null) return (int) holderAmountMethod.invoke(holder);
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn("[RSI-Ferment] getYHWaterBottleAmount failed", e);
+                RsiCore.LOGGER.warn("[RSI-Ferment] getYHWaterBottleAmount failed", e);
             }
         }
         return 250; // default: YHK bottles hold 250mb
@@ -1173,7 +1173,7 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
                                 }
                             }
                         } catch (Exception e) {
-                            RSIntegrationMod.LOGGER.warn("[RSI-Ferment] Fluid refund failed", e);
+                            RsiCore.LOGGER.warn("[RSI-Ferment] Fluid refund failed", e);
                         }
                     }
                     be.setChanged();
@@ -1208,7 +1208,7 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
                 if (holder != null)
                     return (ItemStack) holderAsStackMethod.invoke(holder, count);
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.debug("[RSI-Ferment] getYHWaterAsStack failed", e);
+                RsiCore.LOGGER.debug("[RSI-Ferment] getYHWaterAsStack failed", e);
             }
         }
         return new ItemStack(Items.POTION);

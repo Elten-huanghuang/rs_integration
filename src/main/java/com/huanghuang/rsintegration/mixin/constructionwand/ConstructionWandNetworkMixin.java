@@ -2,7 +2,7 @@ package com.huanghuang.rsintegration.mixin.constructionwand;
 
 
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
-import com.huanghuang.rsintegration.storage.StorageRestockSupport;
+import com.huanghuang.rsintegration.storage.service.StorageRestockSupport;
 import com.huanghuang.rsintegration.storage.StoragePermission;
 import com.huanghuang.rsintegration.storage.StorageSnapshotResult;
 import net.minecraft.server.level.ServerPlayer;

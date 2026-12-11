@@ -1,16 +1,16 @@
 package com.huanghuang.rsintegration.mods.farmersdelight;
+import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
 import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
-import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks;
-import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks.Preview;
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.crafting.service.CraftPrerequisiteChecks;
+import com.huanghuang.rsintegration.crafting.service.CraftPrerequisiteChecks.Preview;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.batch.GenericBatchDelegate;
 import com.huanghuang.rsintegration.mods.goetydelight.GoetyDelightCookingPotSupport;
 import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.mods.IModIntegration;
 import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
-import com.huanghuang.rsintegration.mods.farmersdelight.FarmersDelightRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import net.minecraftforge.common.ForgeConfigSpec;
 import net.minecraftforge.fml.DistExecutor;
@@ -57,7 +57,7 @@ public final class FarmersDelightRSModule implements IModIntegration {
                     new String[]{"goetydelight:apocalyptium_brazier"}));
         }
         // Specific: Cooking Pot recipes
-        ModType.register("farmersdelight_cooking_pot",
+        BatchDelegateRegistry.register("farmersdelight_cooking_pot",
                 potRecipes.toArray(String[]::new),
                 new String[]{"cooking_pot"},
                 new String[]{"farmersdelight_cooking_pot"},
@@ -67,7 +67,7 @@ public final class FarmersDelightRSModule implements IModIntegration {
                 potRecipes.stream().map(name -> new String[]{name}).toArray(String[][]::new));
 
         if (ModList.get().isLoaded(ModIds.MINERS_DELIGHT)) {
-            ModType.register(ModIds.ID_MD_COPPER_POT,
+            BatchDelegateRegistry.register(ModIds.ID_MD_COPPER_POT,
                     new String[0],
                     new String[]{"copper_pot"},
                     new String[]{ModIds.ID_MD_COPPER_POT},
@@ -81,7 +81,7 @@ public final class FarmersDelightRSModule implements IModIntegration {
         // 仅热源判定不同（自供热）。配方前缀故意留空，避免抢走 twilightdelight
         // 自己的 SimpleFrozenRecipe（冰霜配方，非锅具）；分类沿用 FD 烹饪锅配方。
         if (ModList.get().isLoaded(ModIds.TWILIGHTDELIGHT)) {
-            ModType.register(ModIds.ID_TD_FIERY_POT,
+            BatchDelegateRegistry.register(ModIds.ID_TD_FIERY_POT,
                     new String[0],
                     new String[]{"fiery_cooking_pot", "fiery_pot"},
                     new String[]{ModIds.ID_TD_FIERY_POT},
@@ -99,7 +99,7 @@ public final class FarmersDelightRSModule implements IModIntegration {
         // vanilla_campfire blockKey prefix is included as an alias so that old
         // campfire bindings (created before FD support was added) still resolve
         // to farmersdelight_skillet and match CampfireCookingRecipe recipes.
-        ModType.register("farmersdelight_skillet",
+        BatchDelegateRegistry.register("farmersdelight_skillet",
                 new String[]{"net.minecraft.world.item.crafting.CampfireCookingRecipe"},
                 new String[]{"skillet"},
                 new String[]{"farmersdelight_skillet", "vanilla_campfire"},
@@ -111,7 +111,7 @@ public final class FarmersDelightRSModule implements IModIntegration {
         // Specific: Cutting Board. Its outputs may be independently randomized and
         // its knife/shears tool loses durability, so keep execution serial and
         // let the delegate return the exact rolled stacks to the network.
-        ModType cuttingBoard = ModType.register(ModIds.ID_FD_CUTTING_BOARD,
+        ModType cuttingBoard = BatchDelegateRegistry.register(ModIds.ID_FD_CUTTING_BOARD,
                 new String[]{"vectorwing.farmersdelight.common.crafting.CuttingBoardRecipe"},
                 new String[]{"cutting_board", "cuttingboard"},
                 new String[]{ModIds.ID_FD_CUTTING_BOARD},
@@ -125,7 +125,7 @@ public final class FarmersDelightRSModule implements IModIntegration {
                         ModIds.ID_FD_CUTTING_BOARD}});
 
         // General fallback for any future Farmer's Delight recipe types
-        ModType.register("farmersdelight",
+        BatchDelegateRegistry.register("farmersdelight",
                 new String[]{"vectorwing.farmersdelight."},
                 new String[]{"farmersdelight"},
                 new String[0],
@@ -240,7 +240,11 @@ public final class FarmersDelightRSModule implements IModIntegration {
     public void registerNetworkPackets() {}
 
     @Override
-    public void initCommon() {}
+    public void initCommon() {
+        if (ModList.get().isLoaded(ModIds.MINERS_DELIGHT)) {
+            MinersDelightCopperPotSupport.register();
+        }
+    }
 
     @Override
     public Supplier<DistExecutor.SafeRunnable> clientInitSupplier() {

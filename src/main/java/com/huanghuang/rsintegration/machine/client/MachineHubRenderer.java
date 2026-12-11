@@ -4,11 +4,10 @@ import com.huanghuang.rsintegration.machine.MachineInteractType;
 import com.huanghuang.rsintegration.machine.MachineState;
 import com.huanghuang.rsintegration.machine.MachineStatus;
 import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
-import com.huanghuang.rsintegration.network.binding.BindingInfo;
+import com.huanghuang.rsintegration.network.binding.model.BindingInfo;
 import com.huanghuang.rsintegration.machine.client.data.MachineStatusCache;
 import com.huanghuang.rsintegration.client.ClientTooltipGuard;
 import com.huanghuang.rsintegration.util.SharedText;
-import com.huanghuang.rsintegration.machine.client.MachineFavoritesClient;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -52,6 +51,15 @@ public final class MachineHubRenderer {
     private static final int TEXT_PRIMARY  = 0xFF404040;
 
     private MachineHubRenderer() {}
+
+    public static void registerGridOverlay() {
+        com.huanghuang.rsintegration.client.input.GuiNavStack.registerGridOverlayRenderer(event -> {
+            if (!MachineHub.isVisible()) return;
+            if (!(event.getScreen() instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?> acs)) return;
+            render(event.getGuiGraphics(), acs.getGuiLeft(), acs.getGuiTop(),
+                    acs.getXSize(), event.getMouseX(), event.getMouseY());
+        });
+    }
 
     public static int render(GuiGraphics g, int gridX, int gridY, int gridW, int mouseX, int mouseY) {
         var machines = MachineHub.getMachines();

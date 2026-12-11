@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mods.jei;
 
-import com.huanghuang.rsintegration.crafting.plan.client.PlanScreenHost;
-import com.huanghuang.rsintegration.client.gui.CraftingPanelBounds;
+import com.huanghuang.rsintegration.crafting.ui.PlanScreenHost;
+import com.huanghuang.rsintegration.client.gui.style.CraftingPanelBounds;
 import com.huanghuang.rsintegration.crafting.monitor.MonitorLayout;
 import com.huanghuang.rsintegration.crafting.monitor.MonitorTaskList;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;

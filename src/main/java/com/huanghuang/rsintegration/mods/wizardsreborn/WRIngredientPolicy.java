@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.mods.wizardsreborn;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredientHooks;
 import com.huanghuang.rsintegration.util.Reflect;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
@@ -20,6 +21,14 @@ import java.util.Set;
 
 /** 保留巫师重生配方的水晶筛选与隐式材料约定。 */
 public final class WRIngredientPolicy {
+    static {
+        register();
+    }
+
+    public static void register() {
+        RecipeIngredientHooks.registerIngredientFilter(WRIngredientPolicy::filterWRCrystal);
+    }
+
     private WRIngredientPolicy() {}
 
     /** 过滤 WR 仪式/注魔中作为催化剂的水晶，并为奥术迭代器附魔配方补上隐式中心书。 */
@@ -37,11 +46,11 @@ public final class WRIngredientPolicy {
                 List<Ingredient> withBook = new ArrayList<>(ingredients.size() + 1);
                 withBook.add(Ingredient.of(new ItemStack(Items.BOOK)));
                 withBook.addAll(ingredients);
-                RSIntegrationMod.LOGGER.debug("[RSI] filterWRCrystal: ArcaneIteratorRecipe enchant — prepended center book, {} → {} ingredients",
+                RsiCore.LOGGER.debug("[RSI] filterWRCrystal: ArcaneIteratorRecipe enchant — prepended center book, {} → {} ingredients",
                         ingredients.size(), withBook.size());
                 return withBook;
             }
-            RSIntegrationMod.LOGGER.debug("[RSI] filterWRCrystal: ArcaneIteratorRecipe — keeping all {} ingredients (crystal goes on pedestal)",
+            RsiCore.LOGGER.debug("[RSI] filterWRCrystal: ArcaneIteratorRecipe — keeping all {} ingredients (crystal goes on pedestal)",
                     ingredients.size());
             return ingredients;
         }
@@ -60,7 +69,7 @@ public final class WRIngredientPolicy {
                 }
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI] WR ritual access failed", e);
+            RsiCore.LOGGER.warn("[RSI] WR ritual access failed", e);
         }
 
         if (getCrystalType != null && ritual != null) {
@@ -72,7 +81,7 @@ public final class WRIngredientPolicy {
                             crystalItems.add(is.getItem());
                         }
                     } catch (Exception e) {
-                        RSIntegrationMod.LOGGER.warn("[RSI] Crystal type detection failed", e);
+                        RsiCore.LOGGER.warn("[RSI] Crystal type detection failed", e);
                     }
                 }
             }
@@ -89,7 +98,7 @@ public final class WRIngredientPolicy {
                     crystalItems.addAll(registered);
                 }
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn("[RSI] CrystalHandler.getItems failed", e);
+                RsiCore.LOGGER.warn("[RSI] CrystalHandler.getItems failed", e);
             }
         }
 
@@ -112,12 +121,12 @@ public final class WRIngredientPolicy {
                     }
                 }
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn("[RSI] WR crystal class detection failed", e);
+                RsiCore.LOGGER.warn("[RSI] WR crystal class detection failed", e);
             }
         }
 
         if (crystalItems.isEmpty()) {
-            RSIntegrationMod.LOGGER.debug("[RSI] filterWRCrystal: no crystal items identified for recipe class {}, returning {} unfiltered ingredients",
+            RsiCore.LOGGER.debug("[RSI] filterWRCrystal: no crystal items identified for recipe class {}, returning {} unfiltered ingredients",
                     className, ingredients.size());
             return normalizeWRCrystalInfusionIngredients(recipe, ingredients);
         }
@@ -131,7 +140,7 @@ public final class WRIngredientPolicy {
             if (!isCrystal) filtered.add(ing);
         }
         filtered = normalizeWRCrystalInfusionIngredients(recipe, filtered);
-        RSIntegrationMod.LOGGER.debug("[RSI] filterWRCrystal: recipe={}, removed {} crystal ingredient(s), kept {} material ingredient(s)",
+        RsiCore.LOGGER.debug("[RSI] filterWRCrystal: recipe={}, removed {} crystal ingredient(s), kept {} material ingredient(s)",
                 className, ingredients.size() - filtered.size(), filtered.size());
         return filtered;
     }
@@ -169,7 +178,7 @@ public final class WRIngredientPolicy {
             normalized.add(ingredient);
         }
         if (changed) {
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI] Crystal Infusion {}: normalized tarnished helmet ingredient to ignore NBT",
                     r.getId());
         }
@@ -195,7 +204,7 @@ public final class WRIngredientPolicy {
                     recipe.getClass(), "hasArcaneEnchantment", new Class<?>[0]);
             if (hasArcane != null && (boolean) hasArcane.invoke(recipe)) return true;
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI] ArcaneIterator enchant probe failed", e);
+            RsiCore.LOGGER.debug("[RSI] ArcaneIterator enchant probe failed", e);
         }
         return false;
     }

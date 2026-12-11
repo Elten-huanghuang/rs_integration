@@ -78,7 +78,7 @@ class GoetyCauldronConfigTest {
                 method.name.startsWith("lambda$commonSetup$")
                         && checksSwitch(method)
                         && calls(method, "com/huanghuang/rsintegration/feature/goety/GoetyRsiRegistrations", "register")));
-        ClassNode interaction = readFeatureClass("brewing/CauldronInteraction");
+        ClassNode interaction = readFeatureClass("menu/CauldronInteraction");
         assertTrue(checksSwitch(method(interaction, "open")));
         assertTrue(checksSwitch(method(interaction, "rightClick")));
         ClassNode menu = readFeatureClass("menu/WitchCauldronMenu");
@@ -96,7 +96,7 @@ class GoetyCauldronConfigTest {
     void stirringCallsTheNativeFunctionWithoutChangingHeldItems() throws IOException {
         var stir = method(readFeatureClass("brewing/NativeCauldronActions"), "stir");
         assertTrue(calls(stir,
-                "com/huanghuang/rsintegration/feature/goety/integration/GoetyCauldronCompat", "brew"));
+                "com/huanghuang/rsintegration/feature/goety/brewing/GoetyCauldronCompat", "brew"));
         for (var instruction : stir.instructions) {
             if (instruction instanceof MethodInsnNode call) {
                 assertFalse(call.name.equals("setItemInHand"));

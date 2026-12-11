@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.goety;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -141,7 +141,7 @@ public final class GoetyInfuserMachineSupport {
             Object value = field.get(blockEntity);
             return value instanceof List<?> list ? (List<ItemStack>) list : null;
         } catch (ReflectiveOperationException | RuntimeException exception) {
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI-CursedInfuser] Unable to access recipe slots on {}",
                     blockEntity.getClass().getName(), exception);
             return null;
@@ -156,7 +156,7 @@ public final class GoetyInfuserMachineSupport {
                     methodName, ItemStack.class, int.class);
             return Boolean.TRUE.equals(method.invoke(blockEntity, input, cookingTime));
         } catch (ReflectiveOperationException | RuntimeException exception) {
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-CursedInfuser] Unable to place recipe input in {}",
                     blockEntity.getClass().getName(), exception);
             return false;

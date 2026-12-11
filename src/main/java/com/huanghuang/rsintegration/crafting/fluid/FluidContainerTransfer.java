@@ -2,8 +2,6 @@ package com.huanghuang.rsintegration.crafting.fluid;
 
 
 import com.huanghuang.rsintegration.crafting.endpoint.InternalStorageWrite;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkBottleFluidHandler;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.AlchemistBottleSupport;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -27,7 +25,7 @@ public final class FluidContainerTransfer {
     }
 
     public static IFluidHandlerItem handler(ItemStack stack) {
-        IFluidHandlerItem bottle = InkBottleFluidHandler.create(stack);
+        IFluidHandlerItem bottle = FluidContainerHooks.createHandler(stack);
         return bottle != null ? bottle : FluidContainerBucketSupport.getHandler(stack);
     }
 
@@ -44,7 +42,7 @@ public final class FluidContainerTransfer {
         fluid = fluid.copy();
         boolean borrowed = cursor.isEmpty();
         ItemStack source = cursor;
-        Item emptyContainer = AlchemistBottleSupport.canBottle(fluid)
+        Item emptyContainer = FluidContainerHooks.canBottle(fluid)
                 || WaterBottleFluidSupport.isPurityWater(fluid)
                 ? Items.GLASS_BOTTLE : Items.BUCKET;
         if (borrowed) {

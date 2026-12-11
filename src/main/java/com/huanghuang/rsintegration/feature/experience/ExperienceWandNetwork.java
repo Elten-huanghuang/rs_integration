@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.feature.experience;
 
-import com.huanghuang.rsintegration.feature.experience.client.ResonantExperienceWandClient;
+import com.huanghuang.rsintegration.network.packet.ClientPacketBridge;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.network.packet.NetworkPacketIds;
 import com.huanghuang.rsintegration.storage.StorageSession;
@@ -35,6 +35,7 @@ public final class ExperienceWandNetwork {
 
     public static void register() {
         if (registered) return;
+        ResonantExperienceWandItem.registerOpenHandler(ExperienceWandNetwork::open);
         NetworkHandler.CHANNEL.registerMessage(NetworkPacketIds.EXPERIENCE_WAND_CONTROL,
                 ControlPacket.class, ControlPacket::encode, ControlPacket::decode, ControlPacket::handle,
                 Optional.of(NetworkDirection.PLAY_TO_SERVER));
@@ -160,7 +161,7 @@ public final class ExperienceWandNetwork {
         static void handle(StatePacket packet, Supplier<NetworkEvent.Context> supplier) {
             NetworkEvent.Context context = supplier.get();
             context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                    () -> () -> ResonantExperienceWandClient.accept(packet)));
+                    () -> () -> ClientPacketBridge.dispatch(packet)));
             context.setPacketHandled(true);
         }
     }

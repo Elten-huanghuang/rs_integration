@@ -2,7 +2,7 @@ package com.huanghuang.rsintegration.crafting;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
-import com.huanghuang.rsintegration.crafting.recovery.FluidRecoveryDelivery;
+import com.huanghuang.rsintegration.crafting.recovery.delivery.FluidRecoveryDelivery;
 import com.huanghuang.rsintegration.crafting.recovery.FluidRecoveryStore;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
@@ -18,6 +18,15 @@ import java.util.UUID;
 /** 将流体退款封装为正常物品；离线或背包满时保底暂存。 */
 public final class CraftFluidRecovery {
     private static final Logger LOGGER = LogManager.getLogger("RS Integration");
+
+    static {
+        registerDeliveryHook();
+    }
+
+    public static void registerDeliveryHook() {
+        com.huanghuang.rsintegration.storage.transfer.PlayerUtils.registerFluidTokenRetainer(CraftFluidRecovery::retainToEndpoint);
+    }
+
     private CraftFluidRecovery() { }
 
     public static void retainToEndpoint(ServerPlayer player, ItemStack token,

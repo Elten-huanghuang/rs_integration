@@ -6,8 +6,8 @@ import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.crafting.IngredientMatcher;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
@@ -381,6 +381,7 @@ class CraftPlanValidatorTest extends BootstrapTest {
 
     @Test
     void acceptsSerializedSlashBladeMaterialForInputAndRootAllocations() {
+        com.huanghuang.rsintegration.mods.slashblade.SlashBladeRecipeHandler.registerHooks();
         NodeId nodeId = new NodeId(0);
         InputPortId inputId = new InputPortId(nodeId, 0);
         Ingredient bladeIngredient = slashBladeIngredient(Items.DIAMOND);

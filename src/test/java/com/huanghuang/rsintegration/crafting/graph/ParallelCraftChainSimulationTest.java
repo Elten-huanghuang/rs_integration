@@ -4,9 +4,7 @@ import com.huanghuang.rsintegration.crafting.model.OutputKind;
 
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.crafting.OperationExecutionKernel;
-import com.huanghuang.rsintegration.crafting.OperationResourceCoordinator;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;

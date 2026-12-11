@@ -1,4 +1,8 @@
 package com.huanghuang.rsintegration.crafting.progress;
+import com.huanghuang.rsintegration.crafting.progress.client.CraftProgressOverlay;
+import com.huanghuang.rsintegration.crafting.progress.model.MachineCycleProgress;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftOutputProgress;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot;
 
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;

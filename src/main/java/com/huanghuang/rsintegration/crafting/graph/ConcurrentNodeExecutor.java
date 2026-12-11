@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.crafting.graph;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -272,7 +272,7 @@ public final class ConcurrentNodeExecutor {
                 publications.publish(result.nodeId, result.worker);
                 if (result.worker.hasPendingPublications()) return false;
             } catch (RuntimeException exception) {
-                RSIntegrationMod.LOGGER.error("Graph node publication failed: {}", result.nodeId, exception);
+                RsiCore.LOGGER.error("Graph node publication failed: {}", result.nodeId, exception);
                 observation = Observation.FAILED;
             }
             roundResults.set(publicationCursor++,
@@ -289,7 +289,7 @@ public final class ConcurrentNodeExecutor {
                         completion = Objects.requireNonNull(
                                 completions.complete(result.nodeId, result.worker), "completion status");
                     } catch (RuntimeException exception) {
-                        RSIntegrationMod.LOGGER.error(
+                        RsiCore.LOGGER.error(
                                 "Graph node completion check failed: {}", result.nodeId, exception);
                         completion = CompletionStatus.FAILED;
                     }
@@ -314,7 +314,7 @@ public final class ConcurrentNodeExecutor {
                     running.remove(result.nodeId);
                     try { failures.failed(result.nodeId, result.worker); }
                     catch (RuntimeException exception) {
-                        RSIntegrationMod.LOGGER.error(
+                        RsiCore.LOGGER.error(
                                 "Graph node failure handler threw: {}", result.nodeId, exception);
                     }
                     result.worker.cleanupFailure();
@@ -365,7 +365,7 @@ public final class ConcurrentNodeExecutor {
         try {
             observation = Objects.requireNonNull(runningWorker.worker().observe(), "worker observation");
         } catch (RuntimeException exception) {
-            RSIntegrationMod.LOGGER.error("Graph node observation failed: {}", nodeId, exception);
+            RsiCore.LOGGER.error("Graph node observation failed: {}", nodeId, exception);
             observation = Observation.FAILED;
         }
         return new Result(nodeId, runningWorker.worker(), runningWorker.epoch(), observation);
@@ -423,7 +423,7 @@ public final class ConcurrentNodeExecutor {
         try {
             start = Objects.requireNonNull(workers.start(nodeId), "worker start result");
         } catch (RuntimeException exception) {
-            RSIntegrationMod.LOGGER.error("Graph node start failed: {}", nodeId, exception);
+            RsiCore.LOGGER.error("Graph node start failed: {}", nodeId, exception);
             start = StartResult.failed();
         }
         switch (start.status()) {

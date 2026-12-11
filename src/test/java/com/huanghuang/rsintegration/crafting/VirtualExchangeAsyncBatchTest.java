@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting;
+import com.huanghuang.rsintegration.crafting.runtime.AsyncCraftChain;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.crafting.batch.VirtualExchangeBatchDelegate;
 import com.huanghuang.rsintegration.crafting.recipe.VirtualExchangeRecipe;
 import net.minecraft.core.BlockPos;

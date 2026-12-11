@@ -1,6 +1,8 @@
 package com.huanghuang.rsintegration.magic;
+import com.huanghuang.rsintegration.magic.model.MagicResourceCost;
+import com.huanghuang.rsintegration.magic.model.MagicResourceKind;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
@@ -289,7 +291,7 @@ public final class MagicResourceTaskLedger extends SavedData {
                 }
             }
             setDirty();
-            RSIntegrationMod.LOGGER.info(
+            RsiCore.LOGGER.info(
                     "[RSI-Magic] Reload recovery task={} kind={} recovered={} diskPending={} unknown={} at={} {}",
                     injection.taskId(), injection.kind().id(), accepted, diskPending, machineRemaining,
                     injection.dimension(), injection.position());

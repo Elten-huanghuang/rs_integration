@@ -1,4 +1,5 @@
 package com.huanghuang.rsintegration.client.gui;
+import com.huanghuang.rsintegration.client.gui.style.CraftingGlassBackground;
 
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;

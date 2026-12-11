@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.apotheosis;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 import net.minecraft.core.RegistryAccess;
@@ -16,7 +16,9 @@ import javax.annotation.Nonnull;
 import java.util.List;
 
 public final class ApotheosisGemCuttingRecipeHandler implements ModRecipeHandler {
-    @Override public @Nonnull ModType modType() { return ModType.byId(ApotheosisRSModule.GEM_CUTTING_TYPE); }
+    public static final String GEM_CUTTING_TYPE = "apotheosis_gem_cutting";
+
+    @Override public @Nonnull ModType modType() { return ModType.byId(GEM_CUTTING_TYPE); }
     @Override public boolean canHandle(@Nonnull Recipe<?> recipe) { return recipe instanceof ApotheosisGemCuttingRecipe; }
     @Override public boolean supportsBackgroundPlanning(@Nonnull Recipe<?> recipe) {
         return recipe instanceof ApotheosisGemCuttingRecipe;

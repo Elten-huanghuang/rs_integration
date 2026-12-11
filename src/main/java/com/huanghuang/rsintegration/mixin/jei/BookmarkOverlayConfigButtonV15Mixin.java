@@ -1,8 +1,8 @@
 package com.huanghuang.rsintegration.mixin.jei;
 
 import com.huanghuang.rsintegration.client.config.JeiConfigButton;
-import com.huanghuang.rsintegration.client.gui.CraftingPanelBounds;
-import com.huanghuang.rsintegration.crafting.plan.client.PlanScreenHost;
+import com.huanghuang.rsintegration.client.gui.style.CraftingPanelBounds;
+import com.huanghuang.rsintegration.crafting.ui.PlanScreenHost;
 import com.huanghuang.rsintegration.mods.jei.JeiConfigButtonPlacement;
 import com.huanghuang.rsintegration.mods.jei.JeiConfigButtonPlacement.Position;
 import mezz.jei.api.gui.handlers.IGuiProperties;

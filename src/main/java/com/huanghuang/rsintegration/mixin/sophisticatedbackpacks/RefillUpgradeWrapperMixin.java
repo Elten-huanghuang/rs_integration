@@ -3,7 +3,7 @@ package com.huanghuang.rsintegration.mixin.sophisticatedbackpacks;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.mods.sophisticatedbackpacks.StorageBackpackUtils;
 import com.huanghuang.rsintegration.storage.StorageOperationResult;
 import com.huanghuang.rsintegration.storage.StorageOperationStatus;
@@ -14,6 +14,7 @@ import com.huanghuang.rsintegration.storage.StoredItem;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
 import net.minecraftforge.items.IItemHandler;
@@ -31,7 +32,11 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import net.minecraft.server.level.ServerPlayer;
 
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 
 @Mixin(value = RefillUpgradeWrapper.class)
@@ -96,20 +101,24 @@ public abstract class RefillUpgradeWrapperMixin
     @Unique
     private void rsi$rsRefill(Player player, IItemHandler playerInv) {
         if (!(player instanceof ServerPlayer serverPlayer)) return;
-        StorageSession session = StorageBackpackUtils.resolve(serverPlayer, this.rsi$storageReference);
-        if (session == null) return;
-        StorageSnapshotResult snapshotResult = session.snapshotItems(serverPlayer);
-        if (!snapshotResult.successful()) return;
-
         FilterLogic filter = getFilterLogic();
         IItemHandler filterHandler = filter.getFilterHandler();
         if (filterHandler == null) return;
-        Map<Integer, RefillUpgradeWrapper.TargetSlot> targetSlots = getTargetSlots();
 
         rsi$initTargetSlotReflection();
         if (rsi$tsReflectionFailed) return;
 
-        for (int filterSlot = 0; filterSlot < filterHandler.getSlots(); filterSlot++) {
+        // 先统计真正缺货的过滤槽，全部满足时零存储访问、零快照。
+        Map<Integer, RefillUpgradeWrapper.TargetSlot> targetSlots = getTargetSlots();
+        ItemStack carried = player.containerMenu.getCarried();
+        List<ItemStack> missingStacks = null;
+        List<RefillUpgradeWrapper.TargetSlot> missingTargets = null;
+        int[] missingCounts = null;
+        int missingCountSize = 0;
+        Set<Item> neededItems = null;
+
+        int slots = filterHandler.getSlots();
+        for (int filterSlot = 0; filterSlot < slots; filterSlot++) {
             ItemStack filterStack = filterHandler.getStackInSlot(filterSlot);
             if (filterStack.isEmpty()) continue;
 
@@ -124,13 +133,36 @@ public abstract class RefillUpgradeWrapperMixin
                 continue;
             }
 
-            ItemStack carried = player.containerMenu.getCarried();
-            if (ItemHandlerHelper.canItemStacksStack(carried, filterStack)) {
+            if (!carried.isEmpty() && ItemHandlerHelper.canItemStacksStack(carried, filterStack)) {
                 missing -= Math.min(missing, carried.getCount());
             }
             if (missing <= 0) continue;
 
-            for (StoredItem storedItem : snapshotResult.snapshot().orElseThrow().items()) {
+            if (missingStacks == null) {
+                missingStacks = new ArrayList<>(4);
+                missingTargets = new ArrayList<>(4);
+                missingCounts = new int[slots];
+                neededItems = new HashSet<>(4);
+            }
+            missingStacks.add(filterStack);
+            missingTargets.add(targetSlot);
+            missingCounts[missingCountSize++] = missing;
+            neededItems.add(filterStack.getItem());
+        }
+        if (missingCountSize == 0) return;
+
+        StorageSession session = StorageBackpackUtils.resolve(serverPlayer, this.rsi$storageReference);
+        if (session == null) return;
+        StorageSnapshotResult snapshotResult = session.snapshotItems(serverPlayer, neededItems);
+        if (!snapshotResult.successful()) return;
+        var snapshot = snapshotResult.snapshot().orElseThrow();
+
+        for (int i = 0; i < missingCountSize; i++) {
+            ItemStack filterStack = missingStacks.get(i);
+            RefillUpgradeWrapper.TargetSlot targetSlot = missingTargets.get(i);
+            int missing = missingCounts[i];
+
+            for (StoredItem storedItem : snapshot.itemsOfType(filterStack.getItem())) {
                 ItemStack rsStack = storedItem.stack();
                 if (rsStack.isEmpty()) continue;
                 if (!ItemHandlerHelper.canItemStacksStack(rsStack, filterStack)) continue;
@@ -179,7 +211,7 @@ public abstract class RefillUpgradeWrapperMixin
             rsi$fillerMethod = rsi$tsFillerField.getType().getMethod(
                     "fill", Player.class, IItemHandler.class, ItemStack.class);
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-SB] TargetSlot reflection unavailable — RS refill disabled", e);
+            RsiCore.LOGGER.warn("[RSI-SB] TargetSlot reflection unavailable — RS refill disabled", e);
             rsi$tsReflectionFailed = true;
         }
     }

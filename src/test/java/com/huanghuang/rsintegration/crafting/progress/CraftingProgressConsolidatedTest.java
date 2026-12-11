@@ -1,12 +1,18 @@
 package com.huanghuang.rsintegration.crafting.progress;
+import com.huanghuang.rsintegration.crafting.progress.client.MonitorMaterialSelection;
+import com.huanghuang.rsintegration.crafting.progress.model.CraftProgressTiming;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftExecutionClock;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftMaterialView;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftOutputProgress;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot;
 
 import com.huanghuang.rsintegration.crafting.batch.CraftProgressDeltaPacket;
 import com.huanghuang.rsintegration.crafting.batch.CraftStartedPacket;
-import com.huanghuang.rsintegration.crafting.monitor.MonitorMaterialsResponse;
-import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.NodeProgress;
-import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.NodeState;
-import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.Reason;
-import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.Result;
+import com.huanghuang.rsintegration.crafting.monitor.protocol.MonitorMaterialsResponse;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot.NodeProgress;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot.NodeState;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot.Reason;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot.Result;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import java.util.List;
 import java.util.UUID;

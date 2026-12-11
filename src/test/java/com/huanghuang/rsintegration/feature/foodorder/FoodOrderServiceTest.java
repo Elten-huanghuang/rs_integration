@@ -1,4 +1,7 @@
 package com.huanghuang.rsintegration.feature.foodorder;
+import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderEntry;
+import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderKind;
+import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderSnapshot;
 
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.RSIntegrationMod;
@@ -26,7 +29,7 @@ import com.huanghuang.rsintegration.api.consumer.RSICraftConsumerApi;
 import com.huanghuang.rsintegration.api.diagnostic.IntegrationDiagnostic;
 import com.huanghuang.rsintegration.api.diagnostic.IntegrationDiagnosticCode;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.feature.foodorder.network.FoodOrderResultPacket;
+import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderResultPacket;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.mojang.authlib.GameProfile;
 import net.minecraft.network.chat.Component;

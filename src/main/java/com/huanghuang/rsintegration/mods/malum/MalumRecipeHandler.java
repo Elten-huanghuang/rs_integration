@@ -4,8 +4,8 @@ import com.huanghuang.rsintegration.recipe.AbstractRecipeHandler;
 
 import java.lang.reflect.Method;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
@@ -122,7 +122,7 @@ public final class MalumRecipeHandler extends AbstractRecipeHandler {
                     }
                     if (r instanceof ItemStack s && !s.isEmpty()) return s;
                 } catch (Exception e) {
-                    RSIntegrationMod.LOGGER.debug("[RSI-Recipe] reflection probe failed", e);
+                    RsiCore.LOGGER.debug("[RSI-Recipe] reflection probe failed", e);
                 }
             }
         }
@@ -141,7 +141,7 @@ public final class MalumRecipeHandler extends AbstractRecipeHandler {
                     Object v = f.get(recipe);
                     if (v instanceof ItemStack s && !s.isEmpty()) return s.copy();
                 } catch (Exception e) {
-                    RSIntegrationMod.LOGGER.debug("[RSI-Recipe] reflection probe failed", e);
+                    RsiCore.LOGGER.debug("[RSI-Recipe] reflection probe failed", e);
                 }
             }
             scan = scan.getSuperclass();
@@ -185,7 +185,7 @@ public final class MalumRecipeHandler extends AbstractRecipeHandler {
                                         ? focusingInputConsumption(recipe, plain)
                                         : InputConsumption.consumed()));
                     }
-                } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", e); }
+                } catch (Exception e) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", e); }
             });
 
             // RunicWorkbenchRecipe: primaryInput + secondaryInput (IngredientWithCount)
@@ -285,7 +285,7 @@ public final class MalumRecipeHandler extends AbstractRecipeHandler {
                         if (ing != null && count > 0) out.add(new IngredientSpec(ing, count));
                     }
                 }
-            } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", e); }
+            } catch (Exception e) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", e); }
         });
     }
 
@@ -301,7 +301,7 @@ public final class MalumRecipeHandler extends AbstractRecipeHandler {
                     int count = countField.getInt(iwc);
                     if (ing != null && count > 0) out.add(new IngredientSpec(ing, count));
                 }
-            } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", e); }
+            } catch (Exception e) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", e); }
         });
     }
 
@@ -320,7 +320,7 @@ public final class MalumRecipeHandler extends AbstractRecipeHandler {
                     int count = Reflect.getIntField(swc, "count").orElse(1);
                     if (count > 0) out.add(new IngredientSpec(Ingredient.of(it), count));
                 }
-            } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", e); }
+            } catch (Exception e) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", e); }
         });
     }
 }

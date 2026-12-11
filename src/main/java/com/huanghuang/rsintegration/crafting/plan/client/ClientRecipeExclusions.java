@@ -1,4 +1,6 @@
 package com.huanghuang.rsintegration.crafting.plan.client;
+import com.huanghuang.rsintegration.crafting.ui.CraftingPlanPreferences;
+import com.huanghuang.rsintegration.crafting.ui.ClientPlanningPreferences;
 
 import net.minecraft.resources.ResourceLocation;
 
@@ -8,6 +10,10 @@ import java.util.Set;
 /** 客户端 JEI 快捷书签使用的递归禁用偏好缓存。 */
 public final class ClientRecipeExclusions {
     private static Set<String> excluded;
+
+    static {
+        CraftingPlanPreferences.setOnExcludedChanged(ClientRecipeExclusions::invalidate);
+    }
 
     private ClientRecipeExclusions() {}
 

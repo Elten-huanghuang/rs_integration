@@ -1,11 +1,13 @@
 package com.huanghuang.rsintegration.magic;
+import com.huanghuang.rsintegration.magic.model.MagicResourceCost;
+import com.huanghuang.rsintegration.magic.model.MagicResourceKind;
 
-import com.huanghuang.rsintegration.mods.goety.GoetySoulTotemCrafting;
 import net.minecraft.world.item.crafting.Recipe;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.ToIntFunction;
 
 /**
  * 把已支持机器的配方费用统一投影成不可变魔法资源费用。
@@ -14,7 +16,13 @@ import java.util.List;
  * 继续使用原生 Source 网络，避免在缺少对应原生入口时吞掉能量。</p>
  */
 public final class MagicResourceCostCatalog {
+    private static volatile ToIntFunction<Recipe<?>> ritualSoulCostProvider = recipe -> 0;
+
     private MagicResourceCostCatalog() {}
+
+    public static void registerRitualSoulCostProvider(ToIntFunction<Recipe<?>> provider) {
+        if (provider != null) ritualSoulCostProvider = provider;
+    }
 
     public static List<MagicResourceCost> costsFor(@Nullable Recipe<?> recipe) {
         if (recipe == null) return List.of();
@@ -38,7 +46,7 @@ public final class MagicResourceCostCatalog {
     }
 
     public static int goetyRitualSoulCost(Recipe<?> recipe) {
-        return GoetySoulTotemCrafting.ritualSoulCost(recipe);
+        return Math.max(0, ritualSoulCostProvider.applyAsInt(recipe));
     }
 
     private static int botaniaInt(Object recipe, String typeName, String methodName) {

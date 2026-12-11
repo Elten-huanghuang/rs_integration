@@ -1,18 +1,18 @@
 package com.huanghuang.rsintegration.mods.arsnouveau;
 
-import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate;
-import com.huanghuang.rsintegration.crafting.batch.OperationInputRecovery;
-import com.huanghuang.rsintegration.crafting.batch.OperationInputRecovery.Input;
-import com.huanghuang.rsintegration.util.PlayerUtils;
+import com.huanghuang.rsintegration.crafting.service.OperationInputRecovery;
+import com.huanghuang.rsintegration.crafting.service.OperationInputRecovery.Input;
+import com.huanghuang.rsintegration.storage.transfer.PlayerUtils;
 import com.huanghuang.rsintegration.util.Reflect;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
@@ -174,14 +174,14 @@ public final class ArsImbuementBatchDelegate extends AbstractBatchDelegate {
         List<Ingredient> pedestalItems = getPedestalIngredients(foundRecipe);
         int availablePedestals = pedestalLayout != null ? pedestalLayout.pedestalCount() : 0;
         if (!ArsImbuementMaterials.hasPedestalCapacity(pedestalItems, availablePedestals)) {
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI-ArsImbuement] Rejecting machine with insufficient pedestals: recipe={}, need={}, have={}",
                     recipeId, ArsImbuementMaterials.pedestalItemCount(pedestalItems),
                     availablePedestals);
             return false;
         }
 
-        RSIntegrationMod.LOGGER.debug("[RSI-ArsImbuement] Validated: recipe={}, output={}, source={}, pedestals={}",
+        RsiCore.LOGGER.debug("[RSI-ArsImbuement] Validated: recipe={}, output={}, source={}, pedestals={}",
                 recipeId, expectedOutput, sourceCost, pedestalLayout != null ? pedestalLayout.pedestalCount() : 0);
 
         return true;
@@ -210,7 +210,7 @@ public final class ArsImbuementBatchDelegate extends AbstractBatchDelegate {
 
         BlockEntity be = level.getBlockEntity(machinePos);
         if (be == null || !(be instanceof Container container)) {
-            RSIntegrationMod.LOGGER.warn("[RSI-ArsImbuement] Machine disappeared during start");
+            RsiCore.LOGGER.warn("[RSI-ArsImbuement] Machine disappeared during start");
             refundRejectedStart(player, level, materials);
             return false;
         }
@@ -220,7 +220,7 @@ public final class ArsImbuementBatchDelegate extends AbstractBatchDelegate {
         ItemStack currentSlot = container.getItem(0);
         if (!currentSlot.isEmpty()) {
             if (!ItemStack.isSameItemSameTags(currentSlot, expectedOutput)) {
-                RSIntegrationMod.LOGGER.warn("[RSI-ArsImbuement] Slot 0 occupied at start");
+                RsiCore.LOGGER.warn("[RSI-ArsImbuement] Slot 0 occupied at start");
                 refundRejectedStart(player, level, materials);
                 return false;
             }
@@ -231,7 +231,7 @@ public final class ArsImbuementBatchDelegate extends AbstractBatchDelegate {
 
         // Place materials: first item is input (slot 0), rest are pedestal items
         if (materials.isEmpty()) {
-            RSIntegrationMod.LOGGER.warn("[RSI-ArsImbuement] No materials provided");
+            RsiCore.LOGGER.warn("[RSI-ArsImbuement] No materials provided");
             return false;
         }
 
@@ -245,7 +245,7 @@ public final class ArsImbuementBatchDelegate extends AbstractBatchDelegate {
             int recovered = ArsPedestalRecovery.recover(
                     level, pedestalLayout.pedestalPositions(), player, storageEndpoint());
             if (recovered > 0) {
-                RSIntegrationMod.LOGGER.info(
+                RsiCore.LOGGER.info(
                         "[RSI-ArsImbuement] Recovered {} occupied pedestal stack(s) into RS",
                         recovered);
             }
@@ -256,13 +256,13 @@ public final class ArsImbuementBatchDelegate extends AbstractBatchDelegate {
 
         // Place pedestal items first (if any)
         if (!pedestalStacks.isEmpty() && pedestalLayout == null) {
-            RSIntegrationMod.LOGGER.warn("[RSI-ArsImbuement] Required pedestals are unavailable at start");
+            RsiCore.LOGGER.warn("[RSI-ArsImbuement] Required pedestals are unavailable at start");
             refundRejectedStart(player, level, materials);
             return false;
         }
         if (!pedestalStacks.isEmpty()) {
             if (!placePedestalItems(level, pedestalStacks, ownedInputs.subList(1, ownedInputs.size()))) {
-                RSIntegrationMod.LOGGER.warn("[RSI-ArsImbuement] Failed to place pedestal items");
+                RsiCore.LOGGER.warn("[RSI-ArsImbuement] Failed to place pedestal items");
                 refundRejectedStart(player, level, materials);
                 return false;
             }
@@ -276,7 +276,7 @@ public final class ArsImbuementBatchDelegate extends AbstractBatchDelegate {
 
         // Verify recipe is active (the tile's own recipe matching)
         if (!isRecipeActive(be)) {
-            RSIntegrationMod.LOGGER.warn("[RSI-ArsImbuement] Recipe did not activate after placement");
+            RsiCore.LOGGER.warn("[RSI-ArsImbuement] Recipe did not activate after placement");
             refundRejectedStart(player, level, materials);
             return false;
         }
@@ -284,7 +284,7 @@ public final class ArsImbuementBatchDelegate extends AbstractBatchDelegate {
         this.craftStarted = true;
         this.craftStartTick = level.getGameTime();
 
-        RSIntegrationMod.LOGGER.debug("[RSI-ArsImbuement] Craft started successfully");
+        RsiCore.LOGGER.debug("[RSI-ArsImbuement] Craft started successfully");
         return true;
     }
 
@@ -374,13 +374,13 @@ public final class ArsImbuementBatchDelegate extends AbstractBatchDelegate {
         be.setChanged();
 
         // Clear pedestal items if any
-        RSIntegrationMod.LOGGER.debug("[RSI-ArsImbuement] Collected result: {}", result);
+        RsiCore.LOGGER.debug("[RSI-ArsImbuement] Collected result: {}", result);
         return result;
     }
 
     @Override
     protected void clearMachineState(BlockEntity be, ServerPlayer player) {
-        RSIntegrationMod.LOGGER.debug("[RSI-ArsImbuement] Clearing machine state");
+        RsiCore.LOGGER.debug("[RSI-ArsImbuement] Clearing machine state");
         recoverOwnedInputs(player);
     }
 
@@ -411,7 +411,7 @@ public final class ArsImbuementBatchDelegate extends AbstractBatchDelegate {
     public void cleanup(@Nonnull ServerPlayer player) {
         if (activeInput != null) activeInput.release();
         activeInput = null;
-        RSIntegrationMod.LOGGER.debug("[RSI-ArsImbuement] Batch finished successfully");
+        RsiCore.LOGGER.debug("[RSI-ArsImbuement] Batch finished successfully");
         // Reusable pedestal catalysts are returned by releaseReusableMaterials.
     }
 
@@ -436,7 +436,7 @@ public final class ArsImbuementBatchDelegate extends AbstractBatchDelegate {
         }
         activePedestalCatalysts.clear();
         pedestalCatalystsInstalled = false;
-        RSIntegrationMod.LOGGER.debug("[RSI-ArsImbuement] Recovered {} pedestal catalyst item(s)",
+        RsiCore.LOGGER.debug("[RSI-ArsImbuement] Recovered {} pedestal catalyst item(s)",
                 recovered.stream().mapToInt(ItemStack::getCount).sum());
         return List.copyOf(recovered);
     }
@@ -518,7 +518,7 @@ public final class ArsImbuementBatchDelegate extends AbstractBatchDelegate {
 
         List<BlockPos> positions = pedestalLayout.pedestalPositions();
         if (positions.size() < pedestalStacks.size()) {
-            RSIntegrationMod.LOGGER.warn("[RSI-ArsImbuement] Not enough pedestals: need {}, have {}",
+            RsiCore.LOGGER.warn("[RSI-ArsImbuement] Not enough pedestals: need {}, have {}",
                     pedestalStacks.size(), positions.size());
             return false;
         }
@@ -545,7 +545,7 @@ public final class ArsImbuementBatchDelegate extends AbstractBatchDelegate {
             if (pedestalBe instanceof Container pedestalContainer) {
                 ItemStack installed = pedestalContainer.getItem(0);
                 if (!installed.isEmpty()) {
-                    RSIntegrationMod.LOGGER.warn("[RSI-ArsImbuement] Pedestal at {} is occupied", pedestalPos);
+                    RsiCore.LOGGER.warn("[RSI-ArsImbuement] Pedestal at {} is occupied", pedestalPos);
                     return false;
                 }
                 Input owned = ownedInputs.get(i);
@@ -555,7 +555,7 @@ public final class ArsImbuementBatchDelegate extends AbstractBatchDelegate {
                 activePedestalCatalysts.add(new OwnedPedestalCatalyst(
                         pedestalBe, owned));
             } else {
-                RSIntegrationMod.LOGGER.warn("[RSI-ArsImbuement] Pedestal at {} is not a container", pedestalPos);
+                RsiCore.LOGGER.warn("[RSI-ArsImbuement] Pedestal at {} is not a container", pedestalPos);
                 return false;
             }
         }

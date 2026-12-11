@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.api.consumer;
 
+import com.huanghuang.rsintegration.crafting.consumer.DefaultRSICraftConsumerApi;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;

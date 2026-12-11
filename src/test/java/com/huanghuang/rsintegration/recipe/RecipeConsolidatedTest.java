@@ -1,4 +1,5 @@
 package com.huanghuang.rsintegration.recipe;
+import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
@@ -10,14 +11,12 @@ import com.sun.source.util.JavacTask;
 import com.sun.source.util.TreePathScanner;
 import com.sun.source.util.TreeScanner;
 import com.huanghuang.rsintegration.crafting.consumption.RecipeConsumption;
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.HandlerVirtualExchangeBatchDelegate;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.mods.malum.MalumRecipeHandler;
 import com.huanghuang.rsintegration.mods.touhoulittlemaid.TlmAltarRecipeHandler;
-import com.huanghuang.rsintegration.recipe.CampfireRecipeSupport;
-import com.huanghuang.rsintegration.recipe.InstantRecipePolicy;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.core.NonNullList;
 import net.minecraft.core.RegistryAccess;
@@ -256,7 +255,7 @@ class RecipeConsolidatedTest {
         @Test
         void fluidContainerUsesTheSharedHandlerExchangeRoute() {
             assertInstanceOf(HandlerVirtualExchangeBatchDelegate.class,
-                    ModType.FLUID_CONTAINER.createDelegate());
+                    com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry.createDelegate(ModType.FLUID_CONTAINER));
         }
     }
 

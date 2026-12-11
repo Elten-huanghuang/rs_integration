@@ -9,7 +9,7 @@ import net.minecraft.world.item.ItemStack;
 import java.util.Objects;
 
 /** Maps graph-normalized stacks back to the exact payload stored by BD. */
-final class BeyondDimensionsItemKeys {
+public final class BeyondDimensionsItemKeys {
     private BeyondDimensionsItemKeys() {}
 
     static StorageItemKey fromStack(StorageBackendId backendId, ItemStack stack) {

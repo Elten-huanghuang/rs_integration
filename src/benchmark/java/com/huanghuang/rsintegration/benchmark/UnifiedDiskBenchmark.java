@@ -2,15 +2,14 @@ package com.huanghuang.rsintegration.benchmark;
 
 import com.huanghuang.rsintegration.storage.disk.core.FrozenKey;
 import com.huanghuang.rsintegration.storage.disk.core.UnifiedDiskCore;
+import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.refinedmods.refinedstorage.api.storage.AccessType;
 import com.refinedmods.refinedstorage.api.util.Action;
 import com.refinedmods.refinedstorage.api.util.IComparer;
 import com.refinedmods.refinedstorage.apiimpl.API;
 import com.refinedmods.refinedstorage.apiimpl.storage.disk.ItemStorageDisk;
 import com.refinedmods.refinedstorage.apiimpl.storage.disk.FluidStorageDisk;
-import net.minecraft.SharedConstants;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.server.Bootstrap;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -44,8 +43,13 @@ public class UnifiedDiskBenchmark {
     static final int BASE_AMOUNT = 500_000_000;
 
     static void bootstrap() {
-        SharedConstants.tryDetectVersion();
-        Bootstrap.bootStrap();
+        try {
+            var method = BootstrapTest.class.getDeclaredMethod("bootstrapMinecraft");
+            method.setAccessible(true);
+            method.invoke(null);
+        } catch (ReflectiveOperationException exception) {
+            throw new IllegalStateException("引导测试环境失败", exception);
+        }
         if (API.instance().getComparer() == null) throw new IllegalStateException("RS 比较器未初始化");
     }
 

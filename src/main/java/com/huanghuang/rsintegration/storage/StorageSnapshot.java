@@ -3,7 +3,7 @@ package com.huanghuang.rsintegration.storage;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.crafting.Ingredient;
-import com.huanghuang.rsintegration.crafting.IngredientMatcher;
+import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -58,7 +58,8 @@ public final class StorageSnapshot {
         this.backendId = Objects.requireNonNull(backendId, "backendId");
         Objects.requireNonNull(items, "items");
         if (revision < UNKNOWN_REVISION) throw new IllegalArgumentException("invalid snapshot revision");
-        Map<StorageItemKey, Long> amounts = new LinkedHashMap<>();
+        int initCap = Math.max(4, items.size() * 4 / 3 + 1);
+        Map<StorageItemKey, Long> amounts = new LinkedHashMap<>(initCap);
         for (StoredItem item : items) {
             Objects.requireNonNull(item, "item");
             if (!backendId.equals(item.key().backendId())) {
@@ -66,25 +67,26 @@ public final class StorageSnapshot {
             }
             amounts.merge(item.key(), item.amount(), StorageSnapshot::saturatedAdd);
         }
-        List<StoredItem> normalized = new ArrayList<>(amounts.size());
+        int distinct = amounts.size();
+        int mapCap = Math.max(4, distinct * 4 / 3 + 1);
+        List<StoredItem> normalized = new ArrayList<>(distinct);
+        Map<StorageItemKey, StoredItem> exact = new HashMap<>(mapCap);
+        Map<StorageItemKey, Integer> ordinals = new HashMap<>(mapCap);
+        Map<Item, List<StoredItem>> byType = new HashMap<>(mapCap);
         for (Map.Entry<StorageItemKey, Long> entry : amounts.entrySet()) {
-            normalized.add(new StoredItem(entry.getKey(), entry.getValue()));
-        }
-        this.items = List.copyOf(normalized);
-        Map<StorageItemKey, StoredItem> exact = new HashMap<>(normalized.size());
-        Map<StorageItemKey, Integer> ordinals = new HashMap<>(normalized.size());
-        Map<Item, List<StoredItem>> byType = new HashMap<>();
-        for (int ordinal = 0; ordinal < normalized.size(); ordinal++) {
-            StoredItem item = normalized.get(ordinal);
+            StoredItem item = new StoredItem(entry.getKey(), entry.getValue());
+            int ordinal = normalized.size();
+            normalized.add(item);
             exact.put(item.key(), item);
             ordinals.put(item.key(), ordinal);
-            byType.computeIfAbsent(item.key().displayItem(), ignored -> new ArrayList<>())
+            byType.computeIfAbsent(item.key().displayItem(), ignored -> new ArrayList<>(1))
                     .add(item);
         }
-        this.exactItems = Map.copyOf(exact);
-        this.itemOrdinals = Map.copyOf(ordinals);
+        this.items = List.copyOf(normalized);
+        this.exactItems = java.util.Collections.unmodifiableMap(exact);
+        this.itemOrdinals = java.util.Collections.unmodifiableMap(ordinals);
         byType.replaceAll((ignored, stored) -> List.copyOf(stored));
-        this.itemsByType = Map.copyOf(byType);
+        this.itemsByType = java.util.Collections.unmodifiableMap(byType);
         this.revision = revision;
     }
 
@@ -92,6 +94,10 @@ public final class StorageSnapshot {
 
     public List<StoredItem> items() {
         return items;
+    }
+
+    public List<StoredItem> itemsOfType(Item item) {
+        return item == null ? List.of() : itemsByType.getOrDefault(item, List.of());
     }
 
     public long revision() { return revision; }

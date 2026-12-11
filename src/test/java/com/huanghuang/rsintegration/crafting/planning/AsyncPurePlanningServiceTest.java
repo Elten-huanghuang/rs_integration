@@ -1,9 +1,10 @@
 package com.huanghuang.rsintegration.crafting.planning;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
 
 import com.huanghuang.rsintegration.crafting.model.StackKey;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Items;
@@ -80,7 +81,7 @@ class AsyncPurePlanningServiceTest extends BootstrapTest {
 
         PureRecipePlanner.Result result = PureRecipePlanner.resolve(graph,
                 projectedStock,
-                com.huanghuang.rsintegration.crafting.SelfAmplifyingRecipePolicy
+                com.huanghuang.rsintegration.crafting.planning.SelfAmplifyingRecipePolicy
                         .planningRoots(duplicate, 6, 1L), 20);
 
         assertTrue(result.feasible());
@@ -113,8 +114,7 @@ class AsyncPurePlanningServiceTest extends BootstrapTest {
         ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(
                 uncommonInk, List.of(makeUncommon), rareInk, List.of(makeRare)));
 
-        List<IngredientRef> roots = com.huanghuang.rsintegration.crafting
-                .SelfAmplifyingRecipePolicy.scaleTargetInputs(makeRare, 3);
+        List<IngredientRef> roots = SelfAmplifyingRecipePolicy.scaleTargetInputs(makeRare, 3);
         PureRecipePlanner.Result result = PureRecipePlanner.resolve(
                 graph, Map.of(commonInk, 3), roots, 20);
 
@@ -132,8 +132,7 @@ class AsyncPurePlanningServiceTest extends BootstrapTest {
                 List.of(new IngredientRef(List.of(chest, trappedChest), 1),
                         new IngredientRef(List.of(hook), 1)));
         ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(trappedChest, List.of(target)));
-        List<IngredientRef> roots = com.huanghuang.rsintegration.crafting
-                .SelfAmplifyingRecipePolicy.scaleTargetInputs(target, 21);
+        List<IngredientRef> roots = SelfAmplifyingRecipePolicy.scaleTargetInputs(target, 21);
 
         assertEquals(List.of(chest), roots.get(0).alternatives());
         assertEquals(21, roots.get(0).count());

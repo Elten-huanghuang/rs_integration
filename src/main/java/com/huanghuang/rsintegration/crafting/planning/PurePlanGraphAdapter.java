@@ -1,10 +1,12 @@
 package com.huanghuang.rsintegration.crafting.planning;
+import com.huanghuang.rsintegration.crafting.planning.model.PlanningThreadContext;
 
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
+import com.huanghuang.rsintegration.crafting.model.CanonicalNbt;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
-import com.huanghuang.rsintegration.crafting.DirectMaterialAllocator;
-import com.huanghuang.rsintegration.crafting.IngredientMatcher;
+import com.huanghuang.rsintegration.crafting.recipe.ops.DirectMaterialAllocator;
+import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.graph.AllocationId;
 import com.huanghuang.rsintegration.crafting.graph.CraftNode;
@@ -21,16 +23,16 @@ import com.huanghuang.rsintegration.crafting.graph.NodeId;
 import com.huanghuang.rsintegration.crafting.graph.OutputDeclaration;
 import com.huanghuang.rsintegration.crafting.model.OutputKind;
 import com.huanghuang.rsintegration.crafting.graph.OutputPortId;
-import com.huanghuang.rsintegration.crafting.graph.OutputProbability;
+import com.huanghuang.rsintegration.crafting.model.OutputProbability;
 import com.huanghuang.rsintegration.crafting.graph.RootAllocation;
 import com.huanghuang.rsintegration.crafting.graph.RootDemand;
 import com.huanghuang.rsintegration.crafting.plan.PlanStep;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.NbtMatchMode;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.NbtMatchMode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
@@ -193,7 +195,7 @@ public final class PurePlanGraphAdapter {
     public static Map<IngredientKey, Long> previewShortages(
             PureRecipePlanner.Result result, Map<StackKey, ? extends Number> available) {
         boolean traced = result.previewTrace() != null;
-        if (result.missing().isEmpty() || !traced && !PlanningSnapshot.hasPureShortage(result)) return Map.of();
+        if (result.missing().isEmpty() || !traced && !PureRecipePlanner.hasShortage(result)) return Map.of();
 
         Map<MaterialRef, Long> stock = traced ? Map.of() : ImmutableRecipeGraphProjector.projectAvailability(available);
         Map<IngredientKey, Long> shortages = new LinkedHashMap<>();
@@ -228,14 +230,20 @@ public final class PurePlanGraphAdapter {
     }
 
     private static CompoundTag parseTag(String nbt) {
+        if (nbt == null || nbt.isEmpty()) return new CompoundTag();
+        CompoundTag parsed = CanonicalNbt.copyParsedTag(nbt);
+        if (parsed != null) return parsed;
         try {
-            return TagParser.parseTag(nbt.isEmpty() ? "{}" : nbt);
+            return TagParser.parseTag(nbt);
         } catch (CommandSyntaxException exception) {
             throw new IllegalArgumentException("Invalid planned material NBT", exception);
         }
     }
 
     private static Ingredient exactIngredient(List<RootAllocation> supplies) {
+        if (supplies.size() == 1) {
+            return StrictNBTIngredient.of(supplies.get(0).material().toStack(1));
+        }
         List<Ingredient> choices = supplies.stream().map(RootAllocation::material).distinct()
                 .map(material -> (Ingredient) StrictNBTIngredient.of(material.toStack(1)))
                 .toList();
@@ -277,6 +285,17 @@ public final class PurePlanGraphAdapter {
     }
 
     private static FrozenOutput freezeOutput(MaterialRef ref, long perBatch) {
+        if (!ref.isFluid()) {
+            var item = BuiltInRegistries.ITEM.get(ref.itemId());
+            if (item != net.minecraft.world.item.Items.AIR && !(item instanceof FluidTokenItem)) {
+                String nbt = ref.nbt();
+                MaterialKey material = MaterialKey.fromCanonical(item, nbt);
+                IntegrationResourceKey resource = nbt.isEmpty()
+                        ? new IntegrationResourceKey(IntegrationResourceKey.ResourceKind.ITEM, ref.itemId(), null)
+                        : new IntegrationResourceKey(IntegrationResourceKey.ResourceKind.ITEM, ref.itemId(), parseTag(nbt));
+                return new FrozenOutput(ref, material, perBatch, resource);
+            }
+        }
         ItemStack display = stack(ref);
         IntegrationResourceKey resource = FluidTokenItem.resource(display);
         return new FrozenOutput(ref, MaterialKey.of(display), perBatch,
@@ -338,8 +357,22 @@ public final class PurePlanGraphAdapter {
         private final List<CraftNode> nodes = new ArrayList<>();
         private final List<MaterialAllocation> allocations = new ArrayList<>();
         private final Map<Integer, List<RootAllocation>> rootSupply = new LinkedHashMap<>();
+        private final Map<MaterialKey, Ingredient> strictIngredientCache = new HashMap<>();
         private long nextAllocation;
         private int nextNode;
+
+        private Ingredient cachedExactIngredient(List<RootAllocation> supplies) {
+            if (supplies.size() == 1) {
+                MaterialKey key = supplies.get(0).material();
+                return strictIngredientCache.computeIfAbsent(key,
+                        k -> StrictNBTIngredient.of(k.toStack(1)));
+            }
+            return exactIngredient(supplies);
+        }
+
+        private Ingredient cachedExecutionIngredient(IngredientRef demand, List<RootAllocation> supplies) {
+            return !demand.mixedModes() ? cachedExactIngredient(supplies) : executionIngredient(demand, supplies);
+        }
 
         private void publish(MaterialRef ref, MaterialKey material, MaterialSource source, long amount) {
             stock.computeIfAbsent(ref, ignored -> new ArrayDeque<>())
@@ -366,17 +399,26 @@ public final class PurePlanGraphAdapter {
         }
 
         private List<RootAllocation> takeRecorded(Map<MaterialRef, Long> materials) {
-            List<RootAllocation> supply = new ArrayList<>();
-            materials.forEach((material, amount) -> {
-                supply.addAll(take(stock.getOrDefault(material, new ArrayDeque<>()), amount));
-            });
+            List<RootAllocation> supply = new ArrayList<>(materials.size());
+            for (Map.Entry<MaterialRef, Long> entry : materials.entrySet()) {
+                Deque<Lot> deque = stock.get(entry.getKey());
+                if (deque == null) throw new IllegalArgumentException("Missing recorded material supply");
+                supply.addAll(take(deque, entry.getValue()));
+            }
             return supply;
         }
 
         private void produce(PureRecipePlanner.Production production) {
             Map<Integer, PendingInput> recorded = inputs.remove(production.node());
-            List<Map.Entry<Integer, PendingInput>> ordered = recorded == null ? List.of()
-                    : recorded.entrySet().stream().sorted(Map.Entry.comparingByKey()).toList();
+            List<Map.Entry<Integer, PendingInput>> ordered;
+            if (recorded == null || recorded.isEmpty()) {
+                ordered = List.of();
+            } else if (recorded.size() == 1) {
+                ordered = List.of(recorded.entrySet().iterator().next());
+            } else {
+                ordered = new ArrayList<>(recorded.entrySet());
+                ordered.sort(Map.Entry.comparingByKey());
+            }
             long remaining = production.batches();
             if (remaining <= 0L) return;
             var produced = guaranteedOutputs(production);
@@ -394,9 +436,10 @@ public final class PurePlanGraphAdapter {
                                   List<FrozenOutput> produced,
                                   int executions, boolean first) {
             NodeId node = new NodeId(nextNode++);
-            List<InputDemand> demands = new ArrayList<>();
-            Map<InputPortId, List<RootAllocation>> borrowed = new LinkedHashMap<>();
-            for (Map.Entry<Integer, PendingInput> entry : recorded) {
+            List<InputDemand> demands = new ArrayList<>(recorded.size());
+            Map<InputPortId, List<RootAllocation>> borrowed = null;
+            for (int i = 0, n = recorded.size(); i < n; i++) {
+                Map.Entry<Integer, PendingInput> entry = recorded.get(i);
                 PendingInput pending = entry.getValue();
                 IngredientRef demand = pending.use().demand();
                 boolean catalyst = demand.role() == DemandRole.CATALYST;
@@ -408,45 +451,54 @@ public final class PurePlanGraphAdapter {
                 List<RootAllocation> supply = catalyst && !first
                         ? takeRecorded(pending.use().materials()) : take(pending.supply(), quantity);
                 InputPortId port = new InputPortId(node, entry.getKey());
-                demands.add(new InputDemand(port, executionIngredient(demand, supply), quantity,
+                demands.add(new InputDemand(port, cachedExecutionIngredient(demand, supply), quantity,
                         demand.transition() instanceof FrozenInputTransition.Wear wear
                                 ? InputConsumption.durability(wear.damage()) : InputConsumption.fromDemandRole(demand.role()),
                         supply.get(0).material().toStack(1), demand.slotBinding()));
-                for (RootAllocation allocation : supply) {
+                for (int j = 0, m = supply.size(); j < m; j++) {
+                    RootAllocation allocation = supply.get(j);
                     allocations.add(new MaterialAllocation(new AllocationId(nextAllocation++),
                             port, allocation.source(), allocation.material(), allocation.quantity()));
                 }
-                if (catalyst) borrowed.put(port, supply);
+                if (catalyst) {
+                    if (borrowed == null) borrowed = new LinkedHashMap<>();
+                    borrowed.put(port, supply);
+                }
             }
-            List<OutputDeclaration> outputs = new ArrayList<>();
-            for (FrozenOutput output : produced) {
+            List<OutputDeclaration> outputs = new ArrayList<>(produced.size());
+            for (int i = 0, n = produced.size(); i < n; i++) {
+                FrozenOutput output = produced.get(i);
                 var declaration = output.declare(node, outputs.size(), executions);
                 outputs.add(declaration);
                 publish(output.ref(), output.material(), new MaterialSource.ProducerOutput(declaration.id()),
                         declaration.quantity());
             }
-            production.inputReturns().entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(entry -> {
-                var remainder = entry.getValue();
-                MaterialKey material = MaterialKey.of(stack(remainder.material()));
-                OutputPortId returned = new OutputPortId(node, outputs.size());
-                var input = new InputPortId(node, entry.getKey());
-                OutputKind kind = production.recipe().inputs().get(entry.getKey()).role() == DemandRole.DURABILITY
-                        ? OutputKind.DURABILITY_RETURN : OutputKind.TRANSFORMED;
-                outputs.add(OutputDeclaration.item(returned, material, remainder.count(), kind,
-                        remainder.count(), remainder.count(), OutputProbability.guaranteed(), false, input));
-                publish(remainder.material(), material, new MaterialSource.ProducerOutput(returned), remainder.count());
-            });
-            borrowed.forEach((port, catalysts) -> {
-                for (RootAllocation catalyst : catalysts) {
+            if (!production.inputReturns().isEmpty()) {
+                production.inputReturns().entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(entry -> {
+                    var remainder = entry.getValue();
+                    MaterialKey material = MaterialKey.of(stack(remainder.material()));
                     OutputPortId returned = new OutputPortId(node, outputs.size());
-                    outputs.add(OutputDeclaration.item(returned, catalyst.material(), catalyst.quantity(),
-                            OutputKind.CATALYST_RETURN, catalyst.quantity(), catalyst.quantity(),
-                            OutputProbability.guaranteed(), false, port));
-                    MaterialRef ref = ImmutableRecipeGraphProjector.material(catalyst.material().toStack(1), true);
-                    publish(ref, catalyst.material(), new MaterialSource.ProducerOutput(returned),
-                            catalyst.quantity());
-                }
-            });
+                    var input = new InputPortId(node, entry.getKey());
+                    OutputKind kind = production.recipe().inputs().get(entry.getKey()).role() == DemandRole.DURABILITY
+                            ? OutputKind.DURABILITY_RETURN : OutputKind.TRANSFORMED;
+                    outputs.add(OutputDeclaration.item(returned, material, remainder.count(), kind,
+                            remainder.count(), remainder.count(), OutputProbability.guaranteed(), false, input));
+                    publish(remainder.material(), material, new MaterialSource.ProducerOutput(returned), remainder.count());
+                });
+            }
+            if (borrowed != null) {
+                borrowed.forEach((port, catalysts) -> {
+                    for (RootAllocation catalyst : catalysts) {
+                        OutputPortId returned = new OutputPortId(node, outputs.size());
+                        outputs.add(OutputDeclaration.item(returned, catalyst.material(), catalyst.quantity(),
+                                OutputKind.CATALYST_RETURN, catalyst.quantity(), catalyst.quantity(),
+                                OutputProbability.guaranteed(), false, port));
+                        MaterialRef ref = ImmutableRecipeGraphProjector.material(catalyst.material().toStack(1), true);
+                        publish(ref, catalyst.material(), new MaterialSource.ProducerOutput(returned),
+                                catalyst.quantity());
+                    }
+                });
+            }
             nodes.add(new CraftNode(node, production.recipe().recipeId(),
                     production.recipe().modTypeId(), production.recipe().recipeTypeId(),
                     executions, List.of(), List.of(), false, null,

@@ -183,12 +183,14 @@ public final class RemoteGuiAuth {
      * machine; unrelated entity/AI distance queries must retain vanilla values.
      */
     public static boolean isAuthorizedDistanceTarget(ServerPlayer player, double x, double y, double z) {
+        if (ACTIVE.isEmpty()) return false;
         Authorization auth = ACTIVE.get(player.getUUID());
-        if (auth == null || !isAuthorizedCurrentMenu(player)) return false;
+        if (auth == null) return false;
         double dx = x - (auth.pos().getX() + 0.5D);
         double dy = y - (auth.pos().getY() + 0.5D);
         double dz = z - (auth.pos().getZ() + 0.5D);
-        return dx * dx + dy * dy + dz * dz <= 4.0D;
+        if (dx * dx + dy * dy + dz * dz > 4.0D) return false;
+        return isAuthorizedCurrentMenu(player);
     }
 
     /** Check whether a player has any pending/active authorization. */

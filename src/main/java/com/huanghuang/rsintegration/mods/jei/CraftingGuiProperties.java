@@ -7,11 +7,10 @@ import net.minecraft.client.renderer.Rect2i;
 import javax.annotation.Nullable;
 
 /** 保存当前帧的真实面板边界，窗口缩放后由 screen handler 重新计算。 */
-record CraftingGuiProperties(Class<? extends Screen> screenClass, int left, int top,
+public record CraftingGuiProperties(Class<? extends Screen> screenClass, int left, int top,
                              int width, int height, int screenWidth, int screenHeight) implements IGuiProperties {
     @Nullable
-    static CraftingGuiProperties of(Screen screen, Rect2i area) {
-        // JEI 在 Screen.init 之前也会查询界面；此时不能发布宽高为零的属性。
+    public static CraftingGuiProperties of(Screen screen, Rect2i area) {        // JEI 在 Screen.init 之前也会查询界面；此时不能发布宽高为零的属性。
         if (screen.width <= 0 || screen.height <= 0 || area.getWidth() <= 0 || area.getHeight() <= 0) {
             return null;
         }

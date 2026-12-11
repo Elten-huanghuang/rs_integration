@@ -1,4 +1,5 @@
 package com.huanghuang.rsintegration.feature.ftbquests;
+import com.huanghuang.rsintegration.crafting.plan.QuestSubmissionTargetIds;
 
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
@@ -10,7 +11,7 @@ import java.util.Map;
 import java.util.Set;
 
 /** 预览失败仍保留任务目标，让客户端打开带有失败原因的规划页。 */
-final class QuestSubmissionPreviewResponse {
+public final class QuestSubmissionPreviewResponse {
     private QuestSubmissionPreviewResponse() {}
 
     static PlanResponse failure(long questId, int repeatCount,

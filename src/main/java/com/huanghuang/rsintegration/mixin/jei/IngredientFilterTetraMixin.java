@@ -2,8 +2,8 @@ package com.huanghuang.rsintegration.mixin.jei;
 
 
 import com.huanghuang.rsintegration.mods.tetra.client.TetraWorkbenchMaterialState;
-import com.huanghuang.rsintegration.mods.jei.JeiIngredientFilterRefresh;
-import com.huanghuang.rsintegration.mods.jei.TetraWorkbenchJeiFilterRefreshRegistry;
+import com.huanghuang.rsintegration.mods.jei.support.JeiIngredientFilterRefresh;
+import com.huanghuang.rsintegration.mods.jei.support.TetraWorkbenchJeiFilterRefreshRegistry;
 import mezz.jei.api.constants.VanillaTypes;
 import mezz.jei.api.ingredients.ITypedIngredient;
 import mezz.jei.gui.ingredients.IngredientFilter;

@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.mods.distantworlds;
 
-
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.network.NetworkEvent;
@@ -38,9 +37,11 @@ public final class LithumAltarStatusPacket {
      * both sides; the client-only cache update is deferred behind DistExecutor so
      * its implementation class is never linked on the server.
      */
+    public LithumAltarStatusSnapshot snapshot() { return snapshot; }
+
     public static void handle(LithumAltarStatusPacket packet, Supplier<NetworkEvent.Context> ctx) {
         ctx.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(
-                Dist.CLIENT, () -> () -> LithumAltarClientPacketHandler.handle(packet.snapshot)));
+                Dist.CLIENT, () -> () -> com.huanghuang.rsintegration.network.packet.ClientPacketBridge.dispatch(packet)));
         ctx.get().setPacketHandled(true);
     }
 }

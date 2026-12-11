@@ -1,15 +1,15 @@
 package com.huanghuang.rsintegration.mods.cthulhucreatures;
 
-import com.huanghuang.rsintegration.crafting.MaterialAccess;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
-import com.huanghuang.rsintegration.crafting.IngredientMatcher;
+import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.crafting.MaterialMatcher;
+import com.huanghuang.rsintegration.crafting.matcher.MaterialMatcher;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;
 import com.huanghuang.rsintegration.crafting.batch.InputBufferContract;
@@ -54,7 +54,7 @@ public final class FleshAltarBatchDelegate extends AbstractBatchDelegate {
         if (resolved == null || !resolved.hasChunkAt(pos)) return false;
         BlockEntity be = resolved.getBlockEntity(pos);
         Recipe<?> found = resolved.getRecipeManager().byKey(recipeId).orElse(null);
-        if (be == null || !be.getClass().getName().equals(CthulhuCreaturesRSModule.PACKAGE
+        if (be == null || !be.getClass().getName().equals(FleshAltarRecipeHandler.PACKAGE
                 + "FleshAltarBlockEntity") || !(be instanceof Container container)
                 || container.getContainerSize() != 3 || found == null || !HANDLER.canHandle(found)) return false;
         List<IngredientSpec> inputs = HANDLER.getIngredients(found);

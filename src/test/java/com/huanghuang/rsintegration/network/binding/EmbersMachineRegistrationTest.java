@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.network.binding;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.mods.embers.EmbersMachineHints;
 import com.huanghuang.rsintegration.mods.embers.EmbersMachinesRSModule;
 import com.huanghuang.rsintegration.util.ModIds;

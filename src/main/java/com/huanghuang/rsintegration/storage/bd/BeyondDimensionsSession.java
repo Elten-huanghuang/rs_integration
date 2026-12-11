@@ -1,4 +1,5 @@
 package com.huanghuang.rsintegration.storage.bd;
+import com.huanghuang.rsintegration.reflection.probes.BeyondDimensionsReflection;
 
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import java.lang.reflect.Method;
@@ -6,15 +7,15 @@ import java.lang.reflect.Method;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.huanghuang.rsintegration.storage.*;
-import com.huanghuang.rsintegration.ModItems;
+import com.huanghuang.rsintegration.core.RsiItems;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraftforge.fluids.FluidStack;
-import com.huanghuang.rsintegration.crafting.IngredientMatcher;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
+import com.huanghuang.rsintegration.core.RsiCore;
 import java.util.Optional;
 
 import java.util.ArrayList;
@@ -25,7 +26,15 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.BiConsumer;
 import java.util.function.Supplier;
 
-final class BeyondDimensionsSession implements StorageSession {
+public final class BeyondDimensionsSession implements StorageSession {
+    static {
+        registerFactory();
+    }
+
+    static void registerFactory() {
+        BeyondDimensionsReflection.registerSessionFactory(BeyondDimensionsSession::new);
+    }
+
     private static final Cache<String, Boolean> SKIPPED_ITEM_WARNINGS = CacheBuilder.newBuilder()
             .maximumSize(256).expireAfterWrite(1, TimeUnit.MINUTES).build();
     private final Object network;
@@ -70,7 +79,7 @@ final class BeyondDimensionsSession implements StorageSession {
             return Optional.of(BeyondDimensionsReflection.subscribeItemChanges(
                     network, nativeStorage, reference.networkId(), listener));
         } catch (Exception | LinkageError failure) {
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI-JEI] BD item subscription unavailable", failure);
             return Optional.empty();
         }
@@ -94,7 +103,7 @@ final class BeyondDimensionsSession implements StorageSession {
             return StorageSnapshotResult.success(readSnapshot(reference.backendId(), list, itemTypes,
                     (stack, failure) -> warnSkippedItem(player, stack, failure)));
         } catch (Exception | LinkageError e) {
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-Storage] BD item snapshot failed player={} network={} cause={}",
                     player.getGameProfile().getName(), reference.networkId(), e.toString());
             return StorageSnapshotResult.failure(StorageSnapshotStatus.FAILED,
@@ -106,9 +115,9 @@ final class BeyondDimensionsSession implements StorageSession {
                                         Set<Item> itemTypes,
                                         BiConsumer<ItemStack, IllegalArgumentException> skipped) throws Exception {
         StorageSnapshot items = readItemSnapshot(backendId, nativeEntries, itemTypes, skipped);
-        if (!ModItems.ALCHEMIST_INK_FLUID.isPresent()
-                || itemTypes != null && !itemTypes.contains(ModItems.ALCHEMIST_INK_FLUID.get())) return items;
-        return withFluids(items, nativeEntries, ModItems.ALCHEMIST_INK_FLUID.get());
+        if (!RsiItems.ALCHEMIST_INK_FLUID.isPresent()
+                || itemTypes != null && !itemTypes.contains(RsiItems.ALCHEMIST_INK_FLUID.get())) return items;
+        return withFluids(items, nativeEntries, RsiItems.ALCHEMIST_INK_FLUID.get());
     }
 
     static StorageSnapshot withFluids(StorageSnapshot items, Object nativeEntries, Item tokenItem) throws Exception {
@@ -162,7 +171,7 @@ final class BeyondDimensionsSession implements StorageSession {
         var itemId = BuiltInRegistries.ITEM.getKey(stack.getItem());
         String warningKey = reference.backendId() + ":" + reference.networkId() + ":" + itemId;
         if (SKIPPED_ITEM_WARNINGS.asMap().putIfAbsent(warningKey, Boolean.TRUE) != null) return;
-        RSIntegrationMod.LOGGER.warn(
+        RsiCore.LOGGER.warn(
                 "[RSI-Storage] BD snapshot skipped unsupported item player={} network={} item={} cause={}; "
                         + "native item unchanged, other items remain available (once per minute per network/item)",
                 player.getGameProfile().getName(), reference.networkId(), itemId, failure.toString());
@@ -425,7 +434,7 @@ final class BeyondDimensionsSession implements StorageSession {
             return StorageFluidSnapshotResult.success(
                     new StorageFluidSnapshot(reference.backendId(), fluids));
         } catch (Exception | LinkageError failure) {
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-Storage] BD fluid snapshot failed player={} network={} cause={}",
                     player.getGameProfile().getName(),
                     reference.networkId(),
@@ -476,10 +485,12 @@ final class BeyondDimensionsSession implements StorageSession {
                     boolean.class,
                     boolean.class
             );
+            // 先限制实际扣量，保证取出的每一份流体都能放进有界回执。
+            long request = Math.min(amount, StorageFluidChunks.MAX_AMOUNT_PER_CALL);
             Object got = extract.invoke(
-                    nativeStorage, nativeKey, amount, simulate, false);
+                    nativeStorage, nativeKey, request, simulate, false);
             long transferred = BeyondDimensionsReflection.amount(got);
-            if (transferred < 0L || transferred > amount) {
+            if (transferred < 0L || transferred > request) {
                 return StorageFluidOperationResult.failedExtraction(
                         mode(simulate), amount,
                         StorageOperationStatus.INVALID_RESPONSE,
@@ -492,18 +503,18 @@ final class BeyondDimensionsSession implements StorageSession {
             }
             FluidStack fluid = BeyondDimensionsReflection.fluidStack(
                     BeyondDimensionsReflection.key(got));
-            fluid.setAmount((int) Math.min(Integer.MAX_VALUE, transferred));
             StorageFluidKey actual = StorageFluidKey.fromStack(
                     reference.backendId(), fluid);
+            List<FluidStack> extracted = StorageFluidChunks.split(fluid, transferred);
             if (!key.equals(actual)) {
                 return StorageFluidOperationResult.failedExtraction(
                         mode(simulate), amount,
                         StorageOperationStatus.INVALID_RESPONSE,
-                        List.of(), List.of(fluid),
+                        List.of(), extracted,
                         StorageDiagnosticCode.INVALID_NATIVE_RESPONSE);
             }
             return StorageFluidOperationResult.extracted(
-                    mode(simulate), amount, List.of(fluid));
+                    mode(simulate), amount, extracted);
         } catch (Exception | LinkageError failure) {
             return StorageFluidOperationResult.failedExtraction(
                     mode(simulate), amount,
@@ -532,25 +543,31 @@ final class BeyondDimensionsSession implements StorageSession {
                     toOperationStatus(permission),
                     permission.diagnosticCode());
         }
+        Object nativeStorage;
+        Object nativeKey;
+        Method insert;
         try {
-            Object nativeStorage = storage();
+            nativeStorage = storage();
             FluidStack template = stack.copy();
             template.setAmount(1);
-            Object nativeKey = BeyondDimensionsReflection.fluidKey(template);
-            Method insert = nativeStorage.getClass().getMethod(
+            nativeKey = BeyondDimensionsReflection.fluidKey(template);
+            insert = nativeStorage.getClass().getMethod(
                     "insert",
                     Class.forName(
                             "com.wintercogs.beyonddimensions.api.storage.key.IStackKey"),
                     long.class,
                     boolean.class
             );
+        } catch (Exception | LinkageError failure) {
+            return StorageFluidOperationResult.failedInsert(mode(simulate), stack,
+                    StorageOperationStatus.FAILED, StorageDiagnosticCode.BACKEND_EXCEPTION);
+        }
+        try {
             Object remainderValue = insert.invoke(
                     nativeStorage, nativeKey, (long) stack.getAmount(), simulate);
             long remaining = BeyondDimensionsReflection.amount(remainderValue);
             if (remaining < 0L || remaining > stack.getAmount()) {
-                return StorageFluidOperationResult.failedInsert(
-                        mode(simulate), stack,
-                        StorageOperationStatus.INVALID_RESPONSE,
+                return failedFluidInsertAfterCall(stack, simulate, StorageOperationStatus.INVALID_RESPONSE,
                         StorageDiagnosticCode.INVALID_NATIVE_RESPONSE);
             }
             FluidStack remainder = FluidStack.EMPTY;
@@ -563,20 +580,23 @@ final class BeyondDimensionsSession implements StorageSession {
                 StorageFluidKey actual = StorageFluidKey.fromStack(
                         reference.backendId(), remainder);
                 if (!requested.equals(actual)) {
-                    return StorageFluidOperationResult.failedInsert(
-                            mode(simulate), stack,
-                            StorageOperationStatus.INVALID_RESPONSE,
+                    return failedFluidInsertAfterCall(stack, simulate, StorageOperationStatus.INVALID_RESPONSE,
                             StorageDiagnosticCode.INVALID_NATIVE_RESPONSE);
                 }
             }
             return StorageFluidOperationResult.inserted(
                     mode(simulate), stack, remainder);
         } catch (Exception | LinkageError failure) {
-            return StorageFluidOperationResult.failedInsert(
-                    mode(simulate), stack,
-                    StorageOperationStatus.FAILED,
-                    StorageDiagnosticCode.BACKEND_EXCEPTION);
+            return failedFluidInsertAfterCall(stack, simulate, StorageOperationStatus.FAILED,
+                    simulate ? StorageDiagnosticCode.BACKEND_EXCEPTION
+                            : StorageDiagnosticCode.NATIVE_OPERATION_FAILED_AFTER_MUTATION);
         }
+    }
+
+    private static StorageFluidOperationResult failedFluidInsertAfterCall(
+            FluidStack stack, boolean simulate, StorageOperationStatus status, StorageDiagnosticCode code) {
+        return simulate ? StorageFluidOperationResult.failedInsert(mode(true), stack, status, code)
+                : StorageFluidOperationResult.indeterminateInsert(stack, code);
     }
 
     private static ItemStack nativeStack(Object nativeKey, ItemStack template) throws Exception {

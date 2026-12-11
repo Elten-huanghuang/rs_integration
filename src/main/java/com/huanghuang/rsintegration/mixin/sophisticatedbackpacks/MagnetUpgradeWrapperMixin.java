@@ -8,11 +8,11 @@ import com.huanghuang.rsintegration.mods.sophisticatedbackpacks.StorageBackpackU
 import com.huanghuang.rsintegration.crafting.CraftOutputInterceptor;
 import com.mojang.authlib.GameProfile;
 import com.huanghuang.rsintegration.util.ExternalItemProgressSuppression;
-import com.huanghuang.rsintegration.util.InsertedStackDelta;
+import com.huanghuang.rsintegration.storage.transfer.InsertedStackDelta;
 import com.huanghuang.rsintegration.util.RsOperationPlayerContext;
 import com.huanghuang.rsintegration.storage.StorageReference;
 import com.huanghuang.rsintegration.storage.rs.StorageCacheChangeBatch;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.core.BlockPos;
@@ -79,17 +79,23 @@ public abstract class MagnetUpgradeWrapperMixin
     private RSMagnetDragonEggCollector rsi$dragonEggCollector;
 
     @Unique
-    private static boolean rsi$isDebrisEntity(Entity e) {
+    private static Class<?> rsi$resolveDebrisClass() {
         if (!rsi$debrisProbed) {
             rsi$debrisProbed = true;
             try {
                 rsi$debrisClass = Class.forName(
                         "fuzs.mutantmonsters.world.entity.MutantSkeletonBodyPart");
             } catch (ClassNotFoundException ex) {
-                RSIntegrationMod.LOGGER.debug("[RSI] reflection probe failed", ex);
+                RsiCore.LOGGER.debug("[RSI] reflection probe failed", ex);
             }
         }
-        return rsi$debrisClass != null && rsi$debrisClass.isInstance(e);
+        return rsi$debrisClass;
+    }
+
+    @Unique
+    private static boolean rsi$isDebrisEntity(Entity e) {
+        Class<?> debris = rsi$resolveDebrisClass();
+        return debris != null && debris.isInstance(e);
     }
 
     protected MagnetUpgradeWrapperMixin(IStorageWrapper storageWrapper, ItemStack upgrade,
@@ -195,8 +201,8 @@ public abstract class MagnetUpgradeWrapperMixin
     private int rsi$withPlayerContext(MagnetUpgradeWrapper instance, Entity entity,
                                       Level level, BlockPos pos, Operation<Integer> original) {
         int radius = this.upgradeItem.getRadius();
-        AABB scanArea = new AABB(pos).inflate(radius);
-        if (CraftOutputInterceptor.intersectsActiveZone(level, scanArea)) return 0;
+        if (CraftOutputInterceptor.hasActiveZones(level)
+                && CraftOutputInterceptor.intersectsActiveZone(level, new AABB(pos).inflate(radius))) return 0;
         ServerLevel serverLevel = level instanceof ServerLevel server ? server : null;
         boolean collectDragonEgg = serverLevel != null && isEnabled()
                 && RSIntegrationConfig.enabled(RSIntegrationConfig.SERVER_SPEC,
@@ -226,7 +232,7 @@ public abstract class MagnetUpgradeWrapperMixin
         if ("sophisticatedbackpacks".equals(id.getNamespace())) {
             return "magnet_upgrade".equals(id.getPath()) || "advanced_magnet_upgrade".equals(id.getPath());
         }
-        return RSIntegrationMod.MOD_ID.equals(id.getNamespace()) && "rs_magnet_upgrade".equals(id.getPath());
+        return RsiCore.MOD_ID.equals(id.getNamespace()) && "rs_magnet_upgrade".equals(id.getPath());
     }
 
     @Unique
@@ -260,12 +266,14 @@ public abstract class MagnetUpgradeWrapperMixin
 
     @Inject(method = "tick", at = @At(value = "RETURN"), remap = false)
     private void rsi$onTick(Entity entity, Level level, BlockPos pos, CallbackInfo ci) {
+        Class<?> debris = rsi$resolveDebrisClass();
+        if (debris == null) return;
         if (!(entity instanceof Player player)) return;
         if (!this.shouldPickupItems()) return;
         int radius = this.upgradeItem.getRadius();
         AABB area = new AABB(pos).inflate(radius);
         for (Entity e : level.getEntitiesOfClass(Entity.class, area, e -> e.isAlive()
-                && rsi$isDebrisEntity(e))) {
+                && debris.isInstance(e))) {
             e.interact(player, InteractionHand.MAIN_HAND);
         }
     }

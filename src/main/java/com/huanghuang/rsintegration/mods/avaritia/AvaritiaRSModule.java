@@ -1,12 +1,12 @@
 package com.huanghuang.rsintegration.mods.avaritia;
+import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.batch.GenericBatchDelegate;
 import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.mods.IModIntegration;
 import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
-import com.huanghuang.rsintegration.mods.avaritia.AvaritiaRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import net.minecraftforge.common.ForgeConfigSpec;
 import net.minecraftforge.fml.DistExecutor;
@@ -28,7 +28,7 @@ public final class AvaritiaRSModule implements IModIntegration {
     @Override
     public void registerModType() {
         // Crafting tables — real IItemHandler insertion + assemble
-        ModType.register(ModIds.ID_AVARITIA_CRAFTING,
+        BatchDelegateRegistry.register(ModIds.ID_AVARITIA_CRAFTING,
                 new String[]{
                         "committee.nova.mods.avaritia.common.crafting.recipe.ShapedTableCraftingRecipe",
                         "committee.nova.mods.avaritia.common.crafting.recipe.ShapelessTableCraftingRecipe",
@@ -42,7 +42,7 @@ public final class AvaritiaRSModule implements IModIntegration {
                 CraftingTableBatchDelegate::new);
 
         // Smithing table — virtual (no BlockEntity)
-        ModType.register(ModIds.ID_AVARITIA_SMITHING,
+        BatchDelegateRegistry.register(ModIds.ID_AVARITIA_SMITHING,
                 new String[]{
                         "committee.nova.mods.avaritia.common.crafting.recipe.ExtremeSmithingRecipe"
                 },
@@ -51,7 +51,7 @@ public final class AvaritiaRSModule implements IModIntegration {
                 GenericBatchDelegate::new);
 
         // GUI-only machines — no recipes, no delegate
-        ModType.register("avaritia_gui",
+        BatchDelegateRegistry.register("avaritia_gui",
                 new String[0], new String[0], new String[0], null);
         ModType.configureJei(ModIds.ID_AVARITIA_CRAFTING,
                 null,

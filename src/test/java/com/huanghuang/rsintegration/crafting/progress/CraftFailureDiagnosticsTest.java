@@ -1,9 +1,19 @@
 package com.huanghuang.rsintegration.crafting.progress;
+import com.huanghuang.rsintegration.crafting.progress.client.CraftFailureLinks;
+import com.huanghuang.rsintegration.crafting.progress.client.CraftProgressOverlay;
+import com.huanghuang.rsintegration.crafting.progress.model.BatchMaterialDiagnostic;
+import com.huanghuang.rsintegration.crafting.progress.model.CraftFailureUserReason;
+import com.huanghuang.rsintegration.crafting.progress.model.CraftProgressTiming;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftFailureContext;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftFailureHistory;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftFailureReport;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftOutputProgress;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
-import com.huanghuang.rsintegration.crafting.CraftFailureCode;
+import com.huanghuang.rsintegration.crafting.runtime.CraftFailureCode;
 import com.huanghuang.rsintegration.crafting.batch.CraftProgressPacket;
 import com.huanghuang.rsintegration.crafting.batch.CraftStartedPacket;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
@@ -28,7 +38,7 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-import static com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.*;
+import static com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class CraftFailureDiagnosticsTest extends BootstrapTest {

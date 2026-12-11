@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.network.binding;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.mods.farmandcharm.FarmAndCharmRSModule;
 import com.huanghuang.rsintegration.util.ModIds;
 import net.minecraft.resources.ResourceLocation;

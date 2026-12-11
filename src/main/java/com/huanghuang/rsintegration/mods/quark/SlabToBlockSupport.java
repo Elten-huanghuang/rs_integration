@@ -37,6 +37,8 @@ import java.util.Map;
  * 也覆盖整合包新增的台阶，同时不把 Quark 的类名或私有字段带进公共路由。</p>
  */
 final class SlabToBlockSupport {
+    static final ResourceLocation SERIALIZER_ID =
+            new ResourceLocation("quark", "slab_to_block");
     private static final Object LOCK = new Object();
     private static volatile Catalog published;
 
@@ -50,7 +52,7 @@ final class SlabToBlockSupport {
         if (recipe == null) return false;
         try {
             RecipeSerializer<?> serializer = recipe.getSerializer();
-            return serializer != null && QuarkSlabToBlockRecipeHandler.SERIALIZER_ID.equals(
+            return serializer != null && SERIALIZER_ID.equals(
                     BuiltInRegistries.RECIPE_SERIALIZER.getKey(serializer));
         } catch (RuntimeException | LinkageError ignored) {
             // 合成展示配方可能没有可查询的序列化器；这类配方不属于本切片。

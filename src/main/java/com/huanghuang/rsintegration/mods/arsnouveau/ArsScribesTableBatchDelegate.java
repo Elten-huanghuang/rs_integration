@@ -3,7 +3,7 @@ package com.huanghuang.rsintegration.mods.arsnouveau;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
@@ -187,7 +187,7 @@ public final class ArsScribesTableBatchDelegate extends AbstractBatchDelegate {
         started = true;
         startTick = level.getGameTime();
         markCraftStarted();
-        RSIntegrationMod.LOGGER.debug(
+        RsiCore.LOGGER.debug(
                 "[RSI-ArsScribes] Started glyph recipe {} at {}, exp={}",
                 recipe.getId(), machinePos, paidExperience);
         return true;

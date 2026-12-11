@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.mods.cthulhucreatures;
+import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mods.IModIntegration;
 import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
@@ -12,7 +13,7 @@ import java.util.List;
 
 public final class CthulhuCreaturesRSModule implements IModIntegration {
     public static final CthulhuCreaturesRSModule INSTANCE = new CthulhuCreaturesRSModule();
-    public static final String PACKAGE = "cn.blockforge.generated.nirvanabossboss7206f.";
+    public static final String PACKAGE = FleshAltarRecipeHandler.PACKAGE;
     public static final String BLOCK_ID = "cthulhu_creatures:flesh_altar";
 
     private CthulhuCreaturesRSModule() {}
@@ -29,7 +30,7 @@ public final class CthulhuCreaturesRSModule implements IModIntegration {
 
     @Override
     public void registerModType() {
-        ModType.register(ModIds.ID_CTHULHU_FLESH_ALTAR,
+        BatchDelegateRegistry.register(ModIds.ID_CTHULHU_FLESH_ALTAR,
                 new String[]{FleshAltarRecipeHandler.RECIPE_CLASS},
                 new String[]{"block.cthulhu_creatures.flesh_altar"},
                 new String[]{ModIds.ID_CTHULHU_FLESH_ALTAR},

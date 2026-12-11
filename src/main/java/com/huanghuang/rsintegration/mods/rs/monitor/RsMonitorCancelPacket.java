@@ -20,7 +20,7 @@ public record RsMonitorCancelPacket(int containerId, UUID session, UUID craftId)
     public static void handle(RsMonitorCancelPacket packet, Supplier<NetworkEvent.Context> supplier) {
         var context = supplier.get();
         context.enqueueWork(() -> {
-            if (context.getSender() != null) RsMonitorServer.cancel(context.getSender(), packet);
+            if (context.getSender() != null) RsMonitorServer.cancel(context.getSender(), packet.containerId(), packet.session(), packet.craftId());
         });
         context.setPacketHandled(true);
     }

@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.crafting.recipe;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
@@ -54,16 +54,14 @@ public final class KubeJsCraftingSemantics {
         return KJS_TYPES.computeIfAbsent(type, KubeJsCraftingSemantics::isKubeJsType);
     }
 
-    static boolean isFixedGrid(CraftingRecipe recipe) {
-        return switch (recipe.getClass().getName()) {
+    public static boolean isFixedGrid(CraftingRecipe recipe) {        return switch (recipe.getClass().getName()) {
             case "dev.latvian.mods.kubejs.recipe.special.ShapedKubeJSRecipe",
                  "dev.latvian.mods.kubejs.recipe.special.ShapelessKubeJSRecipe" -> hasNoPlanningHooks(recipe);
             default -> false;
         };
     }
 
-    static boolean hasNoPlanningHooks(CraftingRecipe recipe) {
-        Class<?> type = recipe.getClass();
+    public static boolean hasNoPlanningHooks(CraftingRecipe recipe) {        Class<?> type = recipe.getClass();
         Method actions = ACTION_METHODS.computeIfAbsent(type, KubeJsCraftingSemantics::findActionMethod);
         Method stage = STAGE_METHODS.computeIfAbsent(type, KubeJsCraftingSemantics::findStageMethod);
         Method result = resultHook(type);
@@ -93,8 +91,7 @@ public final class KubeJsCraftingSemantics {
         return isKubeJsRecipe(recipe) && hasResultHook(recipe);
     }
 
-    static boolean hasResultHook(CraftingRecipe recipe) {
-        Method hook = resultHook(recipe.getClass());
+    public static boolean hasResultHook(CraftingRecipe recipe) {        Method hook = resultHook(recipe.getClass());
         if (hook == ABSENT) return true;
         try {
             return hook.invoke(recipe) != null;
@@ -113,18 +110,15 @@ public final class KubeJsCraftingSemantics {
     }
 
     @Nullable
-    static List<IngredientSpec> extractSpecs(CraftingRecipe recipe) {
-        if (!isKubeJsRecipe(recipe)) return null;
+    public static List<IngredientSpec> extractSpecs(CraftingRecipe recipe) {        if (!isKubeJsRecipe(recipe)) return null;
         return SPEC_CACHE.computeIfAbsent(recipe, key -> List.copyOf(
                 applyIngredientActions(key, ingredientActions(key))));
     }
 
-    static void clearRecipeCache() {
-        SPEC_CACHE.clear();
+    public static void clearRecipeCache() {        SPEC_CACHE.clear();
     }
 
-    static List<IngredientSpec> applyIngredientActions(CraftingRecipe recipe, List<?> actions) {
-        List<Ingredient> ingredients = recipe.getIngredients();
+    public static List<IngredientSpec> applyIngredientActions(CraftingRecipe recipe, List<?> actions) {        List<Ingredient> ingredients = recipe.getIngredients();
         List<IngredientSpec> result = new ArrayList<>(ingredients.size());
         for (int i = 0; i < ingredients.size(); i++) {
             Ingredient ingredient = ingredients.get(i);
@@ -244,13 +238,12 @@ public final class KubeJsCraftingSemantics {
             }
             return new CandidateRole(candidate, InputConsumption.containerReturned());
         } catch (Throwable error) {
-            RSIntegrationMod.LOGGER.debug("[RSI-KubeJS] custom ingredient action could not be classified", error);
+            RsiCore.LOGGER.debug("[RSI-KubeJS] custom ingredient action could not be classified", error);
             return new CandidateRole(candidate, InputConsumption.transformed());
         }
     }
 
-    static boolean hasFixedWear(CraftingRecipe recipe, int specIndex, IngredientSpec spec) {
-        if (!isKubeJsRecipe(recipe)) return false;
+    public static boolean hasFixedWear(CraftingRecipe recipe, int specIndex, IngredientSpec spec) {        if (!isKubeJsRecipe(recipe)) return false;
         var actions = ingredientActions(recipe);
         int slot = CraftingGridLayout.craftingGridSlot(recipe, specIndex);
         for (ItemStack candidate : spec.ingredient().getItems()) {
@@ -271,8 +264,7 @@ public final class KubeJsCraftingSemantics {
     }
 
     @Nullable
-    static ItemStack fixedReplacement(CraftingRecipe recipe, int specIndex) {
-        if (!isKubeJsRecipe(recipe)) return null;
+    public static ItemStack fixedReplacement(CraftingRecipe recipe, int specIndex) {        if (!isKubeJsRecipe(recipe)) return null;
         List<IngredientSpec> specs = extractSpecs(recipe);
         if (specs == null || specIndex >= specs.size()) return null;
         int slot = CraftingGridLayout.craftingGridSlot(recipe, specIndex);
@@ -283,8 +275,8 @@ public final class KubeJsCraftingSemantics {
             Object action = actions.stream().filter(value -> matchesAction(value, slot, candidate))
                     .findFirst().orElse(null);
             if (action == null || !"replace".equals(actionType(action))) return null;
-            ItemStack replacement = CraftingGridOperations.getRecipeRemaindersBySpec(
-                    recipe, inputAt(specIndex, candidate)).get(specIndex);
+            ItemStack replacement = CraftingGridLayout.computeRemaindersBySpec(
+                    recipe, inputAt(specIndex, candidate), specs).get(specIndex);
             if (common != null && !ItemStack.matches(common, replacement)) return null;
             common = replacement;
         }
@@ -377,8 +369,7 @@ public final class KubeJsCraftingSemantics {
         }
     }
 
-    static boolean hasRequiredStage(CraftingRecipe recipe, @Nullable ServerPlayer player) {
-        if (!isKubeJsRecipe(recipe)) return true;
+    public static boolean hasRequiredStage(CraftingRecipe recipe, @Nullable ServerPlayer player) {        if (!isKubeJsRecipe(recipe)) return true;
         Method method = STAGE_METHODS.computeIfAbsent(recipe.getClass(), KubeJsCraftingSemantics::findStageMethod);
         if (method == ABSENT) return true;
         try {

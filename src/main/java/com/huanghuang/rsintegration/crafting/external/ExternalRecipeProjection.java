@@ -26,11 +26,11 @@ import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption.Kind;
 import com.huanghuang.rsintegration.magic.MagicResourceCostCatalog;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.NbtMatchMode;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.ResourceKind;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.NbtMatchMode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.ResourceKind;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -351,24 +351,21 @@ final class ExternalRecipeProjection {
                 output.outputKind().name());
     }
 
-    static com.huanghuang.rsintegration.crafting.graph.OutputProbability probability(
+    static com.huanghuang.rsintegration.crafting.model.OutputProbability probability(
             OutputDeclaration output
     ) {
         var probability = output.probability();
         return switch (probability.mode()) {
             case GUARANTEED ->
-                    com.huanghuang.rsintegration.crafting.graph
-                            .OutputProbability.guaranteed();
+                    com.huanghuang.rsintegration.crafting.model.OutputProbability.guaranteed();
             case PROBABILISTIC ->
-                    com.huanghuang.rsintegration.crafting.graph
-                            .OutputProbability.probabilistic(
+                    com.huanghuang.rsintegration.crafting.model.OutputProbability.probabilistic(
                             probability.chance(),
                             probability.maxAttempts(),
                             probability.rollGroup()
                     );
             case DYNAMIC ->
-                    com.huanghuang.rsintegration.crafting.graph
-                            .OutputProbability.dynamic(
+                    com.huanghuang.rsintegration.crafting.model.OutputProbability.dynamic(
                             probability.chance(),
                             probability.maxAttempts(),
                             probability.rollGroup()

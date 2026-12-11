@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.feature.foodorder.network;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.feature.foodorder.FoodOrderListService;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
@@ -28,7 +28,7 @@ public final class FoodOrderRequestListPacket {
                 try {
                     FoodOrderListService.request(sender);
                 } catch (Throwable throwable) {
-                    RSIntegrationMod.LOGGER.warn(
+                    RsiCore.LOGGER.warn(
                             "[RSI-FoodOrder] 构建点餐列表失败", throwable);
                 }
             }

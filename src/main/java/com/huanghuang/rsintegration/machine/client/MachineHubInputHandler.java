@@ -4,14 +4,12 @@ import com.huanghuang.rsintegration.machine.MachineInteractType;
 import com.huanghuang.rsintegration.machine.MachineSlotType;
 import com.huanghuang.rsintegration.machine.MachineState;
 import com.huanghuang.rsintegration.machine.MachineStatus;
-import com.huanghuang.rsintegration.network.binding.BindingInfo;
+import com.huanghuang.rsintegration.network.binding.model.BindingInfo;
 import com.huanghuang.rsintegration.machine.client.data.MachineStatusCache;
-import com.huanghuang.rsintegration.machine.client.MachineTabHandler;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.fml.ModList;
 import org.lwjgl.glfw.GLFW;
-import com.huanghuang.rsintegration.machine.client.MachineFavoritesClient;
 
 /**
  * Handles mouse and keyboard input for the Terminal Hub overlay.

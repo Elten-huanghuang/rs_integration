@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mods.goety.magic;
 
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftStorageEndpoints;
 
 import javax.annotation.Nullable;
 
@@ -11,7 +11,7 @@ import javax.annotation.Nullable;
  * <p>{@link CraftStorageEndpoints} 在 crafting 包里，magic 包可以引用它，但把它
  * 包一层能让 magic 侧的判定口径集中在一个地方，后续路由层替换实现时只改这里。</p>
  */
-final class CraftStorageEndpointsSupport {
+public final class CraftStorageEndpointsSupport {
     private CraftStorageEndpointsSupport() {}
 
     static boolean isRefinedStorageEndpoint(@Nullable CraftStorageEndpoint endpoint) {

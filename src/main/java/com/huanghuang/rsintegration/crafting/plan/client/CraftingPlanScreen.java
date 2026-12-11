@@ -1,4 +1,17 @@
 package com.huanghuang.rsintegration.crafting.plan.client;
+import com.huanghuang.rsintegration.crafting.ui.CraftingPlanPreferences;
+import com.huanghuang.rsintegration.crafting.ui.ClientPlanningPreferences;
+import com.huanghuang.rsintegration.crafting.ui.CraftWorkspaceNavigation;
+import com.huanghuang.rsintegration.crafting.ui.PlanBackgroundClient;
+import com.huanghuang.rsintegration.crafting.ui.PlanFlatEditBox;
+import com.huanghuang.rsintegration.crafting.ui.PlanScreenHost;
+import com.huanghuang.rsintegration.crafting.ui.PlanTooltips;
+import com.huanghuang.rsintegration.crafting.ui.PlanUiButton;
+import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
+import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceChrome;
+import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceLayout;
+import com.huanghuang.rsintegration.crafting.ui.PlanningProgressOverlay;
+import com.huanghuang.rsintegration.crafting.ui.PlanningProgressTracker;
 
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnostic;
@@ -9,14 +22,12 @@ import com.huanghuang.rsintegration.crafting.plan.PlanStep;
 import com.huanghuang.rsintegration.crafting.plan.PreviewInventoryModel;
 import com.huanghuang.rsintegration.util.SharedText;
 import com.huanghuang.rsintegration.feature.ftbquests.QuestSubmissionRequestPacket;
-import com.huanghuang.rsintegration.feature.ftbquests.QuestSubmissionTargetIds;
+import com.huanghuang.rsintegration.crafting.plan.QuestSubmissionTargetIds;
 import com.huanghuang.rsintegration.recipe.viewer.LongTravailCrownRecipes;
 import com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge;
-import com.huanghuang.rsintegration.client.recipe.JeiCraftingPlanContext;
-import com.huanghuang.rsintegration.mods.apotheosis.ApothSpawnerPlanTarget;
-import com.huanghuang.rsintegration.mods.apotheosis.network.ApothSpawnerExecutePacket;
+import com.huanghuang.rsintegration.client.recipe.screen.JeiCraftingPlanContext;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
-import com.huanghuang.rsintegration.crafting.progress.CraftClientChat;
+import com.huanghuang.rsintegration.crafting.ui.CraftClientChat;
 import com.huanghuang.rsintegration.crafting.planning.PlanningProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.planning.PlanningRequestIds;
 import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
@@ -26,22 +37,21 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.TooltipFlag;
 import net.minecraftforge.fml.ModList;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.ClientSyncedConfig;
-import com.huanghuang.rsintegration.mods.embers.EreAlchemyDelegateMode;
+import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.config.PlanUiConfig;
 import com.huanghuang.rsintegration.client.gui.CraftingThemeButton;
-import com.huanghuang.rsintegration.client.gui.CraftingGlassBackground;
-import com.huanghuang.rsintegration.client.gui.CraftingThemeDecoration;
+import com.huanghuang.rsintegration.client.gui.style.CraftingGlassBackground;
+import com.huanghuang.rsintegration.client.gui.style.CraftingThemeDecoration;
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.plan.client.PlanPopovers.Kind;
 import com.huanghuang.rsintegration.crafting.plan.client.PlanResponseRequestState.Confirmation;
-import com.huanghuang.rsintegration.crafting.plan.client.PlanWorkspaceLayout.Rect;
+import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceLayout.Rect;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.crafting.batch.BatchCraftNetworkHandler;
-import com.huanghuang.rsintegration.crafting.batch.GenericCraftPacket;
-import com.huanghuang.rsintegration.crafting.batch.PrepareIntermediateMaterialsPacket;
+import com.huanghuang.rsintegration.crafting.service.GenericCraftPacket;
+import com.huanghuang.rsintegration.crafting.service.PrepareIntermediateMaterialsPacket;
 import com.huanghuang.rsintegration.crafting.OutputDestination;
 import com.huanghuang.rsintegration.crafting.MachineSelectionMode;
 import com.huanghuang.rsintegration.storage.StorageNetworkDescriptor;
@@ -86,7 +96,7 @@ public final class CraftingPlanScreen extends Screen {
     private List<String> extensionSummaries = List.of();
 
     private final PlanInventoryWatch inventoryWatch = new PlanInventoryWatch(
-            PlanningRequestIds::next, packet -> BatchCraftNetworkHandler.CHANNEL.sendToServer(packet));
+            PlanningRequestIds::next, packet -> NetworkHandler.CHANNEL.sendToServer(packet));
     private final Map<IngredientKey, List<PlanTreeNode>> inventoryNodes = new HashMap<>();
 
     /** 材料包不进入 updatePlan：不重建树、控件或滚动位置。 */
@@ -258,6 +268,23 @@ public final class CraftingPlanScreen extends Screen {
         this(plan, requestId, null, null);
     }
 
+    static {
+        registerNavigation();
+    }
+
+    public static void registerNavigation() {
+        CraftWorkspaceNavigation.registerCraftingPlan(
+                (plan, requestId, returnToParent) -> new CraftingPlanScreen(plan, requestId, null, returnToParent));
+    }
+
+    @Nullable
+    public static CraftingPlanScreen current() {
+        Screen screen = Minecraft.getInstance().screen;
+        if (screen instanceof CraftingPlanScreen plan) return plan;
+        return screen instanceof PlanScreenHost host && host.rsi$planPage() instanceof CraftingPlanScreen plan
+                ? plan : null;
+    }
+
     public String getRecipeId() {
         return plan.recipeId();
     }
@@ -312,7 +339,7 @@ public final class CraftingPlanScreen extends Screen {
 
     public boolean acceptResponse(long requestId, PlanResponse newPlan) {
         if (!responseRequests.accept(requestId, newPlan.recipeId())) {
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI-PlanPkt] Dropping unrelated response: request={} recipe={} expectedRequest={} expectedRecipe={}",
                     requestId, newPlan.recipeId(), responseRequests.activeRequestId(),
                     responseRequests.expectedRecipeId());
@@ -436,7 +463,7 @@ public final class CraftingPlanScreen extends Screen {
                     .append(" rebuild firstBuild=").append(firstBuild)
                     .append(" pendingBranches=").append(selectedPath.pendingBranches());
             dumpTree(treeModel.root, sb);
-            RSIntegrationMod.debug(sb.toString());
+            RsiCore.debug(sb.toString());
         }
     }
 
@@ -742,7 +769,7 @@ public final class CraftingPlanScreen extends Screen {
         if (selected == outputDestination) return;
         outputDestination = selected;
         if (!CraftingPlanPreferences.saveOutputDestination(PLAN_PREFS_PATH, selected)) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Plan] Failed to save output destination preference");
+            RsiCore.LOGGER.debug("[RSI-Plan] Failed to save output destination preference");
         }
     }
 
@@ -750,7 +777,7 @@ public final class CraftingPlanScreen extends Screen {
         materialSources = materialSources.toggle(source);
         inventoryWatch.close();
         if (!CraftingPlanPreferences.saveMaterialSources(PLAN_PREFS_PATH, materialSources)) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Plan] 无法保存原材料来源偏好");
+            RsiCore.LOGGER.warn("[RSI-Plan] 无法保存原材料来源偏好");
         }
         schedulePlanRefresh();
     }
@@ -768,7 +795,7 @@ public final class CraftingPlanScreen extends Screen {
         }
         StorageNetworkDescriptor next = storageNetworks.get((current + 1) % storageNetworks.size());
         storageReference = next.reference();
-        RSIntegrationMod.debug("[RSI-Plan] selected storage target {}", storageReference);
+        RsiCore.debug("[RSI-Plan] selected storage target {}", storageReference);
         previewRefresh.rememberCount(currentRepeat);
         schedulePlanRefresh();
     }
@@ -786,18 +813,19 @@ public final class CraftingPlanScreen extends Screen {
         ResourceLocation targetId = ResourceLocation.tryParse(recipeId);
         if (QuestSubmissionTargetIds
                 .isQuestSubmission(targetId)) {
-            BatchCraftNetworkHandler.CHANNEL.sendToServer(
+            NetworkHandler.CHANNEL.sendToServer(
                     new QuestSubmissionRequestPacket(
                             QuestSubmissionTargetIds.questId(targetId), false, currentRepeat));
             onClose();
             return;
         }
-        if (ApothSpawnerPlanTarget.ID.equals(targetId) && plan.executionDim() != null) {
+        VirtualPlanTargetHooks.Handler virtualTarget = VirtualPlanTargetHooks.get(targetId);
+        if (virtualTarget != null && plan.executionDim() != null) {
             ResourceLocation dimension = ResourceLocation.tryParse(plan.executionDim());
             if (dimension != null) {
-                NetworkHandler.CHANNEL.sendToServer(new ApothSpawnerExecutePacket(dimension,
+                virtualTarget.execute().accept(dimension,
                         new BlockPos(plan.executionPosX(), plan.executionPosY(),
-                                plan.executionPosZ()), Map.of(), false));
+                                plan.executionPosZ()));
             }
             onClose();
             return;
@@ -831,7 +859,7 @@ public final class CraftingPlanScreen extends Screen {
         if (rid == null) return;
         boolean inferMode = rid.toString().equals(plan.recipeId()) && showEmbersModeToggle && embersInferMode;
         long requestId = preview && (QuestSubmissionTargetIds.isQuestSubmission(rid)
-                || ApothSpawnerPlanTarget.ID.equals(rid))
+                || VirtualPlanTargetHooks.isRegistered(rid))
                 ? 0L : PlanningRequestIds.next();
         if (preview) {
             previewStartedAt = System.currentTimeMillis();
@@ -851,7 +879,7 @@ public final class CraftingPlanScreen extends Screen {
         if (preview && QuestSubmissionTargetIds.isQuestSubmission(rid)) {
             // FTB 预览不会返回普通规划 HUD 所等待的关联响应，因此这里不能启动它。
             PlanningProgressTracker.responseReceived(requestId);
-            BatchCraftNetworkHandler.CHANNEL.sendToServer(
+            NetworkHandler.CHANNEL.sendToServer(
                     new QuestSubmissionRequestPacket(
                             QuestSubmissionTargetIds.questId(rid), true, repeatCount));
             return;
@@ -863,15 +891,16 @@ public final class CraftingPlanScreen extends Screen {
             execPos = new BlockPos(
                     plan.executionPosX(), plan.executionPosY(), plan.executionPosZ());
         }
-        if (preview && ApothSpawnerPlanTarget.ID.equals(rid)) {
-            // 刷怪笼升级是虚拟目标，刷新时由专用服务复用服务端保存的升级选择。
+        VirtualPlanTargetHooks.Handler virtualPreviewTarget = preview ? VirtualPlanTargetHooks.get(rid) : null;
+        if (virtualPreviewTarget != null) {
+            // 虚拟目标刷新时由专用服务复用服务端保存的升级选择。
             PlanningProgressTracker.responseReceived(requestId);
             if (execDim == null || execPos == null) {
                 responseRequests.failPreview(requestId);
                 updateConfirmButton();
                 return;
             }
-            ApothSpawnerExecutePacket.refreshPreview(execDim, execPos);
+            virtualPreviewTarget.refreshPreview().accept(execDim, execPos);
             return;
         }
         MachineCandidateView selected = selectedMachineCandidate();
@@ -911,13 +940,13 @@ public final class CraftingPlanScreen extends Screen {
                     requestId, rid);
         }
         if (!preview && partialPreparation) {
-            RSIntegrationMod.LOGGER.info(
+            RsiCore.LOGGER.info(
                     "[RSI-Preparation] sending dedicated request recipe={} repeat={} storage={}",
                     rid, repeatCount, storageReference == null ? "default" : storageReference);
-            BatchCraftNetworkHandler.CHANNEL.sendToServer(
+            NetworkHandler.CHANNEL.sendToServer(
                     new PrepareIntermediateMaterialsPacket(packet));
         } else {
-            BatchCraftNetworkHandler.CHANNEL.sendToServer(packet);
+            NetworkHandler.CHANNEL.sendToServer(packet);
         }
     }
 
@@ -2391,7 +2420,9 @@ public final class CraftingPlanScreen extends Screen {
     private static boolean embersCalcEnabled() {
         return ClientSyncedConfig.isSynced()
                 ? ClientSyncedConfig.ENABLE_EMBERS_ALCHEMY_SEED_MODE
-                : EreAlchemyDelegateMode.seedModeEnabled();
+                : RSIntegrationConfig.enabled(
+                        RSIntegrationConfig.COMMON_SPEC,
+                        RSIntegrationConfig.ENABLE_EMBERS_ALCHEMY_SEED_MODE);
     }
 
     private void openRecipeCandidates(PlanTreeNode node) {

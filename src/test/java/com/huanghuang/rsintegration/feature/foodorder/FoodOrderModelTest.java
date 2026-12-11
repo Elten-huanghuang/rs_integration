@@ -1,6 +1,8 @@
 package com.huanghuang.rsintegration.feature.foodorder;
+import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderEntry;
+import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderKind;
 
-import com.huanghuang.rsintegration.feature.foodorder.network.FoodOrderResultPacket;
+import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderResultPacket;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import io.netty.buffer.Unpooled;
 import net.minecraft.network.FriendlyByteBuf;

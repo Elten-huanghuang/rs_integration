@@ -1,6 +1,11 @@
 package com.huanghuang.rsintegration.magic;
+import com.huanghuang.rsintegration.magic.model.MagicResourceCost;
+import com.huanghuang.rsintegration.magic.model.MagicResourceDiskStore;
+import com.huanghuang.rsintegration.magic.model.MagicResourceKind;
+import com.huanghuang.rsintegration.magic.route.MagicStorageBackendHealth;
+import com.huanghuang.rsintegration.magic.route.MagicStorageBackends;
 
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
 import com.huanghuang.rsintegration.magic.route.Channel;
 import com.huanghuang.rsintegration.magic.route.MagicResourceRouter;

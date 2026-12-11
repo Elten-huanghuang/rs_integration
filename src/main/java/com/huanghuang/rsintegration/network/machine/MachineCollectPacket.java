@@ -1,9 +1,9 @@
 package com.huanghuang.rsintegration.network.machine;
 
-import com.huanghuang.rsintegration.machine.MachineManualActions;
+import com.huanghuang.rsintegration.machine.actions.MachineManualActions;
 import com.huanghuang.rsintegration.machine.bd.BeyondDimensionsMachineOperations;
 import com.huanghuang.rsintegration.network.binding.MachineBindingService;
-import com.huanghuang.rsintegration.network.binding.MachineEndpointId;
+import com.huanghuang.rsintegration.network.binding.model.MachineEndpointId;
 import com.huanghuang.rsintegration.network.gui.MachineInteractionAccess;
 import com.huanghuang.rsintegration.storage.rs.RefinedStorageMachineOutput;
 import com.huanghuang.rsintegration.util.ModIds;

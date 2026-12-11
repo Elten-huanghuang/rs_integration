@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.util;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
@@ -30,7 +30,7 @@ public final class ForcedChunkTicketManager {
     public static synchronized boolean retain(ServerLevel level, BlockPos owner) {
         if (level == null || owner == null) return false;
         if (!level.hasChunkAt(owner)) {
-            RSIntegrationMod.LOGGER.debug("[RSI-ChunkTicket] Refusing to retain unloaded chunk at {}", owner);
+            RsiCore.LOGGER.debug("[RSI-ChunkTicket] Refusing to retain unloaded chunk at {}", owner);
             return false;
         }
         TicketKey key = TicketKey.of(level.dimension(), owner);
@@ -38,15 +38,15 @@ public final class ForcedChunkTicketManager {
 
         boolean forced = false;
         try {
-            forced = ForgeChunkManager.forceChunk(level, RSIntegrationMod.MOD_ID, key.owner(),
+            forced = ForgeChunkManager.forceChunk(level, RsiCore.MOD_ID, key.owner(),
                     key.chunkX(), key.chunkZ(), true, true);
             if (!forced) {
-                RSIntegrationMod.LOGGER.warn("[RSI-ChunkTicket] Forge rejected ticket acquisition at {}",
+                RsiCore.LOGGER.warn("[RSI-ChunkTicket] Forge rejected ticket acquisition at {}",
                         key.owner());
             }
             return forced;
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-ChunkTicket] Failed to acquire ticket at {}",
+            RsiCore.LOGGER.warn("[RSI-ChunkTicket] Failed to acquire ticket at {}",
                     key.owner(), e);
             return false;
         } finally {
@@ -64,16 +64,16 @@ public final class ForcedChunkTicketManager {
         if (!REFERENCES.release(key)) return true;
 
         try {
-            boolean released = ForgeChunkManager.forceChunk(level, RSIntegrationMod.MOD_ID, key.owner(),
+            boolean released = ForgeChunkManager.forceChunk(level, RsiCore.MOD_ID, key.owner(),
                     key.chunkX(), key.chunkZ(), false, true);
             if (!released) {
-                RSIntegrationMod.LOGGER.debug("[RSI-ChunkTicket] Forge reported no ticket to release at {}",
+                RsiCore.LOGGER.debug("[RSI-ChunkTicket] Forge reported no ticket to release at {}",
                         key.owner());
             }
             return true;
         } catch (Exception e) {
             REFERENCES.retain(key);
-            RSIntegrationMod.LOGGER.warn("[RSI-ChunkTicket] Failed to release ticket at {}",
+            RsiCore.LOGGER.warn("[RSI-ChunkTicket] Failed to release ticket at {}",
                     key.owner(), e);
             return false;
         }
@@ -86,10 +86,10 @@ public final class ForcedChunkTicketManager {
             ServerLevel level = server.getLevel(key.dimension());
             if (level == null) continue;
             try {
-                ForgeChunkManager.forceChunk(level, RSIntegrationMod.MOD_ID, key.owner(),
+                ForgeChunkManager.forceChunk(level, RsiCore.MOD_ID, key.owner(),
                         key.chunkX(), key.chunkZ(), false, true);
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn("[RSI-ChunkTicket] Failed to clear ticket at {}",
+                RsiCore.LOGGER.warn("[RSI-ChunkTicket] Failed to clear ticket at {}",
                         key.owner(), e);
             }
         }

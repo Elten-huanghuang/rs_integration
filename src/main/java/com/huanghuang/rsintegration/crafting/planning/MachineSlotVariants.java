@@ -1,8 +1,9 @@
 package com.huanghuang.rsintegration.crafting.planning;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
 
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.NbtMatchMode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.NbtMatchMode;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.ArrayList;
@@ -15,7 +16,7 @@ import java.util.function.ToLongFunction;
 import java.util.stream.Stream;
 
 /** 只枚举能成为同一实物堆叠的身份；试选和回退由搜索帧负责。 */
-final class MachineSlotVariants {
+public final class MachineSlotVariants {
     private MachineSlotVariants() {}
 
     static List<MaterialRef> collect(ImmutableRecipeGraph graph, IngredientRef ingredient,

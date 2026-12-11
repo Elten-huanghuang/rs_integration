@@ -1,7 +1,9 @@
 package com.huanghuang.rsintegration.crafting.plan.client;
+import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
+import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceChrome;
 
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
-import com.huanghuang.rsintegration.crafting.plan.client.PlanWorkspaceLayout.Rect;
+import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceLayout.Rect;
 import com.huanghuang.rsintegration.crafting.tree.PlanTreeNode;
 import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
 import net.minecraft.client.gui.Font;
@@ -17,7 +19,7 @@ import java.util.List;
 import java.util.function.Consumer;
 
 /** 树搜索的候选浮层；只在树或查询变化时筛选，折叠节点也参与搜索。 */
-final class PlanTreeSearchPanel {
+public final class PlanTreeSearchPanel {
     private static final int ROW_HEIGHT = 32;
     private static final int HEADER_HEIGHT = 21;
     private static final int FOOTER_HEIGHT = 17;

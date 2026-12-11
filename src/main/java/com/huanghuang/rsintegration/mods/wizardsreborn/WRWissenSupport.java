@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.wizardsreborn;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 
@@ -36,12 +36,12 @@ final class WRWissenSupport {
             remove.invoke(null, items, transfer);
             Method add = machine.getClass().getMethod("addWissen", int.class);
             add.invoke(machine, transfer);
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI-WR] transferred Wissen from player items: {} ({} -> {})",
                     transfer, safeCurrent, safeCurrent + transfer);
             return transfer;
         } catch (ReflectiveOperationException | RuntimeException | LinkageError exception) {
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI-WR] Player Wissen transfer unavailable", exception);
             return 0;
         }
@@ -58,7 +58,7 @@ final class WRWissenSupport {
             Method method = machine.getClass().getMethod("getMaxWissen");
             return Math.max(0, (int) method.invoke(machine));
         } catch (ReflectiveOperationException | RuntimeException exception) {
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI-WR] Failed to read maximum Wissen", exception);
         }
         return Math.max(fallback, Integer.MAX_VALUE);

@@ -6,7 +6,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraftforge.client.event.RenderTooltipEvent;
 
 /** 按画师拼接的归墟金框：保留顶边开口、独立右框和左下箭头。 */
-final class GuixuTooltipArt {
+public final class GuixuTooltipArt {
     static final int SIDE_SPACE = 11;
     static final int HEADER_SPACE = 14;
     static final int BOTTOM_SPACE = 13;
@@ -27,7 +27,7 @@ final class GuixuTooltipArt {
     }
 
     static void reserveFrameSpace(RenderTooltipEvent.Pre event) {
-        DiskTooltipBackground.reserveFrameSpace(event, LEFT_MARGIN, RIGHT_MARGIN,
+        DiskTooltipFrame.reserveFrameSpace(event, LEFT_MARGIN, RIGHT_MARGIN,
                 HEADER_SPACE + 16, BOTTOM_SPACE + 15);
     }
 

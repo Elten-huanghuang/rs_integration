@@ -1,17 +1,17 @@
 package com.huanghuang.rsintegration.mods.youkaishomecoming.kettle;
 
-import com.huanghuang.rsintegration.crafting.MaterialAccess;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.mods.common.MachineWaterSupply;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
-import com.huanghuang.rsintegration.crafting.batch.OperationInputRecovery;
+import com.huanghuang.rsintegration.crafting.service.OperationInputRecovery;
 import com.huanghuang.rsintegration.mods.youkaishomecoming.kettle.KettleRecipeSupport.Brewing;
 import com.huanghuang.rsintegration.util.Reflect;
 import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;
@@ -148,7 +148,7 @@ public final class KettleBatchDelegate extends AbstractBatchDelegate {
 
         BlockEntity be = findKettleBE();
         if (be == null) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Kettle] BE not found at {}", myPos);
+            RsiCore.LOGGER.warn("[RSI-Kettle] BE not found at {}", myPos);
             CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.machine_not_found"));
             forceChunkLoad(false);
             return false;
@@ -164,7 +164,7 @@ public final class KettleBatchDelegate extends AbstractBatchDelegate {
 
         SimpleContainer items = getItemHandler(be);
         if (items == null || items.getContainerSize() < 4) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Kettle] Item handler missing or too small: {}",
+            RsiCore.LOGGER.warn("[RSI-Kettle] Item handler missing or too small: {}",
                     items != null ? items.getContainerSize() : -1);
             forceChunkLoad(false);
             return false;
@@ -175,7 +175,7 @@ public final class KettleBatchDelegate extends AbstractBatchDelegate {
         }
         int evacuated = evacuateIdleItems(items, getProcessingProgress(be), this::refund);
         if (evacuated < 0) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Kettle] Kettle is busy or could not be cleared at {}", myPos);
+            RsiCore.LOGGER.warn("[RSI-Kettle] Kettle is busy or could not be cleared at {}", myPos);
             forceChunkLoad(false);
             return false;
         }
@@ -184,7 +184,7 @@ public final class KettleBatchDelegate extends AbstractBatchDelegate {
         // Ensure there's water in the fluid tank (needed for heating)
         IFluidHandler fluidHandler = getFluidHandler(be);
         if (fluidHandler == null) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Kettle] Fluid handler missing");
+            RsiCore.LOGGER.warn("[RSI-Kettle] Fluid handler missing");
             forceChunkLoad(false);
             return false;
         }
@@ -314,7 +314,7 @@ public final class KettleBatchDelegate extends AbstractBatchDelegate {
                     BlockPos check = myPos.offset(dx, dy, dz);
                     be = myLevel.getBlockEntity(check);
                     if (be != null && isKettleBE(be)) {
-                        RSIntegrationMod.LOGGER.debug("[RSI-Kettle] Found BE at {} (offset {})",
+                        RsiCore.LOGGER.debug("[RSI-Kettle] Found BE at {} (offset {})",
                                 check, check.subtract(myPos));
                         myPos = check.immutable();
                         return be;
@@ -331,7 +331,7 @@ public final class KettleBatchDelegate extends AbstractBatchDelegate {
         if (reflectionProbed) return;
         reflectionProbed = true;
         if (YHKReflection.kettleBEClass == null || YHKReflection.kettleRecipeClass == null) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Kettle] YHKReflection kettle probe not ready");
+            RsiCore.LOGGER.warn("[RSI-Kettle] YHKReflection kettle probe not ready");
             return;
         }
         try {
@@ -346,7 +346,7 @@ public final class KettleBatchDelegate extends AbstractBatchDelegate {
             isHeatedMethod = YHKReflection.kettleBEClass.getMethod("isHeated", Level.class, BlockPos.class);
 
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Kettle] Reflection probe failed", e);
+            RsiCore.LOGGER.warn("[RSI-Kettle] Reflection probe failed", e);
         }
     }
 
@@ -367,7 +367,7 @@ public final class KettleBatchDelegate extends AbstractBatchDelegate {
             try {
                 return (IFluidHandler) getFluidHandlerMethod.invoke(be);
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn("[RSI-Kettle] getFluidHandler reflection failed", e);
+                RsiCore.LOGGER.warn("[RSI-Kettle] getFluidHandler reflection failed", e);
             }
         }
         return be.getCapability(ForgeCapabilities.FLUID_HANDLER)
@@ -381,7 +381,7 @@ public final class KettleBatchDelegate extends AbstractBatchDelegate {
                 Object result = getItemHandlerMethod.invoke(be);
                 if (result instanceof SimpleContainer c) return c;
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn("[RSI-Kettle] getItemHandler reflection failed", e);
+                RsiCore.LOGGER.warn("[RSI-Kettle] getItemHandler reflection failed", e);
             }
         }
         var cap = be.getCapability(ForgeCapabilities.ITEM_HANDLER)
@@ -398,7 +398,7 @@ public final class KettleBatchDelegate extends AbstractBatchDelegate {
         try {
             return (boolean) isHeatedMethod.invoke(be, myLevel, myPos);
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Kettle] isHeated invoke failed", e);
+            RsiCore.LOGGER.debug("[RSI-Kettle] isHeated invoke failed", e);
         }
         return true;
     }
@@ -418,7 +418,7 @@ public final class KettleBatchDelegate extends AbstractBatchDelegate {
             try {
                 if (fluidsField.get(be) instanceof IFluidHandler internal) tank = internal;
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn("[RSI-Kettle] Water fill via fluidsField failed", e);
+                RsiCore.LOGGER.warn("[RSI-Kettle] Water fill via fluidsField failed", e);
             }
         }
         int amount = Math.max(0, Math.min(1000, tank.getTankCapacity(0)) - tankFluid.getAmount());
