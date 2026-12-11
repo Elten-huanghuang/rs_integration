@@ -279,6 +279,7 @@ public final class ImmutableRecipeGraphProjector {
         cachedProjection = null;
         PublishedProjectionStore.clear();
         PlanningLookupCache.clearSharedNbtCache();
+        DeterministicRecipePlanner.CompilationCache.clearSharedDefinitions();
         synchronized (SHARED_DEPENDENCIES) {
             SHARED_DEPENDENCIES.clear();
         }
