@@ -120,6 +120,9 @@ public final class ImmutableRecipeGraph {
         if (overrides.isEmpty()) return this;
         Map<MaterialRef, List<RecipeNode>> immutableOverrides = new HashMap<>(Math.max(4, overrides.size() * 4 / 3 + 1));
         for (Map.Entry<MaterialRef, List<RecipeNode>> entry : overrides.entrySet()) {
+            if (!recipesByOutput.containsKey(entry.getKey())) {
+                throw new IllegalArgumentException("不能重排图中不存在的产物：" + entry.getKey());
+            }
             immutableOverrides.put(entry.getKey(), List.copyOf(entry.getValue()));
         }
         return new ImmutableRecipeGraph(new ReorderedOutputMap(this.recipesByOutput, immutableOverrides), this);

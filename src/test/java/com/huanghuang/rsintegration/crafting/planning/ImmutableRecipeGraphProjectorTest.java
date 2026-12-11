@@ -34,6 +34,25 @@ class ImmutableRecipeGraphProjectorTest extends BootstrapTest {
     private static MaterialRef sword(String nbt) { return new MaterialRef(ResourceLocation.parse("minecraft:diamond_sword"), nbt); }
     private static MaterialRef testMat(String path) { return new MaterialRef(id(path), ""); }
 
+    @Test
+    void reorderedOutputsRejectUnknownKeysAndKeepMapViewsConsistent() {
+        MaterialRef output = testMat("output");
+        RecipeNode first = new RecipeNode(id("first"), output, 1, List.of());
+        RecipeNode second = new RecipeNode(id("second"), output, 2, List.of());
+        ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(output, List.of(first, second)));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> graph.withReorderedOutputs(Map.of(testMat("unknown"), List.of(first))));
+        var reordered = graph.withReorderedOutputs(Map.of(output, List.of(second, first)));
+        Map<MaterialRef, List<RecipeNode>> expected = Map.of(output, List.of(second, first));
+        assertEquals(expected, reordered.recipesByOutput());
+        assertEquals(expected.entrySet(), reordered.recipesByOutput().entrySet());
+        assertEquals(expected.keySet(), reordered.recipesByOutput().keySet());
+        assertEquals(1, reordered.recipesByOutput().size());
+        assertEquals(List.of(first, second), graph.recipesByOutput().get(output));
+        assertSame(graph, reordered.outputKeySource());
+    }
+
     @Nested class RequestPredicates {
         @Test void displaylessInputUsesOnlyVerifiedStockAndGuaranteedOutputs() {
             var pred = new Ingredient(Stream.empty()) {
