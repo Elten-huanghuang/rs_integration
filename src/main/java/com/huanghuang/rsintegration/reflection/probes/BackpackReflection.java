@@ -30,14 +30,7 @@ public final class BackpackReflection {
     }
 
     private static void register(String className, String fieldName) {
-        String description = MOD + "." + className.substring(className.lastIndexOf('.') + 1);
-        try {
-            Field targetField = BackpackReflection.class.getDeclaredField(fieldName);
-            ContractRegistry.register(new ReflectionContract(MOD, description, className, true));
-            ContractRegistry.registerTarget(description, targetField);
-        } catch (NoSuchFieldException e) {
-            throw new RuntimeException("BackpackReflection field not found: " + fieldName, e);
-        }
+        ContractRegistry.registerClass(MOD, BackpackReflection.class, className, fieldName, true);
     }
 
     public static boolean isAvailable() { return backpackBEClass != null; }

@@ -1,9 +1,7 @@
 package com.huanghuang.rsintegration.reflection.probes;
 
-import java.lang.reflect.Field;
 
 import com.huanghuang.rsintegration.reflection.contract.ContractRegistry;
-import com.huanghuang.rsintegration.reflection.contract.ReflectionContract;
 import com.huanghuang.rsintegration.util.ModIds;
 
 @ModReflection(modId = ModIds.CRABBERS_DELIGHT, description = "Crabber's Delight crab trap system")
@@ -19,14 +17,7 @@ public final class CrabbersDelightReflection {
     }
 
     private static void register(String className, String fieldName) {
-        String description = MOD + "." + className.substring(className.lastIndexOf('.') + 1);
-        try {
-            Field targetField = CrabbersDelightReflection.class.getDeclaredField(fieldName);
-            ContractRegistry.register(new ReflectionContract(MOD, description, className, true));
-            ContractRegistry.registerTarget(description, targetField);
-        } catch (NoSuchFieldException e) {
-            throw new RuntimeException("CrabbersDelightReflection field not found: " + fieldName, e);
-        }
+        ContractRegistry.registerClass(MOD, CrabbersDelightReflection.class, className, fieldName, true);
     }
 
     public static boolean isAvailable() { return crabTrapBEClass != null; }

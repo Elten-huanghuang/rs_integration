@@ -125,9 +125,12 @@ public final class AltarBindingRegistry {
         if (check != null) storageAvailabilityCheck = check;
     }
 
-    // Per-player tick-scoped cache for hasAnyBindingForType.  During recipe
-    // resolution the same inventory is probed repeatedly for different ModTypes;
-    // building the full set once per tick avoids redundant NBT scans of 41+ slots.
+    // Per-player cached binding summary for hasAnyBindingForType. Reuses the
+    // cached scan across ticks while neither the player's inventory revision nor
+    // the global binding revision changed (bounded by a 20-tick freshness window).
+    private static final long SCAN_CACHE_TTL_TICKS = 20L;
+    private static final java.util.concurrent.atomic.AtomicLong BINDING_REVISION =
+            new java.util.concurrent.atomic.AtomicLong();
     private static final Map<UUID, TickCache> SCAN_CACHE = new ConcurrentHashMap<>();
 
     /** 更多熔炉三族（熔炉/高炉/烟熏炉）绑定键的公共前缀。 */
@@ -135,10 +138,15 @@ public final class AltarBindingRegistry {
 
     private static class TickCache {
         final long tick;
+        final long bindingRevision;
+        final int inventoryChanges;
         final Set<String> modTypeIds;
         final Map<String, Set<String>> blockKeysByType;
-        TickCache(long tick, Set<String> modTypeIds, Map<String, Set<String>> blockKeysByType) {
+        TickCache(long tick, long bindingRevision, int inventoryChanges,
+                  Set<String> modTypeIds, Map<String, Set<String>> blockKeysByType) {
             this.tick = tick;
+            this.bindingRevision = bindingRevision;
+            this.inventoryChanges = inventoryChanges;
             this.modTypeIds = modTypeIds;
             this.blockKeysByType = blockKeysByType;
         }
@@ -182,6 +190,7 @@ public final class AltarBindingRegistry {
     }
 
     public static void invalidateScanCache() {
+        BINDING_REVISION.incrementAndGet();
         SCAN_CACHE.clear();
     }
 
@@ -207,16 +216,19 @@ public final class AltarBindingRegistry {
                             AltarBinding binding) {
         GlobalPos key = GlobalPos.of(dim, altarPos);
         BINDINGS.put(key, ownerId, binding.type(), binding);
+        BINDING_REVISION.incrementAndGet();
     }
 
     public static void unbind(UUID ownerId, ResourceKey<Level> dim, BlockPos altarPos,
                               ResourceLocation type) {
         GlobalPos key = GlobalPos.of(dim, altarPos);
         BINDINGS.remove(key, ownerId, type);
+        BINDING_REVISION.incrementAndGet();
     }
 
     public static void unbindAll(ResourceKey<Level> dim, BlockPos altarPos) {
         BINDINGS.removeAll(GlobalPos.of(dim, altarPos));
+        BINDING_REVISION.incrementAndGet();
     }
 
     /**
@@ -548,9 +560,18 @@ public final class AltarBindingRegistry {
 
     private static TickCache getTickCache(ServerPlayer player) {
         long tick = player.level().getGameTime();
+        long rev = BINDING_REVISION.get();
+        int invChanges = player.getInventory().getTimesChanged();
         UUID pid = player.getUUID();
         TickCache cache = SCAN_CACHE.get(pid);
-        if (cache != null && cache.tick == tick) return cache;
+        if (cache != null
+                && (cache.tick == tick
+                    || (cache.bindingRevision == rev
+                        && cache.inventoryChanges == invChanges
+                        && tick >= cache.tick
+                        && (tick - cache.tick) < SCAN_CACHE_TTL_TICKS))) {
+            return cache;
+        }
 
         Set<String> modTypeIds = new HashSet<>();
         Map<String, Set<String>> blockKeysByType = new HashMap<>();
@@ -558,7 +579,7 @@ public final class AltarBindingRegistry {
         forEachInventoryGroup(player, stacks ->
                 collectBoundInfo(stacks, player, blocked, modTypeIds, blockKeysByType));
 
-        cache = new TickCache(tick, modTypeIds, blockKeysByType);
+        cache = new TickCache(tick, rev, invChanges, modTypeIds, blockKeysByType);
         SCAN_CACHE.put(pid, cache);
         return cache;
     }

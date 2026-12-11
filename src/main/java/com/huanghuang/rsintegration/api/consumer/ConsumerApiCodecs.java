@@ -7,7 +7,6 @@ import com.huanghuang.rsintegration.api.diagnostic.IntegrationDiagnosticCode;
 import com.huanghuang.rsintegration.api.diagnostic.IntegrationSeverity;
 import com.huanghuang.rsintegration.api.execution.FailureReason;
 import com.huanghuang.rsintegration.api.recipe.RecipeExecutionKind;
-import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.network.FriendlyByteBuf;
@@ -22,7 +21,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
 
@@ -37,1135 +35,533 @@ public final class ConsumerApiCodecs {
 
     private ConsumerApiCodecs() {}
 
-    public static <T> void writeResult(
-            FriendlyByteBuf buffer,
-            ConsumerResult<T> result,
-            BiConsumer<FriendlyByteBuf, T> payloadWriter
-    ) {
-        writeVersion(buffer);
-        buffer.writeBoolean(result.successful());
-        if (result.successful()) {
-            payloadWriter.accept(buffer, result.value());
-        }
-        writeList(buffer, result.diagnostics(),
-                ConsumerApiCodecs::writeConsumerDiagnosticPayload);
-        buffer.writeBoolean(result.idempotentReplay());
+    public static <T> void writeResult(FriendlyByteBuf buf, ConsumerResult<T> result,
+                                       BiConsumer<FriendlyByteBuf, T> payloadWriter) {
+        writeVersion(buf);
+        buf.writeBoolean(result.successful());
+        if (result.successful()) payloadWriter.accept(buf, result.value());
+        writeList(buf, result.diagnostics(), ConsumerApiCodecs::writeConsumerDiagnosticPayload);
+        buf.writeBoolean(result.idempotentReplay());
     }
 
-    public static <T> ConsumerResult<T> readResult(
-            FriendlyByteBuf buffer,
-            Function<FriendlyByteBuf, T> payloadReader
-    ) {
-        readVersion(buffer);
-        T value = buffer.readBoolean() ? payloadReader.apply(buffer) : null;
-        List<ConsumerDiagnostic> diagnostics = readList(
-                buffer, ConsumerApiCodecs::readConsumerDiagnosticPayload);
-        boolean replay = buffer.readBoolean();
-        return new ConsumerResult<>(value, diagnostics, replay);
+    public static <T> ConsumerResult<T> readResult(FriendlyByteBuf buf, Function<FriendlyByteBuf, T> payloadReader) {
+        readVersion(buf);
+        T value = buf.readBoolean() ? payloadReader.apply(buf) : null;
+        return new ConsumerResult<>(value, readList(buf, ConsumerApiCodecs::readConsumerDiagnosticPayload), buf.readBoolean());
     }
 
-    public static void writeInspectionRequest(
-            FriendlyByteBuf buffer,
-            ConsumerInspectionRequest request
-    ) {
-        writeVersion(buffer);
-        writeInspectionRequestPayload(buffer, request);
+    public static void writeInspectionRequest(FriendlyByteBuf buf, ConsumerInspectionRequest v) { writeVersioned(buf, v, ConsumerApiCodecs::writeInspectionRequestPayload); }
+    public static ConsumerInspectionRequest readInspectionRequest(FriendlyByteBuf buf) { return readVersioned(buf, ConsumerApiCodecs::readInspectionRequestPayload); }
+
+    public static void writeInspectionTicket(FriendlyByteBuf buf, ConsumerInspectionTicket v) { writeVersioned(buf, v, ConsumerApiCodecs::writeInspectionTicketPayload); }
+    public static ConsumerInspectionTicket readInspectionTicket(FriendlyByteBuf buf) { return readVersioned(buf, ConsumerApiCodecs::readInspectionTicketPayload); }
+
+    public static void writeStorageOption(FriendlyByteBuf buf, ConsumerStorageOption v) { writeVersioned(buf, v, ConsumerApiCodecs::writeStorageOptionPayload); }
+    public static ConsumerStorageOption readStorageOption(FriendlyByteBuf buf) { return readVersioned(buf, ConsumerApiCodecs::readStorageOptionPayload); }
+
+    public static void writeStorageOptions(FriendlyByteBuf buf, List<ConsumerStorageOption> v) { writeVersion(buf); writeList(buf, v, ConsumerApiCodecs::writeStorageOptionPayload); }
+    public static List<ConsumerStorageOption> readStorageOptions(FriendlyByteBuf buf) { readVersion(buf); return readList(buf, ConsumerApiCodecs::readStorageOptionPayload); }
+
+    public static void writeRecipeCatalogRequest(FriendlyByteBuf buf, ConsumerRecipeCatalogRequest v) { writeVersioned(buf, v, ConsumerApiCodecs::writeRecipeCatalogRequestPayload); }
+    public static ConsumerRecipeCatalogRequest readRecipeCatalogRequest(FriendlyByteBuf buf) { return readVersioned(buf, ConsumerApiCodecs::readRecipeCatalogRequestPayload); }
+
+    public static void writeRecipeCatalogPage(FriendlyByteBuf buf, ConsumerRecipeCatalogPage v) { writeVersioned(buf, v, ConsumerApiCodecs::writeRecipeCatalogPagePayload); }
+    public static ConsumerRecipeCatalogPage readRecipeCatalogPage(FriendlyByteBuf buf) { return readVersioned(buf, ConsumerApiCodecs::readRecipeCatalogPagePayload); }
+
+    public static void writeInspectionPage(FriendlyByteBuf buf, ConsumerInspectionPage v) { writeVersioned(buf, v, ConsumerApiCodecs::writeInspectionPagePayload); }
+    public static ConsumerInspectionPage readInspectionPage(FriendlyByteBuf buf) { return readVersioned(buf, ConsumerApiCodecs::readInspectionPagePayload); }
+
+    public static void writeOrderRequest(FriendlyByteBuf buf, ConsumerOrderRequest v) { writeVersioned(buf, v, ConsumerApiCodecs::writeOrderRequestPayload); }
+    public static ConsumerOrderRequest readOrderRequest(FriendlyByteBuf buf) { return readVersioned(buf, ConsumerApiCodecs::readOrderRequestPayload); }
+
+    public static void writeOrderReceipt(FriendlyByteBuf buf, ConsumerOrderReceipt v) { writeVersioned(buf, v, ConsumerApiCodecs::writeOrderReceiptPayload); }
+    public static ConsumerOrderReceipt readOrderReceipt(FriendlyByteBuf buf) { return readVersioned(buf, ConsumerApiCodecs::readOrderReceiptPayload); }
+
+    public static void writeBatchOrderRequest(FriendlyByteBuf buf, ConsumerBatchOrderRequest v) { writeVersioned(buf, v, ConsumerApiCodecs::writeBatchOrderRequestPayload); }
+    public static ConsumerBatchOrderRequest readBatchOrderRequest(FriendlyByteBuf buf) { return readVersioned(buf, ConsumerApiCodecs::readBatchOrderRequestPayload); }
+
+    public static void writeBatchOrderReceipt(FriendlyByteBuf buf, ConsumerBatchOrderReceipt v) { writeVersioned(buf, v, ConsumerApiCodecs::writeBatchOrderReceiptPayload); }
+    public static ConsumerBatchOrderReceipt readBatchOrderReceipt(FriendlyByteBuf buf) { return readVersioned(buf, ConsumerApiCodecs::readBatchOrderReceiptPayload); }
+
+    public static void writeOrderStatus(FriendlyByteBuf buf, ConsumerOrderStatus v) { writeVersioned(buf, v, ConsumerApiCodecs::writeOrderStatusPayload); }
+    public static ConsumerOrderStatus readOrderStatus(FriendlyByteBuf buf) { return readVersioned(buf, ConsumerApiCodecs::readOrderStatusPayload); }
+
+    public static void writeCancelResult(FriendlyByteBuf buf, ConsumerCancelResult v) { writeVersioned(buf, v, ConsumerApiCodecs::writeCancelResultPayload); }
+    public static ConsumerCancelResult readCancelResult(FriendlyByteBuf buf) { return readVersioned(buf, ConsumerApiCodecs::readCancelResultPayload); }
+
+    public static void writeAck(FriendlyByteBuf buf, ConsumerAck ack) { writeVersion(buf); buf.writeBoolean(ack.accepted()); }
+    public static ConsumerAck readAck(FriendlyByteBuf buf) { readVersion(buf); return new ConsumerAck(buf.readBoolean()); }
+
+    private static <T> void writeVersioned(FriendlyByteBuf buf, T v, BiConsumer<FriendlyByteBuf, T> w) { writeVersion(buf); w.accept(buf, v); }
+    private static <T> T readVersioned(FriendlyByteBuf buf, Function<FriendlyByteBuf, T> r) { readVersion(buf); return r.apply(buf); }
+
+    // ── Payloads ────────────────────────────────────────────────
+
+    private static void writeInspectionRequestPayload(FriendlyByteBuf buf, ConsumerInspectionRequest r) {
+        buf.writeResourceLocation(r.consumerId());
+        buf.writeUUID(r.requestId().value());
+        writeList(buf, r.recipes(), ConsumerApiCodecs::writeRecipeKey);
+        writeMachineSelector(buf, r.machineSelector());
+        writeStorageSelector(buf, r.storageSelector());
+        writeEnum(buf, r.outputDestination());
+        buf.writeVarInt(r.options().pageSize());
+        buf.writeBoolean(r.options().includeRecursiveSummary());
     }
 
-    public static ConsumerInspectionRequest readInspectionRequest(
-            FriendlyByteBuf buffer
-    ) {
-        readVersion(buffer);
-        return readInspectionRequestPayload(buffer);
-    }
-
-    public static void writeInspectionTicket(
-            FriendlyByteBuf buffer,
-            ConsumerInspectionTicket ticket
-    ) {
-        writeVersion(buffer);
-        writeInspectionTicketPayload(buffer, ticket);
-    }
-
-    public static ConsumerInspectionTicket readInspectionTicket(
-            FriendlyByteBuf buffer
-    ) {
-        readVersion(buffer);
-        return readInspectionTicketPayload(buffer);
-    }
-
-    public static void writeStorageOption(
-            FriendlyByteBuf buffer,
-            ConsumerStorageOption option
-    ) {
-        writeVersion(buffer);
-        writeStorageOptionPayload(buffer, option);
-    }
-
-    public static ConsumerStorageOption readStorageOption(
-            FriendlyByteBuf buffer
-    ) {
-        readVersion(buffer);
-        return readStorageOptionPayload(buffer);
-    }
-
-    public static void writeStorageOptions(
-            FriendlyByteBuf buffer,
-            List<ConsumerStorageOption> options
-    ) {
-        writeVersion(buffer);
-        writeList(buffer, options, ConsumerApiCodecs::writeStorageOptionPayload);
-    }
-
-    public static List<ConsumerStorageOption> readStorageOptions(
-            FriendlyByteBuf buffer
-    ) {
-        readVersion(buffer);
-        return readList(buffer, ConsumerApiCodecs::readStorageOptionPayload);
-    }
-
-    public static void writeRecipeCatalogRequest(
-            FriendlyByteBuf buffer,
-            ConsumerRecipeCatalogRequest request
-    ) {
-        writeVersion(buffer);
-        writeRecipeCatalogRequestPayload(buffer, request);
-    }
-
-    public static ConsumerRecipeCatalogRequest readRecipeCatalogRequest(
-            FriendlyByteBuf buffer
-    ) {
-        readVersion(buffer);
-        return readRecipeCatalogRequestPayload(buffer);
-    }
-
-    public static void writeRecipeCatalogPage(
-            FriendlyByteBuf buffer,
-            ConsumerRecipeCatalogPage page
-    ) {
-        writeVersion(buffer);
-        writeRecipeCatalogPagePayload(buffer, page);
-    }
-
-    public static ConsumerRecipeCatalogPage readRecipeCatalogPage(
-            FriendlyByteBuf buffer
-    ) {
-        readVersion(buffer);
-        return readRecipeCatalogPagePayload(buffer);
-    }
-
-    public static void writeInspectionPage(
-            FriendlyByteBuf buffer,
-            ConsumerInspectionPage page
-    ) {
-        writeVersion(buffer);
-        writeInspectionPagePayload(buffer, page);
-    }
-
-    public static ConsumerInspectionPage readInspectionPage(
-            FriendlyByteBuf buffer
-    ) {
-        readVersion(buffer);
-        return readInspectionPagePayload(buffer);
-    }
-
-    public static void writeOrderRequest(
-            FriendlyByteBuf buffer,
-            ConsumerOrderRequest request
-    ) {
-        writeVersion(buffer);
-        writeOrderRequestPayload(buffer, request);
-    }
-
-    public static ConsumerOrderRequest readOrderRequest(
-            FriendlyByteBuf buffer
-    ) {
-        readVersion(buffer);
-        return readOrderRequestPayload(buffer);
-    }
-
-    public static void writeOrderReceipt(
-            FriendlyByteBuf buffer,
-            ConsumerOrderReceipt receipt
-    ) {
-        writeVersion(buffer);
-        writeOrderReceiptPayload(buffer, receipt);
-    }
-
-    public static ConsumerOrderReceipt readOrderReceipt(
-            FriendlyByteBuf buffer
-    ) {
-        readVersion(buffer);
-        return readOrderReceiptPayload(buffer);
-    }
-
-    public static void writeBatchOrderRequest(
-            FriendlyByteBuf buffer,
-            ConsumerBatchOrderRequest request
-    ) {
-        writeVersion(buffer);
-        writeBatchOrderRequestPayload(buffer, request);
-    }
-
-    public static ConsumerBatchOrderRequest readBatchOrderRequest(
-            FriendlyByteBuf buffer
-    ) {
-        readVersion(buffer);
-        return readBatchOrderRequestPayload(buffer);
-    }
-
-    public static void writeBatchOrderReceipt(
-            FriendlyByteBuf buffer,
-            ConsumerBatchOrderReceipt receipt
-    ) {
-        writeVersion(buffer);
-        writeBatchOrderReceiptPayload(buffer, receipt);
-    }
-
-    public static ConsumerBatchOrderReceipt readBatchOrderReceipt(
-            FriendlyByteBuf buffer
-    ) {
-        readVersion(buffer);
-        return readBatchOrderReceiptPayload(buffer);
-    }
-
-    public static void writeOrderStatus(
-            FriendlyByteBuf buffer,
-            ConsumerOrderStatus status
-    ) {
-        writeVersion(buffer);
-        writeOrderStatusPayload(buffer, status);
-    }
-
-    public static ConsumerOrderStatus readOrderStatus(
-            FriendlyByteBuf buffer
-    ) {
-        readVersion(buffer);
-        return readOrderStatusPayload(buffer);
-    }
-
-    public static void writeCancelResult(
-            FriendlyByteBuf buffer,
-            ConsumerCancelResult result
-    ) {
-        writeVersion(buffer);
-        writeCancelResultPayload(buffer, result);
-    }
-
-    public static ConsumerCancelResult readCancelResult(
-            FriendlyByteBuf buffer
-    ) {
-        readVersion(buffer);
-        return readCancelResultPayload(buffer);
-    }
-
-    public static void writeAck(
-            FriendlyByteBuf buffer,
-            ConsumerAck ack
-    ) {
-        writeVersion(buffer);
-        buffer.writeBoolean(ack.accepted());
-    }
-
-    public static ConsumerAck readAck(FriendlyByteBuf buffer) {
-        readVersion(buffer);
-        return new ConsumerAck(buffer.readBoolean());
-    }
-
-    private static void writeInspectionRequestPayload(
-            FriendlyByteBuf buffer,
-            ConsumerInspectionRequest request
-    ) {
-        buffer.writeResourceLocation(request.consumerId());
-        buffer.writeUUID(request.requestId().value());
-        writeList(buffer, request.recipes(), ConsumerApiCodecs::writeRecipeKey);
-        writeMachineSelector(buffer, request.machineSelector());
-        writeStorageSelector(buffer, request.storageSelector());
-        writeEnum(buffer, request.outputDestination());
-        buffer.writeVarInt(request.options().pageSize());
-        buffer.writeBoolean(request.options().includeRecursiveSummary());
-    }
-
-    private static ConsumerInspectionRequest readInspectionRequestPayload(
-            FriendlyByteBuf buffer
-    ) {
-        ResourceLocation consumerId = buffer.readResourceLocation();
-        ConsumerInspectionRequestId requestId =
-                new ConsumerInspectionRequestId(buffer.readUUID());
-        List<ConsumerRecipeKey> recipes =
-                readList(buffer, ConsumerApiCodecs::readRecipeKey);
-        ConsumerMachineSelector machineSelector =
-                readMachineSelector(buffer);
-        ConsumerStorageSelector storageSelector =
-                readStorageSelector(buffer);
-        ConsumerOutputDestination outputDestination =
-                readEnum(buffer, ConsumerOutputDestination.class);
-        ConsumerInspectionOptions options = new ConsumerInspectionOptions(
-                buffer.readVarInt(), buffer.readBoolean());
+    private static ConsumerInspectionRequest readInspectionRequestPayload(FriendlyByteBuf buf) {
         return new ConsumerInspectionRequest(
-                consumerId, requestId, recipes, machineSelector,
-                storageSelector, outputDestination, options);
+                buf.readResourceLocation(),
+                new ConsumerInspectionRequestId(buf.readUUID()),
+                readList(buf, ConsumerApiCodecs::readRecipeKey),
+                readMachineSelector(buf),
+                readStorageSelector(buf),
+                readEnum(buf, ConsumerOutputDestination.class),
+                new ConsumerInspectionOptions(buf.readVarInt(), buf.readBoolean()));
     }
 
-    private static void writeRecipeKey(
-            FriendlyByteBuf buffer,
-            ConsumerRecipeKey key
-    ) {
-        buffer.writeResourceLocation(key.recipeId());
-        writeOptional(buffer, key.targetOutput(),
-                ConsumerApiCodecs::writeResourceKey);
-        if (key.amount() instanceof ConsumerRequestAmount.Executions executions) {
-            buffer.writeByte(0);
-            buffer.writeVarInt(executions.count());
+    private static void writeRecipeKey(FriendlyByteBuf buf, ConsumerRecipeKey key) {
+        buf.writeResourceLocation(key.recipeId());
+        writeOptional(buf, key.targetOutput(), ConsumerApiCodecs::writeResourceKey);
+        if (key.amount() instanceof ConsumerRequestAmount.Executions e) {
+            buf.writeByte(0);
+            buf.writeVarInt(e.count());
         } else {
-            ConsumerRequestAmount.OutputUnits units =
-                    (ConsumerRequestAmount.OutputUnits) key.amount();
-            buffer.writeByte(1);
-            buffer.writeVarLong(units.quantity());
+            buf.writeByte(1);
+            buf.writeVarLong(((ConsumerRequestAmount.OutputUnits) key.amount()).quantity());
         }
-        writePlanningPreferences(buffer, key.preferences());
+        writeStringMap(buf, key.preferences().forcedRecipes(), FriendlyByteBuf::writeResourceLocation);
+        writeStringMap(buf, key.preferences().materialLocks(), ConsumerApiCodecs::writeResourceKey);
+        writeCollection(buf, key.preferences().excludedRecipes(), FriendlyByteBuf::writeResourceLocation);
     }
 
-    private static ConsumerRecipeKey readRecipeKey(FriendlyByteBuf buffer) {
-        ResourceLocation recipeId = buffer.readResourceLocation();
-        IntegrationResourceKey target =
-                readOptional(buffer, ConsumerApiCodecs::readResourceKey);
-        int amountKind = buffer.readUnsignedByte();
-        ConsumerRequestAmount amount = switch (amountKind) {
-            case 0 -> new ConsumerRequestAmount.Executions(
-                    buffer.readVarInt());
-            case 1 -> new ConsumerRequestAmount.OutputUnits(
-                    buffer.readVarLong());
-            default -> throw new IllegalArgumentException(
-                    "unknown consumer request amount kind");
+    private static ConsumerRecipeKey readRecipeKey(FriendlyByteBuf buf) {
+        ResourceLocation recipeId = buf.readResourceLocation();
+        IntegrationResourceKey target = readOptional(buf, ConsumerApiCodecs::readResourceKey);
+        ConsumerRequestAmount amount = switch (buf.readUnsignedByte()) {
+            case 0 -> new ConsumerRequestAmount.Executions(buf.readVarInt());
+            case 1 -> new ConsumerRequestAmount.OutputUnits(buf.readVarLong());
+            default -> throw new IllegalArgumentException("unknown consumer request amount kind");
         };
-        return new ConsumerRecipeKey(
-                recipeId, target, amount, readPlanningPreferences(buffer));
+        ConsumerPlanningPreferences prefs = new ConsumerPlanningPreferences(
+                readStringMap(buf, FriendlyByteBuf::readResourceLocation),
+                readStringMap(buf, ConsumerApiCodecs::readResourceKey),
+                readCollection(buf, LinkedHashSet::new, FriendlyByteBuf::readResourceLocation));
+        return new ConsumerRecipeKey(recipeId, target, amount, prefs);
     }
 
-    private static void writePlanningPreferences(
-            FriendlyByteBuf buffer,
-            ConsumerPlanningPreferences preferences
-    ) {
-        writeStringMap(buffer, preferences.forcedRecipes(),
-                FriendlyByteBuf::writeResourceLocation);
-        writeStringMap(buffer, preferences.materialLocks(),
-                ConsumerApiCodecs::writeResourceKey);
-        writeCollection(buffer, preferences.excludedRecipes(),
-                FriendlyByteBuf::writeResourceLocation);
-    }
-
-    private static ConsumerPlanningPreferences readPlanningPreferences(
-            FriendlyByteBuf buffer
-    ) {
-        Map<String, ResourceLocation> forced =
-                readStringMap(buffer, FriendlyByteBuf::readResourceLocation);
-        Map<String, IntegrationResourceKey> locks =
-                readStringMap(buffer, ConsumerApiCodecs::readResourceKey);
-        Set<ResourceLocation> excluded = readCollection(
-                buffer, LinkedHashSet::new,
-                FriendlyByteBuf::readResourceLocation);
-        return new ConsumerPlanningPreferences(forced, locks, excluded);
-    }
-
-    private static void writeMachineSelector(
-            FriendlyByteBuf buffer,
-            ConsumerMachineSelector selector
-    ) {
-        if (selector instanceof ConsumerMachineSelector.AutomaticBound) {
-            buffer.writeByte(0);
-            return;
+    private static void writeMachineSelector(FriendlyByteBuf buf, ConsumerMachineSelector s) {
+        if (s instanceof ConsumerMachineSelector.AutomaticBound) {
+            buf.writeByte(0);
+        } else if (s instanceof ConsumerMachineSelector.Exact e) {
+            buf.writeByte(1);
+            buf.writeResourceLocation(e.dimension());
+            buf.writeBlockPos(e.position());
+        } else {
+            ConsumerMachineSelector.Preferred p = (ConsumerMachineSelector.Preferred) s;
+            buf.writeByte(2);
+            buf.writeResourceLocation(p.dimension());
+            buf.writeBlockPos(p.position());
+            buf.writeBoolean(p.allowAutomaticFallback());
         }
-        if (selector instanceof ConsumerMachineSelector.Exact exact) {
-            buffer.writeByte(1);
-            buffer.writeResourceLocation(exact.dimension());
-            buffer.writeBlockPos(exact.position());
-            return;
-        }
-        ConsumerMachineSelector.Preferred preferred =
-                (ConsumerMachineSelector.Preferred) selector;
-        buffer.writeByte(2);
-        buffer.writeResourceLocation(preferred.dimension());
-        buffer.writeBlockPos(preferred.position());
-        buffer.writeBoolean(preferred.allowAutomaticFallback());
     }
 
-    private static ConsumerMachineSelector readMachineSelector(
-            FriendlyByteBuf buffer
-    ) {
-        return switch (buffer.readUnsignedByte()) {
+    private static ConsumerMachineSelector readMachineSelector(FriendlyByteBuf buf) {
+        return switch (buf.readUnsignedByte()) {
             case 0 -> new ConsumerMachineSelector.AutomaticBound();
-            case 1 -> new ConsumerMachineSelector.Exact(
-                    buffer.readResourceLocation(), buffer.readBlockPos());
-            case 2 -> new ConsumerMachineSelector.Preferred(
-                    buffer.readResourceLocation(),
-                    buffer.readBlockPos(),
-                    buffer.readBoolean()
-            );
-            default -> throw new IllegalArgumentException(
-                    "unknown consumer machine selector");
+            case 1 -> new ConsumerMachineSelector.Exact(buf.readResourceLocation(), buf.readBlockPos());
+            case 2 -> new ConsumerMachineSelector.Preferred(buf.readResourceLocation(), buf.readBlockPos(), buf.readBoolean());
+            default -> throw new IllegalArgumentException("unknown consumer machine selector");
         };
     }
 
-    private static void writeStorageSelector(
-            FriendlyByteBuf buffer,
-            ConsumerStorageSelector selector
-    ) {
-        if (selector instanceof ConsumerStorageSelector.Default) {
-            buffer.writeByte(0);
-            return;
+    private static void writeStorageSelector(FriendlyByteBuf buf, ConsumerStorageSelector s) {
+        if (s instanceof ConsumerStorageSelector.Default) {
+            buf.writeByte(0);
+        } else if (s instanceof ConsumerStorageSelector.PlayerInventoryOnly) {
+            buf.writeByte(1);
+        } else {
+            buf.writeByte(2);
+            buf.writeUUID(((ConsumerStorageSelector.Explicit) s).storageId().value());
         }
-        if (selector instanceof ConsumerStorageSelector.PlayerInventoryOnly) {
-            buffer.writeByte(1);
-            return;
-        }
-        ConsumerStorageSelector.Explicit explicit =
-                (ConsumerStorageSelector.Explicit) selector;
-        buffer.writeByte(2);
-        buffer.writeUUID(explicit.storageId().value());
     }
 
-    private static ConsumerStorageSelector readStorageSelector(
-            FriendlyByteBuf buffer
-    ) {
-        return switch (buffer.readUnsignedByte()) {
+    private static ConsumerStorageSelector readStorageSelector(FriendlyByteBuf buf) {
+        return switch (buf.readUnsignedByte()) {
             case 0 -> new ConsumerStorageSelector.Default();
             case 1 -> new ConsumerStorageSelector.PlayerInventoryOnly();
-            case 2 -> new ConsumerStorageSelector.Explicit(
-                    new ConsumerStorageId(buffer.readUUID()));
-            default -> throw new IllegalArgumentException(
-                    "unknown consumer storage selector");
+            case 2 -> new ConsumerStorageSelector.Explicit(new ConsumerStorageId(buf.readUUID()));
+            default -> throw new IllegalArgumentException("unknown consumer storage selector");
         };
     }
 
-    private static void writeStorageOptionPayload(
-            FriendlyByteBuf buffer,
-            ConsumerStorageOption option
-    ) {
-        buffer.writeUUID(option.storageId().value());
-        writeString(buffer, Component.Serializer.toJson(option.displayName()));
-        buffer.writeBoolean(option.playerInventoryIncluded());
-        buffer.writeVarLong(option.revision());
+    private static void writeStorageOptionPayload(FriendlyByteBuf buf, ConsumerStorageOption o) {
+        buf.writeUUID(o.storageId().value());
+        writeString(buf, Component.Serializer.toJson(o.displayName()));
+        buf.writeBoolean(o.playerInventoryIncluded());
+        buf.writeVarLong(o.revision());
     }
 
-    private static ConsumerStorageOption readStorageOptionPayload(
-            FriendlyByteBuf buffer
-    ) {
-        ConsumerStorageId storageId =
-                new ConsumerStorageId(buffer.readUUID());
-        Component displayName =
-                Component.Serializer.fromJson(readString(buffer));
-        if (displayName == null) {
-            throw new IllegalArgumentException(
-                    "storage display name is invalid");
-        }
-        return new ConsumerStorageOption(
-                storageId,
-                displayName,
-                buffer.readBoolean(),
-                buffer.readVarLong()
-        );
+    private static ConsumerStorageOption readStorageOptionPayload(FriendlyByteBuf buf) {
+        ConsumerStorageId id = new ConsumerStorageId(buf.readUUID());
+        Component name = Component.Serializer.fromJson(readString(buf));
+        if (name == null) throw new IllegalArgumentException("storage display name is invalid");
+        return new ConsumerStorageOption(id, name, buf.readBoolean(), buf.readVarLong());
     }
 
-    private static void writeRecipeCatalogRequestPayload(
-            FriendlyByteBuf buffer,
-            ConsumerRecipeCatalogRequest request
-    ) {
-        writeRecipeQuery(buffer, request.query());
-        buffer.writeVarInt(request.pageSize());
-        buffer.writeVarLong(request.cursor());
+    private static void writeRecipeCatalogRequestPayload(FriendlyByteBuf buf, ConsumerRecipeCatalogRequest r) {
+        writeRecipeQuery(buf, r.query());
+        buf.writeVarInt(r.pageSize());
+        buf.writeVarLong(r.cursor());
     }
 
-    private static ConsumerRecipeCatalogRequest
-    readRecipeCatalogRequestPayload(FriendlyByteBuf buffer) {
-        ConsumerRecipeQuery query = readRecipeQuery(buffer);
-        return new ConsumerRecipeCatalogRequest(
-                query, buffer.readVarInt(), buffer.readVarLong());
+    private static ConsumerRecipeCatalogRequest readRecipeCatalogRequestPayload(FriendlyByteBuf buf) {
+        return new ConsumerRecipeCatalogRequest(readRecipeQuery(buf), buf.readVarInt(), buf.readVarLong());
     }
 
-    private static void writeRecipeCatalogPagePayload(
-            FriendlyByteBuf buffer,
-            ConsumerRecipeCatalogPage page
-    ) {
-        writeRecipeQuery(buffer, page.query());
-        buffer.writeVarLong(page.recipeRevision());
-        buffer.writeVarLong(page.cursor());
-        writeOptionalLong(buffer, page.nextCursor());
-        writeList(buffer, page.candidates(),
-                ConsumerApiCodecs::writeRecipeCandidate);
+    private static void writeRecipeCatalogPagePayload(FriendlyByteBuf buf, ConsumerRecipeCatalogPage p) {
+        writeRecipeQuery(buf, p.query());
+        buf.writeVarLong(p.recipeRevision());
+        buf.writeVarLong(p.cursor());
+        writeOptional(buf, p.nextCursor(), FriendlyByteBuf::writeVarLong);
+        writeList(buf, p.candidates(), ConsumerApiCodecs::writeRecipeCandidate);
     }
 
-    private static ConsumerRecipeCatalogPage
-    readRecipeCatalogPagePayload(FriendlyByteBuf buffer) {
-        ConsumerRecipeQuery query = readRecipeQuery(buffer);
-        long revision = buffer.readVarLong();
-        long cursor = buffer.readVarLong();
-        Long next = readOptionalLong(buffer);
-        List<ConsumerRecipeCandidate> candidates =
-                readList(buffer, ConsumerApiCodecs::readRecipeCandidate);
+    private static ConsumerRecipeCatalogPage readRecipeCatalogPagePayload(FriendlyByteBuf buf) {
         return new ConsumerRecipeCatalogPage(
-                query, revision, cursor, next, candidates);
+                readRecipeQuery(buf), buf.readVarLong(), buf.readVarLong(),
+                readOptional(buf, FriendlyByteBuf::readVarLong),
+                readList(buf, ConsumerApiCodecs::readRecipeCandidate));
     }
 
-    private static void writeRecipeQuery(
-            FriendlyByteBuf buffer,
-            ConsumerRecipeQuery query
-    ) {
-        if (query instanceof ConsumerRecipeQuery.All) {
-            buffer.writeByte(0);
-            return;
+    private static void writeRecipeQuery(FriendlyByteBuf buf, ConsumerRecipeQuery q) {
+        if (q instanceof ConsumerRecipeQuery.All) {
+            buf.writeByte(0);
+        } else if (q instanceof ConsumerRecipeQuery.ByRecipeId id) {
+            buf.writeByte(1);
+            buf.writeResourceLocation(id.recipeId());
+        } else if (q instanceof ConsumerRecipeQuery.ByOutput o) {
+            buf.writeByte(2);
+            writeResourceKey(buf, o.output());
+            writeEnum(buf, o.matchMode());
+        } else if (q instanceof ConsumerRecipeQuery.ByOutputs o) {
+            buf.writeByte(3);
+            writeList(buf, o.outputs(), ConsumerApiCodecs::writeResourceKey);
+            writeEnum(buf, o.matchMode());
+        } else {
+            buf.writeByte(4);
+            buf.writeResourceLocation(((ConsumerRecipeQuery.ByProcess) q).processId());
         }
-        if (query instanceof ConsumerRecipeQuery.ByRecipeId byRecipeId) {
-            buffer.writeByte(1);
-            buffer.writeResourceLocation(byRecipeId.recipeId());
-            return;
-        }
-        if (query instanceof ConsumerRecipeQuery.ByOutput byOutput) {
-            buffer.writeByte(2);
-            writeResourceKey(buffer, byOutput.output());
-            writeEnum(buffer, byOutput.matchMode());
-            return;
-        }
-        if (query instanceof ConsumerRecipeQuery.ByOutputs byOutputs) {
-            buffer.writeByte(3);
-            writeList(buffer, byOutputs.outputs(),
-                    ConsumerApiCodecs::writeResourceKey);
-            writeEnum(buffer, byOutputs.matchMode());
-            return;
-        }
-        ConsumerRecipeQuery.ByProcess byProcess =
-                (ConsumerRecipeQuery.ByProcess) query;
-        buffer.writeByte(4);
-        buffer.writeResourceLocation(byProcess.processId());
     }
 
-    private static ConsumerRecipeQuery readRecipeQuery(
-            FriendlyByteBuf buffer
-    ) {
-        return switch (buffer.readUnsignedByte()) {
+    private static ConsumerRecipeQuery readRecipeQuery(FriendlyByteBuf buf) {
+        return switch (buf.readUnsignedByte()) {
             case 0 -> new ConsumerRecipeQuery.All();
-            case 1 -> new ConsumerRecipeQuery.ByRecipeId(
-                    buffer.readResourceLocation());
-            case 2 -> new ConsumerRecipeQuery.ByOutput(
-                    readResourceKey(buffer),
-                    readEnum(buffer, ResourceMatchMode.class)
-            );
-            case 3 -> new ConsumerRecipeQuery.ByOutputs(
-                    readList(buffer, ConsumerApiCodecs::readResourceKey),
-                    readEnum(buffer, ResourceMatchMode.class)
-            );
-            case 4 -> new ConsumerRecipeQuery.ByProcess(
-                    buffer.readResourceLocation());
-            default -> throw new IllegalArgumentException(
-                    "unknown consumer recipe query");
+            case 1 -> new ConsumerRecipeQuery.ByRecipeId(buf.readResourceLocation());
+            case 2 -> new ConsumerRecipeQuery.ByOutput(readResourceKey(buf), readEnum(buf, ResourceMatchMode.class));
+            case 3 -> new ConsumerRecipeQuery.ByOutputs(readList(buf, ConsumerApiCodecs::readResourceKey), readEnum(buf, ResourceMatchMode.class));
+            case 4 -> new ConsumerRecipeQuery.ByProcess(buf.readResourceLocation());
+            default -> throw new IllegalArgumentException("unknown consumer recipe query");
         };
     }
 
-    private static void writeRecipeCandidate(
-            FriendlyByteBuf buffer,
-            ConsumerRecipeCandidate candidate
-    ) {
-        buffer.writeResourceLocation(candidate.recipeId());
-        buffer.writeResourceLocation(candidate.processId());
-        writeEnum(buffer, candidate.executionKind());
-        writeList(buffer, candidate.declaredOutputs(),
-                ConsumerApiCodecs::writeResourceKey);
+    private static void writeRecipeCandidate(FriendlyByteBuf buf, ConsumerRecipeCandidate c) {
+        buf.writeResourceLocation(c.recipeId());
+        buf.writeResourceLocation(c.processId());
+        writeEnum(buf, c.executionKind());
+        writeList(buf, c.declaredOutputs(), ConsumerApiCodecs::writeResourceKey);
     }
 
-    private static ConsumerRecipeCandidate readRecipeCandidate(
-            FriendlyByteBuf buffer
-    ) {
-        return new ConsumerRecipeCandidate(
-                buffer.readResourceLocation(),
-                buffer.readResourceLocation(),
-                readEnum(buffer, RecipeExecutionKind.class),
-                readList(buffer, ConsumerApiCodecs::readResourceKey)
-        );
+    private static ConsumerRecipeCandidate readRecipeCandidate(FriendlyByteBuf buf) {
+        return new ConsumerRecipeCandidate(buf.readResourceLocation(), buf.readResourceLocation(),
+                readEnum(buf, RecipeExecutionKind.class), readList(buf, ConsumerApiCodecs::readResourceKey));
     }
 
-    private static void writeInspectionTicketPayload(
-            FriendlyByteBuf buffer,
-            ConsumerInspectionTicket ticket
-    ) {
-        buffer.writeUUID(ticket.ticketId().value());
-        buffer.writeUUID(ticket.playerId());
-        buffer.writeResourceLocation(ticket.consumerId());
-        buffer.writeVarInt(ticket.totalRecipes());
-        buffer.writeVarInt(ticket.pageSize());
-        buffer.writeVarLong(ticket.snapshotRevision());
+    private static void writeInspectionTicketPayload(FriendlyByteBuf buf, ConsumerInspectionTicket t) {
+        buf.writeUUID(t.ticketId().value());
+        buf.writeUUID(t.playerId());
+        buf.writeResourceLocation(t.consumerId());
+        buf.writeVarInt(t.totalRecipes());
+        buf.writeVarInt(t.pageSize());
+        buf.writeVarLong(t.snapshotRevision());
     }
 
-    private static ConsumerInspectionTicket readInspectionTicketPayload(
-            FriendlyByteBuf buffer
-    ) {
-        return new ConsumerInspectionTicket(
-                new ConsumerInspectionTicketId(buffer.readUUID()),
-                buffer.readUUID(),
-                buffer.readResourceLocation(),
-                buffer.readVarInt(),
-                buffer.readVarInt(),
-                buffer.readVarLong()
-        );
+    private static ConsumerInspectionTicket readInspectionTicketPayload(FriendlyByteBuf buf) {
+        return new ConsumerInspectionTicket(new ConsumerInspectionTicketId(buf.readUUID()), buf.readUUID(),
+                buf.readResourceLocation(), buf.readVarInt(), buf.readVarInt(), buf.readVarLong());
     }
 
-    private static void writeInspectionPagePayload(
-            FriendlyByteBuf buffer,
-            ConsumerInspectionPage page
-    ) {
-        buffer.writeUUID(page.ticketId().value());
-        buffer.writeVarInt(page.pageIndex());
-        writeEnum(buffer, page.state());
-        writeOptionalInt(buffer, page.nextPageIndex());
-        buffer.writeVarLong(page.snapshotRevision());
-        writeList(buffer, page.results(),
-                ConsumerApiCodecs::writeCraftability);
+    private static void writeInspectionPagePayload(FriendlyByteBuf buf, ConsumerInspectionPage p) {
+        buf.writeUUID(p.ticketId().value());
+        buf.writeVarInt(p.pageIndex());
+        writeEnum(buf, p.state());
+        writeOptional(buf, p.nextPageIndex(), FriendlyByteBuf::writeVarInt);
+        buf.writeVarLong(p.snapshotRevision());
+        writeList(buf, p.results(), ConsumerApiCodecs::writeCraftability);
     }
 
-    private static ConsumerInspectionPage readInspectionPagePayload(
-            FriendlyByteBuf buffer
-    ) {
-        return new ConsumerInspectionPage(
-                new ConsumerInspectionTicketId(buffer.readUUID()),
-                buffer.readVarInt(),
-                readEnum(buffer, ConsumerInspectionPageState.class),
-                readOptionalInt(buffer),
-                buffer.readVarLong(),
-                readList(buffer, ConsumerApiCodecs::readCraftability)
-        );
+    private static ConsumerInspectionPage readInspectionPagePayload(FriendlyByteBuf buf) {
+        return new ConsumerInspectionPage(new ConsumerInspectionTicketId(buf.readUUID()), buf.readVarInt(),
+                readEnum(buf, ConsumerInspectionPageState.class), readOptional(buf, FriendlyByteBuf::readVarInt),
+                buf.readVarLong(), readList(buf, ConsumerApiCodecs::readCraftability));
     }
 
-    private static void writeCraftability(
-            FriendlyByteBuf buffer,
-            ConsumerCraftability craftability
-    ) {
-        writeRecipeKey(buffer, craftability.recipe());
-        writeEnum(buffer, craftability.status());
-        buffer.writeVarLong(craftability.requestedQuantity());
-        buffer.writeVarLong(craftability.executableQuantity());
-        writeList(buffer, craftability.shortages(),
-                ConsumerApiCodecs::writeShortage);
-        writeOptional(buffer, craftability.planId(),
-                (target, planId) -> target.writeUUID(planId.value()));
-        writeList(buffer, craftability.diagnostics(),
-                ConsumerApiCodecs::writeDiagnosticPayload);
+    private static void writeCraftability(FriendlyByteBuf buf, ConsumerCraftability c) {
+        writeRecipeKey(buf, c.recipe());
+        writeEnum(buf, c.status());
+        buf.writeVarLong(c.requestedQuantity());
+        buf.writeVarLong(c.executableQuantity());
+        writeList(buf, c.shortages(), ConsumerApiCodecs::writeShortage);
+        writeOptional(buf, c.planId(), (b, id) -> b.writeUUID(id.value()));
+        writeList(buf, c.diagnostics(), ConsumerApiCodecs::writeDiagnosticPayload);
     }
 
-    private static ConsumerCraftability readCraftability(
-            FriendlyByteBuf buffer
-    ) {
-        ConsumerRecipeKey recipe = readRecipeKey(buffer);
-        ConsumerCraftabilityStatus status =
-                readEnum(buffer, ConsumerCraftabilityStatus.class);
-        long requested = buffer.readVarLong();
-        long executable = buffer.readVarLong();
-        List<ConsumerResourceShortage> shortages =
-                readList(buffer, ConsumerApiCodecs::readShortage);
-        ConsumerPlanId planId = readOptional(
-                buffer, source -> new ConsumerPlanId(source.readUUID()));
-        List<IntegrationDiagnostic> diagnostics =
-                readList(buffer, ConsumerApiCodecs::readDiagnosticPayload);
-        return new ConsumerCraftability(
-                recipe, status, requested, executable,
-                shortages, planId, diagnostics);
+    private static ConsumerCraftability readCraftability(FriendlyByteBuf buf) {
+        return new ConsumerCraftability(readRecipeKey(buf), readEnum(buf, ConsumerCraftabilityStatus.class),
+                buf.readVarLong(), buf.readVarLong(),
+                readList(buf, ConsumerApiCodecs::readShortage),
+                readOptional(buf, b -> new ConsumerPlanId(b.readUUID())),
+                readList(buf, ConsumerApiCodecs::readDiagnosticPayload));
     }
 
-    private static void writeShortage(
-            FriendlyByteBuf buffer,
-            ConsumerResourceShortage shortage
-    ) {
-        writeResourceKey(buffer, shortage.resource());
-        buffer.writeVarLong(shortage.required());
-        buffer.writeVarLong(shortage.available());
+    private static void writeShortage(FriendlyByteBuf buf, ConsumerResourceShortage s) {
+        writeResourceKey(buf, s.resource());
+        buf.writeVarLong(s.required());
+        buf.writeVarLong(s.available());
     }
 
-    private static ConsumerResourceShortage readShortage(
-            FriendlyByteBuf buffer
-    ) {
-        return new ConsumerResourceShortage(
-                readResourceKey(buffer),
-                buffer.readVarLong(),
-                buffer.readVarLong()
-        );
+    private static ConsumerResourceShortage readShortage(FriendlyByteBuf buf) {
+        return new ConsumerResourceShortage(readResourceKey(buf), buf.readVarLong(), buf.readVarLong());
     }
 
-    private static void writeOrderRequestPayload(
-            FriendlyByteBuf buffer,
-            ConsumerOrderRequest request
-    ) {
-        buffer.writeResourceLocation(request.consumerId());
-        buffer.writeUUID(request.externalRequestId().value());
-        buffer.writeUUID(request.planId().value());
+    private static void writeOrderRequestPayload(FriendlyByteBuf buf, ConsumerOrderRequest r) {
+        buf.writeResourceLocation(r.consumerId());
+        buf.writeUUID(r.externalRequestId().value());
+        buf.writeUUID(r.planId().value());
     }
 
-    private static ConsumerOrderRequest readOrderRequestPayload(
-            FriendlyByteBuf buffer
-    ) {
-        return new ConsumerOrderRequest(
-                buffer.readResourceLocation(),
-                new ConsumerExternalRequestId(buffer.readUUID()),
-                new ConsumerPlanId(buffer.readUUID())
-        );
+    private static ConsumerOrderRequest readOrderRequestPayload(FriendlyByteBuf buf) {
+        return new ConsumerOrderRequest(buf.readResourceLocation(),
+                new ConsumerExternalRequestId(buf.readUUID()), new ConsumerPlanId(buf.readUUID()));
     }
 
-    private static void writeOrderReceiptPayload(
-            FriendlyByteBuf buffer,
-            ConsumerOrderReceipt receipt
-    ) {
-        buffer.writeUUID(receipt.orderId().value());
-        writeEnum(buffer, receipt.state());
+    private static void writeOrderReceiptPayload(FriendlyByteBuf buf, ConsumerOrderReceipt r) {
+        buf.writeUUID(r.orderId().value());
+        writeEnum(buf, r.state());
     }
 
-    private static ConsumerOrderReceipt readOrderReceiptPayload(
-            FriendlyByteBuf buffer
-    ) {
-        return new ConsumerOrderReceipt(
-                new ConsumerOrderId(buffer.readUUID()),
-                readEnum(buffer, ConsumerOrderState.class)
-        );
+    private static ConsumerOrderReceipt readOrderReceiptPayload(FriendlyByteBuf buf) {
+        return new ConsumerOrderReceipt(new ConsumerOrderId(buf.readUUID()), readEnum(buf, ConsumerOrderState.class));
     }
 
-    private static void writeBatchOrderRequestPayload(
-            FriendlyByteBuf buffer,
-            ConsumerBatchOrderRequest request
-    ) {
-        buffer.writeResourceLocation(request.consumerId());
-        buffer.writeUUID(request.batchRequestId().value());
-        writeList(buffer, request.orders(),
-                ConsumerApiCodecs::writeOrderRequestPayload);
+    private static void writeBatchOrderRequestPayload(FriendlyByteBuf buf, ConsumerBatchOrderRequest r) {
+        buf.writeResourceLocation(r.consumerId());
+        buf.writeUUID(r.batchRequestId().value());
+        writeList(buf, r.orders(), ConsumerApiCodecs::writeOrderRequestPayload);
     }
 
-    private static ConsumerBatchOrderRequest readBatchOrderRequestPayload(
-            FriendlyByteBuf buffer
-    ) {
-        return new ConsumerBatchOrderRequest(
-                buffer.readResourceLocation(),
-                new ConsumerBatchRequestId(buffer.readUUID()),
-                readList(buffer, ConsumerApiCodecs::readOrderRequestPayload)
-        );
+    private static ConsumerBatchOrderRequest readBatchOrderRequestPayload(FriendlyByteBuf buf) {
+        return new ConsumerBatchOrderRequest(buf.readResourceLocation(), new ConsumerBatchRequestId(buf.readUUID()),
+                readList(buf, ConsumerApiCodecs::readOrderRequestPayload));
     }
 
-    private static void writeBatchOrderReceiptPayload(
-            FriendlyByteBuf buffer,
-            ConsumerBatchOrderReceipt receipt
-    ) {
-        buffer.writeUUID(receipt.batchRequestId().value());
-        writeList(buffer, receipt.entries(),
-                ConsumerApiCodecs::writeBatchOrderEntry);
+    private static void writeBatchOrderReceiptPayload(FriendlyByteBuf buf, ConsumerBatchOrderReceipt r) {
+        buf.writeUUID(r.batchRequestId().value());
+        writeList(buf, r.entries(), (b, e) -> {
+            b.writeUUID(e.externalRequestId().value());
+            writeResult(b, e.result(), ConsumerApiCodecs::writeOrderReceiptPayload);
+        });
     }
 
-    private static ConsumerBatchOrderReceipt readBatchOrderReceiptPayload(
-            FriendlyByteBuf buffer
-    ) {
-        return new ConsumerBatchOrderReceipt(
-                new ConsumerBatchRequestId(buffer.readUUID()),
-                readList(buffer, ConsumerApiCodecs::readBatchOrderEntry)
-        );
+    private static ConsumerBatchOrderReceipt readBatchOrderReceiptPayload(FriendlyByteBuf buf) {
+        return new ConsumerBatchOrderReceipt(new ConsumerBatchRequestId(buf.readUUID()),
+                readList(buf, b -> new ConsumerBatchOrderEntry(
+                        new ConsumerExternalRequestId(b.readUUID()),
+                        readResult(b, ConsumerApiCodecs::readOrderReceiptPayload))));
     }
 
-    private static void writeBatchOrderEntry(
-            FriendlyByteBuf buffer,
-            ConsumerBatchOrderEntry entry
-    ) {
-        buffer.writeUUID(entry.externalRequestId().value());
-        writeResult(buffer, entry.result(),
-                ConsumerApiCodecs::writeOrderReceiptPayload);
+    private static void writeOrderStatusPayload(FriendlyByteBuf buf, ConsumerOrderStatus s) {
+        buf.writeUUID(s.orderId().value());
+        buf.writeResourceLocation(s.consumerId());
+        buf.writeResourceLocation(s.recipeId());
+        writeEnum(buf, s.state());
+        buf.writeVarLong(s.completedOperations());
+        buf.writeVarLong(s.totalOperations());
+        buf.writeVarLong(s.runningOperations());
+        writeList(buf, s.outputs(), ConsumerApiCodecs::writeOutputResult);
+        writeOptional(buf, s.failureReason(), ConsumerApiCodecs::writeEnum);
+        writeList(buf, s.diagnostics(), ConsumerApiCodecs::writeDiagnosticPayload);
     }
 
-    private static ConsumerBatchOrderEntry readBatchOrderEntry(
-            FriendlyByteBuf buffer
-    ) {
-        ConsumerExternalRequestId requestId =
-                new ConsumerExternalRequestId(buffer.readUUID());
-        ConsumerResult<ConsumerOrderReceipt> result = readResult(
-                buffer, ConsumerApiCodecs::readOrderReceiptPayload);
-        return new ConsumerBatchOrderEntry(requestId, result);
+    private static ConsumerOrderStatus readOrderStatusPayload(FriendlyByteBuf buf) {
+        return new ConsumerOrderStatus(new ConsumerOrderId(buf.readUUID()), buf.readResourceLocation(),
+                buf.readResourceLocation(), readEnum(buf, ConsumerOrderState.class),
+                buf.readVarLong(), buf.readVarLong(), buf.readVarLong(),
+                readList(buf, ConsumerApiCodecs::readOutputResult),
+                readOptional(buf, b -> readEnum(b, FailureReason.class)),
+                readList(buf, ConsumerApiCodecs::readDiagnosticPayload));
     }
 
-    private static void writeOrderStatusPayload(
-            FriendlyByteBuf buffer,
-            ConsumerOrderStatus status
-    ) {
-        buffer.writeUUID(status.orderId().value());
-        buffer.writeResourceLocation(status.consumerId());
-        buffer.writeResourceLocation(status.recipeId());
-        writeEnum(buffer, status.state());
-        buffer.writeVarLong(status.completedOperations());
-        buffer.writeVarLong(status.totalOperations());
-        buffer.writeVarLong(status.runningOperations());
-        writeList(buffer, status.outputs(),
-                ConsumerApiCodecs::writeOutputResult);
-        writeOptionalEnum(buffer, status.failureReason());
-        writeList(buffer, status.diagnostics(),
-                ConsumerApiCodecs::writeDiagnosticPayload);
+    private static void writeOutputResult(FriendlyByteBuf buf, ConsumerOutputResult o) {
+        writeResourceKey(buf, o.resource());
+        buf.writeVarLong(o.amount());
+        writeEnum(buf, o.destination());
+        buf.writeBoolean(o.delivered());
     }
 
-    private static ConsumerOrderStatus readOrderStatusPayload(
-            FriendlyByteBuf buffer
-    ) {
-        ConsumerOrderId orderId = new ConsumerOrderId(buffer.readUUID());
-        ResourceLocation consumerId = buffer.readResourceLocation();
-        ResourceLocation recipeId = buffer.readResourceLocation();
-        ConsumerOrderState state = readEnum(buffer, ConsumerOrderState.class);
-        long completed = buffer.readVarLong();
-        long total = buffer.readVarLong();
-        long running = buffer.readVarLong();
-        List<ConsumerOutputResult> outputs =
-                readList(buffer, ConsumerApiCodecs::readOutputResult);
-        FailureReason failure = readOptionalEnum(
-                buffer, FailureReason.class);
-        List<IntegrationDiagnostic> diagnostics =
-                readList(buffer, ConsumerApiCodecs::readDiagnosticPayload);
-        return new ConsumerOrderStatus(
-                orderId, consumerId, recipeId, state,
-                completed, total, running, outputs, failure, diagnostics);
+    private static ConsumerOutputResult readOutputResult(FriendlyByteBuf buf) {
+        return new ConsumerOutputResult(readResourceKey(buf), buf.readVarLong(),
+                readEnum(buf, ConsumerOutputDestination.class), buf.readBoolean());
     }
 
-    private static void writeOutputResult(
-            FriendlyByteBuf buffer,
-            ConsumerOutputResult output
-    ) {
-        writeResourceKey(buffer, output.resource());
-        buffer.writeVarLong(output.amount());
-        writeEnum(buffer, output.destination());
-        buffer.writeBoolean(output.delivered());
+    private static void writeCancelResultPayload(FriendlyByteBuf buf, ConsumerCancelResult r) {
+        buf.writeUUID(r.orderId().value());
+        writeEnum(buf, r.state());
     }
 
-    private static ConsumerOutputResult readOutputResult(
-            FriendlyByteBuf buffer
-    ) {
-        return new ConsumerOutputResult(
-                readResourceKey(buffer),
-                buffer.readVarLong(),
-                readEnum(buffer, ConsumerOutputDestination.class),
-                buffer.readBoolean()
-        );
+    private static ConsumerCancelResult readCancelResultPayload(FriendlyByteBuf buf) {
+        return new ConsumerCancelResult(new ConsumerOrderId(buf.readUUID()), readEnum(buf, ConsumerOrderState.class));
     }
 
-    private static void writeCancelResultPayload(
-            FriendlyByteBuf buffer,
-            ConsumerCancelResult result
-    ) {
-        buffer.writeUUID(result.orderId().value());
-        writeEnum(buffer, result.state());
+    private static void writeResourceKey(FriendlyByteBuf buf, IntegrationResourceKey r) {
+        writeEnum(buf, r.kind());
+        buf.writeResourceLocation(r.id());
+        CompoundTag id = r.identity();
+        validateTag(id, 0, new int[]{0});
+        buf.writeNbt(id);
     }
 
-    private static ConsumerCancelResult readCancelResultPayload(
-            FriendlyByteBuf buffer
-    ) {
-        return new ConsumerCancelResult(
-                new ConsumerOrderId(buffer.readUUID()),
-                readEnum(buffer, ConsumerOrderState.class)
-        );
+    private static IntegrationResourceKey readResourceKey(FriendlyByteBuf buf) {
+        IntegrationResourceKey.ResourceKind kind = readEnum(buf, IntegrationResourceKey.ResourceKind.class);
+        ResourceLocation id = buf.readResourceLocation();
+        CompoundTag identity = buf.readNbt();
+        CompoundTag safe = identity == null ? new CompoundTag() : identity;
+        validateTag(safe, 0, new int[]{0});
+        return new IntegrationResourceKey(kind, id, safe);
     }
 
-    private static void writeResourceKey(
-            FriendlyByteBuf buffer,
-            IntegrationResourceKey resource
-    ) {
-        writeEnum(buffer, resource.kind());
-        buffer.writeResourceLocation(resource.id());
-        CompoundTag identity = resource.identity();
-        validateNbt(identity);
-        buffer.writeNbt(identity);
+    private static void writeDiagnosticPayload(FriendlyByteBuf buf, IntegrationDiagnostic d) {
+        writeEnum(buf, d.code());
+        writeEnum(buf, d.severity());
+        writeOptional(buf, d.sourceId(), FriendlyByteBuf::writeResourceLocation);
+        writeStringMap(buf, d.attributes(), ConsumerApiCodecs::writeString);
     }
 
-    private static IntegrationResourceKey readResourceKey(
-            FriendlyByteBuf buffer
-    ) {
-        IntegrationResourceKey.ResourceKind kind = readEnum(
-                buffer, IntegrationResourceKey.ResourceKind.class);
-        ResourceLocation id = buffer.readResourceLocation();
-        CompoundTag identity = buffer.readNbt();
-        CompoundTag safeIdentity = identity == null
-                ? new CompoundTag() : identity;
-        validateNbt(safeIdentity);
-        return new IntegrationResourceKey(kind, id, safeIdentity);
-    }
-
-    private static void writeDiagnosticPayload(
-            FriendlyByteBuf buffer,
-            IntegrationDiagnostic diagnostic
-    ) {
-        writeEnum(buffer, diagnostic.code());
-        writeEnum(buffer, diagnostic.severity());
-        writeOptional(buffer, diagnostic.sourceId(),
-                FriendlyByteBuf::writeResourceLocation);
-        writeStringMap(buffer, diagnostic.attributes(),
-                ConsumerApiCodecs::writeString);
-    }
-
-    private static void writeConsumerDiagnosticPayload(
-            FriendlyByteBuf buffer,
-            ConsumerDiagnostic diagnostic
-    ) {
-        writeEnum(buffer, diagnostic.code());
-        writeEnum(buffer, diagnostic.severity());
-        writeString(buffer, diagnostic.detail());
-        buffer.writeBoolean(diagnostic.retryable());
-    }
-
-    private static ConsumerDiagnostic readConsumerDiagnosticPayload(
-            FriendlyByteBuf buffer
-    ) {
-        return new ConsumerDiagnostic(
-                readEnum(buffer, ConsumerDiagnosticCode.class),
-                readEnum(buffer, IntegrationSeverity.class),
-                readString(buffer),
-                buffer.readBoolean()
-        );
-    }
-
-    private static IntegrationDiagnostic readDiagnosticPayload(
-            FriendlyByteBuf buffer
-    ) {
-        IntegrationDiagnosticCode code = readEnum(
-                buffer, IntegrationDiagnosticCode.class);
-        IntegrationSeverity severity = readEnum(
-                buffer, IntegrationSeverity.class);
-        ResourceLocation source = readOptional(
-                buffer, FriendlyByteBuf::readResourceLocation);
-        Map<String, String> attributes = readStringMap(
-                buffer, ConsumerApiCodecs::readString);
+    private static IntegrationDiagnostic readDiagnosticPayload(FriendlyByteBuf buf) {
         return new IntegrationDiagnostic(
-                code, severity, source, attributes);
+                readEnum(buf, IntegrationDiagnosticCode.class),
+                readEnum(buf, IntegrationSeverity.class),
+                readOptional(buf, FriendlyByteBuf::readResourceLocation),
+                readStringMap(buf, ConsumerApiCodecs::readString));
     }
 
-    private static void validateNbt(CompoundTag tag) {
-        validateNbt(tag, 0, new int[]{0});
+    private static void writeConsumerDiagnosticPayload(FriendlyByteBuf buf, ConsumerDiagnostic d) {
+        writeEnum(buf, d.code());
+        writeEnum(buf, d.severity());
+        writeString(buf, d.detail());
+        buf.writeBoolean(d.retryable());
     }
 
-    private static void validateNbt(
-            CompoundTag tag,
-            int depth,
-            int[] nodes
-    ) {
-        if (depth > MAX_NBT_DEPTH || ++nodes[0] > MAX_NBT_NODES) {
-            throw new IllegalArgumentException("NBT payload is too complex");
-        }
-        for (String key : tag.getAllKeys()) {
-            if (key.length() > MAX_STRING_LENGTH) {
-                throw new IllegalArgumentException("NBT key is too long");
-            }
-            validateTag(tag.get(key), depth + 1, nodes);
-        }
+    private static ConsumerDiagnostic readConsumerDiagnosticPayload(FriendlyByteBuf buf) {
+        return new ConsumerDiagnostic(readEnum(buf, ConsumerDiagnosticCode.class),
+                readEnum(buf, IntegrationSeverity.class), readString(buf), buf.readBoolean());
     }
 
-    private static void validateTag(
-            @Nullable Object value,
-            int depth,
-            int[] nodes
-    ) {
+    // ── Primitives & safety bounds ──────────────────────────────
+
+    private static void validateTag(@Nullable Object value, int depth, int[] nodes) {
         if (value == null) return;
         if (depth > MAX_NBT_DEPTH || ++nodes[0] > MAX_NBT_NODES) {
             throw new IllegalArgumentException("NBT payload is too complex");
         }
         if (value instanceof CompoundTag compound) {
             for (String key : compound.getAllKeys()) {
-                if (key.length() > MAX_STRING_LENGTH) {
-                    throw new IllegalArgumentException("NBT key is too long");
-                }
+                if (key.length() > MAX_STRING_LENGTH) throw new IllegalArgumentException("NBT key is too long");
                 validateTag(compound.get(key), depth + 1, nodes);
             }
-            return;
-        }
-        if (value instanceof ListTag list) {
-            for (int index = 0; index < list.size(); index++) {
-                validateTag(list.get(index), depth + 1, nodes);
-            }
+        } else if (value instanceof ListTag list) {
+            for (int i = 0; i < list.size(); i++) validateTag(list.get(i), depth + 1, nodes);
         }
     }
 
-    private static void writeVersion(FriendlyByteBuf buffer) {
-        buffer.writeVarInt(WIRE_VERSION);
+    private static void writeVersion(FriendlyByteBuf buf) { buf.writeVarInt(WIRE_VERSION); }
+
+    private static void readVersion(FriendlyByteBuf buf) {
+        int v = buf.readVarInt();
+        if (v != WIRE_VERSION) throw new IllegalArgumentException("unsupported consumer wire version: " + v);
     }
 
-    private static void readVersion(FriendlyByteBuf buffer) {
-        int version = buffer.readVarInt();
-        if (version != WIRE_VERSION) {
-            throw new IllegalArgumentException(
-                    "unsupported consumer wire version: " + version);
-        }
+    private static void writeString(FriendlyByteBuf buf, String v) {
+        if (v.length() > MAX_STRING_LENGTH) throw new IllegalArgumentException("string is too long");
+        buf.writeUtf(v, MAX_STRING_LENGTH);
     }
 
-    private static void writeString(
-            FriendlyByteBuf buffer,
-            String value
-    ) {
-        if (value.length() > MAX_STRING_LENGTH) {
-            throw new IllegalArgumentException("string is too long");
-        }
-        buffer.writeUtf(value, MAX_STRING_LENGTH);
-    }
+    private static String readString(FriendlyByteBuf buf) { return buf.readUtf(MAX_STRING_LENGTH); }
 
-    private static String readString(FriendlyByteBuf buffer) {
-        return buffer.readUtf(MAX_STRING_LENGTH);
-    }
+    private static <E extends Enum<E>> void writeEnum(FriendlyByteBuf buf, E v) { writeString(buf, v.name()); }
 
-    private static <E extends Enum<E>> void writeEnum(
-            FriendlyByteBuf buffer,
-            E value
-    ) {
-        writeString(buffer, value.name());
-    }
-
-    private static <E extends Enum<E>> E readEnum(
-            FriendlyByteBuf buffer,
-            Class<E> type
-    ) {
-        String name = readString(buffer);
+    private static <E extends Enum<E>> E readEnum(FriendlyByteBuf buf, Class<E> type) {
+        String name = readString(buf);
         try {
             return Enum.valueOf(type, name);
-        } catch (IllegalArgumentException exception) {
-            throw new IllegalArgumentException(
-                    "unknown " + type.getSimpleName() + ": " + name,
-                    exception);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("unknown " + type.getSimpleName() + ": " + name, e);
         }
     }
 
-    private static <T> void writeOptional(
-            FriendlyByteBuf buffer,
-            @Nullable T value,
-            BiConsumer<FriendlyByteBuf, T> writer
-    ) {
-        buffer.writeBoolean(value != null);
-        if (value != null) writer.accept(buffer, value);
+    private static <T> void writeOptional(FriendlyByteBuf buf, @Nullable T v, BiConsumer<FriendlyByteBuf, T> w) {
+        buf.writeBoolean(v != null);
+        if (v != null) w.accept(buf, v);
     }
 
     @Nullable
-    private static <T> T readOptional(
-            FriendlyByteBuf buffer,
-            Function<FriendlyByteBuf, T> reader
-    ) {
-        return buffer.readBoolean() ? reader.apply(buffer) : null;
+    private static <T> T readOptional(FriendlyByteBuf buf, Function<FriendlyByteBuf, T> r) {
+        return buf.readBoolean() ? r.apply(buf) : null;
     }
 
-    private static void writeOptionalLong(
-            FriendlyByteBuf buffer,
-            @Nullable Long value
-    ) {
-        buffer.writeBoolean(value != null);
-        if (value != null) buffer.writeVarLong(value);
+    private static <T> void writeList(FriendlyByteBuf buf, List<T> list, BiConsumer<FriendlyByteBuf, T> w) {
+        if (list.size() > MAX_LIST_SIZE) throw new IllegalArgumentException("list is too large");
+        buf.writeVarInt(list.size());
+        for (T v : list) w.accept(buf, v);
     }
 
-    @Nullable
-    private static Long readOptionalLong(FriendlyByteBuf buffer) {
-        return buffer.readBoolean() ? buffer.readVarLong() : null;
+    private static <T> List<T> readList(FriendlyByteBuf buf, Function<FriendlyByteBuf, T> r) {
+        int size = readSize(buf);
+        List<T> out = new ArrayList<>(size);
+        for (int i = 0; i < size; i++) out.add(r.apply(buf));
+        return List.copyOf(out);
     }
 
-    private static void writeOptionalInt(
-            FriendlyByteBuf buffer,
-            @Nullable Integer value
-    ) {
-        buffer.writeBoolean(value != null);
-        if (value != null) buffer.writeVarInt(value);
+    private static <T, C extends Collection<T>> void writeCollection(FriendlyByteBuf buf, C col, BiConsumer<FriendlyByteBuf, T> w) {
+        if (col.size() > MAX_LIST_SIZE) throw new IllegalArgumentException("collection is too large");
+        buf.writeVarInt(col.size());
+        for (T v : col) w.accept(buf, v);
     }
 
-    @Nullable
-    private static Integer readOptionalInt(FriendlyByteBuf buffer) {
-        return buffer.readBoolean() ? buffer.readVarInt() : null;
+    private static <T, C extends Collection<T>> C readCollection(FriendlyByteBuf buf, Function<Integer, C> factory,
+                                                                Function<FriendlyByteBuf, T> r) {
+        int size = readSize(buf);
+        C out = factory.apply(size);
+        for (int i = 0; i < size; i++) out.add(r.apply(buf));
+        return out;
     }
 
-    private static <E extends Enum<E>> void writeOptionalEnum(
-            FriendlyByteBuf buffer,
-            @Nullable E value
-    ) {
-        writeOptional(buffer, value, ConsumerApiCodecs::writeEnum);
+    private static <T> void writeStringMap(FriendlyByteBuf buf, Map<String, T> map, BiConsumer<FriendlyByteBuf, T> w) {
+        if (map.size() > MAX_MAP_SIZE) throw new IllegalArgumentException("map is too large");
+        buf.writeVarInt(map.size());
+        map.forEach((k, v) -> { writeString(buf, k); w.accept(buf, v); });
     }
 
-    @Nullable
-    private static <E extends Enum<E>> E readOptionalEnum(
-            FriendlyByteBuf buffer,
-            Class<E> type
-    ) {
-        return readOptional(
-                buffer, source -> readEnum(source, type));
+    private static <T> Map<String, T> readStringMap(FriendlyByteBuf buf, Function<FriendlyByteBuf, T> r) {
+        int size = buf.readVarInt();
+        if (size < 0 || size > MAX_MAP_SIZE) throw new IllegalArgumentException("invalid map size: " + size);
+        Map<String, T> out = new LinkedHashMap<>();
+        for (int i = 0; i < size; i++) out.put(readString(buf), r.apply(buf));
+        return Map.copyOf(out);
     }
 
-    private static <T> void writeList(
-            FriendlyByteBuf buffer,
-            List<T> values,
-            BiConsumer<FriendlyByteBuf, T> writer
-    ) {
-        if (values.size() > MAX_LIST_SIZE) {
-            throw new IllegalArgumentException("list is too large");
-        }
-        buffer.writeVarInt(values.size());
-        for (T value : values) writer.accept(buffer, value);
-    }
-
-    private static <T> List<T> readList(
-            FriendlyByteBuf buffer,
-            Function<FriendlyByteBuf, T> reader
-    ) {
-        int size = readSize(buffer);
-        List<T> values = new ArrayList<>(size);
-        for (int index = 0; index < size; index++) {
-            values.add(reader.apply(buffer));
-        }
-        return List.copyOf(values);
-    }
-
-    private static <T, C extends Collection<T>> void writeCollection(
-            FriendlyByteBuf buffer,
-            C values,
-            BiConsumer<FriendlyByteBuf, T> writer
-    ) {
-        if (values.size() > MAX_LIST_SIZE) {
-            throw new IllegalArgumentException("collection is too large");
-        }
-        buffer.writeVarInt(values.size());
-        for (T value : values) writer.accept(buffer, value);
-    }
-
-    private static <T, C extends Collection<T>> C readCollection(
-            FriendlyByteBuf buffer,
-            Function<Integer, C> factory,
-            Function<FriendlyByteBuf, T> reader
-    ) {
-        int size = readSize(buffer);
-        C values = factory.apply(size);
-        for (int index = 0; index < size; index++) {
-            values.add(reader.apply(buffer));
-        }
-        return values;
-    }
-
-    private static <T> void writeStringMap(
-            FriendlyByteBuf buffer,
-            Map<String, T> values,
-            BiConsumer<FriendlyByteBuf, T> writer
-    ) {
-        if (values.size() > MAX_MAP_SIZE) {
-            throw new IllegalArgumentException("map is too large");
-        }
-        buffer.writeVarInt(values.size());
-        values.forEach((key, value) -> {
-            writeString(buffer, key);
-            writer.accept(buffer, value);
-        });
-    }
-
-    private static <T> Map<String, T> readStringMap(
-            FriendlyByteBuf buffer,
-            Function<FriendlyByteBuf, T> reader
-    ) {
-        int size = buffer.readVarInt();
-        if (size < 0 || size > MAX_MAP_SIZE) {
-            throw new IllegalArgumentException("invalid map size: " + size);
-        }
-        Map<String, T> values = new LinkedHashMap<>();
-        for (int index = 0; index < size; index++) {
-            values.put(readString(buffer), reader.apply(buffer));
-        }
-        return Map.copyOf(values);
-    }
-
-    private static int readSize(FriendlyByteBuf buffer) {
-        int size = buffer.readVarInt();
-        if (size < 0 || size > MAX_LIST_SIZE) {
-            throw new IllegalArgumentException(
-                    "invalid collection size: " + size);
-        }
+    private static int readSize(FriendlyByteBuf buf) {
+        int size = buf.readVarInt();
+        if (size < 0 || size > MAX_LIST_SIZE) throw new IllegalArgumentException("invalid collection size: " + size);
         return size;
     }
 }

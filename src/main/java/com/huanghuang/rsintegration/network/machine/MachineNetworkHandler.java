@@ -52,83 +52,36 @@ public final class MachineNetworkHandler {
     public static void registerPackets(SimpleChannel channel) {
         if (packetsRegistered) return;
         packetsRegistered = true;
-        channel.registerMessage(
-                NetworkPacketIds.OPEN_BOUND_MACHINE_GUI,
-                OpenBoundMachineGuiPacket.class,
-                OpenBoundMachineGuiPacket::encode,
-                OpenBoundMachineGuiPacket::decode,
-                OpenBoundMachineGuiPacket::handle,
-                Optional.of(NetworkDirection.PLAY_TO_SERVER));
-        channel.registerMessage(
-                NetworkPacketIds.MACHINE_STATUS_DELTA,
-                MachineStatusDeltaPacket.class,
-                MachineStatusDeltaPacket::encode,
-                MachineStatusDeltaPacket::decode,
-                MachineStatusDeltaPacket::handle,
-                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
-        channel.registerMessage(
-                NetworkPacketIds.MACHINE_COLLECT,
-                MachineCollectPacket.class,
-                MachineCollectPacket::encode,
-                MachineCollectPacket::decode,
-                MachineCollectPacket::handle,
-                Optional.of(NetworkDirection.PLAY_TO_SERVER));
-        channel.registerMessage(
-                NetworkPacketIds.MACHINE_INSERT,
-                MachineInsertPacket.class,
-                MachineInsertPacket::encode,
-                MachineInsertPacket::decode,
-                MachineInsertPacket::handle,
-                Optional.of(NetworkDirection.PLAY_TO_SERVER));
-        channel.registerMessage(
-                NetworkPacketIds.RS_BINDING_SYNC,
-                RSBindingSyncPacket.class,
-                RSBindingSyncPacket::encode,
-                RSBindingSyncPacket::decode,
-                RSBindingSyncPacket::handle,
-                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
-        channel.registerMessage(
-                NetworkPacketIds.UNBIND_MACHINE,
-                UnbindMachinePacket.class,
-                UnbindMachinePacket::encode,
-                UnbindMachinePacket::decode,
-                UnbindMachinePacket::handle,
-                Optional.of(NetworkDirection.PLAY_TO_SERVER));
-        channel.registerMessage(
-                NetworkPacketIds.MACHINE_FAVORITE_TOGGLE,
-                MachineFavoriteTogglePacket.class,
-                MachineFavoriteTogglePacket::encode,
-                MachineFavoriteTogglePacket::decode,
-                MachineFavoriteTogglePacket::handle,
-                Optional.of(NetworkDirection.PLAY_TO_SERVER));
-        channel.registerMessage(
-                NetworkPacketIds.MACHINE_FAVORITES_SYNC,
-                MachineFavoritesSyncPacket.class,
-                MachineFavoritesSyncPacket::encode,
-                MachineFavoritesSyncPacket::decode,
-                MachineFavoritesSyncPacket::handle,
-                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
-        channel.registerMessage(
-                NetworkPacketIds.MACHINE_AUTOMATION_BLOCK_TOGGLE,
-                MachineAutomationBlockTogglePacket.class,
-                MachineAutomationBlockTogglePacket::encode,
-                MachineAutomationBlockTogglePacket::decode,
-                MachineAutomationBlockTogglePacket::handle,
-                Optional.of(NetworkDirection.PLAY_TO_SERVER));
-        channel.registerMessage(
-                NetworkPacketIds.MACHINE_AUTOMATION_BLOCK_BATCH,
-                MachineAutomationBlockBatchPacket.class,
-                MachineAutomationBlockBatchPacket::encode,
-                MachineAutomationBlockBatchPacket::decode,
-                MachineAutomationBlockBatchPacket::handle,
-                Optional.of(NetworkDirection.PLAY_TO_SERVER));
-        channel.registerMessage(
-                NetworkPacketIds.RS_BINDING_SYNC_REQUEST,
-                RSBindingSyncRequestPacket.class,
-                RSBindingSyncRequestPacket::encode,
-                RSBindingSyncRequestPacket::decode,
-                RSBindingSyncRequestPacket::handle,
-                Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        reg(channel, NetworkPacketIds.OPEN_BOUND_MACHINE_GUI, OpenBoundMachineGuiPacket.class,
+                OpenBoundMachineGuiPacket::encode, OpenBoundMachineGuiPacket::decode, OpenBoundMachineGuiPacket::handle, NetworkDirection.PLAY_TO_SERVER);
+        reg(channel, NetworkPacketIds.MACHINE_STATUS_DELTA, MachineStatusDeltaPacket.class,
+                MachineStatusDeltaPacket::encode, MachineStatusDeltaPacket::decode, MachineStatusDeltaPacket::handle, NetworkDirection.PLAY_TO_CLIENT);
+        reg(channel, NetworkPacketIds.MACHINE_COLLECT, MachineCollectPacket.class,
+                MachineCollectPacket::encode, MachineCollectPacket::decode, MachineCollectPacket::handle, NetworkDirection.PLAY_TO_SERVER);
+        reg(channel, NetworkPacketIds.MACHINE_INSERT, MachineInsertPacket.class,
+                MachineInsertPacket::encode, MachineInsertPacket::decode, MachineInsertPacket::handle, NetworkDirection.PLAY_TO_SERVER);
+        reg(channel, NetworkPacketIds.RS_BINDING_SYNC, RSBindingSyncPacket.class,
+                RSBindingSyncPacket::encode, RSBindingSyncPacket::decode, RSBindingSyncPacket::handle, NetworkDirection.PLAY_TO_CLIENT);
+        reg(channel, NetworkPacketIds.UNBIND_MACHINE, UnbindMachinePacket.class,
+                UnbindMachinePacket::encode, UnbindMachinePacket::decode, UnbindMachinePacket::handle, NetworkDirection.PLAY_TO_SERVER);
+        reg(channel, NetworkPacketIds.MACHINE_FAVORITE_TOGGLE, MachineFavoriteTogglePacket.class,
+                MachineFavoriteTogglePacket::encode, MachineFavoriteTogglePacket::decode, MachineFavoriteTogglePacket::handle, NetworkDirection.PLAY_TO_SERVER);
+        reg(channel, NetworkPacketIds.MACHINE_FAVORITES_SYNC, MachineFavoritesSyncPacket.class,
+                MachineFavoritesSyncPacket::encode, MachineFavoritesSyncPacket::decode, MachineFavoritesSyncPacket::handle, NetworkDirection.PLAY_TO_CLIENT);
+        reg(channel, NetworkPacketIds.MACHINE_AUTOMATION_BLOCK_TOGGLE, MachineAutomationBlockTogglePacket.class,
+                MachineAutomationBlockTogglePacket::encode, MachineAutomationBlockTogglePacket::decode, MachineAutomationBlockTogglePacket::handle, NetworkDirection.PLAY_TO_SERVER);
+        reg(channel, NetworkPacketIds.MACHINE_AUTOMATION_BLOCK_BATCH, MachineAutomationBlockBatchPacket.class,
+                MachineAutomationBlockBatchPacket::encode, MachineAutomationBlockBatchPacket::decode, MachineAutomationBlockBatchPacket::handle, NetworkDirection.PLAY_TO_SERVER);
+        reg(channel, NetworkPacketIds.RS_BINDING_SYNC_REQUEST, RSBindingSyncRequestPacket.class,
+                RSBindingSyncRequestPacket::encode, RSBindingSyncRequestPacket::decode, RSBindingSyncRequestPacket::handle, NetworkDirection.PLAY_TO_SERVER);
+    }
+
+    private static <P> void reg(SimpleChannel ch, int id, Class<P> cls,
+                                java.util.function.BiConsumer<P, net.minecraft.network.FriendlyByteBuf> enc,
+                                java.util.function.Function<net.minecraft.network.FriendlyByteBuf, P> dec,
+                                java.util.function.BiConsumer<P, java.util.function.Supplier<net.minecraftforge.network.NetworkEvent.Context>> h,
+                                NetworkDirection dir) {
+        ch.registerMessage(id, cls, enc, dec, h, Optional.of(dir));
     }
 
     public static void registerEvents() {
