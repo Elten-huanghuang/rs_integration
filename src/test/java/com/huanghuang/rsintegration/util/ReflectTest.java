@@ -7,8 +7,52 @@ import java.lang.invoke.MethodHandle;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ReflectTest {
+    @Test
+    void inheritedStaticFieldsSupportReadingAndWritingThroughAnInstance() {
+        var target = new ChildFields();
+        try {
+            assertEquals("static", Reflect.getField(target, "shared").orElseThrow());
+            assertEquals(7, Reflect.getIntField(target, "sharedCount").orElseThrow());
+            Reflect.setField(target, "shared", "updated");
+            Reflect.setField(target, "sharedCount", 12);
+            assertEquals("updated", ParentFields.shared);
+            assertEquals(12, ParentFields.sharedCount);
+            assertEquals(12, Reflect.getField(target, "sharedCount").orElseThrow());
+            Reflect.setField(target, "shared", null);
+            assertTrue(Reflect.getField(target, "shared").isEmpty());
+        } finally {
+            ParentFields.shared = "static";
+            ParentFields.sharedCount = 7;
+        }
+    }
+
+    @Test
+    void instanceFieldsRetainInheritedReadWriteAndEmptySemantics() {
+        var target = new ChildFields();
+        Reflect.setField(target, "name", "instance");
+        Reflect.setField(target, "count", 3);
+        assertEquals("instance", Reflect.getField(target, "name").orElseThrow());
+        assertEquals(3, Reflect.getIntField(target, "count").orElseThrow());
+        assertTrue(Reflect.getIntField(target, "name").isEmpty());
+        assertTrue(Reflect.getField(target, "missing").isEmpty());
+        assertTrue(Reflect.getField(null, "shared").isEmpty());
+        assertTrue(Reflect.getIntField(null, "sharedCount").isEmpty());
+        Reflect.setField(null, "sharedCount", 99);
+        assertEquals(7, ParentFields.sharedCount);
+    }
+
+    static class ParentFields {
+        private static String shared = "static";
+        private static int sharedCount = 7;
+        private String name;
+        private int count;
+    }
+
+    static class ChildFields extends ParentFields {}
+
     @Test
     void staticMethodsAcceptZeroTwoAndThreeArgumentsWithoutReceiver() {
         assertEquals("static", Reflect.call(Reflect.methodHandle(StaticMethods.class, "label"), null));

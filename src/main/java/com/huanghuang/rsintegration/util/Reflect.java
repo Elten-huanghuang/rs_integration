@@ -287,46 +287,23 @@ public final class Reflect {
 
     // ── Field access ─────────────────────────────────────────────
 
-    @SuppressWarnings("unchecked")
     public static <T> Optional<T> getField(Object obj, String fieldName) {
         if (obj == null) return Optional.empty();
-        MethodHandle mh = getterHandle(obj.getClass(), fieldName);
-        if (mh != null) {
-            try {
-                return Optional.ofNullable((T) mh.invoke(obj));
-            } catch (Throwable e) {
-                LOG.debug("{} getField failed: {}.{}", TAG, obj.getClass().getName(), fieldName, e);
-                return Optional.empty();
-            }
-        }
-        return Optional.empty();
+        return Optional.ofNullable(read(getterHandle(obj.getClass(), fieldName), obj));
     }
 
     public static OptionalInt getIntField(Object obj, String fieldName) {
         if (obj == null) return OptionalInt.empty();
-        MethodHandle mh = getterHandle(obj.getClass(), fieldName);
-        if (mh != null) {
-            try {
-                Object v = mh.invoke(obj);
-                if (v instanceof Number n) return OptionalInt.of(n.intValue());
-            } catch (Throwable e) {
-                LOG.debug("{} getIntField failed: {}.{}", TAG, obj.getClass().getName(), fieldName, e);
-            }
-        }
-        return OptionalInt.empty();
+        Object value = read(getterHandle(obj.getClass(), fieldName), obj);
+        return value instanceof Number number ? OptionalInt.of(number.intValue()) : OptionalInt.empty();
     }
 
     public static void setField(Object obj, String fieldName, @Nullable Object value) {
         if (obj == null) return;
         MethodHandle mh = setterHandle(obj.getClass(), fieldName);
         if (mh != null) {
-            try {
-                mh.invoke(obj, value);
-                return;
-            } catch (Throwable e) {
-                LOG.debug("{} setField failed: {}.{}", TAG, obj.getClass().getName(), fieldName, e);
-                return;
-            }
+            write(mh, obj, value);
+            return;
         }
         LOG.debug("{} setField: field not found {}.{}", TAG, obj.getClass().getName(), fieldName);
     }
