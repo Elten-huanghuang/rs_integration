@@ -1,118 +1,70 @@
 package com.huanghuang.rsintegration.mods.youkaishomecoming.ferment;
 
-import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
-import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
-import com.huanghuang.rsintegration.util.ServerLevelLookup;
-import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
-import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
-import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
-import com.huanghuang.rsintegration.mods.common.MachineWaterSupply;
 import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
-import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;
+import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
+import com.huanghuang.rsintegration.mods.common.BufferedSlotMachineDelegate;
+import com.huanghuang.rsintegration.mods.common.MachineWaterSupply;
 import com.huanghuang.rsintegration.reflection.probes.YHKReflection;
 import com.huanghuang.rsintegration.util.Reflect;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.SimpleContainer;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
-import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
+import net.minecraft.world.level.material.Fluid;
+import net.minecraft.world.level.material.Fluids;
+import net.minecraftforge.common.capabilities.ForgeCapabilities;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.capability.IFluidHandler;
 import net.minecraftforge.items.IItemHandler;
-import net.minecraftforge.items.ItemHandlerHelper;
-import net.minecraft.world.level.material.Fluid;
-import net.minecraft.world.level.material.Fluids;
 import org.jetbrains.annotations.NotNull;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
-import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.world.item.Items;
-import net.minecraftforge.common.capabilities.ForgeCapabilities;
+
 import javax.annotation.Nullable;
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
+import java.lang.invoke.MethodHandle;
 import java.util.ArrayList;
 import java.util.List;
 
 /** Batch delegate for Youkais Homecoming Fermentation Tank. */
-public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
+public final class FermentationTankBatchDelegate extends BufferedSlotMachineDelegate {
 
-    private ServerPlayer player;
-    private ServerLevel myLevel;
-    private ResourceKey<Level> myDim;
-    private BlockPos myPos;
-    private Recipe<?> recipe;
-    private boolean craftDone;
-
-    // Water / fluid state
-    private int requiredWater; // mb, from recipe
-    private int recipeTime;    // ticks, from recipe
-    private FermentationRecipeOutputs.FluidMaterial inputFluidMaterial =
-            new FermentationRecipeOutputs.FluidMaterial(
-                    FluidStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY, true);
+    private int requiredWater;
+    private int recipeTime;
+    private FermentationRecipeOutputs.FluidMaterial inputFluidMaterial = emptyFluidMaterial();
     private FluidStack ownedInputFluid = FluidStack.EMPTY;
     private ItemStack pendingInputContainers = ItemStack.EMPTY;
 
-    private int insertedCount;
-    private ItemStack insertedSample = ItemStack.EMPTY;
     private final List<ItemStack> placedInputs = new ArrayList<>();
-    @Nullable
-    private ExpectedProduction expectedProduction;
+    @Nullable private ExpectedProduction expectedProduction;
     private boolean sawSealedCraft;
     private boolean progressStarted;
     private int maxObservedProgress;
     private boolean completionLatched;
     private boolean previousLidOpen;
 
-    private static volatile Field itemsField;
-    private static volatile Method notifyTileMethod;
-    private static volatile Field openPropertyField;
-    private static volatile boolean reflectionProbed;
-
-    // Fluid handler (from FluidItemTile base class)
-    private static volatile Method getFluidHandlerMethod;
-    // Recipe fields
-    private static volatile Field recipeWaterField;
-    private static volatile Field recipeInputFluidField;
-    private static volatile Field recipeOutputFluidField;
-    private static volatile Field recipeTimeField;
-    // YHK fluid system (shared with kettle)
-    private static volatile Field yhFluidTypeField;
-    private static volatile Method holderAmountMethod;
-    private static volatile Method holderAsStackMethod;
+    private static FermentationRecipeOutputs.FluidMaterial emptyFluidMaterial() {
+        return new FermentationRecipeOutputs.FluidMaterial(FluidStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY, true);
+    }
 
     @Override
     public boolean validateAndInit(ServerPlayer player, ResourceLocation recipeId,
                                    @Nullable ResourceLocation dim, BlockPos pos) {
-        ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
-        if (level == null) {
-            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
-            return false;
-        }
-        this.myLevel = level;
-        this.myDim = level.dimension();
-        this.myPos = pos;
-        this.player = player;
-
-        Recipe<?> found = level.getRecipeManager().byKey(recipeId).orElse(null);
-        if (found == null || YHKReflection.simpleFermentationRecipeClass == null || !YHKReflection.simpleFermentationRecipeClass.isInstance(found)) {
-            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
-            return false;
-        }
-        this.recipe = found;
-        this.craftDone = false;
+        if (!initBaseContext(player, recipeId, dim, pos, r -> YHKReflection.simpleFermentationRecipeClass != null
+                && YHKReflection.simpleFermentationRecipeClass.isInstance(r))) return false;
         this.expectedProduction = null;
         this.sawSealedCraft = false;
         this.progressStarted = false;
@@ -120,30 +72,19 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
         this.completionLatched = false;
         this.previousLidOpen = true;
         this.placedInputs.clear();
-        probeReflection();
-        this.requiredWater = readRecipeWater(found);
-        this.recipeTime = readRecipeTime(found);
-        this.inputFluidMaterial = FermentationRecipeOutputs.inputFluidMaterial(found);
+        this.requiredWater = readRecipeWater(recipe);
+        this.recipeTime = readRecipeTime(recipe);
+        this.inputFluidMaterial = FermentationRecipeOutputs.inputFluidMaterial(recipe);
         this.ownedInputFluid = FluidStack.EMPTY;
         this.pendingInputContainers = ItemStack.EMPTY;
-        RsiCore.LOGGER.debug("[RSI-Ferment] validateAndInit: recipe={} water={}mb time={}ticks inputFluid={} holders={} supported={} inputFluidF={} outFluidF={}",
-                recipeId, requiredWater, recipeTime, inputFluidMaterial.fluid(),
-                inputFluidMaterial.filledContainers(), inputFluidMaterial.supported(),
-                recipeInputFluidField != null, recipeOutputFluidField != null);
         return inputFluidMaterial.supported();
     }
 
     @Override
-    public MaterialPlan materialPlan() {
-        return MaterialPlan.graphSlots(recipeSlots());
-    }
-
-    List<IngredientSpec> recipeSlots() {
+    protected List<IngredientSpec> recipeSlots() {
         List<Ingredient> ingredients = getRecipeIngredients();
-        List<IngredientSpec> specs = new ArrayList<>();
-        for (Ingredient ing : ingredients) {
-            if (!ing.isEmpty()) specs.add(new IngredientSpec(ing, 1));
-        }
+        List<IngredientSpec> specs = new ArrayList<>(ingredients.size() + 1);
+        for (Ingredient ing : ingredients) if (!ing.isEmpty()) specs.add(new IngredientSpec(ing, 1));
         if (inputFluidMaterial.requiresPlannedContainers()) {
             ItemStack holders = inputFluidMaterial.filledContainers();
             specs.add(new IngredientSpec(Ingredient.of(holders), holders.getCount()));
@@ -151,40 +92,31 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
         return specs.isEmpty() ? null : specs;
     }
 
-    @Override
-    public BatchConcurrencyCapabilities concurrencyCapabilities() {
-        return BatchConcurrencyCapabilities.machineSlot();
-    }
+    @Override public BatchConcurrencyCapabilities concurrencyCapabilities() { return BatchConcurrencyCapabilities.machineSlot(); }
+    @Override public boolean supportsInputBuffer() { return false; }
 
     @Override
     public boolean startSingleOperation(ServerPlayer player) {
         List<IngredientSpec> specs = recipeSlots();
         if (specs == null || specs.isEmpty()) return false;
-
         List<ItemStack> materials = new ArrayList<>();
         try (ExtractionLedger ledger = materialAccess().newLedger()) {
-            if (storageEndpoint() == null) setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
+            if (storageEndpoint() == null) {
+                setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
+            }
             if (storageEndpoint() == null && !hasStorageAccess()) return false;
             ledger.setStorageEndpoint(storageEndpoint());
-
             for (IngredientSpec spec : specs) {
                 if (spec.isEmpty()) continue;
                 ItemStack reserved = MaterialAccess.ensureMaterialAvailable(
                         player, myDim, myPos, spec.ingredient(), spec.count(), ledger);
-                if (reserved.isEmpty()) {
-                    return false;
-                }
+                if (reserved.isEmpty()) return false;
                 materials.add(reserved.copy());
             }
-
             if (!ledger.commitToEndpoint(storageEndpoint(), player)) return false;
-
             this.usingSharedLedger = false;
             if (!startPreparedOperation(player, materials, ledger)) {
-                for (ItemStack mat : materials) {
-                    if (!mat.isEmpty())
-                        insertIntoStorage(player, mat.copy(), false);
-                }
+                for (ItemStack mat : materials) if (!mat.isEmpty()) insertIntoStorage(player, mat.copy(), false);
                 return false;
             }
             return true;
@@ -193,165 +125,83 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
 
     @Override
     public boolean startPreparedOperation(ServerPlayer player, List<ItemStack> materials,
-                                         ExtractionLedger sharedLedger) {
+                                          ExtractionLedger sharedLedger) {
         this.player = player;
         this.sharedLedger = sharedLedger;
         if (sharedLedger.storageEndpoint() != null) setStorageEndpoint(sharedLedger.storageEndpoint());
         this.craftDone = false;
 
-        forceChunkLoad(true);
+        forceMachineChunk(myLevel, myPos, true);
         if (!myLevel.hasChunkAt(myPos)) return false;
 
         BlockEntity be = myLevel.getBlockEntity(myPos);
-        if (be == null || !isFermentationBE(be)) {
-            RsiCore.LOGGER.warn("[RSI-Ferment] BE not found or not FermentBE at {} class={}",
-                    myPos, be != null ? be.getClass().getName() : "null");
-            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.machine_not_found"));
-            forceChunkLoad(false);
-            return false;
-        }
-
-        probeReflection();
-
+        if (be == null || !isFermentationBE(be)) return failStart("rsi.generic.error.machine_not_found");
         SimpleContainer itemHandler = getItemHandler(be);
-        if (itemHandler == null) {
-            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.machine_not_found"));
-            forceChunkLoad(false);
-            return false;
-        }
+        if (itemHandler == null) return failStart("rsi.generic.error.machine_not_found");
 
-        // ── Ensure lid is OPEN first ──
-        // If the lid was closed (manual use or previous craft), opening it
-        // resets any partial recipe progress and unseals the inventory.
-        if (!isLidOpen()) {
-            setLidOpen(true);
-        }
-
-        // The chain owns only an empty fermentation inventory. Existing contents
-        // cannot be distinguished from this craft's later physical results.
+        if (!isLidOpen()) setLidOpen(true);
         for (int i = 0; i < itemHandler.getContainerSize(); i++) {
             if (!itemHandler.getItem(i).isEmpty()) {
-                RsiCore.LOGGER.warn(
-                        "[RSI-Ferment] Inventory not empty, refusing to start recipe={} slot={} item={}",
-                        recipe.getId(), i, itemHandler.getItem(i));
-                CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.machine_valid_failed", recipe.getId()));
-                forceChunkLoad(false);
-                return false;
+                return failStart("rsi.generic.error.machine_valid_failed", recipe.getId());
             }
         }
 
-        List<ItemStack> remainingMaterials = new ArrayList<>();
-        for (ItemStack material : materials) {
-            if (material != null && !material.isEmpty()) {
-                remainingMaterials.add(material.copy());
-            }
-        }
+        List<ItemStack> remaining = new ArrayList<>();
+        for (ItemStack m : materials) if (m != null && !m.isEmpty()) remaining.add(m.copy());
         List<ItemStack> solidMaterials = new ArrayList<>();
         for (Ingredient ingredient : getRecipeIngredients()) {
             if (ingredient.isEmpty()) continue;
-            List<ItemStack> matched = takeMatchingMaterials(remainingMaterials, ingredient, 1);
-            if (countItems(matched) != 1) {
-                RsiCore.LOGGER.warn(
-                        "[RSI-Ferment] Missing solid ingredient for recipe {}", recipe.getId());
-                forceChunkLoad(false);
-                return false;
-            }
+            List<ItemStack> matched = takeMatchingMaterials(remaining, ingredient, 1);
+            if (countItems(matched) != 1) return abortStart();
             solidMaterials.addAll(matched);
         }
-        List<ItemStack> fluidMaterials = List.of();
         if (inputFluidMaterial.requiresPlannedContainers()) {
             ItemStack holders = inputFluidMaterial.filledContainers();
-            fluidMaterials = takeMatchingMaterials(remainingMaterials,
-                    Ingredient.of(holders), holders.getCount());
-            if (countItems(fluidMaterials) != holders.getCount()) {
-                RsiCore.LOGGER.warn(
-                        "[RSI-Ferment] Missing bottled input fluid for recipe {}: need={} found={}",
-                        recipe.getId(), holders.getCount(), countItems(fluidMaterials));
-                forceChunkLoad(false);
-                return false;
-            }
+            List<ItemStack> fluidMats = takeMatchingMaterials(remaining, Ingredient.of(holders), holders.getCount());
+            if (countItems(fluidMats) != holders.getCount()) return abortStart();
         }
-        remainingMaterials.removeIf(ItemStack::isEmpty);
-        if (!remainingMaterials.isEmpty()) {
-            RsiCore.LOGGER.warn(
-                    "[RSI-Ferment] Refusing unclassified materials for recipe {}: {}",
-                    recipe.getId(), remainingMaterials);
-            forceChunkLoad(false);
-            return false;
-        }
+        remaining.removeIf(ItemStack::isEmpty);
+        if (!remaining.isEmpty()) return abortStart();
 
         IFluidHandler fluidHandler = getFluidHandler(be);
         FluidStack requiredInputFluid = inputFluidMaterial.fluid();
         if (fluidHandler == null && !requiredInputFluid.isEmpty()) {
-            CraftChatNotifier.sendError(player, Component.translatable(
-                    "rsi.generic.error.machine_valid_failed", recipe.getId()));
-            forceChunkLoad(false);
-            return false;
+            return failStart("rsi.generic.error.machine_valid_failed", recipe.getId());
         }
         if (fluidHandler != null) {
             FluidStack tankFluid = fluidHandler.getFluidInTank(0);
-            boolean wrongExistingFluid = requiredInputFluid.isEmpty()
-                    ? !tankFluid.isEmpty()
+            boolean wrongFluid = requiredInputFluid.isEmpty() ? !tankFluid.isEmpty()
                     : requiredInputFluid.getFluid() == Fluids.WATER
                     ? !tankFluid.isEmpty() && tankFluid.getFluid() != Fluids.WATER
                     : !tankFluid.isEmpty();
-            if (wrongExistingFluid) {
-                CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.machine_valid_failed", recipe.getId()));
-                forceChunkLoad(false);
-                return false;
-            }
+            if (wrongFluid) return failStart("rsi.generic.error.machine_valid_failed", recipe.getId());
         }
-
-        // ── Ensure water is filled ──
-        if (fluidHandler == null) fluidHandler = getFluidHandler(be);
         if (fluidHandler != null && requiredWater > 0) {
             int current = getWaterAmount(fluidHandler);
-            if (current < requiredWater) {
-                if (!ensureWater(be, fluidHandler, requiredWater - current)) {
-                    forceChunkLoad(false);
-                    return false;
-                }
-            }
+            if (current < requiredWater && !ensureWater(be, fluidHandler, requiredWater - current)) return abortStart();
         }
 
         ownedInputFluid = FluidStack.EMPTY;
         pendingInputContainers = ItemStack.EMPTY;
         if (fluidHandler != null && inputFluidMaterial.requiresPlannedContainers()) {
-            int accepted = fluidHandler.fill(requiredInputFluid.copy(),
-                    IFluidHandler.FluidAction.SIMULATE);
-            if (accepted != requiredInputFluid.getAmount()) {
-                RsiCore.LOGGER.warn(
-                        "[RSI-Ferment] Tank rejected input fluid for recipe {}: accepted={} required={}",
-                        recipe.getId(), accepted, requiredInputFluid.getAmount());
-                forceChunkLoad(false);
-                return false;
-            }
-            int filled = fluidHandler.fill(requiredInputFluid.copy(),
-                    IFluidHandler.FluidAction.EXECUTE);
+            int accepted = fluidHandler.fill(requiredInputFluid.copy(), IFluidHandler.FluidAction.SIMULATE);
+            if (accepted != requiredInputFluid.getAmount()) return abortStart();
+            int filled = fluidHandler.fill(requiredInputFluid.copy(), IFluidHandler.FluidAction.EXECUTE);
             if (filled != requiredInputFluid.getAmount()) {
                 if (filled > 0) {
                     fluidHandler.drain(new FluidStack(requiredInputFluid.getFluid(), filled),
                             IFluidHandler.FluidAction.EXECUTE);
                 }
-                forceChunkLoad(false);
-                return false;
+                return abortStart();
             }
             ownedInputFluid = requiredInputFluid.copy();
             pendingInputContainers = inputFluidMaterial.emptyContainers();
             be.setChanged();
-            RsiCore.LOGGER.debug(
-                    "[RSI-Ferment] Filled planned input fluid: recipe={} fluid={} materials={} emptyContainers={}",
-                    recipe.getId(), requiredInputFluid, fluidMaterials, pendingInputContainers);
         }
 
-        // ── Place ingredients into slots ──
         ItemStack[] snapshot = new ItemStack[itemHandler.getContainerSize()];
-        for (int i = 0; i < snapshot.length; i++) {
-            snapshot[i] = itemHandler.getItem(i).copy();
-        }
+        for (int i = 0; i < snapshot.length; i++) snapshot[i] = itemHandler.getItem(i).copy();
 
-        insertedCount = 0;
-        insertedSample = ItemStack.EMPTY;
         placedInputs.clear();
         for (ItemStack mat : solidMaterials) {
             if (mat.isEmpty()) continue;
@@ -365,36 +215,21 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
                 }
             }
             if (!inserted) {
-                // Restore snapshot
-                RsiCore.LOGGER.warn(
-                        "[RSI-Ferment] No empty slot for input {} of recipe {}",
-                        single, recipe.getId());
-                for (int i = 0; i < snapshot.length; i++) {
-                    itemHandler.setItem(i, snapshot[i]);
-                }
-                rollbackOwnedInputFluid(fluidHandler);
-                notifyTile(be);
+                restoreSnapshot(itemHandler, snapshot, fluidHandler, be);
                 return false;
             }
-            insertedCount++;
             placedInputs.add(single.copy());
-            if (insertedSample.isEmpty()) insertedSample = single.copy();
         }
-        FermentationRecipeOutputs.Production production = FermentationRecipeOutputs.fromRecipe(
-                recipe, placedInputs.size());
+
+        FermentationRecipeOutputs.Production production = FermentationRecipeOutputs.fromRecipe(recipe, placedInputs.size());
         expectedProduction = !production.secondary().isEmpty() || production.primary().isEmpty()
-                ? null
-                : new ExpectedProduction(production.primary(), production.primary().getCount());
+                ? null : new ExpectedProduction(production.primary(), production.primary().getCount());
         if (expectedProduction == null) {
-            for (int i = 0; i < snapshot.length; i++) itemHandler.setItem(i, snapshot[i]);
-            rollbackOwnedInputFluid(fluidHandler);
-            notifyTile(be);
-            CraftChatNotifier.sendError(player, Component.translatable(
-                    "rsi.youkaishomecoming.ferment_unsafe_output", recipe.getId()));
-            forceChunkLoad(false);
-            return false;
+            restoreSnapshot(itemHandler, snapshot, fluidHandler, be);
+            return failStart("rsi.youkaishomecoming.ferment_unsafe_output", recipe.getId());
         }
-        setLidOpen(false); // close lid to start fermentation
+
+        setLidOpen(false);
         previousLidOpen = isLidOpen();
         sawSealedCraft = !previousLidOpen;
         progressStarted = false;
@@ -402,10 +237,20 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
         completionLatched = false;
         markCraftStarted();
         notifyTile(be);
-        RsiCore.LOGGER.debug("[RSI-Ferment] Started: recipe={} lidOpen={} inputs={} expected={}x{} time={}",
-                recipe.getId(), previousLidOpen, describeStacks(placedInputs),
-                expectedProduction.item().getHoverName().getString(), expectedProduction.count(), recipeTime);
         return true;
+    }
+
+    private boolean abortStart() { forceMachineChunk(myLevel, myPos, false); return false; }
+    private boolean failStart(String key, Object... args) {
+        CraftChatNotifier.sendError(player, Component.translatable(key, args));
+        return abortStart();
+    }
+
+    private void restoreSnapshot(SimpleContainer handler, ItemStack[] snapshot,
+                                 @Nullable IFluidHandler fluidHandler, BlockEntity be) {
+        for (int i = 0; i < snapshot.length; i++) handler.setItem(i, snapshot[i]);
+        rollbackOwnedInputFluid(fluidHandler);
+        notifyTile(be);
     }
 
     @Override
@@ -423,69 +268,44 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
         boolean lidOpen = isLidOpen();
         if (!lidOpen) sawSealedCraft = true;
 
-        int total = recipeTime > 0 ? recipeTime
-                : Reflect.<Integer>getField(be, "totalTime").orElse(-1);
-        int progress = Reflect.<Integer>getField(be, "recipeProgress").orElse(-1);
+        int total = recipeTime > 0 ? recipeTime : readIntField(be, -1, "totalTime");
+        int progress = readIntField(be, -1, "recipeProgress");
         if (progress > 0) {
             progressStarted = true;
             maxObservedProgress = Math.max(maxObservedProgress, progress);
         }
 
         boolean inputsRemain = containsPlacedInputs(handler, placedInputs);
-        boolean completeOutputPresent = hasCompleteExpectedOutput(handler)
+        boolean completeOutputPresent = hasCompleteExpectedOutput(handler, expectedProduction)
                 || hasExpectedOutputFluid(be);
         boolean reachedTotal = total > 0 && progress >= total;
         boolean resetAfterFullRun = progressStarted && total > 0
-                && maxObservedProgress >= Math.max(1, total - 1)
-                && progress == 0 && !inputsRemain;
-        boolean transformedWhileRunning = progressStarted && !inputsRemain
-                && completeOutputPresent;
-        boolean openedWithCompleteTransform = sawSealedCraft && !previousLidOpen
-                && lidOpen && !inputsRemain && completeOutputPresent;
+                && maxObservedProgress >= Math.max(1, total - 1) && progress == 0 && !inputsRemain;
+        boolean transformedWhileRunning = progressStarted && !inputsRemain && completeOutputPresent;
+        boolean openedWithCompleteTransform = sawSealedCraft && !previousLidOpen && lidOpen
+                && !inputsRemain && completeOutputPresent;
 
         if (shouldLatchCompletion(reachedTotal, resetAfterFullRun,
                 transformedWhileRunning, openedWithCompleteTransform)) {
             completionLatched = true;
-            String reason = reachedTotal ? "progress-total"
-                    : resetAfterFullRun ? "progress-reset"
-                    : transformedWhileRunning ? "running-transform"
-                    : "sealed-opened-transform";
-            RsiCore.LOGGER.debug(
-                    "[RSI-Ferment] Completion latched: recipe={} reason={} lidOpen={} progress={}/{} max={} slots={}",
-                    recipe.getId(), reason, lidOpen, progress, total, maxObservedProgress,
-                    describeContainer(handler));
             previousLidOpen = lidOpen;
             return doneObservation();
         }
-
         previousLidOpen = lidOpen;
         return workingObservation();
     }
 
     @Override public OperationOutputSource outputSource() {
-        return player -> OperationOutputSource.Handoff.physical(takeResults(player), outputContract());
+        return p -> OperationOutputSource.Handoff.physical(collectPhysicalResults(), outputContract());
     }
-
-    private List<ItemStack> takeResults(ServerPlayer player) {
-        return collectPhysicalResults();
-    }
-
-
-
 
     private List<ItemStack> collectPhysicalResults() {
-        if (!completionLatched) {
-            RsiCore.LOGGER.error("[RSI-Ferment] Refusing to collect before completion: recipe={}",
-                    recipe != null ? recipe.getId() : "unknown");
-            return List.of();
-        }
+        if (!completionLatched) return List.of();
         BlockEntity be = myLevel.getBlockEntity(myPos);
         if (be == null) return List.of();
         List<ItemStack> collected = new ArrayList<>();
-
         ItemStack fluidResult = collectFluidOutput(be);
         if (!fluidResult.isEmpty()) collected.add(fluidResult);
-
         SimpleContainer handler = getItemHandler(be);
         if (handler != null) {
             for (int i = 0; i < handler.getContainerSize(); i++) {
@@ -504,82 +324,51 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
         return List.copyOf(collected);
     }
 
-    /**
-     * Drain the output fluid from the tank and convert to bottled item form
-     * using YHK's fluid system (type.asStack()).
-     */
     private ItemStack collectFluidOutput(BlockEntity be) {
-        if (recipeOutputFluidField == null) return ItemStack.EMPTY;
-        try {
-            FluidStack outputFluid = (FluidStack) recipeOutputFluidField.get(recipe);
-            if (outputFluid == null || outputFluid.isEmpty()) return ItemStack.EMPTY;
-        } catch (Exception e) {
-            return ItemStack.EMPTY;
-        }
-
+        FluidStack outputFluid = recipeFluidField(recipe, "outputFluid");
+        if (outputFluid.isEmpty()) return ItemStack.EMPTY;
         IFluidHandler fh = getFluidHandler(be);
         if (fh == null) return ItemStack.EMPTY;
-
         FluidStack tankFluid = fh.getFluidInTank(0);
         if (tankFluid.isEmpty()) return ItemStack.EMPTY;
 
-        // Check if it's a YHFluid and can be bottled
-        if (YHKReflection.yhFluidClass == null
-                || !YHKReflection.yhFluidClass.isInstance(tankFluid.getFluid())
-                || yhFluidTypeField == null || holderAsStackMethod == null)
-            return ItemStack.EMPTY;
+        Object typeHolder = yhFluidHolder(tankFluid.getFluid());
+        if (typeHolder == null) return ItemStack.EMPTY;
+        int perBottle = yhHolderAmount(typeHolder);
+        if (perBottle <= 0) return ItemStack.EMPTY;
+        int bottles = tankFluid.getAmount() / perBottle;
+        if (bottles <= 0) return ItemStack.EMPTY;
 
-        try {
-            Object typeHolder = yhFluidTypeField.get(tankFluid.getFluid());
-            if (typeHolder == null) return ItemStack.EMPTY;
+        ItemStack result = yhHolderAsStack(typeHolder, bottles);
+        if (result.isEmpty()) return ItemStack.EMPTY;
 
-            int perBottle = holderAmountMethod != null
-                    ? (int) holderAmountMethod.invoke(typeHolder) : 250;
-            if (perBottle <= 0) return ItemStack.EMPTY;
-            int totalAmount = tankFluid.getAmount();
-            int bottles = totalAmount / perBottle;
-            if (bottles <= 0) return ItemStack.EMPTY;
-
-            ItemStack result = (ItemStack) holderAsStackMethod.invoke(typeHolder, bottles);
-            if (result == null || result.isEmpty()) return ItemStack.EMPTY;
-
-            int drainAmount = bottles * perBottle;
-            FluidStack simulated = fh.drain(new FluidStack(tankFluid.getFluid(), drainAmount),
-                    IFluidHandler.FluidAction.SIMULATE);
-            if (simulated.isEmpty() || simulated.getAmount() != drainAmount
-                    || simulated.getFluid() != tankFluid.getFluid()) return ItemStack.EMPTY;
-            FluidStack drained = fh.drain(new FluidStack(tankFluid.getFluid(), drainAmount),
-                    IFluidHandler.FluidAction.EXECUTE);
-            if (drained.isEmpty() || drained.getAmount() != drainAmount) return ItemStack.EMPTY;
-
-            be.setChanged();
-            RsiCore.LOGGER.debug("[RSI-Ferment] Collected fluid output: {}mb → {}",
-                    drained.getAmount(), result.getHoverName().getString());
-            return result;
-        } catch (Exception e) {
-            RsiCore.LOGGER.warn("[RSI-Ferment] collectFluidOutput failed", e);
+        int drainAmount = bottles * perBottle;
+        FluidStack simulated = fh.drain(new FluidStack(tankFluid.getFluid(), drainAmount), IFluidHandler.FluidAction.SIMULATE);
+        if (simulated.isEmpty() || simulated.getAmount() != drainAmount || simulated.getFluid() != tankFluid.getFluid()) {
             return ItemStack.EMPTY;
         }
+        FluidStack drained = fh.drain(new FluidStack(tankFluid.getFluid(), drainAmount), IFluidHandler.FluidAction.EXECUTE);
+        if (drained.isEmpty() || drained.getAmount() != drainAmount) return ItemStack.EMPTY;
+        be.setChanged();
+        return result;
     }
 
     @Override
     protected void clearMachineState(BlockEntity be, ServerPlayer player) {
         clearAndRefund();
-        forceChunkLoad(false);
+        forceMachineChunk(myLevel, myPos, false);
         resetFermentState();
     }
 
     @Override
     public void cleanup(@NotNull ServerPlayer player) {
-        forceChunkLoad(false);
+        forceMachineChunk(myLevel, myPos, false);
         clearAndRefund();
         resetFermentState();
     }
 
     private void resetFermentState() {
         craftDone = false;
-        insertedCount = 0;
-        insertedSample = ItemStack.EMPTY;
         placedInputs.clear();
         expectedProduction = null;
         sawSealedCraft = false;
@@ -589,27 +378,16 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
         previousLidOpen = true;
         requiredWater = 0;
         recipeTime = 0;
-        inputFluidMaterial = new FermentationRecipeOutputs.FluidMaterial(
-                FluidStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY, true);
+        inputFluidMaterial = emptyFluidMaterial();
         ownedInputFluid = FluidStack.EMPTY;
         pendingInputContainers = ItemStack.EMPTY;
         resetState();
     }
 
-    @Override
-    public BlockPos getMachinePos() { return myPos; }
-
-    @Nullable
-    @Override
-    public ExpectedProduction getExpectedProduction() {
-        return expectedProduction;
-    }
-
-    // -- plan helpers --
+    @Nullable @Override public ExpectedProduction getExpectedProduction() { return expectedProduction; }
 
     public static List<Component> getPlanWarnings(ServerPlayer player, Recipe<?> recipe,
-                                                @Nullable ResourceLocation dim,
-                                                @Nullable BlockPos pos) {
+                                                  @Nullable ResourceLocation dim, @Nullable BlockPos pos) {
         List<Component> warnings = new ArrayList<>();
         int water = readRecipeWater(recipe);
         if (water > 0 && !MachineWaterSupply.isFree("youkaishomecoming_ferment")) {
@@ -619,102 +397,37 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
         return warnings;
     }
 
-    // -- recipe accessors via public fields --
-
-    @SuppressWarnings("unchecked")
-    private List<Ingredient> getRecipeIngredients() {
-        try {
-            Field f = findFieldInHierarchy(recipe.getClass(), "ingredients");
-            if (f == null) return List.of();
-            f.setAccessible(true);
-            Object val = f.get(recipe);
-            if (val instanceof List) return (List<Ingredient>) val;
-        } catch (Exception e) {
-            RsiCore.LOGGER.warn("[RSI-Ferment] Recipe ingredients reflection failed", e);
-        }
-        return List.of();
-    }
-
-    private boolean hasRecipeOutputFluid() {
-        if (recipeOutputFluidField == null || recipe == null) return false;
-        try {
-            Object value = recipeOutputFluidField.get(recipe);
-            return value instanceof FluidStack fluid && !fluid.isEmpty();
-        } catch (Exception e) {
-            return false;
-        }
-    }
+    // ── Package-private pure logic helpers (tested directly) ────
 
     static boolean shouldLatchCompletion(boolean reachedTotal, boolean resetAfterFullRun,
-                                         boolean transformedWhileRunning,
-                                         boolean openedWithCompleteTransform) {
-        return reachedTotal || resetAfterFullRun || transformedWhileRunning
-                || openedWithCompleteTransform;
+                                         boolean transformedWhileRunning, boolean openedWithCompleteTransform) {
+        return reachedTotal || resetAfterFullRun || transformedWhileRunning || openedWithCompleteTransform;
     }
 
-    static boolean hasCompleteExpectedOutput(SimpleContainer handler,
-                                             ExpectedProduction expectedProduction) {
-        if (handler == null || expectedProduction == null) return false;
+    static boolean hasCompleteExpectedOutput(SimpleContainer handler, @Nullable ExpectedProduction expected) {
+        if (handler == null || expected == null) return false;
         int count = 0;
         for (int i = 0; i < handler.getContainerSize(); i++) {
             ItemStack stack = handler.getItem(i);
-            if (!stack.isEmpty() && ItemStack.isSameItem(stack, expectedProduction.item())) {
+            if (!stack.isEmpty() && ItemStack.isSameItem(stack, expected.item())) {
                 count += stack.getCount();
-                if (count >= expectedProduction.count()) return true;
+                if (count >= expected.count()) return true;
             }
         }
         return false;
-    }
-
-    private boolean hasCompleteExpectedOutput(SimpleContainer handler) {
-        return hasCompleteExpectedOutput(handler, expectedProduction);
-    }
-
-    private static String describeStacks(List<ItemStack> stacks) {
-        List<String> parts = new ArrayList<>();
-        for (ItemStack stack : stacks) {
-            if (stack != null && !stack.isEmpty()) {
-                parts.add(stack.getHoverName().getString() + "x" + stack.getCount());
-            }
-        }
-        return parts.toString();
-    }
-
-    private static String describeContainer(SimpleContainer handler) {
-        List<ItemStack> stacks = new ArrayList<>();
-        for (int i = 0; i < handler.getContainerSize(); i++) {
-            ItemStack stack = handler.getItem(i);
-            if (!stack.isEmpty()) stacks.add(stack.copy());
-        }
-        return describeStacks(stacks);
-    }
-
-    private boolean hasExpectedOutputFluid(BlockEntity be) {
-        if (!hasRecipeOutputFluid()) return false;
-        IFluidHandler handler = getFluidHandler(be);
-        if (handler == null) return false;
-        FluidStack actual = handler.getFluidInTank(0);
-        try {
-            FluidStack expected = (FluidStack) recipeOutputFluidField.get(recipe);
-            return expected != null && !expected.isEmpty() && !actual.isEmpty()
-                    && actual.getFluid() == expected.getFluid();
-        } catch (Exception e) {
-            return false;
-        }
     }
 
     static boolean containsPlacedInputs(SimpleContainer handler, List<ItemStack> placedInputs) {
         if (handler == null || placedInputs == null || placedInputs.isEmpty()) return false;
         List<ItemStack> remaining = new ArrayList<>();
         for (int i = 0; i < handler.getContainerSize(); i++) {
-            ItemStack stack = handler.getItem(i);
-            if (!stack.isEmpty()) remaining.add(stack.copy());
+            ItemStack s = handler.getItem(i);
+            if (!s.isEmpty()) remaining.add(s.copy());
         }
         for (ItemStack placed : placedInputs) {
             boolean matched = false;
             for (int i = 0; i < remaining.size(); i++) {
-                ItemStack current = remaining.get(i);
-                if (ItemStack.isSameItemSameTags(placed, current)) {
+                if (ItemStack.isSameItemSameTags(placed, remaining.get(i))) {
                     remaining.remove(i);
                     matched = true;
                     break;
@@ -725,17 +438,13 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
         return true;
     }
 
-    static List<ItemStack> takeMatchingMaterials(
-            List<ItemStack> pool, Ingredient ingredient, int count) {
-        if (pool == null || ingredient == null || ingredient.isEmpty() || count <= 0) {
-            return List.of();
-        }
+    static List<ItemStack> takeMatchingMaterials(List<ItemStack> pool, Ingredient ingredient, int count) {
+        if (pool == null || ingredient == null || ingredient.isEmpty() || count <= 0) return List.of();
         int remaining = count;
         List<ItemStack> taken = new ArrayList<>();
         for (ItemStack stack : pool) {
             if (remaining <= 0) break;
-            if (stack == null || stack.isEmpty()
-                    || !IngredientMatcher.test(ingredient, stack)) continue;
+            if (stack == null || stack.isEmpty() || !IngredientMatcher.test(ingredient, stack)) continue;
             int amount = Math.min(remaining, stack.getCount());
             taken.add(stack.copyWithCount(amount));
             stack.shrink(amount);
@@ -746,304 +455,41 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
 
     private static int countItems(List<ItemStack> stacks) {
         int count = 0;
-        for (ItemStack stack : stacks) {
-            if (stack != null && !stack.isEmpty()) count += stack.getCount();
-        }
+        for (ItemStack s : stacks) if (s != null && !s.isEmpty()) count += s.getCount();
         return count;
     }
 
-    private void rollbackOwnedInputFluid(@Nullable IFluidHandler fluidHandler) {
-        if (fluidHandler != null && !ownedInputFluid.isEmpty()) {
-            FluidStack current = fluidHandler.getFluidInTank(0);
+    private void rollbackOwnedInputFluid(@Nullable IFluidHandler fh) {
+        if (fh != null && !ownedInputFluid.isEmpty()) {
+            FluidStack current = fh.getFluidInTank(0);
             if (!current.isEmpty() && current.getFluid() == ownedInputFluid.getFluid()) {
                 int amount = Math.min(current.getAmount(), ownedInputFluid.getAmount());
-                if (amount > 0) {
-                    fluidHandler.drain(new FluidStack(current.getFluid(), amount),
-                            IFluidHandler.FluidAction.EXECUTE);
-                }
+                if (amount > 0) fh.drain(new FluidStack(current.getFluid(), amount), IFluidHandler.FluidAction.EXECUTE);
             }
         }
         ownedInputFluid = FluidStack.EMPTY;
         pendingInputContainers = ItemStack.EMPTY;
     }
 
-    /** If the recipe has an outputFluid field, convert it to the bottled item form. */
-    @Nullable
-    private ItemStack buildFluidOutputItem() {
-        if (recipeOutputFluidField == null) return ItemStack.EMPTY;
-        try {
-            FluidStack fs = (FluidStack) recipeOutputFluidField.get(recipe);
-            if (fs == null || fs.isEmpty()) return ItemStack.EMPTY;
-            // If it's a YHFluid, use type.asStack() for bottled form
-            if (YHKReflection.yhFluidClass != null
-                    && YHKReflection.yhFluidClass.isInstance(fs.getFluid())
-                    && yhFluidTypeField != null && holderAsStackMethod != null) {
-                Object holder = yhFluidTypeField.get(fs.getFluid());
-                if (holder != null) {
-                    int perBottle = holderAmountMethod != null
-                            ? (int) holderAmountMethod.invoke(holder) : 250;
-                    int bottles = fs.getAmount() / perBottle;
-                    if (bottles > 0)
-                        return (ItemStack) holderAsStackMethod.invoke(holder, bottles);
-                }
-            }
-        } catch (Exception e) {
-            RsiCore.LOGGER.warn("[RSI-Ferment] buildFluidOutputItem failed", e);
-        }
-        return ItemStack.EMPTY;
-    }
-
-    /** Find a field by name, traversing the class hierarchy. */
-    @Nullable
-    private static Field findFieldInHierarchy(Class<?> clazz, String name) {
-        Class<?> scan = clazz;
-        while (scan != null && scan != Object.class) {
-            try {
-                return scan.getDeclaredField(name);
-            } catch (NoSuchFieldException e) {
-                scan = scan.getSuperclass();
-            }
-        }
-        return null;
-    }
-
-    // -- reflection --
-
-    private static void probeReflection() {
-        if (reflectionProbed) return;
-        reflectionProbed = true;
-        if (YHKReflection.fermentationTankBEClass == null) {
-            RsiCore.LOGGER.warn("[RSI-Ferment] YHKReflection ferment probe not ready");
-            return;
-        }
-        try {
-            // FermentationTankBlockEntity.items
-            itemsField = findFieldInHierarchy(YHKReflection.fermentationTankBEClass, "items");
-            if (itemsField != null) itemsField.setAccessible(true);
-
-            // FluidItemTile.notifyTile()
-            if (YHKReflection.fluidItemTileClass != null) {
-                notifyTileMethod = YHKReflection.fluidItemTileClass.getMethod("notifyTile");
-                notifyTileMethod.setAccessible(true);
-                // getFluidHandler() — public on FluidItemTile
-                getFluidHandlerMethod = YHKReflection.fluidItemTileClass.getMethod("getFluidHandler");
-                getFluidHandlerMethod.setAccessible(true);
-            }
-
-            // FermentationTankBlock.OPEN -- public static BooleanProperty
-            if (YHKReflection.fermentationTankBlockClass != null) {
-                openPropertyField = YHKReflection.fermentationTankBlockClass.getDeclaredField("OPEN");
-                openPropertyField.setAccessible(true);
-            }
-
-            // SimpleFermentationRecipe fields
-            if (YHKReflection.simpleFermentationRecipeClass != null) {
-                recipeWaterField = findFieldInHierarchy(YHKReflection.simpleFermentationRecipeClass, "water");
-                if (recipeWaterField == null)
-                    recipeWaterField = findFieldInHierarchy(YHKReflection.simpleFermentationRecipeClass, "waterAmount");
-                if (recipeWaterField != null) recipeWaterField.setAccessible(true);
-
-                // SimpleFermentationRecipe uses inputFluid/outputFluid (FluidStack)
-                recipeInputFluidField = findFieldInHierarchy(YHKReflection.simpleFermentationRecipeClass, "inputFluid");
-                if (recipeInputFluidField != null) recipeInputFluidField.setAccessible(true);
-                recipeOutputFluidField = findFieldInHierarchy(YHKReflection.simpleFermentationRecipeClass, "outputFluid");
-                if (recipeOutputFluidField != null) recipeOutputFluidField.setAccessible(true);
-
-                recipeTimeField = findFieldInHierarchy(YHKReflection.simpleFermentationRecipeClass, "time");
-                if (recipeTimeField == null)
-                    recipeTimeField = findFieldInHierarchy(YHKReflection.simpleFermentationRecipeClass, "duration");
-                if (recipeTimeField != null) recipeTimeField.setAccessible(true);
-            }
-
-            RsiCore.LOGGER.debug("[RSI-Ferment] probeReflection: inputFluidField={} outputFluidField={} timeField={} waterField={}",
-                    recipeInputFluidField != null, recipeOutputFluidField != null,
-                    recipeTimeField != null, recipeWaterField != null);
-
-            // YHFluid custom container system
-            if (YHKReflection.yhFluidClass != null && YHKReflection.yhFluidHolderClass != null) {
-                yhFluidTypeField = YHKReflection.yhFluidClass.getField("type");
-                holderAmountMethod = YHKReflection.yhFluidHolderClass.getMethod("amount");
-                holderAsStackMethod = YHKReflection.yhFluidHolderClass.getMethod("asStack", int.class);
-            }
-        } catch (Exception e) {
-            RsiCore.LOGGER.warn("[RSI-Ferment] Reflection probe failed", e);
-        }
-    }
-
-    private static boolean isFermentationBE(BlockEntity be) {
-        probeReflection();
-        if (YHKReflection.fermentationTankBEClass != null && YHKReflection.fermentationTankBEClass.isAssignableFrom(be.getClass())) return true;
-        Class<?> clazz = be.getClass();
-        while (clazz != null) {
-            if (YHKReflection.fermentationTankBEClass != null && YHKReflection.fermentationTankBEClass.getName().equals(clazz.getName())) return true;
-            clazz = clazz.getSuperclass();
-        }
-        return false;
-    }
-
-    private static SimpleContainer getItemHandler(BlockEntity be) {
-        probeReflection();
-        if (itemsField != null) {
-            try {
-                Object val = itemsField.get(be);
-                if (val instanceof SimpleContainer sc) return sc;
-            } catch (Exception e) {
-                RsiCore.LOGGER.warn("[RSI-Fermentation] getItemHandler reflection failed", e);
-            }
-        }
-        // Fallback: getCapability
-        IItemHandler cap = be.getCapability(
-                ForgeCapabilities.ITEM_HANDLER)
-                .resolve().orElse(null);
-        if (cap instanceof SimpleContainer sc) return sc;
-        return null;
-    }
-
-    private static void notifyTile(BlockEntity be) {
-        if (notifyTileMethod != null) {
-            try {
-                notifyTileMethod.invoke(be);
-                return;
-            } catch (Exception e) {
-                RsiCore.LOGGER.warn("[RSI-Fermentation] notifyTile reflection failed", e);
-            }
-        }
-        be.setChanged();
-    }
-
-    private boolean isLidOpen() {
-        var state = myLevel.getBlockState(myPos);
-        if (openPropertyField != null) {
-            try {
-                Object prop = openPropertyField.get(null);
-                if (prop instanceof BooleanProperty bp && state.hasProperty(bp))
-                    return state.getValue(bp);
-            } catch (Exception e) {
-                RsiCore.LOGGER.warn("[RSI-Fermentation] isLidOpen reflection failed", e);
-            }
-        }
-        for (var prop : state.getProperties()) {
-            if (prop.getName().equalsIgnoreCase("open") && prop instanceof BooleanProperty bp)
-                return state.getValue(bp);
-        }
-        return false;
-    }
-
-    private void setLidOpen(boolean open) {
-        var state = myLevel.getBlockState(myPos);
-        if (openPropertyField != null) {
-            try {
-                Object prop = openPropertyField.get(null);
-                if (prop instanceof BooleanProperty bp && state.hasProperty(bp)) {
-                    myLevel.setBlock(myPos, state.setValue(bp, open), 3);
-                    return;
-                }
-            } catch (Exception e) {
-                RsiCore.LOGGER.warn("[RSI-Fermentation] setLidOpen reflection failed", e);
-            }
-        }
-        for (var prop : state.getProperties()) {
-            if (prop.getName().equalsIgnoreCase("open") && prop instanceof BooleanProperty bp) {
-                myLevel.setBlock(myPos, state.setValue(bp, open), 3);
-                return;
-            }
-        }
-    }
-
-    // -- water / fluid helpers --
-
-    private static int readRecipeWater(Recipe<?> recipe) {
-        probeReflection();
-        if (recipeWaterField != null) {
-            try { return (int) recipeWaterField.get(recipe); } catch (Exception e) { /* fall through */ }
-        }
-        // SimpleFermentationRecipe: inputFluid (FluidStack)
-        if (recipeInputFluidField != null) {
-            try {
-                FluidStack fs = (FluidStack) recipeInputFluidField.get(recipe);
-                if (fs != null && !fs.isEmpty()) {
-                    Fluid fluid = fs.getFluid();
-                    // Check vanilla water first, then name-based for YHFluid
-                    if (fluid == Fluids.WATER || (fluid != null && (
-                            fluid.getFluidType().toString().contains("water")
-                            || fluid.getFluidType().toString().contains("WATER")))) {
-                        return fs.getAmount();
-                    }
-                    RsiCore.LOGGER.debug("[RSI-Ferment] readRecipeWater: inputFluid present but not water: fluid={} amount={}",
-                            fluid != null ? fluid.getFluidType().toString() : "null", fs.getAmount());
-                }
-            } catch (Exception e) {
-                RsiCore.LOGGER.debug("[RSI-Ferment] readRecipeWater: inputFluid read failed", e);
-            }
-        }
-        // Fallback: try via getter method
-        try {
-            Method m = recipe.getClass().getMethod("getWater");
-            return (int) m.invoke(recipe);
-        } catch (Exception e2) { /* fall through */ }
-        try {
-            Method m = recipe.getClass().getMethod("getWaterAmount");
-            return (int) m.invoke(recipe);
-        } catch (Exception e3) { /* fall through */ }
-        return 0;
-    }
-
-    private static int readRecipeTime(Recipe<?> recipe) {
-        probeReflection();
-        if (recipeTimeField != null) {
-            try { return (int) recipeTimeField.get(recipe); } catch (Exception e) { /* fall through */ }
-        }
-        try {
-            Method m = recipe.getClass().getMethod("getTime");
-            return (int) m.invoke(recipe);
-        } catch (Exception e2) { /* fall through */ }
-        return 0;
-    }
-
-    /** Get fluid handler from a FluidItemTile BE. */
-    private static IFluidHandler getFluidHandler(BlockEntity be) {
-        probeReflection();
-        if (getFluidHandlerMethod != null) {
-            try { return (IFluidHandler) getFluidHandlerMethod.invoke(be); }
-            catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Ferment] getFluidHandler reflection failed", e); }
-        }
-        return be.getCapability(ForgeCapabilities.FLUID_HANDLER)
-                .resolve().orElse(null);
-    }
-
-    /** Get current water amount in the fluid tank (mb). */
-    private static int getWaterAmount(IFluidHandler fluidHandler) {
-        FluidStack fluid = fluidHandler.getFluidInTank(0);
-        if (fluid.isEmpty()) return 0;
-        if (fluid.getFluid() == Fluids.WATER) return fluid.getAmount();
-        // YHFluid check — YHFluid has a 'type' field (IYHFluidHolder)
-        if (YHKReflection.yhFluidClass != null && YHKReflection.yhFluidClass.isInstance(fluid.getFluid())
-                && yhFluidTypeField != null) {
-            try {
-                Object typeHolder = yhFluidTypeField.get(fluid.getFluid());
-                if (typeHolder != null) {
-                    // Check if this fluid type represents water by registry name
-                    ResourceLocation key = BuiltInRegistries.FLUID.getKey(fluid.getFluid());
-                    if (key != null && key.getPath().contains("water")) return fluid.getAmount();
-                }
-            } catch (Exception ignored) { /* fall through */ }
-        }
-        return 0; // non-water fluid
+    private boolean hasExpectedOutputFluid(BlockEntity be) {
+        FluidStack expected = recipeFluidField(recipe, "outputFluid");
+        if (expected.isEmpty()) return false;
+        IFluidHandler handler = getFluidHandler(be);
+        if (handler == null) return false;
+        FluidStack actual = handler.getFluidInTank(0);
+        return !actual.isEmpty() && actual.getFluid() == expected.getFluid();
     }
 
     private boolean ensureWater(BlockEntity be, IFluidHandler fluidHandler, int deficitMb) {
         if (storageEndpoint() == null) {
             setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
         }
-        if (storageEndpoint() == null && storageEndpoint() == null) {
-            RsiCore.LOGGER.warn("[RSI-Ferment] No network, cannot get water");
+        if (storageEndpoint() == null) {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.youkaishomecoming.ferment_water_warning"));
             return false;
         }
-
-        int filled = MachineWaterSupply.fill(materialAccess(), "youkaishomecoming_ferment", fluidHandler, deficitMb,
-                storageEndpoint(), player);
-        if (filled == deficitMb) {
+        if (MachineWaterSupply.fill(materialAccess(), "youkaishomecoming_ferment",
+                fluidHandler, deficitMb, storageEndpoint(), player) == deficitMb) {
             be.setChanged();
             return true;
         }
@@ -1051,176 +497,159 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
         return false;
     }
 
-    /** Get the mb amount per water bottle from YHFluid system. */
-    private static int getYHWaterBottleAmount() {
-        // Look up vanilla water from the Forge fluid registry; if YHK wraps it
-        // in a YHFluid, read type.amount() from there.
-        Fluid waterFluid =
-                BuiltInRegistries.FLUID.get(
-                        new ResourceLocation("water"));
-        if (waterFluid == null || waterFluid == Fluids.EMPTY) return 0;
-        if (YHKReflection.yhFluidClass != null
-                && YHKReflection.yhFluidClass.isInstance(waterFluid)
-                && yhFluidTypeField != null && holderAmountMethod != null) {
-            try {
-                Object holder = yhFluidTypeField.get(waterFluid);
-                if (holder != null) return (int) holderAmountMethod.invoke(holder);
-            } catch (Exception e) {
-                RsiCore.LOGGER.warn("[RSI-Ferment] getYHWaterBottleAmount failed", e);
-            }
-        }
-        return 250; // default: YHK bottles hold 250mb
-    }
-
-    private static ItemStack findWaterHolder(CraftStorageEndpoint endpoint,
-                                             ServerPlayer player) {
-        var snapshot = endpoint.snapshot(player).snapshot().orElse(null);
-        if (snapshot == null) return ItemStack.EMPTY;
-        for (var entry : snapshot.items()) {
-            ItemStack stack = entry.stack();
-            if (stack.isEmpty()) continue;
-            if (stack.is(Items.WATER_BUCKET)
-                    || stack.is(Items.POTION)) return stack;
-            if (YHKReflection.yhFluidHolderClass != null
-                    && YHKReflection.yhFluidHolderClass.isInstance(stack.getItem())) {
-                try {
-                    Method getFluid = stack.getItem().getClass().getMethod("getFluid");
-                    Object fluid = getFluid.invoke(stack.getItem());
-                    if (fluid != null && YHKReflection.yhFluidClass != null
-                            && YHKReflection.yhFluidClass.isInstance(fluid)
-                            && yhFluidTypeField != null && yhFluidTypeField.get(fluid) != null) {
-                        return stack;
-                    }
-                } catch (Exception ignored) { }
-            }
-        }
-        return ItemStack.EMPTY;
-    }
-
-    /** Get the empty container returned when using a fluid holder. */
-    private static ItemStack getYHWaterEmptyContainer(ItemStack holder) {
-        if (holder.is(Items.WATER_BUCKET))
-            return new ItemStack(Items.BUCKET);
-        if (holder.is(Items.POTION))
-            return new ItemStack(Items.GLASS_BOTTLE);
-        // YHK fluid holders expose their real empty container directly.
-        if (yhFluidTypeField != null && holderAsStackMethod != null
-                && YHKReflection.yhFluidHolderClass != null
-                && YHKReflection.yhFluidHolderClass.isInstance(holder.getItem())) {
-            try {
-                Method getFluid = holder.getItem().getClass().getMethod("getFluid");
-                Object fluid = getFluid.invoke(holder.getItem());
-                if (fluid != null && YHKReflection.yhFluidClass != null
-                        && YHKReflection.yhFluidClass.isInstance(fluid)) {
-                    Object typeHolder = yhFluidTypeField.get(fluid);
-                    if (typeHolder != null) {
-                        Method containerMethod = YHKReflection.yhFluidHolderClass.getMethod(
-                                "getContainer");
-                        Object container = containerMethod.invoke(typeHolder);
-                        if (container instanceof Item item
-                                && item != Items.AIR) {
-                            return new ItemStack(item);
-                        }
-                    }
-                }
-            } catch (Exception ignored) { /* fall through */ }
-        }
-        return ItemStack.EMPTY;
-    }
-
-    // -- cleanup --
-
     private void clearAndRefund() {
         if (!myLevel.hasChunkAt(myPos)) return;
         BlockEntity be = myLevel.getBlockEntity(myPos);
         if (be == null || !isFermentationBE(be)) return;
 
-        // Planned non-water input belongs to the shared graph ledger. On graph
-        // rollback, drain machine state and let that ledger restore the original
-        // filled containers; refunding both would duplicate them.
-        {
-            IFluidHandler fh = getFluidHandler(be);
-            if (fh != null) {
-                FluidStack tankFluid = fh.getFluidInTank(0);
-                if (!tankFluid.isEmpty()) {
-                    if (usingSharedLedger && !ownedInputFluid.isEmpty()) {
-                        fh.drain(tankFluid.copy(), IFluidHandler.FluidAction.EXECUTE);
-                        be.setChanged();
-                        tankFluid = FluidStack.EMPTY;
-                    }
-                }
-                if (!tankFluid.isEmpty()) {
-                    boolean isYH = YHKReflection.yhFluidClass != null
-                            && YHKReflection.yhFluidClass.isInstance(tankFluid.getFluid());
-
-                    if (isYH && yhFluidTypeField != null && holderAsStackMethod != null) {
-                        // YHFluid — refund as bottled items via type.asStack()
-                        try {
-                            Object typeHolder = yhFluidTypeField.get(tankFluid.getFluid());
-                            if (typeHolder != null) {
-                                int holderAmt = holderAmountMethod != null
-                                        ? (int) holderAmountMethod.invoke(typeHolder) : 250;
-                                if (tankFluid.getAmount() >= holderAmt) {
-                                    int bottles = tankFluid.getAmount() / holderAmt;
-                                    FluidStack drained = fh.drain(
-                                            new FluidStack(tankFluid.getFluid(), bottles * holderAmt),
-                                            IFluidHandler.FluidAction.EXECUTE);
-                                    if (!drained.isEmpty()) {
-                                        ItemStack refundStack = (ItemStack) holderAsStackMethod.invoke(
-                                                typeHolder, drained.getAmount() / holderAmt);
-                                        if (!refundStack.isEmpty()) refund(refundStack);
-                                    }
-                                }
-                            }
-                        } catch (Exception e) {
-                            RsiCore.LOGGER.warn("[RSI-Ferment] Fluid refund failed", e);
+        IFluidHandler fh = getFluidHandler(be);
+        if (fh != null) {
+            FluidStack tankFluid = fh.getFluidInTank(0);
+            if (!tankFluid.isEmpty() && usingSharedLedger && !ownedInputFluid.isEmpty()) {
+                fh.drain(tankFluid.copy(), IFluidHandler.FluidAction.EXECUTE);
+                be.setChanged();
+                tankFluid = FluidStack.EMPTY;
+            }
+            if (!tankFluid.isEmpty()) {
+                Object typeHolder = yhFluidHolder(tankFluid.getFluid());
+                if (typeHolder != null) {
+                    int holderAmt = yhHolderAmount(typeHolder);
+                    if (holderAmt > 0 && tankFluid.getAmount() >= holderAmt) {
+                        int bottles = tankFluid.getAmount() / holderAmt;
+                        FluidStack drained = fh.drain(new FluidStack(tankFluid.getFluid(), bottles * holderAmt),
+                                IFluidHandler.FluidAction.EXECUTE);
+                        if (!drained.isEmpty()) {
+                            ItemStack refundStack = yhHolderAsStack(typeHolder, drained.getAmount() / holderAmt);
+                            if (!refundStack.isEmpty()) refundToStorageOrPlayer(refundStack);
                         }
                     }
-                    be.setChanged();
                 }
+                be.setChanged();
             }
         }
-
-        // Refund items from handler slots
-        {
-            SimpleContainer handler = getItemHandler(be);
-            if (handler != null) {
-                for (int i = 0; i < handler.getContainerSize(); i++) {
-                    ItemStack s = handler.removeItem(i, 64);
-                    if (!s.isEmpty() && !usingSharedLedger) refund(s);
-                }
+        SimpleContainer handler = getItemHandler(be);
+        if (handler != null) {
+            for (int i = 0; i < handler.getContainerSize(); i++) {
+                ItemStack s = handler.removeItem(i, 64);
+                if (!s.isEmpty() && !usingSharedLedger) refundToStorageOrPlayer(s);
             }
         }
         notifyTile(be);
     }
 
-    /** Get a water bottle stack using YHK fluid system. */
-    private static ItemStack getYHWaterAsStack(int count) {
-        Fluid waterFluid =
-                BuiltInRegistries.FLUID.get(
-                        new ResourceLocation("water"));
-        if (waterFluid != null && waterFluid != Fluids.EMPTY
-                && YHKReflection.yhFluidClass != null
-                && YHKReflection.yhFluidClass.isInstance(waterFluid)
-                && yhFluidTypeField != null && holderAsStackMethod != null) {
-            try {
-                Object holder = yhFluidTypeField.get(waterFluid);
-                if (holder != null)
-                    return (ItemStack) holderAsStackMethod.invoke(holder, count);
-            } catch (Exception e) {
-                RsiCore.LOGGER.debug("[RSI-Ferment] getYHWaterAsStack failed", e);
+    // ── MethodHandle-backed YHK fermentation accessors ──────────
+
+    @SuppressWarnings("unchecked")
+    private List<Ingredient> getRecipeIngredients() {
+        Object val = Reflect.read(Reflect.getterHandle(recipe.getClass(), "ingredients"), recipe);
+        return val instanceof List<?> list ? (List<Ingredient>) list : List.of();
+    }
+
+    private static FluidStack recipeFluidField(@Nullable Recipe<?> recipe, String name) {
+        if (recipe == null) return FluidStack.EMPTY;
+        Object val = Reflect.read(Reflect.getterHandle(recipe.getClass(), name), recipe);
+        return val instanceof FluidStack fs ? fs : FluidStack.EMPTY;
+    }
+
+    private static boolean isFermentationBE(BlockEntity be) {
+        Class<?> expected = YHKReflection.fermentationTankBEClass;
+        if (expected == null) return false;
+        if (expected.isAssignableFrom(be.getClass())) return true;
+        for (Class<?> c = be.getClass(); c != null; c = c.getSuperclass()) {
+            if (expected.getName().equals(c.getName())) return true;
+        }
+        return false;
+    }
+
+    @Nullable private static SimpleContainer getItemHandler(BlockEntity be) {
+        Object val = Reflect.read(Reflect.getterHandle(be.getClass(), "items"), be);
+        if (val instanceof SimpleContainer sc) return sc;
+        IItemHandler cap = be.getCapability(ForgeCapabilities.ITEM_HANDLER).resolve().orElse(null);
+        return cap instanceof SimpleContainer sc ? sc : null;
+    }
+
+    private static void notifyTile(BlockEntity be) {
+        MethodHandle mh = Reflect.methodHandle(be.getClass(), "notifyTile");
+        if (mh != null) { Reflect.call(mh, be); return; }
+        be.setChanged();
+    }
+
+    @Nullable private BooleanProperty openProperty(BlockState state) {
+        if (YHKReflection.fermentationTankBlockClass != null) {
+            Object prop = Reflect.read(Reflect.getterHandle(YHKReflection.fermentationTankBlockClass, "OPEN"), null);
+            if (prop instanceof BooleanProperty bp && state.hasProperty(bp)) return bp;
+        }
+        for (var prop : state.getProperties()) {
+            if (prop.getName().equalsIgnoreCase("open") && prop instanceof BooleanProperty bp) return bp;
+        }
+        return null;
+    }
+
+    private boolean isLidOpen() {
+        BlockState state = myLevel.getBlockState(myPos);
+        BooleanProperty bp = openProperty(state);
+        return bp != null && state.getValue(bp);
+    }
+
+    private void setLidOpen(boolean open) {
+        BlockState state = myLevel.getBlockState(myPos);
+        BooleanProperty bp = openProperty(state);
+        if (bp != null) myLevel.setBlock(myPos, state.setValue(bp, open), 3);
+    }
+
+    private static int readRecipeWater(Recipe<?> recipe) {
+        Object water = Reflect.read(Reflect.getterHandle(recipe.getClass(), "water"), recipe);
+        if (water == null) water = Reflect.read(Reflect.getterHandle(recipe.getClass(), "waterAmount"), recipe);
+        if (water instanceof Integer n) return n;
+        FluidStack fs = recipeFluidField(recipe, "inputFluid");
+        if (!fs.isEmpty()) {
+            Fluid fluid = fs.getFluid();
+            if (fluid == Fluids.WATER || (fluid != null
+                    && fluid.getFluidType().toString().toLowerCase().contains("water"))) {
+                return fs.getAmount();
             }
         }
-        return new ItemStack(Items.POTION);
+        Object fromGetter = Reflect.call(Reflect.methodHandle(recipe.getClass(), "getWater"), recipe);
+        if (fromGetter == null) fromGetter = Reflect.call(Reflect.methodHandle(recipe.getClass(), "getWaterAmount"), recipe);
+        return fromGetter instanceof Integer n ? n : 0;
     }
 
-    private void refund(ItemStack stack) {
-        ItemStack leftover = insertIntoStorage(player, stack, false);
-        if (!leftover.isEmpty() && player != null)
-            ItemHandlerHelper.giveItemToPlayer(player, leftover);
+    private static int readRecipeTime(Recipe<?> recipe) {
+        Object t = Reflect.read(Reflect.getterHandle(recipe.getClass(), "time"), recipe);
+        if (t == null) t = Reflect.read(Reflect.getterHandle(recipe.getClass(), "duration"), recipe);
+        if (t == null) t = Reflect.call(Reflect.methodHandle(recipe.getClass(), "getTime"), recipe);
+        return t instanceof Integer n ? n : 0;
     }
 
-    private void forceChunkLoad(boolean load) {
-        forceMachineChunk(myLevel, myPos, load);
+    @Nullable private static IFluidHandler getFluidHandler(BlockEntity be) {
+        Object val = Reflect.call(Reflect.methodHandle(be.getClass(), "getFluidHandler"), be);
+        if (val instanceof IFluidHandler fh) return fh;
+        return be.getCapability(ForgeCapabilities.FLUID_HANDLER).resolve().orElse(null);
+    }
+
+    @Nullable private static Object yhFluidHolder(Fluid fluid) {
+        if (YHKReflection.yhFluidClass == null || !YHKReflection.yhFluidClass.isInstance(fluid)) return null;
+        return Reflect.read(Reflect.getterHandle(fluid.getClass(), "type"), fluid);
+    }
+
+    private static int yhHolderAmount(Object holder) {
+        Object val = Reflect.call(Reflect.methodHandle(holder.getClass(), "amount"), holder);
+        return val instanceof Integer n ? n : 250;
+    }
+
+    private static ItemStack yhHolderAsStack(Object holder, int count) {
+        Object val = Reflect.callWithArgs(Reflect.methodHandle(holder.getClass(), "asStack", int.class), holder, count);
+        return val instanceof ItemStack s ? s : ItemStack.EMPTY;
+    }
+
+    private static int getWaterAmount(IFluidHandler fh) {
+        FluidStack fluid = fh.getFluidInTank(0);
+        if (fluid.isEmpty()) return 0;
+        if (fluid.getFluid() == Fluids.WATER) return fluid.getAmount();
+        if (yhFluidHolder(fluid.getFluid()) != null) {
+            ResourceLocation key = BuiltInRegistries.FLUID.getKey(fluid.getFluid());
+            if (key != null && key.getPath().contains("water")) return fluid.getAmount();
+        }
+        return 0;
     }
 }
