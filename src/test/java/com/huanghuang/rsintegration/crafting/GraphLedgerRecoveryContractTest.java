@@ -168,6 +168,38 @@ class GraphLedgerRecoveryContractTest extends BootstrapTest {
     }
 
     @Test
+    void largeGraphOutputKeepsItsFullQuantityThroughSettlementAndRecovery() throws Exception {
+        var fixture = new Fixture();
+        fixture.broker.drainAvailableProducerAssets();
+        var stack = tagged("bulk", Integer.MAX_VALUE - 3);
+        var key = MaterialKey.of(stack);
+        var source = new MaterialSource.ProducerOutput(new OutputPortId(PRODUCER, 0));
+        fixture.broker.publishActual(source, key, stack);
+        fixture.broker.publishActual(source, key, stack.copyWithCount(12));
+        var separate = tagged("separate", 5);
+        fixture.broker.publishActual(source, MaterialKey.of(separate), separate);
+
+        var recovery = new CraftItemRecovery();
+        var server = fixture.player.server;
+        when(server.getPlayerList()).thenReturn(mock(PlayerList.class));
+        try (var savedData = mockStatic(CraftItemRecovery.class)) {
+            savedData.when(() -> CraftItemRecovery.get(server)).thenReturn(recovery);
+            fixture.chain.abortOffline("test bulk output recovery");
+        }
+
+        var outputs = fixture.chain.recoveryFinalOutputs();
+        assertEquals(List.of(Integer.MAX_VALUE, 9), outputs.stream()
+                .filter(output -> ItemStack.isSameItemSameTags(stack, output))
+                .map(ItemStack::getCount).toList());
+        assertEquals(5, outputs.stream().filter(output -> ItemStack.isSameItemSameTags(separate, output))
+                .mapToLong(ItemStack::getCount).sum());
+        var saved = recovery.save(new CompoundTag()).getList("pending", Tag.TAG_COMPOUND);
+        assertEquals((long) Integer.MAX_VALUE + 14, IntStream.range(0, saved.size())
+                .mapToLong(index -> saved.getCompound(index).getInt("amount")).sum());
+        assertTrue(fixture.broker.drainAvailableProducerAssets().isEmpty());
+    }
+
+    @Test
     void unknownFinalDeliveryIsAuditedButOtherSettledOutputStillArrives() throws Exception {
         var fixture = new Fixture();
         when(fixture.player.getName()).thenReturn(Component.literal("tester"));

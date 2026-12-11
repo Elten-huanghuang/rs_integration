@@ -1,4 +1,5 @@
 package com.huanghuang.rsintegration.crafting.runtime;
+
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
 import com.huanghuang.rsintegration.crafting.MaterialLocks;
@@ -21,6 +22,7 @@ import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.util.CraftLogContext;
+import com.huanghuang.rsintegration.util.ItemStackUtils;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -266,7 +268,7 @@ public final class FlatCraftExecutor {
     private static void publishOutput(ItemStack result, ServerPlayer online,
                                       List<ItemStack> workingInventory, Context context) {
         if (!result.isEmpty()) {
-            addToInventory(workingInventory, result);
+            ItemStackUtils.mergeIntoVirtualInventory(workingInventory, result);
             context.host().onCrafted(result);
             ExternalItemProgressHooks.enqueueCrafted(online, result);
         }
@@ -278,19 +280,8 @@ public final class FlatCraftExecutor {
         if (context.catalystState() != null) context.catalystState().record(specs, consumed, remainders);
         for (ItemStack remainder : remainders) {
             int remainderExecutions = IngredientMatcher.remainderExecutions(remainder, specs, 1);
-            addToInventory(workingInventory, remainder.copyWithCount(
+            ItemStackUtils.mergeIntoVirtualInventory(workingInventory, remainder.copyWithCount(
                     SaturatingLongMath.clampToInt((long) remainder.getCount() * remainderExecutions)));
         }
-    }
-
-    private static void addToInventory(List<ItemStack> inventory, ItemStack stack) {
-        if (stack == null || stack.isEmpty()) return;
-        for (ItemStack existing : inventory) {
-            if (ItemStack.isSameItemSameTags(existing, stack)) {
-                existing.grow(stack.getCount());
-                return;
-            }
-        }
-        inventory.add(stack.copy());
     }
 }

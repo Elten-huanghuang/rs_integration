@@ -151,6 +151,7 @@ public abstract class DiskManipulatorThroughputMixin {
         UUID owner = node.getOwner() != null ? node.getOwner() : disk.getOwner();
         int maxItems = RSStorageConfig.diskManipulatorMaxItemsPerOperation();
         if (disk instanceof UnifiedBoundDisk<?> unified) {
+            if (!unified.ready()) return Step.STOP;
             ResourceTable table = unified.table();
             int size = table.size();
             if (size == 0) return Step.STOP;
@@ -321,6 +322,7 @@ public abstract class DiskManipulatorThroughputMixin {
         UUID owner = node.getOwner() != null ? node.getOwner() : disk.getOwner();
         int maxItems = RSStorageConfig.diskManipulatorMaxItemsPerOperation();
         if (disk instanceof UnifiedBoundDisk<?> unified) {
+            if (!unified.ready()) return Step.STOP;
             ResourceTable table = unified.table();
             int size = table.size();
             if (size == 0) return Step.STOP;

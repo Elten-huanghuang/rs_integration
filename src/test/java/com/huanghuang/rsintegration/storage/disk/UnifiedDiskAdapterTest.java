@@ -468,6 +468,33 @@ class UnifiedDiskAdapterTest extends BootstrapTest {
         verify(level, never()).getBlockEntity(any());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"removed", "replaced", "unloaded", "identity"})
+    void mountedViewRejectsAccessAfterSameTickInvalidation(String change) throws Exception {
+        setup();
+        when(server.getTickCount()).thenReturn(42);
+        var core = manager.entry(root.id()).core;
+        var diamond = new ItemStack(Items.DIAMOND, 1);
+        core.insertItem(diamond, 17, true);
+        var disk = new UnifiedBoundDisk<ItemStack>(lease(), core, FrozenKey.Kind.ITEM);
+        assertEquals(17, disk.getStored());
+        ItemStack original = current.get();
+        switch (change) {
+            case "removed" -> when(blocks.get(BlockPos.ZERO).isRemoved()).thenReturn(true);
+            case "replaced" -> blocks.put(BlockPos.ZERO, mock(BlockEntity.class));
+            case "unloaded" -> when(chunks.getChunkNow(0, 0)).thenReturn(null);
+            case "identity" -> ((UnifiedDiskItem) original.getItem())
+                    .setIdentity(original, UUID.randomUUID(), root.worldId());
+            default -> fail(change);
+        }
+        assertSame(original, current.get());
+        assertTrue(disk.extract(diamond, 1, IComparer.COMPARE_NBT, Action.PERFORM).isEmpty());
+        assertEquals(1, disk.insert(diamond, 1, Action.PERFORM).getCount());
+        assertTrue(disk.getStacks().isEmpty());
+        assertEquals(17, core.items.total());
+        verify(level, never()).getBlockEntity(any());
+    }
+
     @Test void deferredMountKeepsGraceForMissingBlockEntityButGivesUpOnRemovedDrive() throws Exception {
         setup();
         AtomicInteger retries = new AtomicInteger();

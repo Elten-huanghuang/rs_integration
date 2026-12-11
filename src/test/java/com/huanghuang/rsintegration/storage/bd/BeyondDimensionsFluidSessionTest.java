@@ -5,6 +5,7 @@ import com.huanghuang.rsintegration.ModItems;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.storage.StorageBackendId;
 import com.huanghuang.rsintegration.storage.StorageDiagnosticCode;
+import com.huanghuang.rsintegration.storage.StorageFluidKey;
 import com.huanghuang.rsintegration.storage.StorageOperationStatus;
 import com.huanghuang.rsintegration.storage.StoragePermission;
 import com.huanghuang.rsintegration.storage.StoragePermissionResult;
@@ -27,6 +28,8 @@ import net.minecraftforge.registries.RegistryObject;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 
 import java.lang.reflect.Field;
@@ -118,6 +121,33 @@ class BeyondDimensionsFluidSessionTest extends BootstrapTest {
         ItemStack remainder = inserted.remainder().orElseThrow();
         assertEquals(500, remainder.getCount());
         assertTrue(FluidTokenItem.fluid(remainder).isFluidEqual(water));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void longFluidExtractionReturnsEverythingDebitedWithoutUnboundedChunks(boolean overCallLimit) {
+        FluidStack water = water("large", 1);
+        StorageFluidKey key = StorageFluidKey.fromStack(BD, water);
+        long expected = overCallLimit ? 1024L * Integer.MAX_VALUE : (long) Integer.MAX_VALUE + 5000;
+        long request = overCallLimit ? Long.MAX_VALUE : expected;
+        long initial = expected + 7000;
+        storage.insert(new FluidStackKey(water), initial, false);
+        storage.insert(new FluidStackKey(water("other", 1)), 750, false);
+
+        var simulated = session.extractFluidExact(player, key, request, true);
+        assertEquals(expected, simulated.transferredAmountExact().orElseThrow());
+        assertEquals(initial, count(water));
+
+        var performed = session.extractFluidExact(player, key, request, false);
+        assertEquals(request, performed.requestedAmount());
+        assertEquals(overCallLimit ? StorageOperationStatus.PARTIAL : StorageOperationStatus.SUCCESS,
+                performed.status());
+        assertEquals(expected, performed.transferredAmountExact().orElseThrow());
+        assertEquals(expected, performed.transferredFluids().stream().mapToLong(FluidStack::getAmount).sum());
+        assertEquals(overCallLimit ? 1024 : 2, performed.transferredFluids().size());
+        assertTrue(performed.transferredFluids().stream().allMatch(water::isFluidEqual));
+        assertEquals(initial - expected, count(water));
+        assertEquals(750, count(water("other", 1)));
     }
 
     @Test void deniedAccessAndOversizedRequestsDoNotMutateStorage() {

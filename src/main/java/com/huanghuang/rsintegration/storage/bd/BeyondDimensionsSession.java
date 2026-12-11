@@ -485,10 +485,12 @@ public final class BeyondDimensionsSession implements StorageSession {
                     boolean.class,
                     boolean.class
             );
+            // 先限制实际扣量，保证取出的每一份流体都能放进有界回执。
+            long request = Math.min(amount, StorageFluidChunks.MAX_AMOUNT_PER_CALL);
             Object got = extract.invoke(
-                    nativeStorage, nativeKey, amount, simulate, false);
+                    nativeStorage, nativeKey, request, simulate, false);
             long transferred = BeyondDimensionsReflection.amount(got);
-            if (transferred < 0L || transferred > amount) {
+            if (transferred < 0L || transferred > request) {
                 return StorageFluidOperationResult.failedExtraction(
                         mode(simulate), amount,
                         StorageOperationStatus.INVALID_RESPONSE,
@@ -501,18 +503,18 @@ public final class BeyondDimensionsSession implements StorageSession {
             }
             FluidStack fluid = BeyondDimensionsReflection.fluidStack(
                     BeyondDimensionsReflection.key(got));
-            fluid.setAmount((int) Math.min(Integer.MAX_VALUE, transferred));
             StorageFluidKey actual = StorageFluidKey.fromStack(
                     reference.backendId(), fluid);
+            List<FluidStack> extracted = StorageFluidChunks.split(fluid, transferred);
             if (!key.equals(actual)) {
                 return StorageFluidOperationResult.failedExtraction(
                         mode(simulate), amount,
                         StorageOperationStatus.INVALID_RESPONSE,
-                        List.of(), List.of(fluid),
+                        List.of(), extracted,
                         StorageDiagnosticCode.INVALID_NATIVE_RESPONSE);
             }
             return StorageFluidOperationResult.extracted(
-                    mode(simulate), amount, List.of(fluid));
+                    mode(simulate), amount, extracted);
         } catch (Exception | LinkageError failure) {
             return StorageFluidOperationResult.failedExtraction(
                     mode(simulate), amount,

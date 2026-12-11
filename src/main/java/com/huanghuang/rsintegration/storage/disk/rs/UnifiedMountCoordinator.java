@@ -8,6 +8,7 @@ import com.refinedmods.refinedstorage.apiimpl.network.node.diskmanipulator.DiskM
 import com.refinedmods.refinedstorage.api.storage.cache.InvalidateCause;
 import com.refinedmods.refinedstorage.api.storage.disk.IStorageDisk;
 import com.huanghuang.rsintegration.storage.disk.core.UnifiedDiskCore;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -44,10 +45,10 @@ public final class UnifiedMountCoordinator {
         return level.getChunkSource().getChunkNow(node.getPos().getX() >> 4, node.getPos().getZ() >> 4);
     }
 
-    private static BlockEntity loadedBlockEntity(ServerLevel level, NetworkNode node) {
-        LevelChunk chunk = loadedChunk(level, node);
+    private static BlockEntity loadedBlockEntity(LevelChunk chunk, BlockPos pos) {
         // 节点 read() 可能发生在区块恢复中，不能同步请求区块或触发方块实体的 NBT 恢复。
-        return chunk == null ? null : chunk.getBlockEntities().get(node.getPos());
+        BlockEntity block = chunk == null ? null : chunk.getBlockEntities().get(pos);
+        return block == null || block.isRemoved() ? null : block;
     }
 
     private static ItemStack stackInSlot(NetworkNode node, int slot) {
@@ -75,8 +76,6 @@ public final class UnifiedMountCoordinator {
         private boolean observedBlockEntity;
         /** 启动时读到的空视图，需要在节点附着且连接网络后刷新一次。 */
         private boolean pendingCacheRefresh;
-        private long lastValidatedTick = Long.MIN_VALUE;
-        private ItemStack lastValidatedStack;
         Lease(UnifiedDiskRoot root, NetworkNode node, int slot, IStorageDisk<?>[] items,
               IStorageDisk<?>[] fluids, ItemStack physical, Runnable retry) {
             this(root, level(node), node, slot, items, fluids, physical, retry);
@@ -88,53 +87,26 @@ public final class UnifiedMountCoordinator {
             this.items = items; this.fluids = fluids; this.physical = physical; this.retry = retry;
         }
         public boolean valid() {
-            if (!active || !root.manager().enabled()) return false;
-            ItemStack current = stackInSlot(node, slot);
-            long tick = level != null && level.getServer() != null ? level.getServer().getTickCount() : Long.MIN_VALUE;
-            // 同刻且槽位物品引用未变时直接复用本刻已验证结论，避免单刻高频插入/提取重复查区块和解析双 UUID。
-            if (tick != Long.MIN_VALUE && tick == lastValidatedTick && current == lastValidatedStack && current != null && !current.isEmpty()) {
-                return true;
-            }
-            if (!sameDisk(current)) {
-                lastValidatedTick = Long.MIN_VALUE;
-                lastValidatedStack = null;
-                return false;
-            }
-            BlockEntity block = loadedBlockEntity(level, node);
+            if (!active || !root.manager().enabled() || !hasPhysicalDisk()) return false;
+            // 同一 Tick 内节点或盘的身份也可能变化，读写前必须复查。
+            BlockEntity block = loadedBlockEntity(loadedChunk(level, node), node.getPos());
             boolean same = block instanceof INetworkNodeProxy<?> proxy && proxy.getNode() == node;
             // 节点 read() 会先恢复槽位再进入方块实体；尚未附着期间不可读写。
-            if (same) {
-                observedBlockEntity = true;
-                lastValidatedTick = tick;
-                lastValidatedStack = current;
-            } else {
-                lastValidatedTick = Long.MIN_VALUE;
-                lastValidatedStack = null;
-            }
+            if (same) observedBlockEntity = true;
             return same;
         }
         boolean stale() {
-            if (!active) return true;
-            if (!hasPhysicalDisk()) {
-                lastValidatedTick = Long.MIN_VALUE;
-                lastValidatedStack = null;
-                return true;
-            }
+            if (!active || !hasPhysicalDisk()) return true;
             LevelChunk chunk = loadedChunk(level, node);
             // 首次恢复期间区块尚未进入缓存，不代表磁盘仓已经卸载。
-            if (chunk == null) {
-                lastValidatedTick = Long.MIN_VALUE;
-                return observedBlockEntity;
-            }
-            BlockEntity block = chunk.getBlockEntities().get(node.getPos());
+            if (chunk == null) return observedBlockEntity;
+            BlockEntity block = loadedBlockEntity(chunk, node.getPos());
             if (block == null) {
                 // 节点 read() 可能早于方块实体注册；区块仍在加载时保留租约，valid() 会暂时拒绝读写。
-                lastValidatedTick = Long.MIN_VALUE;
                 return observedBlockEntity;
             }
             boolean same = block instanceof INetworkNodeProxy<?> proxy && proxy.getNode() == node;
             if (same) observedBlockEntity = true;
-            else lastValidatedTick = Long.MIN_VALUE;
             return !same;
         }
         private boolean hasPhysicalDisk() {
@@ -147,8 +119,6 @@ public final class UnifiedMountCoordinator {
         }
         void revoke() {
             active = false;
-            lastValidatedTick = Long.MIN_VALUE;
-            lastValidatedStack = null;
             items[slot] = null;
             fluids[slot] = null;
         }
@@ -279,7 +249,7 @@ public final class UnifiedMountCoordinator {
         for (Candidate candidate : List.copyOf(waiting)) {
             if (!diskStillInSlot(candidate.node, candidate.slot)) { waiting.remove(candidate); continue; }
             LevelChunk chunk = loadedChunk(candidate.level, candidate.node);
-            BlockEntity block = chunk == null ? null : chunk.getBlockEntities().get(candidate.node.getPos());
+            BlockEntity block = loadedBlockEntity(chunk, candidate.node.getPos());
             // 区块尚未加载、方块实体尚未注册都只是暂时现象，不能据此丢弃待办。
             // 但区块一直加载着却等不到方块实体（驱动器被拆掉），超过宽容期就放弃，避免长期持有旧节点。
             if (block == null) {
@@ -302,7 +272,7 @@ public final class UnifiedMountCoordinator {
         for (Deferred candidate : List.copyOf(deferred)) {
             if (!diskStillInSlot(candidate.node, candidate.slot)) { deferred.remove(candidate); continue; }
             LevelChunk chunk = loadedChunk(candidate.level, candidate.node);
-            BlockEntity block = chunk == null ? null : chunk.getBlockEntities().get(candidate.node.getPos());
+            BlockEntity block = loadedBlockEntity(chunk, candidate.node.getPos());
             if (block == null) {
                 if (chunk == null) candidate.missingSince = -1;
                 else if (candidate.missingSince < 0) candidate.missingSince = ticks;

@@ -3681,18 +3681,7 @@ public final class AsyncCraftChain {
     //  virtual inventory
 
     private void addToVirtualInventory(ItemStack stack) {
-        addToInventory(virtualInventory, stack);
-    }
-
-    private static void addToInventory(List<ItemStack> inventory, ItemStack stack) {
-        if (stack.isEmpty()) return;
-        for (ItemStack existing : inventory) {
-            if (ItemStack.isSameItemSameTags(existing, stack)) {
-                existing.grow(stack.getCount());
-                return;
-            }
-        }
-        inventory.add(stack.copy());
+        ItemStackUtils.mergeIntoVirtualInventory(virtualInventory, stack);
     }
 
     /**
@@ -4383,9 +4372,9 @@ public final class AsyncCraftChain {
 
     private void recordFinalDelivery(ItemStack stack, boolean delivered) {
         if (stack == null || stack.isEmpty()) return;
-        addToInventory(
+        ItemStackUtils.mergeIntoVirtualInventory(
                 delivered ? deliveredFinalOutputs : recoveryFinalOutputs,
-                stack.copy()
+                stack
         );
     }
 
