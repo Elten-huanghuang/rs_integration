@@ -42,9 +42,7 @@ import java.lang.invoke.MethodHandle;
 import java.lang.reflect.Constructor;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 
 /** Batch delegate for Eidolon Worktable, Crucible, and Brazier Rituals. */
 public final class EidolonBatchDelegate extends InstantBatchDelegate {
@@ -60,8 +58,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
     private ItemStack pendingResult;
     private boolean craftCompleted;
     private final List<ItemStack> pendingRemainders = new ArrayList<>();
-    private final List<RitualInputSlot> installedRitualInputs = new ArrayList<>();
-    private final List<ItemStack> uninstalledRitualInputs = new ArrayList<>();
+    private final EidolonRitualInputs ritualInputs = new EidolonRitualInputs();
     private ItemStack installedReagent = ItemStack.EMPTY;
     private ResourceLocation ritualOutputId;
     private boolean ritualStarted;
@@ -351,7 +348,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
     }
 
     private boolean tryStartRitualWithMaterials(ServerPlayer player, List<ItemStack> materials) {
-        for (ItemStack m : materials) uninstalledRitualInputs.add(m.copy());
+        ritualInputs.stage(materials);
         ServerLevel level = resolveMachineLevel(player);
         if (materials.isEmpty() || !canStartRitual(level) || !hasRequiredRitualHealth(level, player)) return false;
         if (!prepareRitualStructure(level, materials)) {
@@ -398,19 +395,12 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
                                       List<ItemStack> materials, int[] index, boolean focus) throws Exception {
         if (ingredients == null || ingredients.isEmpty()) return true;
         List<?> providers = findRitualProviders(level, focus);
-        Set<Object> used = new HashSet<>();
         for (Ingredient ing : ingredients) {
             if (ing == null || ing.isEmpty()) continue;
             if (index[0] >= materials.size()) return false;
-            Object provider = findEmptyProvider(providers, used);
-            if (provider == null) return false;
             int matIdx = index[0]++;
-            ItemStack stack = materials.get(matIdx).copyWithCount(1);
-            if (!IngredientMatcher.test(ing, stack)) return false;
-            installedRitualInputs.add(new RitualInputSlot(provider, focus, stack));
-            uninstalledRitualInputs.set(matIdx, ItemStack.EMPTY);
-            writeRitualProvider(provider, focus, stack);
-            used.add(provider);
+            if (!IngredientMatcher.test(ing, materials.get(matIdx))
+                    || !ritualInputs.install(providers, focus, matIdx)) return false;
         }
         return true;
     }
@@ -425,29 +415,6 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
         List<Object> nonFocus = new ArrayList<>();
         for (Object c : providers) if (!focusCls.isInstance(c)) nonFocus.add(c);
         return nonFocus;
-    }
-
-    @Nullable private static Object findEmptyProvider(List<?> providers, Set<Object> used) {
-        for (Object p : providers) {
-            if (used.contains(p)) continue;
-            Object s = Reflect.call(Reflect.methodHandle(p.getClass(), "provide"), p);
-            if (!(s instanceof ItemStack stack) || stack.isEmpty()) return p;
-        }
-        return null;
-    }
-
-    private static void writeRitualProvider(Object provider, boolean focus, ItemStack stack) {
-        if (focus) {
-            Reflect.callWithArgs(Reflect.methodHandle(provider.getClass(), "replace", ItemStack.class), provider, stack);
-        } else {
-            MethodHandle setStack = Reflect.methodHandle(provider.getClass(), "setStack", ItemStack.class);
-            if (setStack != null) Reflect.callWithArgs(setStack, provider, stack);
-            else {
-                writeField(provider, "stack", stack);
-                Reflect.call(Reflect.methodHandle(provider.getClass(), "sync"), provider);
-            }
-        }
-        if (provider instanceof BlockEntity be) be.setChanged();
     }
 
     private boolean hasRequiredRitualHealth(ServerLevel level, ServerPlayer player) {
@@ -467,7 +434,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
         BrazierTileEntity tile = (BrazierTileEntity) brazier;
         try {
             installedReagent = reagent.copyWithCount(1);
-            uninstalledRitualInputs.set(0, ItemStack.EMPTY);
+            ritualInputs.handOffReagent();
             tile.setStack(installedReagent);
             tile.setChanged();
             if (ritualOutputId != null) {
@@ -492,8 +459,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
 
     private void recoverRitualInputs(@Nullable ServerLevel level, @Nullable ServerPlayer player) {
         releasePreparationResources();
-        List<ItemStack> recovered = new ArrayList<>(uninstalledRitualInputs);
-        uninstalledRitualInputs.clear();
+        List<ItemStack> recovered = new ArrayList<>();
         if (brazier instanceof BrazierTileEntity tile && isPresent(level, tile)) {
             boolean ownsReagent = !installedReagent.isEmpty() && tile.getStack() == installedReagent;
             Object active = readField(tile, "ritual");
@@ -504,14 +470,8 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
             }
             if (ownsReagent) { tile.setStack(ItemStack.EMPTY); recovered.add(installedReagent); }
         }
-        for (RitualInputSlot slot : installedRitualInputs) {
-            if (slot.provider instanceof BlockEntity tile && isPresent(level, tile)
-                    && readField(slot.provider, "stack") == slot.stack) {
-                writeRitualProvider(slot.provider, slot.focus, ItemStack.EMPTY);
-                recovered.add(slot.stack);
-            }
-        }
-        installedRitualInputs.clear();
+        recovered.addAll(ritualInputs.recover(
+                provider -> provider instanceof BlockEntity tile && isPresent(level, tile)));
         installedReagent = ItemStack.EMPTY;
         ritualStarted = false;
         settleFailureRecoveredInputs(recovered, player);
@@ -618,7 +578,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
     @Override public void cleanup(@NotNull ServerPlayer player) {
         releasePreparationResources();
         ritualStarted = false; installedReagent = ItemStack.EMPTY;
-        installedRitualInputs.clear(); uninstalledRitualInputs.clear();
+        ritualInputs.clear();
         clearLocalState();
     }
 
@@ -758,6 +718,5 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
         Reflect.write(Reflect.setterHandle(target.getClass(), field), target, value);
     }
 
-    private record RitualInputSlot(Object provider, boolean focus, ItemStack stack) {}
     private record StepInput(int stirs, List<Ingredient> ingredients) {}
 }
