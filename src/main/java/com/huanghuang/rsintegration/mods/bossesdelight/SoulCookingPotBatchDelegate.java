@@ -185,7 +185,7 @@ public final class SoulCookingPotBatchDelegate extends BufferedSlotMachineDelega
         ItemStack container = requiredContainer();
         int ingredientCount = specs.size() - (container.isEmpty() ? 0 : 1);
         if (ingredientCount <= 0 || ingredientCount > INPUT_SLOTS || materials.size() != specs.size()) return false;
-        if (storageEndpoint() == null || !drainExistingContents(handler)) return false;
+        if (storageEndpoint() == null || !drainExistingContentsAllowingNoExtraction(handler)) return false;
         placedInputs.clear();
         placedContainer = ItemStack.EMPTY;
 

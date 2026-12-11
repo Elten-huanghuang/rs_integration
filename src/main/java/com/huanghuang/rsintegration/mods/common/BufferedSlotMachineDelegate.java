@@ -239,6 +239,15 @@ public abstract class BufferedSlotMachineDelegate extends ReceivingMachineDelega
     // ── Shared inventory, slot capacity, recovery & refund utils ─
 
     protected boolean drainExistingContents(IItemHandler handler) {
+        return drainExistingContents(handler, false);
+    }
+
+    /** 灵魂锅原有兼容规则：完全无法提取时，交给后续逐槽检查。 */
+    protected final boolean drainExistingContentsAllowingNoExtraction(IItemHandler handler) {
+        return drainExistingContents(handler, true);
+    }
+
+    private boolean drainExistingContents(IItemHandler handler, boolean allowNoExtraction) {
         boolean drained = true;
         boolean changed = false;
         for (int slot = 0; slot < handler.getSlots(); slot++) {
@@ -253,7 +262,7 @@ public abstract class BufferedSlotMachineDelegate extends ReceivingMachineDelega
             refundToStorageOrPlayer(removed.copy());
             if (!handler.getStackInSlot(slot).isEmpty()) drained = false;
         }
-        return drained || !changed;
+        return drained || allowNoExtraction && !changed;
     }
 
     protected void refundToStorageOrPlayer(ItemStack stack) {

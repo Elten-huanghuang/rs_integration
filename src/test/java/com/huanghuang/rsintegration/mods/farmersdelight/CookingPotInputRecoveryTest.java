@@ -47,6 +47,7 @@ import net.minecraftforge.items.ItemStackHandler;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import vectorwing.farmersdelight.common.block.entity.CookingPotBlockEntity;
 import vectorwing.farmersdelight.common.crafting.CookingPotRecipe;
@@ -135,6 +136,23 @@ class CookingPotInputRecoveryTest extends BootstrapTest {
             fixture.delegate.recover(fixture.player, "cancelled");
             assertStacks(List.of(enchanted), fixture.delegate.failureRecoveredInputs());
             assertTrue(fixture.slots.getStackInSlot(7).isEmpty());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"2, 0, 2, false", "2, 1, 1, false", "0, 0, 0, true", "2, 2, 0, true"})
+    void preparedStartRequiresOldOutputToBeCompletelyDrained(
+            int oldOutput, int extractionLimit, int oldRemaining, boolean starts) {
+        var fixture = new Fixture(64, Items.STICK, extractionLimit);
+        fixture.slots.setStackInSlot(8, new ItemStack(Items.APPLE, oldOutput));
+        try (var tickets = mockStatic(ForcedChunkTicketManager.class);
+             var ledger = ExtractionLedger.external()) {
+            fixture.prepare();
+            assertEquals(starts, fixture.delegate.startPreparedOperation(fixture.player,
+                    List.of(new ItemStack(Items.CARROT, 2), enchantedContainer()), ledger));
+            assertEquals(oldRemaining, fixture.slots.getStackInSlot(8).getCount());
+            assertEquals(starts ? 2 : 0, fixture.slots.getStackInSlot(0).getCount());
+            assertEquals(starts ? 2 : 0, fixture.slots.getStackInSlot(7).getCount());
         }
     }
 
@@ -239,6 +257,10 @@ class CookingPotInputRecoveryTest extends BootstrapTest {
             @Override protected boolean isSupportedBlockEntity(BlockEntity actual) { return actual == machine; }
             @Override protected ItemStackHandler getInventory(BlockEntity actual) { return slots; }
             @Override protected boolean isHeated(BlockEntity actual) { return true; }
+            @Override protected void refundToStorageOrPlayer(ItemStack stack) {
+                // 此夹具只验证旧产物是否从槽中清出。
+                if (!stack.is(Items.APPLE)) super.refundToStorageOrPlayer(stack);
+            }
             @Override protected boolean inputBufferEnabled() { return false; }
             @Override protected ItemStack getRequiredContainer(Recipe<?> recipe, RegistryAccess access) {
                 return new ItemStack(Items.STICK, 2);
@@ -250,9 +272,17 @@ class CookingPotInputRecoveryTest extends BootstrapTest {
         };
 
         Fixture(int ingredientSlotLimit, Item plannedContainer) {
+            this(ingredientSlotLimit, plannedContainer, Integer.MAX_VALUE);
+        }
+
+        Fixture(int ingredientSlotLimit, Item plannedContainer, int oldOutputExtractionLimit) {
             this.plannedContainer = plannedContainer;
             slots = new ItemStackHandler(9) {
                 @Override public int getSlotLimit(int slot) { return slot == 0 ? ingredientSlotLimit : 64; }
+                @Override public ItemStack extractItem(int slot, int amount, boolean simulate) {
+                    return super.extractItem(slot, slot == 8 ? Math.min(amount, oldOutputExtractionLimit) : amount,
+                            simulate);
+                }
             };
             when(machine.getBlockPos()).thenReturn(POS);
             when(player.level()).thenReturn(level);
