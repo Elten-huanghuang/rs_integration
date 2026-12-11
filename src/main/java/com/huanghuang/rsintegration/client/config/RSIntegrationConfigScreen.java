@@ -1,10 +1,12 @@
 package com.huanghuang.rsintegration.client.config;
 
-import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.client.ui.UiDraw;
+import com.huanghuang.rsintegration.client.ui.UiRect;
 import com.huanghuang.rsintegration.config.ConfigEditorModel;
 import com.huanghuang.rsintegration.config.ConfigEditorModel.ConfigFile;
 import com.huanghuang.rsintegration.config.ConfigEditorModel.Option;
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.util.SharedText;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -19,45 +21,30 @@ import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.narration.NarratableEntry;
 import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.util.FormattedCharSequence;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-import static com.huanghuang.rsintegration.client.config.ConfigTheme.ACCENT;
-import static com.huanghuang.rsintegration.client.config.ConfigTheme.BORDER;
-import static com.huanghuang.rsintegration.client.config.ConfigTheme.EDITOR;
-import static com.huanghuang.rsintegration.client.config.ConfigTheme.EDITOR_BORDER;
-import static com.huanghuang.rsintegration.client.config.ConfigTheme.ERROR;
-import static com.huanghuang.rsintegration.client.config.ConfigTheme.MUTED;
-import static com.huanghuang.rsintegration.client.config.ConfigTheme.PINK;
-import static com.huanghuang.rsintegration.client.config.ConfigTheme.SURFACE;
-import static com.huanghuang.rsintegration.client.config.ConfigTheme.SURFACE_HOVER;
-import static com.huanghuang.rsintegration.client.config.ConfigTheme.TEXT;
-import static com.huanghuang.rsintegration.client.config.ConfigTheme.WHITE;
+import static com.huanghuang.rsintegration.client.config.ConfigTheme.*;
 
 public final class RSIntegrationConfigScreen extends Screen {
     private final Screen parent;
     private final ConfigEditorModel model = new ConfigEditorModel(ConfigEditorModel.defaultFiles());
+    private final List<ConfigButton> tabs = new ArrayList<>();
     private ConfigFile selectedFile = model.files().get(0);
-    private String selectedCategory = "";
-    private String query = "";
+    private String selectedCategory = "", query = "";
     private Component status = Component.empty();
-    private boolean failed;
-    private boolean saving;
-    private int left;
-    private int top;
-    private int panelWidth;
-    private int panelHeight;
+    private boolean failed, saving;
+    private UiRect panel = UiRect.EMPTY;
     private int sidebarWidth;
     private ConfigList configList;
     private CategoryList categoryList;
     private EditBox search;
-    private ConfigTheme.ConfigButton apply;
-    private ConfigTheme.ConfigButton defaults;
-    private final List<ConfigTheme.ConfigButton> tabs = new ArrayList<>();
+    private ConfigButton apply, defaults;
 
     public RSIntegrationConfigScreen(Screen parent) {
         super(tr("title"));
@@ -65,69 +52,59 @@ public final class RSIntegrationConfigScreen extends Screen {
     }
 
     static Component tr(String key, Object... args) {
-        String translation = switch (key) {
-            case "search" -> "config.rs_integration.search";
+        return Component.translatable(switch (key) {
             case "enabled" -> "options.on";
             case "disabled" -> "options.off";
             default -> "config.rs_integration." + key;
-        };
-        return Component.translatable(translation, args);
+        }, args);
     }
 
-    private static Component name(Option entry) {
-        return Component.literal(entry.displayName());
-    }
-
-    private Component categoryName(String category) {
-        return Component.literal(selectedFile.categoryName(category));
-    }
-
-    private static String description(Option entry) {
-        return entry.description();
-    }
+    private static Component name(Option entry) { return Component.literal(entry.displayName()); }
 
     private static String summary(Option entry) {
-        String description = description(entry).replace('\n', ' ').strip();
-        return description.isEmpty() ? "路径：" + entry.path() : description;
+        String desc = entry.description().replace('\n', ' ').strip();
+        return desc.isEmpty() ? "路径：" + entry.path() : desc;
+    }
+
+    private static void drawWindowFrame(GuiGraphics g, UiRect rect) {
+        ConfigTheme.frame(g, rect.x(), rect.y(), rect.w(), rect.h(), WHITE);
+        g.fill(rect.x() + 2, rect.y() + 2, rect.right() - 2, rect.y() + 26, PINK);
+        g.hLine(rect.x() + 2, rect.right() - 3, rect.y() + 26, ACCENT);
     }
 
     @Override
     protected void init() {
-        panelWidth = Math.min(580, width - 20);
-        panelHeight = Math.min(386, height - 20);
-        left = (width - panelWidth) / 2;
-        top = (height - panelHeight) / 2;
-        sidebarWidth = panelWidth < 420 ? 76 : 104;
+        panel = UiRect.centered(width, height, Math.min(580, width - 20), Math.min(386, height - 20));
+        sidebarWidth = panel.w() < 420 ? 76 : 104;
         tabs.clear();
-        int tabWidth = (panelWidth - 24) / 4;
-        for (int index = 0; index < model.files().size(); index++) {
-            ConfigFile file = model.files().get(index);
-            ConfigTheme.ConfigButton tab = addRenderableWidget(new ConfigTheme.ConfigButton(
-                    left + 12 + index * tabWidth, top + 31, tabWidth - 3, 20, tr("file." + file.id()),
+        int tabW = (panel.w() - 24) / 4;
+        for (int i = 0; i < model.files().size(); i++) {
+            ConfigFile file = model.files().get(i);
+            ConfigButton tab = addRenderableWidget(new ConfigButton(
+                    panel.x() + 12 + i * tabW, panel.y() + 31, tabW - 3, 20, tr("file." + file.id()),
                     button -> selectFile(file)));
             tab.setTooltip(Tooltip.create(Component.literal(file.fileName())));
             tabs.add(tab);
         }
-        search = addRenderableWidget(new EditBox(font, left + sidebarWidth + 14, top + 61,
-                panelWidth - sidebarWidth - 29, 18, tr("search")));
+        search = addRenderableWidget(new EditBox(font, panel.x() + sidebarWidth + 14, panel.y() + 61,
+                panel.w() - sidebarWidth - 29, 18, tr("search")));
         search.setTextColor(TEXT);
         search.setTextColorUneditable(MUTED);
         search.setBordered(false);
         search.setMaxLength(128);
         search.setValue(query);
-        search.setResponder(value -> { query = value; refreshEntries(); });
+        search.setResponder(v -> { query = v; refreshEntries(); });
         categoryList = addRenderableWidget(new CategoryList());
         configList = addRenderableWidget(new ConfigList());
-        defaults = addRenderableWidget(new ConfigTheme.ConfigButton(left + 12, top + panelHeight - 30,
-                94, 20, tr("defaults"), button -> {
-                    visibleEntries().forEach(Option::resetDefault);
-                    refreshEntries();
-                    status = Component.empty();
-                }));
-        apply = addRenderableWidget(new ConfigTheme.ConfigButton(left + panelWidth - 151, top + panelHeight - 30,
-                66, 20, tr("apply"), button -> save()));
-        addRenderableWidget(new ConfigTheme.ConfigButton(left + panelWidth - 77, top + panelHeight - 30,
-                65, 20, Component.translatable("gui.done"), button -> onClose()));
+        int btnY = panel.bottom() - 30;
+        defaults = addRenderableWidget(new ConfigButton(panel.x() + 12, btnY, 94, 20, tr("defaults"), button -> {
+            visibleEntries().forEach(Option::resetDefault);
+            refreshEntries();
+            status = Component.empty();
+        }));
+        apply = addRenderableWidget(new ConfigButton(panel.right() - 151, btnY, 66, 20, tr("apply"), button -> save()));
+        addRenderableWidget(new ConfigButton(panel.right() - 77, btnY, 65, 20,
+                Component.translatable("gui.done"), button -> onClose()));
         refreshCategories();
         refreshEntries();
         updateControls();
@@ -144,17 +121,19 @@ public final class RSIntegrationConfigScreen extends Screen {
 
     private List<Option> visibleEntries() {
         String filter = query.trim().toLowerCase(Locale.ROOT);
-        return model.entries().stream().filter(entry -> entry.file().equals(selectedFile))
-                .filter(entry -> selectedCategory.isEmpty() || entry.category().equals(selectedCategory))
-                .filter(entry -> filter.isEmpty() || (entry.path() + " " + name(entry).getString() + " "
-                        + selectedFile.categoryName(entry.category()) + " " + description(entry))
-                        .toLowerCase(Locale.ROOT).contains(filter)).toList();
+        return model.entries().stream()
+                .filter(e -> e.file().equals(selectedFile))
+                .filter(e -> selectedCategory.isEmpty() || e.category().equals(selectedCategory))
+                .filter(e -> filter.isEmpty() || (e.path() + " " + e.displayName() + " "
+                        + selectedFile.categoryName(e.category()) + " " + e.description())
+                        .toLowerCase(Locale.ROOT).contains(filter))
+                .toList();
     }
 
     private void refreshCategories() {
         categoryList.clear();
         categoryList.append("");
-        model.entries().stream().filter(entry -> entry.file().equals(selectedFile))
+        model.entries().stream().filter(e -> e.file().equals(selectedFile))
                 .map(Option::category).distinct().forEach(categoryList::append);
     }
 
@@ -198,62 +177,56 @@ public final class RSIntegrationConfigScreen extends Screen {
     }
 
     @Override
-    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        renderBackground(graphics);
-        ConfigTheme.frame(graphics, left, top, panelWidth, panelHeight, WHITE);
-        graphics.fill(left + 2, top + 2, left + panelWidth - 2, top + 27, PINK);
-        graphics.hLine(left + 2, left + panelWidth - 3, top + 26, ACCENT);
-        graphics.drawString(font, title, left + 12, top + 10, TEXT, false);
-        graphics.fill(left + 2, top + 57, left + sidebarWidth + 4, top + panelHeight - 61, SURFACE);
-        graphics.vLine(left + sidebarWidth + 4, top + 56, top + panelHeight - 62, BORDER);
-        graphics.fill(search.getX() - 3, search.getY() - 3, search.getX() + search.getWidth() + 3,
+    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        renderBackground(g);
+        drawWindowFrame(g, panel);
+        g.drawString(font, title, panel.x() + 12, panel.y() + 10, TEXT, false);
+        g.fill(panel.x() + 2, panel.y() + 57, panel.x() + sidebarWidth + 4, panel.bottom() - 61, SURFACE);
+        g.vLine(panel.x() + sidebarWidth + 4, panel.y() + 56, panel.bottom() - 62, BORDER);
+        g.fill(search.getX() - 3, search.getY() - 3, search.getX() + search.getWidth() + 3,
                 search.getY() + search.getHeight() + 3, SURFACE);
-        int selectedIndex = model.files().indexOf(selectedFile);
-        int tabWidth = (panelWidth - 24) / 4;
-        super.render(graphics, mouseX, mouseY, partialTick);
+        int selectedIndex = model.files().indexOf(selectedFile), tabW = (panel.w() - 24) / 4;
+        super.render(g, mouseX, mouseY, partialTick);
         if (search.getValue().isEmpty() && !search.isFocused()) {
-            graphics.drawString(font, tr("search"), search.getX() + 4, search.getY() + 5, MUTED, false);
+            g.drawString(font, tr("search"), search.getX() + 4, search.getY() + 5, MUTED, false);
         }
-        graphics.hLine(search.getX(), search.getX() + search.getWidth(), search.getY() + search.getHeight(),
+        g.hLine(search.getX(), search.getX() + search.getWidth(), search.getY() + search.getHeight(),
                 search.isFocused() ? ACCENT : BORDER);
-        graphics.hLine(left + 13 + selectedIndex * tabWidth, left + 9 + (selectedIndex + 1) * tabWidth,
-                top + 50, ACCENT);
+        g.hLine(panel.x() + 13 + selectedIndex * tabW, panel.x() + 9 + (selectedIndex + 1) * tabW, panel.y() + 50, ACCENT);
         Component footer = status;
         if (footer.getString().isEmpty()) {
-            footer = !ConfigScreenSave.isEditable(selectedFile) ? tr(selectedFile.spec().isLoaded()
-                    ? "read_only" : "not_loaded") : !model.isValid() ? tr("invalid") : model.isDirty()
-                    ? tr("unsaved", model.changes().size()) : tr("file." + selectedFile.id() + ".description");
+            footer = !ConfigScreenSave.isEditable(selectedFile)
+                    ? tr(selectedFile.spec().isLoaded() ? "read_only" : "not_loaded")
+                    : !model.isValid() ? tr("invalid")
+                    : model.isDirty() ? tr("unsaved", model.changes().size())
+                    : tr("file." + selectedFile.id() + ".description");
         }
-        graphics.drawString(font, font.plainSubstrByWidth(footer.getString(), panelWidth - 24),
-                left + 12, top + panelHeight - 49, failed || !model.isValid() ? ERROR : MUTED, false);
-        configList.drawHoveredTooltip(graphics, mouseX, mouseY);
+        g.drawString(font, font.plainSubstrByWidth(footer.getString(), panel.w() - 24),
+                panel.x() + 12, panel.bottom() - 49, failed || !model.isValid() ? ERROR : MUTED, false);
+        configList.drawHoveredTooltip(g, mouseX, mouseY);
         if (configList.children().isEmpty()) {
             Component empty = tr("empty");
-            graphics.drawString(font, empty.getVisualOrderText(),
-                    left + sidebarWidth + (panelWidth - sidebarWidth - font.width(empty)) / 2,
-                    top + 110, MUTED, false);
+            g.drawString(font, empty.getVisualOrderText(),
+                    panel.x() + sidebarWidth + (panel.w() - sidebarWidth - font.width(empty)) / 2,
+                    panel.y() + 110, MUTED, false);
         }
     }
 
     @Override
     public void onClose() {
         if (saving) return;
-        if (!model.isDirty()) {
-            minecraft.setScreen(parent);
-            return;
-        }
+        if (!model.isDirty()) { minecraft.setScreen(parent); return; }
         minecraft.setScreen(new ConfirmScreen(discard -> minecraft.setScreen(discard ? parent : this),
                 tr("discard.title"), tr("discard.message"), tr("discard.confirm"), Component.translatable("gui.cancel")));
     }
 
-    @Override
-    public boolean isPauseScreen() { return false; }
+    @Override public boolean isPauseScreen() { return false; }
 
     private final class CategoryList extends ObjectSelectionList<CategoryRow> {
         private CategoryList() {
             super(Minecraft.getInstance(), sidebarWidth - 2, RSIntegrationConfigScreen.this.height,
-                    top + 61, top + panelHeight - 62, 20);
-            setLeftPos(left + 4);
+                    panel.y() + 61, panel.bottom() - 62, 20);
+            setLeftPos(panel.x() + 4);
             setRenderBackground(false);
             setRenderTopAndBottom(false);
             setRenderSelection(false);
@@ -269,16 +242,18 @@ public final class RSIntegrationConfigScreen extends Screen {
         private final String category;
 
         private CategoryRow(String category) { this.category = category; }
-        @Override public Component getNarration() { return category.isEmpty() ? SharedText.ALL.text() : categoryName(category); }
+        @Override public Component getNarration() {
+            return category.isEmpty() ? SharedText.ALL.text() : Component.literal(selectedFile.categoryName(category));
+        }
 
         @Override
-        public void render(GuiGraphics graphics, int index, int y, int x, int rowWidth, int rowHeight,
+        public void render(GuiGraphics g, int index, int y, int x, int rowWidth, int rowHeight,
                            int mouseX, int mouseY, boolean hovered, float partialTick) {
             if (selectedCategory.equals(category)) {
-                graphics.fill(x, y, x + rowWidth, y + rowHeight, PINK);
-                graphics.fill(x, y, x + 2, y + rowHeight, ACCENT);
+                g.fill(x, y, x + rowWidth, y + rowHeight, PINK);
+                g.fill(x, y, x + 2, y + rowHeight, ACCENT);
             }
-            graphics.drawString(font, font.plainSubstrByWidth(getNarration().getString(), rowWidth - 11), x + 6, y + 5, TEXT, false);
+            g.drawString(font, font.plainSubstrByWidth(getNarration().getString(), rowWidth - 11), x + 6, y + 5, TEXT, false);
         }
 
         @Override
@@ -292,9 +267,9 @@ public final class RSIntegrationConfigScreen extends Screen {
 
     private final class ConfigList extends ContainerObjectSelectionList<ConfigRow> {
         private ConfigList() {
-            super(Minecraft.getInstance(), panelWidth - sidebarWidth - 16, RSIntegrationConfigScreen.this.height,
-                    top + 86, top + panelHeight - 61, 62);
-            setLeftPos(left + sidebarWidth + 9);
+            super(Minecraft.getInstance(), panel.w() - sidebarWidth - 16, RSIntegrationConfigScreen.this.height,
+                    panel.y() + 86, panel.bottom() - 61, 62);
+            setLeftPos(panel.x() + sidebarWidth + 9);
             setRenderBackground(false);
             setRenderTopAndBottom(false);
         }
@@ -304,156 +279,141 @@ public final class RSIntegrationConfigScreen extends Screen {
         @Override public int getRowWidth() { return getWidth() - 12; }
         @Override protected int getScrollbarPosition() { return getRight() - 5; }
 
-        void drawHoveredTooltip(GuiGraphics graphics, int mouseX, int mouseY) {
+        void drawHoveredTooltip(GuiGraphics g, int mouseX, int mouseY) {
             if (!isMouseOver(mouseX, mouseY)) return;
             ConfigRow hovered = getHovered();
             if (hovered == null || mouseX >= getRowRight() - 110) return;
             Option entry = hovered.entry;
-            Component tooltip = name(entry).copy().append("\n" + entry.path());
-            if (!description(entry).isBlank()) tooltip = tooltip.copy().append("\n" + description(entry));
-            tooltip = tooltip.copy().append("\n").append(tr("default_value", entry.defaultText()));
-            if (!entry.range().isEmpty()) tooltip = tooltip.copy().append("\n").append(tr("range", entry.range()));
-            if (entry.requiresRestart()) tooltip = tooltip.copy().append("\n").append(tr("restart"));
-            graphics.renderTooltip(font, font.split(tooltip, Math.min(330, width - 30)), mouseX, mouseY);
+            MutableComponent tip = Component.literal(entry.displayName()).append("\n" + entry.path());
+            if (!entry.description().isBlank()) tip.append("\n" + entry.description());
+            tip.append("\n").append(tr("default_value", entry.defaultText()));
+            if (!entry.range().isEmpty()) tip.append("\n").append(tr("range", entry.range()));
+            if (entry.requiresRestart()) tip.append("\n").append(tr("restart"));
+            g.renderTooltip(font, font.split(tip, Math.min(330, width - 30)), mouseX, mouseY);
         }
     }
 
     private final class ConfigRow extends ContainerObjectSelectionList.Entry<ConfigRow> {
         private final Option entry;
         private final AbstractWidget editor;
-        private final ConfigTheme.ConfigButton reset;
+        private final ConfigButton reset;
 
         private ConfigRow(Option entry) {
             this.entry = entry;
             if (entry.isBoolean()) {
-                editor = new ConfigTheme.ToggleButton(0, 0, 99, 18, booleanLabel(), () -> Boolean.TRUE.equals(entry.parsed()), button -> {
+                editor = new ToggleButton(0, 0, 99, 18, editorLabel(), () -> Boolean.TRUE.equals(entry.parsed()), button -> {
                     entry.setText(String.valueOf(!Boolean.TRUE.equals(entry.parsed())));
-                    button.setMessage(booleanLabel());
+                    button.setMessage(editorLabel());
                     updateControls();
                 });
             } else if (entry.parsed() instanceof CraftingUiTheme) {
-                editor = new ConfigTheme.ConfigButton(0, 0, 99, 18, themeLabel(), button -> {
-                    CraftingUiTheme theme = (CraftingUiTheme) entry.parsed();
-                    entry.setText(theme.next().name());
-                    button.setMessage(themeLabel());
+                editor = new ConfigButton(0, 0, 99, 18, editorLabel(), button -> {
+                    entry.setText(((CraftingUiTheme) entry.parsed()).next().name());
+                    button.setMessage(editorLabel());
                     updateControls();
                 });
             } else if (entry.isList()) {
-                editor = new ConfigTheme.ConfigButton(0, 0, 99, 18, listLabel(),
+                editor = new ConfigButton(0, 0, 99, 18, editorLabel(),
                         button -> minecraft.setScreen(new ListEditorScreen(entry)));
             } else {
-                ClippedEditBox input = new ClippedEditBox(font, 0, 0, 93, 16, name(entry));
+                EditBox input = new EditBox(font, 0, 0, 93, 16, name(entry));
                 input.setMaxLength(1024);
                 input.setBordered(false);
                 input.setTextColor(TEXT);
                 input.setTextColorUneditable(MUTED);
                 input.setValue(entry.text());
-                input.setResponder(value -> { entry.setText(value); updateControls(); });
+                input.setResponder(v -> { entry.setText(v); updateControls(); });
                 editor = input;
             }
-            reset = new ConfigTheme.ConfigButton(0, 0, 18, 18, Component.literal("↺"), button -> {
+            reset = new ConfigButton(0, 0, 18, 18, Component.literal("↺"), button -> {
                 entry.resetDefault();
                 if (editor instanceof EditBox input) input.setValue(entry.text());
-                else editor.setMessage(entry.parsed() instanceof CraftingUiTheme ? themeLabel()
-                        : entry.isBoolean() ? booleanLabel() : listLabel());
+                else editor.setMessage(editorLabel());
                 updateControls();
             });
             reset.setTooltip(Tooltip.create(Component.translatable("controls.reset").append(" · ")
                     .append(tr("default_value", entry.defaultText()))));
         }
 
-        private Component booleanLabel() {
-            return tr(Boolean.TRUE.equals(entry.parsed()) ? "enabled" : "disabled");
-        }
-
-        private Component themeLabel() {
-            CraftingUiTheme theme = (CraftingUiTheme) entry.parsed();
-            return tr("crafting_theme." + theme.name().toLowerCase(Locale.ROOT));
-        }
-
-        private Component listLabel() {
+        private Component editorLabel() {
+            if (entry.isBoolean()) return tr(Boolean.TRUE.equals(entry.parsed()) ? "enabled" : "disabled");
+            if (entry.parsed() instanceof CraftingUiTheme theme) {
+                return tr("crafting_theme." + theme.name().toLowerCase(Locale.ROOT));
+            }
             return tr("edit_list", entry.parsed() instanceof List<?> list ? list.size() : 0);
         }
 
-        private void tick() {
-            if (editor instanceof EditBox input) input.tick();
-        }
-
+        private void tick() { if (editor instanceof EditBox input) input.tick(); }
         @Override public List<? extends GuiEventListener> children() { return List.of(editor, reset); }
         @Override public List<? extends NarratableEntry> narratables() { return List.of(editor, reset); }
 
         @Override
-        public void render(GuiGraphics graphics, int index, int y, int x, int rowWidth, int rowHeight,
+        public void render(GuiGraphics g, int index, int y, int x, int rowWidth, int rowHeight,
                            int mouseX, int mouseY, boolean hovered, float partialTick) {
-            if (hovered) graphics.fill(x + 1, y + 1, x + rowWidth - 1, y + rowHeight - 1, SURFACE_HOVER);
-            graphics.hLine(x, x + rowWidth, y + rowHeight - 1, 0xFFECE7EF);
+            if (hovered) g.fill(x + 1, y + 1, x + rowWidth - 1, y + rowHeight - 1, SURFACE_HOVER);
+            g.hLine(x, x + rowWidth, y + rowHeight - 1, 0xFFECE7EF);
             int labelColor = !entry.isValid() ? ERROR : entry.isDirty() ? ACCENT : TEXT;
-            int textWidth = Math.max(30, rowWidth - 118);
-            List<FormattedCharSequence> titleLines = font.split(name(entry), textWidth);
-            List<FormattedCharSequence> summaryLines = font.split(Component.literal(summary(entry)), textWidth);
-            int titleCount = Math.min(2, titleLines.size());
-            for (int line = 0; line < titleCount; line++) {
-                graphics.drawString(font, titleLines.get(line), x + 3, y + 4 + line * 10, labelColor, false);
-            }
-            int summaryY = y + 5 + titleCount * 10;
-            int summaryCount = Math.min(2, summaryLines.size());
-            for (int line = 0; line < summaryCount; line++) {
-                graphics.drawString(font, summaryLines.get(line), x + 3, summaryY + line * 10, MUTED, false);
-            }
+            int textW = Math.max(30, rowWidth - 118);
+            int titleCount = drawClampedLines(g, font.split(name(entry), textW), x + 3, y + 4, labelColor);
+            drawClampedLines(g, font.split(Component.literal(summary(entry)), textW), x + 3, y + 5 + titleCount * 10, MUTED);
+
             boolean editable = !saving && ConfigScreenSave.isEditable(entry.file());
-            editor.active = editable;
-            reset.active = editable;
-            int controlY = y + (rowHeight - 18) / 2;
+            editor.active = reset.active = editable;
+            int controlY = y + (rowHeight - 18) / 2, editorX = x + rowWidth - 101;
             reset.setX(x + rowWidth - 19);
             reset.setY(controlY);
-            int editorX = x + rowWidth - 101;
-            editor.setX(editorX + (editor instanceof EditBox ? 3 : 0));
-            editor.setY(controlY + (editor instanceof EditBox ? 2 : 0));
             if (editor instanceof EditBox input) {
+                input.setX(editorX + 3);
+                input.setY(controlY + 2);
                 input.setEditable(editable);
-                ConfigTheme.frame(graphics, editorX, controlY, 99, 18, 0xFFF8F6FA);
-                if (!entry.isValid()) graphics.hLine(editorX + 1, editorX + 97, controlY + 17, ERROR);
-            }
-            if (editor instanceof ClippedEditBox input) {
-                graphics.enableScissor(editorX + 2, controlY + 1, editorX + 97, controlY + 17);
-                input.render(graphics, mouseX, mouseY, partialTick);
-                graphics.disableScissor();
+                ConfigTheme.frame(g, editorX, controlY, 99, 18, 0xFFF8F6FA);
+                if (!entry.isValid()) g.hLine(editorX + 1, editorX + 97, controlY + 17, ERROR);
+                g.enableScissor(editorX + 2, controlY + 1, editorX + 97, controlY + 17);
+                input.render(g, mouseX, mouseY, partialTick);
+                g.disableScissor();
             } else {
-                editor.render(graphics, mouseX, mouseY, partialTick);
+                editor.setX(editorX);
+                editor.setY(controlY);
+                editor.render(g, mouseX, mouseY, partialTick);
             }
-            reset.render(graphics, mouseX, mouseY, partialTick);
+            reset.render(g, mouseX, mouseY, partialTick);
+        }
+
+        private int drawClampedLines(GuiGraphics g, List<FormattedCharSequence> lines, int x, int y, int color) {
+            int count = Math.min(2, lines.size());
+            for (int i = 0; i < count; i++) g.drawString(font, lines.get(i), x, y + i * 10, color, false);
+            return count;
         }
     }
 
     private final class ListEditorScreen extends Screen {
         private final Option entry;
+        private UiRect box = UiRect.EMPTY;
         private MultiLineEditBox input;
-        private ConfigTheme.ConfigButton done;
+        private ConfigButton done;
         private String draft;
 
         private ListEditorScreen(Option entry) {
             super(name(entry));
             this.entry = entry;
-            draft = entry.parsed() instanceof List<?> list ? String.join("\n", list.stream().map(String::valueOf).toList()) : "";
+            draft = entry.parsed() instanceof List<?> list
+                    ? String.join("\n", list.stream().map(String::valueOf).toList()) : "";
         }
 
         @Override
         protected void init() {
-            int boxWidth = Math.min(480, width - 30);
-            int boxHeight = Math.min(290, height - 60);
-            int x = (width - boxWidth) / 2;
-            int y = (height - boxHeight) / 2;
-            input = addRenderableWidget(new StyledMultiLineEditBox(font, x + 12, y + 46, boxWidth - 24,
-                    boxHeight - 95, tr("list_hint"), title));
+            box = UiRect.centered(width, height, Math.min(480, width - 30), Math.min(290, height - 60));
+            input = addRenderableWidget(new StyledMultiLineEditBox(font, box.x() + 12, box.y() + 46,
+                    box.w() - 24, box.h() - 95, tr("list_hint"), title));
             input.setCharacterLimit(262144);
             input.setValue(draft);
-            input.setValueListener(value -> { draft = value; validateDraft(); });
-            done = addRenderableWidget(new ConfigTheme.ConfigButton(x + boxWidth - 150, y + boxHeight - 30,
+            input.setValueListener(v -> { draft = v; validateDraft(); });
+            done = addRenderableWidget(new ConfigButton(box.right() - 150, box.bottom() - 30,
                     64, 20, Component.translatable("gui.done"), button -> {
                         entry.setText(ConfigEditorModel.listInputToJson(draft));
                         minecraft.setScreen(RSIntegrationConfigScreen.this);
                     }));
-            addRenderableWidget(new ConfigTheme.ConfigButton(x + boxWidth - 78, y + boxHeight - 30,
+            addRenderableWidget(new ConfigButton(box.right() - 78, box.bottom() - 30,
                     64, 20, Component.translatable("gui.cancel"), button -> onClose()));
             validateDraft();
             setInitialFocus(input);
@@ -466,19 +426,13 @@ public final class RSIntegrationConfigScreen extends Screen {
         @Override public void tick() { input.tick(); }
 
         @Override
-        public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-            renderBackground(graphics);
-            int boxWidth = Math.min(480, width - 30);
-            int boxHeight = Math.min(290, height - 60);
-            int x = (width - boxWidth) / 2;
-            int y = (height - boxHeight) / 2;
-            ConfigTheme.frame(graphics, x, y, boxWidth, boxHeight, WHITE);
-            graphics.fill(x + 2, y + 2, x + boxWidth - 2, y + 26, PINK);
-            graphics.hLine(x + 2, x + boxWidth - 3, y + 26, ACCENT);
-            graphics.drawString(font, font.plainSubstrByWidth(title.getString(), boxWidth - 24), x + 12, y + 10, TEXT, false);
-            graphics.drawString(font, tr("list_editor_hint"), x + 12, y + 32, MUTED, false);
-            super.render(graphics, mouseX, mouseY, partialTick);
-            if (!done.active) graphics.drawString(font, tr("invalid_list"), x + 12, y + boxHeight - 46, ERROR, false);
+        public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+            renderBackground(g);
+            drawWindowFrame(g, box);
+            g.drawString(font, font.plainSubstrByWidth(title.getString(), box.w() - 24), box.x() + 12, box.y() + 10, TEXT, false);
+            g.drawString(font, tr("list_editor_hint"), box.x() + 12, box.y() + 32, MUTED, false);
+            super.render(g, mouseX, mouseY, partialTick);
+            if (!done.active) g.drawString(font, tr("invalid_list"), box.x() + 12, box.bottom() - 46, ERROR, false);
         }
 
         @Override public void onClose() { minecraft.setScreen(RSIntegrationConfigScreen.this); }
@@ -492,16 +446,8 @@ public final class RSIntegrationConfigScreen extends Screen {
         }
 
         @Override
-        protected void renderBackground(GuiGraphics graphics) {
-            int border = isFocused() ? ACCENT : EDITOR_BORDER;
-            graphics.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), border);
-            graphics.fill(getX() + 1, getY() + 1, getX() + getWidth() - 1, getY() + getHeight() - 1, EDITOR);
-        }
-    }
-
-    private static final class ClippedEditBox extends EditBox {
-        private ClippedEditBox(Font font, int x, int y, int width, int height, Component message) {
-            super(font, x, y, width, height, message);
+        protected void renderBackground(GuiGraphics g) {
+            UiDraw.box(g, new UiRect(getX(), getY(), getWidth(), getHeight()), EDITOR, isFocused() ? ACCENT : EDITOR_BORDER);
         }
     }
 }

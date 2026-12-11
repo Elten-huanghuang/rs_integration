@@ -1,26 +1,31 @@
 package com.huanghuang.rsintegration.feature.sidepanel.client;
 
-
-import com.huanghuang.rsintegration.machine.client.data.BindingCache;
-import java.util.HashSet;
-import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.client.resources.language.I18n;
-import net.minecraft.world.item.Item;
-import net.minecraft.world.item.TooltipFlag;
-
+import com.huanghuang.rsintegration.client.ui.UiDraw;
+import com.huanghuang.rsintegration.client.ui.UiRect;
 import com.huanghuang.rsintegration.core.RsiCore;
-import com.huanghuang.rsintegration.feature.sidepanel.model.PanelStack;
 import com.huanghuang.rsintegration.feature.sidepanel.model.PanelDataModel.SlotAnim;
-import java.util.function.Function;
+import com.huanghuang.rsintegration.feature.sidepanel.model.PanelStack;
+import com.huanghuang.rsintegration.machine.client.data.BindingCache;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.TooltipFlag;
 import net.minecraftforge.registries.ForgeRegistries;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Function;
+
+import static com.huanghuang.rsintegration.feature.sidepanel.client.SidePanelLayout.*;
 
 /**
  * Rendering utilities for the side panel.
@@ -28,471 +33,289 @@ import java.util.*;
  * as parameters — they hold no mutable state.
  */
 public final class SidePanelRenderer {
-
-    private static final Set<Item> RENDER_ERRORED_ITEMS =
-            new HashSet<>();
+    private static final Set<Item> RENDER_ERRORED_ITEMS = new HashSet<>();
+    private static final String[] VIEW_KEYS = {"all", "non_craftables", "craftables"};
+    private static final String[] SORT_KEYS = {"name", "count", "id", "last_modified"};
+    private static final String[] SEARCH_KEYS = {"normal", "normal_auto", "jei", "jei_auto", "jei_2way", "jei_2way_auto"};
+    private static final String[] GRID_KEYS = {"stretch", "small", "medium", "large"};
 
     private SidePanelRenderer() {}
 
-    // ── Main panel rendering ─────────────────────────────────────
-
-    /**
-     * Render the full expanded side panel.
-     *
-     * @param g               graphics context
-     * @param panelX          panel top-left X
-     * @param panelY          panel top-left Y
-     * @param visibleRows     number of visible grid rows
-     * @param scrollRow       current scroll offset (rows)
-     * @param networkAvailable whether an RS network is accessible
-     * @param networkName     display name of the network
-     * @param totalSlotCount  total item types in network
-     * @param searchWidget    the search text field (may be null; created lazily by caller)
-     * @param searchText      current search bar text
-     * @param searchFocused   whether the search bar has keyboard focus
-     * @param viewType        item view filter (0=all, 1=non-craftable, 2=craftable)
-     * @param sortAsc         sort direction (true=ascending)
-     * @param sortMode        sort criterion (0=name, 1=count, 2=id, 3=last_modified)
-     * @param searchMode      search mode (0-5, see JEI-linked modes)
-     * @param gridSize        grid size preset (0=stretch, 1=small, 2=medium, 3=large)
-     * @param mouseX          current mouse X (gui-scaled)
-     * @param mouseY          current mouse Y (gui-scaled)
-     * @param displayList     filtered/sorted item list to render
-     * @param slotAnims       active slot animations (id → anim)
-     * @param gridDragging    whether a grid drag operation is in progress
-     * @param gridDragKeys    set of UUIDs involved in the current drag
-     * @return a {@link PanelRenderResult} with hovered-slot and hovered-side-button indices
-     */
     @SuppressWarnings("resource")
     public static PanelRenderResult renderPanel(GuiGraphics g,
-                                                 int panelX, int panelY,
-                                                 int visibleRows, int scrollRow,
-                                                 boolean networkAvailable, String networkName,
-                                                 int totalSlotCount,
-                                                 EditBox searchWidget,
-                                                 String searchText, boolean searchFocused,
-                                                 int viewType, boolean sortAsc,
-                                                 int sortMode, int searchMode, int gridSize,
-                                                 int mouseX, int mouseY,
-                                                 List<PanelStack> displayList,
-                                                 Function<UUID, SlotAnim> slotAnims,
-                                                 boolean gridDragging,
-                                                 Set<UUID> gridDragKeys) {
-
+                                                int panelX, int panelY,
+                                                int visibleRows, int scrollRow,
+                                                boolean networkAvailable, String networkName,
+                                                int totalSlotCount,
+                                                EditBox searchWidget,
+                                                String searchText, boolean searchFocused,
+                                                int viewType, boolean sortAsc,
+                                                int sortMode, int searchMode, int gridSize,
+                                                int mouseX, int mouseY,
+                                                List<PanelStack> displayList,
+                                                Function<UUID, SlotAnim> slotAnims,
+                                                boolean gridDragging,
+                                                Set<UUID> gridDragKeys) {
         RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
 
         Font font = Minecraft.getInstance().font;
-        int gy = panelY + SidePanelLayout.HEADER_H;
-        int gridH = visibleRows * SidePanelLayout.SLOT_SIZE;
+        int gy = panelY + HEADER_H;
+        int gridH = visibleRows * SLOT_SIZE;
 
-        // ── 1. Header strip ──────────────────────────────────────
-        g.blit(SidePanelLayout.RS_GRID_TEX, panelX, panelY, 0, 0, SidePanelLayout.GRID_W, SidePanelLayout.HEADER_H);
-
-        // ── 2. Row backgrounds ───────────────────────────────────
+        // 1. Background strips (header, rows, bottom)
+        g.blit(RS_GRID_TEX, panelX, panelY, 0, 0, GRID_W, HEADER_H);
         for (int row = 0; row < visibleRows; row++) {
             int v = row == 0 ? 19 : (row == visibleRows - 1 ? 55 : 37);
-            int ry = gy + row * SidePanelLayout.SLOT_SIZE;
-            g.blit(SidePanelLayout.RS_GRID_TEX, panelX, ry, 0, v, SidePanelLayout.GRID_W, SidePanelLayout.SLOT_SIZE);
+            g.blit(RS_GRID_TEX, panelX, gy + row * SLOT_SIZE, 0, v, GRID_W, SLOT_SIZE);
         }
+        g.blit(RS_GRID_TEX, panelX, gy + gridH, 0, 73, GRID_W, BOTTOM_H);
 
-        // ── 3. Bottom strip ──────────────────────────────────────
-        int by = gy + gridH;
-        g.blit(SidePanelLayout.RS_GRID_TEX, panelX, by, 0, 73, SidePanelLayout.GRID_W, SidePanelLayout.BOTTOM_H);
-
-        // ── 4. Header content ────────────────────────────────────
-        renderHeaderTitle(g, font, panelX, panelY,
-                networkAvailable, networkName, totalSlotCount);
-
-        // Search box
-        int sx = panelX + 81, sy = panelY + 7, sw = 82;
+        // 2. Header title & search bar
+        renderHeaderTitle(g, font, panelX, panelY, networkAvailable, networkName, totalSlotCount);
         if (searchWidget != null) {
-            searchWidget.setX(sx);
-            searchWidget.setY(sy);
-            searchWidget.setWidth(sw);
+            searchWidget.setX(panelX + 81);
+            searchWidget.setY(panelY + 7);
+            searchWidget.setWidth(82);
             searchWidget.setFocused(searchFocused);
             searchWidget.render(g, mouseX, mouseY, 0);
         }
 
-        // ── 5. Side buttons ──────────────────────────────────────
+        // 3. Floating side buttons
         int hoveredSideButton = -1;
-        int btnX = panelX + SidePanelLayout.SIDE_BTN_FLOAT_X;
-        int sby = panelY + SidePanelLayout.HEADER_H + 1;
+        int btnX = panelX + SIDE_BTN_FLOAT_X, sby = gy + 1;
         for (int i = 0; i < 5; i++) {
-            int h = renderSideButton(g, btnX, sby + i * SidePanelLayout.SIDE_BTN_PITCH, i,
-                    viewType, sortAsc, sortMode, searchMode, gridSize,
-                    mouseX, mouseY);
+            int h = renderSideButton(g, btnX, sby + i * SIDE_BTN_PITCH, i,
+                    viewType, sortAsc, sortMode, searchMode, gridSize, mouseX, mouseY);
             if (h >= 0) hoveredSideButton = h;
         }
 
-        // ── 6. Fold button ───────────────────────────────────────
-        int foldX = panelX + SidePanelLayout.GRID_W - 16;
-        int foldY = panelY + 2;
-        boolean foldHovered = mouseX >= foldX && mouseX < foldX + 14
-                && mouseY >= foldY && mouseY < foldY + 14;
-        g.blit(SidePanelLayout.RS_ICONS_TEX, foldX, foldY, foldHovered ? 16 : 0, 128, 14, 14, 256, 256);
+        // 4. Fold button
+        UiRect fold = new UiRect(panelX + GRID_W - 16, panelY + 2, 14, 14);
+        g.blit(RS_ICONS_TEX, fold.x(), fold.y(), fold.contains(mouseX, mouseY) ? 16 : 0, 128, 14, 14, 256, 256);
 
-        // ── 7. Grid items ────────────────────────────────────────
+        // 5. Grid items
         int hoveredSlotIndex = -1;
-
+        int itemLeft = panelX + GRID_ITEM_X;
         for (int row = 0; row < visibleRows; row++) {
-            for (int col = 0; col < SidePanelLayout.COLUMNS; col++) {
-                int dIdx = (scrollRow + row) * SidePanelLayout.COLUMNS + col;
+            for (int col = 0; col < COLUMNS; col++) {
+                int dIdx = (scrollRow + row) * COLUMNS + col;
                 if (dIdx >= displayList.size()) break;
                 PanelStack ps = displayList.get(dIdx);
                 ItemStack stack = ps.getStack();
+                int ix = itemLeft + col * SLOT_SIZE + 1;
+                int iy = gy + row * SLOT_SIZE + 1;
 
-                int itemLeft = panelX + SidePanelLayout.GRID_ITEM_X;
-                int itemTop  = panelY + SidePanelLayout.HEADER_H;
-                int ix = itemLeft + col * SidePanelLayout.SLOT_SIZE + 1;
-                int iy = itemTop  + row * SidePanelLayout.SLOT_SIZE + 1;
-
-                boolean hovered = mouseX >= ix - 1 && mouseX < ix + 17
-                        && mouseY >= iy - 1 && mouseY < iy + 17;
+                boolean hovered = new UiRect(ix - 1, iy - 1, SLOT_SIZE, SLOT_SIZE).contains(mouseX, mouseY);
                 if (hovered) hoveredSlotIndex = dIdx;
 
-                // Animation overlay
                 if (slotAnims != null) {
                     SlotAnim anim = slotAnims.apply(ps.getId());
                     if (anim != null) {
                         float fade = Math.max(0F, 1F - (System.currentTimeMillis() - anim.started()) / (float) SlotAnim.DURATION_MS);
-                        int animColor = anim.delta() < 0
-                                ? ((int) (fade * 0x50) << 24) | 0xFF4444
-                                : ((int) (fade * 0x50) << 24) | 0x44FF44;
+                        int animColor = ((int) (fade * 0x50) << 24) | (anim.delta() < 0 ? 0xFF4444 : 0x44FF44);
                         g.fill(ix - 1, iy - 1, ix + 17, iy + 17, animColor);
                     }
                 }
 
-                // RS pattern: renderItem + renderItemDecorations + renderQuantity
                 try {
                     g.renderItem(stack, ix, iy);
                     g.renderItemDecorations(font, stack, ix, iy, "");
-
-                    String label = null;
-                    int labelColor = 0xFFFFFF;
                     if (ps.zeroed && !ps.craftable) {
-                        label = "0";
-                        labelColor = 0xFF5555;
+                        renderSlotQuantity(g, font, ix, iy, "0", 0xFF5555);
                     } else if (ps.craftable) {
-                        label = I18n.get(
-                                "gui.refinedstorage.grid.craft");
+                        renderSlotQuantity(g, font, ix, iy, I18n.get("gui.refinedstorage.grid.craft"), 0xFFFFFF);
                     } else if (ps.getCount() > 1) {
-                        label = formatCount(ps.getCount());
-                    }
-                    if (label != null) {
-                        renderSlotQuantity(g, font, ix, iy, label, labelColor);
+                        renderSlotQuantity(g, font, ix, iy, formatCount(ps.getCount()), 0xFFFFFF);
                     }
                 } catch (Exception t) {
                     if (RENDER_ERRORED_ITEMS.add(stack.getItem())) {
-                        RsiCore.LOGGER.warn("[RSI-SidePanel] Failed render stack {} (silenced for this item)", ForgeRegistries.ITEMS.getKey(stack.getItem()), t);
+                        RsiCore.LOGGER.warn("[RSI-SidePanel] Failed render stack {} (silenced for this item)",
+                                ForgeRegistries.ITEMS.getKey(stack.getItem()), t);
                     }
                 }
 
-                boolean dragHighlight = gridDragging
-                        && gridDragKeys.contains(ps.getId());
+                boolean dragHighlight = gridDragging && gridDragKeys.contains(ps.getId());
                 if (dragHighlight || hovered) {
                     var pose = g.pose();
                     pose.pushPose();
                     pose.translate(0, 0, 300);
                     RenderSystem.enableBlend();
-                    int hlColor = dragHighlight ? 0x806699CC : 0x60FFFFFF;
-                    g.fill(ix, iy, ix + 16, iy + 16, hlColor);
+                    g.fill(ix, iy, ix + 16, iy + 16, dragHighlight ? 0x806699CC : 0x60FFFFFF);
                     pose.popPose();
                 }
 
-                // GUI icon for bound machines
-                String itemKey = com.huanghuang.rsintegration.feature.sidepanel.model.PanelStack.searchKeyOf(stack);
+                String itemKey = PanelStack.searchKeyOf(stack);
                 if (!itemKey.isEmpty() && BindingCache.getInstance().hasGui(itemKey)) {
-                    int guiIconX = ix + 10;
-                    int guiIconY = iy + 10;
-                    boolean guiHovered = mouseX >= guiIconX && mouseX < guiIconX + 8
-                            && mouseY >= guiIconY && mouseY < guiIconY + 8;
-                    renderGuiIcon(g, guiIconX, guiIconY, guiHovered);
+                    UiRect guiIcon = new UiRect(ix + 10, iy + 10, 8, 8);
+                    renderGuiIcon(g, guiIcon.x(), guiIcon.y(), guiIcon.contains(mouseX, mouseY));
                 }
             }
         }
 
-        // ── 8. Scrollbar ─────────────────────────────────────────
-        int totalRows = (int) Math.ceil(displayList.size() / (double) SidePanelLayout.COLUMNS);
-        renderScrollbar(g, panelX, panelY, visibleRows, scrollRow, totalRows);
-
-        // ── 9. Result (tooltips are rendered by the caller at
-        //         a higher z-level to avoid pose nesting issues) ──
+        // 6. Scrollbar
+        renderScrollbar(g, panelX, panelY, visibleRows, scrollRow, (displayList.size() + COLUMNS - 1) / COLUMNS);
         return new PanelRenderResult(hoveredSideButton, hoveredSlotIndex);
     }
-
-    // ── Header title ─────────────────────────────────────────────
 
     /** Render the network-name / "No Network" title in the header. */
     @SuppressWarnings("resource")
     public static void renderHeaderTitle(GuiGraphics g, Font font,
-                                          int panelX, int panelY,
-                                          boolean networkAvailable,
-                                          String networkName,
-                                          int totalSlotCount) {
-        String title;
-        int titleColor;
-        if (networkAvailable) {
-            String base = !networkName.isEmpty() ? networkName : "Refined Storage";
-            title = base + " (" + totalSlotCount + ")";
-            titleColor = 0xFF7BAAF7;
-        } else {
-            title = Component.translatable("rsi.side_panel.no_network").getString();
-            titleColor = 0xFFFF5555;
-        }
-        int titleMaxW = 73;
-        g.drawString(font, font.plainSubstrByWidth(title, titleMaxW),
-                panelX + SidePanelLayout.GRID_ITEM_X, panelY + 7, titleColor);
+                                         int panelX, int panelY,
+                                         boolean networkAvailable,
+                                         String networkName,
+                                         int totalSlotCount) {
+        String title = networkAvailable
+                ? (!networkName.isEmpty() ? networkName : "Refined Storage") + " (" + totalSlotCount + ")"
+                : tr("rsi.side_panel.no_network");
+        g.drawString(font, font.plainSubstrByWidth(title, 73),
+                panelX + GRID_ITEM_X, panelY + 7, networkAvailable ? 0xFF7BAAF7 : 0xFFFF5555);
     }
-
-    // ── Collapsed bar ────────────────────────────────────────────
 
     /** Render the collapsed (title-only) bar shown when the panel is hidden. */
     @SuppressWarnings("resource")
     public static void renderCollapsedBar(GuiGraphics g,
-                                           int panelX, int panelY,
-                                           boolean networkAvailable,
-                                           String networkName,
-                                           int totalSlotCount) {
+                                          int panelX, int panelY,
+                                          boolean networkAvailable,
+                                          String networkName,
+                                          int totalSlotCount) {
         Font font = Minecraft.getInstance().font;
-        g.blit(SidePanelLayout.RS_GRID_TEX, panelX, panelY, 0, 0, SidePanelLayout.GRID_W, SidePanelLayout.HEADER_H);
-
-        String title;
-        int titleColor;
-        if (networkAvailable) {
-            String base = !networkName.isEmpty() ? networkName : "Refined Storage";
-            title = base + " (" + totalSlotCount + ")";
-            titleColor = 0xFF7BAAF7;
-        } else {
-            title = Component.translatable("rsi.side_panel.no_network").getString();
-            titleColor = 0xFFFF5555;
-        }
-        int titleMaxW = 73;
-        g.drawString(font, font.plainSubstrByWidth(title, titleMaxW),
-                panelX + SidePanelLayout.GRID_ITEM_X, panelY + 7, titleColor);
-        g.drawString(font, "▶", panelX + SidePanelLayout.GRID_W - 16, panelY + 5, 0xFFAAAAAA);
+        g.blit(RS_GRID_TEX, panelX, panelY, 0, 0, GRID_W, HEADER_H);
+        renderHeaderTitle(g, font, panelX, panelY, networkAvailable, networkName, totalSlotCount);
+        g.drawString(font, "▶", panelX + GRID_W - 16, panelY + 5, 0xFFAAAAAA);
     }
 
-    // ── Side button ──────────────────────────────────────────────
-
-    /**
-     * Render one side button (view type, sort direction, sort mode, search mode, grid size).
-     *
-     * @return the button index if hovered, -1 otherwise
-     */
+    /** Render one side button (view type, sort direction, sort mode, search mode, grid size). */
     public static int renderSideButton(GuiGraphics g,
-                                        int bx, int by, int idx,
-                                        int viewType, boolean sortAsc,
-                                        int sortMode, int searchMode,
-                                        int gridSize,
-                                        int mouseX, int mouseY) {
-        boolean hovered = mouseX >= bx && mouseX < bx + SidePanelLayout.SIDE_BTN_SIZE
-                && mouseY >= by && mouseY < by + SidePanelLayout.SIDE_BTN_SIZE;
-
+                                       int bx, int by, int idx,
+                                       int viewType, boolean sortAsc,
+                                       int sortMode, int searchMode,
+                                       int gridSize,
+                                       int mouseX, int mouseY) {
+        boolean hovered = new UiRect(bx, by, SIDE_BTN_SIZE, SIDE_BTN_SIZE).contains(mouseX, mouseY);
         var p = g.pose();
         p.pushPose();
         p.translate(0, 0, 20);
+        g.blit(RS_ICONS_TEX, bx, by, 238, hovered ? 54 : 16, SIDE_BTN_SIZE, SIDE_BTN_SIZE, 256, 256);
 
-        int bgV = hovered ? 54 : 16;
-        g.blit(SidePanelLayout.RS_ICONS_TEX, bx, by, 238, bgV, SidePanelLayout.SIDE_BTN_SIZE, SidePanelLayout.SIDE_BTN_SIZE, 256, 256);
-
-        int u = 0, v = 0;
+        int u, v;
         switch (idx) {
-            case 0: u = viewType * 16; v = 112; break;
-            case 1: u = sortAsc ? 0 : 16; v = 16; break;
-            case 2:
-                switch (sortMode) {
-                    case 0 -> { u = 16; v = 32; }
-                    case 1 -> { u = 0; v = 32; }
-                    case 2 -> { u = 32; v = 32; }
-                    default -> { u = 48; v = 48; }
-                }
-                break;
-            case 3: u = (searchMode % 2 == 1) ? 16 : 0; v = 96; break;
-            case 4:
+            case 0 -> { u = viewType * 16; v = 112; }
+            case 1 -> { u = sortAsc ? 0 : 16; v = 16; }
+            case 2 -> {
+                u = switch (sortMode) { case 0 -> 16; case 1 -> 0; case 2 -> 32; default -> 48; };
+                v = (sortMode >= 0 && sortMode <= 2) ? 32 : 48;
+            }
+            case 3 -> { u = (searchMode % 2 == 1) ? 16 : 0; v = 96; }
+            case 4 -> {
                 u = switch (gridSize) { case 0 -> 112; case 1 -> 64; case 2 -> 80; default -> 96; };
                 v = 64;
-                break;
-            default: { p.popPose(); return -1; }
+            }
+            default -> { p.popPose(); return -1; }
         }
-        g.blit(SidePanelLayout.RS_ICONS_TEX, bx + 1, by + 1, u, v, 16, 16, 256, 256);
+        g.blit(RS_ICONS_TEX, bx + 1, by + 1, u, v, 16, 16, 256, 256);
         p.popPose();
-
         return hovered ? idx : -1;
     }
-
-    // ── GUI icon for bound machines ──────────────────────────────
 
     /** Render a small 8×8 terminal icon indicating a bound machine can be opened. */
     public static void renderGuiIcon(GuiGraphics g, int x, int y, boolean hovered) {
         int bg = hovered ? 0xFF5588BB : 0xFF445566;
         int border = hovered ? 0xFFAACCDD : 0xFF667788;
         int dot = hovered ? 0xFFCCDDEE : 0xFF8899AA;
-        g.fill(x, y, x + 8, y + 8, border);
-        g.fill(x + 1, y + 1, x + 7, y + 7, bg);
+        UiDraw.box(g, new UiRect(x, y, 8, 8), bg, border);
         g.fill(x + 2, y + 2, x + 6, y + 3, dot);
         g.fill(x + 3, y + 4, x + 4, y + 5, dot);
         g.fill(x + 5, y + 4, x + 6, y + 5, dot);
     }
 
-    // ── Scrollbar ────────────────────────────────────────────────
-
     /** Render the scrollbar thumb. No-op if all rows are visible. */
     public static void renderScrollbar(GuiGraphics g,
-                                        int panelX, int panelY,
-                                        int visibleRows, int scrollRow,
-                                        int totalRows) {
-        if (totalRows <= visibleRows) return;
-        int maxScroll = Math.max(0, totalRows - visibleRows);
+                                       int panelX, int panelY,
+                                       int visibleRows, int scrollRow,
+                                       int totalRows) {
+        int maxScroll = totalRows - visibleRows;
         if (maxScroll <= 0) return;
-
-        int sx = panelX + SidePanelLayout.SCROLLBAR_X;
-        int sy = panelY + SidePanelLayout.HEADER_H + 2;
-        int trackH = visibleRows * SidePanelLayout.SLOT_SIZE - 4;
-        int thumbH = 15;
-        int trackAvail = Math.max(1, trackH - thumbH);
+        int sy = panelY + HEADER_H + 2;
+        int trackAvail = Math.max(1, visibleRows * SLOT_SIZE - 4 - 15);
         int thumbY = sy + (int) Math.round((double) trackAvail * scrollRow / maxScroll);
-
-        g.blit(SidePanelLayout.RS_ICONS_TEX, sx, thumbY, 232, 0, 12, 15, 256, 256);
+        g.blit(RS_ICONS_TEX, panelX + SCROLLBAR_X, thumbY, 232, 0, 12, 15, 256, 256);
     }
-
-    // ── Tooltips ─────────────────────────────────────────────────
 
     /** Render the item tooltip with a storage count line appended. */
     @SuppressWarnings("resource")
-    public static void renderItemTooltip(GuiGraphics g, Font font,
-                                          ItemStack stack, int mx, int my) {
-        List<Component> lines = new ArrayList<>(stack.getTooltipLines(
-                Minecraft.getInstance().player,
-                Minecraft.getInstance().options.advancedItemTooltips
-                        ? TooltipFlag.Default.ADVANCED
-                        : TooltipFlag.Default.NORMAL));
-        int stored = stack.getCount();
-        if (stored > 0)
-            lines.add(Component.literal("§7" +
-                    Component.translatable("rsi.side_panel.total", formatCount(stored)).getString()));
+    public static void renderItemTooltip(GuiGraphics g, Font font, ItemStack stack, int mx, int my) {
+        Minecraft mc = Minecraft.getInstance();
+        List<Component> lines = new ArrayList<>(stack.getTooltipLines(mc.player,
+                mc.options.advancedItemTooltips ? TooltipFlag.Default.ADVANCED : TooltipFlag.Default.NORMAL));
+        if (stack.getCount() > 0) {
+            lines.add(Component.literal("§7" + Component.translatable("rsi.side_panel.total", formatCount(stack.getCount())).getString()));
+        }
         g.renderComponentTooltip(font, lines, mx, my);
     }
 
     /** Render tooltip for a side button showing current mode. */
     public static void renderSideButtonTooltip(GuiGraphics g, Font font, int idx,
-                                                int viewType, boolean sortAsc,
-                                                int sortMode, int searchMode,
-                                                int gridSize,
-                                                int mouseX, int mouseY) {
-        String label, mode;
+                                               int viewType, boolean sortAsc,
+                                               int sortMode, int searchMode,
+                                               int gridSize, int mouseX, int mouseY) {
+        String key, subKey;
         switch (idx) {
-            case 0:
-                label = Component.translatable("rsi.side_panel.btn.view_type").getString();
-                String vk = switch (viewType) {
-                    case 1 -> "rsi.side_panel.btn.view_type.non_craftables";
-                    case 2 -> "rsi.side_panel.btn.view_type.craftables";
-                    default -> "rsi.side_panel.btn.view_type.all";
-                };
-                mode = Component.translatable(vk).getString();
-                break;
-            case 1:
-                label = Component.translatable("rsi.side_panel.btn.sort_dir").getString();
-                mode = Component.translatable(sortAsc
-                        ? "rsi.side_panel.btn.sort_dir.asc"
-                        : "rsi.side_panel.btn.sort_dir.desc").getString();
-                break;
-            case 2:
-                label = Component.translatable("rsi.side_panel.btn.sort_type").getString();
-                String mk = switch (sortMode) {
-                    case 0 -> "rsi.side_panel.btn.sort_type.name";
-                    case 1 -> "rsi.side_panel.btn.sort_type.count";
-                    case 2 -> "rsi.side_panel.btn.sort_type.id";
-                    default -> "rsi.side_panel.btn.sort_type.last_modified";
-                };
-                mode = Component.translatable(mk).getString();
-                break;
-            case 3:
-                label = Component.translatable("rsi.side_panel.btn.search_mode").getString();
-                String sk = switch (searchMode) {
-                    case 0 -> "rsi.side_panel.btn.search_mode.normal";
-                    case 1 -> "rsi.side_panel.btn.search_mode.normal_auto";
-                    case 2 -> "rsi.side_panel.btn.search_mode.jei";
-                    case 3 -> "rsi.side_panel.btn.search_mode.jei_auto";
-                    case 4 -> "rsi.side_panel.btn.search_mode.jei_2way";
-                    default -> "rsi.side_panel.btn.search_mode.jei_2way_auto";
-                };
-                mode = Component.translatable(sk).getString();
-                List<Component> extra = new ArrayList<>();
-                extra.add(Component.literal(label));
-                extra.add(Component.literal("§7" + mode));
-                extra.add(Component.literal(""));
-                extra.add(Component.literal("§b" + Component.translatable("rsi.side_panel.search.prefix_mod").getString()));
-                extra.add(Component.literal("§b" + Component.translatable("rsi.side_panel.search.prefix_tooltip").getString()));
-                g.renderComponentTooltip(font, extra, mouseX, mouseY);
-                return;
-            case 4:
-                label = Component.translatable("rsi.side_panel.btn.grid_size").getString();
-                String gk = switch (gridSize) {
-                    case 0 -> "rsi.side_panel.btn.grid_size.stretch";
-                    case 1 -> "rsi.side_panel.btn.grid_size.small";
-                    case 2 -> "rsi.side_panel.btn.grid_size.medium";
-                    default -> "rsi.side_panel.btn.grid_size.large";
-                };
-                mode = Component.translatable(gk).getString();
-                break;
-            default: return;
+            case 0 -> { key = "view_type"; subKey = pick(VIEW_KEYS, viewType, 0); }
+            case 1 -> { key = "sort_dir"; subKey = sortAsc ? "asc" : "desc"; }
+            case 2 -> { key = "sort_type"; subKey = pick(SORT_KEYS, sortMode, 3); }
+            case 3 -> { key = "search_mode"; subKey = pick(SEARCH_KEYS, searchMode, 5); }
+            case 4 -> { key = "grid_size"; subKey = pick(GRID_KEYS, gridSize, 3); }
+            default -> { return; }
         }
-        g.renderComponentTooltip(font,
-                List.of(Component.literal(label), Component.literal("§7" + mode)),
-                mouseX, mouseY);
+        String base = "rsi.side_panel.btn." + key;
+        List<Component> lines = new ArrayList<>(idx == 3 ? 5 : 2);
+        lines.add(Component.literal(tr(base)));
+        lines.add(Component.literal("§7" + tr(base + "." + subKey)));
+        if (idx == 3) {
+            lines.add(Component.literal(""));
+            lines.add(Component.literal("§b" + tr("rsi.side_panel.search.prefix_mod")));
+            lines.add(Component.literal("§b" + tr("rsi.side_panel.search.prefix_tooltip")));
+        }
+        g.renderComponentTooltip(font, lines, mouseX, mouseY);
     }
 
-    // ── Slot quantity label ──────────────────────────────────────
-
-    /**
-     * Render a quantity/craft label on a grid slot (bottom-right aligned).
-     * Matches RS {@code BaseScreen.renderQuantity} pattern with auto-scale for long labels.
-     */
-    public static void renderSlotQuantity(GuiGraphics g, Font font,
-                                           int ix, int iy,
-                                           String label, int color) {
+    /** Render a quantity/craft label on a grid slot (bottom-right aligned). */
+    public static void renderSlotQuantity(GuiGraphics g, Font font, int ix, int iy, String label, int color) {
         var pose = g.pose();
         pose.pushPose();
         pose.translate(0, 0, 200);
-
         int textW = font.width(label);
         if (textW > 16) {
             float scale = 14.0F / textW;
             pose.scale(scale, scale, 1);
-            g.drawString(font, label,
-                    (int) ((ix + 16) / scale - textW),
-                    (int) ((iy + 14) / scale - font.lineHeight),
-                    color);
+            g.drawString(font, label, (int) ((ix + 16) / scale - textW), (int) ((iy + 14) / scale - font.lineHeight), color);
         } else {
-            g.drawString(font, label,
-                    ix + 17 - textW,
-                    iy + 14 - font.lineHeight + 2,
-                    color);
+            g.drawString(font, label, ix + 17 - textW, iy + 14 - font.lineHeight + 2, color);
         }
-
         pose.popPose();
     }
 
-    // ── Quantity formatter ───────────────────────────────────────
-
     /** Format a count with K/M/B suffixes. */
     public static String formatCount(int count) {
-        if (count >= 1_000_000_000)
-            return (count / 1_000_000_000) + "." + ((count / 100_000_000) % 10) + "B";
+        if (count >= 1_000_000_000) return (count / 1_000_000_000) + "." + ((count / 100_000_000) % 10) + "B";
         if (count >= 1_000_000) {
-            if (count >= 100_000_000) return (count / 1_000_000) + "M";
-            return (count / 1_000_000) + "." + ((count / 100_000) % 10) + "M";
+            return count >= 100_000_000 ? (count / 1_000_000) + "M"
+                    : (count / 1_000_000) + "." + ((count / 100_000) % 10) + "M";
         }
         if (count >= 1_000) {
-            if (count >= 100_000) return (count / 1_000) + "K";
-            return (count / 1_000) + "." + ((count / 100) % 10) + "K";
+            return count >= 100_000 ? (count / 1_000) + "K"
+                    : (count / 1_000) + "." + ((count / 100) % 10) + "K";
         }
         return String.valueOf(count);
     }
 
-    // ── Result type ──────────────────────────────────────────────
+    private static String pick(String[] keys, int index, int fallback) {
+        return index >= 0 && index < keys.length ? keys[index] : keys[fallback];
+    }
+
+    private static String tr(String key) { return Component.translatable(key).getString(); }
 
     /** Result returned by {@link #renderPanel}. */
     public static final class PanelRenderResult {
@@ -504,5 +327,4 @@ public final class SidePanelRenderer {
             this.hoveredSlotIndex = hoveredSlotIndex;
         }
     }
-
 }

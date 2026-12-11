@@ -1,10 +1,8 @@
 package com.huanghuang.rsintegration.network;
 
-import java.lang.reflect.Field;
-
 import com.huanghuang.rsintegration.core.RsiCore;
-import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.util.LogSampler;
+import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.util.Reflect;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -15,6 +13,7 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraftforge.fml.ModList;
 
 import javax.annotation.Nullable;
+import java.lang.invoke.MethodHandle;
 import java.lang.reflect.Method;
 import java.util.Optional;
 import java.util.UUID;
@@ -41,26 +40,31 @@ public final class ProtectionChecker {
 
     private static final String TAG = "[RSI-Protect]";
     private static final LogSampler FAILURE_LOGS = new LogSampler(60_000L);
+    private static final Class<?>[] NO_PARAMS = new Class<?>[0];
+    private static final Class<?>[] CHUNK_POS_PARAM = {ChunkPos.class};
+    private static final Class<?>[] LEVEL_BLOCK_POS_PARAMS = {ServerLevel.class, BlockPos.class};
+    private static final Class<?>[] LEVEL_CHUNK_POS_PARAMS = {ServerLevel.class, ChunkPos.class};
+    private static final Class<?>[] UUID_PARAM = {UUID.class};
+    private static final Class<?>[] PLAYER_PARAM = {ServerPlayer.class};
 
     private ProtectionChecker() {}
 
     public static ProtectionResult check(ServerPlayer player, ServerLevel level, BlockPos pos) {
         ProtectionResult strongest = new ProtectionResult(Decision.ALLOW, Reason.MOD_NOT_INSTALLED, "none");
         if (ModList.get().isLoaded(ModIds.FTB_CHUNKS)) {
-            boolean allowed = checkFTBChunks(player, level, pos);
-            strongest = merge(strongest, new ProtectionResult(
-                    allowed ? Decision.ALLOW : Decision.DENY,
-                    allowed ? Reason.UNCLAIMED : Reason.EXPLICIT_DENY,
-                    "ftb_chunks"));
+            strongest = merge(strongest, toResult("ftb_chunks", checkFTBChunks(player, level, pos)));
         }
         if (ModList.get().isLoaded(ModIds.CADMUS)) {
-            boolean allowed = checkCadmus(player, level, pos);
-            strongest = merge(strongest, new ProtectionResult(
-                    allowed ? Decision.ALLOW : Decision.DENY,
-                    allowed ? Reason.UNCLAIMED : Reason.EXPLICIT_DENY,
-                    "cadmus"));
+            strongest = merge(strongest, toResult("cadmus", checkCadmus(player, level, pos)));
         }
         return strongest;
+    }
+
+    private static ProtectionResult toResult(String provider, boolean allowed) {
+        return new ProtectionResult(
+                allowed ? Decision.ALLOW : Decision.DENY,
+                allowed ? Reason.UNCLAIMED : Reason.EXPLICIT_DENY,
+                provider);
     }
 
     private static ProtectionResult merge(ProtectionResult a, ProtectionResult b) {
@@ -78,52 +82,59 @@ public final class ProtectionChecker {
         return result.permitted();
     }
 
-    // ── Static method helper (Reflect.invoke cannot use null obj) ──
+    // ── Reflection probe helpers ──────────────────────────────────
 
-    /**
-     * Invoke a static no-arg method on the given class. Returns {@code null}
-     * on any failure.
-     */
-    private static Object invokeStatic(Class<?> clazz, String methodName) {
-        try {
-            Method m = Reflect.findMethod(clazz, methodName, new Class<?>[0]);
-            if (m != null) return m.invoke(null);
-        } catch (Exception e) { RsiCore.LOGGER.debug("{} reflection probe failed", TAG, e); }
-        return null;
+    @Nullable
+    private static Object invokeStatic(Class<?> clazz, String methodName, Class<?>[] paramTypes, Object... args) {
+        Optional<Object> result = probeStatic(clazz, methodName, paramTypes, args);
+        return result == null ? null : result.orElse(null);
     }
 
-    /**
-     * Invoke a static method with explicit parameter types.
-     */
-    private static Object invokeStatic(Class<?> clazz, String methodName,
-                                        Class<?>[] paramTypes, Object... args) {
+    /** Returns null if the static method is absent or throws; Optional.empty() if it returned null. */
+    @Nullable
+    private static Optional<Object> probeStatic(Class<?> clazz, String methodName, Class<?>[] paramTypes, Object... args) {
+        Method m = Reflect.findMethod(clazz, methodName, paramTypes);
+        if (m == null) return null;
         try {
-            Method m = Reflect.findMethod(clazz, methodName, paramTypes);
-            if (m != null) return m.invoke(null, args);
-        } catch (Exception e) { RsiCore.LOGGER.debug("{} reflection probe failed", TAG, e); }
-        return null;
-    }
-
-    /**
-     * Invoke an instance method with auto-detected parameter types.
-     * Returns {@link Optional#empty()} on any failure.
-     */
-    private static Optional<Object> invokeInstance(Object obj, String methodName, Object... args) {
-        if (obj == null) return Optional.empty();
-        try {
-            Class<?>[] paramTypes = new Class<?>[args.length];
-            for (int i = 0; i < args.length; i++) {
-                paramTypes[i] = args[i] != null ? args[i].getClass() : Object.class;
-            }
-            Method m = Reflect.findMethod(obj.getClass(), methodName, paramTypes);
-            if (m == null) {
-                // Retry with exact types using auto-unboxing
-                return Reflect.invokeExact(obj, methodName, paramTypes, args);
-            }
-            return Optional.ofNullable(m.invoke(obj, args));
+            return Optional.ofNullable(m.invoke(null, args));
         } catch (Exception e) {
-            return Optional.empty();
+            RsiCore.LOGGER.debug("{} reflection probe failed", TAG, e);
+            return null;
         }
+    }
+
+    /** Returns null if the instance method is absent or throws; Optional.empty() if it returned null. */
+    @Nullable
+    private static Optional<Object> probeInstance(Object target, String methodName, Class<?>[] paramTypes, Object... args) {
+        MethodHandle mh = Reflect.methodHandle(target.getClass(), methodName, paramTypes);
+        if (mh != null) {
+            try {
+                Object[] all = new Object[args.length + 1];
+                all[0] = target;
+                System.arraycopy(args, 0, all, 1, args.length);
+                return Optional.ofNullable(mh.invokeWithArguments(all));
+            } catch (Throwable t) {
+                RsiCore.LOGGER.debug("{} reflection probe failed", TAG, t);
+                return null;
+            }
+        }
+        Method m = Reflect.findMethod(target.getClass(), methodName, paramTypes);
+        if (m == null) return null;
+        try {
+            return Optional.ofNullable(m.invoke(target, args));
+        } catch (Exception e) {
+            RsiCore.LOGGER.debug("{} reflection probe failed", TAG, e);
+            return null;
+        }
+    }
+
+    @Nullable
+    private static Object firstInvoke(Object target, String... methodNames) {
+        for (String name : methodNames) {
+            Object val = Reflect.invoke(target, name).orElse(null);
+            if (val != null) return val;
+        }
+        return null;
     }
 
     // ── FTB Chunks ────────────────────────────────────────────────
@@ -133,47 +144,39 @@ public final class ProtectionChecker {
             Boolean apiDecision = checkFTBChunksPublicApi(player, pos);
             if (apiDecision != null) return apiDecision;
 
-            // 1. Load ClaimedChunks manager
-            Optional<Class<?>> ccClass = Reflect.forName(
-                    "dev.ftb.mods.ftbchunks.data.ClaimedChunks");
-            if (ccClass.isEmpty()) return resolveUnknown("FTB Chunks",
-                    "provider is loaded but ClaimedChunks is unavailable");
+            Class<?> ccClass = Reflect.forName("dev.ftb.mods.ftbchunks.data.ClaimedChunks").orElse(null);
+            if (ccClass == null) return resolveUnknown("FTB Chunks", "provider is loaded but ClaimedChunks is unavailable");
 
-            Object manager = getFTBChunksManager(ccClass.get());
-            if (manager == null) return resolveUnknown("FTB Chunks",
-                    "claim manager lookup failed");
+            Object manager = getFTBChunksManager(ccClass);
+            if (manager == null) return resolveUnknown("FTB Chunks", "claim manager lookup failed");
 
-            // 2. Check if the chunk is claimed
-            Boolean isClaimed = isFTBChunkClaimed(manager, level, pos);
-            if (isClaimed == null) return resolveUnknown("FTB Chunks",
-                    "claim lookup API is unavailable");
-            if (!isClaimed) return true; // Not claimed — allow
-
-            // 3. Chunk is claimed — get the claim owner's team/player UUID
-            Object claimOwnerId = getFTBClaimOwner(manager, level, pos);
-            if (claimOwnerId == null) {
+            ChunkPos chunkPos = new ChunkPos(pos);
+            Optional<Object> claimOpt = probeInstance(manager, "getChunk", CHUNK_POS_PARAM, chunkPos);
+            if (claimOpt == null) {
+                claimOpt = probeInstance(manager, "getChunk", LEVEL_BLOCK_POS_PARAMS, level, pos);
+            }
+            Object claim;
+            if (claimOpt != null) {
+                if (claimOpt.isEmpty()) return true;
+                claim = claimOpt.get();
+            } else {
+                Boolean claimed = probeBoolean(manager, "isWithinClaimedChunk", LEVEL_BLOCK_POS_PARAMS, level, pos);
+                if (claimed == null) claimed = probeBoolean(manager, "isClaimed", CHUNK_POS_PARAM, chunkPos);
+                if (claimed == null) return resolveUnknown("FTB Chunks", "claim lookup API is unavailable");
+                if (!claimed) return true;
                 return resolveUnknown("FTB Chunks", "claimed chunk owner lookup failed");
             }
 
-            // 4. Get the player's team
+            Object claimOwnerId = extractTeamIdFromClaim(claim);
+            if (claimOwnerId == null) return resolveUnknown("FTB Chunks", "claimed chunk owner lookup failed");
+
             Object playerTeam = getFTBPlayerTeam(player);
-            if (playerTeam == null) {
-                return resolveUnknown("FTB Chunks", "player team lookup failed");
-            }
+            if (playerTeam == null) return resolveUnknown("FTB Chunks", "player team lookup failed");
 
-            Object playerTeamId = getFTBTeamId(playerTeam);
-            if (playerTeamId == null) return resolveUnknown("FTB Chunks",
-                    "player team identity lookup failed");
+            Object playerTeamId = firstInvoke(playerTeam, "getId", "getTeamId", "getShortName", "getName", "getOwner");
+            if (playerTeamId == null) return resolveUnknown("FTB Chunks", "player team identity lookup failed");
 
-            // 5. Compare claim owner with player's team
-            if (claimOwnerId.equals(playerTeamId)) return true;
-
-            // 6. Player is in a different team — check alliance
-            if (isFTBTeamAllied(playerTeam, claimOwnerId)) return true;
-
-            // 7. Deny — chunk claimed by another team
-            return false;
-
+            return claimOwnerId.equals(playerTeamId) || isFTBTeamAllied(playerTeam, claimOwnerId);
         } catch (Exception e) {
             RsiCore.LOGGER.warn("{} FTB Chunks check error; treating result as unknown", TAG, e);
             return ProtectionFailurePolicy.permitsUnknown();
@@ -187,274 +190,81 @@ public final class ProtectionChecker {
      */
     @Nullable
     private static Boolean checkFTBChunksPublicApi(ServerPlayer player, BlockPos pos) {
-        try {
-            Optional<Class<?>> apiClass = Reflect.forName(
-                    "dev.ftb.mods.ftbchunks.api.FTBChunksAPI");
-            Optional<Class<?>> protectionClass = Reflect.forName(
-                    "dev.ftb.mods.ftbchunks.api.Protection");
-            if (apiClass.isEmpty() || protectionClass.isEmpty()) return null;
+        Class<?> apiClass = Reflect.forName("dev.ftb.mods.ftbchunks.api.FTBChunksAPI").orElse(null);
+        Class<?> protectionClass = Reflect.forName("dev.ftb.mods.ftbchunks.api.Protection").orElse(null);
+        if (apiClass == null || protectionClass == null) return null;
 
-            Object api = invokeStatic(apiClass.get(), "api");
-            if (api == null) return null;
-            Optional<Object> managerLoaded = invokeInstance(api, "isManagerLoaded");
-            if (managerLoaded.isPresent()
-                    && managerLoaded.get() instanceof Boolean loaded
-                    && !loaded) {
-                return null;
-            }
+        Object api = invokeStatic(apiClass, "api", NO_PARAMS);
+        if (api == null) return null;
+        if (Boolean.FALSE.equals(Reflect.invoke(api, "isManagerLoaded").orElse(null))) return null;
 
-            Object manager = invokeInstance(api, "getManager").orElse(null);
-            if (manager == null) return null;
-            Object protection = protectionClass.get().getField("INTERACT_BLOCK").get(null);
-            Method check = Reflect.findMethod(manager.getClass(),
-                    "shouldPreventInteraction", new Class<?>[]{
-                            Entity.class, InteractionHand.class, BlockPos.class,
-                            protectionClass.get(), Entity.class});
-            if (check == null) return null;
-            Object prevented = check.invoke(
-                    manager, player, InteractionHand.MAIN_HAND, pos, protection, null);
-            return prevented instanceof Boolean value ? !value : null;
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            RsiCore.LOGGER.debug("{} FTB Chunks public API probe failed", TAG, e);
-            return null;
-        }
+        Object manager = Reflect.invoke(api, "getManager").orElse(null);
+        if (manager == null) return null;
+        Object protection = Reflect.read(Reflect.getterHandle(protectionClass, "INTERACT_BLOCK"), null);
+        if (protection == null) return null;
+
+        Class<?>[] params = {Entity.class, InteractionHand.class, BlockPos.class, protectionClass, Entity.class};
+        Object prevented = Reflect.invokeExact(manager, "shouldPreventInteraction", params,
+                player, InteractionHand.MAIN_HAND, pos, protection, null).orElse(null);
+        return prevented instanceof Boolean value ? !value : null;
     }
-
-    // ── FTB Chunks: manager lookup ────────────────────────────────
-
-    private static Object getFTBChunksManager(Class<?> ccClass) {
-        // Try static get()
-        Object manager = invokeStatic(ccClass, "get");
-        if (manager != null) return manager;
-
-        // Try static instance()
-        manager = invokeStatic(ccClass, "instance");
-        if (manager != null) return manager;
-
-        // Try INSTANCE field
-        try {
-            Optional<Field> f = Reflect.findField(ccClass, "INSTANCE");
-            if (f.isPresent()) return f.get().get(null);
-        } catch (Exception e) { RsiCore.LOGGER.debug("{} reflection probe failed", TAG, e); }
-
-        return null;
-    }
-
-    // ── FTB Chunks: claim detection ───────────────────────────────
 
     @Nullable
-    private static Boolean isFTBChunkClaimed(Object manager, ServerLevel level, BlockPos pos) {
-        ChunkPos chunkPos = new ChunkPos(pos);
-
-        // Approach 1: getChunk(ChunkPos) returns ClaimedChunk or null
-        try {
-            Method getChunk = Reflect.findMethod(
-                    manager.getClass(), "getChunk", new Class<?>[]{ChunkPos.class});
-            if (getChunk != null) {
-                Object claim = getChunk.invoke(manager, chunkPos);
-                return claim != null;
-            }
-        } catch (Exception e) { RsiCore.LOGGER.debug("{} reflection probe failed", TAG, e); }
-
-        // Approach 2: getChunk(ServerLevel, BlockPos)
-        try {
-            Method getChunk = Reflect.findMethod(
-                    manager.getClass(), "getChunk",
-                    new Class<?>[]{ServerLevel.class, BlockPos.class});
-            if (getChunk != null) {
-                Object claim = getChunk.invoke(manager, level, pos);
-                return claim != null;
-            }
-        } catch (Exception e) { RsiCore.LOGGER.debug("{} reflection probe failed", TAG, e); }
-
-        // Approach 3: isWithinClaimedChunk(ServerLevel, BlockPos)
-        try {
-            Method m = Reflect.findMethod(manager.getClass(), "isWithinClaimedChunk",
-                    new Class<?>[]{ServerLevel.class, BlockPos.class});
-            if (m != null) {
-                Object result = m.invoke(manager, level, pos);
-                if (result instanceof Boolean b) return b;
-            }
-        } catch (Exception e) { RsiCore.LOGGER.debug("{} reflection probe failed", TAG, e); }
-
-        // Approach 4: isClaimed(ChunkPos)
-        try {
-            Method m = Reflect.findMethod(manager.getClass(), "isClaimed",
-                    new Class<?>[]{ChunkPos.class});
-            if (m != null) {
-                Object result = m.invoke(manager, chunkPos);
-                if (result instanceof Boolean b) return b;
-            }
-        } catch (Exception e) { RsiCore.LOGGER.debug("{} reflection probe failed", TAG, e); }
-
-        return null;
+    private static Object getFTBChunksManager(Class<?> ccClass) {
+        Object manager = invokeStatic(ccClass, "get", NO_PARAMS);
+        if (manager != null) return manager;
+        manager = invokeStatic(ccClass, "instance", NO_PARAMS);
+        if (manager != null) return manager;
+        return Reflect.read(Reflect.getterHandle(ccClass, "INSTANCE"), null);
     }
 
-    // ── FTB Chunks: claim owner extraction ────────────────────────
-
-    private static Object getFTBClaimOwner(Object manager, ServerLevel level, BlockPos pos) {
-        ChunkPos chunkPos = new ChunkPos(pos);
-
-        // Try to get the ClaimedChunk object first, then extract owner
-        Object claim = null;
-        try {
-            Method getChunk = Reflect.findMethod(
-                    manager.getClass(), "getChunk", new Class<?>[]{ChunkPos.class});
-            if (getChunk != null) claim = getChunk.invoke(manager, chunkPos);
-        } catch (Exception e) { RsiCore.LOGGER.debug("{} reflection probe failed", TAG, e); }
-
-        if (claim == null) {
-            try {
-                Method getChunk = Reflect.findMethod(
-                        manager.getClass(), "getChunk",
-                        new Class<?>[]{ServerLevel.class, BlockPos.class});
-                if (getChunk != null) claim = getChunk.invoke(manager, level, pos);
-            } catch (Exception e) { RsiCore.LOGGER.debug("{} reflection probe failed", TAG, e); }
-        }
-
-        if (claim == null) return null;
-
-        // Extract team/owner from the claim object
-        return extractTeamIdFromClaim(claim);
+    @Nullable
+    private static Boolean probeBoolean(Object target, String name, Class<?>[] types, Object... args) {
+        return Reflect.invokeExact(target, name, types, args).orElse(null) instanceof Boolean b ? b : null;
     }
 
+    @Nullable
     private static Object extractTeamIdFromClaim(Object claim) {
-        // Try getTeamData() → getId() / getTeamId()
-        try {
-            Optional<Object> teamData = invokeInstance(claim, "getTeamData");
-            if (teamData.isPresent() && teamData.get() != null) {
-                // Try getId()
-                Optional<Object> id = invokeInstance(teamData.get(), "getId");
-                if (id.isPresent()) return id.get();
-
-                // Try getTeamId()
-                id = invokeInstance(teamData.get(), "getTeamId");
-                if (id.isPresent()) return id.get();
-
-                // Try getOwner() — returns UUID
-                Optional<Object> owner = invokeInstance(teamData.get(), "getOwner");
-                if (owner.isPresent()) return owner.get();
-            }
-        } catch (Exception e) { RsiCore.LOGGER.debug("{} reflection probe failed", TAG, e); }
-
-        // Try getTeamId() directly on the claim
-        Optional<Object> teamId = invokeInstance(claim, "getTeamId");
-        if (teamId.isPresent()) return teamId.get();
-
-        // Try getOwningTeamId()
-        teamId = invokeInstance(claim, "getOwningTeamId");
-        if (teamId.isPresent()) return teamId.get();
-
-        return null;
+        Object teamData = Reflect.invoke(claim, "getTeamData").orElse(null);
+        if (teamData != null) {
+            Object id = firstInvoke(teamData, "getId", "getTeamId", "getOwner");
+            if (id != null) return id;
+        }
+        return firstInvoke(claim, "getTeamId", "getOwningTeamId");
     }
 
-    // ── FTB Teams: player team lookup ─────────────────────────────
-
+    @Nullable
     private static Object getFTBPlayerTeam(ServerPlayer player) {
-        // Approach 1: FTBTeamsAPI.api().getManager().getPlayerTeam(uuid)
-        try {
-            Optional<Class<?>> apiClass = Reflect.forName(
-                    "dev.ftb.mods.ftbteams.api.FTBTeamsAPI");
-            if (apiClass.isPresent()) {
-                Object api = invokeStatic(apiClass.get(), "api");
-                if (api != null) {
-                    Object manager = invokeInstance(api, "getManager").orElse(null);
-                    if (manager != null) {
-                        Method m = Reflect.findMethod(manager.getClass(), "getPlayerTeam",
-                                new Class<?>[]{UUID.class});
-                        if (m != null) {
-                            return m.invoke(manager, player.getUUID());
-                        }
-                    }
-                }
-            }
-        } catch (Exception e) {
-            RsiCore.LOGGER.debug("{} FTBTeamsAPI lookup failed", TAG, e);
+        Object manager = Reflect.forName("dev.ftb.mods.ftbteams.api.FTBTeamsAPI")
+                .map(c -> invokeStatic(c, "api", NO_PARAMS))
+                .flatMap(api -> Reflect.<Object>invoke(api, "getManager"))
+                .orElse(null);
+        if (manager != null) {
+            Object team = Reflect.invokeExact(manager, "getPlayerTeam", UUID_PARAM, player.getUUID()).orElse(null);
+            if (team != null) return team;
         }
 
-        // Approach 2: TeamManager.getPlayerTeam(uuid) static
-        try {
-            Optional<Class<?>> tmClass = Reflect.forName(
-                    "dev.ftb.mods.ftbteams.data.TeamManager");
-            if (tmClass.isPresent()) {
-                Object result = invokeStatic(tmClass.get(), "getPlayerTeam",
-                        new Class<?>[]{UUID.class}, player.getUUID());
-                if (result != null) return result;
-            }
-        } catch (Exception e) {
-            RsiCore.LOGGER.debug("{} TeamManager static lookup failed", TAG, e);
+        Class<?> tmClass = Reflect.forName("dev.ftb.mods.ftbteams.data.TeamManager").orElse(null);
+        if (tmClass != null) {
+            Object team = invokeStatic(tmClass, "getPlayerTeam", UUID_PARAM, player.getUUID());
+            if (team != null) return team;
         }
 
-        // Approach 3: getTeamForPlayer(ServerPlayer) through the manager
-        try {
-            Optional<Class<?>> apiClass = Reflect.forName(
-                    "dev.ftb.mods.ftbteams.api.FTBTeamsAPI");
-            if (apiClass.isPresent()) {
-                Object api = invokeStatic(apiClass.get(), "api");
-                if (api != null) {
-                    Object manager = invokeInstance(api, "getManager").orElse(null);
-                    if (manager != null) {
-                        // Try alternative method names
-                        for (String name : new String[]{"getTeamForPlayer", "getPlayerTeamForPlayer", "getTeam"}) {
-                            try {
-                                Method m = Reflect.findMethod(manager.getClass(), name,
-                                        new Class<?>[]{UUID.class});
-                                if (m != null) return m.invoke(manager, player.getUUID());
-                            } catch (Exception e) { RsiCore.LOGGER.debug("{} reflection probe failed", TAG, e); }
-                            try {
-                                // Also try with ServerPlayer parameter
-                                Method m = Reflect.findMethod(manager.getClass(), name,
-                                        new Class<?>[]{ServerPlayer.class});
-                                if (m != null) return m.invoke(manager, player);
-                            } catch (Exception e) { RsiCore.LOGGER.debug("{} reflection probe failed", TAG, e); }
-                        }
-                    }
-                }
+        if (manager != null) {
+            for (String name : new String[]{"getTeamForPlayer", "getPlayerTeamForPlayer", "getTeam"}) {
+                Object team = Reflect.invokeExact(manager, name, UUID_PARAM, player.getUUID()).orElse(null);
+                if (team != null) return team;
+                team = Reflect.invokeExact(manager, name, PLAYER_PARAM, player).orElse(null);
+                if (team != null) return team;
             }
-        } catch (Exception e) {
-            RsiCore.LOGGER.debug("{} FTB Teams alt lookup failed", TAG, e);
-        }
-
-        return null;
-    }
-
-    // ── FTB Teams: team ID extraction ─────────────────────────────
-
-    private static Object getFTBTeamId(Object team) {
-        for (String name : new String[]{"getId", "getTeamId", "getShortName", "getName", "getOwner"}) {
-            Optional<Object> id = invokeInstance(team, name);
-            if (id.isPresent()) return id.get();
         }
         return null;
     }
-
-    // ── FTB Teams: alliance check ─────────────────────────────────
 
     private static boolean isFTBTeamAllied(Object playerTeam, Object claimOwnerId) {
-        // Try isAlly(UUID)
-        try {
-            Optional<Object> result = invokeInstance(playerTeam, "isAlly", claimOwnerId);
-            if (result.isPresent() && result.get() instanceof Boolean b) return b;
-        } catch (Exception e) { RsiCore.LOGGER.debug("{} reflection probe failed", TAG, e); }
-
-        // Try isAllied(teamId)
-        try {
-            Optional<Object> result = invokeInstance(playerTeam, "isAllied", claimOwnerId);
-            if (result.isPresent() && result.get() instanceof Boolean b) return b;
-        } catch (Exception e) { RsiCore.LOGGER.debug("{} reflection probe failed", TAG, e); }
-
-        // Try isAllied(UUID)
-        if (claimOwnerId instanceof UUID) {
-            try {
-                Method m = Reflect.findMethod(playerTeam.getClass(), "isAlly",
-                        new Class<?>[]{UUID.class});
-                if (m != null) {
-                    Object r = m.invoke(playerTeam, (UUID) claimOwnerId);
-                    if (r instanceof Boolean b) return b;
-                }
-            } catch (Exception e) { RsiCore.LOGGER.debug("{} reflection probe failed", TAG, e); }
+        for (String method : new String[]{"isAlly", "isAllied"}) {
+            if (Reflect.invoke(playerTeam, method, claimOwnerId).orElse(null) instanceof Boolean b) return b;
         }
-
         return false;
     }
 
@@ -462,76 +272,32 @@ public final class ProtectionChecker {
 
     private static boolean checkCadmus(ServerPlayer player, ServerLevel level, BlockPos pos) {
         try {
-            Optional<Class<?>> chClass = Reflect.forName(
-                    "earth.terrarium.cadmus.common.claims.ClaimHandler");
-            if (chClass.isEmpty()) return resolveUnknown("Cadmus",
-                    "provider is loaded but ClaimHandler is unavailable");
+            Class<?> chClass = Reflect.forName("earth.terrarium.cadmus.common.claims.ClaimHandler").orElse(null);
+            if (chClass == null) return resolveUnknown("Cadmus", "provider is loaded but ClaimHandler is unavailable");
 
-            // Try static getClaim(ServerLevel, BlockPos) → ClaimInfo or null
-            Object claimInfo = null;
-            boolean claimLookupSupported = false;
-            try {
-                Method getClaim = Reflect.findMethod(
-                        chClass.get(), "getClaim",
-                        new Class<?>[]{ServerLevel.class, BlockPos.class});
-                if (getClaim != null) {
-                    claimLookupSupported = true;
-                    claimInfo = getClaim.invoke(null, level, pos);
-                    if (claimInfo == null) return true;
-                }
-            } catch (Exception e) { RsiCore.LOGGER.debug("{} reflection probe failed", TAG, e); }
-
-            if (claimInfo == null && !claimLookupSupported) {
-                try {
-                    ChunkPos chunkPos = new ChunkPos(pos);
-                    Method getClaim = Reflect.findMethod(
-                            chClass.get(), "getClaim",
-                            new Class<?>[]{ServerLevel.class, ChunkPos.class});
-                    if (getClaim != null) {
-                        claimLookupSupported = true;
-                        claimInfo = getClaim.invoke(null, level, chunkPos);
-                        if (claimInfo == null) return true;
-                    }
-                } catch (Exception e) { RsiCore.LOGGER.debug("{} reflection probe failed", TAG, e); }
+            Optional<Object> claimOpt = probeStatic(chClass, "getClaim", LEVEL_BLOCK_POS_PARAMS, level, pos);
+            if (claimOpt == null) {
+                claimOpt = probeStatic(chClass, "getClaim", LEVEL_CHUNK_POS_PARAMS, level, new ChunkPos(pos));
             }
-
-            if (claimInfo == null && !claimLookupSupported) {
-                // Try: isClaimed(ServerLevel, BlockPos)
-                try {
-                    Method m = Reflect.findMethod(chClass.get(), "isClaimed",
-                            new Class<?>[]{ServerLevel.class, BlockPos.class});
-                    if (m != null) {
-                        Object result = m.invoke(null, level, pos);
-                        if (result instanceof Boolean b && !b) return true;
-                        // If claimed, proceed to owner check below — but we
-                        // don't have a claimInfo object, so skip to deny
-                        if (result instanceof Boolean) return false;
-                    }
-                } catch (Exception e) { RsiCore.LOGGER.debug("{} reflection probe failed", TAG, e); }
+            if (claimOpt == null) {
+                Object claimed = invokeStatic(chClass, "isClaimed", LEVEL_BLOCK_POS_PARAMS, level, pos);
+                if (claimed instanceof Boolean b) return !b;
                 return resolveUnknown("Cadmus", "claim lookup API is unavailable");
             }
+            if (claimOpt.isEmpty()) return true;
 
-            // Try to get claim owner and compare with player
-            // getOwner() → UUID
-            Optional<Object> ownerId = invokeInstance(claimInfo, "getOwner");
-            if (ownerId.isPresent() && ownerId.get() instanceof UUID ownerUuid) {
-                if (player.getUUID().equals(ownerUuid)) return true;
+            Object claimInfo = claimOpt.get();
+            for (String getter : new String[]{"getOwner", "getOwnerId"}) {
+                if (Reflect.invoke(claimInfo, getter).orElse(null) instanceof UUID ownerUuid
+                        && player.getUUID().equals(ownerUuid)) {
+                    return true;
+                }
             }
-
-            // Try getOwnerId()
-            ownerId = invokeInstance(claimInfo, "getOwnerId");
-            if (ownerId.isPresent() && ownerId.get() instanceof UUID ownerUuid) {
-                if (player.getUUID().equals(ownerUuid)) return true;
+            if (Reflect.invoke(claimInfo, "getOwnerName").orElse(null) instanceof String name
+                    && name.equals(player.getGameProfile().getName())) {
+                return true;
             }
-
-            // Try getOwnerName() → compare with player name
-            Optional<Object> ownerName = invokeInstance(claimInfo, "getOwnerName");
-            if (ownerName.isPresent() && ownerName.get() instanceof String name) {
-                if (name.equals(player.getGameProfile().getName())) return true;
-            }
-
             return resolveUnknown("Cadmus", "claimed chunk owner lookup failed");
-
         } catch (Exception e) {
             RsiCore.LOGGER.warn("{} Cadmus check error; treating result as unknown", TAG, e);
             return ProtectionFailurePolicy.permitsUnknown();
