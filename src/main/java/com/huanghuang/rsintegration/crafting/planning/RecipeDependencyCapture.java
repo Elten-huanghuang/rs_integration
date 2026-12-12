@@ -11,7 +11,9 @@ import javax.annotation.Nullable;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -60,7 +62,7 @@ public final class RecipeDependencyCapture {
     private Iterator<RecipeNode> indexNodes = Collections.emptyIterator();
 
     private final Map<ContextInputKey, List<IngredientRef>> replacements = new HashMap<>();
-    private final Set<ResourceLookup> neededResources = new LinkedHashSet<>();
+    private final Map<ResourceKind, Set<ResourceLocation>> neededResources = new EnumMap<>(ResourceKind.class);
     private final ArrayDeque<ResourceLookup> pendingResources = new ArrayDeque<>();
     private final Set<ResourceLocation> visitedRecipes = new LinkedHashSet<>();
     private final Set<VariantKey> visitedVariants = new LinkedHashSet<>();
@@ -69,6 +71,7 @@ public final class RecipeDependencyCapture {
     private Iterator<RecipeNode> producers = Collections.emptyIterator();
     private Iterator<RecipeNode> frozen = Collections.emptyIterator();
     private Iterator<IngredientRef> inputs = Collections.emptyIterator();
+    private List<IngredientRef> previousInputs = List.of();
     private Iterator<MaterialRef> alternatives = Collections.emptyIterator();
     private int nextVariant;
     private boolean seeded;
@@ -147,12 +150,14 @@ public final class RecipeDependencyCapture {
             inputs = inputsFor(target).iterator();
             seeded = true;
         } else if (alternatives.hasNext()) {
-            var alternative = alternatives.next();
-            var key = new ResourceLookup(alternative.kind(), alternative.resourceId());
-            if (neededResources.add(key)) pendingResources.addLast(key);
+            enqueue(alternatives.next());
         } else if (inputs.hasNext()) {
             var input = inputs.next();
-            if (input.recursive()) alternatives = input.alternatives().iterator();
+            if (input.recursive()) {
+                var options = input.alternatives();
+                if (options.size() == 1) enqueue(options.get(0));
+                else alternatives = options.iterator();
+            }
         } else if (nextVariant < variants.size()) {
             inputs = variants.get(nextVariant++).inputs().iterator();
         } else if (producers.hasNext()) {
@@ -178,13 +183,37 @@ public final class RecipeDependencyCapture {
         }
     }
 
+    private void enqueue(MaterialRef material) {
+        var kind = material.kind();
+        var id = material.resourceId();
+        if (neededResources.computeIfAbsent(kind, ignored -> new HashSet<>()).add(id)) {
+            pendingResources.addLast(new ResourceLookup(kind, id));
+        }
+    }
+
     private void visitProducer(RecipeNode node) {
         if (node.output().kind() == resource.kind() && node.output().resourceId().equals(resource.id())
                 && (dynamicRoot == null || !node.recipeId().equals(targetId))
                 && visitedVariants.add(new VariantKey(node))) {
             visitedRecipes.add(node.recipeId());
-            inputs = inputsFor(node).iterator();
+            // 每个候选仍独立采集上下文、保留 ID。上一组依赖已遍历完，单选端口的资源序列相同即可复用。
+            var next = inputsFor(node);
+            if (!sameDependencies(previousInputs, next)) inputs = next.iterator();
+            previousInputs = next;
         }
+    }
+
+    private static boolean sameDependencies(List<IngredientRef> left, List<IngredientRef> right) {
+        if (left == right) return true;
+        // 每次分片的比较有上限；多选项和超宽配方仍逐项推进。
+        if (left.size() != right.size() || left.size() > 128) return false;
+        for (int i = 0; i < left.size(); i++) {
+            var a = left.get(i);
+            var b = right.get(i);
+            if (a.recursive() != b.recursive() || a.alternatives().size() != 1 || b.alternatives().size() != 1
+                    || !a.alternatives().get(0).equals(b.alternatives().get(0))) return false;
+        }
+        return true;
     }
 
     private void assembleNext() {

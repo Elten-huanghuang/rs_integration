@@ -6,6 +6,7 @@ import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.NbtMatchMode;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -46,6 +47,13 @@ public final class PureDemandNormalizer {
                 }
             }
             if (!duplicate) return List.copyOf(demands);
+        } else if (canFastReturn) {
+            // 宽配方通常是不同的单选端口。材料不重复即可证明无需合并；有重叠仍走完整语义键。
+            var seen = new HashSet<MaterialRef>(size * 4 / 3 + 1);
+            for (int i = 0; i < size; i++) {
+                if (!seen.add(demands.get(i).alternatives().get(0))) break;
+            }
+            if (seen.size() == size) return List.copyOf(demands);
         }
 
         Map<DemandKey, AccumulatedDemand> merged = new LinkedHashMap<>(size * 4 / 3 + 1);

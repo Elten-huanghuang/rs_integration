@@ -26,6 +26,13 @@ public final class StockViews {
 
     private StockViews() {}
 
+    /** 仅用于选择读写策略，不能用估计值代替实际正库存数。 */
+    static int estimatedSize(Map<MaterialRef, Long> stock) {
+        if (stock instanceof FrozenStockMap frozen) return frozen.estimatedSize();
+        if (stock instanceof LazyLongStockView lazy) return lazy.rawSize();
+        return stock.size();
+    }
+
     /** 标记内部不可变、所有值均为正 Long 的库存快照视图，可直接复用而无需 Map.copyOf。 */
     interface FrozenStockMap extends Map<MaterialRef, Long> {
         /** 零物化 O(1) 估算规模，用于稳定决定是否启用大库存覆盖层。 */
@@ -170,11 +177,16 @@ public final class StockViews {
             return delta.keySet();
         }
 
+        /** 仅在所有变更键的原始数量均已逐一核对后使用，余量和正数键数差均不变。 */
+        DeltaStockMap withVerifiedBase(Map<MaterialRef, Long> verified) {
+            return new DeltaStockMap(verified, delta, deltaSizeDiff);
+        }
+
         /** 根据不可变（或大只读）底座与变更集合构建不可变余料视图。 */
         static Map<MaterialRef, Long> of(Map<MaterialRef, Long> base, Map<MaterialRef, Long> edits) {
             if (edits.isEmpty()) {
                 if (base instanceof FrozenStockMap) return base;
-                if (base.size() <= 512) return copyPositive(base);
+                if (StockViews.estimatedSize(base) <= 512) return copyPositive(base);
                 return new DeltaStockMap(base, Map.of(), 0);
             }
             Map<MaterialRef, Long> clean = new HashMap<>(Math.max(4, edits.size() * 4 / 3 + 1));
@@ -195,7 +207,7 @@ public final class StockViews {
             }
             if (clean.isEmpty()) {
                 if (base instanceof FrozenStockMap) return base;
-                if (base.size() <= 512) return copyPositive(base);
+                if (StockViews.estimatedSize(base) <= 512) return copyPositive(base);
                 return new DeltaStockMap(base, Map.of(), 0);
             }
             return new DeltaStockMap(base, Collections.unmodifiableMap(clean), diff);
@@ -227,9 +239,7 @@ public final class StockViews {
         public int estimatedSize() {
             int s = cachedSize;
             if (s >= 0) return s;
-            int baseEst = base instanceof FrozenStockMap frozen ? frozen.estimatedSize()
-                    : base instanceof LazyLongStockView lazy ? lazy.rawSize()
-                    : base.size();
+            int baseEst = StockViews.estimatedSize(base);
             return Math.max(0, baseEst + deltaSizeDiff);
         }
 

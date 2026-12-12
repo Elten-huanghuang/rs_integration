@@ -568,6 +568,16 @@ class PurePlanGraphAdapterTest extends BootstrapTest {
     }
 
     @Nested class DeepGraphContracts {
+        @Test void projectedChainConsumesDefaultTaggedOutputsThroughFamilyDemands() {
+            var fixture = new DeepPlanningFixture(1024, 1, false);
+            var result = fixture.pure(true);
+            assertTrue(result.feasible());
+            assertTrue(result.remaining().isEmpty());
+            var graph = fixture.executionGraph(result);
+            CraftPlanValidator.validate(graph);
+            assertEquals(1024, graph.nodes().size());
+        }
+
         @Test void preservesSharedProducerAndMachineRoutesAcrossThePreviewPacket() {
             var fix = new DeepPlanningFixture(256, 4, true, true);
             var p = fix.pure(true); assertTrue(p.feasible());

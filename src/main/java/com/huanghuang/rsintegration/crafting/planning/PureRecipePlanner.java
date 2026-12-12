@@ -49,6 +49,8 @@ public final class PureRecipePlanner {
     private static final int REACHABILITY_PRECHECK_MIN_CANDIDATES = 5;
     private static final int MAX_MATCHING_ITEM_INDEX_UNITS = 8_192;
     private static final int PARTIAL_CAPACITY_PROBE_WORK = 64;
+    private static final int LARGE_ORDER_STEPS = 32;
+    private static final DeterministicPlanReplay<Result> LAST_ORDER = new DeterministicPlanReplay<>(Result::rebase);
 
     private PureRecipePlanner() {}
 
@@ -197,6 +199,11 @@ public final class PureRecipePlanner {
             LongSupplier nanoTime, Set<MaterialRef> activeRootOutputs, Map<ResourceLocation, ResourceLocation> forcedRecipes,
             PlanningPreferences preferences, boolean buildPartialPreview, boolean wholeOrderStockRanking,
             boolean directStockFirst, StockSnapshot sources) {
+        if (sources.isEmpty() && forcedRecipes.isEmpty() && preferences != null && preferences.isEmpty()) {
+            var replay = LAST_ORDER.tryReplay(graph, roots, activeRootOutputs, maxSteps,
+                    maxSearchStates, available, deadlineNanos, nanoTime);
+            if (replay != null) return replay;
+        }
         return PlanningLookupCache.run(() -> resolveInScope(graph, available, roots,
                 maxSteps, maxSearchStates, maxMemoizedFailures, deadlineNanos, nanoTime,
                 activeRootOutputs, forcedRecipes, preferences, buildPartialPreview, wholeOrderStockRanking, directStockFirst,
@@ -239,7 +246,8 @@ public final class PureRecipePlanner {
                     search.compilationCache.restrictProducers(search.terminalReverse::rejects);
                 }
                 search.initialPreparation = search.compilationCache.prepare(search.stock,
-                        normalizedRoots, activeRootOutputs, maxSteps, maxSearchStates, search::checkAggregationBudget);
+                        normalizedRoots, activeRootOutputs, maxSteps, maxSearchStates, search::checkAggregationBudget,
+                        true);
             } else {
                 search.sourceBudget = new FrozenMaterialBudget(sources, search::checkBudget);
             }
@@ -248,11 +256,30 @@ public final class PureRecipePlanner {
                     ? null : search.initialPreparation.plan();
             if (aggregated != null) {
                 List<PlannedStep> convertedSteps = convertSteps(aggregated.steps());
-                List<FlowEvent> convertedFlow = convertFlow(aggregated.flow());
-                return new Result(Feasibility.FEASIBLE, convertedSteps, List.of(),
+                List<FlowEvent> convertedFlow = convertFlow(aggregated, search::checkBudget);
+                var result = new Result(Feasibility.FEASIBLE, convertedSteps, List.of(),
                         aggregated.remaining(), aggregateMagicCosts(graph, convertedSteps),
                         Status.SUCCESS, aggregated.expandedStates(), 0, 0, FailureReason.NONE,
                         new MaterialFlow(normalizedRoots, convertedFlow));
+                if (convertedSteps.size() >= LARGE_ORDER_STEPS && forcedRecipes.isEmpty() && search.preferences.isEmpty()) {
+                    LAST_ORDER.remember(graph, normalizedRoots, search.activeRootOutputs, maxSteps, maxSearchStates,
+                            search.initialStock, result, search.compilationCache);
+                }
+                return result;
+            }
+            if (buildPartialPreview && search.initialPreparation != null
+                    && search.initialPreparation.schedule().size() >= LARGE_ORDER_STEPS) {
+                var shortage = DeterministicShortagePreview.tryBuild(graph, search.initialPreparation,
+                        normalizedRoots, search.initialStock, search::checkBudget, PreviewDemand::new);
+                if (shortage != null) {
+                    var steps = convertSteps(shortage.steps());
+                    var missing = shortage.missing();
+                    return new Result(Feasibility.INFEASIBLE, steps,
+                            missing.subList(0, Math.min(MAX_REPORTED_MISSING, missing.size())),
+                            search.initialStock, aggregateMagicCosts(graph, steps), Status.UNRESOLVABLE,
+                            search.initialPreparation.expandedStates(), 0, 0, FailureReason.MISSING_INPUTS,
+                            null, new PreviewTrace(shortage.inputs(), shortage.roots(), normalizedRoots));
+                }
             }
             provenMissing = sources.isEmpty() && normalizedRoots.size() > 1
                     ? PureSupplyProof.findMissingRoot(graph, search.initialStock, normalizedRoots,
@@ -488,6 +515,13 @@ public final class PureRecipePlanner {
 
         public boolean feasible() {
             return feasibility == Feasibility.FEASIBLE;
+        }
+
+        @Nullable
+        private Result rebase(Map<MaterialRef, Long> stock) {
+            if (!(remaining instanceof StockViews.DeltaStockMap delta)) return null;
+            return new Result(feasibility, steps, missing, delta.withVerifiedBase(stock), magicCosts,
+                    status, expandedStates, backtracks, memoHits, failureReason, materialFlow);
         }
 
         Result withOutputTarget() {
@@ -927,8 +961,7 @@ public final class PureRecipePlanner {
             this.directStockFirst = directStockFirst;
             this.captureDraft = captureDraft;
             // 大规模库存使用零拷贝覆盖层，仅按需建立或查询目标相关物品的变体索引。
-            boolean useLazyOverlay = (available instanceof StockViews.FrozenStockMap frozen
-                    ? frozen.estimatedSize() : available.size()) > 512;
+            boolean useLazyOverlay = StockViews.estimatedSize(available) > 512;
             if (useLazyOverlay) {
                 this.lazyStockIndex = true;
                 this.stockByItemReady = false;
@@ -1761,8 +1794,7 @@ public final class PureRecipePlanner {
                 for (DeterministicRecipePlanner.EventEntry event : segment.flow()) {
                     if (event instanceof DeterministicRecipePlanner.ProductionEntry production) {
                         int node = nodes.computeIfAbsent(production.node(), ignored -> nextFlowNode++);
-                        flow.add(new Production(node, production.recipe(), production.batches(),
-                                production.output(), production.demandedOutput()));
+                        appendProduction(flow, node, production);
                     } else if (event instanceof DeterministicRecipePlanner.UseEntry use) {
                         if (use.consumer() < 0) {
                             DemandTask destination = demands.get(use.port());
@@ -1787,6 +1819,10 @@ public final class PureRecipePlanner {
              */
             private PersistentTaskQueue<Task> scheduleSegment(DeterministicRecipePlanner.Prepared prepared,
                     List<DemandTask> demands, PersistentTaskQueue<Task> continuation, boolean chargeWork) {
+                // 调度本身还要逐项进入搜索帧。连最少的帧都放不下时，保留原搜索的判定额度。
+                long remaining = (long) maxSearchStates - expandedStates
+                        - (chargeWork ? prepared.expandedStates() : 0);
+                if (prepared.scheduledFrames() + demands.size() + 1 > remaining) return null;
                 List<Task> scheduled = new ArrayList<>();
                 Set<MaterialRef> produced = new HashSet<>();
                 for (DeterministicRecipePlanner.SegmentStep entry : prepared.schedule()) {
@@ -2486,16 +2522,32 @@ public final class PureRecipePlanner {
             Set<RecipeNode> partial = null;
             Set<MaterialRef> localProbeVisited = null;
             int[] localProbeNodes = null;
+            List<IngredientRef> lastInputs = null;
+            boolean lastSeeded = false;
             for (int i = 0, n = candidates.size(); i < n; i++) {
                 RecipeNode candidate = candidates.get(i);
                 if (counts != null) checkBudget();
                 if (!pruneUnseeded || isForcedCandidate(wanted, candidate)
                         || hasAllInputsInStock(candidate, counts)) {
                     ordered.add(candidate);
-                } else if (useReachability ? reachability().canReach(candidate)
-                        : hasLocalSeedPathReusable(candidate,
-                                localProbeVisited != null ? localProbeVisited : (localProbeVisited = new HashSet<>()),
-                                localProbeNodes != null ? localProbeNodes : (localProbeNodes = new int[1]))) {
+                    continue;
+                }
+                // 同一轮候选之间库存不变；只共享输入完全相同的局部探测，不跨分支保留库存结论。
+                boolean seeded;
+                if (useReachability) {
+                    seeded = reachability().canReach(candidate);
+                } else {
+                    if (!candidate.inputs().equals(lastInputs)) {
+                        if (localProbeVisited == null) {
+                            localProbeVisited = new HashSet<>();
+                            localProbeNodes = new int[1];
+                        }
+                        lastInputs = candidate.inputs();
+                        lastSeeded = hasLocalSeedPathReusable(candidate, localProbeVisited, localProbeNodes);
+                    }
+                    seeded = lastSeeded;
+                }
+                if (seeded) {
                     ordered.add(candidate);
                 } else if (hasAnyInputInStock(candidate)) {
                     // 保留旧排序的次级候选及登记顺序，不再逐条扫描已选中的配方。
@@ -2506,8 +2558,19 @@ public final class PureRecipePlanner {
             if (partial != null) ordered.addAll(partial);
             if (ordered.size() < 2) return preferForcedCandidate(wanted, ordered);
             int size = ordered.size();
-            CandidateScore[] scores = new CandidateScore[size];
             boolean rankWholeOrder = wholeOrderStockRanking && needed > 0L && rest != null;
+            if (size >= 8 && !rankWholeOrder && (!useReachability || reachability == null)
+                    && sameRankingInputs(ordered)) {
+                // 各评分项相同，只剩配方 ID 的文本顺序。仍保留所有候选供后续回退和强制选择。
+                ordered.sort((a, b) -> {
+                    var left = a.recipeId();
+                    var right = b.recipeId();
+                    return left.getNamespace().equals(right.getNamespace())
+                            ? left.getPath().compareTo(right.getPath()) : left.toString().compareTo(right.toString());
+                });
+                return preferForcedCandidate(wanted, ordered);
+            }
+            CandidateScore[] scores = new CandidateScore[size];
             // 同批候选往往共用相同输入组；先按对象身份再按值缓存依赖深度，避免宽候选反复计算。
             Map<IngredientRef, Integer> sortInputDepthCache = size >= 8 ? new IdentityHashMap<>() : null;
             // 仅当本轮已实际构建 reachability 时才比较其深度；否则所有候选深度恒为 UNREACHABLE_DEPTH，避免无谓扫描库存。
@@ -2554,6 +2617,17 @@ public final class PureRecipePlanner {
                 }
             }
             return preferred;
+        }
+
+        private boolean sameRankingInputs(List<RecipeNode> ordered) {
+            var first = ordered.get(0);
+            for (var candidate : ordered) {
+                checkBudget();
+                if (candidate.outputCount() != first.outputCount()
+                        || RecoveryRoutePolicy.classify(candidate) != RecoveryRoutePolicy.NORMAL
+                        || !first.inputs().equals(candidate.inputs())) return false;
+            }
+            return true;
         }
 
         private boolean hasLocalSeedPathReusable(RecipeNode candidate, Set<MaterialRef> visiting, int[] nodes) {
@@ -2820,27 +2894,31 @@ public final class PureRecipePlanner {
             for (IngredientRef input : normalizedInputs(candidate)) {
                 boolean satisfied = false;
                 for (int i = 0; i < input.alternatives().size() && !satisfied; i++) {
-                    satisfied = hasLocalSeed(input.alternatives().get(i), input.modeAt(i), visiting, remainingNodes);
+                    satisfied = hasLocalSeed(input, i, visiting, remainingNodes);
                 }
                 if (!satisfied) return false;
             }
             return true;
         }
 
-        private boolean hasLocalSeed(MaterialRef material, NbtMatchMode mode,
+        private boolean hasLocalSeed(IngredientRef input, int index,
                                      Set<MaterialRef> visiting, int[] remainingNodes) {
-            var seed = new IngredientRef(List.of(material), 1, mode, DemandRole.CONSUMED);
+            var material = input.alternatives().get(index);
+            var mode = input.modeAt(index);
+            var seed = input.alternatives().size() == 1 && input.transition() == null
+                    ? input : new IngredientRef(List.of(material), 1, mode, DemandRole.CONSUMED);
             // 后续需求可能产出保证副产物，留给主搜索验证供料和执行顺序。
             if (stockAcross(seed) > 0 || canReceiveCoProduct(seed)) return true;
             // 循环和动态产物交给主求解器；这里不能把不确定路径判成缺料。
             if (material.runtimeNbt() || remainingNodes[0]-- <= 0
                     || !visiting.add(material)) return true;
             try {
-                List<RecipeNode> producers = ImmutableRecipeGraphProjector.candidates(
-                        graph, material, mode);
-                if (producers.isEmpty()) return false;
-                return producers.stream().anyMatch(producer ->
-                        hasLocalSeedPath(producer, visiting, remainingNodes));
+                // 与随后实际展开共享冻结图的精确候选，避免同一个 NBT 桶在相邻探测中反复匹配。
+                List<RecipeNode> producers = candidates(material, mode);
+                for (int i = 0; i < producers.size(); i++) {
+                    if (hasLocalSeedPath(producers.get(i), visiting, remainingNodes)) return true;
+                }
+                return false;
             } finally {
                 visiting.remove(material);
             }
@@ -3989,11 +4067,28 @@ public final class PureRecipePlanner {
         return out;
     }
 
-    private static List<FlowEvent> convertFlow(List<DeterministicRecipePlanner.EventEntry> entries) {
-        List<FlowEvent> out = new ArrayList<>(entries.size());
-        for (DeterministicRecipePlanner.EventEntry entry : entries) {
+    private static void appendProduction(List<FlowEvent> out, int node,
+                                         DeterministicRecipePlanner.ProductionEntry entry) {
+        var production = new Production(node, entry.recipe(), entry.batches(), entry.output(), entry.demandedOutput());
+        if (entry.directInputs()) {
+            // 使用生产事件已规范化的端口，编号必须与执行图一致。批量乘法在需求传播时已做溢出检查。
+            var inputs = production.recipe().inputs();
+            for (int port = 0; port < inputs.size(); port++) {
+                var input = inputs.get(port);
+                var demand = entry.batches() == 1 ? input : input.withCount(Math.multiplyExact(input.count(), entry.batches()));
+                out.add(new MaterialUse(node, port, demand, Map.of(input.alternatives().get(0), demand.count())));
+            }
+        }
+        out.add(production);
+    }
+
+    private static List<FlowEvent> convertFlow(DeterministicRecipePlanner.Plan plan, Runnable check) {
+        List<FlowEvent> out = new ArrayList<>(plan.eventCount());
+        int processed = 0;
+        for (DeterministicRecipePlanner.EventEntry entry : plan.flow()) {
+            if ((processed++ & 63) == 0) check.run();
             if (entry instanceof DeterministicRecipePlanner.ProductionEntry p) {
-                out.add(new Production(p.node(), p.recipe(), p.batches(), p.output(), p.demandedOutput()));
+                appendProduction(out, p.node(), p);
             } else if (entry instanceof DeterministicRecipePlanner.UseEntry u) {
                 out.add(new MaterialUse(u.consumer(), u.port(), u.demand(), u.materials()));
             }

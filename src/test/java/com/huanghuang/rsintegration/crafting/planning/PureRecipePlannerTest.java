@@ -57,6 +57,187 @@ class PureRecipePlannerTest extends BootstrapTest {
     private static ImmutableRecipeGraph emptyGraph() { return new ImmutableRecipeGraph(Map.of()); }
     private static long execs(Result r, RecipeNode rec) { return r.steps().stream().filter(s -> s.recipeId().equals(rec.recipeId())).mapToLong(PlannedStep::batches).sum(); }
 
+    @Test void wideTerminalSharesRawPortsButKeepsEachConsumerAndItsOwnQuantities() {
+        int width = 81, steps = 3333;
+        Map<MaterialRef, List<RecipeNode>> outputs = new LinkedHashMap<>();
+        List<MaterialRef> parts = new ArrayList<>();
+        for (int i = 0; i < steps; i++) parts.add(m("part_" + i));
+        List<MaterialRef> raw = new ArrayList<>();
+        for (int i = 0; i < 4096; i++) raw.add(m("raw_" + i));
+        Map<MaterialRef, Long> stock = new LinkedHashMap<>();
+        int leaves = 0;
+        for (int i = 0; i < steps; i++) {
+            int start = width * i + 1;
+            List<MaterialRef> children = new ArrayList<>();
+            if (start >= steps) {
+                leaves++;
+                for (int port = 0; port < width; port++) {
+                    var material = raw.get((i * 97 + port * 43) % raw.size());
+                    children.add(material);
+                    stock.merge(material, 1L, Long::sum);
+                }
+            } else {
+                children.addAll(parts.subList(start, Math.min(start + width, steps)));
+            }
+            List<RecipeNode> routes = new ArrayList<>();
+            for (int j = 0; j < 3; j++) {
+                var ports = children.stream().map(PureRecipePlannerTest::any).toList();
+                routes.add(new RecipeNode(id("route_" + i + "_" + j), parts.get(i), 1, ports));
+            }
+            outputs.put(parts.get(i), routes);
+        }
+        var target = rec("target", STICK, 1, any(parts.get(0)));
+        outputs.put(STICK, List.of(target));
+        var graph = new ImmutableRecipeGraph(outputs);
+        assertEquals(raw.size(), stock.size());
+        var plan = AsyncPurePlanningService.resolveInScope(graph, stock, target, 1, 4096, 65536, 8192,
+                Long.MAX_VALUE, Map.of(), PlanningPreferences.empty());
+        assertEquals(Status.SUCCESS, plan.status());
+        assertEquals(steps, plan.steps().size());
+        assertTrue(plan.remaining().isEmpty());
+        assertEquals(2 * steps + leaves * width, plan.materialFlow().events().size());
+        stock.merge(raw.get(0), -1L, Long::sum);
+        stock.merge(raw.get(1), -3L, Long::sum);
+        var shortage = AsyncPurePlanningService.resolveInScope(graph, stock, target, 1, 4096, 65536, 8192,
+                Long.MAX_VALUE, Map.of(), PlanningPreferences.empty());
+        assertEquals(Status.UNRESOLVABLE, shortage.status());
+        assertEquals(plan.steps(), shortage.steps());
+        assertEquals(Set.of(any(raw.get(0)), any(raw.get(1)).withCount(3)), Set.copyOf(shortage.missing()));
+        assertEquals(4, shortage.previewTrace().inputs().stream().flatMap(List::stream)
+                .filter(PreviewDemand::shortage).mapToLong(PreviewDemand::quantity).sum());
+        stock.put(new MaterialRef(raw.get(0).itemId(), "{v:1}"), 1L);
+        stock.merge(raw.get(1), 3L, Long::sum);
+        var replenished = AsyncPurePlanningService.resolveInScope(graph, stock, target, 1, 4096, 65536, 8192,
+                Long.MAX_VALUE, Map.of(), PlanningPreferences.empty());
+        assertTrue(replenished.feasible());
+        assertTrue(replenished.remaining().isEmpty());
+    }
+
+    @Test void repeatPlanningRechecksIntermediateInventoryAndUsesTheNewUnrelatedStock() {
+        Map<MaterialRef, List<RecipeNode>> outputs = new LinkedHashMap<>();
+        var previous = LOG;
+        for (int i = 0; i < 80; i++) {
+            var next = m("tier_" + i);
+            outputs.put(next, List.of(rec("make_" + i, next, 1, req(previous, 1))));
+            previous = next;
+        }
+        var graph = new ImmutableRecipeGraph(outputs);
+        var roots = List.of(req(previous, 1));
+        Map<MaterialRef, Long> stock = new LinkedHashMap<>();
+        for (int i = 0; i < 1000; i++) stock.put(m("unused_" + i), 2L);
+        stock.put(LOG, 1L);
+        var original = PureRecipePlanner.resolve(graph, stock, roots, 128);
+        assertEquals(80, original.steps().size());
+        var other = new LinkedHashMap<>(stock);
+        other.put(PLANK, 7L);
+        other.put(m("unused_0"), 0L);
+        var repeated = PureRecipePlanner.resolve(graph, other, roots, 128);
+        assertEquals(original.materialFlow(), repeated.materialFlow());
+        assertEquals(7L, repeated.remaining().get(PLANK));
+        assertFalse(repeated.remaining().containsKey(LOG));
+        assertFalse(repeated.remaining().containsKey(m("unused_0")));
+        assertEquals(1000, repeated.remaining().size());
+        assertEquals(Status.STEP_LIMIT, PureRecipePlanner.resolve(graph, other, roots, 32).status());
+        other.put(m("tier_50"), 1L);
+        var shorter = PureRecipePlanner.resolve(graph, other, roots, 128);
+        assertEquals(29, shorter.steps().size());
+        assertEquals(1L, shorter.remaining().get(LOG));
+        other.remove(m("tier_50"));
+        other.remove(LOG);
+        assertEquals(Status.UNRESOLVABLE, PureRecipePlanner.resolve(graph, other, roots, 128).status());
+    }
+
+    @Test void deepEquivalentRoutesProveTheRawShortageAndKeepTheFullTrace() {
+        Map<MaterialRef, List<RecipeNode>> outputs = new LinkedHashMap<>();
+        var previous = LOG;
+        for (int i = 0; i < 3333; i++) {
+            var next = m("tier_" + i);
+            var input = req(previous, 1);
+            outputs.put(next, List.of(rec("a_" + i, next, 1, input), rec("b_" + i, next, 1, input),
+                    rec("c_" + i, next, 1, input)));
+            previous = next;
+        }
+        var graph = new ImmutableRecipeGraph(outputs);
+        var roots = List.of(req(previous, 1));
+        var result = PureRecipePlanner.resolve(graph, Map.of(), roots, 4096, 65536, 8192);
+        assertEquals(Status.UNRESOLVABLE, result.status());
+        assertEquals(List.of(req(LOG, 1)), result.missing());
+        assertNull(result.materialFlow());
+        assertEquals(3333, result.steps().size());
+        var trace = result.previewTrace();
+        assertNotNull(trace);
+        assertEquals(3332, trace.roots().get(0).producer());
+        assertTrue(trace.inputs().get(0).get(0).shortage());
+        for (int i = 1; i < 3333; i++) assertEquals(i - 1, trace.inputs().get(i).get(0).producer());
+        var replenished = PureRecipePlanner.resolve(graph, Map.of(LOG, 1), roots, 4096, 65536, 8192);
+        assertTrue(replenished.feasible());
+        assertEquals(replenished.steps(), result.steps());
+    }
+
+    @Test void taggedTiersKeepTheirIdentityAndFallBackForAlternativeRoutes() {
+        Map<MaterialRef, List<RecipeNode>> outputs = new LinkedHashMap<>();
+        var previous = LOG;
+        for (int i = 0; i < 64; i++) {
+            var next = new MaterialRef(id("component"), "{tier:" + i + "}");
+            var input = new IngredientRef(List.of(previous), i == 0 ? 2 : 1, NbtMatchMode.EXACT);
+            outputs.put(next, List.of(rec("make_" + i, next, 1, input)));
+            previous = next;
+        }
+        var roots = List.of(new IngredientRef(List.of(previous), 1, NbtMatchMode.EXACT));
+        var graph = new ImmutableRecipeGraph(outputs);
+        var missing = PureRecipePlanner.resolve(graph, Map.of(LOG, 1L), roots, 128);
+        assertEquals(Status.UNRESOLVABLE, missing.status());
+        assertEquals(64, missing.steps().size());
+        assertEquals(1, missing.missing().get(0).count());
+        assertEquals(LOG, missing.missing().get(0).alternatives().get(0));
+        var stock = Map.of(new MaterialRef(id("component"), "{tier:31}"), 1L);
+        var shortPlan = PureRecipePlanner.resolve(graph, stock, roots, 128);
+        assertTrue(shortPlan.feasible());
+        assertEquals(32, shortPlan.steps().size());
+        assertTrue(shortPlan.remaining().isEmpty());
+        var alternate = rec("alternate", previous, 1, any(STICK));
+        outputs.put(previous, List.of(outputs.get(previous).get(0), alternate));
+        var alternative = PureRecipePlanner.resolve(new ImmutableRecipeGraph(outputs), Map.of(STICK, 1L), roots, 128);
+        assertTrue(alternative.feasible());
+        assertEquals(1, execs(alternative, alternate));
+    }
+
+    @Test void sharedRawStockIsChargedOnceInTheAggregatedShortageTrace() {
+        Map<MaterialRef, List<RecipeNode>> outputs = new LinkedHashMap<>();
+        List<IngredientRef> roots = new ArrayList<>();
+        for (int i = 0; i < 100; i++) {
+            var part = m("part_" + i);
+            outputs.put(part, List.of(rec("make_" + i, part, 1, req(LOG, 2))));
+            roots.add(req(part, 1));
+        }
+        var result = PureRecipePlanner.resolve(new ImmutableRecipeGraph(outputs), Map.of(LOG, 199), roots, 128);
+        assertEquals(Status.UNRESOLVABLE, result.status());
+        assertEquals(List.of(req(LOG, 1)), result.missing());
+        assertEquals(Map.of(LOG, 199L), result.remaining());
+        var inputs = result.previewTrace().inputs().stream().flatMap(List::stream).toList();
+        assertEquals(199L, inputs.stream().filter(d -> !d.shortage()).mapToLong(PreviewDemand::quantity).sum());
+        assertEquals(1L, inputs.stream().filter(PreviewDemand::shortage).mapToLong(PreviewDemand::quantity).sum());
+    }
+
+    @Test void longCommonSupplyChainCanFallBackBeforeItsScheduleConsumesTheEntireBudget() {
+        Map<MaterialRef, List<RecipeNode>> outputs = new LinkedHashMap<>();
+        var previous = LOG;
+        for (int i = 0; i < 2622; i++) {
+            var next = m("part_" + i);
+            var input = req(previous, 1);
+            outputs.put(next, List.of(rec("a_" + i, next, 1, input),
+                    rec("b_" + i, next, 1, input, req(PLANK, 1)),
+                    rec("c_" + i, next, 1, input, req(STICK, 1))));
+            previous = next;
+        }
+        var result = PureRecipePlanner.resolve(new ImmutableRecipeGraph(outputs),
+                Map.of(LOG, 1), List.of(req(previous, 1)), 4096, 65536, 8192);
+        assertEquals(Status.SUCCESS, result.status());
+        assertEquals(2622, result.steps().size());
+        assertTrue(result.remaining().isEmpty());
+        assertEquals(step("a_2621", 1), result.steps().get(2621));
+    }
+
     @Test void singleVariantSlotCombinesStockAndProductionAndBacktracksAcrossVariants() {
         MaterialRef oak = mc("oak_planks"), birch = mc("birch_planks");
         var slot = new IngredientRef(List.of(oak, birch), 4, NbtMatchMode.ANY).withSlotBinding(MachineSlotBinding.WHOLE_BATCH);

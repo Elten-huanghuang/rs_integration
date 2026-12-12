@@ -9,6 +9,7 @@ import com.sun.management.ThreadMXBean;
 import net.minecraft.resources.ResourceLocation;
 
 import java.lang.management.ManagementFactory;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -64,8 +65,10 @@ public final class SharedDependencyPlanningProbe extends BootstrapTest {
             verifyCompiled(fixture, request, fresh);
             verifyCompiled(fixture, request, warm);
             if (!production.feasible() || production.materialFlow() == null
-                    || !production.steps().equals(fresh.steps()) || !warm.steps().equals(fresh.steps())
-                    || !production.materialFlow().events().equals(fresh.flow()) || !warm.flow().equals(fresh.flow())
+                    || !production.steps().equals(fresh.steps().stream().map(step ->
+                        new PureRecipePlanner.PlannedStep(step.recipeId(), step.batches(), step.output())).toList())
+                    || !warm.steps().equals(fresh.steps()) || !warm.flow().equals(fresh.flow())
+                    || !production.materialFlow().events().equals(expectedFlow(fresh, request))
                     || !production.remaining().equals(fresh.remaining()) || !warm.remaining().equals(fresh.remaining())
                     || production.backtracks() != 0 || production.expandedStates() > 20 * fixture.depth()) {
                 throw new AssertionError("编译模式与生产规划结果不一致: " + names[index]);
@@ -103,6 +106,26 @@ public final class SharedDependencyPlanningProbe extends BootstrapTest {
                     fixture.depth(), names[index], request.amount(), request.rawUsed(),
                     production.steps().size(), production.expandedStates());
         }
+    }
+
+    /** 编译条目与生产事件是不同类型。按夹具中每个独立单选端口核对数量、顺序和消费者。 */
+    private static List<PureRecipePlanner.FlowEvent> expectedFlow(DeterministicRecipePlanner.Plan plan, Request request) {
+        List<PureRecipePlanner.FlowEvent> events = new ArrayList<>();
+        for (var event : plan.flow()) {
+            if (!(event instanceof DeterministicRecipePlanner.ProductionEntry production)) continue;
+            var recipe = production.recipe();
+            for (int port = 0; port < recipe.inputs().size(); port++) {
+                var demand = recipe.inputs().get(port);
+                var key = demand.alternatives().get(0);
+                long quantity = Math.multiplyExact(demand.count(), production.batches());
+                events.add(new PureRecipePlanner.MaterialUse(production.node(), port, input(key, quantity), Map.of(key, quantity)));
+            }
+            events.add(new PureRecipePlanner.Production(production.node(), recipe, production.batches(),
+                    recipe.output(), recipe.executionOutput()));
+        }
+        var root = request.roots().get(0);
+        events.add(new PureRecipePlanner.MaterialUse(-1, 0, root, Map.of(root.alternatives().get(0), root.count())));
+        return events;
     }
 
     private static Fixture fixture(int depth) {

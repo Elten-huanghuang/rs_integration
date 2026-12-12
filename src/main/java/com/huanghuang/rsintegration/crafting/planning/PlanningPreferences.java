@@ -157,7 +157,7 @@ public record PlanningPreferences(
 
     @Nullable
     public RecipeChoice choiceFor(MaterialRef output) {
-        if (output == null) return null;
+        if (output == null || recipeChoices.isEmpty()) return null;
         RecipeChoice exact = recipeChoices.get(
                 preferenceKey(output).toString());
         return exact != null ? exact : recipeChoices.get(output.itemId().toString());

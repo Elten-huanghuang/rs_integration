@@ -70,14 +70,15 @@ public final class RecipeProducerIndex {
                             && replace.replacement() != null) {
                         transitionOutputs.add(replace.replacement().material().resourceId());
                     }
-                    Set<ResourceLocation> items = new LinkedHashSet<>();
+                    // 去重范围只在同一个端口内。单选端口无重复候选，百万目录无需为每条边分配哈希表。
+                    Set<ResourceLocation> items = input.alternatives().size() > 1 ? new LinkedHashSet<>() : null;
                     for (MaterialRef alternative : input.alternatives()) {
                         budgetCheck.run();
                         if (alternative.runtimeNbt() || alternative.constrainedNbt()) uncertainOutputs = true;
                         if (input.transition() instanceof FrozenInputTransition.Wear) {
                             transitionOutputs.add(alternative.resourceId());
                         }
-                        if (items.add(alternative.itemId())) {
+                        if (items == null || items.add(alternative.itemId())) {
                             dependents.computeIfAbsent(alternative.itemId(), ignored -> new ArrayList<>())
                                     .add(new InputRef(node, port));
                             edges++;
@@ -85,10 +86,12 @@ public final class RecipeProducerIndex {
                     }
                 }
                 // 只供乐观可达性分析使用，不把保证副产物变为可直接点选的生产目标。
-                Set<ResourceLocation> sideItems = new LinkedHashSet<>();
+                Set<ResourceLocation> sideItems = null;
                 for (MaterialRef output : node.guaranteedOutputs().keySet()) {
                     if (output.runtimeNbt() || output.constrainedNbt()) uncertainOutputs = true;
-                    if (!output.itemId().equals(node.output().itemId()) && sideItems.add(output.itemId())) {
+                    if (output.itemId().equals(node.output().itemId())) continue;
+                    if (sideItems == null) sideItems = new LinkedHashSet<>();
+                    if (sideItems.add(output.itemId())) {
                         coProducts.computeIfAbsent(output.itemId(), ignored -> new ArrayList<>()).add(node);
                     }
                 }
