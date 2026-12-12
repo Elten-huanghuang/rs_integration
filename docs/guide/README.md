@@ -2,7 +2,7 @@
 
 **English** | [简体中文](README_zh.md) · [Project overview](../../README.md)
 
-For 1.6.0.1 / Minecraft 1.20.1 / Forge 47+. This guide covers features, supported machines, controls, configuration, and diagnostics. See the [project overview](../../README.md) for requirements, building, and licensing.
+For Minecraft 1.20.1 / Forge 47+. This guide covers features, supported machines, controls, configuration, and diagnostics. See the [project overview](../../README.md) for the RSI version, requirements, build instructions, and license.
 
 [Features](#features) · [Quick Start](#quick-start) · [Controls](#controls) · [Compatibility](#compatibility) · [Developer API](#developer-api) · [Configuration](#configuration) · [Diagnostics](#diagnostics)
 
@@ -107,7 +107,7 @@ Batch splitting, machine input buffering, and multi-machine parallelism remain s
 
 1. Install RSI and JEI. Connect RS or BD if desired; ordinary crafting-table recipes can also be crafted recursively from the player inventory alone.
 2. For machine processing, hold a compatible network linker or terminal and bind a supported machine with `Alt` + right-click, or press `;` nearby to scan.
-3. Open a recipe in JEI/EMI and use the RSI craft action.
+3. Open a recipe in JEI/EMI and use the RSI craft action. When the recipe needs a specific output or base item, such as for an armor trim, choose the target before previewing. Search by name, item ID, or pinyin. If there is only one choice, the preview opens directly.
 4. Review the tree, missing materials, and machine conditions; choose material sources, recipes, quantity, and output destination, then confirm.
 5. Press `P` for crafting progress and bound machines. Cancel in the screen or with `/rsi cancel`.
 
@@ -255,9 +255,11 @@ Recipe handlers describe instant execution through `InstantRecipePolicy`: `NONE`
 - `saves/<world>/serverconfig/rs_integration/server.toml`: server crafting, machine, and magic-resource behavior.
 - `config/rs_integration/client.toml`: UI, JEI, and Tetra display options.
 
-The client `[craftingUi]` section customizes colors for the plan list, plan material cells, crafting monitor, and shared controls. Defaults preserve the existing palette. `panel`, `canvas`, and `text` control backgrounds and text; `materialStored`, `materialRunning`, `materialScheduled`, `materialBlocked`, `materialStopping`, and `materialCompleted` control material status backgrounds. Use quoted `#RRGGBB` or `#AARRGGBB` strings, such as `panel = "#D0CFD6"`; `AA` is opacity (`FF` opaque, `00` transparent). Changes apply after configuration reload or after applying them in the in-game client config editor. See the [complete default palette](../config/crafting-ui.example.toml).
+With the `CUSTOM` theme selected, the client `[craftingUi]` colors apply to the plan list, plan material cells, crafting monitor, and shared controls. `panel`, `canvas`, and `text` control backgrounds and text; `materialStored`, `materialRunning`, `materialScheduled`, `materialBlocked`, `materialStopping`, and `materialCompleted` control material status backgrounds. Use quoted `#RRGGBB` or `#AARRGGBB` strings, such as `panel = "#D0CFD6"`; `AA` is opacity (`FF` opaque, `00` transparent). Changes apply after configuration reload or after applying them in the in-game client config editor. See the [default custom color values](../config/crafting-ui.example.toml).
 
 Click the palette icon in the crafting workspace or control center to open the theme wheel. Up to eight cards appear per page; ‹ / › changes pages. Click a card to apply it, or use the arrow keys or scroll wheel and press Enter. Escape, right-click, or clicking outside cancels. All pages share `[craftingUi].theme`, which defaults to `QUARTZ`. On upgrade, the old monitor theme takes precedence; the old tree theme is used if the monitor setting is absent or invalid. Retired names migrate to the closest preset. Presets preserve custom colors; switch back to `CUSTOM` to restore them. See [theme configuration](../config/plan-ui.md).
+
+In the theme wheel, choose **Custom Background / Insert Image…** to create or select a background template. The recursive crafting workspace can use its own background; the control center's plan list, running tasks, and bound machines share a separate setting. See [custom backgrounds](../config/plan-ui.md#自定义背景).
 
 The client `[tooltips]` section provides `customBackgrounds` for RSI's themed item backgrounds, plus `obscureTooltipsCompat` and `modernUiCompat` to keep Obscure Tooltips and Modern UI's rounded tooltips from replacing them. All three default to `true`, take effect after configuration reload, and are available in the in-game client config editor. Disabling the background master switch also disables both compatibility overrides; other items and font settings are unchanged.
 

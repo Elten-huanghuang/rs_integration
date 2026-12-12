@@ -2,7 +2,7 @@
 
 [English](README.md) | **简体中文** · [返回项目首页](../../README_zh.md)
 
-适用于 1.6.0.1 / Minecraft 1.20.1 / Forge 47+。本页保留功能、兼容机器、按键、配置与诊断细节；安装要求、构建与许可见[项目首页](../../README_zh.md)。
+适用于 Minecraft 1.20.1 / Forge 47+。本页介绍功能、兼容机器、按键、配置与诊断；RSI 版本、安装要求、构建与许可见[项目首页](../../README_zh.md)。
 
 [主要功能](#主要功能) · [快速开始](#快速开始) · [按键](#按键) · [模组兼容](#模组兼容) · [开发者 API](#开发者-api) · [配置](#配置) · [诊断](#诊断)
 
@@ -103,7 +103,7 @@
 
 1. 安装本模组和 JEI；按需连接 RS 或 BD 网络，普通工作台配方也可仅使用玩家物品栏递归合成。
 2. 需要机器加工时，手持兼容的网络连接器或终端，用 `Alt` + 右键绑定机器，或在附近按 `;` 扫描。
-3. 在 JEI/EMI 打开配方并点击 RSI 合成按钮。
+3. 在 JEI/EMI 打开配方并点击 RSI 合成按钮。需要指定成品或底材时（如锻造纹饰），先在成品选择器里选定目标，再进入预览。可按名称、物品 ID 或拼音搜索；只有一个候选时直接进入预览。
 4. 检查配方树、缺料和机器条件，选择材料来源、配方、数量与产物去向，然后确认。
 5. 按 `P` 查看合成进度和绑定机器；可在界面中取消，或输入 `/rsi cancel`。
 
@@ -248,9 +248,11 @@ long souls = session.amount(BdMagicApi.SOUL_KEY);
 - `saves/<世界>/serverconfig/rs_integration/server.toml`：服务端合成、机器和魔法资源行为。
 - `config/rs_integration/client.toml`：界面、JEI 和 Tetra 显示设置。
 
-客户端 `[craftingUi]` 可自定义计划列表、计划材料格、合成监控器和共用控件的颜色，默认保持原有配色。`panel`、`canvas`、`text` 等控制背景与文字，`materialStored`、`materialRunning`、`materialScheduled`、`materialBlocked`、`materialStopping`、`materialCompleted` 分别控制库存、合成中、待合成、阻塞、停止中和已完成的整格底色。颜色写成字符串，例如 `panel = "#D0CFD6"`；也支持 `#AARRGGBB`，其中 `AA` 是透明度（`FF` 不透明，`00` 全透明）。配置重新加载后生效，也可在游戏内客户端配置界面的“合成界面配色”分类修改并应用。完整默认值见 [配色示例](../config/crafting-ui.example.toml)。
+主题选为 `CUSTOM` 时，客户端 `[craftingUi]` 的自定义颜色用于计划列表、计划材料格、合成监控器和共用控件。`panel`、`canvas`、`text` 等控制背景与文字，`materialStored`、`materialRunning`、`materialScheduled`、`materialBlocked`、`materialStopping`、`materialCompleted` 分别控制库存、合成中、待合成、阻塞、停止中和已完成的整格底色。颜色写成字符串，例如 `panel = "#D0CFD6"`；也支持 `#AARRGGBB`，其中 `AA` 是透明度（`FF` 不透明，`00` 全透明）。配置重新加载后生效，也可在游戏内客户端配置界面的“合成界面配色”分类修改并应用。完整默认值见 [配色示例](../config/crafting-ui.example.toml)。
 
 点击合成工作区或控制中心的调色盘可打开配色轮盘：每页最多八张主题卡，中央 ‹ / › 翻页。点选卡片应用，或用方向键、滚轮和回车操作；Esc、右键或点击外侧取消。所有页面共用 `[craftingUi].theme`，默认 `QUARTZ`。升级时优先沿用旧监控器主题，失效时再读取旧树主题；已更名的主题会迁移到最接近的预设。切回 `CUSTOM` 即恢复自定义配色。详见[主题说明](../config/plan-ui.md#调色与尺寸)。
+
+在配色轮盘中选“自定义背景 / 插入图片…”即可新建或选择背景模板。递归合成计划可以单独选背景；控制中心的计划列表、运行监控和绑定机器共用另一套设置。详见[自定义背景](../config/plan-ui.md#自定义背景)。
 
 客户端 `[tooltips]` 中的 `customBackgrounds` 控制 RSI 特殊物品的主题底板，`obscureTooltipsCompat` 和 `modernUiCompat` 分别防止 Obscure Tooltips、Modern UI 圆角提示框接管这些物品。三个选项默认开启，配置重新加载后生效，也可在游戏内客户端配置界面编辑；关闭总开关后，两项兼容处理一起退出，不影响其他物品或原模组的字体设置。
 

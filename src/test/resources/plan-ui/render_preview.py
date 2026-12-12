@@ -1,7 +1,7 @@
-"""回放 PlanWorkspaceRenderTest 导出的生产绘制命令；保留真实坐标和裁剪。
+"""将已保存的旧版绘制命令回放为 PNG；保留原坐标和裁剪。
 
 文字由系统字体替代；物品使用原版平面贴图；JEI 内部由测试占位区标出。
-运行前：gradlew test --tests '*PlanWorkspaceRenderTest'
+当前测试不再生成回放输入。请用 --source 指向已有的导出目录。
 """
 import argparse
 import io
