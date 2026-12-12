@@ -98,7 +98,6 @@ public final class CraftingPlanScreen extends Screen {
     private record PendingCandidateSwitch(IngredientKey key, SelectedPath.BranchSnapshot previous,
                                           CraftingPlanPreferences.Snapshot preferences) {}
 
-    private static final Path PLAN_PREFS_PATH = ClientPlanningPreferences.preferencesPath();
     static { registerNavigation(); }
 
     public static void registerNavigation() {
@@ -137,8 +136,10 @@ public final class CraftingPlanScreen extends Screen {
     private PlanTreeModel treeModel;
     private int currentRepeat = 1, selectedMachineIndex = -1, mouseX, mouseY;
     private MachineSelectionMode machineSelectionMode = MachineSelectionMode.AUTO;
-    private OutputDestination outputDestination;
-    private MaterialSourceSelection materialSources = CraftingPlanPreferences.load(PLAN_PREFS_PATH).materialSources();
+    private final Path preferencesPath = ClientPlanningPreferences.preferencesPath();
+    private final boolean storageAvailable = hasStorageBackend();
+    private OutputDestination preferredOutputDestination;
+    private MaterialSourceSelection materialSources;
     @Nullable private StorageReference storageReference;
     private List<StorageNetworkDescriptor> storageNetworks = List.of();
     private List<String> extensionSummaries = List.of();
@@ -185,14 +186,15 @@ public final class CraftingPlanScreen extends Screen {
         this.responseRequests = new PlanResponseRequestState(requestId, plan.recipeId());
         this.currentRepeat = clampRepeatCount(plan.repeatCount());
         this.previewRefresh = new PlanPreviewRefresh(responseRequests, currentRepeat);
-        this.outputDestination = hasStorageBackend()
-                ? CraftingPlanPreferences.loadOutputDestination(PLAN_PREFS_PATH) : OutputDestination.PLAYER_INVENTORY;
+        var stored = CraftingPlanPreferences.load(preferencesPath);
+        this.preferredOutputDestination = stored.outputDestination();
+        this.materialSources = stored.materialSources();
+        this.preferredMaterials.putAll(stored.ingredientChoices());
         this.storageReference = plan.storageReference();
         this.storageNetworks = plan.storageNetworks();
         this.treeRenderer = new PlanTreeRenderer(Minecraft.getInstance().font);
         this.treeRenderer.setIconRenderer(recipePreview::drawCategoryIcon);
         this.treeRenderer.setWorkstationNameResolver(this::resolveTreeWorkstationName);
-        loadStoredMaterialChoices();
         rebuildTreeModel(true);
         JeiCraftingPlanContext.INSTANCE.activate(plan);
     }
@@ -349,7 +351,7 @@ public final class CraftingPlanScreen extends Screen {
         Font font = minecraft.font;
         if (recipeCandidatePanel == null) {
             recipeCandidatePanel = new RecipeCandidatePanel(font, recipePreview, this::selectTreeBranch, this::cancelStockOnly,
-                    this::forgetRecipePreference, this::recipeExclusionChanged, PLAN_PREFS_PATH,
+                    this::forgetRecipePreference, this::recipeExclusionChanged, preferencesPath,
                     this::bookmarkAllMissingMaterials, () -> !MissingMaterialBookmarkList.bookmarkableItems(plan).isEmpty());
         }
         if (detailsPanel == null) {
@@ -536,18 +538,25 @@ public final class CraftingPlanScreen extends Screen {
 
     // ── Execution & Network Dispatch ────────────────────────────
 
+    private OutputDestination outputDestination() {
+        if (!storageAvailable) return OutputDestination.PLAYER_INVENTORY;
+        // 只准备材料时临时锁定网络，不覆盖玩家在严格模式下的选择。
+        return partialPreparation ? OutputDestination.RS_NETWORK : preferredOutputDestination;
+    }
+
     private void selectOutputDestination(OutputDestination dest) {
-        if (!hasStorageBackend()) { outputDestination = OutputDestination.PLAYER_INVENTORY; return; }
-        OutputDestination sel = dest == null ? OutputDestination.RS_NETWORK : dest;
-        if (sel == outputDestination) return;
-        outputDestination = sel;
-        if (!CraftingPlanPreferences.saveOutputDestination(PLAN_PREFS_PATH, sel)) RsiCore.LOGGER.debug("[RSI-Plan] Failed to save output destination preference");
+        if (!storageAvailable || partialPreparation || dest == preferredOutputDestination) return;
+        preferredOutputDestination = dest;
+        if (!CraftingPlanPreferences.saveOutputDestination(preferencesPath, dest)) {
+            RsiCore.LOGGER.warn("[RSI-Plan] 无法保存产物去向偏好：{}", preferencesPath);
+            showToast(Component.translatable("config.rs_integration.save_failed"), Color.ERROR);
+        }
     }
 
     private void toggleMaterialSource(Source source) {
         materialSources = materialSources.toggle(source);
         inventoryWatch.close();
-        if (!CraftingPlanPreferences.saveMaterialSources(PLAN_PREFS_PATH, materialSources)) RsiCore.LOGGER.warn("[RSI-Plan] 无法保存原材料来源偏好");
+        if (!CraftingPlanPreferences.saveMaterialSources(preferencesPath, materialSources)) RsiCore.LOGGER.warn("[RSI-Plan] 无法保存原材料来源偏好");
         schedulePlanRefresh();
     }
 
@@ -636,7 +645,7 @@ public final class CraftingPlanScreen extends Screen {
             target = LongTravailCrownRecipes.targetForSelectedRecipe(rid, sr == null ? ItemStack.EMPTY : sr.getResultItem(minecraft.level.registryAccess()), target);
         }
         GenericCraftPacket pkt = new GenericCraftPacket(rid, preview, forced, execDim, execPos, repeatCount, inferMode,
-                plan.baseItem(), target, reqId, outputDestination)
+                plan.baseItem(), target, reqId, outputDestination())
                 .withMachineSelectionMode(machineSelectionMode).withMaterialLocks(materialLocks)
                 .withPlanningPreferences(requestPreferences()).withStorageReference(storageReference);
         if (!preview && !partialPreparation && !selectedPath.isDirty()) {
@@ -654,7 +663,7 @@ public final class CraftingPlanScreen extends Screen {
     }
 
     private PlanningPreferences requestPreferences() {
-        var stored = pendingCandidateSwitch == null ? CraftingPlanPreferences.load(PLAN_PREFS_PATH) : pendingCandidateSwitch.preferences();
+        var stored = pendingCandidateSwitch == null ? CraftingPlanPreferences.load(preferencesPath) : pendingCandidateSwitch.preferences();
         var prefs = (pendingMaterialChoice == null ? stored : pendingMaterialChoice.preview(stored)).toPlanningPreferences();
         return new PlanningPreferences(prefs.recipeChoices(), prefs.ingredientChoices(), prefs.excludedRecipes(), materialSources);
     }
@@ -951,7 +960,7 @@ public final class CraftingPlanScreen extends Screen {
         }
     }
 
-    private PlanDetailsPanel.OrderControls buildOrderControls() {
+    PlanDetailsPanel.OrderControls buildOrderControls() {
         int ready = PlanPopovers.countReadyMachines(plan.machineCandidates()), total = plan.machineCandidates().size();
         String machMode = Component.translatable("rsi.machine_candidate." + machineSelectionMode.name().toLowerCase(Locale.ROOT)).getString();
         return new PlanDetailsPanel.OrderControls(
@@ -961,7 +970,7 @@ public final class CraftingPlanScreen extends Screen {
                 this::focusRepeatCountInput, () -> togglePopover(Kind.QUANTITY), popovers.isOpen(Kind.QUANTITY),
                 externalRequest == null && !plan.isQuestSubmission(),
                 I18n.get(partialPreparation ? "rsi.plan.mode.prepare" : "rsi.plan.mode.strict"), partialPreparation, this::togglePreparationMode,
-                currentDestinationLabel(), !partialPreparation && outputDestination == OutputDestination.PLAYER_INVENTORY,
+                currentDestinationLabel(), outputDestination() == OutputDestination.PLAYER_INVENTORY,
                 this::toggleOutputDestination, this::cycleStorageNetworkFromStrip, storageNetworks.size() > 1,
                 externalRequest == null, summarizeSources(), popovers.isOpen(Kind.SOURCES), () -> togglePopover(Kind.SOURCES),
                 machMode + " " + ready + "/" + total, ready, total, popovers.isOpen(Kind.MACHINES),
@@ -998,20 +1007,19 @@ public final class CraftingPlanScreen extends Screen {
 
     private void togglePreparationMode() {
         partialPreparation = !partialPreparation;
-        if (partialPreparation) selectOutputDestination(OutputDestination.RS_NETWORK);
         updateConfirmButton();
     }
     private void toggleOutputDestination() {
-        if (!partialPreparation) selectOutputDestination(outputDestination == OutputDestination.RS_NETWORK ? OutputDestination.PLAYER_INVENTORY : OutputDestination.RS_NETWORK);
+        selectOutputDestination(outputDestination() == OutputDestination.RS_NETWORK ? OutputDestination.PLAYER_INVENTORY : OutputDestination.RS_NETWORK);
     }
     private void cycleStorageNetworkFromStrip() {
         if (partialPreparation || storageNetworks.isEmpty()) return;
-        if (outputDestination != OutputDestination.RS_NETWORK) selectOutputDestination(OutputDestination.RS_NETWORK);
+        if (outputDestination() != OutputDestination.RS_NETWORK) selectOutputDestination(OutputDestination.RS_NETWORK);
         else cycleStorageTarget();
     }
 
     private String currentDestinationLabel() {
-        if (!partialPreparation && outputDestination == OutputDestination.PLAYER_INVENTORY) return Component.translatable("rsi.plan.output.player").getString();
+        if (outputDestination() == OutputDestination.PLAYER_INVENTORY) return Component.translatable("rsi.plan.output.player").getString();
         if (storageReference != null) for (var net : storageNetworks) if (storageReference.equals(net.reference())) return storageTargetLabel(net).getString();
         return SharedText.STORAGE_NETWORK.text().getString();
     }
@@ -1460,11 +1468,11 @@ public final class CraftingPlanScreen extends Screen {
     }
 
     private void commitPendingCandidateSwitch() {
-        if (pendingMaterialChoice != null) pendingMaterialChoice.commit(PLAN_PREFS_PATH);
+        if (pendingMaterialChoice != null) pendingMaterialChoice.commit(preferencesPath);
         if (pendingCandidateSwitch == null) return;
-        var st = CraftingPlanPreferences.load(PLAN_PREFS_PATH);
+        var st = CraftingPlanPreferences.load(preferencesPath);
         var dr = pendingCandidateSwitch.preferences();
-        if (CraftingPlanPreferences.save(PLAN_PREFS_PATH, new CraftingPlanPreferences.Snapshot(st.outputDestination(), dr.recipeChoices(), st.ingredientChoices(), dr.excludedRecipes(), st.materialSources()))
+        if (CraftingPlanPreferences.save(preferencesPath, new CraftingPlanPreferences.Snapshot(st.outputDestination(), dr.recipeChoices(), st.ingredientChoices(), dr.excludedRecipes(), st.materialSources()))
                 && !st.excludedRecipes().equals(dr.excludedRecipes())) ClientRecipeExclusions.invalidate();
     }
 
@@ -1494,7 +1502,7 @@ public final class CraftingPlanScreen extends Screen {
         sendCraftPacket(rootR, true, exportForcedSelections(), currentRepeat);
     }
 
-    private void loadStoredMaterialChoices() { preferredMaterials.clear(); preferredMaterials.putAll(CraftingPlanPreferences.load(PLAN_PREFS_PATH).ingredientChoices()); }
+    private void loadStoredMaterialChoices() { preferredMaterials.clear(); preferredMaterials.putAll(CraftingPlanPreferences.load(preferencesPath).ingredientChoices()); }
 
     private Map<String, ItemStack> materialDisplayLocks() {
         if (preferredMaterials.isEmpty()) return materialLocks;

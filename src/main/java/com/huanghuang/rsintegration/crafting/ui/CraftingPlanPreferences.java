@@ -82,9 +82,9 @@ public final class CraftingPlanPreferences {
                 }
             }
             return new Snapshot(destination,
-                    readRecipeChoices(root.getAsJsonObject("recipeChoices")),
-                    readIngredientChoices(root.getAsJsonObject("ingredientChoices")),
-                    readStringSet(root.getAsJsonArray("excludedRecipes")),
+                    readRecipeChoices(root.get("recipeChoices")),
+                    readIngredientChoices(root.get("ingredientChoices")),
+                    readStringSet(root.get("excludedRecipes")),
                     readMaterialSources(root.get("materialSources")));
         } catch (Exception ignored) {
             return Snapshot.empty();
@@ -92,10 +92,7 @@ public final class CraftingPlanPreferences {
     }
 
     public static synchronized boolean save(Path path, Snapshot snapshot) {        if (path == null || snapshot == null) return false;
-        Path temporary = path.resolveSibling(path.getFileName() + ".tmp");
         try {
-            Path parent = path.getParent();
-            if (parent != null) Files.createDirectories(parent);
             JsonObject root = new JsonObject();
             root.addProperty("version", 1);
             root.addProperty("outputDestination", snapshot.outputDestination().name());
@@ -107,6 +104,17 @@ public final class CraftingPlanPreferences {
             root.add("recipeChoices", writeRecipeChoices(snapshot.recipeChoices()));
             root.add("ingredientChoices", writeIngredientChoices(snapshot.ingredientChoices()));
             root.add("excludedRecipes", writeStringSet(snapshot.excludedRecipes()));
+            return write(path, root);
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private static boolean write(Path path, JsonObject root) {
+        Path temporary = path.resolveSibling(path.getFileName() + ".tmp");
+        try {
+            Path parent = path.getParent();
+            if (parent != null) Files.createDirectories(parent);
             try (Writer writer = Files.newBufferedWriter(temporary, StandardCharsets.UTF_8)) {
                 GSON.toJson(root, writer);
                 writer.flush();
@@ -126,9 +134,21 @@ public final class CraftingPlanPreferences {
     public static OutputDestination loadOutputDestination(Path path) {        return load(path).outputDestination();
     }
 
-    public static boolean saveOutputDestination(Path path, OutputDestination destination) {        Snapshot current = load(path);
-        return save(path, new Snapshot(destination, current.recipeChoices(),
-                current.ingredientChoices(), current.excludedRecipes(), current.materialSources()));
+    // 只更新去向，避免在登录或资源重载期间重新解析、序列化所有材料和配方。
+    public static synchronized boolean saveOutputDestination(Path path, OutputDestination destination) {
+        if (path == null) return false;
+        JsonObject root = new JsonObject();
+        if (Files.isRegularFile(path)) {
+            try (Reader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+                JsonObject stored = GSON.fromJson(reader, JsonObject.class);
+                if (stored != null) root = stored;
+            } catch (Exception ignored) {
+                return false;
+            }
+        }
+        if (!root.has("version")) root.addProperty("version", 1);
+        root.addProperty("outputDestination", (destination == null ? OutputDestination.RS_NETWORK : destination).name());
+        return write(path, root);
     }
 
     public static boolean saveRecipeChoice(Path path, String key, @Nullable RecipeChoice choice) {        if (key == null || key.isBlank()) return false;
@@ -186,8 +206,9 @@ public final class CraftingPlanPreferences {
                 || !value.getAsJsonPrimitive().isBoolean() || value.getAsBoolean();
     }
 
-    private static Map<String, RecipeChoice> readRecipeChoices(@Nullable JsonObject object) {
-        if (object == null) return Map.of();
+    private static Map<String, RecipeChoice> readRecipeChoices(@Nullable JsonElement value) {
+        if (value == null || !value.isJsonObject()) return Map.of();
+        JsonObject object = value.getAsJsonObject();
         Map<String, RecipeChoice> result = new LinkedHashMap<>();
         for (Map.Entry<String, JsonElement> entry : object.entrySet()) {
             if (result.size() >= MAX_ENTRIES) break;
@@ -199,14 +220,19 @@ public final class CraftingPlanPreferences {
         return result;
     }
 
-    private static Map<String, ItemStack> readIngredientChoices(@Nullable JsonObject object) {
-        if (object == null) return Map.of();
+    private static Map<String, ItemStack> readIngredientChoices(@Nullable JsonElement value) {
+        if (value == null || !value.isJsonObject()) return Map.of();
+        JsonObject object = value.getAsJsonObject();
         Map<String, ItemStack> result = new LinkedHashMap<>();
         for (Map.Entry<String, JsonElement> entry : object.entrySet()) {
             if (result.size() >= MAX_ENTRIES) break;
             if (!entry.getValue().isJsonObject()) continue;
-            ItemStack stack = readIngredientChoice(entry.getValue().getAsJsonObject());
-            if (stack != null && !stack.isEmpty()) result.put(entry.getKey(), stack);
+            try {
+                ItemStack stack = readIngredientChoice(entry.getValue().getAsJsonObject());
+                if (stack != null && !stack.isEmpty()) result.put(entry.getKey(), stack);
+            } catch (RuntimeException ignored) {
+                // 换整合包后个别材料可能无法还原，保留其余偏好。
+            }
         }
         return result;
     }
@@ -233,10 +259,10 @@ public final class CraftingPlanPreferences {
         return stack;
     }
 
-    private static Set<String> readStringSet(@Nullable JsonArray array) {
-        if (array == null) return Set.of();
+    private static Set<String> readStringSet(@Nullable JsonElement value) {
+        if (value == null || !value.isJsonArray()) return Set.of();
         Set<String> result = new LinkedHashSet<>();
-        for (JsonElement element : array) {
+        for (JsonElement element : value.getAsJsonArray()) {
             if (result.size() >= MAX_ENTRIES) break;
             if (element.isJsonPrimitive()) result.add(element.getAsString());
         }
