@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting.loadbalancer;
 
 import com.electronwill.nightconfig.core.CommentedConfig;
+import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
@@ -18,6 +19,7 @@ import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.graph.NodeId;
 import com.huanghuang.rsintegration.crafting.graph.OperationId;
 import com.huanghuang.rsintegration.crafting.progress.model.CraftFailureUserReason;
+import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.core.BlockPos;
@@ -41,6 +43,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -285,6 +288,49 @@ class ParallelCraftGroupSchedulingTest extends BootstrapTest {
 
         assertEquals(0, delegate.preparationReleases);
         assertEquals(1, delegate.failureCleanups);
+    }
+
+    @Test
+    void frozenLayoutSkipsDelegateMaterialPlanningDuringInitializationAndTargetChanges() {
+        IBatchDelegate delegate = Mockito.mock(IBatchDelegate.class);
+        var machine = new AltarBindingRegistry.BoundMachine(
+                new ResourceLocation("minecraft", "overworld"),
+                new BlockPos(1, 64, 2), ModType.CUSTOM_GUI, "test");
+        MaterialPlan layout = MaterialPlan.graphSlots(
+                List.of(new IngredientSpec(Ingredient.of(Items.CLAY_BALL), 6)));
+        ParallelCraftGroup group = new ParallelCraftGroup(List.of(machine), ModType.CUSTOM_GUI,
+                new ResourceLocation("test", "frozen_layout"), Mockito.mock(ServerPlayer.class),
+                1, false, null, null, 1, null, delegate, MaterialAccess.EXTERNAL, layout);
+
+        assertSame(layout, group.materialPlan());
+        group.setAtomicBatchOperations(6);
+        group.setTargetOutput(new ItemStack(Items.DIAMOND), false);
+        group.setTargetResource(IntegrationResourceKey.item(new ItemStack(Items.DIAMOND)));
+
+        assertSame(layout, group.materialPlan());
+        assertEquals(1, group.getMaterialOperations());
+        Mockito.verify(delegate).prepareGraphBatch(6);
+        Mockito.verify(delegate, Mockito.never()).materialPlan();
+    }
+
+    @Test
+    void legacyConstructorRefreshesDelegateMaterialsAfterTargetChanges() {
+        IBatchDelegate delegate = Mockito.mock(IBatchDelegate.class);
+        MaterialPlan initial = MaterialPlan.none();
+        MaterialPlan updated = MaterialPlan.graphSlots(
+                List.of(new IngredientSpec(Ingredient.of(Items.CLAY_BALL), 1)));
+        Mockito.when(delegate.materialPlan()).thenReturn(initial, updated);
+        var machine = new AltarBindingRegistry.BoundMachine(
+                new ResourceLocation("minecraft", "overworld"),
+                new BlockPos(1, 64, 2), ModType.CUSTOM_GUI, "test");
+        ParallelCraftGroup group = new ParallelCraftGroup(List.of(machine), ModType.CUSTOM_GUI,
+                new ResourceLocation("test", "legacy_layout"), Mockito.mock(ServerPlayer.class),
+                1, false, null, null, 1, null, delegate);
+
+        assertSame(initial, group.materialPlan());
+        group.setTargetOutput(new ItemStack(Items.DIAMOND), false);
+        assertSame(updated, group.materialPlan());
+        Mockito.verify(delegate, Mockito.times(2)).materialPlan();
     }
 
     @Test

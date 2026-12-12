@@ -142,36 +142,32 @@ public final class CatalogCacheFile {
                 }
             }
             hash(digest, world.toString());
-            long remaining = 128L * 1024 * 1024;
             for (Path root : roots) {
-                remaining = hashFiles(digest, root, remaining);
+                hashFiles(digest, root);
             }
             return digest.digest();
         }
     }
 
-    private static long hashFiles(MessageDigest digest, Path root, long remaining) throws IOException {
+    static void hashFiles(MessageDigest digest, Path root) throws IOException {
         hash(digest, root.toAbsolutePath().normalize().toString());
-        if (!Files.isDirectory(root)) return remaining;
+        if (!Files.isDirectory(root)) return;
         try (var files = Files.walk(root)) {
             var paths = files.filter(path -> Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS))
-                    .limit(8193).sorted().toList();
-            if (paths.size() > 8192) throw new IOException("目录缓存输入文件过多");
+                    .sorted().toList();
+            // 输入逐块校验，大整合包的配置体积不应导致整个目录缓存失效。
             byte[] buffer = new byte[8192];
             for (Path path : paths) {
                 hash(digest, root.relativize(path).toString());
                 MessageDigest content = digest();
                 try (var input = Files.newInputStream(path)) {
                     for (int read; (read = input.read(buffer)) != -1; ) {
-                        remaining -= read;
-                        if (remaining < 0) throw new IOException("目录缓存输入文件过大");
                         content.update(buffer, 0, read);
                     }
                 }
                 digest.update(content.digest());
             }
         }
-        return remaining;
     }
 
     @Nullable

@@ -22,8 +22,12 @@ import net.minecraft.world.item.crafting.ShapelessRecipe;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -31,6 +35,43 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.*;
 
 class CatalogCacheTest extends BootstrapTest {
+    @Test
+    void fingerprintsLargeInputsAndDetectsChangesWithIdenticalMetadata(@TempDir Path folder) throws Exception {
+        Path file = folder.resolve("large-cache.bin");
+        long size = 128L * 1024 * 1024 + 1;
+        try (var channel = FileChannel.open(file, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
+            channel.position(size - 1);
+            channel.write(ByteBuffer.wrap(new byte[]{1}));
+        }
+        var modified = Files.getLastModifiedTime(file);
+        var before = CatalogCacheFile.digest();
+        CatalogCacheFile.hashFiles(before, folder);
+
+        try (var channel = FileChannel.open(file, StandardOpenOption.WRITE)) {
+            channel.position(size - 1);
+            channel.write(ByteBuffer.wrap(new byte[]{2}));
+        }
+        Files.setLastModifiedTime(file, modified);
+        assertEquals(size, Files.size(file));
+        assertEquals(modified, Files.getLastModifiedTime(file));
+        var after = CatalogCacheFile.digest();
+        CatalogCacheFile.hashFiles(after, folder);
+        assertFalse(Arrays.equals(before.digest(), after.digest()));
+    }
+
+    @Test
+    void fingerprintsMoreThan8192FilesWithoutTruncatingInputs(@TempDir Path folder) throws Exception {
+        for (int i = 0; i < 8193; i++) {
+            Files.createFile(folder.resolve(String.format("%05d.json", i)));
+        }
+        var before = CatalogCacheFile.digest();
+        CatalogCacheFile.hashFiles(before, folder);
+        Files.writeString(folder.resolve("08192.json"), "changed");
+        var after = CatalogCacheFile.digest();
+        CatalogCacheFile.hashFiles(after, folder);
+        assertFalse(Arrays.equals(before.digest(), after.digest()));
+    }
+
     @Test
     void catalogsUseTheModDirectoryEvenWhenAnOldCacheExists(@TempDir Path gameDirectory) throws Exception {
         Path legacy = Files.createDirectories(gameDirectory.resolve("rsi").resolve("cache"));

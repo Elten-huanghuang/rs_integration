@@ -2352,15 +2352,35 @@ public final class AsyncCraftChain {
         var node = graphNodes.get(nodeId);
         var declaredInputs = node.inputs();
         boolean atomicBatch = prepared.delegate().usesAtomicMaterialBatch(declaredInputs);
+        int materialOperations = atomicBatch ? 1 : step.executions();
+        MaterialPlan plannedLayout = null;
+        if (declaredInputs.stream().anyMatch(input -> input.slotBinding() != null && !FluidTokenItem.isToken(input.displayHint()))
+                || prepared.delegate().usesPlannedCategoryMaterials()) {
+            List<MaterialPlan.Entry> layout = new ArrayList<>();
+            List<InputDemand> inputs = new ArrayList<>(declaredInputs.stream().filter(input -> !FluidTokenItem.isToken(input.displayHint())).toList());
+            inputs.sort((left, right) -> Integer.compare(left.id().index(), right.id().index()));
+            for (InputDemand input : inputs) {
+                if (input.quantity() % materialOperations != 0L) {
+                    throw new IllegalArgumentException("planned input cannot be divided into declared operations");
+                }
+                var spec = new IngredientSpec(input.ingredient(),
+                        Math.toIntExact(input.quantity() / materialOperations), input.consumption());
+                int index = input.id().index();
+                var identity = input.slotBinding() == null ? null : StackKey.of(input.displayHint(), true);
+                layout.add(new MaterialPlan.Entry("slot:" + index, spec, MaterialPlan.Allocation.GRAPH, index, identity));
+            }
+            plannedLayout = new MaterialPlan(layout);
+        }
+        // 从初始化起沿用图中已冻结的布局，避免代理重新扫描库存并求解同一份材料。
         ParallelCraftGroup group = new ParallelCraftGroup(prepared.machines(), step.modType(),
-                step.recipeId(), online, atomicBatch ? 1 : step.executions(), useInference, capability,
+                step.recipeId(), online, materialOperations, useInference, capability,
                 storageEndpoint, atomicBatch ? 1 : prepared.operationCost(),
                 machine -> {
                     var child = MachineDispatchPlanner.configureFrozenRun(
                             createStepDelegate(step, machine.type(), useInference), node.physicalRun());
                     if (child instanceof AbstractBatchDelegate delegate) configureGraphDurabilityReturn(node, delegate);
                     return child;
-                }, prepared.delegate(), materialAccess);
+                }, prepared.delegate(), materialAccess, plannedLayout);
         if (atomicBatch) group.setAtomicBatchOperations(step.executions());
         group.setMachineServer(server);
         group.setMachineLeases(machineLeases);
@@ -2382,24 +2402,6 @@ public final class AsyncCraftChain {
             resource = targetResource;
         }
         if (resource != null) group.setTargetResource(resource);
-        if (declaredInputs.stream().anyMatch(input -> input.slotBinding() != null && !FluidTokenItem.isToken(input.displayHint()))
-                || prepared.delegate().usesPlannedCategoryMaterials()) {
-            List<MaterialPlan.Entry> layout = new ArrayList<>();
-            List<InputDemand> inputs = new ArrayList<>(declaredInputs.stream().filter(input -> !FluidTokenItem.isToken(input.displayHint())).toList());
-            inputs.sort((left, right) -> Integer.compare(left.id().index(), right.id().index()));
-            for (InputDemand input : inputs) {
-                if (input.quantity() % group.getMaterialOperations() != 0L) {
-                    group.releasePreparationResources();
-                    throw new IllegalArgumentException("planned input cannot be divided into declared operations");
-                }
-                var spec = new IngredientSpec(input.ingredient(),
-                        Math.toIntExact(input.quantity() / group.getMaterialOperations()), input.consumption());
-                int index = input.id().index();
-                var identity = input.slotBinding() == null ? null : StackKey.of(input.displayHint(), true);
-                layout.add(new MaterialPlan.Entry("slot:" + index, spec, MaterialPlan.Allocation.GRAPH, index, identity));
-            }
-            group.setPlannedMaterialLayout(new MaterialPlan(layout));
-        }
         return group;
     }
 

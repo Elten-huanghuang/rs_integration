@@ -313,7 +313,20 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
                               @Nullable CraftStorageEndpoint storageEndpoint, int maxWorkers,
                               @Nullable Function<BoundMachine, IBatchDelegate> delegateFactory,
                               @Nullable IBatchDelegate preparedDelegate, MaterialAccess materialAccess) {
+        this(machines, modType, recipeId, player, totalOperations, inferMode, concurrencyCapabilities,
+                storageEndpoint, maxWorkers, delegateFactory, preparedDelegate, materialAccess, null);
+    }
+
+    public ParallelCraftGroup(List<BoundMachine> machines, ModType modType,
+                              ResourceLocation recipeId, ServerPlayer player,
+                              int totalOperations, boolean inferMode,
+                              @Nullable BatchConcurrencyCapabilities concurrencyCapabilities,
+                              @Nullable CraftStorageEndpoint storageEndpoint, int maxWorkers,
+                              @Nullable Function<BoundMachine, IBatchDelegate> delegateFactory,
+                              @Nullable IBatchDelegate preparedDelegate, MaterialAccess materialAccess,
+                              @Nullable MaterialPlan plannedLayout) {
         this.delegateExtractedLedger = materialAccess.newLedger();
+        this.plannedLayout = plannedLayout;
         this.modType = modType;
         this.recipeId = recipeId;
         this.inferMode = inferMode;
