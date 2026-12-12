@@ -10,8 +10,6 @@ import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjec
 import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
 import com.huanghuang.rsintegration.crafting.planning.PlanningProgressServer;
 import com.huanghuang.rsintegration.crafting.planning.PlanningProgressSnapshot;
-import com.huanghuang.rsintegration.crafting.planning.PlanRequestService;
-import com.huanghuang.rsintegration.crafting.plan.server.PreviewInventorySyncManager;
 import com.huanghuang.rsintegration.crafting.planning.TypedPreviewAdmissionQueue;
 import com.huanghuang.rsintegration.crafting.catalog.RecipeIndex;
 import com.huanghuang.rsintegration.core.RsiCore;

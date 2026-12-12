@@ -3,7 +3,6 @@ package com.huanghuang.rsintegration.mods.rs.monitor;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.chat.Component;
 import net.minecraftforge.network.NetworkEvent;
 
 import javax.annotation.Nullable;

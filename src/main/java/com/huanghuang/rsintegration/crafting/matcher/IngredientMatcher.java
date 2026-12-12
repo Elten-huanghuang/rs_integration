@@ -10,7 +10,6 @@ import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.crafting.support.RuntimeStackIdentity;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.Tag;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraftforge.common.capabilities.CapabilityDispatcher;
@@ -24,7 +23,6 @@ import java.util.Objects;
 import java.util.HashSet;
 import java.util.Set;
 import net.minecraft.world.item.Item;
-import net.minecraft.world.item.Items;
 
 /** Shared ingredient matching for stateful items whose semantic state may use
  * different numeric NBT tag types across CraftTweaker and the owning mod. */

@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.crafting.loadbalancer;
 
-import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.api.RSIMachineAccessor;
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate;

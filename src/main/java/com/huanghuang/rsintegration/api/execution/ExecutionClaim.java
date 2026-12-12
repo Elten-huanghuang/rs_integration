@@ -1,8 +1,6 @@
 package com.huanghuang.rsintegration.api.execution;
 
 import com.huanghuang.rsintegration.api.diagnostic.IntegrationDiagnostic;
-import com.huanghuang.rsintegration.api.machine.MachineContext;
-import com.huanghuang.rsintegration.api.recipe.RecipeView;
 
 import javax.annotation.Nullable;
 import java.util.List;

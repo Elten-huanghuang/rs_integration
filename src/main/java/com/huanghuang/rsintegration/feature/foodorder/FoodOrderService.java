@@ -3,7 +3,6 @@ import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderEntry;
 import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderSnapshot;
 
 import com.huanghuang.rsintegration.util.SharedText;
-import com.huanghuang.rsintegration.core.RsiItems;
 import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.api.consumer.ConsumerCraftability;
 import com.huanghuang.rsintegration.api.consumer.ConsumerDiagnostic;

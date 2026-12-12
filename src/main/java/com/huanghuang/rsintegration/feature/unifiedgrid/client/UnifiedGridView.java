@@ -3,7 +3,6 @@ package com.huanghuang.rsintegration.feature.unifiedgrid.client;
 import com.huanghuang.rsintegration.util.SharedText;
 import com.huanghuang.rsintegration.mods.rs.RSGridSearchCache;
 import com.huanghuang.rsintegration.crafting.fluid.FluidContainerBucketSupport;
-import com.huanghuang.rsintegration.magic.model.MagicResourceKind;
 import com.huanghuang.rsintegration.magic.MagicResourceStack;
 import com.huanghuang.rsintegration.client.storage.MagicStackGridStack;
 import com.huanghuang.rsintegration.feature.unifiedgrid.GridResourceKind;

@@ -1,7 +1,6 @@
 package com.huanghuang.rsintegration.mods.rs.monitor;
 import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
-import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.crafting.monitor.MonitorDependencyDetails;
 import com.huanghuang.rsintegration.crafting.monitor.MonitorStepEntry;
 import com.huanghuang.rsintegration.crafting.progress.model.CraftFailureUserReason;

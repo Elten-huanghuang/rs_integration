@@ -1,8 +1,5 @@
 package com.huanghuang.rsintegration.feature.sidepanel;
 
-import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.util.ModIds;
-import net.minecraftforge.fml.ModList;
 
 public final class RSSidePanelModule {
     private static boolean packetsRegistered;

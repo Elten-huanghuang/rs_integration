@@ -1,11 +1,8 @@
 package com.huanghuang.rsintegration.util.metrics;
 
-import net.minecraft.resources.ResourceLocation;
-import java.util.Locale;
 import java.util.function.IntSupplier;
 import java.util.stream.Collectors;
 
-import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicLongArray;
 import java.util.concurrent.ConcurrentHashMap;

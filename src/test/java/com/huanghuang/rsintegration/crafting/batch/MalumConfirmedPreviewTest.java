@@ -23,7 +23,6 @@ import com.huanghuang.rsintegration.crafting.model.OutputProbability;
 import com.huanghuang.rsintegration.crafting.service.SelfAmplifyingTerminalGraphComposer;
 import com.huanghuang.rsintegration.crafting.graph.TerminalGraphComposer;
 import com.huanghuang.rsintegration.crafting.graph.TerminalGraphComposer.TerminalOutput;
-import com.huanghuang.rsintegration.crafting.plan.PlanGraphView;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponsePacket;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;

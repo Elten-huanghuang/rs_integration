@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.mods.farmandcharm;
 
-import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 
 import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;

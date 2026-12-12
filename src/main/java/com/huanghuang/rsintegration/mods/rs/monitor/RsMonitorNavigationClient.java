@@ -7,7 +7,6 @@ import com.refinedmods.refinedstorage.api.network.grid.GridType;
 import com.refinedmods.refinedstorage.screen.grid.GridScreen;
 import com.refinedmods.refinedstorage.screen.factory.GridScreenFactory;
 import net.minecraft.core.GlobalPos;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.MenuScreens;
 import com.refinedmods.refinedstorage.screen.CraftingMonitorScreen;
 import net.minecraft.network.chat.Component;

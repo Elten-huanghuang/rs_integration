@@ -1,7 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 import com.huanghuang.rsintegration.crafting.runtime.AsyncCraftChain;
 
-import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.crafting.batch.VirtualExchangeBatchDelegate;
 import com.huanghuang.rsintegration.crafting.recipe.VirtualExchangeRecipe;
 import net.minecraft.core.BlockPos;
@@ -10,10 +9,8 @@ import net.minecraft.server.level.ServerPlayer;
 import org.junit.jupiter.api.Test;
 
 import javax.annotation.Nullable;
-import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class VirtualExchangeAsyncBatchTest {
 

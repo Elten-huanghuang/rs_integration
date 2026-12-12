@@ -48,7 +48,6 @@ import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.huanghuang.rsintegration.testutil.RsiTestKit;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;

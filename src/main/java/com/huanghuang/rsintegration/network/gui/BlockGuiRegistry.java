@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.network.gui;
 
-import net.minecraft.network.chat.Component;
 
 import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.util.RsiChatNotifier;
@@ -25,9 +24,7 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraftforge.network.NetworkHooks;
 
-import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Registry mapping BlockEntityType to GUI opener strategies.

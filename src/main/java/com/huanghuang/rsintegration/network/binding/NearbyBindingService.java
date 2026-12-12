@@ -23,7 +23,6 @@ import net.minecraftforge.fml.common.Mod;
 import java.util.HashSet;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;

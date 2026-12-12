@@ -5,7 +5,6 @@ import com.huanghuang.rsintegration.storage.disk.UnifiedDiskDropProtection;
 import com.huanghuang.rsintegration.util.DiskNameStyle;
 import com.refinedmods.refinedstorage.api.storage.StorageType;
 import com.refinedmods.refinedstorage.api.storage.disk.IStorageDiskProvider;
-import com.refinedmods.refinedstorage.apiimpl.API;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
@@ -22,7 +21,6 @@ import net.minecraftforge.fml.DistExecutor;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
-import java.io.IOException;
 import java.util.List;
 import java.util.UUID;
 

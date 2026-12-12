@@ -13,7 +13,6 @@ import com.huanghuang.rsintegration.crafting.recipe.ops.RecipeIngredients;
 
 import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.registry.ModType;
-import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.planning.DynamicTargetRecipeProvider;
 import com.huanghuang.rsintegration.recipe.model.RecipeCatalogEntry;
 import com.huanghuang.rsintegration.crafting.recipe.RecipeAliasHooks;

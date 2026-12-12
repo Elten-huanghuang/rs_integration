@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.crafting;
 
-import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;

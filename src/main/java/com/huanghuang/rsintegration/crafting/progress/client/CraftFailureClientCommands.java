@@ -4,7 +4,6 @@ import com.huanghuang.rsintegration.crafting.ui.CraftClientChat;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ChatScreen;
-import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
 import net.minecraftforge.client.ClientCommandHandler;
 import net.minecraftforge.api.distmarker.Dist;

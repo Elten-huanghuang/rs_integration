@@ -6,7 +6,6 @@ import com.rekindled.embers.ConfigManager;
 import com.rekindled.embers.api.upgrades.UpgradeUtil;
 import com.rekindled.embers.recipe.IMeltingRecipe;
 import com.rekindled.embers.util.Misc;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.level.block.entity.BlockEntity;

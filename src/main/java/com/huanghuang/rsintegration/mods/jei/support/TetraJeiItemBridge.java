@@ -1,7 +1,6 @@
 package com.huanghuang.rsintegration.mods.jei.support;
 import com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge;
 
-import com.huanghuang.rsintegration.network.sync.JeiNetworkInventoryPacket;
 import mezz.jei.api.constants.VanillaTypes;
 import mezz.jei.api.ingredients.subtypes.UidContext;
 import mezz.jei.api.runtime.IIngredientManager;

@@ -5,7 +5,6 @@ import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.recovery.delivery.FluidRecoveryDelivery;
 import com.huanghuang.rsintegration.crafting.recovery.FluidRecoveryStore;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;

@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.mods.apotheosis.service;
 
-import com.huanghuang.rsintegration.mods.apotheosis.model.ApothSpawnerStatePacket;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.util.ModIds;

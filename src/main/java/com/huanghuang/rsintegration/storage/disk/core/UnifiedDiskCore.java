@@ -1,7 +1,6 @@
 package com.huanghuang.rsintegration.storage.disk.core;
 
 import com.huanghuang.rsintegration.magic.model.MagicResourceKind;
-import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 import com.huanghuang.rsintegration.util.ItemStackUtils;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.fluids.FluidStack;

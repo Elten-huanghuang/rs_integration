@@ -33,7 +33,6 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.fml.ModList;
 
 import java.util.List;
-import java.util.function.Consumer;
 import java.util.function.IntSupplier;
 
 public class RSMagnetUpgradeItem extends MagnetUpgradeItem {

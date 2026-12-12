@@ -2,7 +2,6 @@ package com.huanghuang.rsintegration.storage.bd;
 
 import com.huanghuang.rsintegration.crafting.MaterialSources;
 import com.huanghuang.rsintegration.crafting.fluid.FluidContainerBucketTestFixtures;
-import com.huanghuang.rsintegration.crafting.fluid.FluidContainerTransfer;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkBottleFluidHandler;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.wintercogs.beyonddimensions.api.storage.handler.impl.UnorderedStackHandlerRemoveZero;

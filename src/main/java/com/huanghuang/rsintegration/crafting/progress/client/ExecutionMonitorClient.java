@@ -7,7 +7,6 @@ import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 
 import com.huanghuang.rsintegration.crafting.ui.CraftWorkspaceNavigation;
 import com.huanghuang.rsintegration.crafting.ui.PlanBackgroundClient;
-import com.huanghuang.rsintegration.storage.StorageBackendDescriptors;
 import com.huanghuang.rsintegration.storage.StorageReference;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;

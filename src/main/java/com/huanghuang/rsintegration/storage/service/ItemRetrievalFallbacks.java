@@ -17,9 +17,7 @@ import net.minecraft.world.item.ItemStack;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
-import java.util.TreeMap;
 
 public final class ItemRetrievalFallbacks {
     private record Registered(Handler handler, Set<Destination> destinations, boolean supportsTopUp) {

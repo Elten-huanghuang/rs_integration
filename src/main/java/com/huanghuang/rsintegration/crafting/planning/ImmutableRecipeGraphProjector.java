@@ -9,7 +9,6 @@ import com.google.gson.JsonElement;
 import com.huanghuang.rsintegration.crafting.model.CanonicalNbt;
 import com.huanghuang.rsintegration.crafting.recipe.KubeJsCraftingSemantics;
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
-import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
 import com.huanghuang.rsintegration.crafting.RecipeIndexDiagnostics;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
@@ -32,10 +31,7 @@ import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.level.Level;
-import java.util.function.Supplier;
 import java.util.function.Function;
-import net.minecraftforge.common.crafting.PartialNBTIngredient;
-import net.minecraftforge.common.crafting.CompoundIngredient;
 
 import javax.annotation.Nullable;
 import java.lang.ref.WeakReference;
@@ -46,8 +42,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.HashMap;
-import java.util.EnumSet;
-import java.util.IdentityHashMap;
 
 /** 纯图与同代配方索引一起发布。 */
 public final class ImmutableRecipeGraphProjector {

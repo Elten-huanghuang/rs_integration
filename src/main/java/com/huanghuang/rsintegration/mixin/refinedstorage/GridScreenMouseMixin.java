@@ -6,7 +6,6 @@ import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.feature.unifiedgrid.client.UnifiedGridClient;
 import com.huanghuang.rsintegration.machine.client.MachineHub;
 import com.huanghuang.rsintegration.machine.client.MachineHubInputHandler;
-import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelNetworkHandler;
 import com.huanghuang.rsintegration.machine.client.MachineTabHandler;
 import com.huanghuang.rsintegration.feature.voidupgrade.client.VoidUpgradeClient;
 import com.refinedmods.refinedstorage.screen.grid.GridScreen;

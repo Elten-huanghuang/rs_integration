@@ -2,7 +2,6 @@ package com.huanghuang.rsintegration.crafting.batch;
 import com.huanghuang.rsintegration.crafting.service.CraftPlanningApplicationService;
 import com.huanghuang.rsintegration.crafting.service.CraftPureExecutionPlanner;
 
-import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;

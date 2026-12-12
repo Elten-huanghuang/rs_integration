@@ -4,7 +4,6 @@ import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
-import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner.PlannedStep;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.sun.management.ThreadMXBean;
 import net.minecraft.resources.ResourceLocation;

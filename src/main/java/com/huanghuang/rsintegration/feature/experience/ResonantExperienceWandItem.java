@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.feature.experience;
 
-import com.huanghuang.rsintegration.feature.experience.client.ResonantExperienceWandClient;
 import com.huanghuang.rsintegration.util.DiskTooltipEffects;
 import com.huanghuang.rsintegration.util.SpecialItemTooltip;
 import net.minecraft.client.gui.screens.Screen;

@@ -3,10 +3,8 @@ package com.huanghuang.rsintegration.mods.rs.monitor;
 import com.huanghuang.rsintegration.crafting.monitor.MonitorCellStyle;
 import com.huanghuang.rsintegration.crafting.monitor.MonitorDiagnostics;
 
-import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftOutputProgress;
 import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftMaterialView;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
-import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot;
 import com.huanghuang.rsintegration.mixin.refinedstorage.accessor.MonitorAmountsAccessor;
 import com.huanghuang.rsintegration.mixin.refinedstorage.accessor.MonitorTaskAccessor;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;

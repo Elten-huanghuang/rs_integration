@@ -7,7 +7,6 @@ import com.huanghuang.rsintegration.machine.MachineStatusKey;
 import com.huanghuang.rsintegration.machine.MachineStatusReader;
 import com.huanghuang.rsintegration.network.binding.MachineBindingService;
 import com.huanghuang.rsintegration.network.binding.MachineBindingSnapshotService;
-import com.huanghuang.rsintegration.network.binding.MachineFavoritesSavedData;
 import com.huanghuang.rsintegration.network.gui.GuiOpenRateLimiter;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.network.packet.NetworkPacketIds;

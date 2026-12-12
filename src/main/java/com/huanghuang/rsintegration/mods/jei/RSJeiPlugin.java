@@ -46,7 +46,6 @@ import com.huanghuang.rsintegration.mods.distantworlds.LithumAltarRecipeResolver
 import com.huanghuang.rsintegration.mods.distantworlds.LithumAltarRecipeWrapper;
 import com.huanghuang.rsintegration.mods.distantworlds.client.LithumAltarFironRecipeCategory;
 import com.huanghuang.rsintegration.feature.sidepanel.RSInventoryTransferHandler;
-import com.huanghuang.rsintegration.machine.client.MachineFavoritesClient;
 import com.huanghuang.rsintegration.util.ModIds;
 import mezz.jei.api.IModPlugin;
 import mezz.jei.api.JeiPlugin;

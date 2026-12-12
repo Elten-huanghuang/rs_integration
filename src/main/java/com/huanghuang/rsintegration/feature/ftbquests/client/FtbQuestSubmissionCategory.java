@@ -6,7 +6,6 @@ import java.util.ArrayList;
 
 import com.huanghuang.rsintegration.feature.ftbquests.QuestItemRequirement;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
-import com.huanghuang.rsintegration.network.packet.NetworkPacketIds;
 import com.huanghuang.rsintegration.feature.ftbquests.QuestSubmissionSnapshot;
 import mezz.jei.api.gui.builder.IRecipeLayoutBuilder;
 import mezz.jei.api.gui.drawable.IDrawable;

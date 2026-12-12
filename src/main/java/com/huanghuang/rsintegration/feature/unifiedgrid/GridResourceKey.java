@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.feature.unifiedgrid;
 
-import com.huanghuang.rsintegration.mods.goety.magic.GoetySoulStack;
 import com.huanghuang.rsintegration.storage.StorageIdentityBytes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.item.ItemStack;

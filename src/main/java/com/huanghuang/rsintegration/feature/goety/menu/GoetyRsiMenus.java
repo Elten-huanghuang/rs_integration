@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.feature.goety.menu;
 
-import com.huanghuang.rsintegration.feature.goety.GoetyCauldronFeature;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraftforge.common.extensions.IForgeMenuType;

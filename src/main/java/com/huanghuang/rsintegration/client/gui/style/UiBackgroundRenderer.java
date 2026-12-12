@@ -3,7 +3,6 @@ import com.huanghuang.rsintegration.feature.uibackground.client.UiBackgroundTemp
 
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
-import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.gui.GuiGraphics;
 

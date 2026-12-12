@@ -14,7 +14,6 @@ import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.Level;
 import net.minecraft.network.chat.Component;
 
-import javax.annotation.Nullable;
 
 /**
  * Lightweight {@link Recipe} wrapper for a Forbidden Arcanus

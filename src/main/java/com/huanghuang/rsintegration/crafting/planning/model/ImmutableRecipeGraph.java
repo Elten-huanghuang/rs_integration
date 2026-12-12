@@ -6,7 +6,6 @@ import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.magic.model.MagicResourceCost;
 import net.minecraft.resources.ResourceLocation;
 import javax.annotation.Nullable;
-import java.util.stream.Collectors;
 
 import java.util.ArrayList;
 import java.util.HashMap;

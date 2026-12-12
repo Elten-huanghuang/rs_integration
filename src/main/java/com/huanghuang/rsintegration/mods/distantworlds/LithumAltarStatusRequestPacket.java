@@ -14,9 +14,6 @@ import net.minecraftforge.network.PacketDistributor;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.level.Level;
 
-import java.util.Map;
-import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
 public final class LithumAltarStatusRequestPacket {

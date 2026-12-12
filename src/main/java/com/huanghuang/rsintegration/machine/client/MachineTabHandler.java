@@ -11,9 +11,7 @@ import com.huanghuang.rsintegration.network.binding.model.BindingInfo;
 import com.huanghuang.rsintegration.feature.resonance.backpack.OpenResonanceBackpackPacket;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.crafting.ui.CraftWorkspaceNavigation;
-import net.minecraft.client.Minecraft;
 
-import java.util.ArrayList;
 import java.util.List;
 import net.minecraftforge.fml.ModList;
 

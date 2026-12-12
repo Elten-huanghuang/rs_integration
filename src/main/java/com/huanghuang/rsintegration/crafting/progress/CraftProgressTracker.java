@@ -10,7 +10,6 @@ import com.huanghuang.rsintegration.crafting.service.CraftStatusRequestPacket;
 import com.huanghuang.rsintegration.storage.StorageReference;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;

@@ -2,7 +2,6 @@ package com.huanghuang.rsintegration.magic.route;
 import com.huanghuang.rsintegration.magic.model.MagicResourceKind;
 
 
-import javax.annotation.Nullable;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**

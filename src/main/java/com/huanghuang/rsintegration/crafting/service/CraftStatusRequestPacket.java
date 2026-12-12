@@ -16,7 +16,6 @@ import net.minecraftforge.network.NetworkEvent;
 import javax.annotation.Nullable;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
 /** 客户端向服务端补取本人任务状态；无任务 ID 时请求所有进行中的任务。 */

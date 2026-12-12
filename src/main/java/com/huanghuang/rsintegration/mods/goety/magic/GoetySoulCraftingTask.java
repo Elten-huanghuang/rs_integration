@@ -18,7 +18,6 @@ import com.huanghuang.rsintegration.storage.disk.rs.UnifiedDiskManager;
 import com.huanghuang.rsintegration.storage.rs.RefinedStorageBackend;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftStorageEndpoints;
-import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
 import com.huanghuang.rsintegration.magic.route.BackendResolution;
 import com.huanghuang.rsintegration.magic.route.MagicScope;
 import com.huanghuang.rsintegration.magic.route.MagicStorageBackend;

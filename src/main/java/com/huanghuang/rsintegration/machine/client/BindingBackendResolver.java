@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.machine.client;
 
-import com.huanghuang.rsintegration.network.binding.model.BindingStorage;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
@@ -9,8 +8,6 @@ import com.huanghuang.rsintegration.storage.transfer.PlayerUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraftforge.registries.ForgeRegistries;
 
-import java.util.ArrayList;
-import java.util.List;
 
 /** Client-side binding backend detection without linking RS packet classes. */
 public final class BindingBackendResolver {

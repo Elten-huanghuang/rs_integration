@@ -1,7 +1,6 @@
 package com.huanghuang.rsintegration.storage;
 
 import net.minecraft.resources.ResourceLocation;
-import net.minecraftforge.fluids.FluidStack;
 
 import java.util.ArrayList;
 import java.util.Collections;

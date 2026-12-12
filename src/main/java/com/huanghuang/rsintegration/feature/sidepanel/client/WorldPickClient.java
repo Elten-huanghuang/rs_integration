@@ -3,7 +3,6 @@ package com.huanghuang.rsintegration.feature.sidepanel.client;
 import com.huanghuang.rsintegration.api.RSIItemRetrievalInput;
 import com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge;
 import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelClickPacket;
-import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelNetworkHandler;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.BlockHitResult;
