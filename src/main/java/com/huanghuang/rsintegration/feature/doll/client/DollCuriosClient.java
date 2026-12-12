@@ -1,9 +1,14 @@
 package com.huanghuang.rsintegration.feature.doll.client;
 
 import com.huanghuang.rsintegration.core.RsiItems;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
+import net.minecraftforge.client.event.ScreenEvent;
+import net.minecraftforge.common.MinecraftForge;
 import top.theillusivec4.curios.api.client.CuriosRendererRegistry;
+import top.theillusivec4.curios.common.inventory.CurioSlot;
 
 /** 仅在 Curios 已加载时通过反射触发的客户端饰品渲染器注册类。 */
 @OnlyIn(Dist.CLIENT)
@@ -13,5 +18,16 @@ public final class DollCuriosClient {
 
     public static void register() {
         CuriosRendererRegistry.register(RsiItems.HUANG_LOVE_DOLL.get(), DollCurioRenderer::new);
+        MinecraftForge.EVENT_BUS.addListener(DollCuriosClient::onRightClick);
+    }
+
+    private static void onRightClick(ScreenEvent.MouseButtonPressed.Pre event) {
+        if (event.getButton() != 1 || !(event.getScreen() instanceof AbstractContainerScreen<?> screen)
+                || !screen.getMenu().getCarried().isEmpty()
+                || !(screen.getSlotUnderMouse() instanceof CurioSlot slot)
+                || slot.isCosmetic() || !"head".equals(slot.getIdentifier())
+                || !slot.getItem().is(RsiItems.HUANG_LOVE_DOLL.get())) return;
+        event.setCanceled(true);
+        Minecraft.getInstance().pushGuiLayer(new DollTitleScreen());
     }
 }

@@ -154,6 +154,7 @@
   ],
   "client": [
     "minecraft.FoodOrderFontMixin",
+    "minecraft.DollTitleFontMixin",
     "modernui.ModernUITooltipMixin",
     "obscuretooltips.ObscureTooltipConfigMixin",
     "taxfreelevels.TaxFreeAnvilScreenMixin",

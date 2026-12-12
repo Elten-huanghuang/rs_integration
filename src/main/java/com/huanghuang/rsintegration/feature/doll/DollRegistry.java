@@ -50,6 +50,7 @@ public final class DollRegistry {
         SOUNDS.register(modBus);
         DollFlightSync.register();
         DollVisionSync.register();
+        DollTitles.register();
         if (CuriosAccess.isPresent()) {
             DollCurioItem.register(modBus);
         }

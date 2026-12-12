@@ -161,4 +161,6 @@ public final class NetworkPacketIds {
     public static final int FLUID_CONTAINER_CATALOG_SYNC = 179;
     public static final int DOLL_FLIGHT_STATE = 180;
     public static final int DOLL_VISION_UNLOCK = 181;
+    public static final int DOLL_TITLE_STATE = 182;
+    public static final int DOLL_TITLE_SELECT = 183;
 }

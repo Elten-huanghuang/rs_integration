@@ -3,7 +3,9 @@ package com.huanghuang.rsintegration.feature.doll.client;
 import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.feature.doll.DollFlightSync;
 import com.huanghuang.rsintegration.feature.doll.DollRegistry;
+import com.huanghuang.rsintegration.feature.doll.DollTitles;
 import com.huanghuang.rsintegration.feature.doll.DollVisionSync;
+import com.huanghuang.rsintegration.network.packet.ClientPacketBridge;
 import com.huanghuang.rsintegration.util.ModIds;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
@@ -28,6 +30,8 @@ public final class DollClientSetup {
         MinecraftForge.EVENT_BUS.register(DollTooltipClient.class);
         MinecraftForge.EVENT_BUS.register(DollFlightClient.class);
         MinecraftForge.EVENT_BUS.register(DollVisionClient.class);
+        MinecraftForge.EVENT_BUS.register(DollTitleClient.class);
+        ClientPacketBridge.bind(DollTitles.Update.class, DollTitleClient::accept);
         DollFlightSync.bindClient(DollFlightClient::accept);
         DollVisionSync.bindClient(DollVisionClient::accept);
     }

@@ -1,6 +1,8 @@
 package com.huanghuang.rsintegration.feature.doll;
 
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
@@ -19,6 +21,12 @@ public class DollBlockItem extends BlockItem {
 
     public DollBlockItem(Block block, Properties properties) {
         super(block, properties);
+    }
+
+    @Override
+    public void inventoryTick(ItemStack stack, Level level, Entity entity, int slot, boolean selected) {
+        super.inventoryTick(stack, level, entity, slot, selected);
+        if (entity instanceof ServerPlayer player) DollTitles.collect(player, stack);
     }
 
     @Override

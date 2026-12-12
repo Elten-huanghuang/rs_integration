@@ -3,6 +3,8 @@ package com.huanghuang.rsintegration.feature.doll.client;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.feature.doll.DollBlockItem;
 import com.huanghuang.rsintegration.feature.doll.DollFlightSync.State;
+import com.huanghuang.rsintegration.feature.doll.DollTitle;
+import com.huanghuang.rsintegration.util.CuriosAccess;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraftforge.api.distmarker.Dist;
@@ -36,6 +38,10 @@ public final class DollTooltipClient {
         appendStory(event.getToolTip(), Screen.hasShiftDown());
         if (showAbilities && !Screen.hasAltDown()) {
             event.getToolTip().add(line("expand", HINT_COLOR));
+        }
+        if (CuriosAccess.isPresent()) {
+            event.getToolTip().add(Component.translatable(DollTitle.KEY + "hint")
+                    .withStyle(s -> s.withColor(HINT_COLOR)));
         }
     }
 

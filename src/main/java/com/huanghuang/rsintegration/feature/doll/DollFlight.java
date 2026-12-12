@@ -90,10 +90,13 @@ public final class DollFlight {
         if (!RSIntegrationConfig.enabled(RSIntegrationConfig.SERVER_SPEC, RSIntegrationConfig.DOLL_CREATIVE_FLIGHT)) {
             return State.DISABLED;
         }
-        Advancement advancement = player.server.getAdvancements().getAdvancement(ELYTRA);
-        if (!completed(player.getAdvancements(), advancement)) return State.LOCKED;
+        if (!hasElytra(player)) return State.LOCKED;
         return player.isAlive() && !player.isSpectator() && DollCurioItem.isWearingDoll(player)
                 ? State.EQUIPPED : State.UNLOCKED;
+    }
+
+    static boolean hasElytra(ServerPlayer player) {
+        return completed(player.getAdvancements(), player.server.getAdvancements().getAdvancement(ELYTRA));
     }
 
     static boolean completed(PlayerAdvancements progress, Advancement advancement) {

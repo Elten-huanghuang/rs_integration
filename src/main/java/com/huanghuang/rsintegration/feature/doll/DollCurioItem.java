@@ -29,18 +29,21 @@ public final class DollCurioItem implements ICurioItem {
     }
 
     public static boolean isWearingDoll(LivingEntity entity) {
+        return !wornDoll(entity).isEmpty();
+    }
+
+    static ItemStack wornDoll(LivingEntity entity) {
         return CuriosApi.getCuriosInventory(entity).resolve()
                 .map(inventory -> inventory.getCurios().get(HEAD_SLOT))
                 .map(slot -> {
                     IItemHandler stacks = slot.getStacks();
                     for (int index = 0; index < stacks.getSlots(); index++) {
-                        if (stacks.getStackInSlot(index).is(RsiItems.HUANG_LOVE_DOLL.get())) {
-                            return true;
-                        }
+                        ItemStack stack = stacks.getStackInSlot(index);
+                        if (stack.is(RsiItems.HUANG_LOVE_DOLL.get())) return stack;
                     }
-                    return false;
+                    return ItemStack.EMPTY;
                 })
-                .orElse(false);
+                .orElse(ItemStack.EMPTY);
     }
 
     @Override

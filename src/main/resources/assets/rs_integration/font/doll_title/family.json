@@ -1,0 +1,19 @@
+{
+  "providers": [
+    {
+      "type": "space",
+      "advances": {
+        " ": 3
+      }
+    },
+    {
+      "type": "bitmap",
+      "file": "rs_integration:font/doll_title/family.png",
+      "height": 9,
+      "ascent": 7,
+      "chars": [
+        "[\u5976\u5bb6\u4eba]NAIK"
+      ]
+    }
+  ]
+}

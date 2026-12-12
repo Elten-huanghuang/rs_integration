@@ -5,8 +5,11 @@ import com.google.gson.JsonParser;
 import com.huanghuang.rsintegration.ModItems;
 import com.huanghuang.rsintegration.feature.advancement.RecursiveCraftAdvancement;
 import com.huanghuang.rsintegration.feature.doll.client.DollClientSetup;
+import com.huanghuang.rsintegration.feature.doll.client.DollTitleClient;
+import com.huanghuang.rsintegration.network.packet.PacketRegistrar;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.huanghuang.rsintegration.testutil.RsiTestKit;
+import com.huanghuang.rsintegration.util.CuriosAccess;
 import io.netty.buffer.Unpooled;
 import net.minecraft.advancements.Advancement;
 import net.minecraft.advancements.AdvancementProgress;
@@ -16,8 +19,11 @@ import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.PlayerAdvancements;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
@@ -41,9 +47,11 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraftforge.client.event.ClientChatReceivedEvent;
 import net.minecraftforge.common.crafting.CraftingHelper;
 import net.minecraftforge.common.crafting.VanillaIngredientSerializer;
 import net.minecraftforge.common.util.LazyOptional;
+import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.player.AdvancementEvent.AdvancementEarnEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.registries.ForgeRegistries;
@@ -57,10 +65,12 @@ import top.theillusivec4.curios.api.type.capability.ICuriosItemHandler;
 import top.theillusivec4.curios.api.type.inventory.ICurioStacksHandler;
 import top.theillusivec4.curios.api.type.inventory.IDynamicStackHandler;
 
+import javax.imageio.ImageIO;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -285,11 +295,182 @@ class DollBlockTest extends BootstrapTest {
 
     @Test void commonDollClassesRemainDedicatedServerAndNoCuriosSafe() throws IOException {
         for (Class<?> c : List.of(DollBlock.class, DollBlockItem.class, DollBlockEntity.class, DollRegistry.class, DollLaughAnimation.class,
-                DollDisplayStyle.class, DollFlight.class, DollFlightSync.class, DollWardenVision.class, DollVisionUnlock.class, DollVisionSync.class)) {
+                DollDisplayStyle.class, DollFlight.class, DollFlightSync.class, DollWardenVision.class, DollVisionUnlock.class, DollVisionSync.class,
+                DollTitle.class, DollTitles.class, DollTitles.Update.class)) {
             String bc = readBytecodeConstants(c);
             assertFalse(bc.contains("net/minecraft/client/"), c.getSimpleName()); assertFalse(bc.contains("top/theillusivec4/curios/"), c.getSimpleName());
         }
         assertFalse(readBytecodeConstants(DollClientSetup.class).contains("top/theillusivec4/curios/"));
+    }
+
+    @Nested class Titles {
+        @Test void manualChoiceSurvivesHigherUnlocksAndRejectsLockedTiers() {
+            CompoundTag saved = new CompoundTag();
+            int both = DollTitle.unlocks(true, true, 0);
+            assertEquals(DollTitle.WATCH, DollTitle.choice(saved).resolve(both));
+            assertTrue(DollTitle.TRAVELER.select(saved, both));
+            assertFalse(DollTitle.LEADER.select(saved, both));
+            int all = DollTitle.unlocks(true, true, 15);
+            assertEquals(DollTitle.TRAVELER, DollTitle.choice(saved.copy()).resolve(all));
+            assertTrue(DollTitle.WATCH.select(saved, both));
+            assertEquals(DollTitle.WATCH, DollTitle.choice(saved).resolve(both));
+            assertTrue(DollTitle.HIDDEN.select(saved, all));
+            assertEquals(DollTitle.HIDDEN, DollTitle.choice(saved.copy()).resolve(all));
+            assertTrue(DollTitle.AUTO.select(saved, all));
+            assertEquals(DollTitle.LEADER, DollTitle.choice(saved).resolve(all));
+        }
+
+        @Test void collectionCountsDistinctStylesRatherThanNamesAndDoesNotGrantUnrelatedTiers() {
+            CompoundTag saved = new CompoundTag();
+            for (String name : List.of("普通", "Mini", "迷你", "Dinnerbone", "Grumm")) {
+                DollTitles.collect(saved, new ItemStack(dollItem).setHoverName(Component.literal(name)));
+            }
+            int partial = saved.getInt(DollTitle.STYLES);
+            assertEquals(DollTitle.FAMILY, DollTitle.AUTO.resolve(DollTitle.unlocks(false, false, partial)));
+            DollTitles.collect(saved, new ItemStack(dollItem).setHoverName(Component.literal("Big")));
+            int mask = DollTitle.unlocks(false, true, saved.getInt(DollTitle.STYLES));
+            assertEquals(DollTitle.COLLECTOR, DollTitle.AUTO.resolve(mask));
+            assertFalse(DollTitle.TRAVELER.available(mask));
+            assertFalse(DollTitle.LEADER.available(mask));
+        }
+
+        @Test void chatColorsOnlyTheTitledSenderAndBracketsAcrossAllTiers() {
+            var nick = Component.literal("Mika").withStyle(s -> s.withInsertion("Mika")
+                    .withClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, "/tell Mika "))
+                    .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal("info"))));
+            var team = Component.literal("[Team]").withStyle(s -> s.withColor(0x4466ff));
+            var name = Component.empty().append(team).append(nick);
+            var body = Component.literal("## <Mika> ").append(Component.literal("hi").withStyle(s -> s.withBold(true)));
+            var tail = Component.literal("!");
+            for (DollTitle tier : DollTitle.TIERS) {
+                Component titled = tier.prefix(name, "Mika");
+                var sender = Component.empty().append(titled);
+                assertSame(sender, tier.prefix(sender, "Mika"));
+                var message = Component.translatable("chat.type.text", sender, body).append(tail);
+                var event = new ClientChatReceivedEvent.Player(null, message, null, UUID.randomUUID());
+                DollTitleClient.onChat(event);
+                var parts = event.getMessage().getSiblings();
+                assertEquals("<" + sender.getString() + "> ## <Mika> hi!", event.getMessage().getString());
+                assertEquals(tier.accent, parts.get(0).getStyle().getColor().getValue());
+                assertSame(sender, parts.get(1));
+                assertEquals(tier.accent, parts.get(2).getStyle().getColor().getValue());
+                assertSame(body, parts.get(4));
+                assertSame(tail, parts.get(5));
+                var styled = titled.getSiblings().get(2).getSiblings();
+                assertSame(team, styled.get(0));
+                var player = styled.get(1);
+                assertEquals(nick.getStyle(), player.getStyle());
+                assertEquals("Mika", player.getString());
+                assertEquals(tier.accent, player.getSiblings().get(0).getStyle().getColor().getValue());
+                assertNotEquals(tier.accent, player.getSiblings().get(3).getStyle().getColor().getValue());
+            }
+            assertNull(nick.getStyle().getColor());
+        }
+
+        @Test void privateChatAndTitleLookalikesAreLeftAlone() {
+            var name = Component.literal("Mika");
+            var titled = DollTitle.WATCH.prefix(name, "Mika");
+            assertSame(name, DollTitle.HIDDEN.prefix(name, "Mika"));
+            for (Component original : List.of(Component.translatable("commands.message.display.incoming", titled, name),
+                    Component.translatable("chat.type.text", name, titled),
+                    Component.translatable("chat.type.text", Component.translatable(DollTitle.WATCH.key()), name),
+                    Component.translatable("chat.type.team.text", name, titled, name))) {
+                var event = new ClientChatReceivedEvent.Player(null, original, null, UUID.randomUUID());
+                DollTitleClient.onChat(event);
+                assertSame(original, event.getMessage());
+            }
+        }
+
+        @Test void wearingRefreshesBothCachesAndOnlyFunctionalSlotsQualify() {
+            ServerPlayer player = mock(ServerPlayer.class);
+            when(player.getScoreboardName()).thenReturn("Mika");
+            when(player.isAlive()).thenReturn(true);
+            CompoundTag data = new CompoundTag();
+            when(player.getPersistentData()).thenReturn(data);
+            ICuriosItemHandler handler = mock(ICuriosItemHandler.class);
+            ItemStack doll = new ItemStack(dollItem);
+            var equipped = curiosSlots(List.of(doll), List.of(ItemStack.EMPTY));
+            var cosmetic = curiosSlots(List.of(ItemStack.EMPTY), List.of(doll));
+            var tick = new TickEvent.PlayerTickEvent(TickEvent.Phase.END, player);
+            var nick = Component.literal("Mika");
+            MinecraftServer server = mock(MinecraftServer.class, RETURNS_DEEP_STUBS);
+            RsiTestKit.setField(player, "server", server);
+            Advancement elytra = mock(Advancement.class);
+            when(server.getAdvancements().getAdvancement(ResourceLocation.fromNamespaceAndPath("minecraft", "end/elytra")))
+                    .thenReturn(elytra);
+            PlayerAdvancements progress = mock(PlayerAdvancements.class, RETURNS_DEEP_STUBS);
+            when(player.getAdvancements()).thenReturn(progress);
+            when(progress.getOrStartProgress(elytra).isDone()).thenReturn(true);
+            try (var curios = mockStatic(CuriosAccess.class); var api = mockStatic(CuriosApi.class);
+                 var network = mockStatic(PacketRegistrar.class)) {
+                api.when(() -> CuriosApi.getCuriosInventory(player)).thenReturn(LazyOptional.of(() -> handler));
+                when(handler.getCurios()).thenReturn(Map.of("head", equipped));
+                DollTitles.onTick(tick);
+                verify(player, never()).refreshDisplayName();
+                curios.when(CuriosAccess::isPresent).thenReturn(true);
+                DollTitles.onTick(tick);
+                DollTitles.onTick(tick);
+                verify(player).refreshDisplayName();
+                verify(player).refreshTabListName();
+                var name = new PlayerEvent.NameFormat(player, nick);
+                var tab = new PlayerEvent.TabListNameFormat(player);
+                tab.setDisplayName(nick);
+                DollTitles.onName(name);
+                DollTitles.onTab(tab);
+                assertEquals(DollTitle.TRAVELER.prefix(nick, "Mika"), name.getDisplayname());
+                assertEquals(name.getDisplayname(), tab.getDisplayName());
+                when(handler.getCurios()).thenReturn(Map.of("head", cosmetic));
+                DollTitles.onTick(tick);
+                verify(player, times(2)).refreshDisplayName();
+                verify(player, times(2)).refreshTabListName();
+                var removed = new PlayerEvent.NameFormat(player, nick);
+                DollTitles.onName(removed);
+                assertSame(nick, removed.getDisplayname());
+                when(handler.getCurios()).thenReturn(Map.of("head", equipped));
+                DollTitles.onTick(tick);
+                int mask = DollTitle.unlocks(true, false, 1);
+                var state = new DollTitles.State(mask, 1, DollTitle.AUTO);
+                network.verify(() -> PacketRegistrar.sendToPlayer(player, new DollTitles.Update(state, mask)));
+                network.verify(() -> PacketRegistrar.sendToPlayer(player, new DollTitles.Update(state, 0)));
+            } finally {
+                DollTitles.onLogout(new PlayerEvent.PlayerLoggedOutEvent(player));
+            }
+        }
+
+        @Test void synchronizedStateRoundTripsWithIndependentUnlockNotifications() {
+            FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+            try {
+                var update = new DollTitles.Update(new DollTitles.State(31, 15, DollTitle.WATCH), 16);
+                update.encode(buf);
+                assertEquals(update, DollTitles.Update.decode(buf));
+                assertEquals(0, buf.readableBytes());
+            } finally { buf.release(); }
+        }
+
+        @Test void localizedTitlesHaveRealGlyphsInTheirOwnFonts() throws IOException {
+            String root = "assets/rs_integration/";
+            JsonObject zh = readJson(root + "lang/zh_cn.json"), en = readJson(root + "lang/en_us.json");
+            for (DollTitle tier : DollTitle.TIERS) {
+                String path = tier.label().getStyle().getFont().getPath();
+                var provider = readJson(root + "font/" + path + ".json").getAsJsonArray("providers").get(1).getAsJsonObject();
+                var rows = provider.getAsJsonArray("chars");
+                assertEquals(tier == DollTitle.FAMILY ? 1 : 65, rows.size());
+                String chars = rows.get(0).getAsString();
+                for (JsonObject language : List.of(zh, en)) {
+                    String name = language.get(tier.key()).getAsString();
+                    assertTrue(name.startsWith("[") && name.endsWith("]"));
+                    assertTrue(name.chars().allMatch(ch -> ch == ' ' || chars.indexOf(ch) >= 0), name);
+                    assertTrue(language.has(tier.key() + ".tip"));
+                }
+                String texture = ResourceLocation.parse(provider.get("file").getAsString()).getPath();
+                try (InputStream in = resource(root + "textures/" + texture)) {
+                    assertNotNull(in);
+                    var image = ImageIO.read(in);
+                    assertEquals(27 * chars.length(), image.getWidth());
+                    assertEquals(27 * rows.size(), image.getHeight());
+                }
+            }
+        }
     }
 
     @Nested class WardenVision {
