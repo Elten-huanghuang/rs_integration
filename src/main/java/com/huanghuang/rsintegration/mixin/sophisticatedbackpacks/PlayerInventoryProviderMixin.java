@@ -12,13 +12,17 @@ import net.p3pp3rf1y.sophisticatedbackpacks.util.PlayerInventoryProvider.Backpac
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
-/** Keeps the owning player available while Sophisticated Backpacks runs upgrades. */
+/** 精妙背包执行升级回调时保留所属玩家，供模拟拾取和实际存储操作使用。 */
 @Mixin(value = PlayerInventoryProvider.class, remap = false)
 public abstract class PlayerInventoryProviderMixin {
     @WrapOperation(
-            method = "runOnBackpacks(Lnet/minecraft/world/entity/player/Player;Lnet/p3pp3rf1y/sophisticatedbackpacks/util/PlayerInventoryProvider$BackpackInventorySlotConsumer;Z)V",
+            // 新版将回调遍历移入 runUntilBackpackHandled，旧版仍在 runOnBackpacks 中执行。
+            method = {
+                    "runOnBackpacks(Lnet/minecraft/world/entity/player/Player;Lnet/p3pp3rf1y/sophisticatedbackpacks/util/PlayerInventoryProvider$BackpackInventorySlotConsumer;Z)V",
+                    "runUntilBackpackHandled(Lnet/minecraft/world/entity/player/Player;Lnet/p3pp3rf1y/sophisticatedbackpacks/util/PlayerInventoryProvider$BackpackInventorySlotConsumer;Z)Z"
+            },
             at = @At(value = "INVOKE", target = "Lnet/p3pp3rf1y/sophisticatedbackpacks/util/PlayerInventoryProvider$BackpackInventorySlotConsumer;accept(Lnet/minecraft/world/item/ItemStack;Ljava/lang/String;Ljava/lang/String;I)Z"),
-            remap = false)
+            remap = false, require = 0)
     private boolean rsi$withPlayerContext(BackpackInventorySlotConsumer consumer,
                                            ItemStack backpack, String handlerName,
                                            String inventoryName, int slot,
