@@ -353,6 +353,12 @@ class CraftTerminalStepsTest extends BootstrapTest {
 
     @Test
     void stockedSmithingInputsStillComposeATerminalOnlyGraph() {
+        if (ModType.findById("smithing") == null) {
+            BatchDelegateRegistry.register("smithing", new String[]{
+                    "net.minecraft.world.item.crafting.SmithingTransformRecipe",
+                    "net.minecraft.world.item.crafting.SmithingTrimRecipe"},
+                    new String[]{"smithing_table"}, new String[]{"smithing"}, () -> null);
+        }
         // 材料齐全时解析器只给出根需求、没有中间节点；旧实现要求 interSteps 非空才追加
         // 锻造终端，导致“材料齐全的锻造”直接落到“不支持的机器类型”兜底上。
         CraftPlanGraph inputGraph = new CraftPlanGraph(1, List.of(), List.of(),
@@ -370,9 +376,14 @@ class CraftTerminalStepsTest extends BootstrapTest {
 
         ResolutionStep terminal = CraftTerminalSteps.smithingTerminalStep(
                 new ResourceLocation("minecraft", "netherite_sword_smithing"), 1);
-        assertEquals(ModType.GENERIC, terminal.modType());
+        assertEquals(ModType.byId("smithing"), terminal.modType());
         assertEquals(new ResourceLocation("minecraft", "smithing"), terminal.recipeTypeId());
         assertEquals(1, terminal.executions());
+        var output = new ItemStack(Items.NETHERITE_SWORD);
+        var graph = TerminalGraphComposer.compose(inputGraph, terminal, List.of(
+                TerminalGraphComposer.TerminalOutput.item(MaterialKey.of(output), 1, OutputKind.PRIMARY)));
+        assertEquals("smithing", graph.nodes().get(0).modTypeId());
+        assertEquals(ModType.byId("smithing"), ExecutionEquivalence.projectFlatSteps(graph).get(0).modType());
     }
 
     private static RootDemand rootDemand(Item item) {

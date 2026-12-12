@@ -300,7 +300,7 @@ public final class CraftTerminalSteps {
     }
 
     public static ResolutionStep smithingTerminalStep(ResourceLocation recipeId, int repeatCount) {
-        return new ResolutionStep(recipeId, ModType.GENERIC,
+        return new ResolutionStep(recipeId, ModType.byId("smithing"),
                 new ResourceLocation("minecraft:smithing"), List.of(), List.of(), false,
                 Math.max(1, repeatCount));
     }

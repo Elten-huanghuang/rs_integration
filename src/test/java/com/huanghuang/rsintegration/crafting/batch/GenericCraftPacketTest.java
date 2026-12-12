@@ -1049,9 +1049,15 @@ class GenericCraftPacketTest extends BootstrapTest {
     }
 
     @Test
-    void backgroundSmithingPlanRetainsGenericSmithingTerminalSemantics() {
+    void backgroundSmithingPlanRetainsSmithingTerminalSemantics() {
+        if (ModType.findById("smithing") == null) {
+            BatchDelegateRegistry.register("smithing", new String[]{
+                    "net.minecraft.world.item.crafting.SmithingTransformRecipe",
+                    "net.minecraft.world.item.crafting.SmithingTrimRecipe"},
+                    new String[]{"smithing_table"}, new String[]{"smithing"}, () -> null);
+        }
         var step = CraftTerminalSteps.backgroundPhysicalTerminalStep(id("background_smithing"), ModType.byId("smithing"), true, 4);
-        assertEquals(ModType.GENERIC, step.modType());
+        assertEquals(ModType.byId("smithing"), step.modType());
         assertEquals(id("minecraft:smithing"), step.recipeTypeId());
         assertFalse(step.inferMode());
         assertEquals(4, step.executions());
