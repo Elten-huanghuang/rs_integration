@@ -7,7 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BiFunction;
 
-/** Applies stack-pool mutations only when the complete reservation succeeds. */
+/** 测试中仅在完整预留成功后提交物品池变更。 */
 public final class StackPoolTransaction {
 
     private StackPoolTransaction() {

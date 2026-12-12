@@ -124,8 +124,7 @@ public final class StorageItemKey {
     public ResourceLocation itemType() { return itemType; }
     Item displayItem() { return displayStack.getItem(); }
     public CompoundTag backendPayload() { return backendPayload.copy(); }
-    /** @deprecated use backendPayload(); retained while the adapter prototype is being revised. */
-    @Deprecated(forRemoval = false)
+    /** 与 {@link #backendPayload()} 等价的兼容入口，返回重建数据的防御性副本。 */
     public CompoundTag identity() { return backendPayload(); }
     public byte[] canonicalIdentity() { return canonicalIdentity.clone(); }
     public ItemStack displayStack() { return displayStack.copy(); }
