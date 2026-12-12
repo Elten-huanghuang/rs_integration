@@ -1,6 +1,8 @@
 package com.huanghuang.rsintegration.client.input;
 
 import com.electronwill.nightconfig.core.CommentedConfig;
+import com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge;
+import com.huanghuang.rsintegration.feature.curios.client.CuriosSlotSearch;
 import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
@@ -10,14 +12,21 @@ import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
 import com.huanghuang.rsintegration.network.binding.ExplicitMachineBindingPacket;
 import com.huanghuang.rsintegration.network.binding.IBindingHook;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
+import com.mojang.blaze3d.platform.InputConstants;
+import mezz.jei.api.runtime.IIngredientFilter;
+import mezz.jei.api.runtime.IIngredientListOverlay;
+import mezz.jei.api.runtime.IJeiRuntime;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.resources.language.I18n;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
@@ -25,14 +34,17 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.client.event.InputEvent;
+import net.minecraftforge.client.event.ScreenEvent;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.glfw.GLFW;
 import org.mockito.MockedStatic;
+import top.theillusivec4.curios.common.inventory.CurioSlot;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
@@ -179,6 +191,78 @@ class RSIKeyBindingsTest extends BootstrapTest {
         assertTrue(requests.isEmpty());
         verify(ordinary, never()).setCanceled(true);
         verify(otherBlock, never()).setCanceled(true);
+    }
+
+    @Nested
+    class CuriosSearch {
+        private final AbstractContainerScreen<?> screen = mock(AbstractContainerScreen.class);
+        private final CurioSlot slot = mock(CurioSlot.class);
+        private final KeyMapping binding = mock(KeyMapping.class);
+        private final IIngredientFilter filter = mock(IIngredientFilter.class);
+        private final IIngredientListOverlay overlay = mock(IIngredientListOverlay.class);
+        private final KeyMapping previous = RSIKeyBindings.KEY_SEARCH_CURIO_SLOT;
+        private MockedStatic<RecipeBrowserBridge> browser;
+        private MockedStatic<I18n> translations;
+
+        @BeforeEach
+        void prepareSlot() {
+            RSIKeyBindings.KEY_SEARCH_CURIO_SLOT = binding;
+            when(screen.getSlotUnderMouse()).thenReturn(slot);
+            when(slot.getIdentifier()).thenReturn("ring");
+            IJeiRuntime runtime = mock(IJeiRuntime.class);
+            when(runtime.getIngredientFilter()).thenReturn(filter);
+            when(runtime.getIngredientListOverlay()).thenReturn(overlay);
+            browser = mockStatic(RecipeBrowserBridge.class);
+            browser.when(RecipeBrowserBridge::getJeiRuntime).thenReturn(runtime);
+            translations = mockStatic(I18n.class);
+            translations.when(() -> I18n.get("curios.tooltip.slot")).thenReturn("栏位:");
+            translations.when(() -> I18n.get("curios.identifier.ring")).thenReturn("戒指");
+        }
+
+        @AfterEach
+        void restoreBinding() {
+            RSIKeyBindings.KEY_SEARCH_CURIO_SLOT = previous;
+            translations.close();
+            browser.close();
+        }
+
+        @Test
+        void onlyEmptyCurioSlotConsumesMatchingClick() {
+            var click = mock(ScreenEvent.MouseButtonPressed.Pre.class);
+            when(click.getScreen()).thenReturn(screen);
+            when(click.getButton()).thenReturn(GLFW.GLFW_MOUSE_BUTTON_RIGHT);
+            CuriosSlotSearch.onMousePressed(click);
+            when(binding.isActiveAndMatches(InputConstants.Type.MOUSE.getOrCreate(GLFW.GLFW_MOUSE_BUTTON_RIGHT)))
+                    .thenReturn(true);
+            when(slot.hasItem()).thenReturn(true);
+            CuriosSlotSearch.onMousePressed(click);
+            when(screen.getSlotUnderMouse()).thenReturn(mock(Slot.class));
+            CuriosSlotSearch.onMousePressed(click);
+            verifyNoInteractions(filter);
+            verify(click, never()).setCanceled(true);
+
+            when(screen.getSlotUnderMouse()).thenReturn(slot);
+            when(slot.hasItem()).thenReturn(false);
+            CuriosSlotSearch.onMousePressed(click);
+            verify(filter).setFilterText("栏位: 戒指");
+            verify(click).setCanceled(true);
+        }
+
+        @Test
+        void reboundKeyboardShortcutRespectsJeiTypingAndRuntimeAvailability() {
+            var key = mock(ScreenEvent.KeyPressed.Pre.class);
+            when(key.getScreen()).thenReturn(screen);
+            when(key.getKeyCode()).thenReturn(GLFW.GLFW_KEY_G);
+            when(binding.isActiveAndMatches(InputConstants.getKey(GLFW.GLFW_KEY_G, 0))).thenReturn(true);
+            when(overlay.hasKeyboardFocus()).thenReturn(true, false);
+            CuriosSlotSearch.onKeyPressed(key);
+            verifyNoInteractions(filter);
+            CuriosSlotSearch.onKeyPressed(key);
+            browser.when(RecipeBrowserBridge::getJeiRuntime).thenReturn(null);
+            CuriosSlotSearch.onKeyPressed(key);
+            verify(filter).setFilterText("栏位: 戒指");
+            verify(key).setCanceled(true);
+        }
     }
 
     private static InputEvent.MouseButton.Pre input(int action) {

@@ -1111,6 +1111,7 @@
   "key.rsi.jei_drop": "JEI: Spawn and Drop Stack",
   "key.rsi.jei_pull_storage": "JEI: Pull One Stack from Storage",
   "key.rsi.fill_storage_search": "Fill Storage Search from JEI/EMI",
+  "key.rsi.search_curio_slot": "JEI: Search by Empty Curios Slot",
   "rsi.jei.pull.no_network": "No usable RS or BD storage network is available.",
   "rsi.jei.pull.no_permission": "You do not have permission to extract from this storage network.",
   "rsi.jei.pull.inventory_full": "There is not enough room in your inventory.",

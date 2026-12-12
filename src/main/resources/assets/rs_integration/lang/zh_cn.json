@@ -1110,6 +1110,7 @@
   "key.rsi.bind_nearby": "绑定附近机器",
   "key.rsi.jei_give_one": "JEI：领取一个",
   "key.rsi.jei_give_stack": "JEI：领取一组",
+  "key.rsi.search_curio_slot": "JEI：搜索空饰品槽",
   "key.rsi.jei_drop": "JEI：生成并丢出一组",
   "key.rsi.jei_pull_storage": "JEI：从存储网络拉取一组",
   "key.rsi.fill_storage_search": "从 JEI/EMI 填充存储搜索",

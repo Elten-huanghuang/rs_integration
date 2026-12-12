@@ -4,6 +4,7 @@ import java.util.function.Consumer;
 
 import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
+import com.huanghuang.rsintegration.feature.curios.client.CuriosSlotSearch;
 import com.huanghuang.rsintegration.feature.resonance.magic.ResonantMagicBlockMarker;
 import com.huanghuang.rsintegration.network.binding.AltarBinding;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
@@ -46,6 +47,7 @@ public final class RSIKeyBindings {
     public static KeyMapping KEY_BIND_MACHINE;
     public static KeyMapping KEY_JEI_GIVE_ONE;
     public static KeyMapping KEY_JEI_GIVE_STACK;
+    public static KeyMapping KEY_SEARCH_CURIO_SLOT;
     public static KeyMapping KEY_JEI_DROP;
     /** Middle-click a JEI ingredient to pull one stack from the active storage network. */
     public static KeyMapping KEY_JEI_PULL_STORAGE;
@@ -115,6 +117,12 @@ public final class RSIKeyBindings {
         KEY_JEI_GIVE_STACK = new KeyMapping(
                 "key.rsi.jei_give_stack", KeyConflictContext.GUI, KeyModifier.CONTROL,
                 InputConstants.Type.MOUSE, GLFW.GLFW_MOUSE_BUTTON_RIGHT, "key.categories.rsi");
+        if (ModList.get().isLoaded(ModIds.CURIOS) && ModList.get().isLoaded(ModIds.JEI)) {
+            KEY_SEARCH_CURIO_SLOT = new KeyMapping(
+                    "key.rsi.search_curio_slot", CuriosSlotSearch.CONTEXT, KeyModifier.CONTROL,
+                    InputConstants.Type.MOUSE, GLFW.GLFW_MOUSE_BUTTON_RIGHT, "key.categories.rsi");
+            MinecraftForge.EVENT_BUS.register(CuriosSlotSearch.class);
+        }
         KEY_JEI_DROP = new KeyMapping(
                 "key.rsi.jei_drop", KeyConflictContext.GUI, KeyModifier.CONTROL,
                 InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_Q, "key.categories.rsi");
@@ -141,6 +149,7 @@ public final class RSIKeyBindings {
                     e.register(KEY_BIND_MACHINE);
                     e.register(KEY_JEI_GIVE_ONE);
                     e.register(KEY_JEI_GIVE_STACK);
+                    if (KEY_SEARCH_CURIO_SLOT != null) e.register(KEY_SEARCH_CURIO_SLOT);
                     e.register(KEY_JEI_DROP);
                     e.register(KEY_JEI_PULL_STORAGE);
                     e.register(KEY_FILL_STORAGE_SEARCH);
