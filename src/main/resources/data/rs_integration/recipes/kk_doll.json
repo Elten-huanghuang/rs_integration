@@ -1,0 +1,14 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "CCC",
+    "CTC",
+    "CCC"
+  ],
+  "key": {
+    "C": { "item": "minecraft:cake" },
+    "T": { "item": "rs_integration:order_terminal" }
+  },
+  "result": { "item": "rs_integration:kk_doll" }
+}

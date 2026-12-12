@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.feature.doll.client;
 
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
+import com.huanghuang.rsintegration.core.RsiItems;
 import com.huanghuang.rsintegration.feature.doll.DollDisplayStyle;
 import com.huanghuang.rsintegration.feature.doll.DollLaughAnimation;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -17,7 +18,7 @@ import net.minecraftforge.api.distmarker.OnlyIn;
 import top.theillusivec4.curios.api.SlotContext;
 import top.theillusivec4.curios.api.client.ICurioRenderer;
 
-/** Curios 头部饰品可选渲染器：将晃晃玩偶端正坐在玩家头顶，并同步支持铁砧命名变体。 */
+/** Curios 头部饰品可选渲染器：玩偶坐在玩家头顶，并同步支持铁砧命名变体。 */
 @OnlyIn(Dist.CLIENT)
 public final class DollCurioRenderer implements ICurioRenderer {
 
@@ -44,12 +45,14 @@ public final class DollCurioRenderer implements ICurioRenderer {
         poseStack.scale(HEAD_BASE_SCALE, HEAD_BASE_SCALE, HEAD_BASE_SCALE);
         poseStack.translate(-0.5F, 0.0F, -0.5F);
 
-        float spread = "head".equals(slotContext.identifier()) && !slotContext.cosmetic()
+        boolean huang = stack.is(RsiItems.HUANG_LOVE_DOLL.get());
+        float spread = huang && "head".equals(slotContext.identifier()) && !slotContext.cosmetic()
                 && RSIntegrationConfig.enabled(RSIntegrationConfig.CLIENT_SPEC, RSIntegrationConfig.DOLL_SHOW_WINGS)
                 ? DollFlightClient.spread(slotContext.entity().getId()) : -1F;
         DollBlockEntityRenderer.renderDoll(
                 poseStack, bufferSource, light, OverlayTexture.NO_OVERLAY,
-                style, DollLaughAnimation.Pose.IDLE, spread, ageInTicks);
+                style, DollLaughAnimation.Pose.IDLE, spread, ageInTicks,
+                huang ? DollBlockEntityRenderer.HUANG_SKIN : DollBlockEntityRenderer.KK_SKIN);
         poseStack.popPose();
     }
 }

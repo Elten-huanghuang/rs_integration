@@ -6,6 +6,7 @@ import com.huanghuang.rsintegration.ModItems;
 import com.huanghuang.rsintegration.feature.advancement.RecursiveCraftAdvancement;
 import com.huanghuang.rsintegration.feature.doll.client.DollClientSetup;
 import com.huanghuang.rsintegration.feature.doll.client.DollTitleClient;
+import com.huanghuang.rsintegration.feature.doll.client.DollTooltipClient;
 import com.huanghuang.rsintegration.network.packet.PacketRegistrar;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.huanghuang.rsintegration.testutil.RsiTestKit;
@@ -13,6 +14,7 @@ import com.huanghuang.rsintegration.util.CuriosAccess;
 import io.netty.buffer.Unpooled;
 import net.minecraft.advancements.Advancement;
 import net.minecraft.advancements.AdvancementProgress;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.RegistryAccess;
@@ -22,20 +24,28 @@ import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.PlayerAdvancements;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.monster.warden.Warden;
 import net.minecraft.world.entity.player.Abilities;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Equipable;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.item.crafting.RecipeSerializer;
 import net.minecraft.world.item.crafting.ShapelessRecipe;
 import net.minecraft.world.level.EmptyBlockGetter;
@@ -53,6 +63,7 @@ import net.minecraftforge.common.crafting.VanillaIngredientSerializer;
 import net.minecraftforge.common.util.LazyOptional;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.player.AdvancementEvent.AdvancementEarnEvent;
+import net.minecraftforge.event.entity.player.ItemTooltipEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.ForgeRegistry;
@@ -68,6 +79,7 @@ import top.theillusivec4.curios.api.type.inventory.IDynamicStackHandler;
 import javax.imageio.ImageIO;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -78,6 +90,8 @@ import static org.mockito.Mockito.*;
 class DollBlockTest extends BootstrapTest {
     private static DollBlock dollBlock;
     private static DollBlockItem dollItem;
+    private static DecorativeDollBlock kkBlock;
+    private static BlockItem kkItem;
 
     @BeforeAll static void createDollInstances() {
         var blocks = (ForgeRegistry<Block>) ForgeRegistries.BLOCKS;
@@ -91,11 +105,18 @@ class DollBlockTest extends BootstrapTest {
             if (!blocks.containsKey(id)) blocks.register(id, dollBlock);
             dollItem = items.containsKey(id) ? (DollBlockItem) items.getValue(id) : new DollBlockItem(dollBlock, new Item.Properties());
             if (!items.containsKey(id)) items.register(id, dollItem);
+            ResourceLocation kkId = ModItems.KK_DOLL.getId();
+            kkBlock = blocks.containsKey(kkId) ? (DecorativeDollBlock) blocks.getValue(kkId)
+                    : new DecorativeDollBlock(BlockBehaviour.Properties.copy(Blocks.WHITE_WOOL).noOcclusion());
+            if (!blocks.containsKey(kkId)) blocks.register(kkId, kkBlock);
+            kkItem = items.containsKey(kkId) ? (BlockItem) items.getValue(kkId) : new BlockItem(kkBlock, new Item.Properties());
+            if (!items.containsKey(kkId)) items.register(kkId, kkItem);
         } finally {
             BuiltInRegistries.ITEM.freeze(); BuiltInRegistries.BLOCK.freeze();
             if (iLock) items.freeze(); if (bLock) blocks.freeze();
         }
         RsiTestKit.call(ModItems.HUANG_LOVE_DOLL, "updateReference", items);
+        RsiTestKit.call(ModItems.KK_DOLL, "updateReference", items);
     }
 
     @Test void dollBlockSupportsHorizontalRotationMirrorShapesAndRenderMode() {
@@ -135,6 +156,23 @@ class DollBlockTest extends BootstrapTest {
     }
 
     @Test void dollBlockItemUsesCuriosInsteadOfOccupyingVanillaHelmetSlot() { assertFalse(dollItem instanceof Equipable); }
+
+    @Test void eachDollAddsOneSlotOnlyWhenWornInAFunctionalHeadSlot() {
+        var player = mock(ServerPlayer.class);
+        var curio = new DollCurioItem();
+        try (var api = mockStatic(CuriosApi.class)) {
+            for (var item : List.of(dollItem, kkItem)) {
+                var stack = new ItemStack(item).setHoverName(Component.literal("Mini"));
+                var uuid = UUID.randomUUID();
+                var modifiers = curio.getAttributeModifiers(new SlotContext("head", player, 0, false, true), uuid, stack);
+                api.verify(() -> CuriosApi.addSlotModifier(same(modifiers), eq("head"), eq(uuid), eq(1.0D),
+                        eq(AttributeModifier.Operation.ADDITION)));
+                curio.getAttributeModifiers(new SlotContext("head", player, 0, true, true), uuid, stack);
+                curio.getAttributeModifiers(new SlotContext("curio", player, 0, false, true), uuid, stack);
+                api.verifyNoMoreInteractions();
+            }
+        }
+    }
 
     @Test void dollCanOnlyBeEquippedOnceAcrossFunctionalAndCosmeticSlots() {
         ServerPlayer player = mock(ServerPlayer.class); ICuriosItemHandler inv = mock(ICuriosItemHandler.class);
@@ -294,13 +332,120 @@ class DollBlockTest extends BootstrapTest {
     }
 
     @Test void commonDollClassesRemainDedicatedServerAndNoCuriosSafe() throws IOException {
-        for (Class<?> c : List.of(DollBlock.class, DollBlockItem.class, DollBlockEntity.class, DollRegistry.class, DollLaughAnimation.class,
+        for (Class<?> c : List.of(DecorativeDollBlock.class, DollBlock.class, DollBlockItem.class, DollBlockEntity.class, DollRegistry.class, DollLaughAnimation.class,
                 DollDisplayStyle.class, DollFlight.class, DollFlightSync.class, DollWardenVision.class, DollVisionUnlock.class, DollVisionSync.class,
                 DollTitle.class, DollTitles.class, DollTitles.Update.class)) {
             String bc = readBytecodeConstants(c);
             assertFalse(bc.contains("net/minecraft/client/"), c.getSimpleName()); assertFalse(bc.contains("top/theillusivec4/curios/"), c.getSimpleName());
         }
         assertFalse(readBytecodeConstants(DollClientSetup.class).contains("top/theillusivec4/curios/"));
+    }
+
+    @Nested class KkDoll {
+        @Test void shiftAndAltIndependentlyRevealThePoemAndSaturation() {
+            var event = mock(ItemTooltipEvent.class);
+            var stack = new ItemStack(kkItem);
+            var tooltip = new ArrayList<Component>();
+            when(event.getItemStack()).thenReturn(stack);
+            when(event.getToolTip()).thenReturn(tooltip);
+            try (var keys = mockStatic(Screen.class); var curios = mockStatic(CuriosAccess.class)) {
+                curios.when(CuriosAccess::isPresent).thenReturn(true);
+                for (int mode = 0; mode < 4; mode++) {
+                    boolean shift = (mode & 1) != 0, alt = (mode & 2) != 0;
+                    keys.when(Screen::hasShiftDown).thenReturn(shift);
+                    keys.when(Screen::hasAltDown).thenReturn(alt);
+                    tooltip.clear();
+                    DollTooltipClient.onItemTooltip(event);
+                    var lines = tooltip.stream().map(Component::getContents)
+                            .filter(TranslatableContents.class::isInstance).map(TranslatableContents.class::cast)
+                            .map(TranslatableContents::getKey).toList();
+                    assertEquals(!shift, lines.contains(DollBlockItem.LORE_PREFIX + "expand"));
+                    assertEquals(!alt, lines.contains("item.rs_integration.kk_doll.ability.expand"));
+                    assertEquals(alt, lines.contains("item.rs_integration.huang_love_doll.ability.slots"));
+                    assertEquals(alt, lines.contains("item.rs_integration.huang_love_doll.ability.unique"));
+                    assertEquals(alt, lines.contains("item.rs_integration.kk_doll.ability.saturation"));
+                    assertEquals(shift ? 5 : 0, lines.stream().filter(k -> k.contains("kk_doll.lore.")).count());
+                    assertFalse(lines.contains(DollTitle.KEY + "hint"));
+                }
+            }
+        }
+
+        @Test void onlyFunctionalKkHeadwearRenewsSaturationWithoutReplacingStrongerEffects() {
+            var player = mock(ServerPlayer.class);
+            when(player.isAlive()).thenReturn(true);
+            var head = new SlotContext("head", player, 0, false, true);
+            var kk = new ItemStack(kkItem).setHoverName(Component.literal("Dinnerbone"));
+            var curio = new DollCurioItem();
+            curio.curioTick(new SlotContext("head", player, 0, true, true), kk);
+            curio.curioTick(new SlotContext("curio", player, 0, false, true), kk);
+            curio.curioTick(head, new ItemStack(dollItem));
+            verify(player, never()).addEffect(any(MobEffectInstance.class));
+
+            curio.curioTick(head, kk);
+            verify(player).addEffect(argThat(effect -> effect.getEffect() == MobEffects.SATURATION
+                    && effect.getAmplifier() == 0 && effect.getDuration() == 24 && effect.showIcon()));
+            when(player.getEffect(MobEffects.SATURATION)).thenReturn(
+                    new MobEffectInstance(MobEffects.SATURATION, 1, 1),
+                    new MobEffectInstance(MobEffects.SATURATION, 1200, 0),
+                    new MobEffectInstance(MobEffects.SATURATION, 4, 0));
+            curio.curioTick(head, kk);
+            curio.curioTick(head, kk);
+            verify(player, times(1)).addEffect(any(MobEffectInstance.class));
+            curio.curioTick(head, kk);
+            verify(player, times(2)).addEffect(any(MobEffectInstance.class));
+            curio.onUnequip(head, kk, ItemStack.EMPTY);
+            verify(player, never()).removeEffect(MobEffects.SATURATION);
+        }
+
+        @Test void placementKeepsTheNameAndStyleButCannotLaughOrJoinAChorus() {
+            Level level = mock(Level.class);
+            BlockPlaceContext ctx = mock(BlockPlaceContext.class);
+            when(ctx.getHorizontalDirection()).thenReturn(Direction.SOUTH);
+            var type = mock(BlockEntityType.class);
+            for (var entry : Map.of("kk", DollDisplayStyle.NORMAL, "kk Mini", DollDisplayStyle.MINI,
+                    "kk 巨无霸", DollDisplayStyle.BIG, "Dinnerbone", DollDisplayStyle.UPSIDE_DOWN).entrySet()) {
+                var stack = new ItemStack(kkItem).setHoverName(Component.literal(entry.getKey()));
+                when(ctx.getItemInHand()).thenReturn(stack);
+                var state = kkBlock.getStateForPlacement(ctx);
+                assertEquals(Direction.NORTH, state.getValue(DollBlock.FACING));
+                assertEquals(entry.getValue(), state.getValue(DollBlock.STYLE));
+                assertEquals(entry.getValue() == DollDisplayStyle.NORMAL ? RenderShape.MODEL
+                        : RenderShape.ENTITYBLOCK_ANIMATED, kkBlock.getRenderShape(state));
+                var entity = new DollBlockEntity(type, BlockPos.ZERO, state);
+                assertEquals(Component.translatable("block.rs_integration.kk_doll"), entity.getName());
+                when(level.getBlockEntity(BlockPos.ZERO)).thenReturn(entity);
+                kkBlock.setPlacedBy(level, BlockPos.ZERO, state, null, stack);
+                var restored = new DollBlockEntity(type, BlockPos.ZERO, state);
+                restored.load(entity.getUpdateTag());
+                assertEquals(stack.getHoverName(), restored.getCustomName());
+                assertFalse(state.hasProperty(DollBlock.LAUGHING));
+                assertNull(kkBlock.getTicker(level, state, type));
+                assertEquals(InteractionResult.PASS, kkBlock.use(state, level, BlockPos.ZERO, null, InteractionHand.MAIN_HAND, null));
+                assertFalse(entity.startLaughing(level, BlockPos.ZERO, state));
+                assertFalse(entity.scheduleContagiousLaugh(state, 4, 1));
+                assertFalse(entity.triggerEvent(DollBlockEntity.EVENT_START_LAUGH, 80));
+            }
+        }
+
+        @Test void carryingAndWearingKkDoesNotEnableHuangAbilitiesOrCollectStyles() {
+            var stack = new ItemStack(kkItem).setHoverName(Component.literal("Mini"));
+            ServerPlayer player = mock(ServerPlayer.class);
+            var inventory = mock(ICuriosItemHandler.class);
+            var curio = new DollCurioItem();
+            var slot = new SlotContext("head", player, 0, false, true);
+            var head = curiosSlots(List.of(stack), List.of(ItemStack.EMPTY));
+            when(inventory.getCurios()).thenReturn(Map.of("head", head));
+            try (var api = mockStatic(CuriosApi.class); var access = mockStatic(CuriosAccess.class)) {
+                api.when(() -> CuriosApi.getCuriosInventory(player)).thenReturn(LazyOptional.of(() -> inventory));
+                access.when(CuriosAccess::isPresent).thenReturn(true);
+                kkItem.inventoryTick(stack, mock(Level.class), player, 0, false);
+                verify(player, never()).getPersistentData();
+                assertTrue(curio.canEquip(slot, stack));
+                assertFalse(curio.canEquip(new SlotContext("head", player, 1, false, true), new ItemStack(kkItem)));
+                assertTrue(DollCurioItem.wornDoll(player).isEmpty());
+                assertFalse(DollCurioItem.isWearingDoll(player));
+            }
+        }
     }
 
     @Nested class Titles {

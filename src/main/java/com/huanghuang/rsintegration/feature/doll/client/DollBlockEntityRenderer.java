@@ -5,6 +5,7 @@ import com.huanghuang.rsintegration.feature.doll.DollBlock;
 import com.huanghuang.rsintegration.feature.doll.DollBlockEntity;
 import com.huanghuang.rsintegration.feature.doll.DollDisplayStyle;
 import com.huanghuang.rsintegration.feature.doll.DollLaughAnimation;
+import com.huanghuang.rsintegration.feature.doll.DollRegistry;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
@@ -18,11 +19,13 @@ import net.minecraft.world.level.block.state.BlockState;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 
-/** 晃晃玩偶动态渲染器：支持倒立/迷你/2x2x2 巨型变体与 4 秒弯腰捧腹大笑骨骼动画。 */
+/** 玩偶动态渲染器：共用命名变体，晃晃玩偶另有大笑动画。 */
 public final class DollBlockEntityRenderer implements BlockEntityRenderer<DollBlockEntity> {
 
-    private static final ResourceLocation SKIN_TEXTURE =
-            new ResourceLocation(RsiCore.MOD_ID, "textures/block/huang_love_doll.png");
+    static final ResourceLocation HUANG_SKIN =
+            ResourceLocation.fromNamespaceAndPath(RsiCore.MOD_ID, "textures/block/huang_love_doll.png");
+    static final ResourceLocation KK_SKIN =
+            ResourceLocation.fromNamespaceAndPath(RsiCore.MOD_ID, "textures/block/kk_doll.png");
     private static final float UNIT = 1.0F / 16.0F;
     /** 坐姿玩偶总高 13.8 像素，倒立翻转枢轴取其半高使头顶恰好贴地。 */
     private static final float MODEL_HALF_HEIGHT = 6.9F * UNIT;
@@ -50,21 +53,16 @@ public final class DollBlockEntityRenderer implements BlockEntityRenderer<DollBl
         poseStack.mulPose(Axis.YN.rotationDegrees(facingDegrees(state.getValue(DollBlock.FACING))));
         poseStack.translate(-0.5F, 0.0F, -0.5F);
 
-        renderDoll(poseStack, bufferSource, packedLight, packedOverlay, style, pose);
+        renderDoll(poseStack, bufferSource, packedLight, packedOverlay, style, pose, -1F, 0F,
+                state.is(DollRegistry.KK_DOLL.get()) ? KK_SKIN : HUANG_SKIN);
         poseStack.popPose();
     }
 
-    /** 复用入口：在当前 [0..1] 方块坐标系内渲染指定命名变体与姿态的晃晃玩偶（供方块实体与 Curios 头饰共用）。 */
-    public static void renderDoll(PoseStack poseStack, MultiBufferSource bufferSource,
-                                  int packedLight, int packedOverlay,
-                                  DollDisplayStyle style, DollLaughAnimation.Pose pose) {
-        renderDoll(poseStack, bufferSource, packedLight, packedOverlay, style, pose, -1F, 0F);
-    }
-
+    /** 方块实体与 Curios 头饰共用坐姿和命名变体。 */
     static void renderDoll(PoseStack poseStack, MultiBufferSource bufferSource,
                            int packedLight, int packedOverlay, DollDisplayStyle style,
-                           DollLaughAnimation.Pose pose, float wingSpread, float age) {
-        VertexConsumer consumer = bufferSource.getBuffer(RenderType.entityCutoutNoCull(SKIN_TEXTURE));
+                           DollLaughAnimation.Pose pose, float wingSpread, float age, ResourceLocation skin) {
+        VertexConsumer consumer = bufferSource.getBuffer(RenderType.entityCutoutNoCull(skin));
 
         poseStack.pushPose();
         float scale = style.scale();

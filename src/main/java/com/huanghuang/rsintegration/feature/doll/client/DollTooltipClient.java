@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.feature.doll.client;
 
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
+import com.huanghuang.rsintegration.core.RsiItems;
 import com.huanghuang.rsintegration.feature.doll.DollBlockItem;
 import com.huanghuang.rsintegration.feature.doll.DollFlightSync.State;
 import com.huanghuang.rsintegration.feature.doll.DollTitle;
@@ -15,7 +16,7 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 
 import java.util.List;
 
-/** 晃晃玩偶的 Shift 故事与 Alt 能力面板。 */
+/** 两款玩偶共用 Shift 故事和 Alt 能力交互，各自展示对应内容。 */
 @OnlyIn(Dist.CLIENT)
 public final class DollTooltipClient {
 
@@ -25,29 +26,33 @@ public final class DollTooltipClient {
     private static final int READY_COLOR = 0xB6E6AD;
     private static final int FLIGHT_COLOR = 0x9AE6F2;
     private static final String ABILITY = "item.rs_integration.huang_love_doll.ability.";
+    private static final String KK = "item.rs_integration.kk_doll.";
 
     private DollTooltipClient() {}
 
     @SubscribeEvent
     public static void onItemTooltip(ItemTooltipEvent event) {
-        if (!(event.getItemStack().getItem() instanceof DollBlockItem)) return;
+        boolean kk = event.getItemStack().is(RsiItems.KK_DOLL.get());
+        if (!kk && !(event.getItemStack().getItem() instanceof DollBlockItem)) return;
+        List<Component> tooltip = event.getToolTip();
         boolean showAbilities = showAbilities();
-        if (showAbilities && Screen.hasAltDown()) {
-            appendAbilities(event.getToolTip(), DollFlightClient.localState());
+        boolean alt = showAbilities && Screen.hasAltDown();
+        if (alt) appendAbilities(tooltip, kk);
+        appendStory(tooltip, kk, Screen.hasShiftDown());
+        if (showAbilities && !alt) {
+            tooltip.add(Component.translatable(kk ? KK + "ability.expand" : ABILITY + "expand")
+                    .withStyle(s -> s.withColor(HINT_COLOR)));
         }
-        appendStory(event.getToolTip(), Screen.hasShiftDown());
-        if (showAbilities && !Screen.hasAltDown()) {
-            event.getToolTip().add(line("expand", HINT_COLOR));
-        }
-        if (CuriosAccess.isPresent()) {
-            event.getToolTip().add(Component.translatable(DollTitle.KEY + "hint")
+        if (!kk && CuriosAccess.isPresent()) {
+            tooltip.add(Component.translatable(DollTitle.KEY + "hint")
                     .withStyle(s -> s.withColor(HINT_COLOR)));
         }
     }
 
     @SubscribeEvent
     public static void onTooltipColor(RenderTooltipEvent.Color event) {
-        if (event.getItemStack().getItem() instanceof DollBlockItem && showAbilities() && Screen.hasAltDown()) {
+        if ((event.getItemStack().getItem() instanceof DollBlockItem || event.getItemStack().is(RsiItems.KK_DOLL.get()))
+                && showAbilities() && Screen.hasAltDown()) {
             event.setBackground(0xF017201C);
             event.setBorderStart(0xFFFFD181);
             event.setBorderEnd(0xFF628C79);
@@ -58,12 +63,26 @@ public final class DollTooltipClient {
         return RSIntegrationConfig.enabled(RSIntegrationConfig.CLIENT_SPEC, RSIntegrationConfig.DOLL_SHOW_ABILITY_TOOLTIP);
     }
 
-    private static void appendAbilities(List<Component> tooltip, State state) {
+    private static void appendAbilities(List<Component> tooltip, boolean kk) {
         tooltip.add(Component.empty());
-        tooltip.add(Component.translatable(ABILITY + "title").withStyle(style -> style.withColor(TITLE_COLOR).withBold(true)));
-        tooltip.add(line(state == State.NO_CURIOS ? "requires_curios" : "slots", BODY_COLOR));
-        if (state == State.NO_CURIOS) return;
+        tooltip.add(Component.translatable(kk ? KK + "ability.title" : ABILITY + "title")
+                .withStyle(s -> s.withColor(TITLE_COLOR).withBold(true)));
+        State state = kk ? null : DollFlightClient.localState();
+        if (!CuriosAccess.isPresent() || state == State.NO_CURIOS) {
+            tooltip.add(line("requires_curios", BODY_COLOR));
+            return;
+        }
+        tooltip.add(line("slots", BODY_COLOR));
         tooltip.add(line("unique", HINT_COLOR));
+        if (kk) {
+            tooltip.add(Component.translatable(KK + "ability.saturation").withStyle(s -> s.withColor(BODY_COLOR)));
+            tooltip.add(line("equip", HINT_COLOR));
+        } else {
+            appendHuangAbilities(tooltip, state);
+        }
+    }
+
+    private static void appendHuangAbilities(List<Component> tooltip, State state) {
         Component flightStatus = state == null ? line("checking", HINT_COLOR) : switch (state) {
             case DISABLED -> line("disabled", HINT_COLOR);
             case LOCKED -> line("locked", TITLE_COLOR);
@@ -95,20 +114,24 @@ public final class DollTooltipClient {
         return Component.translatable(ABILITY + key).withStyle(style -> style.withColor(color));
     }
 
-    static void appendStory(List<Component> tooltip, boolean expanded) {
-        String lore = DollBlockItem.LORE_PREFIX;
+    private static void appendStory(List<Component> tooltip, boolean kk, boolean expanded) {
         if (!expanded) {
-            tooltip.add(Component.translatable(lore + "expand")
+            tooltip.add(Component.translatable(DollBlockItem.LORE_PREFIX + "expand")
                     .withStyle(style -> style.withColor(HINT_COLOR)));
             return;
         }
 
         tooltip.add(Component.empty());
-        tooltip.add(Component.translatable(lore + "title")
-                .withStyle(style -> style.withColor(TITLE_COLOR).withBold(true)));
-        for (int line = 1; line <= DollBlockItem.LORE_LINE_COUNT; line++) {
+        String lore = kk ? KK + "lore." : DollBlockItem.LORE_PREFIX;
+        int count = kk ? 5 : DollBlockItem.LORE_LINE_COUNT;
+        if (!kk) {
+            tooltip.add(Component.translatable(lore + "title")
+                    .withStyle(style -> style.withColor(TITLE_COLOR).withBold(true)));
+        }
+        for (int line = 1; line <= count; line++) {
+            int color = kk ? (line == count ? 0xFFE1A8 : 0xDCEBFA) : BODY_COLOR;
             tooltip.add(Component.translatable(lore + line)
-                    .withStyle(style -> style.withColor(BODY_COLOR)));
+                    .withStyle(style -> style.withColor(color)));
         }
     }
 }

@@ -47,6 +47,7 @@ public final class ModItems {
     public static final RegistryObject<Item> INFINITY_WATER_DISK = RsiItems.INFINITY_WATER_DISK;
     public static final RegistryObject<Item> INFINITY_LAVA_DISK = RsiItems.INFINITY_LAVA_DISK;
     public static final RegistryObject<Item> HUANG_LOVE_DOLL = RsiItems.HUANG_LOVE_DOLL;
+    public static final RegistryObject<Item> KK_DOLL = RsiItems.KK_DOLL;
     public static final RegistryObject<MenuType<?>> RESONANCE_BACKPACK = RsiItems.RESONANCE_BACKPACK;
 
     public static final RegistryObject<CreativeModeTab> RSI_TAB = TABS.register("main",
@@ -57,6 +58,7 @@ public final class ModItems {
                     .displayItems((params, output) -> {
                         output.accept(ORDER_TERMINAL.get());
                         output.accept(RESONANT_EXPERIENCE_WAND.get());
+                        output.accept(KK_DOLL.get());
                         if (RESONANCE_STORAGE_DISK != null) {
                             output.accept(RESONANCE_STORAGE_DISK.get());
                         }
@@ -113,6 +115,7 @@ public final class ModItems {
                 () -> infiniteWaterDiskFactory.get(),
                 () -> infiniteLavaDiskFactory.get(),
                 () -> new DollBlockItem(DollRegistry.HUANG_LOVE_DOLL.get(), new Item.Properties()),
+                () -> new BlockItem(DollRegistry.KK_DOLL.get(), new Item.Properties()),
                 () -> IForgeMenuType.create(ResonanceBackpackContainer::new),
                 RSI_TAB
         );

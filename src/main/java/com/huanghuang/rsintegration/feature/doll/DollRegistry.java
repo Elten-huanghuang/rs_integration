@@ -29,9 +29,13 @@ public final class DollRegistry {
             "huang_love_doll",
             () -> new DollBlock(BlockBehaviour.Properties.copy(Blocks.WHITE_WOOL).noOcclusion()));
 
+    public static final RegistryObject<Block> KK_DOLL = BLOCKS.register(
+            "kk_doll",
+            () -> new DecorativeDollBlock(BlockBehaviour.Properties.copy(Blocks.WHITE_WOOL).noOcclusion()));
+
     public static final RegistryObject<BlockEntityType<DollBlockEntity>> DOLL_BLOCK_ENTITY = BLOCK_ENTITIES.register(
             "huang_love_doll",
-            () -> BlockEntityType.Builder.of(DollBlockEntity::new, HUANG_LOVE_DOLL.get()).build(null));
+            () -> BlockEntityType.Builder.of(DollBlockEntity::new, HUANG_LOVE_DOLL.get(), KK_DOLL.get()).build(null));
 
     public static final RegistryObject<SoundEvent> HUANG_LOVE_LAUGH = SOUNDS.register(
             "doll.huang_love_laugh",

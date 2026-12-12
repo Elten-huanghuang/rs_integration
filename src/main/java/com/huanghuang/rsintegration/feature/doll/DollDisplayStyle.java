@@ -8,7 +8,7 @@ import javax.annotation.Nullable;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
-/** 晃晃玩偶的铁砧命名视觉变体（纯外观缩放与倒立，不破坏邻格建造）。 */
+/** 玩偶共用的铁砧命名视觉变体（纯外观缩放与倒立，不破坏邻格建造）。 */
 public enum DollDisplayStyle implements StringRepresentable {
 
     NORMAL("normal", 1.0F, false),

@@ -77,6 +77,8 @@ public final class DiskTooltipBackground {
             texture("lava_disk_story"), 0, 0, 0xFFB97859, 0xFF64435B, Artwork.FLUID_STORY);
     private static final Theme HUANG_LOVE_DOLL = new Theme(
             texture("huang_love_doll_story"), 0, 0, 0xFFF2C14E, 0xFF3E6499, Artwork.FLUID_STORY);
+    private static final Theme KK_DOLL = new Theme(
+            texture("kk_doll_story"), 0, 0, 0xFFA9C8E7, 0xFFD6AD66, Artwork.FLUID_STORY);
 
     private DiskTooltipBackground() {}
 
@@ -175,6 +177,7 @@ public final class DiskTooltipBackground {
             case "infinity_water_disk" -> INFINITE_WATER;
             case "infinity_lava_disk" -> INFINITE_LAVA;
             case "huang_love_doll" -> HUANG_LOVE_DOLL;
+            case "kk_doll" -> KK_DOLL;
             case "resonance_storage_disk" -> RESONANCE_DISK;
             case "resonance_network_generator" -> RESONANCE;
             case "unified_storage_disk" -> GUIXU;

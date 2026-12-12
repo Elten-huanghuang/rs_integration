@@ -18,6 +18,7 @@ public final class DollCuriosClient {
 
     public static void register() {
         CuriosRendererRegistry.register(RsiItems.HUANG_LOVE_DOLL.get(), DollCurioRenderer::new);
+        CuriosRendererRegistry.register(RsiItems.KK_DOLL.get(), DollCurioRenderer::new);
         MinecraftForge.EVENT_BUS.addListener(DollCuriosClient::onRightClick);
     }
 

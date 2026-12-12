@@ -24,7 +24,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
-/** 晃晃玩偶方块实体，负责管理自定义名称持久化、4 秒大笑动画计时、笑声传染合唱与客户端粒子。 */
+/** 共用玩偶名称存档；只有带 LAUGHING 属性的晃晃玩偶接入笑声和粒子。 */
 public class DollBlockEntity extends BlockEntity implements Nameable {
 
     /** 对应 huang_love_laugh.ogg（约 4.00 秒 = 80 ticks）。 */
@@ -66,7 +66,7 @@ public class DollBlockEntity extends BlockEntity implements Nameable {
 
     @Override
     public Component getName() {
-        return customName != null ? customName : Component.translatable("block.rs_integration.huang_love_doll");
+        return customName != null ? customName : getBlockState().getBlock().getName();
     }
 
     @Nullable
@@ -120,7 +120,8 @@ public class DollBlockEntity extends BlockEntity implements Nameable {
     }
 
     private boolean startLaughingInternal(Level level, BlockPos pos, BlockState state, int depth) {
-        if (level.isClientSide || laughRemainingTicks > 0 || state.getValue(DollBlockState.LAUGHING)) {
+        if (!state.hasProperty(DollBlockState.LAUGHING) || level.isClientSide
+                || laughRemainingTicks > 0 || state.getValue(DollBlockState.LAUGHING)) {
             return false;
         }
         pendingLaughDelayTicks = 0;
@@ -141,7 +142,7 @@ public class DollBlockEntity extends BlockEntity implements Nameable {
 
     /** 预约一次被邻居感染的延迟大笑，若当前已在笑或已排队则忽略。 */
     public boolean scheduleContagiousLaugh(BlockState state, int delayTicks, int nextDepth) {
-        if (nextDepth <= 0 || nextDepth > MAX_CONTAGION_DEPTH) {
+        if (!state.hasProperty(DollBlockState.LAUGHING) || nextDepth <= 0 || nextDepth > MAX_CONTAGION_DEPTH) {
             return false;
         }
         if (laughRemainingTicks > 0 || pendingLaughDelayTicks > 0 || state.getValue(DollBlockState.LAUGHING)) {
@@ -181,7 +182,7 @@ public class DollBlockEntity extends BlockEntity implements Nameable {
 
     /** 返回当前大笑已持续的连续 tick 数（含帧间插值），未大笑时返回 -1。 */
     public float getClientLaughElapsedTicks(float partialTick) {
-        if (level == null || !getBlockState().getValue(DollBlockState.LAUGHING)) {
+        if (level == null || !getBlockState().getOptionalValue(DollBlockState.LAUGHING).orElse(false)) {
             return -1.0F;
         }
         if (clientLaughStartTick < 0L) {
@@ -197,7 +198,7 @@ public class DollBlockEntity extends BlockEntity implements Nameable {
 
     @Override
     public boolean triggerEvent(int id, int param) {
-        if (id == EVENT_START_LAUGH) {
+        if (id == EVENT_START_LAUGH && getBlockState().hasProperty(DollBlockState.LAUGHING)) {
             if (level != null && level.isClientSide) {
                 clientLaughStartTick = level.getGameTime();
                 clientLaughDuration = param > 0 ? param : LAUGH_DURATION_TICKS;
