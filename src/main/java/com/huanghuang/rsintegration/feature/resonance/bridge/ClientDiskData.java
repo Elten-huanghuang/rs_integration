@@ -15,6 +15,7 @@ public final class ClientDiskData {
     private static List<ItemStack> taczAmmo = List.of();
     private static boolean experienceWand;
     private static boolean normalArrow;
+    private static int goldenCardMask;
 
     private ClientDiskData() {}
 
@@ -81,9 +82,19 @@ public final class ClientDiskData {
         apply(count, catalystMask, newAbilityMask, newRevision, ammo, hasExperienceWand, false);
     }
 
+    public static int goldenCardMask() {
+        return goldenCardMask;
+    }
+
     public static void apply(int count, int catalystMask, int newAbilityMask,
                              long newRevision, List<ItemStack> ammo,
                              boolean hasExperienceWand, boolean hasNormalArrow) {
+        apply(count, catalystMask, newAbilityMask, newRevision, ammo, hasExperienceWand, hasNormalArrow, 0);
+    }
+
+    public static void apply(int count, int catalystMask, int newAbilityMask,
+                             long newRevision, List<ItemStack> ammo,
+                             boolean hasExperienceWand, boolean hasNormalArrow, int newGoldenCardMask) {
         if (newRevision < revision) return;
         gemCount = count;
         lycheeCatalystMask = catalystMask;
@@ -92,6 +103,7 @@ public final class ClientDiskData {
         taczAmmo = ammo.stream().map(ItemStack::copy).toList();
         experienceWand = hasExperienceWand;
         normalArrow = hasNormalArrow;
+        goldenCardMask = newGoldenCardMask;
     }
 
     public static void clear() {
@@ -102,5 +114,6 @@ public final class ClientDiskData {
         taczAmmo = List.of();
         experienceWand = false;
         normalArrow = false;
+        goldenCardMask = 0;
     }
 }

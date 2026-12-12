@@ -18,6 +18,7 @@ public class ResonanceSyncPacket {
     public final List<ItemStack> taczAmmo;
     public final boolean experienceWand;
     public final boolean normalArrow;
+    public final int goldenCardMask;
 
     public ResonanceSyncPacket(int diskGems) {
         this(diskGems, 0, 0, 0L);
@@ -42,6 +43,12 @@ public class ResonanceSyncPacket {
     public ResonanceSyncPacket(int diskGems, int lycheeCatalystMask,
                                int abilityMask, long revision, List<ItemStack> taczAmmo,
                                boolean experienceWand, boolean normalArrow) {
+        this(diskGems, lycheeCatalystMask, abilityMask, revision, taczAmmo, experienceWand, normalArrow, 0);
+    }
+
+    public ResonanceSyncPacket(int diskGems, int lycheeCatalystMask,
+                               int abilityMask, long revision, List<ItemStack> taczAmmo,
+                               boolean experienceWand, boolean normalArrow, int goldenCardMask) {
         this.diskGems = diskGems;
         this.lycheeCatalystMask = lycheeCatalystMask;
         this.abilityMask = abilityMask;
@@ -49,6 +56,7 @@ public class ResonanceSyncPacket {
         this.taczAmmo = taczAmmo.stream().map(ItemStack::copy).toList();
         this.experienceWand = experienceWand;
         this.normalArrow = normalArrow;
+        this.goldenCardMask = goldenCardMask;
     }
 
     public static void encode(ResonanceSyncPacket packet, FriendlyByteBuf buf) {
@@ -63,20 +71,21 @@ public class ResonanceSyncPacket {
         });
         buf.writeBoolean(packet.experienceWand);
         buf.writeBoolean(packet.normalArrow);
+        buf.writeVarInt(packet.goldenCardMask);
     }
 
     public static ResonanceSyncPacket decode(FriendlyByteBuf buf) {
         return new ResonanceSyncPacket(
                 buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readVarLong(),
                 buf.readList(buffer -> buffer.readItem().copyWithCount(buffer.readVarInt())),
-                buf.readBoolean(), buf.readBoolean());
+                buf.readBoolean(), buf.readBoolean(), buf.readVarInt());
     }
 
     public static void handle(ResonanceSyncPacket packet, Supplier<NetworkEvent.Context> ctx) {
         ctx.get().enqueueWork(() -> ClientDiskData.apply(
                 packet.diskGems, packet.lycheeCatalystMask,
                 packet.abilityMask, packet.revision, packet.taczAmmo, packet.experienceWand,
-                packet.normalArrow));
+                packet.normalArrow, packet.goldenCardMask));
         ctx.get().setPacketHandled(true);
     }
 }

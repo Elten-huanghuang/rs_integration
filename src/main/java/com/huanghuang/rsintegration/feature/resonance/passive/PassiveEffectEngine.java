@@ -5,6 +5,7 @@ import com.huanghuang.rsintegration.feature.experience.ExperienceWandAccess;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.feature.resonance.network.ResonanceSyncPacket;
 import com.huanghuang.rsintegration.mods.lychee.LycheeVirtualCatalysts;
+import com.huanghuang.rsintegration.mods.goety.GoldenCardResonance;
 import com.huanghuang.rsintegration.feature.resonance.api.ResonanceStorageMenu;
 import com.huanghuang.rsintegration.feature.resonance.api.ResonanceStorageResolvers;
 import com.huanghuang.rsintegration.feature.resonance.api.ResonanceStorageView;
@@ -99,6 +100,7 @@ public final class PassiveEffectEngine {
             abilityMask |= disk.abilityMask();
         }
         int catalystMask = LycheeVirtualCatalysts.catalystMask(views);
+        int goldenCardMask = passiveEffects ? GoldenCardResonance.activeMask(views) : 0;
         DiskSyncState previous = SYNC_CACHE.get(player.getUUID());
         long revision = previous == null ? 0L : previous.revision();
         boolean changed = previous == null || previous.gemCount() != gemCount
@@ -106,17 +108,18 @@ public final class PassiveEffectEngine {
                 || previous.abilityMask() != abilityMask
                 || previous.experienceWand() != experienceWand
                 || previous.normalArrow() != normalArrow
+                || previous.goldenCardMask() != goldenCardMask
                 || !sameAmmo(previous.taczAmmo(), taczAmmo);
         if (changed) {
             revision++;
         }
         SYNC_CACHE.put(player.getUUID(),
                 new DiskSyncState(gemCount, catalystMask, abilityMask, revision,
-                        List.copyOf(taczAmmo), experienceWand, normalArrow));
+                        List.copyOf(taczAmmo), experienceWand, normalArrow, goldenCardMask));
         if (!changed) return;
         NetworkHandler.CHANNEL.sendTo(
                 new ResonanceSyncPacket(gemCount, catalystMask, abilityMask, revision,
-                        taczAmmo, experienceWand, normalArrow),
+                        taczAmmo, experienceWand, normalArrow, goldenCardMask),
                 player.connection.connection,
                 NetworkDirection.PLAY_TO_CLIENT);
     }
@@ -131,6 +134,6 @@ public final class PassiveEffectEngine {
 
     private record DiskSyncState(int gemCount, int lycheeCatalystMask,
                                  int abilityMask, long revision, List<ItemStack> taczAmmo,
-                                 boolean experienceWand, boolean normalArrow) {}
+                                 boolean experienceWand, boolean normalArrow, int goldenCardMask) {}
 
 }

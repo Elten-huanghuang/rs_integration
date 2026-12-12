@@ -77,6 +77,26 @@ class ResonanceSyncPacketTest extends BootstrapTest {
     }
 
     @Test
+    void goldenCardMaskRoundTripsAndClearsWithNewerState() {
+        FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            ResonanceSyncPacket.encode(new ResonanceSyncPacket(0, 0, 0, 1L, List.of(), false, false, 37), buffer);
+            ResonanceSyncPacket decoded = ResonanceSyncPacket.decode(buffer);
+            assertEquals(37, decoded.goldenCardMask);
+            ClientDiskData.apply(0, 0, 0, 1L, List.of(), false, false, decoded.goldenCardMask);
+            assertEquals(37, ClientDiskData.goldenCardMask());
+            ClientDiskData.apply(0, 0, 0, 2L, List.of(), false, false, 0);
+            ClientDiskData.apply(0, 0, 0, 1L, List.of(), false, false, 37);
+            assertEquals(0, ClientDiskData.goldenCardMask());
+            ClientDiskData.apply(0, 0, 0, 3L, List.of(), false, false, 37);
+            ClientDiskData.clear();
+            assertEquals(0, ClientDiskData.goldenCardMask());
+        } finally {
+            buffer.release();
+        }
+    }
+
+    @Test
     void roundTripsNormalArrowPresence() {
         FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
         try {

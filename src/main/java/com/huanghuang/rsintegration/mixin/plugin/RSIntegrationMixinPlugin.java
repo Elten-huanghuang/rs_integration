@@ -65,6 +65,8 @@ public final class RSIntegrationMixinPlugin implements IMixinConfigPlugin {
                             "getTransferRate:(Lcom/hollingsworth/arsnouveau/api/source/ISourceTile;Lcom/hollingsworth/arsnouveau/api/source/ISourceTile;I)I")),
             ends(".untileternity.ImFullInventoryHelperMixin", (t, m) -> isClassPresent(t) && hasMethod(t, "hasImFullItem") && hasResonanceBackend()),
             ends(".untileternity.VibrantAmethystBlessingEventsMixin", (t, m) -> isClassPresent(t) && hasMethod(t, "onPlayerTick") && hasResonanceBackend()),
+            ends(".goeticlegacy.GoldenCardQueryMixin", (t, m) -> hasResonanceBackend()
+                    && hasMethod(t, "activeMask", "(Lnet/minecraft/world/entity/player/Player;)I")),
             ends(".tarotcards.TarotItemMixin", (t, m) -> hasResonanceBackend()
                     && hasMethods(t, "hasTarot:(Lnet/minecraft/world/entity/player/Player;Lnet/minecraft/world/item/Item;)Z",
                             "isActivated:(Lnet/minecraft/world/item/ItemStack;)Z")

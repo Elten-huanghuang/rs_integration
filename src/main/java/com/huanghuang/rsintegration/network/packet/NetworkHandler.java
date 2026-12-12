@@ -10,7 +10,7 @@ import net.minecraftforge.network.simple.SimpleChannel;
 public final class NetworkHandler {
 
     /** 包格式或注册表变更时提升协议版本。 */
-    private static final String PROTOCOL_VERSION = "98";
+    private static final String PROTOCOL_VERSION = "99";
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(RsiCore.MOD_ID, "main"),
