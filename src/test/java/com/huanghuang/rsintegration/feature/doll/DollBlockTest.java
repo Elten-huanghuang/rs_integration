@@ -5,6 +5,7 @@ import com.google.gson.JsonParser;
 import com.huanghuang.rsintegration.ModItems;
 import com.huanghuang.rsintegration.feature.advancement.RecursiveCraftAdvancement;
 import com.huanghuang.rsintegration.feature.doll.client.DollClientSetup;
+import com.huanghuang.rsintegration.feature.doll.client.DollCurioRenderer;
 import com.huanghuang.rsintegration.feature.doll.client.DollTitleClient;
 import com.huanghuang.rsintegration.feature.doll.client.DollTooltipClient;
 import com.huanghuang.rsintegration.network.packet.PacketRegistrar;
@@ -17,6 +18,7 @@ import net.minecraft.advancements.AdvancementProgress;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.NonNullList;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
@@ -171,6 +173,39 @@ class DollBlockTest extends BootstrapTest {
                 curio.getAttributeModifiers(new SlotContext("curio", player, 0, false, true), uuid, stack);
                 api.verifyNoMoreInteractions();
             }
+        }
+    }
+
+    @Test void onlyTheLowestVisibleDollSlotRenders() {
+        var player = mock(ServerPlayer.class);
+        var inventory = mock(ICuriosItemHandler.class);
+        var first = new SlotContext("head", player, 0, false, true);
+        var second = new SlotContext("head", player, 1, false, true);
+        var huang = new ItemStack(dollItem);
+        var kk = new ItemStack(kkItem);
+        var head = curiosSlots(List.of(huang, kk), List.of(ItemStack.EMPTY, ItemStack.EMPTY));
+        var renders = NonNullList.withSize(2, true);
+        when(head.getRenders()).thenReturn(renders);
+        when(inventory.getCurios()).thenReturn(Map.of("head", head));
+        try (var api = mockStatic(CuriosApi.class)) {
+            api.when(() -> CuriosApi.getCuriosInventory(player)).thenReturn(LazyOptional.of(() -> inventory));
+            assertTrue(DollCurioRenderer.shouldRender(first));
+            assertFalse(DollCurioRenderer.shouldRender(second));
+
+            when(head.getStacks().getStackInSlot(0)).thenReturn(kk);
+            when(head.getStacks().getStackInSlot(1)).thenReturn(huang);
+            assertFalse(DollCurioRenderer.shouldRender(second));
+            renders.set(0, false);
+            assertTrue(DollCurioRenderer.shouldRender(second));
+            renders.set(0, true);
+            when(head.getCosmeticStacks().getStackInSlot(0)).thenReturn(new ItemStack(Items.DIAMOND_HELMET));
+            assertTrue(DollCurioRenderer.shouldRender(second));
+
+            when(head.getStacks().getStackInSlot(0)).thenReturn(ItemStack.EMPTY);
+            when(head.getCosmeticStacks().getStackInSlot(0)).thenReturn(kk);
+            assertFalse(DollCurioRenderer.shouldRender(second));
+            when(head.getCosmeticStacks().getStackInSlot(0)).thenReturn(ItemStack.EMPTY);
+            assertTrue(DollCurioRenderer.shouldRender(second));
         }
     }
 

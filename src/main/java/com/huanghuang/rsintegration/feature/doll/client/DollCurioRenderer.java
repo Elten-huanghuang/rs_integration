@@ -15,6 +15,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
+import top.theillusivec4.curios.api.CuriosApi;
 import top.theillusivec4.curios.api.SlotContext;
 import top.theillusivec4.curios.api.client.ICurioRenderer;
 
@@ -25,13 +26,33 @@ public final class DollCurioRenderer implements ICurioRenderer {
     /** 头顶饰品基础缩放（与原版 CustomHeadLayer 0.625 比例一致）。 */
     private static final float HEAD_BASE_SCALE = 0.625F;
 
+    /** Curios 已选中当前槽的可见物品，只需检查编号更小的槽有没有可见玩偶。 */
+    public static boolean shouldRender(SlotContext slot) {
+        if (slot.index() == 0) return true;
+        var group = CuriosApi.getCuriosInventory(slot.entity()).resolve()
+                .map(inventory -> inventory.getCurios().get(slot.identifier())).orElse(null);
+        if (group == null) return true;
+
+        var renders = group.getRenders();
+        for (int i = 0; i < slot.index(); i++) {
+            // 与 Curios 一致：外观物品优先，显示开关只控制功能槽。
+            ItemStack visible = group.getCosmeticStacks().getStackInSlot(i);
+            if (visible.isEmpty()) {
+                if (i >= renders.size() || !renders.get(i)) continue;
+                visible = group.getStacks().getStackInSlot(i);
+            }
+            if (visible.is(RsiItems.HUANG_LOVE_DOLL.get()) || visible.is(RsiItems.KK_DOLL.get())) return false;
+        }
+        return true;
+    }
+
     @Override
     public <T extends LivingEntity, M extends EntityModel<T>> void render(
             ItemStack stack, SlotContext slotContext, PoseStack poseStack,
             RenderLayerParent<T, M> renderLayerParent, MultiBufferSource bufferSource,
             int light, float limbSwing, float limbSwingAmount, float partialTicks,
             float ageInTicks, float netHeadYaw, float headPitch) {
-        if (!(renderLayerParent.getModel() instanceof HeadedModel headedModel)) {
+        if (!(renderLayerParent.getModel() instanceof HeadedModel headedModel) || !shouldRender(slotContext)) {
             return;
         }
         DollDisplayStyle style = DollDisplayStyle.fromStack(stack);
