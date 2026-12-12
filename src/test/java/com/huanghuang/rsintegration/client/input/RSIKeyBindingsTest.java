@@ -200,13 +200,12 @@ class RSIKeyBindingsTest extends BootstrapTest {
         private final KeyMapping binding = mock(KeyMapping.class);
         private final IIngredientFilter filter = mock(IIngredientFilter.class);
         private final IIngredientListOverlay overlay = mock(IIngredientListOverlay.class);
-        private final KeyMapping previous = RSIKeyBindings.KEY_SEARCH_CURIO_SLOT;
+        private final CuriosSlotSearch search = new CuriosSlotSearch(binding);
         private MockedStatic<RecipeBrowserBridge> browser;
         private MockedStatic<I18n> translations;
 
         @BeforeEach
         void prepareSlot() {
-            RSIKeyBindings.KEY_SEARCH_CURIO_SLOT = binding;
             when(screen.getSlotUnderMouse()).thenReturn(slot);
             when(slot.getIdentifier()).thenReturn("ring");
             IJeiRuntime runtime = mock(IJeiRuntime.class);
@@ -220,8 +219,7 @@ class RSIKeyBindingsTest extends BootstrapTest {
         }
 
         @AfterEach
-        void restoreBinding() {
-            RSIKeyBindings.KEY_SEARCH_CURIO_SLOT = previous;
+        void closeMocks() {
             translations.close();
             browser.close();
         }
@@ -231,19 +229,19 @@ class RSIKeyBindingsTest extends BootstrapTest {
             var click = mock(ScreenEvent.MouseButtonPressed.Pre.class);
             when(click.getScreen()).thenReturn(screen);
             when(click.getButton()).thenReturn(GLFW.GLFW_MOUSE_BUTTON_RIGHT);
-            CuriosSlotSearch.onMousePressed(click);
+            search.onMousePressed(click);
             when(binding.isActiveAndMatches(InputConstants.Type.MOUSE.getOrCreate(GLFW.GLFW_MOUSE_BUTTON_RIGHT)))
                     .thenReturn(true);
             when(slot.hasItem()).thenReturn(true);
-            CuriosSlotSearch.onMousePressed(click);
+            search.onMousePressed(click);
             when(screen.getSlotUnderMouse()).thenReturn(mock(Slot.class));
-            CuriosSlotSearch.onMousePressed(click);
+            search.onMousePressed(click);
             verifyNoInteractions(filter);
             verify(click, never()).setCanceled(true);
 
             when(screen.getSlotUnderMouse()).thenReturn(slot);
             when(slot.hasItem()).thenReturn(false);
-            CuriosSlotSearch.onMousePressed(click);
+            search.onMousePressed(click);
             verify(filter).setFilterText("栏位: 戒指");
             verify(click).setCanceled(true);
         }
@@ -255,11 +253,11 @@ class RSIKeyBindingsTest extends BootstrapTest {
             when(key.getKeyCode()).thenReturn(GLFW.GLFW_KEY_G);
             when(binding.isActiveAndMatches(InputConstants.getKey(GLFW.GLFW_KEY_G, 0))).thenReturn(true);
             when(overlay.hasKeyboardFocus()).thenReturn(true, false);
-            CuriosSlotSearch.onKeyPressed(key);
+            search.onKeyPressed(key);
             verifyNoInteractions(filter);
-            CuriosSlotSearch.onKeyPressed(key);
+            search.onKeyPressed(key);
             browser.when(RecipeBrowserBridge::getJeiRuntime).thenReturn(null);
-            CuriosSlotSearch.onKeyPressed(key);
+            search.onKeyPressed(key);
             verify(filter).setFilterText("栏位: 戒指");
             verify(key).setCanceled(true);
         }

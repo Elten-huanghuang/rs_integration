@@ -121,7 +121,7 @@ public final class RSIKeyBindings {
             KEY_SEARCH_CURIO_SLOT = new KeyMapping(
                     "key.rsi.search_curio_slot", CuriosSlotSearch.CONTEXT, KeyModifier.CONTROL,
                     InputConstants.Type.MOUSE, GLFW.GLFW_MOUSE_BUTTON_RIGHT, "key.categories.rsi");
-            MinecraftForge.EVENT_BUS.register(CuriosSlotSearch.class);
+            MinecraftForge.EVENT_BUS.register(new CuriosSlotSearch(KEY_SEARCH_CURIO_SLOT));
         }
         KEY_JEI_DROP = new KeyMapping(
                 "key.rsi.jei_drop", KeyConflictContext.GUI, KeyModifier.CONTROL,

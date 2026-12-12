@@ -61,7 +61,7 @@ public final class DollVisionUnlock {
         markUnlocked(data);
         DollVisionSync.send(player, true);
         // 玩偶在头顶笑一声，作为「睁眼了」的反馈。
-        player.level().playSound(null, player.blockPosition(), DollRegistry.HUANG_LOVE_LAUGH.get(),
+        player.level().playSound(null, player.blockPosition(), DollBlockState.laughSound(),
                 SoundSource.PLAYERS, 1.0F, 0.7F);
     }
 }

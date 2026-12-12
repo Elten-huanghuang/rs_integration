@@ -1,8 +1,8 @@
 package com.huanghuang.rsintegration.feature.curios.client;
 
-import com.huanghuang.rsintegration.client.input.RSIKeyBindings;
 import com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge;
 import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
@@ -29,21 +29,24 @@ public final class CuriosSlotSearch {
         }
     };
 
-    private CuriosSlotSearch() {}
+    private final KeyMapping binding;
+
+    public CuriosSlotSearch(KeyMapping binding) {
+        this.binding = binding;
+    }
 
     @SubscribeEvent(priority = EventPriority.HIGH)
-    public static void onMousePressed(ScreenEvent.MouseButtonPressed.Pre event) {
+    public void onMousePressed(ScreenEvent.MouseButtonPressed.Pre event) {
         search(event, InputConstants.Type.MOUSE.getOrCreate(event.getButton()));
     }
 
     @SubscribeEvent(priority = EventPriority.HIGH)
-    public static void onKeyPressed(ScreenEvent.KeyPressed.Pre event) {
+    public void onKeyPressed(ScreenEvent.KeyPressed.Pre event) {
         search(event, InputConstants.getKey(event.getKeyCode(), event.getScanCode()));
     }
 
-    private static void search(ScreenEvent event, InputConstants.Key input) {
-        var binding = RSIKeyBindings.KEY_SEARCH_CURIO_SLOT;
-        if (binding == null || !binding.isActiveAndMatches(input)) return;
+    private void search(ScreenEvent event, InputConstants.Key input) {
+        if (!binding.isActiveAndMatches(input)) return;
         CurioSlot slot = emptySlot(event.getScreen());
         if (slot == null) return;
         var runtime = RecipeBrowserBridge.getJeiRuntime();

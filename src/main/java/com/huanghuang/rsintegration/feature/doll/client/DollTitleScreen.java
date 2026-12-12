@@ -14,6 +14,8 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 
+import java.util.function.Supplier;
+
 import static com.huanghuang.rsintegration.feature.doll.DollTitle.KEY;
 
 /** 作为饰品界面的子层打开，关闭时不重建服务端菜单。 */
@@ -21,12 +23,14 @@ final class DollTitleScreen extends Screen {
     private static final ResourceLocation BANNER = ResourceLocation.fromNamespaceAndPath(
             RsiCore.MOD_ID, "textures/gui/doll_title.png");
     private static final int WIDTH = 288, HEIGHT = 210;
+    private final Supplier<State> currentState;
     private int left, top;
     private DollTitle previewTier;
     private Component preview;
 
-    DollTitleScreen() {
+    DollTitleScreen(Supplier<State> currentState) {
         super(Component.translatable(KEY + "screen"));
+        this.currentState = currentState;
     }
 
     @Override
@@ -53,7 +57,7 @@ final class DollTitleScreen extends Screen {
         g.fill(left, top, left + WIDTH, top + HEIGHT, 0xff101622);
         g.blit(BANNER, left, top, 0, 0, WIDTH, 40, WIDTH, 40);
         g.drawString(font, title, left + 12, top + 8, 0xffffdc91);
-        State state = DollTitleClient.state();
+        State state = currentState.get();
         Component status = state == null ? Component.translatable(KEY + "waiting") : preview(state.shown());
         g.drawString(font, status, left + 12, top + 23, 0xfff7f1de);
         super.render(g, mouseX, mouseY, partial);
@@ -116,7 +120,7 @@ final class DollTitleScreen extends Screen {
 
         @Override
         public void onPress() {
-            State state = DollTitleClient.state();
+            State state = currentState.get();
             if (state != null && choice.available(state.unlocked()) && choice != state.choice()) {
                 PacketRegistrar.sendToServer(new Select(choice));
             }
@@ -124,7 +128,7 @@ final class DollTitleScreen extends Screen {
 
         @Override
         protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partial) {
-            State state = DollTitleClient.state();
+            State state = currentState.get();
             active = state != null && choice.available(state.unlocked());
             boolean selected = state != null && state.choice() == choice;
             int x = getX(), y = getY();

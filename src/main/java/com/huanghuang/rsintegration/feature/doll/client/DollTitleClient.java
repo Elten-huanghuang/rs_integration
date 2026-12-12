@@ -20,8 +20,8 @@ public final class DollTitleClient {
 
     private DollTitleClient() {}
 
-    static State state() {
-        return local;
+    static void openScreen() {
+        Minecraft.getInstance().pushGuiLayer(new DollTitleScreen(() -> local));
     }
 
     static void accept(Update update) {

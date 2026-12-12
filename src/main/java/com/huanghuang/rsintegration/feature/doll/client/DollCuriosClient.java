@@ -1,7 +1,6 @@
 package com.huanghuang.rsintegration.feature.doll.client;
 
 import com.huanghuang.rsintegration.core.RsiItems;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
@@ -29,6 +28,6 @@ public final class DollCuriosClient {
                 || slot.isCosmetic() || !"head".equals(slot.getIdentifier())
                 || !slot.getItem().is(RsiItems.HUANG_LOVE_DOLL.get())) return;
         event.setCanceled(true);
-        Minecraft.getInstance().pushGuiLayer(new DollTitleScreen());
+        DollTitleClient.openScreen();
     }
 }
