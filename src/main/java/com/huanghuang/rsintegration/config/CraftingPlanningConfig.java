@@ -6,11 +6,11 @@ public record CraftingPlanningConfig(int workers, int queueCapacity,
                                      int maxDemandTreeNodes, int pureTimeoutMs,
                                      int typedPreviewTimeoutMs, int sliceMs, int backgroundTimeoutMs) {
     /** 后台通道的调度周期；与服务器 tick 独立。 */
-    public static final int PERIOD_MS = 1000 / 20;
-    public static final int DEFAULT_SLICE_MS = 5;
-    public static final int DEFAULT_TYPED_IDLE_SLICE_MS = 20;
-    public static final int DEFAULT_BACKGROUND_SLICE_MS = PERIOD_MS;
-    public static final int DEFAULT_BACKGROUND_TIMEOUT_MS = 0;
+    public static final int PERIOD_MS = ConfigDefaults.PERIOD_MS;
+    public static final int DEFAULT_SLICE_MS = ConfigDefaults.DEFAULT_SLICE_MS;
+    public static final int DEFAULT_TYPED_IDLE_SLICE_MS = ConfigDefaults.DEFAULT_TYPED_IDLE_SLICE_MS;
+    public static final int DEFAULT_BACKGROUND_SLICE_MS = ConfigDefaults.DEFAULT_BACKGROUND_SLICE_MS;
+    public static final int DEFAULT_BACKGROUND_TIMEOUT_MS = ConfigDefaults.DEFAULT_BACKGROUND_TIMEOUT_MS;
 
     public CraftingPlanningConfig(int workers, int queueCapacity, int maxSearchStates,
                                   int maxMemoizedFailures, int maxDemandTreeNodes,
@@ -19,28 +19,27 @@ public record CraftingPlanningConfig(int workers, int queueCapacity,
                 maxDemandTreeNodes, pureTimeoutMs, typedPreviewTimeoutMs,
                 DEFAULT_BACKGROUND_SLICE_MS, DEFAULT_BACKGROUND_TIMEOUT_MS);
     }
-    public static final int MIN_WORKERS = 1;
-    public static final int MAX_WORKERS = 8;
-    public static final int DEFAULT_WORKERS = Math.max(MIN_WORKERS, Math.min(4,
-            Runtime.getRuntime().availableProcessors() / 2));
-    public static final int MIN_QUEUE_CAPACITY = 8;
-    public static final int MAX_QUEUE_CAPACITY = 1_024;
-    public static final int DEFAULT_QUEUE_CAPACITY = 64;
-    public static final int MIN_SEARCH_STATES = 256;
-    public static final int MAX_SEARCH_STATES = 262_144;
-    public static final int DEFAULT_SEARCH_STATES = 65_536;
-    public static final int MIN_MEMOIZED_FAILURES = 0;
-    public static final int MAX_MEMOIZED_FAILURES = 65_536;
-    public static final int DEFAULT_MEMOIZED_FAILURES = 8_192;
-    public static final int MIN_DEMAND_TREE_NODES = 64;
-    public static final int MAX_DEMAND_TREE_NODES = 4_096;
-    public static final int DEFAULT_DEMAND_TREE_NODES = 512;
-    public static final int MIN_PURE_TIMEOUT_MS = 50;
-    public static final int MAX_PURE_TIMEOUT_MS = 5_000;
-    public static final int DEFAULT_PURE_TIMEOUT_MS = 1_500;
-    public static final int MIN_TYPED_PREVIEW_TIMEOUT_MS = 10;
-    public static final int MAX_TYPED_PREVIEW_TIMEOUT_MS = 10_000;
-    public static final int DEFAULT_TYPED_PREVIEW_TIMEOUT_MS = 4_000;
+    public static final int MIN_WORKERS = ConfigDefaults.MIN_WORKERS;
+    public static final int MAX_WORKERS = ConfigDefaults.MAX_WORKERS;
+    public static final int DEFAULT_WORKERS = ConfigDefaults.DEFAULT_WORKERS;
+    public static final int MIN_QUEUE_CAPACITY = ConfigDefaults.MIN_QUEUE_CAPACITY;
+    public static final int MAX_QUEUE_CAPACITY = ConfigDefaults.MAX_QUEUE_CAPACITY;
+    public static final int DEFAULT_QUEUE_CAPACITY = ConfigDefaults.DEFAULT_QUEUE_CAPACITY;
+    public static final int MIN_SEARCH_STATES = ConfigDefaults.MIN_SEARCH_STATES;
+    public static final int MAX_SEARCH_STATES = ConfigDefaults.MAX_SEARCH_STATES;
+    public static final int DEFAULT_SEARCH_STATES = ConfigDefaults.DEFAULT_SEARCH_STATES;
+    public static final int MIN_MEMOIZED_FAILURES = ConfigDefaults.MIN_MEMOIZED_FAILURES;
+    public static final int MAX_MEMOIZED_FAILURES = ConfigDefaults.MAX_MEMOIZED_FAILURES;
+    public static final int DEFAULT_MEMOIZED_FAILURES = ConfigDefaults.DEFAULT_MEMOIZED_FAILURES;
+    public static final int MIN_DEMAND_TREE_NODES = ConfigDefaults.MIN_DEMAND_TREE_NODES;
+    public static final int MAX_DEMAND_TREE_NODES = ConfigDefaults.MAX_DEMAND_TREE_NODES;
+    public static final int DEFAULT_DEMAND_TREE_NODES = ConfigDefaults.DEFAULT_DEMAND_TREE_NODES;
+    public static final int MIN_PURE_TIMEOUT_MS = ConfigDefaults.MIN_PURE_TIMEOUT_MS;
+    public static final int MAX_PURE_TIMEOUT_MS = ConfigDefaults.MAX_PURE_TIMEOUT_MS;
+    public static final int DEFAULT_PURE_TIMEOUT_MS = ConfigDefaults.DEFAULT_PURE_TIMEOUT_MS;
+    public static final int MIN_TYPED_PREVIEW_TIMEOUT_MS = ConfigDefaults.MIN_TYPED_PREVIEW_TIMEOUT_MS;
+    public static final int MAX_TYPED_PREVIEW_TIMEOUT_MS = ConfigDefaults.MAX_TYPED_PREVIEW_TIMEOUT_MS;
+    public static final int DEFAULT_TYPED_PREVIEW_TIMEOUT_MS = ConfigDefaults.DEFAULT_TYPED_PREVIEW_TIMEOUT_MS;
 
     public CraftingPlanningConfig {
         requireRange("sliceMs", sliceMs, 1, PERIOD_MS);

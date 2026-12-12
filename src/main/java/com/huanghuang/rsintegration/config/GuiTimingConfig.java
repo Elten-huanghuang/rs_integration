@@ -2,12 +2,12 @@ package com.huanghuang.rsintegration.config;
 
 /** Validated server/client timing policy for remote GUI interactions. */
 public record GuiTimingConfig(int openRateLimitMs, int navigationTimeoutMs) {
-    public static final int MIN_OPEN_RATE_LIMIT_MS = 50;
-    public static final int MAX_OPEN_RATE_LIMIT_MS = 5_000;
-    public static final int DEFAULT_OPEN_RATE_LIMIT_MS = 500;
-    public static final int MIN_NAVIGATION_TIMEOUT_MS = 1_000;
-    public static final int MAX_NAVIGATION_TIMEOUT_MS = 30_000;
-    public static final int DEFAULT_NAVIGATION_TIMEOUT_MS = 5_000;
+    public static final int MIN_OPEN_RATE_LIMIT_MS = ConfigDefaults.MIN_OPEN_RATE_LIMIT_MS;
+    public static final int MAX_OPEN_RATE_LIMIT_MS = ConfigDefaults.MAX_OPEN_RATE_LIMIT_MS;
+    public static final int DEFAULT_OPEN_RATE_LIMIT_MS = ConfigDefaults.DEFAULT_OPEN_RATE_LIMIT_MS;
+    public static final int MIN_NAVIGATION_TIMEOUT_MS = ConfigDefaults.MIN_NAVIGATION_TIMEOUT_MS;
+    public static final int MAX_NAVIGATION_TIMEOUT_MS = ConfigDefaults.MAX_NAVIGATION_TIMEOUT_MS;
+    public static final int DEFAULT_NAVIGATION_TIMEOUT_MS = ConfigDefaults.DEFAULT_NAVIGATION_TIMEOUT_MS;
 
     public GuiTimingConfig {
         requireRange("openRateLimitMs", openRateLimitMs,

@@ -101,7 +101,7 @@ Batch splitting, machine input buffering, and multi-machine parallelism remain s
 - **Sophisticated Backpacks:** magnet, pickup, feeding, refill, deposit, and void upgrades can use RS; the dimensional magnet supports world fluid collection, JEI fluid filtering, ghost-slot controls, and container/upgrade safety checks.
 - **FTB Quests:** crafted/stored item progress, storage-backed submission, missing-task scans, bulk claim-all, and optional sidebar buttons; existing authoritative task handlers take priority.
 - **Custom GUIs:** Crabber's Delight, Metal Barrels, PGP, EMX Arms, Apotheosis, Ancient Reforging, enchanting tables, Enchanting Infuser variants, and Tetra workbenches can be bound and opened remotely.
-- **Small tools:** JEI favourites protect trades, Construction Wands count stored blocks, RSI Void Upgrades discard matching incoming items, retained-item rules protect minimum stock, and Miner's Delight, Terra Curio, History Stages, and native EMI placement remain integrated.
+- **Small tools:** JEI favourites protect trades, Construction Wands count stored blocks, RSI Void Upgrades discard matching incoming items, and Miner's Delight, Terra Curio, History Stages, and native EMI placement remain integrated.
 
 ## Quick Start
 
@@ -261,7 +261,7 @@ Click the palette icon in the crafting workspace or control center to open the t
 
 The client `[tooltips]` section provides `customBackgrounds` for RSI's themed item backgrounds, plus `obscureTooltipsCompat` and `modernUiCompat` to keep Obscure Tooltips and Modern UI's rounded tooltips from replacing them. All three default to `true`, take effect after configuration reload, and are available in the in-game client config editor. Disabling the background master switch also disables both compatibility overrides; other items and font settings are unchanged.
 
-Planning limits, preferred recipes/material variants, retained-item rules, probability-attempt caps, input-buffer limits, graph/operation concurrency, creative magic-container deposit size, and parallel delegate policies are configurable. The server-side `magicResources.pinnedBackend` only breaks ties when no active scope claims the route and never merges RS with BD.
+Planning limits, preferred recipes/material variants, probability-attempt caps, input-buffer limits, graph/operation concurrency, creative magic-container deposit size, and parallel delegate policies are configurable. The server-side `magicResources.pinnedBackend` only breaks ties when no active scope claims the route and never merges RS with BD.
 
 `integrations.enableGoetyCauldron` defaults to `true` and enables opening the Witch Cauldron with a terminal, refilling water, and brewing in one action. It also requires `integrations.enableGoety`. The cauldron uses the player's current default storage without a separate binding, recursively crafts missing materials, adds them in native order, and stirs with a ladle. Soul supply is shared with the Necro Brazier. Plain water is allowed when opening; existing brews, waste, ingredients, or active operations must be handled first. Restart the game after changing this switch.
 

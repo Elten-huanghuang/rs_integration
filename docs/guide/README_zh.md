@@ -97,7 +97,7 @@
 - **精妙背包**：磁铁、拾取、喂食、补货、存入和虚空升级可连接 RS；次元磁铁支持世界流体采集、JEI 液体过滤、幽灵槽筛选及容器/升级安全检查。
 - **FTB Quests**：支持制作/存入进度、网络提交、缺料扫描、连续领取和可关闭的侧栏按钮；已有权威任务处理器优先。
 - **自定义 GUI**：Crabber's Delight、Metal Barrels、PGP、EMX Arms、Apotheosis、Ancient Reforging、附魔台、Enchanting Infuser 系列和 Tetra 加工台可绑定并远程打开。
-- **其他工具**：JEI 收藏保护交易，建筑手杖统计网络方块，RSI 虚空升级按规则销毁新放入物品，保留物品列表可保护最低库存，并继续适配 Miner's Delight、Terra Curio、History Stages 和 EMI 原生按钮位置。
+- **其他工具**：JEI 收藏保护交易，建筑手杖统计网络方块，RSI 虚空升级按规则销毁新放入物品，并继续适配 Miner's Delight、Terra Curio、History Stages 和 EMI 原生按钮位置。
 
 ## 快速开始
 
@@ -254,7 +254,7 @@ long souls = session.amount(BdMagicApi.SOUL_KEY);
 
 客户端 `[tooltips]` 中的 `customBackgrounds` 控制 RSI 特殊物品的主题底板，`obscureTooltipsCompat` 和 `modernUiCompat` 分别防止 Obscure Tooltips、Modern UI 圆角提示框接管这些物品。三个选项默认开启，配置重新加载后生效，也可在游戏内客户端配置界面编辑；关闭总开关后，两项兼容处理一起退出，不影响其他物品或原模组的字体设置。
 
-可配置规划深度/节点预算、优先配方与材料变体、保留物品、概率材料尝试上限、输入预载、DAG/机器并发和并行委托策略。服务端 `magicResources.pinnedBackend` 只会在没有生效空间管辖时决定后端，不会合并 RS 与 BD。
+可配置规划深度/节点预算、优先配方与材料变体、概率材料尝试上限、输入预载、DAG/机器并发和并行委托策略。服务端 `magicResources.pinnedBackend` 只会在没有生效空间管辖时决定后端，不会合并 RS 与 BD。
 
 `integrations.enableGoetyCauldron` 默认开启，控制访问器右键打开女巫坩埚、一键补水与一键炼制，且受 `integrations.enableGoety` 总开关约束。坩埚直接使用玩家当前默认存储网络，无需绑定终端；缺料自动递归合成，到货后按原生顺序投料并使用巨勺搅拌，灵魂供能与亡灵火炉共用。清水锅可以打开，已有药液、废液、材料或正在炼制时需要先处理原有内容。设为 `false` 不影响其他 Goety 集成；修改后需重启游戏。
 
