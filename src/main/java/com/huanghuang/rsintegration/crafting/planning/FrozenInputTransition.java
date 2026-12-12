@@ -32,6 +32,7 @@ public sealed interface FrozenInputTransition extends InputTransition {
         public boolean accepts(MaterialRef input) {
             Integer maximum = maximumDamage.get(input.itemId());
             if (maximum == null || input.runtimeNbt() || input.constrainedNbt()) return false;
+            if (maximum == 0) return true;
             CompoundTag tag = CanonicalNbt.readOnlyTag(input.nbt());
             return tag == null || !tag.getBoolean("Unbreakable") && tag.getInt("Damage") < maximum
                     && (!requiresExactDamage || !hasUnbreaking(tag));
@@ -51,9 +52,10 @@ public sealed interface FrozenInputTransition extends InputTransition {
 
         @Override
         public Remainder remainder(MaterialRef input) {
+            int maximum = maximumDamage.get(input.itemId());
+            if (maximum == 0) return new Remainder(input, 1L);
             CompoundTag original = CanonicalNbt.readOnlyTag(input.nbt());
             long next = Math.max(0, original == null ? 0 : original.getInt("Damage")) + damage;
-            int maximum = maximumDamage.get(input.itemId());
             if (next > maximum || next == maximum && !returnsAtLimit) return null;
             CompoundTag tag = original == null ? new CompoundTag() : original.copy();
             tag.putInt("Damage", (int) next);

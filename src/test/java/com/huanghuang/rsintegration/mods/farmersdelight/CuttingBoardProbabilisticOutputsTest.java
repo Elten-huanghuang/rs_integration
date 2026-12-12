@@ -4,6 +4,7 @@ import com.google.gson.JsonParser;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
+import com.huanghuang.rsintegration.crafting.graph.MaterialSource;
 import com.huanghuang.rsintegration.crafting.model.OutputKind;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
@@ -37,9 +38,41 @@ class CuttingBoardProbabilisticOutputsTest extends BootstrapTest {
     @Nested
     class IntermediateProjection {
         @Test
+        void torchflowerCuttingReusesTheSameGrindstoneAcrossIntermediateSteps() {
+            // 复现千古乐事配方的输入和工具，用原版物品代替模组产物。
+            var recipe = new CuttingBoardRecipe(ResourceLocation.parse("immortalers_delight:cutting/torchflower_mustard"), "",
+                    Ingredient.of(Items.TORCHFLOWER), Ingredient.of(Items.GRINDSTONE),
+                    NonNullList.of(ChanceResult.EMPTY, new ChanceResult(new ItemStack(Items.YELLOW_DYE), 1F)), "");
+            var nodes = new CuttingBoardRecipeHandler().projectImmutableRecipes(recipe);
+            assertEquals(1, nodes.size());
+            var node = nodes.get(0);
+            var graph = new ImmutableRecipeGraph(Map.of(node.output(), nodes));
+            var roots = List.of(new IngredientRef(List.of(node.output()), 2));
+            var flowers = StackKey.of(new ItemStack(Items.TORCHFLOWER), true);
+            assertFalse(PureRecipePlanner.resolve(graph, ImmutableRecipeGraphProjector.projectAvailability(Map.of(flowers, 2L)),
+                    roots, 20).feasible());
+
+            var grindstone = new ItemStack(Items.GRINDSTONE);
+            grindstone.getOrCreateTag().putString("tool_owner", "test");
+            var stock = Map.of(flowers, 2L, StackKey.of(grindstone, true), 1L);
+            var result = PureRecipePlanner.resolve(graph, ImmutableRecipeGraphProjector.projectAvailability(stock), roots, 20);
+            assertTrue(result.feasible());
+            var replay = PurePlanGraphAdapter.toInputGraph(result, stock, List.of(
+                    new ScaledIngredientSpec(Ingredient.of(Items.YELLOW_DYE), 2, InputConsumption.consumed())));
+            var returns = replay.nodes().stream().flatMap(step -> step.outputs().stream())
+                    .filter(output -> output.kind() == OutputKind.DURABILITY_RETURN).toList();
+            assertEquals(2, returns.size());
+            assertTrue(returns.stream().allMatch(output -> output.quantity() == 1
+                    && ItemStack.isSameItemSameTags(grindstone, output.material().toStack(1))));
+            assertTrue(replay.allocations().stream().anyMatch(allocation ->
+                    allocation.source().equals(new MaterialSource.ProducerOutput(returns.get(0).id()))
+                            && allocation.consumer().nodeId().equals(returns.get(1).id().nodeId())));
+        }
+
+        @Test
         void fixedShardsCanSupplyTwoOperationsWithTheSameWornPickaxe() {
             var recipe = new CuttingBoardRecipe(ResourceLocation.parse("farmersdelight:cutting/amethyst_block"), "",
-                    Ingredient.of(Items.AMETHYST_BLOCK), Ingredient.of(Items.IRON_PICKAXE),
+                    Ingredient.of(Items.AMETHYST_BLOCK), Ingredient.of(Items.IRON_PICKAXE, Items.GRINDSTONE),
                     NonNullList.of(ChanceResult.EMPTY, new ChanceResult(new ItemStack(Items.AMETHYST_SHARD, 4), 1F),
                             new ChanceResult(new ItemStack(Items.ENDER_PEARL), 0.5F)), "");
             var node = new CuttingBoardRecipeHandler().projectImmutableRecipes(recipe).get(0);

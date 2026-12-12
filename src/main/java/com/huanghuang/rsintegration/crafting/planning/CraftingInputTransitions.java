@@ -40,21 +40,25 @@ public final class CraftingInputTransitions {
     }
 
     @Nullable
-    static IngredientRef projectFixedWear(IngredientSpec spec, boolean returnsAtLimit, boolean requiresExactDamage) {
+    static IngredientRef projectFixedWear(IngredientSpec spec, boolean returnsAtLimit, boolean machineWear) {
         if (spec.role() != DemandRole.DURABILITY || spec.count() != 1
                 || spec.consumption().unitsPerOperation() > Integer.MAX_VALUE) return null;
         Map<ResourceLocation, Integer> maximumDamage = new LinkedHashMap<>();
         for (ItemStack candidate : spec.ingredient().getItems()) {
             if (candidate.isEmpty()) continue;
-            if (candidate.getMaxDamage() <= 0 || candidate.hasTag() && candidate.getTag().getBoolean("Unbreakable")) {
-                if (requiresExactDamage) continue;
+            int maximum = Math.max(0, candidate.getMaxDamage());
+            if (maximum == 0) {
+                // 机器发料能交接实物工具；零耐久表示工具原样返还。
+                if (!machineWear) return null;
+            } else if (candidate.hasTag() && candidate.getTag().getBoolean("Unbreakable")) {
+                if (machineWear) continue;
                 return null;
             }
-            maximumDamage.put(BuiltInRegistries.ITEM.getKey(candidate.getItem()), candidate.getMaxDamage());
+            maximumDamage.put(BuiltInRegistries.ITEM.getKey(candidate.getItem()), maximum);
         }
         if (maximumDamage.isEmpty()) return null;
         IngredientRef input = RecipeMaterialProjection.projectIngredient(spec.ingredient(), 1, DemandRole.DURABILITY);
         return input == null ? null : input.withTransition(new FrozenInputTransition.Wear(
-                spec.consumption().unitsPerOperation(), maximumDamage, returnsAtLimit, requiresExactDamage), DemandRole.DURABILITY);
+                spec.consumption().unitsPerOperation(), maximumDamage, returnsAtLimit, machineWear), DemandRole.DURABILITY);
     }
 }

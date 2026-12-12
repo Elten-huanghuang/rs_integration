@@ -638,7 +638,7 @@ public final class ImmutableRecipeGraphProjector {
         return RecipeMaterialProjection.projectIngredient(spec);
     }
 
-    /** 只有发料端能移交实际磨损余物的机器才能调用；带耐久附魔的随机余物不参加递归。 */
+    /** 机器必须能移交工具余物；无耐久值的工具原样返还，随机磨损的工具不参加递归。 */
     @Nullable
     public static IngredientRef projectFixedMachineWear(IngredientSpec spec) {
         return CraftingInputTransitions.projectFixedWear(spec, false, true);
