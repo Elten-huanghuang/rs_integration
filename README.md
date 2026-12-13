@@ -18,7 +18,7 @@ RS Integration (RSI) connects **Refined Storage** and **Beyond Dimensions** to m
 
 **Project version: 1.6.3 · Minecraft 1.20.1 · Forge 47+**
 
-1.6.3 brings the recipe output picker in line with crafting plans, adds custom background templates, and unifies crafting previews and execution. [Release notes (Chinese)](docs/announcements/RELEASE_NOTES_1.6.3.md).
+1.6.3 unifies crafting previews and execution, improves material handling in large plans, and adds custom backgrounds, Huang_Love Doll titles, and a craftable kk Doll. Multiplayer requires updating both client and server to protocol 100. [Release notes (Chinese)](docs/announcements/RELEASE_NOTES_1.6.3.md).
 
 ## Requirements
 

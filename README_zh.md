@@ -18,7 +18,7 @@ RS Integration（RSI）把 **Refined Storage**、**Beyond Dimensions** 与模组
 
 **项目版本：1.6.3 · Minecraft 1.20.1 · Forge 47+**
 
-1.6.3 统一成品选择器与合成计划的界面风格，新增自定义背景模板，并统一合成预览和实际执行的规划逻辑。[查看更新公告](docs/announcements/RELEASE_NOTES_1.6.3.md)。
+1.6.3 统一合成预览和执行的规划逻辑，改善大型计划的材料处理，新增自定义背景模板、晃晃玩偶头衔和可合成的 kk 玩偶。联机需同步更新客户端和服务端（协议 100）。[查看更新公告](docs/announcements/RELEASE_NOTES_1.6.3.md)。
 
 ## 运行要求
 
