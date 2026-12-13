@@ -3,13 +3,12 @@ package com.huanghuang.rsintegration.feature.doll;
 import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.feature.doll.DollFlightSync.State;
-import com.huanghuang.rsintegration.util.CuriosAccess;
 import net.minecraft.advancements.Advancement;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.PlayerAdvancements;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Abilities;
-import net.minecraftforge.event.TickEvent;
+import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.server.ServerStoppedEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -22,32 +21,29 @@ import java.util.Set;
 
 @Mod.EventBusSubscriber(modid = RsiCore.MOD_ID)
 public final class DollFlight {
-    private static final ResourceLocation ELYTRA = ResourceLocation.fromNamespaceAndPath("minecraft", "end/elytra");
+    static final ResourceLocation ELYTRA = ResourceLocation.fromNamespaceAndPath("minecraft", "end/elytra");
     // 重生会复用实体 ID，但权限归属于当前 ServerPlayer 实例。
-    private static final Map<ServerPlayer, State> LAST_STATE = new IdentityHashMap<>();
+    private static final Map<ServerPlayer, Tracked> LAST_STATE = new IdentityHashMap<>();
     private static final Set<ServerPlayer> GRANTED = Collections.newSetFromMap(new IdentityHashMap<>());
 
     private DollFlight() {}
 
-    @SubscribeEvent
-    public static void onPlayerTick(TickEvent.PlayerTickEvent event) {
-        if (event.phase == TickEvent.Phase.END && event.player instanceof ServerPlayer player) {
-            refresh(player, false);
-        }
+    private static final class Tracked {
+        State state;
+        boolean equipmentChanged;
+        boolean alive;
+        boolean creative;
+        boolean spectator;
     }
 
-    @SubscribeEvent
-    public static void onDimensionChange(PlayerEvent.PlayerChangedDimensionEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) refresh(player, true);
+    static void markEquipmentChanged(ServerPlayer player) {
+        Tracked tracked = LAST_STATE.get(player);
+        if (tracked != null) tracked.equipmentChanged = true;
     }
 
-    @SubscribeEvent
-    public static void onStartTracking(PlayerEvent.StartTracking event) {
-        if (!(event.getEntity() instanceof ServerPlayer viewer) || !(event.getTarget() instanceof ServerPlayer subject)) {
-            return;
-        }
-        State state = LAST_STATE.get(subject);
-        if (state != null && state.hasWings()) DollFlightSync.send(viewer, subject, state);
+    static void sendWings(ServerPlayer viewer, ServerPlayer subject) {
+        Tracked tracked = LAST_STATE.get(subject);
+        if (tracked != null && tracked.state.hasWings()) DollFlightSync.send(viewer, subject, tracked.state);
     }
 
     @SubscribeEvent
@@ -71,12 +67,44 @@ public final class DollFlight {
         GRANTED.clear();
     }
 
-    private static void refresh(ServerPlayer player, boolean force) {
-        State state = resolve(player);
+    static boolean isFlightEnabled() {
+        return RSIntegrationConfig.enabled(RSIntegrationConfig.SERVER_SPEC, RSIntegrationConfig.DOLL_CREATIVE_FLIGHT);
+    }
+
+    /** 资格未变时只同步起降；返回 false 表示必须重新读取装备与进度。 */
+    static boolean syncFlyingPhase(ServerPlayer player) {
+        Tracked tracked = LAST_STATE.get(player);
+        if (tracked == null || tracked.equipmentChanged || tracked.alive != player.isAlive()
+                || tracked.creative != player.isCreative() || tracked.spectator != player.isSpectator()) {
+            return false;
+        }
+        State previous = tracked.state;
+        if (previous == State.NO_CURIOS) return true;
+        if ((previous == State.DISABLED) == isFlightEnabled()) return false;
+        if (!previous.hasWings()) return true;
+        Abilities abilities = player.getAbilities();
+        if (!abilities.mayfly && !tracked.creative) return false;
+        State next = abilities.flying ? State.FLYING : State.EQUIPPED;
+        if (next != previous) {
+            tracked.state = next;
+            DollFlightSync.broadcast(player, next);
+        }
+        return true;
+    }
+
+    static void refresh(ServerPlayer player, boolean curiosPresent, boolean flightEnabled,
+                        ItemStack wornDoll, boolean hasElytra, boolean force) {
+        State state = resolve(player, curiosPresent, flightEnabled, wornDoll, hasElytra);
         if (updateGrant(player, state.hasWings())) player.onUpdateAbilities();
         if (state == State.EQUIPPED && player.getAbilities().flying) state = State.FLYING;
 
-        State previous = LAST_STATE.put(player, state);
+        Tracked tracked = LAST_STATE.computeIfAbsent(player, ignored -> new Tracked());
+        State previous = tracked.state;
+        tracked.state = state;
+        tracked.equipmentChanged = false;
+        tracked.alive = player.isAlive();
+        tracked.creative = player.isCreative();
+        tracked.spectator = player.isSpectator();
         if (!force && state == previous) return;
         if (state.hasWings() || previous != null && previous.hasWings()) {
             DollFlightSync.broadcast(player, state);
@@ -85,13 +113,12 @@ public final class DollFlight {
         }
     }
 
-    private static State resolve(ServerPlayer player) {
-        if (!CuriosAccess.isPresent()) return State.NO_CURIOS;
-        if (!RSIntegrationConfig.enabled(RSIntegrationConfig.SERVER_SPEC, RSIntegrationConfig.DOLL_CREATIVE_FLIGHT)) {
-            return State.DISABLED;
-        }
-        if (!hasElytra(player)) return State.LOCKED;
-        return player.isAlive() && !player.isSpectator() && DollCurioItem.isWearingDoll(player)
+    private static State resolve(ServerPlayer player, boolean curiosPresent, boolean flightEnabled,
+                                 ItemStack wornDoll, boolean hasElytra) {
+        if (!curiosPresent) return State.NO_CURIOS;
+        if (!flightEnabled) return State.DISABLED;
+        if (!hasElytra) return State.LOCKED;
+        return player.isAlive() && !player.isSpectator() && !wornDoll.isEmpty()
                 ? State.EQUIPPED : State.UNLOCKED;
     }
 

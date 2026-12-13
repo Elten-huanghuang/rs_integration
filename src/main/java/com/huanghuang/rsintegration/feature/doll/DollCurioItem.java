@@ -57,6 +57,23 @@ public final class DollCurioItem implements ICurioItem {
     }
 
     @Override
+    public void onEquip(SlotContext slot, ItemStack previous, ItemStack stack) {
+        equipmentChanged(slot);
+    }
+
+    @Override
+    public void onUnequip(SlotContext slot, ItemStack next, ItemStack stack) {
+        equipmentChanged(slot);
+    }
+
+    private static void equipmentChanged(SlotContext slot) {
+        if (isFunctionalHead(slot) && slot.entity() instanceof ServerPlayer player) {
+            // 换槽时可能先卸后装，等槽位稳定后在玩家刻末统一复核。
+            DollFlight.markEquipmentChanged(player);
+        }
+    }
+
+    @Override
     public void curioTick(SlotContext slot, ItemStack stack) {
         if (!isFunctionalHead(slot) || !stack.is(RsiItems.KK_DOLL.get())
                 || !(slot.entity() instanceof ServerPlayer player) || !player.isAlive() || player.isSpectator()) return;

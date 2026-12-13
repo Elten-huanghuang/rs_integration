@@ -12,7 +12,6 @@ import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.scores.PlayerTeam;
-import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.server.ServerStoppedEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
@@ -74,31 +73,34 @@ public final class DollTitles {
                 || !player.isAlive() || !DollCurioItem.isWearingDoll(player)) return;
         // 重新检查服务端进度，不能用客户端预览或过期状态越级选择。
         CompoundTag saved = DollTitle.saved(player);
-        int mask = unlocked(player, saved.getInt(DollTitle.STYLES));
+        int mask = unlocked(player, DollFlight.hasElytra(player), saved.getInt(DollTitle.STYLES));
         if (packet.choice().select(saved, mask)) refresh(player, false);
     }
 
-    private static int unlocked(ServerPlayer player, int styles) {
-        return DollTitle.unlocks(DollFlight.hasElytra(player),
+    private static int unlocked(ServerPlayer player, boolean hasElytra, int styles) {
+        return DollTitle.unlocks(hasElytra,
                 DollVisionUnlock.isUnlocked(player.getPersistentData()), styles);
     }
 
-    @SubscribeEvent(priority = EventPriority.LOWEST)
-    public static void onTick(TickEvent.PlayerTickEvent event) {
-        if (event.phase == TickEvent.Phase.END && event.player instanceof ServerPlayer player) refresh(player, false);
+    private static void refresh(ServerPlayer player, boolean force) {
+        boolean curiosPresent = CuriosAccess.isPresent();
+        if (!curiosPresent) return;
+        ItemStack doll = player.isAlive() ? DollCurioItem.wornDoll(player) : ItemStack.EMPTY;
+        boolean hasElytra = !doll.isEmpty() && DollFlight.hasElytra(player);
+        refresh(player, true, doll, hasElytra, force);
     }
 
-    private static void refresh(ServerPlayer player, boolean force) {
-        if (!CuriosAccess.isPresent()) return;
-        ItemStack doll = player.isAlive() ? DollCurioItem.wornDoll(player) : ItemStack.EMPTY;
+    static void refresh(ServerPlayer player, boolean curiosPresent, ItemStack doll, boolean hasElytra, boolean force) {
+        if (!curiosPresent) return;
+        ItemStack activeDoll = player.isAlive() ? doll : ItemStack.EMPTY;
         State previous = ACTIVE.getOrDefault(player, OFF);
         State next = OFF;
         int newlyUnlocked = 0;
-        if (!doll.isEmpty()) {
+        if (!activeDoll.isEmpty()) {
             CompoundTag saved = DollTitle.saved(player);
-            collect(saved, doll);
+            collect(saved, activeDoll);
             int styles = saved.getInt(DollTitle.STYLES);
-            int mask = unlocked(player, styles);
+            int mask = unlocked(player, hasElytra, styles);
             next = new State(mask, styles, DollTitle.choice(saved));
             int notified = saved.getInt(DollTitle.NOTIFIED);
             newlyUnlocked = mask & ~notified;
@@ -135,11 +137,6 @@ public final class DollTitles {
 
     @SubscribeEvent
     public static void onLogin(PlayerEvent.PlayerLoggedInEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) refresh(player, true);
-    }
-
-    @SubscribeEvent
-    public static void onDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) refresh(player, true);
     }
 

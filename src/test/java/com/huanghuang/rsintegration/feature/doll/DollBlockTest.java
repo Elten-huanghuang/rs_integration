@@ -3,6 +3,7 @@ package com.huanghuang.rsintegration.feature.doll;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.huanghuang.rsintegration.ModItems;
+import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.feature.advancement.RecursiveCraftAdvancement;
 import com.huanghuang.rsintegration.feature.doll.client.DollClientSetup;
 import com.huanghuang.rsintegration.feature.doll.client.DollCurioRenderer;
@@ -65,6 +66,7 @@ import net.minecraftforge.common.crafting.VanillaIngredientSerializer;
 import net.minecraftforge.common.util.LazyOptional;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.player.AdvancementEvent.AdvancementEarnEvent;
+import net.minecraftforge.event.entity.player.AdvancementEvent.AdvancementProgressEvent;
 import net.minecraftforge.event.entity.player.ItemTooltipEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.registries.ForgeRegistries;
@@ -368,7 +370,7 @@ class DollBlockTest extends BootstrapTest {
 
     @Test void commonDollClassesRemainDedicatedServerAndNoCuriosSafe() throws IOException {
         for (Class<?> c : List.of(DecorativeDollBlock.class, DollBlock.class, DollBlockItem.class, DollBlockEntity.class, DollRegistry.class, DollLaughAnimation.class,
-                DollDisplayStyle.class, DollFlight.class, DollFlightSync.class, DollWardenVision.class, DollVisionUnlock.class, DollVisionSync.class,
+                DollDisplayStyle.class, DollFlight.class, DollFlightSync.class, DollPlayerSync.class, DollWardenVision.class, DollVisionUnlock.class, DollVisionSync.class,
                 DollTitle.class, DollTitles.class, DollTitles.Update.class)) {
             String bc = readBytecodeConstants(c);
             assertFalse(bc.contains("net/minecraft/client/"), c.getSimpleName()); assertFalse(bc.contains("top/theillusivec4/curios/"), c.getSimpleName());
@@ -563,6 +565,7 @@ class DollBlockTest extends BootstrapTest {
 
         @Test void wearingRefreshesBothCachesAndOnlyFunctionalSlotsQualify() {
             ServerPlayer player = mock(ServerPlayer.class);
+            when(player.getAbilities()).thenReturn(new Abilities());
             when(player.getScoreboardName()).thenReturn("Mika");
             when(player.isAlive()).thenReturn(true);
             CompoundTag data = new CompoundTag();
@@ -582,14 +585,14 @@ class DollBlockTest extends BootstrapTest {
             when(player.getAdvancements()).thenReturn(progress);
             when(progress.getOrStartProgress(elytra).isDone()).thenReturn(true);
             try (var curios = mockStatic(CuriosAccess.class); var api = mockStatic(CuriosApi.class);
-                 var network = mockStatic(PacketRegistrar.class)) {
+                 var network = mockStatic(PacketRegistrar.class); var flightSync = mockStatic(DollFlightSync.class)) {
                 api.when(() -> CuriosApi.getCuriosInventory(player)).thenReturn(LazyOptional.of(() -> handler));
                 when(handler.getCurios()).thenReturn(Map.of("head", equipped));
-                DollTitles.onTick(tick);
+                DollPlayerSync.onPlayerTick(tick);
                 verify(player, never()).refreshDisplayName();
                 curios.when(CuriosAccess::isPresent).thenReturn(true);
-                DollTitles.onTick(tick);
-                DollTitles.onTick(tick);
+                DollPlayerSync.onPlayerTick(tick);
+                DollPlayerSync.onPlayerTick(tick);
                 verify(player).refreshDisplayName();
                 verify(player).refreshTabListName();
                 var name = new PlayerEvent.NameFormat(player, nick);
@@ -600,19 +603,128 @@ class DollBlockTest extends BootstrapTest {
                 assertEquals(DollTitle.TRAVELER.prefix(nick, "Mika"), name.getDisplayname());
                 assertEquals(name.getDisplayname(), tab.getDisplayName());
                 when(handler.getCurios()).thenReturn(Map.of("head", cosmetic));
-                DollTitles.onTick(tick);
+                player.tickCount = 1;
+                var slot = new SlotContext("head", player, 0, false, true);
+                var curio = new DollCurioItem();
+                player.getAbilities().flying = true;
+                curio.onUnequip(slot, ItemStack.EMPTY, doll);
+                DollPlayerSync.onPlayerTick(tick);
+                assertFalse(player.getAbilities().mayfly);
+                assertFalse(player.getAbilities().flying);
+                flightSync.verify(() -> DollFlightSync.broadcast(player, DollFlightSync.State.UNLOCKED));
                 verify(player, times(2)).refreshDisplayName();
                 verify(player, times(2)).refreshTabListName();
                 var removed = new PlayerEvent.NameFormat(player, nick);
                 DollTitles.onName(removed);
                 assertSame(nick, removed.getDisplayname());
                 when(handler.getCurios()).thenReturn(Map.of("head", equipped));
-                DollTitles.onTick(tick);
+                player.tickCount = 2;
+                curio.onEquip(slot, ItemStack.EMPTY, doll);
+                DollPlayerSync.onPlayerTick(tick);
+                assertTrue(player.getAbilities().mayfly);
                 int mask = DollTitle.unlocks(true, false, 1);
                 var state = new DollTitles.State(mask, 1, DollTitle.AUTO);
                 network.verify(() -> PacketRegistrar.sendToPlayer(player, new DollTitles.Update(state, mask)));
                 network.verify(() -> PacketRegistrar.sendToPlayer(player, new DollTitles.Update(state, 0)));
+                var viewer = mock(ServerPlayer.class);
+                var tracking = new PlayerEvent.StartTracking(viewer, player);
+                DollPlayerSync.onStartTracking(tracking);
+                when(handler.getCurios()).thenReturn(Map.of("head", cosmetic));
+                curio.onUnequip(slot, ItemStack.EMPTY, doll);
+                DollPlayerSync.onStartTracking(tracking);
+                flightSync.verify(() -> DollFlightSync.send(viewer, player, DollFlightSync.State.EQUIPPED), times(1));
+                assertFalse(player.getAbilities().mayfly);
             } finally {
+                DollFlight.onLogout(new PlayerEvent.PlayerLoggedOutEvent(player));
+                DollTitles.onLogout(new PlayerEvent.PlayerLoggedOutEvent(player));
+            }
+        }
+
+        @Test void combinedTickSharesSingleCurioScanAndThrottlesNonScanTicks() {
+            ServerPlayer player = mock(ServerPlayer.class);
+            when(player.getScoreboardName()).thenReturn("Mika");
+            when(player.isAlive()).thenReturn(true);
+            Abilities abilities = new Abilities();
+            when(player.getAbilities()).thenReturn(abilities);
+            when(player.getPersistentData()).thenReturn(new CompoundTag());
+            ICuriosItemHandler handler = mock(ICuriosItemHandler.class);
+            var equipped = curiosSlots(List.of(new ItemStack(dollItem)), List.of(ItemStack.EMPTY));
+            MinecraftServer server = mock(MinecraftServer.class, RETURNS_DEEP_STUBS);
+            RsiTestKit.setField(player, "server", server);
+            Advancement elytra = mock(Advancement.class);
+            when(server.getAdvancements().getAdvancement(ResourceLocation.fromNamespaceAndPath("minecraft", "end/elytra")))
+                    .thenReturn(elytra);
+            PlayerAdvancements progress = mock(PlayerAdvancements.class, RETURNS_DEEP_STUBS);
+            when(player.getAdvancements()).thenReturn(progress);
+            AdvancementProgress completion = mock(AdvancementProgress.class);
+            when(progress.getOrStartProgress(elytra)).thenReturn(completion);
+            when(completion.isDone()).thenReturn(true);
+            var tick = new TickEvent.PlayerTickEvent(TickEvent.Phase.END, player);
+            try (var curios = mockStatic(CuriosAccess.class); var api = mockStatic(CuriosApi.class);
+                 var network = mockStatic(PacketRegistrar.class); var flightSync = mockStatic(DollFlightSync.class)) {
+                curios.when(CuriosAccess::isPresent).thenReturn(true);
+                api.when(() -> CuriosApi.getCuriosInventory(player)).thenReturn(LazyOptional.of(() -> handler));
+                when(handler.getCurios()).thenReturn(Map.of("head", equipped));
+
+                player.tickCount = 0;
+                DollPlayerSync.onPlayerTick(tick);
+                // 同一扫描刻内飞行与头衔共享一次 Curios 查询。
+                api.verify(() -> CuriosApi.getCuriosInventory(player), times(1));
+                flightSync.verify(() -> DollFlightSync.broadcast(player, DollFlightSync.State.EQUIPPED), times(1));
+
+                // 非扫描刻不重复扫描饰品，但起飞状态变化仍即时广播。
+                player.tickCount = 3;
+                abilities.flying = true;
+                DollPlayerSync.onPlayerTick(tick);
+                api.verify(() -> CuriosApi.getCuriosInventory(player), times(1));
+                flightSync.verify(() -> DollFlightSync.broadcast(player, DollFlightSync.State.FLYING), times(1));
+                player.tickCount = 4;
+                abilities.flying = false;
+                DollPlayerSync.onPlayerTick(tick);
+                flightSync.verify(() -> DollFlightSync.broadcast(player, DollFlightSync.State.EQUIPPED), times(2));
+                verify(progress, times(1)).getOrStartProgress(elytra);
+
+                // 到达下个扫描周期才再次扫描饰品。
+                player.tickCount = DollPlayerSync.SCAN_INTERVAL_TICKS;
+                DollPlayerSync.onPlayerTick(tick);
+                api.verify(() -> CuriosApi.getCuriosInventory(player), times(2));
+                verify(progress, times(2)).getOrStartProgress(elytra);
+
+                player.tickCount++;
+                when(elytra.getId()).thenReturn(DollFlight.ELYTRA);
+                when(completion.isDone()).thenReturn(false);
+                DollPlayerSync.onAdvancementProgress(new AdvancementProgressEvent(player, elytra, completion,
+                        "elytra", AdvancementProgressEvent.ProgressType.REVOKE));
+                assertFalse(abilities.mayfly);
+                when(completion.isDone()).thenReturn(true);
+                DollPlayerSync.onAdvancementEarned(new AdvancementEarnEvent(player, elytra));
+                assertTrue(abilities.mayfly);
+
+                try (var config = mockStatic(RSIntegrationConfig.class)) {
+                    config.when(() -> RSIntegrationConfig.enabled(RSIntegrationConfig.SERVER_SPEC,
+                            RSIntegrationConfig.DOLL_CREATIVE_FLIGHT)).thenReturn(false);
+                    DollPlayerSync.onPlayerTick(tick);
+                    assertFalse(abilities.mayfly);
+                }
+                player.tickCount++;
+                DollPlayerSync.onPlayerTick(tick);
+                assertTrue(abilities.mayfly);
+                when(player.isCreative()).thenReturn(true);
+                DollPlayerSync.onPlayerTick(tick);
+                assertTrue(abilities.mayfly);
+                when(player.isCreative()).thenReturn(false);
+                when(player.isSpectator()).thenReturn(true);
+                DollPlayerSync.onPlayerTick(tick);
+                assertTrue(abilities.mayfly);
+                when(player.isSpectator()).thenReturn(false);
+                abilities.mayfly = false;
+                DollPlayerSync.onPlayerTick(tick);
+                assertTrue(abilities.mayfly);
+                when(player.isAlive()).thenReturn(false);
+                DollPlayerSync.onPlayerTick(tick);
+                assertFalse(abilities.mayfly);
+            } finally {
+                DollFlight.onLogout(new PlayerEvent.PlayerLoggedOutEvent(player));
                 DollTitles.onLogout(new PlayerEvent.PlayerLoggedOutEvent(player));
             }
         }
