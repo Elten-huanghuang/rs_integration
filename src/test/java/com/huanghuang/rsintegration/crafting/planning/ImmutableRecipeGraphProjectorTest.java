@@ -280,14 +280,24 @@ class ImmutableRecipeGraphProjectorTest extends BootstrapTest {
             var sc1 = ImmutableRecipeGraphProjector.restrictToDependencies(g1, r1);
             assertSame(sc1, ImmutableRecipeGraphProjector.restrictToDependencies(g1, r1));
             assertNotSame(sc1, ImmutableRecipeGraphProjector.restrictToDependencies(g1, r2));
+            var capture = new RecipeDependencyCapture(sc1, rMid, null, null, List.of(), () -> {}, null, true);
+            assertFalse(capture.advance(() -> false));
+            assertTrue(capture.advance(() -> true));
+            assertEquals(Map.of(rMid, nMid), capture.result().recipesById());
             PlanningLookupCache.run(() -> {
-                assertEquals(List.of(n1), PlanningLookupCache.producers(sc1, o1.itemId()));
                 assertEquals(List.of(o1), PlanningLookupCache.outputVariants(sc1, o1.itemId()));
+                assertNull(PublishedProjectionStore.readyProducerIndex(sc1));
+                assertEquals(List.of(n1), PlanningLookupCache.producers(sc1, o1.itemId()));
+                var index = PlanningLookupCache.producerIndex(sc1);
+                assertSame(index, PublishedProjectionStore.readyProducerIndex(sc1));
+                // 原目录中的 n2 也消费 raw，不能把它混入裁剪后的反向依赖。
+                assertEquals(List.of(new RecipeProducerIndex.InputRef(nMid, 0)), index.dependents(raw.itemId()));
                 assertEquals(0, PlanningLookupCache.currentStats().outputIndexBuilds());
                 return null;
             });
             var g2 = new ImmutableRecipeGraph(Map.of(o1, List.of(n1)));
             ImmutableRecipeGraphProjector.publishCompiled(null, 2L, g2, 0L);
+            assertNull(PublishedProjectionStore.readyProducerIndex(sc1));
             var sc2 = ImmutableRecipeGraphProjector.restrictToDependencies(g2, r1);
             assertNotSame(sc1, sc2); assertSame(sc2, ImmutableRecipeGraphProjector.restrictToDependencies(g2, r1));
         } finally { ImmutableRecipeGraphProjector.clearCache(); }

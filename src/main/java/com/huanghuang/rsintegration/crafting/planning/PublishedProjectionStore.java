@@ -44,6 +44,14 @@ public final class PublishedProjectionStore {
         return found == null ? null : found.producers();
     }
 
+    /** 分片采集构造时只取就绪索引，不能同步展开整个派生图。 */
+    @Nullable
+    static RecipeProducerIndex readyProducerIndex(ImmutableRecipeGraph graph) {
+        CompiledIndexes indexes = compiledIndexes;
+        GraphIndexes found = indexes == null ? null : indexes.forGraph(graph);
+        return found == null ? null : found.producers;
+    }
+
     @Nullable
     static List<RecipeNode> publishedProducers(ImmutableRecipeGraph graph, ResourceLocation itemId) {
         CompiledIndexes indexes = compiledIndexes;
@@ -68,7 +76,7 @@ public final class PublishedProjectionStore {
     record CompiledIndexes(ImmutableRecipeGraph graph, GraphIndexes root,
                            DependencyGraphCache dependencies) {
         static CompiledIndexes build(ImmutableRecipeGraph graph) {
-            GraphIndexes root = GraphIndexes.build(graph);
+            GraphIndexes root = new GraphIndexes(graph, RecipeProducerIndex.build(graph));
             return new CompiledIndexes(graph, root, new DependencyGraphCache(graph, root));
         }
 
@@ -77,15 +85,34 @@ public final class PublishedProjectionStore {
         }
     }
 
-    record GraphIndexes(RecipeProducerIndex producers,
-                        Map<ResourceLocation, List<MaterialRef>> outputs) {
-        static GraphIndexes build(ImmutableRecipeGraph graph) {
+    /** 根目录预编译；裁剪图只在通用搜索或下一次裁剪需要时构造生产者及反向端口索引。 */
+    static final class GraphIndexes {
+        private final ImmutableRecipeGraph graph;
+        private final Map<ResourceLocation, List<MaterialRef>> outputs;
+        @Nullable private volatile RecipeProducerIndex producers;
+
+        private GraphIndexes(ImmutableRecipeGraph graph, @Nullable RecipeProducerIndex producers) {
+            this.graph = graph;
+            this.producers = producers;
             Map<ResourceLocation, List<MaterialRef>> outputs = new HashMap<>();
             for (MaterialRef output : graph.recipesByOutput().keySet()) {
                 outputs.computeIfAbsent(output.itemId(), ignored -> new ArrayList<>()).add(output);
             }
             outputs.replaceAll((ignored, variants) -> List.copyOf(variants));
-            return new GraphIndexes(RecipeProducerIndex.build(graph), Map.copyOf(outputs));
+            this.outputs = Map.copyOf(outputs);
+        }
+
+        Map<ResourceLocation, List<MaterialRef>> outputs() { return outputs; }
+
+        RecipeProducerIndex producers() {
+            RecipeProducerIndex ready = producers;
+            if (ready != null) return ready;
+            // 构建会经过协作式暂停点，锁内只发布完整结果，取消时不留下半成品。
+            RecipeProducerIndex built = RecipeProducerIndex.build(graph);
+            synchronized (this) {
+                if (producers == null) producers = built;
+                return producers;
+            }
         }
     }
 
@@ -111,7 +138,7 @@ public final class PublishedProjectionStore {
             }
 
             ImmutableRecipeGraph graph = builder.get();
-            GraphIndexes indexes = graph == rootGraph ? rootIndexes : GraphIndexes.build(graph);
+            GraphIndexes indexes = graph == rootGraph ? rootIndexes : new GraphIndexes(graph, null);
             synchronized (this) {
                 DependencyEntry concurrent = entries.get(recipeId);
                 if (concurrent != null) return concurrent.graph();

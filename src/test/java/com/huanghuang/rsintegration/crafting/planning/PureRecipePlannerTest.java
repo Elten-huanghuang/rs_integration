@@ -58,10 +58,20 @@ class PureRecipePlannerTest extends BootstrapTest {
     private static long execs(Result r, RecipeNode rec) { return r.steps().stream().filter(s -> s.recipeId().equals(rec.recipeId())).mapToLong(PlannedStep::batches).sum(); }
 
     @Test void wideTerminalSharesRawPortsButKeepsEachConsumerAndItsOwnQuantities() {
+        checkWideTerminal(false);
+    }
+
+    @Test void wideTaggedTerminalResolvesFullStockAndShortagesWithinTheSameBudget() {
+        checkWideTerminal(true);
+    }
+
+    private void checkWideTerminal(boolean tagged) {
         int width = 81, steps = 3333;
+        var mode = tagged ? NbtMatchMode.EXACT : NbtMatchMode.ANY;
         Map<MaterialRef, List<RecipeNode>> outputs = new LinkedHashMap<>();
         List<MaterialRef> parts = new ArrayList<>();
-        for (int i = 0; i < steps; i++) parts.add(m("part_" + i));
+        for (int i = 0; i < steps; i++) parts.add(tagged
+                ? new MaterialRef(id("part_" + i % 900), "{tier:" + i / 900 + "}") : m("part_" + i));
         List<MaterialRef> raw = new ArrayList<>();
         for (int i = 0; i < 4096; i++) raw.add(m("raw_" + i));
         Map<MaterialRef, Long> stock = new LinkedHashMap<>();
@@ -81,12 +91,12 @@ class PureRecipePlannerTest extends BootstrapTest {
             }
             List<RecipeNode> routes = new ArrayList<>();
             for (int j = 0; j < 3; j++) {
-                var ports = children.stream().map(PureRecipePlannerTest::any).toList();
+                var ports = children.stream().map(child -> new IngredientRef(List.of(child), 1, mode)).toList();
                 routes.add(new RecipeNode(id("route_" + i + "_" + j), parts.get(i), 1, ports));
             }
             outputs.put(parts.get(i), routes);
         }
-        var target = rec("target", STICK, 1, any(parts.get(0)));
+        var target = rec("target", STICK, 1, new IngredientRef(List.of(parts.get(0)), 1, mode));
         outputs.put(STICK, List.of(target));
         var graph = new ImmutableRecipeGraph(outputs);
         assertEquals(raw.size(), stock.size());
@@ -102,10 +112,12 @@ class PureRecipePlannerTest extends BootstrapTest {
                 Long.MAX_VALUE, Map.of(), PlanningPreferences.empty());
         assertEquals(Status.UNRESOLVABLE, shortage.status());
         assertEquals(plan.steps(), shortage.steps());
-        assertEquals(Set.of(any(raw.get(0)), any(raw.get(1)).withCount(3)), Set.copyOf(shortage.missing()));
+        assertEquals(Set.of(new IngredientRef(List.of(raw.get(0)), 1, mode),
+                new IngredientRef(List.of(raw.get(1)), 3, mode)), Set.copyOf(shortage.missing()));
         assertEquals(4, shortage.previewTrace().inputs().stream().flatMap(List::stream)
                 .filter(PreviewDemand::shortage).mapToLong(PreviewDemand::quantity).sum());
-        stock.put(new MaterialRef(raw.get(0).itemId(), "{v:1}"), 1L);
+        if (tagged) stock.merge(raw.get(0), 1L, Long::sum);
+        else stock.put(new MaterialRef(raw.get(0).itemId(), "{v:1}"), 1L);
         stock.merge(raw.get(1), 3L, Long::sum);
         var replenished = AsyncPurePlanningService.resolveInScope(graph, stock, target, 1, 4096, 65536, 8192,
                 Long.MAX_VALUE, Map.of(), PlanningPreferences.empty());

@@ -99,7 +99,8 @@ public final class RecipeDependencyCapture {
         this.variants = List.copyOf(variants);
         this.checkpoint = checkpoint;
         this.captureProducers = captureProducers;
-        this.published = PublishedProjectionStore.publishedProducerIndex(graph);
+        this.published = sliced ? PublishedProjectionStore.readyProducerIndex(graph)
+                : PublishedProjectionStore.publishedProducerIndex(graph);
         this.buildLocalIndex = sliced && published == null;
 
         RecipeNode target = dynamicRoot == null ? graph.recipesById().get(targetId) : dynamicRoot;

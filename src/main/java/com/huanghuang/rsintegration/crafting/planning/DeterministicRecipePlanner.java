@@ -686,14 +686,7 @@ public final class DeterministicRecipePlanner {
                         continue;
                     }
                     activeRouteSpecificInputs = program.routeSpecificInputs();
-                    if (exactTagged) {
-                        // EXACT 可能接受另一种等价标签。遇到同族其他库存，交回逐端口匹配器。
-                        for (var material : program.nodes().keySet()) {
-                            budget.checkBudget.run();
-                            for (var variant : inventory.variants(material)) if (!variant.equals(material)) return null;
-                        }
-                    }
-                    Evaluation evaluation = new Evaluation(program, stock, exactTagged ? null : inventory,
+                    Evaluation evaluation = new Evaluation(program, stock, inventory, exactTagged,
                             activeOutputs, maxSteps, budget);
                     Prepared result = evaluation.build(roots, this, wholeOrder);
                     if (evaluation.expandStockLeaves.isEmpty()) {
@@ -709,7 +702,7 @@ public final class DeterministicRecipePlanner {
                             boundaries.addAll(evaluation.isolateCoProducts);
                             Program isolated = compile(key, budget, program.stockLeaves()::contains, boundaries);
                             if (isolated == null) return null;
-                            evaluation = new Evaluation(isolated, stock, inventory, activeOutputs, maxSteps, budget);
+                            evaluation = new Evaluation(isolated, stock, inventory, exactTagged, activeOutputs, maxSteps, budget);
                             result = evaluation.build(roots, this, wholeOrder);
                         }
                         if (wholeOrder && result != null && result.plan() != null
@@ -886,15 +879,16 @@ public final class DeterministicRecipePlanner {
                     || !left.magicCosts().equals(right.magicCosts())
                     || left.inputs().size() != right.inputs().size()
                     || left.guaranteedOutputs().size() != right.guaranteedOutputs().size()) return false;
-            // 相同的不可变端口列表只作一次结构比较，不再把每个重复端口当作独立搜索状态。
-            if (left.inputs().size() <= 128) {
-                if (!left.inputs().isEmpty()) budget.tick();
-                if (!left.inputs().equals(right.inputs())) return false;
-            } else {
-                for (int port = 0; port < left.inputs().size(); port++) {
-                    budget.tick();
-                    if (!left.inputs().get(port).equals(right.inputs().get(port))) return false;
-                }
+            // 两侧均已通过 supportedInputs：单选、递归、普通消耗，无槽绑定和变换。
+            // 只剩材料、数量和模式需要逐端口比较，避免为每个单元素列表创建迭代器。
+            int size = left.inputs().size();
+            if (size > 0 && size <= 128) budget.tick();
+            for (int port = 0; port < size; port++) {
+                if (size > 128) budget.tick();
+                var a = left.inputs().get(port);
+                var b = right.inputs().get(port);
+                if (a.count() != b.count() || a.nbtMatchMode() != b.nbtMatchMode()
+                        || !a.alternatives().get(0).equals(b.alternatives().get(0))) return false;
             }
             for (var output : left.guaranteedOutputs().entrySet()) {
                 budget.tick();
@@ -1150,7 +1144,7 @@ public final class DeterministicRecipePlanner {
         private Set<MaterialRef> isolateCoProducts = Set.of();
 
         private Evaluation(Program program, Map<MaterialRef, Long> initial,
-                           @Nullable CompilationCache.StockFamilies inventory,
+                           @Nullable CompilationCache.StockFamilies inventory, boolean exactTagged,
                            Set<MaterialRef> activeOutputs, int maxSteps, Budget budget) {
             this.program = program;
             this.initial = initial;
@@ -1158,7 +1152,7 @@ public final class DeterministicRecipePlanner {
             this.maxSteps = Math.max(1, maxSteps);
             this.budget = budget;
             // 全 EXACT 时在需求传播中直接读取精确库存，不再预扫整张图、复制同一份数量。
-            this.lookup = inventory != null && program.nodes().size() < inventory.size() ? inventory : null;
+            this.lookup = exactTagged || inventory != null && program.nodes().size() < inventory.size() ? inventory : null;
             if (inventory != null && lookup == null) {
                 inventory.forEachFamily((family, stocked) -> {
                     if (program.nodes().containsKey(family)) collectStock(family, stocked);
@@ -1209,7 +1203,15 @@ public final class DeterministicRecipePlanner {
                 Node node = ordered.get(index);
                 compilation.routeChoicesFound |= node.routeChoice;
                 compilation.sharedRouteInputsFound |= node.commonOutputCount > 0L;
-                if (lookup != null && demand[node.id] > 0L) collectStock(node.material, lookup.variants(node.material));
+                // 顺着拓扑遍历逐节点核验 EXACT 变体，避免为同一组节点再执行一次整图探测。
+                // 同族其他库存可能带等价标签，只能交回逐端口匹配器，不能作为可合并库存。
+                if (lookup != null) {
+                    if (compilation.exactTagged) {
+                        for (var variant : lookup.variants(node.material)) if (!variant.equals(node.material)) return null;
+                    } else if (demand[node.id] > 0L) {
+                        collectStock(node.material, lookup.variants(node.material));
+                    }
+                }
                 var stocked = variants.get(node.material);
                 if (stocked != null && demand[node.id] > 0L) {
                     for (var variant : stocked) if (variant.runtimeNbt() || variant.constrainedNbt()) return null;

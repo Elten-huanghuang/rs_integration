@@ -115,6 +115,6 @@ public final class ForcedRecipeGraphProjector {
     @Nullable
     public static ResourceLocation forcedRecipeFor(
             MaterialRef output, Map<ResourceLocation, ResourceLocation> forcedRecipes) {
-        return forcedRecipes.get(PlanningPreferences.preferenceKey(output));
+        return forcedRecipes.isEmpty() ? null : forcedRecipes.get(PlanningPreferences.preferenceKey(output));
     }
 }
