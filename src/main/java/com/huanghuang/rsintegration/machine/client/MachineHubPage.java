@@ -9,8 +9,10 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Proxy;
 import java.util.List;
+import java.util.function.Consumer;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraftforge.api.distmarker.Dist;
@@ -121,9 +123,22 @@ public final class MachineHubPage {
             "................"
     };
 
-    /** 页面尺寸类型，三页共用一个反射句柄。 */
+    /** 页面尺寸类型与已解析默认尺寸，四页共用缓存，避免每帧 UI 布局重复反射。 */
     private static volatile Class<?> sizeType;
+    private static volatile PageSize cachedDefaultSize;
+    private record PageSize(Class<?> type, Object value, long retryAfter) {}
     private static boolean installed;
+
+    private static final ClassValue<Method> RETURN_OPEN_METHOD = new ClassValue<>() {
+        @Override
+        protected Method computeValue(Class<?> type) {
+            try {
+                return type.getMethod("open", String.class);
+            } catch (NoSuchMethodException ignored) {
+                return null;
+            }
+        }
+    };
 
     private MachineHubPage() {}
 
@@ -140,11 +155,16 @@ public final class MachineHubPage {
                 return;
             }
             sizeType = Class.forName(MOD_PAGE_PACKAGE + "BdPageSize", true, loader);
-            registerPage(MACHINE_PAGE_ID, menuType, "rsi.machine_hub.page", MACHINE_ICON);
-            registerPage(BACKPACK_PAGE_ID, menuType, SharedText.RESONANCE_BACKPACK.key(), BACKPACK_ICON);
-            registerPage(MONITOR_PAGE_ID, menuType, MONITOR_KEY, MONITOR_ICON);
+            PageRegistrationContext ctx = PageRegistrationContext.resolve(loader, menuType);
+            if (ctx == null) {
+                LOGGER.warn("超越维度 0.8 缺少 BdPages#register，跳过页面注册");
+                return;
+            }
+            registerPage(ctx, MACHINE_PAGE_ID, "rsi.machine_hub.page", MACHINE_ICON);
+            registerPage(ctx, BACKPACK_PAGE_ID, SharedText.RESONANCE_BACKPACK.key(), BACKPACK_ICON);
+            registerPage(ctx, MONITOR_PAGE_ID, MONITOR_KEY, MONITOR_ICON);
             // 最后注册，侧边栏里正好落在“设置”上面。
-            registerPage(AUTO_EAT_PAGE_ID, menuType, SharedText.AUTO_EAT.key(), AUTO_EAT_ICON);
+            registerPage(ctx, AUTO_EAT_PAGE_ID, SharedText.AUTO_EAT.key(), AUTO_EAT_ICON);
         } catch (Throwable error) {
             LOGGER.warn("无法注册超越维度页面", error);
         }
@@ -176,9 +196,9 @@ public final class MachineHubPage {
         return false;
     }
 
-    private static volatile java.util.function.Consumer<net.minecraft.client.gui.screens.Screen> monitorOpener = s -> {};
+    private static volatile Consumer<Screen> monitorOpener = s -> {};
 
-    public static void registerMonitorOpener(java.util.function.Consumer<net.minecraft.client.gui.screens.Screen> opener) {
+    public static void registerMonitorOpener(Consumer<Screen> opener) {
         if (opener != null) monitorOpener = opener;
     }
 
@@ -226,29 +246,59 @@ public final class MachineHubPage {
         return AUTO_EAT_ICON.clone();
     }
 
-    private static void registerPage(ResourceLocation id, Class<?> menuType, String titleKey, String[] art)
+    private static void registerPage(PageRegistrationContext ctx, ResourceLocation id, String titleKey, String[] art)
             throws ReflectiveOperationException {
-        ClassLoader loader = MachineHubPage.class.getClassLoader();
-        Class<?> pageType = Class.forName(MOD_PAGE_PACKAGE + "BdPage", true, loader);
-        Class<?> pagesType = Class.forName(MOD_PAGE_PACKAGE + "BdPages", true, loader);
-        Class<?> iconType = Class.forName(
-                "com.wintercogs.beyonddimensions.client.ui.kit.BdPixelIcon", true, loader);
-
-        Object icon = createIcon(iconType, art);
+        Object icon = ctx.iconConstructor().newInstance((Object) art.clone());
         PageHandler handler = new PageHandler(icon, titleKey);
-        Object page = Proxy.newProxyInstance(loader, new Class<?>[] {pageType}, handler);
-
-        Object pagesInstance = instanceOf(pagesType);
-        Method register = findMethod(pagesType, "register", 4);
-        if (register == null) {
-            LOGGER.warn("超越维度 0.8 缺少 BdPages#register，跳过页面 {}", id);
-            return;
-        }
-        register.setAccessible(true);
-        Object placement = createPlacement(pagesType, pagesInstance);
-        Object target = Modifier.isStatic(register.getModifiers()) ? null : pagesInstance;
-        register.invoke(target, id, menuType, page, placement);
+        Object page = Proxy.newProxyInstance(ctx.loader(), new Class<?>[] {ctx.pageType()}, handler);
+        Object placement = ctx.createPlacement();
+        ctx.registerMethod().invoke(ctx.registerTarget(), id, ctx.menuType(), page, placement);
         LOGGER.info("[RSI-bd] 已注册超越维度页签 {}", id);
+    }
+
+    /** 一次解析四页共用的超越维度 0.8 反射句柄。 */
+    private record PageRegistrationContext(
+            ClassLoader loader,
+            Class<?> menuType,
+            Class<?> pageType,
+            Constructor<?> iconConstructor,
+            Method registerMethod,
+            Object registerTarget,
+            Method lastMethod,
+            Object lastTarget
+    ) {
+        static PageRegistrationContext resolve(ClassLoader loader, Class<?> menuType)
+                throws ReflectiveOperationException {
+            Class<?> pageType = Class.forName(MOD_PAGE_PACKAGE + "BdPage", true, loader);
+            Class<?> pagesType = Class.forName(MOD_PAGE_PACKAGE + "BdPages", true, loader);
+            Class<?> iconType = Class.forName(
+                    "com.wintercogs.beyonddimensions.client.ui.kit.BdPixelIcon", true, loader);
+            Constructor<?> iconConstructor = iconType.getConstructor(String[].class);
+            Object pagesInstance = instanceOf(pagesType);
+            Method register = findMethod(pagesType, "register", 4);
+            if (register == null) return null;
+            register.setAccessible(true);
+            Object registerTarget = Modifier.isStatic(register.getModifiers()) ? null : pagesInstance;
+            Method last = null;
+            Object lastTarget = null;
+            try {
+                last = pagesType.getMethod("last");
+                last.setAccessible(true);
+                lastTarget = Modifier.isStatic(last.getModifiers()) ? null : pagesInstance;
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+            }
+            return new PageRegistrationContext(
+                    loader, menuType, pageType, iconConstructor, register, registerTarget, last, lastTarget);
+        }
+
+        Object createPlacement() {
+            if (lastMethod == null) return null;
+            try {
+                return lastMethod.invoke(lastTarget);
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+                return null;
+            }
+        }
     }
 
     /** 按名字取网络终端菜单类型；缺失时返回 {@code null}，由调用方跳过注册。 */
@@ -260,17 +310,25 @@ public final class MachineHubPage {
         }
     }
 
-    private static Object createIcon(Class<?> iconType, String[] art) throws ReflectiveOperationException {
-        Constructor<?> constructor = iconType.getConstructor(String[].class);
-        return constructor.newInstance((Object) art.clone());
-    }
-
     /**
      * 页面尺寸沿用 BD 主页面尺寸。BdTabbedWindow 会按页面 size 动画缩放窗口，
      * 早先返回“内容自适应”会让终端在切到我们的页签时整窗变小，看着像触发了 BD 界面变化。
      */
     private static Object createDefaultSize() {
         Class<?> type = sizeType;
+        if (type == null) return null;
+        PageSize cached = cachedDefaultSize;
+        if (cached != null && cached.type() == type
+                && (cached.value() != null || System.nanoTime() - cached.retryAfter() < 0)) {
+            return cached.value();
+        }
+        // 首次布局时再解析，避免注册阶段尚未就绪；全部失败时限频重试。
+        Object resolved = resolveDefaultSize(type);
+        cachedDefaultSize = new PageSize(type, resolved, System.nanoTime() + 5_000_000_000L);
+        return resolved;
+    }
+
+    private static Object resolveDefaultSize(Class<?> type) {
         if (type == null) return null;
         Object main = mainPageSize(type);
         if (main != null) return main;
@@ -286,7 +344,7 @@ public final class MachineHubPage {
                 constructor.setAccessible(true);
                 return constructor.newInstance(null, null);
             }
-        } catch (ReflectiveOperationException | RuntimeException ignored) {
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
             // 下面用固定尺寸兜底。
         }
         try {
@@ -295,7 +353,7 @@ public final class MachineHubPage {
             Constructor<?> constructor = fixedType.getDeclaredConstructor(int.class, int.class);
             constructor.setAccessible(true);
             return constructor.newInstance(200, 180);
-        } catch (ReflectiveOperationException | RuntimeException error) {
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
             LOGGER.warn("无法构造超越维度页面尺寸，使用默认值", error);
             return null;
         }
@@ -310,17 +368,6 @@ public final class MachineHubPage {
             instance.setAccessible(true);
             return instance.get(null);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
-            return null;
-        }
-    }
-
-    /** 页签按注册顺序追加在 BD 自己的页之后，用 last() 无需引用不存在的锚点 id。 */
-    private static Object createPlacement(Class<?> pagesType, Object pagesInstance) {
-        try {
-            Method last = pagesType.getMethod("last");
-            last.setAccessible(true);
-            return last.invoke(Modifier.isStatic(last.getModifiers()) ? null : pagesInstance);
-        } catch (ReflectiveOperationException | RuntimeException ignored) {
             return null;
         }
     }
@@ -405,8 +452,9 @@ public final class MachineHubPage {
         /** 把页面切回 BD 主页面（存储界面）。参数顺序见 {@code BdPage#Content} 的签名。 */
         private static void returnToMainPage(Object[] args) {
             if (args == null || args.length < 3 || args[2] == null) return;
+            Method open = RETURN_OPEN_METHOD.get(args[2].getClass());
+            if (open == null) return;
             try {
-                Method open = args[2].getClass().getMethod("open", String.class);
                 open.invoke(args[2], "main");
             } catch (ReflectiveOperationException | RuntimeException ignored) {
                 // 拿不到作用域就什么都不做，保持 BD 自己的行为。

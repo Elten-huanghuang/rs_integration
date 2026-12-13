@@ -34,6 +34,32 @@ public final class KubeJsCraftingSemantics {
     private static final Map<Class<?>, Boolean> KJS_TYPES = new ConcurrentHashMap<>();
     private static final Map<CraftingRecipe, List<IngredientSpec>> SPEC_CACHE = new ConcurrentHashMap<>();
     private static final Method ABSENT;
+    private static final ClassValue<ActionAccessor> ACTION_ACCESSORS = new ClassValue<>() {
+        @Override
+        protected ActionAccessor computeValue(Class<?> type) {
+            return ActionAccessor.resolve(type);
+        }
+    };
+    private static final ClassValue<Method> PLAYER_STAGES_METHODS = new ClassValue<>() {
+        @Override
+        protected Method computeValue(Class<?> type) {
+            try {
+                return type.getMethod("kjs$getStages");
+            } catch (ReflectiveOperationException ignored) {
+                return ABSENT;
+            }
+        }
+    };
+    private static final ClassValue<Method> STAGES_HAS_METHODS = new ClassValue<>() {
+        @Override
+        protected Method computeValue(Class<?> type) {
+            try {
+                return type.getMethod("has", String.class);
+            } catch (ReflectiveOperationException ignored) {
+                return ABSENT;
+            }
+        }
+    };
 
     static {
         try {
@@ -54,14 +80,16 @@ public final class KubeJsCraftingSemantics {
         return KJS_TYPES.computeIfAbsent(type, KubeJsCraftingSemantics::isKubeJsType);
     }
 
-    public static boolean isFixedGrid(CraftingRecipe recipe) {        return switch (recipe.getClass().getName()) {
+    public static boolean isFixedGrid(CraftingRecipe recipe) {
+        return switch (recipe.getClass().getName()) {
             case "dev.latvian.mods.kubejs.recipe.special.ShapedKubeJSRecipe",
                  "dev.latvian.mods.kubejs.recipe.special.ShapelessKubeJSRecipe" -> hasNoPlanningHooks(recipe);
             default -> false;
         };
     }
 
-    public static boolean hasNoPlanningHooks(CraftingRecipe recipe) {        Class<?> type = recipe.getClass();
+    public static boolean hasNoPlanningHooks(CraftingRecipe recipe) {
+        Class<?> type = recipe.getClass();
         Method actions = ACTION_METHODS.computeIfAbsent(type, KubeJsCraftingSemantics::findActionMethod);
         Method stage = STAGE_METHODS.computeIfAbsent(type, KubeJsCraftingSemantics::findStageMethod);
         Method result = resultHook(type);
@@ -91,7 +119,8 @@ public final class KubeJsCraftingSemantics {
         return isKubeJsRecipe(recipe) && hasResultHook(recipe);
     }
 
-    public static boolean hasResultHook(CraftingRecipe recipe) {        Method hook = resultHook(recipe.getClass());
+    public static boolean hasResultHook(CraftingRecipe recipe) {
+        Method hook = resultHook(recipe.getClass());
         if (hook == ABSENT) return true;
         try {
             return hook.invoke(recipe) != null;
@@ -110,15 +139,18 @@ public final class KubeJsCraftingSemantics {
     }
 
     @Nullable
-    public static List<IngredientSpec> extractSpecs(CraftingRecipe recipe) {        if (!isKubeJsRecipe(recipe)) return null;
+    public static List<IngredientSpec> extractSpecs(CraftingRecipe recipe) {
+        if (!isKubeJsRecipe(recipe)) return null;
         return SPEC_CACHE.computeIfAbsent(recipe, key -> List.copyOf(
                 applyIngredientActions(key, ingredientActions(key))));
     }
 
-    public static void clearRecipeCache() {        SPEC_CACHE.clear();
+    public static void clearRecipeCache() {
+        SPEC_CACHE.clear();
     }
 
-    public static List<IngredientSpec> applyIngredientActions(CraftingRecipe recipe, List<?> actions) {        List<Ingredient> ingredients = recipe.getIngredients();
+    public static List<IngredientSpec> applyIngredientActions(CraftingRecipe recipe, List<?> actions) {
+        List<Ingredient> ingredients = recipe.getIngredients();
         List<IngredientSpec> result = new ArrayList<>(ingredients.size());
         for (int i = 0; i < ingredients.size(); i++) {
             Ingredient ingredient = ingredients.get(i);
@@ -243,7 +275,8 @@ public final class KubeJsCraftingSemantics {
         }
     }
 
-    public static boolean hasFixedWear(CraftingRecipe recipe, int specIndex, IngredientSpec spec) {        if (!isKubeJsRecipe(recipe)) return false;
+    public static boolean hasFixedWear(CraftingRecipe recipe, int specIndex, IngredientSpec spec) {
+        if (!isKubeJsRecipe(recipe)) return false;
         var actions = ingredientActions(recipe);
         int slot = CraftingGridLayout.craftingGridSlot(recipe, specIndex);
         for (ItemStack candidate : spec.ingredient().getItems()) {
@@ -264,7 +297,8 @@ public final class KubeJsCraftingSemantics {
     }
 
     @Nullable
-    public static ItemStack fixedReplacement(CraftingRecipe recipe, int specIndex) {        if (!isKubeJsRecipe(recipe)) return null;
+    public static ItemStack fixedReplacement(CraftingRecipe recipe, int specIndex) {
+        if (!isKubeJsRecipe(recipe)) return null;
         List<IngredientSpec> specs = extractSpecs(recipe);
         if (specs == null || specIndex >= specs.size()) return null;
         int slot = CraftingGridLayout.craftingGridSlot(recipe, specIndex);
@@ -290,26 +324,25 @@ public final class KubeJsCraftingSemantics {
     }
 
     private static int actionDamageAmount(Object action) {
-        for (String name : new String[]{"getAmount", "getDamage"}) {
+        ActionAccessor accessor = ACTION_ACCESSORS.get(action.getClass());
+        for (Method method : accessor.damageMethods()) {
+            if (method == null) continue;
             try {
-                Object value = action.getClass().getMethod(name).invoke(action);
+                Object value = method.invoke(action);
                 if (value instanceof Number number && number.intValue() > 0) {
                     return number.intValue();
                 }
             } catch (ReflectiveOperationException ignored) {
-                // 尝试字段兼容路径。
             }
         }
-        for (String name : new String[]{"amount", "damage"}) {
+        for (Field field : accessor.damageFields()) {
+            if (field == null) continue;
             try {
-                Field field = action.getClass().getDeclaredField(name);
-                field.setAccessible(true);
                 Object value = field.get(action);
                 if (value instanceof Number number && number.intValue() > 0) {
                     return number.intValue();
                 }
             } catch (ReflectiveOperationException ignored) {
-                // 使用安全的最小伤害值。
             }
         }
         return 1;
@@ -337,48 +370,55 @@ public final class KubeJsCraftingSemantics {
     }
 
     private static String actionType(Object action) {
-        try {
-            Object value = action.getClass().getMethod("getType").invoke(action);
-            return value == null ? "" : value.toString().toLowerCase(Locale.ROOT);
-        } catch (ReflectiveOperationException ignored) {
-            String simpleName = action.getClass().getSimpleName().toLowerCase(Locale.ROOT);
-            return simpleName.endsWith("action")
-                    ? simpleName.substring(0, simpleName.length() - "action".length())
-                    : "";
+        ActionAccessor accessor = ACTION_ACCESSORS.get(action.getClass());
+        if (accessor.getTypeMethod() != null) {
+            try {
+                Object value = accessor.getTypeMethod().invoke(action);
+                return value == null ? "" : value.toString().toLowerCase(Locale.ROOT);
+            } catch (ReflectiveOperationException ignored) {
+            }
         }
+        return accessor.fallbackType();
     }
 
     private static boolean matchesAction(Object action, int gridIndex, ItemStack candidate) {
-        try {
-            Method method = action.getClass().getMethod("checkFilter", int.class, ItemStack.class);
-            return Boolean.TRUE.equals(method.invoke(action, gridIndex, candidate));
-        } catch (ReflectiveOperationException ignored) {
-            // 部分 1.20 版本没有该方法，改读公开过滤字段。
+        ActionAccessor accessor = ACTION_ACCESSORS.get(action.getClass());
+        if (accessor.checkFilterMethod() != null) {
             try {
-                Field indexField = action.getClass().getField("filterIndex");
-                int expectedIndex = indexField.getInt(action);
-                if (expectedIndex >= 0 && expectedIndex != gridIndex) return false;
-
-                Field ingredientField = action.getClass().getField("filterIngredient");
-                Object filter = ingredientField.get(action);
-                return !(filter instanceof Ingredient ingredient) || ingredient.test(candidate);
-            } catch (ReflectiveOperationException unavailable) {
-                // 读不到过滤器时，不能把动作套用到所有输入槽。
-                return false;
+                return Boolean.TRUE.equals(accessor.checkFilterMethod().invoke(action, gridIndex, candidate));
+            } catch (ReflectiveOperationException ignored) {
             }
+        }
+        // 部分 1.20 版本没有 checkFilter 方法，改读公开过滤字段。
+        if (accessor.filterIndexField() == null || accessor.filterIngredientField() == null) {
+            return false;
+        }
+        try {
+            int expectedIndex = accessor.filterIndexField().getInt(action);
+            if (expectedIndex >= 0 && expectedIndex != gridIndex) return false;
+
+            Object filter = accessor.filterIngredientField().get(action);
+            return !(filter instanceof Ingredient ingredient) || ingredient.test(candidate);
+        } catch (ReflectiveOperationException unavailable) {
+            // 读不到过滤器时，不能把动作套用到所有输入槽。
+            return false;
         }
     }
 
-    public static boolean hasRequiredStage(CraftingRecipe recipe, @Nullable ServerPlayer player) {        if (!isKubeJsRecipe(recipe)) return true;
+    public static boolean hasRequiredStage(CraftingRecipe recipe, @Nullable ServerPlayer player) {
+        if (!isKubeJsRecipe(recipe)) return true;
         Method method = STAGE_METHODS.computeIfAbsent(recipe.getClass(), KubeJsCraftingSemantics::findStageMethod);
         if (method == ABSENT) return true;
         try {
             Object stage = method.invoke(recipe);
             if (stage == null || stage.toString().isBlank()) return true;
             if (player == null) return false;
-            Method stagesMethod = player.getClass().getMethod("kjs$getStages");
+            Method stagesMethod = PLAYER_STAGES_METHODS.get(player.getClass());
+            if (stagesMethod == ABSENT) return true;
             Object stages = stagesMethod.invoke(player);
-            Method has = stages.getClass().getMethod("has", String.class);
+            if (stages == null) return false;
+            Method has = STAGES_HAS_METHODS.get(stages.getClass());
+            if (has == ABSENT) return true;
             return Boolean.TRUE.equals(has.invoke(stages, stage.toString()));
         } catch (ReflectiveOperationException ignored) {
             // 旧版本没有阶段桥接，沿用无阶段限制的行为。
@@ -397,4 +437,57 @@ public final class KubeJsCraftingSemantics {
     }
 
     private record CandidateRole(ItemStack stack, InputConsumption consumption) {}
+
+    private record ActionAccessor(
+            @Nullable Method getTypeMethod,
+            String fallbackType,
+            @Nullable Method checkFilterMethod,
+            @Nullable Field filterIndexField,
+            @Nullable Field filterIngredientField,
+            Method[] damageMethods,
+            Field[] damageFields
+    ) {
+        static ActionAccessor resolve(Class<?> type) {
+            Method getType = findPublicMethod(type, "getType");
+            String simpleName = type.getSimpleName().toLowerCase(Locale.ROOT);
+            String fallback = simpleName.endsWith("action")
+                    ? simpleName.substring(0, simpleName.length() - "action".length())
+                    : "";
+            Method checkFilter = findPublicMethod(type, "checkFilter", int.class, ItemStack.class);
+            Field filterIndex = findPublicField(type, "filterIndex");
+            Field filterIngredient = findPublicField(type, "filterIngredient");
+            // 缓存访问器，不缓存命中顺序：同类动作的首个成员可能返回无效值。
+            return new ActionAccessor(getType, fallback, checkFilter, filterIndex, filterIngredient,
+                    new Method[]{findPublicMethod(type, "getAmount"), findPublicMethod(type, "getDamage")},
+                    new Field[]{findDeclaredField(type, "amount"), findDeclaredField(type, "damage")});
+        }
+
+        @Nullable
+        private static Method findPublicMethod(Class<?> type, String name, Class<?>... params) {
+            try {
+                return type.getMethod(name, params);
+            } catch (ReflectiveOperationException ignored) {
+                return null;
+            }
+        }
+
+        @Nullable
+        private static Field findPublicField(Class<?> type, String name) {
+            try {
+                return type.getField(name);
+            } catch (ReflectiveOperationException ignored) {
+                return null;
+            }
+        }
+
+        @Nullable
+        private static Field findDeclaredField(Class<?> type, String name) {
+            try {
+                Field field = type.getDeclaredField(name);
+                return field.trySetAccessible() ? field : null;
+            } catch (ReflectiveOperationException | SecurityException ignored) {
+                return null;
+            }
+        }
+    }
 }

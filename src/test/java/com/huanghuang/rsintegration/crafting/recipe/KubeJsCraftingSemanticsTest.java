@@ -7,6 +7,7 @@ import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.core.NonNullList;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.inventory.CraftingContainer;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -22,6 +23,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.*;
 
 class KubeJsCraftingSemanticsTest extends BootstrapTest {
 
@@ -167,6 +169,40 @@ class KubeJsCraftingSemanticsTest extends BootstrapTest {
         IngredientSpec heavilyDamaged = apply(recipe("heavy_damage", Ingredient.of(Items.IRON_PICKAXE)),
                 new FakeAction("damage", -1, Items.IRON_PICKAXE, 5)).get(0);
         assertEquals(10, RecipeConsumption.requiredCount(heavilyDamaged, 500));
+    }
+
+    @Test
+    void damageAccessorsKeepTryingUntilAnInstanceReturnsAPositiveValue() {
+        var grid = recipe("damage_fallback", Ingredient.of(Items.IRON_PICKAXE));
+        for (int amount : new int[]{0, 3, -1}) {
+            var action = new DamageAction(amount, 5, 7, 9);
+            var spec = KubeJsCraftingSemantics.applyIngredientActions(grid, List.of(action)).get(0);
+            assertEquals(amount > 0 ? amount : 5, spec.consumption().unitsPerOperation());
+        }
+        var fields = new DamageAction(0, 0, 0, 5);
+        var spec = KubeJsCraftingSemantics.applyIngredientActions(grid, List.of(fields)).get(0);
+        assertEquals(10, RecipeConsumption.requiredCount(spec, 500));
+    }
+
+    public record DamageAction(int getterAmount, int getterDamage, int amount, int damage) {
+        public int getAmount() { return getterAmount; }
+        public int getDamage() { return getterDamage; }
+        public boolean checkFilter(int slot, ItemStack stack) { return true; }
+    }
+
+    public interface StageBridge {
+        Object kjs$getStages();
+    }
+
+    @Test
+    void missingStageBridgeAndUnavailablePlayerDataAreDifferent() {
+        var grid = new HookedGrid(List.of(), "locked", null);
+        var player = mock(ServerPlayer.class, withSettings().extraInterfaces(StageBridge.class));
+        try (var semantics = mockStatic(KubeJsCraftingSemantics.class, CALLS_REAL_METHODS)) {
+            semantics.when(() -> KubeJsCraftingSemantics.isKubeJsRecipe(grid)).thenReturn(true);
+            assertFalse(KubeJsCraftingSemantics.hasRequiredStage(grid, player));
+            assertTrue(KubeJsCraftingSemantics.hasRequiredStage(grid, mock(ServerPlayer.class)));
+        }
     }
 
     @Test

@@ -3,6 +3,7 @@ package com.huanghuang.rsintegration.mods.jei.client;
 import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.reflection.probes.FAReflection;
 
+import com.mojang.serialization.Lifecycle;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.Registry;
@@ -11,144 +12,158 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraftforge.registries.GameData;
 
+import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
 
 /** 从禁忌魔法注册表恢复 JEI 仪式 ID，保留现有指纹探测与缓存。 */
 final class JeiForbiddenRitualIdentity {
+    private static final String FA_PACKAGE_PREFIX = "com.stal111.forbidden_arcanus";
+
+    private record Fingerprints(WeakReference<Registry<?>> registry, Map<String, ResourceLocation> ids) {}
+    private static volatile Fingerprints fingerprints;
+    private static volatile ResourceKey<Registry<Object>> cachedRitualRegistryKey;
+
+    private static final ClassValue<Method[]> UNPACK_METHODS = new ClassValue<>() {
+        @Override
+        protected Method[] computeValue(Class<?> type) {
+            return new Method[]{findPublicMethod(type, "getRitual"), findPublicMethod(type, "ritual")};
+        }
+    };
+
+    private static final ClassValue<RitualAccessor> RITUAL_ACCESSORS = new ClassValue<>() {
+        @Override
+        protected RitualAccessor computeValue(Class<?> type) {
+            return new RitualAccessor(
+                    findPublicMethod(type, "essences"),
+                    findPublicMethod(type, "mainIngredient"),
+                    findPublicMethod(type, "inputs"),
+                    findPublicMethod(type, "result")
+            );
+        }
+    };
+
+    private static final ClassValue<EssenceAccessor> ESSENCE_ACCESSORS = new ClassValue<>() {
+        @Override
+        protected EssenceAccessor computeValue(Class<?> type) {
+            return new EssenceAccessor(
+                    findPublicMethod(type, "aureal"),
+                    findPublicMethod(type, "souls"),
+                    findPublicMethod(type, "blood"),
+                    findPublicMethod(type, "experience")
+            );
+        }
+    };
+
+    private static final ClassValue<InputAccessor> INPUT_ACCESSORS = new ClassValue<>() {
+        @Override
+        protected InputAccessor computeValue(Class<?> type) {
+            return new InputAccessor(
+                    findPublicMethod(type, "ingredient"),
+                    findPublicMethod(type, "amount")
+            );
+        }
+    };
+
+    private static final ClassValue<ResultAccessor> RESULT_ACCESSORS = new ClassValue<>() {
+        @Override
+        protected ResultAccessor computeValue(Class<?> type) {
+            return new ResultAccessor(
+                    findPublicMethod(type, "getResult"),
+                    findPublicMethod(type, "getRequiredTier"),
+                    findPublicMethod(type, "getUpgradedTier")
+            );
+        }
+    };
+
     private JeiForbiddenRitualIdentity() {}
 
-    private static final Map<String, ResourceLocation> faFingerprintCache =
-            new ConcurrentHashMap<>();
-    private static volatile boolean faCacheBuilt;
-
     static ResourceLocation getFARitualId(Object recipe) {
-        try {
-            Object ritual = unpackFaRitual(recipe);
-            var level = Minecraft.getInstance().level;
-            if (level == null) {
-                RsiCore.LOGGER.warn("[RSI-JEI-Mixin] FA ritual ID: Minecraft.level is null");
-                return null;
-            }
-
-            Optional<?> optKey;
-            try {
-                @SuppressWarnings({"unchecked", "rawtypes"})
-                var registry = (Registry) getFaRegistry(level);
-                if (registry == null) return null;
-
-                // 1. Identity match via registry.getKey() (like betterjei)
-                ResourceLocation key = registry.getKey(ritual);
-                if (key != null) return key;
-
-                // 2. getResourceKey() fallback
-                optKey = registry.getResourceKey(ritual);
-                if (optKey.isPresent()) {
-                    return ((ResourceKey<?>) optKey.get()).location();
-                }
-
-                // 3. Build fingerprint cache on first use, then lookup
-                ensureFaFingerprintCache(registry);
-                String fp = buildFaFingerprint(ritual);
-                ResourceLocation cached = faFingerprintCache.get(fp);
-                if (cached != null) return cached;
-
-                // 4. Per-call direct field comparison (handles wrapper/clone objects
-                //    whose Ingredient.getItems() order differs from the cache entry)
-                ResourceLocation fallback = faFingerprintMatch(registry, ritual);
-                if (fallback != null) return fallback;
-
-                RsiCore.LOGGER.warn("[RSI-JEI-Mixin] FA ritual not found ({} entries, fp={})",
-                        registry.keySet().size(), fp);
-            } catch (Exception e) {
-                RsiCore.LOGGER.warn("[RSI-JEI-Mixin] FA registry access failed", e);
-                // Fallback: try per-call fingerprint match with whatever registry we have
-                return faFingerprintMatch(null, ritual);
-            }
-        } catch (Exception e) {
-            RsiCore.LOGGER.warn("[RSI-JEI-Mixin] FA ritual ID lookup failed", e);
-        }
-        return null;
+        var level = Minecraft.getInstance().level;
+        if (level == null) return null;
+        Registry<Object> registry = getFaRegistry(level);
+        return registry == null ? null : resolveRitual(registry, recipe);
     }
 
-    @SuppressWarnings({"unchecked", "rawtypes"})
-    private static void ensureFaFingerprintCache(Registry registry) {
-        if (faCacheBuilt) return;
-
+    static ResourceLocation resolveRitual(Registry<Object> registry, Object recipe) {
+        Object ritual = unpackFaRitual(recipe);
         try {
-            int skipped = 0;
-            int failed = 0;
-            for (Object rawEntry : registry.entrySet()) {
-                    Map.Entry<?, ?> entry = (Map.Entry<?, ?>) rawEntry;
-                try {
-                    var key = (ResourceKey<?>) entry.getKey();
-                    Object value = entry.getValue();
-                    if (value == null || !FAReflection.ritualClass.isInstance(value)) {
-                        skipped++;
-                        continue;
-                    }
-                    String fp = buildFaFingerprint(value);
-                    if (fp != null && !fp.isEmpty()) {
-                        faFingerprintCache.put(fp, key.location());
-                    } else {
-                        failed++;
-                    }
-                } catch (Exception e) {
-                    failed++;
-                    RsiCore.LOGGER.debug("[RSI-JEI-Mixin] FA cache entry failed", e);
-                }
-            }
-            faCacheBuilt = true;
-            RsiCore.LOGGER.debug("[RSI-JEI-Mixin] FA fingerprint cache built: {} entries (skipped={} failed={})",
-                    faFingerprintCache.size(), skipped, failed);
-        } catch (Exception e) {
-            RsiCore.LOGGER.warn("[RSI-JEI-Mixin] FA fingerprint cache build failed", e);
+            ResourceLocation key = registry.getKey(ritual);
+            if (key != null) return key;
+            var optKey = registry.getResourceKey(ritual);
+            if (optKey.isPresent()) return optKey.get().location();
+
+            String fp = buildFaFingerprint(ritual);
+            ResourceLocation cached = fp.isEmpty() ? null : fingerprintIndex(registry).get(fp);
+            if (cached != null) return cached;
+        } catch (Exception | LinkageError failure) {
+            RsiCore.LOGGER.debug("[RSI-JEI-Mixin] 仪式键查询失败，尝试按结果匹配", failure);
         }
+        return faFingerprintMatch(registry, ritual);
     }
 
-    /** Build a fingerprint string matching betterjei's format for uniqueness. */
+    private static Map<String, ResourceLocation> fingerprintIndex(Registry<Object> registry) {
+        Fingerprints cached = fingerprints;
+        if (cached != null && cached.registry().get() == registry) return cached.ids();
+        Class<?> ritualType = FAReflection.ritualClass;
+        if (ritualType == null) return Map.of();
+        Map<String, ResourceLocation> ids = new HashMap<>();
+        for (var entry : registry.entrySet()) {
+            if (!ritualType.isInstance(entry.getValue())) continue;
+            String fp = buildFaFingerprint(entry.getValue());
+            if (fp.isEmpty()) continue;
+            // 同一指纹可能有不同产物，交给结果匹配，不能由遍历顺序决定配方。
+            ids.put(fp, ids.containsKey(fp) ? null : entry.getKey().location());
+        }
+        fingerprints = new Fingerprints(new WeakReference<>(registry), ids);
+        return ids;
+    }
+
+    /** 构造仪式指纹字符串，用于快速反查注册表键。 */
     private static String buildFaFingerprint(Object ritual) {
         try {
             StringBuilder sb = new StringBuilder();
-            Class<?> c = ritual.getClass();
+            RitualAccessor ritualAccessor = RITUAL_ACCESSORS.get(ritual.getClass());
+            if (ritualAccessor.essences() == null || ritualAccessor.mainIngredient() == null
+                    || ritualAccessor.inputs() == null) {
+                return "";
+            }
 
-            // Essences: all 4 ints
-            Object essences = c.getMethod("essences").invoke(ritual);
+            Object essences = ritualAccessor.essences().invoke(ritual);
             if (essences != null) {
-                Class<?> ec = essences.getClass();
+                EssenceAccessor essenceAccessor = ESSENCE_ACCESSORS.get(essences.getClass());
+                if (!essenceAccessor.complete()) return "";
                 sb.append("E=")
-                  .append(ec.getMethod("aureal").invoke(essences)).append(',')
-                  .append(ec.getMethod("souls").invoke(essences)).append(',')
-                  .append(ec.getMethod("blood").invoke(essences)).append(',')
-                  .append(ec.getMethod("experience").invoke(essences))
+                  .append(essenceAccessor.aureal().invoke(essences)).append(',')
+                  .append(essenceAccessor.souls().invoke(essences)).append(',')
+                  .append(essenceAccessor.blood().invoke(essences)).append(',')
+                  .append(essenceAccessor.experience().invoke(essences))
                   .append('|');
             }
 
-            // Main ingredient: first matching item's registry name
-            Object mainIng = c.getMethod("mainIngredient").invoke(ritual);
+            Object mainIng = ritualAccessor.mainIngredient().invoke(ritual);
             if (mainIng instanceof Ingredient ing) {
                 ItemStack[] items = ing.getItems();
                 if (items.length > 0) {
-                    ResourceLocation itemId = BuiltInRegistries.ITEM.getKey(
-                            items[0].getItem());
+                    ResourceLocation itemId = BuiltInRegistries.ITEM.getKey(items[0].getItem());
                     sb.append("M=").append(itemId != null ? itemId : "?").append('|');
                 }
             }
 
-            // All inputs: ingredient first item + amount
-            @SuppressWarnings("unchecked")
-            List<?> inputs = (List<?>) c.getMethod("inputs").invoke(ritual);
+            List<?> inputs = (List<?>) ritualAccessor.inputs().invoke(ritual);
             if (inputs != null) {
                 for (int i = 0; i < inputs.size(); i++) {
                     Object ri = inputs.get(i);
-                    Class<?> ric = ri.getClass();
-                    Ingredient ing = (Ingredient) ric.getMethod("ingredient").invoke(ri);
-                    int amt = (int) ric.getMethod("amount").invoke(ri);
+                    if (ri == null) return "";
+                    InputAccessor inputAccessor = INPUT_ACCESSORS.get(ri.getClass());
+                    if (inputAccessor.ingredient() == null || inputAccessor.amount() == null
+                            || !(inputAccessor.ingredient().invoke(ri) instanceof Ingredient ing)) return "";
+                    int amt = (int) inputAccessor.amount().invoke(ri);
                     ItemStack[] items = ing.getItems();
                     String itemName = items.length > 0
                             ? String.valueOf(BuiltInRegistries.ITEM.getKey(items[0].getItem()))
@@ -164,126 +179,132 @@ final class JeiForbiddenRitualIdentity {
         }
     }
 
-    /** Get FA ritual registry, with Forge RegistryManager fallback (like betterjei). */
-    private static Registry<?> getFaRegistry(ClientLevel level) {
+    /** 优先读取当前世界注册表，缺失时取 Forge 注册表的原版包装。 */
+    private static Registry<Object> getFaRegistry(ClientLevel level) {
+        ResourceKey<Registry<Object>> key = resolveRitualRegistryKey();
+        if (key == null) return null;
         try {
-            Field f = FAReflection.faRegistriesClass.getField("RITUAL");
-            Object regKey = f.get(null);
-            @SuppressWarnings({"unchecked", "rawtypes"})
-            var key = (ResourceKey<? extends Registry<?>>) regKey;
-            return level.registryAccess().registryOrThrow(key);
-        } catch (Exception e1) {
-            RsiCore.LOGGER.debug("[RSI-JEI-Mixin] FA registryOrThrow failed, trying RegistryManager", e1);
-            try {
-                Class<?> rmClass = Class.forName("net.minecraftforge.registries.RegistryManager");
-                Field activeField = rmClass.getField("ACTIVE");
-                Object active = activeField.get(null);
-                for (Method m : active.getClass().getMethods()) {
-                    if (m.getName().equals("getRegistry") && m.getParameterCount() == 1) {
-                        m.setAccessible(true);
-                        Field f = FAReflection.faRegistriesClass.getField("RITUAL");
-                        Object key = f.get(null);
-                        Object reg = m.invoke(active, key);
-                        if (reg instanceof Registry<?> r) return r;
-                    }
-                }
-            } catch (Exception e2) {
-                RsiCore.LOGGER.warn("[RSI-JEI-Mixin] FA RegistryManager fallback also failed", e2);
-            }
+            return level.registryAccess().registry(key).orElseGet(() -> GameData.getWrapper(key, Lifecycle.stable()));
+        } catch (RuntimeException | LinkageError failure) {
+            RsiCore.LOGGER.debug("[RSI-JEI-Mixin] 无法获取仪式注册表", failure);
+            return null;
         }
-        return null;
     }
 
-    /**
-     * Per-call fingerprint match as last-resort fallback.
-     * Compares essences + result data directly, bypassing broken RitualResult.equals().
-     */
-    @SuppressWarnings({"unchecked", "rawtypes"})
-    private static ResourceLocation faFingerprintMatch(
-            Registry registry, Object target) {
+    @SuppressWarnings("unchecked")
+    private static ResourceKey<Registry<Object>> resolveRitualRegistryKey() {
+        var cached = cachedRitualRegistryKey;
+        if (cached != null) return cached;
+        Class<?> registries = FAReflection.faRegistriesClass;
+        if (registries == null) return null;
         try {
-            Method essencesM = FAReflection.ritualClass.getMethod("essences");
-            Method resultM = FAReflection.ritualClass.getMethod("result");
-            Method inputsM = FAReflection.ritualClass.getMethod("inputs");
-            Method aurealM = FAReflection.essencesDefinitionClass.getMethod("aureal");
-            Method soulsM  = FAReflection.essencesDefinitionClass.getMethod("souls");
-            Method bloodM  = FAReflection.essencesDefinitionClass.getMethod("blood");
-            Method expM    = FAReflection.essencesDefinitionClass.getMethod("experience");
+            Field field = registries.getField("RITUAL");
+            if (!(field.get(null) instanceof ResourceKey<?> key)) return null;
+            return cachedRitualRegistryKey = (ResourceKey<Registry<Object>>) key;
+        } catch (ReflectiveOperationException | LinkageError failure) {
+            RsiCore.LOGGER.debug("[RSI-JEI-Mixin] 无法获取仪式注册表键", failure);
+            return null;
+        }
+    }
 
-            Object targetResult = resultM.invoke(target);
-            Object targetEssences = essencesM.invoke(target);
-            List<?> targetInputs = (List<?>) inputsM.invoke(target);
-            int targetInputCount = targetInputs != null ? targetInputs.size() : 0;
-            int ta = (int) aurealM.invoke(targetEssences);
-            int ts = (int) soulsM.invoke(targetEssences);
-            int tb = (int) bloodM.invoke(targetEssences);
-            int te = (int) expM.invoke(targetEssences);
-
-            // If registry is null, try to get it now
-            if (registry == null) {
-                var level = Minecraft.getInstance().level;
-                if (level == null) return null;
-                registry = getFaRegistry(level);
-                if (registry == null) return null;
+    /** 直接按精华数值与结果字段兜底匹配，避开损坏的 RitualResult.equals 实现。 */
+    private static ResourceLocation faFingerprintMatch(Registry<Object> registry, Object target) {
+        if (FAReflection.ritualClass == null || FAReflection.essencesDefinitionClass == null
+                || !FAReflection.ritualClass.isInstance(target)) return null;
+        try {
+            RitualAccessor ritualAccessor = RITUAL_ACCESSORS.get(FAReflection.ritualClass);
+            EssenceAccessor essenceAccessor = ESSENCE_ACCESSORS.get(FAReflection.essencesDefinitionClass);
+            if (ritualAccessor.essences() == null || ritualAccessor.result() == null
+                    || ritualAccessor.inputs() == null || !essenceAccessor.complete()) {
+                return null;
             }
 
-            for (Object key : registry.keySet()) {
-                Object candidate = registry.get((ResourceKey<?>) key);
-                if (candidate == null || !FAReflection.ritualClass.isInstance(candidate)) continue;
+            Object targetResult = ritualAccessor.result().invoke(target);
+            Object targetEssences = ritualAccessor.essences().invoke(target);
+            List<?> targetInputs = (List<?>) ritualAccessor.inputs().invoke(target);
+            int targetInputCount = targetInputs != null ? targetInputs.size() : 0;
+            if (targetEssences == null || targetResult == null) return null;
+            int ta = (int) essenceAccessor.aureal().invoke(targetEssences);
+            int ts = (int) essenceAccessor.souls().invoke(targetEssences);
+            int tb = (int) essenceAccessor.blood().invoke(targetEssences);
+            int te = (int) essenceAccessor.experience().invoke(targetEssences);
 
-                Object candResult = resultM.invoke(candidate);
-                Object candEssences = essencesM.invoke(candidate);
+            Class<?> createItem = FAReflection.createItemResultClass;
+            Class<?> upgradeTier = FAReflection.upgradeTierResultClass;
+            boolean item = createItem != null && createItem.isInstance(targetResult);
+            if (!item && (upgradeTier == null || !upgradeTier.isInstance(targetResult))) return null;
+            Class<?> resultType = item ? createItem : upgradeTier;
+            ResultAccessor result = RESULT_ACCESSORS.get(resultType);
+            if (item ? result.getResult() == null
+                    : result.getRequiredTier() == null || result.getUpgradedTier() == null) return null;
+            ResourceLocation match = null;
+            for (var entry : registry.entrySet()) {
+                Object candidate = entry.getValue();
+                if (!FAReflection.ritualClass.isInstance(candidate)) continue;
 
-                if ((int) aurealM.invoke(candEssences) != ta) continue;
-                if ((int) soulsM.invoke(candEssences)  != ts) continue;
-                if ((int) bloodM.invoke(candEssences)  != tb) continue;
-                if ((int) expM.invoke(candEssences)    != te) continue;
+                Object candResult = ritualAccessor.result().invoke(candidate);
+                Object candEssences = ritualAccessor.essences().invoke(candidate);
 
-                List<?> candInputs = (List<?>) inputsM.invoke(candidate);
+                if (candEssences == null || !resultType.isInstance(candResult)) continue;
+                if ((int) essenceAccessor.aureal().invoke(candEssences) != ta) continue;
+                if ((int) essenceAccessor.souls().invoke(candEssences) != ts) continue;
+                if ((int) essenceAccessor.blood().invoke(candEssences) != tb) continue;
+                if ((int) essenceAccessor.experience().invoke(candEssences) != te) continue;
+
+                List<?> candInputs = (List<?>) ritualAccessor.inputs().invoke(candidate);
                 if ((candInputs != null ? candInputs.size() : 0) != targetInputCount) continue;
 
-                if (FAReflection.createItemResultClass.isInstance(targetResult)
-                        && FAReflection.createItemResultClass.isInstance(candResult)) {
-                    Method getResultM =
-                            FAReflection.createItemResultClass.getMethod("getResult");
-                    ItemStack targetOut = (ItemStack) getResultM.invoke(targetResult);
-                    ItemStack candOut = (ItemStack) getResultM.invoke(candResult);
-                    if (ItemStack.isSameItemSameTags(targetOut, candOut)) {
-                        return ((ResourceKey<?>) key).location();
-                    }
-                } else if (FAReflection.upgradeTierResultClass.isInstance(targetResult)
-                        && FAReflection.upgradeTierResultClass.isInstance(candResult)) {
-                    Method getReqM =
-                            FAReflection.upgradeTierResultClass.getMethod("getRequiredTier");
-                    Method getUpM =
-                            FAReflection.upgradeTierResultClass.getMethod("getUpgradedTier");
-                    if ((int) getReqM.invoke(targetResult) == (int) getReqM.invoke(candResult)
-                            && (int) getUpM.invoke(targetResult) == (int) getUpM.invoke(candResult)) {
-                        return ((ResourceKey<?>) key).location();
-                    }
+                if (item) {
+                    ItemStack targetOut = (ItemStack) result.getResult().invoke(targetResult);
+                    ItemStack candOut = (ItemStack) result.getResult().invoke(candResult);
+                    if (targetOut == null || candOut == null || !ItemStack.isSameItemSameTags(targetOut, candOut)) continue;
+                } else if ((int) result.getRequiredTier().invoke(targetResult) != (int) result.getRequiredTier().invoke(candResult)
+                        || (int) result.getUpgradedTier().invoke(targetResult) != (int) result.getUpgradedTier().invoke(candResult)) {
+                    continue;
                 }
+                if (match != null) return null;
+                match = entry.getKey().location();
             }
+            return match;
         } catch (Exception e) {
             RsiCore.LOGGER.warn("[RSI-JEI-Mixin] FA fingerprint match failed", e);
         }
         return null;
     }
 
-    /** Extract the underlying {@code Ritual} from a JEI display wrapper if present. */
+    /** 从 JEI 包装对象中解包底层的 Ritual 实例。 */
     private static Object unpackFaRitual(Object obj) {
-        String name = obj.getClass().getName();
-        if (!name.startsWith("com.stal111.forbidden_arcanus")) return obj;
-        // Try getRitual() first, then ritual() for Java Records
-        for (String methodName : new String[]{"getRitual", "ritual"}) {
+        if (FAReflection.ritualClass != null && FAReflection.ritualClass.isInstance(obj)) return obj;
+        for (Method method : UNPACK_METHODS.get(obj.getClass())) {
+            if (method == null) continue;
             try {
-                Method m = obj.getClass().getMethod(methodName);
-                Object inner = m.invoke(obj);
-                if (inner != null
-                        && inner.getClass().getName().startsWith("com.stal111.forbidden_arcanus")) {
-                    return inner;
-                }
-            } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-JEI-Mixin] ritual method probe failed", e); }
+                Object inner = method.invoke(obj);
+                if (inner != null && (FAReflection.ritualClass != null ? FAReflection.ritualClass.isInstance(inner)
+                        : inner.getClass().getName().startsWith(FA_PACKAGE_PREFIX))) return inner;
+            } catch (ReflectiveOperationException failure) {
+                RsiCore.LOGGER.debug("[RSI-JEI-Mixin] 无法解包仪式", failure);
+            }
         }
         return obj;
     }
+
+    private static Method findPublicMethod(Class<?> type, String name) {
+        try {
+            return type.getMethod(name);
+        } catch (NoSuchMethodException | LinkageError ignored) {
+            return null;
+        }
+    }
+
+    private record RitualAccessor(Method essences, Method mainIngredient, Method inputs, Method result) {}
+
+    private record EssenceAccessor(Method aureal, Method souls, Method blood, Method experience) {
+        boolean complete() {
+            return aureal != null && souls != null && blood != null && experience != null;
+        }
+    }
+
+    private record InputAccessor(Method ingredient, Method amount) {}
+
+    private record ResultAccessor(Method getResult, Method getRequiredTier, Method getUpgradedTier) {}
 }
