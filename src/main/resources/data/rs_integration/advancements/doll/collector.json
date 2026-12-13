@@ -1,0 +1,17 @@
+{
+  "parent": "rs_integration:skip_life",
+  "display": {
+    "icon": { "item": "minecraft:anvil" },
+    "title": { "translate": "advancement.rs_integration.doll.collector.title" },
+    "description": { "translate": "advancement.rs_integration.doll.collector.description" },
+    "frame": "goal",
+    "show_toast": true,
+    "announce_to_chat": false
+  },
+  "criteria": {
+    "normal": { "trigger": "minecraft:impossible" },
+    "upside_down": { "trigger": "minecraft:impossible" },
+    "mini": { "trigger": "minecraft:impossible" },
+    "big": { "trigger": "minecraft:impossible" }
+  }
+}

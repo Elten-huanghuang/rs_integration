@@ -16,6 +16,7 @@ import com.huanghuang.rsintegration.util.CuriosAccess;
 import io.netty.buffer.Unpooled;
 import net.minecraft.advancements.Advancement;
 import net.minecraft.advancements.AdvancementProgress;
+import net.minecraft.advancements.critereon.DeserializationContext;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -57,6 +58,7 @@ import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.storage.loot.LootDataManager;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
@@ -72,6 +74,7 @@ import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.ForgeRegistry;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import top.theillusivec4.curios.api.CuriosApi;
@@ -84,6 +87,7 @@ import javax.imageio.ImageIO;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -371,7 +375,7 @@ class DollBlockTest extends BootstrapTest {
     @Test void commonDollClassesRemainDedicatedServerAndNoCuriosSafe() throws IOException {
         for (Class<?> c : List.of(DecorativeDollBlock.class, DollBlock.class, DollBlockItem.class, DollBlockEntity.class, DollRegistry.class, DollLaughAnimation.class,
                 DollDisplayStyle.class, DollFlight.class, DollFlightSync.class, DollPlayerSync.class, DollWardenVision.class, DollVisionUnlock.class, DollVisionSync.class,
-                DollTitle.class, DollTitles.class, DollTitles.Update.class)) {
+                DollTitle.class, DollTitles.class, DollTitles.Update.class, DollAdvancements.class)) {
             String bc = readBytecodeConstants(c);
             assertFalse(bc.contains("net/minecraft/client/"), c.getSimpleName()); assertFalse(bc.contains("top/theillusivec4/curios/"), c.getSimpleName());
         }
@@ -485,6 +489,92 @@ class DollBlockTest extends BootstrapTest {
         }
     }
 
+    @Nested class DollProgress {
+        private final ServerPlayer player = mock(ServerPlayer.class);
+        private final PlayerAdvancements awards = mock(PlayerAdvancements.class);
+        private final Map<DollTitle, AdvancementProgress> progress = new HashMap<>();
+
+        @BeforeEach void loadTree() throws IOException {
+            MinecraftServer server = mock(MinecraftServer.class, RETURNS_DEEP_STUBS);
+            RsiTestKit.setField(player, "server", server);
+            when(player.getPersistentData()).thenReturn(new CompoundTag());
+            when(player.getAdvancements()).thenReturn(awards);
+            when(player.isAlive()).thenReturn(true);
+            var root = ResourceLocation.fromNamespaceAndPath("rs_integration", "skip_life");
+            Map<ResourceLocation, Advancement> tree = new HashMap<>();
+            tree.put(root, Advancement.Builder.advancement().build(root));
+            var loot = new LootDataManager();
+            for (DollTitle title : DollTitle.TIERS) {
+                var id = title.advancementId();
+                var json = readJson("data/rs_integration/advancements/" + id.getPath() + ".json");
+                // 单测环境不加载模组列表，单独检查 Curios 条件，再用原版解析进度。
+                if (title == DollTitle.COLLECTOR) assertFalse(json.has("conditions"));
+                else assertEquals("curios", json.remove("conditions").getAsJsonArray().get(0)
+                        .getAsJsonObject().get("modid").getAsString());
+                var builder = Advancement.Builder.fromJson(json, new DeserializationContext(id, loot));
+                assertTrue(builder.canBuild(tree::get), id.toString());
+                Advancement node = builder.build(id);
+                tree.put(id, node);
+                when(server.getAdvancements().getAdvancement(id)).thenReturn(node);
+                var state = new AdvancementProgress();
+                state.update(node.getCriteria(), node.getRequirements());
+                progress.put(title, state);
+                when(awards.award(eq(node), anyString())).thenAnswer(call -> state.grantProgress(call.getArgument(1)));
+            }
+        }
+
+        @Test void inventoryCountsEachStyleOnceWithoutCurios() {
+            try (var curios = mockStatic(CuriosAccess.class)) {
+                var stack = new ItemStack(dollItem);
+                for (String name : List.of("普通", "Dinnerbone", "Mini", "迷你")) {
+                    stack.setHoverName(Component.literal(name));
+                    dollItem.inventoryTick(stack, null, player, 0, false);
+                }
+                var collection = progress.get(DollTitle.COLLECTOR);
+                assertEquals("3/4", collection.getProgressText());
+                verify(awards, times(1)).award(any(), eq("mini"));
+                stack.setHoverName(Component.literal("Big"));
+                dollItem.inventoryTick(stack, null, player, 0, false);
+                assertTrue(collection.isDone());
+                assertFalse(progress.get(DollTitle.FAMILY).isDone());
+            }
+        }
+
+        @Test void loginRestoresPartialCollectionAndVisionBeforeTitlesExisted() {
+            DollVisionUnlock.markUnlocked(player.getPersistentData());
+            DollTitles.collect(DollTitle.saved(player), new ItemStack(dollItem).setHoverName(Component.literal("Big")));
+            try (var curios = mockStatic(CuriosAccess.class)) {
+                DollTitles.onLogin(new PlayerEvent.PlayerLoggedInEvent(player));
+            }
+            assertTrue(progress.get(DollTitle.FAMILY).isDone());
+            assertTrue(progress.get(DollTitle.WATCH).isDone());
+            assertEquals("1/4", progress.get(DollTitle.COLLECTOR).getProgressText());
+            assertFalse(progress.get(DollTitle.TRAVELER).isDone());
+            assertFalse(progress.get(DollTitle.LEADER).isDone());
+        }
+
+        @Test void lastWornStyleFinishesCollectionAndChallengeWithoutDuplicateTitleToast() {
+            var saved = DollTitle.saved(player);
+            saved.putInt(DollTitle.NOTIFIED, DollTitle.FAMILY.bit | DollTitle.TRAVELER.bit);
+            for (String name : List.of("普通", "Mini", "Big")) {
+                DollTitles.collect(saved, new ItemStack(dollItem).setHoverName(Component.literal(name)));
+            }
+            DollAdvancements.restore(player);
+            assertTrue(progress.get(DollTitle.TRAVELER).isDone());
+            assertFalse(progress.get(DollTitle.LEADER).isDone());
+            DollVisionUnlock.markUnlocked(player.getPersistentData());
+            var worn = new ItemStack(dollItem).setHoverName(Component.literal("Dinnerbone"));
+            try (var network = mockStatic(PacketRegistrar.class)) {
+                DollTitles.refresh(player, true, worn, true, false);
+                assertTrue(progress.values().stream().allMatch(AdvancementProgress::isDone));
+                var state = new DollTitles.State(DollTitle.unlocks(true, true, 15), 15, DollTitle.AUTO);
+                network.verify(() -> PacketRegistrar.sendToPlayer(player, new DollTitles.Update(state, 0)));
+            } finally {
+                DollTitles.onLogout(new PlayerEvent.PlayerLoggedOutEvent(player));
+            }
+        }
+    }
+
     @Nested class Titles {
         @Test void manualChoiceSurvivesHigherUnlocksAndRejectsLockedTiers() {
             CompoundTag saved = new CompoundTag();
@@ -579,6 +669,8 @@ class DollBlockTest extends BootstrapTest {
             MinecraftServer server = mock(MinecraftServer.class, RETURNS_DEEP_STUBS);
             RsiTestKit.setField(player, "server", server);
             Advancement elytra = mock(Advancement.class);
+            // 模拟数据包移除玩偶进度，仍应收到一次原有头衔提示。
+            when(server.getAdvancements().getAdvancement(any())).thenReturn(null);
             when(server.getAdvancements().getAdvancement(ResourceLocation.fromNamespaceAndPath("minecraft", "end/elytra")))
                     .thenReturn(elytra);
             PlayerAdvancements progress = mock(PlayerAdvancements.class, RETURNS_DEEP_STUBS);

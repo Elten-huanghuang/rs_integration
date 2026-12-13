@@ -41,6 +41,10 @@ public enum DollTitle {
         return KEY + id;
     }
 
+    ResourceLocation advancementId() {
+        return ResourceLocation.fromNamespaceAndPath(RsiCore.MOD_ID, "doll/" + id);
+    }
+
     public Component label() {
         if (bit == 0) return Component.translatable(key());
         return Component.translatable(key()).withStyle(s -> s.withFont(font).withColor(0xffffff)

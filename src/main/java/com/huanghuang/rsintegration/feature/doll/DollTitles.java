@@ -58,14 +58,15 @@ public final class DollTitles {
     }
 
     static void collect(ServerPlayer player, ItemStack stack) {
-        if (!CuriosAccess.isPresent()) return;
-        collect(DollTitle.saved(player), stack);
+        DollAdvancements.awardStyles(player, collect(DollTitle.saved(player), stack));
     }
 
-    static void collect(CompoundTag saved, ItemStack stack) {
+    /** 背包和头饰共用同一份记录，只返回本次新收集的形态。 */
+    static int collect(CompoundTag saved, ItemStack stack) {
         int old = saved.getInt(DollTitle.STYLES);
         int styles = old | (1 << DollDisplayStyle.fromStack(stack).ordinal());
         if (old != styles) saved.putInt(DollTitle.STYLES, styles);
+        return styles & ~old;
     }
 
     private static void select(ServerPlayer player, Select packet) {
@@ -98,7 +99,7 @@ public final class DollTitles {
         int newlyUnlocked = 0;
         if (!activeDoll.isEmpty()) {
             CompoundTag saved = DollTitle.saved(player);
-            collect(saved, activeDoll);
+            DollAdvancements.awardStyles(player, collect(saved, activeDoll));
             int styles = saved.getInt(DollTitle.STYLES);
             int mask = unlocked(player, hasElytra, styles);
             next = new State(mask, styles, DollTitle.choice(saved));
@@ -106,6 +107,7 @@ public final class DollTitles {
             newlyUnlocked = mask & ~notified;
             if (newlyUnlocked != 0) {
                 saved.putInt(DollTitle.NOTIFIED, notified | mask);
+                newlyUnlocked = DollAdvancements.awardTitles(player, newlyUnlocked);
             }
         }
         if (!force && previous.equals(next)) return;
@@ -137,7 +139,10 @@ public final class DollTitles {
 
     @SubscribeEvent
     public static void onLogin(PlayerEvent.PlayerLoggedInEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) refresh(player, true);
+        if (event.getEntity() instanceof ServerPlayer player) {
+            DollAdvancements.restore(player);
+            refresh(player, true);
+        }
     }
 
     @SubscribeEvent

@@ -1,0 +1,17 @@
+{
+  "parent": "rs_integration:doll/family",
+  "conditions": [
+    { "type": "forge:mod_loaded", "modid": "curios" }
+  ],
+  "display": {
+    "icon": { "item": "minecraft:elytra" },
+    "title": { "translate": "advancement.rs_integration.doll.traveler.title" },
+    "description": { "translate": "advancement.rs_integration.doll.traveler.description" },
+    "frame": "goal",
+    "show_toast": true,
+    "announce_to_chat": false
+  },
+  "criteria": {
+    "unlocked": { "trigger": "minecraft:impossible" }
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "parent": "rs_integration:skip_life",
+  "conditions": [
+    { "type": "forge:mod_loaded", "modid": "curios" }
+  ],
+  "display": {
+    "icon": { "item": "rs_integration:huang_love_doll" },
+    "title": { "translate": "advancement.rs_integration.doll.family.title" },
+    "description": { "translate": "advancement.rs_integration.doll.family.description" },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": false
+  },
+  "criteria": {
+    "unlocked": { "trigger": "minecraft:impossible" }
+  }
+}
