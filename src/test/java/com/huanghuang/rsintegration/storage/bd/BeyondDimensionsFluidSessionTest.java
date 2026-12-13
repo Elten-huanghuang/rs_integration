@@ -3,6 +3,7 @@ package com.huanghuang.rsintegration.storage.bd;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.ModItems;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
+import com.huanghuang.rsintegration.reflection.probes.BeyondDimensionsReflection;
 import com.huanghuang.rsintegration.storage.StorageBackendId;
 import com.huanghuang.rsintegration.storage.StorageDiagnosticCode;
 import com.huanghuang.rsintegration.storage.StorageFluidKey;
@@ -158,6 +159,22 @@ class BeyondDimensionsFluidSessionTest extends BootstrapTest {
         assertFalse(session.extractExact(player, session.itemKey(FluidTokenItem.token(water)),
                 (long) Integer.MAX_VALUE + 1, false).complete());
         assertEquals(2000, count(water));
+    }
+
+    @Test void incompatibleKeyFailsBeforeAnyNativeMutation() {
+        FluidStack water = water("wrong-key", 750);
+        StorageFluidKey key = StorageFluidKey.fromStack(BD, water);
+        ItemStack stack = new ItemStack(Items.STICK);
+        var itemKey = session.itemKey(stack);
+        try (var bridge = mockStatic(BeyondDimensionsReflection.class)) {
+            bridge.when(() -> BeyondDimensionsReflection.fluidKey(any(FluidStack.class))).thenReturn(new Object());
+            bridge.when(() -> BeyondDimensionsReflection.itemKey(any(ItemStack.class))).thenReturn(new Object());
+            assertEquals(StorageOperationStatus.FAILED, session.insertFluid(player, water, false).status());
+            assertEquals(StorageOperationStatus.FAILED, session.extractFluidExact(player, key, 750, false).status());
+            assertEquals(StorageOperationStatus.FAILED, session.insert(player, stack, false).status());
+            assertEquals(StorageOperationStatus.FAILED, session.extractExact(player, itemKey, 1, false).status());
+        }
+        assertTrue(storage.getStorage().isEmpty());
     }
 
     @Test void insertionThatThrowsAfterMutationDoesNotReturnAConfirmableRefund() {

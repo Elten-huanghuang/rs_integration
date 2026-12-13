@@ -35,11 +35,66 @@ public final class BeyondDimensionsSession implements StorageSession {
         BeyondDimensionsReflection.registerSessionFactory(BeyondDimensionsSession::new);
     }
 
+    private static final String ISTACK_KEY_CLASS = "com.wintercogs.beyonddimensions.api.storage.key.IStackKey";
+    private static final ClassValue<NetworkMethods> NETWORK_METHODS = new ClassValue<>() {
+        @Override
+        protected NetworkMethods computeValue(Class<?> type) {
+            return new NetworkMethods(findMethod(type, "getUnifiedStorage"), findMethod(type, "getId"));
+        }
+    };
+    private static final ClassValue<StorageMethods> STORAGE_METHODS = new ClassValue<>() {
+        @Override
+        protected StorageMethods computeValue(Class<?> type) {
+            Class<?> stackKeyType = resolveStackKeyClass(type.getClassLoader());
+            Method extract = stackKeyType == null ? null
+                    : findMethod(type, "extract", stackKeyType, long.class, boolean.class, boolean.class);
+            Method insert = stackKeyType == null ? null
+                    : findMethod(type, "insert", stackKeyType, long.class, boolean.class);
+            return new StorageMethods(findMethod(type, "getStorage"), stackKeyType, extract, insert);
+        }
+    };
+
+    private record NetworkMethods(Method getUnifiedStorage, Method getId) {}
+
+    private record StorageMethods(Method getStorage, Class<?> keyType, Method extract, Method insert) {
+        void checkKey(Object key) {
+            // 同名接口可能来自不同加载器。参数不匹配时尚未调用原生存储，不能记作写入结果未知。
+            if (keyType == null || !keyType.isInstance(key)) {
+                throw new IllegalArgumentException("次元存储键与后端接口不匹配");
+            }
+        }
+    }
+
+    private static Class<?> resolveStackKeyClass(ClassLoader loader) {
+        try {
+            return Class.forName(ISTACK_KEY_CLASS, false, loader);
+        } catch (ClassNotFoundException | LinkageError ignored) {
+            try {
+                return Class.forName(ISTACK_KEY_CLASS);
+            } catch (ClassNotFoundException | LinkageError fallbackIgnored) {
+                return null;
+            }
+        }
+    }
+
+    private static Method findMethod(Class<?> type, String name, Class<?>... params) {
+        try {
+            return type.getMethod(name, params);
+        } catch (NoSuchMethodException | LinkageError ignored) {
+            return null;
+        }
+    }
+
+    private static Method requireMethod(Method cached, Class<?> owner, String name) throws NoSuchMethodException {
+        if (cached == null) throw new NoSuchMethodException(owner.getName() + "." + name);
+        return cached;
+    }
+
     private static final Cache<String, Boolean> SKIPPED_ITEM_WARNINGS = CacheBuilder.newBuilder()
             .maximumSize(256).expireAfterWrite(1, TimeUnit.MINUTES).build();
     private final Object network;
     private final StorageReference reference;
-    /** Snapshot is scoped to one synchronous extraction operation only. */
+    /** 仅在单次同步提取作用域内复用的快照。 */
     private ExtractionSnapshotScope extractionSnapshotScope;
 
     private static final class ExtractionSnapshotScope {
@@ -86,7 +141,9 @@ public final class BeyondDimensionsSession implements StorageSession {
     }
 
     private Object storage() throws Exception {
-        return network.getClass().getMethod("getUnifiedStorage").invoke(network);
+        Method method = requireMethod(NETWORK_METHODS.get(network.getClass()).getUnifiedStorage(),
+                network.getClass(), "getUnifiedStorage");
+        return method.invoke(network);
     }
 
     @Override public StorageSnapshotResult snapshotItems(ServerPlayer player) {
@@ -99,7 +156,9 @@ public final class BeyondDimensionsSession implements StorageSession {
         if (!permission.allowedAccess()) return snapshotFailure(permission);
         try {
             Object nativeStorage = storage();
-            Object list = nativeStorage.getClass().getMethod("getStorage").invoke(nativeStorage);
+            Method getStorage = requireMethod(STORAGE_METHODS.get(nativeStorage.getClass()).getStorage(),
+                    nativeStorage.getClass(), "getStorage");
+            Object list = getStorage.invoke(nativeStorage);
             return StorageSnapshotResult.success(readSnapshot(reference.backendId(), list, itemTypes,
                     (stack, failure) -> warnSkippedItem(player, stack, failure)));
         } catch (Exception | LinkageError e) {
@@ -158,7 +217,7 @@ public final class BeyondDimensionsSession implements StorageSession {
             try {
                 itemKey = BeyondDimensionsItemKeys.fromStack(backendId, stack);
             } catch (IllegalArgumentException failure) {
-                // Exclude only unrepresentable identities, without changing native item NBT.
+                // 仅跳过无法表示的物品键，不改动原生物品 NBT。
                 skipped.accept(stack, failure);
                 continue;
             }
@@ -183,7 +242,9 @@ public final class BeyondDimensionsSession implements StorageSession {
             if (!BeyondDimensionsReflection.isCurrentNetwork(network, reference.networkId())) {
                 return StoragePermissionResult.unavailable();
             }
-            int networkId = ((Number) network.getClass().getMethod("getId").invoke(network)).intValue();
+            Method getId = requireMethod(NETWORK_METHODS.get(network.getClass()).getId(),
+                    network.getClass(), "getId");
+            int networkId = ((Number) getId.invoke(network)).intValue();
             return (BeyondDimensionsReflection.hasPlayerAccess(network, player)
                     || BeyondDimensionsReflection.hasBoundNetworkItem(player, networkId))
                     ? StoragePermissionResult.allowed() : StoragePermissionResult.denied();
@@ -262,14 +323,13 @@ public final class BeyondDimensionsSession implements StorageSession {
 
     private <T> T withExtractionSnapshotScope(ServerPlayer player, Supplier<T> action) {
         ExtractionSnapshotScope previous = extractionSnapshotScope;
-        // Nested matching may require item types absent from the outer snapshot.
+        // 嵌套匹配可能需要外层快照未覆盖的物品类型。
         ExtractionSnapshotScope scope = new ExtractionSnapshotScope(player);
         extractionSnapshotScope = scope;
         try {
             return action.get();
         } finally {
-            // A perform extraction may have mutated native storage. Never let
-            // this snapshot escape the synchronous operation boundary.
+            // 真实提取可能已改变原生存储状态，不能让该快照越出本次同步操作边界。
             scope.snapshot = null;
             extractionSnapshotScope = previous;
         }
@@ -296,7 +356,9 @@ public final class BeyondDimensionsSession implements StorageSession {
             nativeKey = FluidTokenItem.isToken(template)
                     ? BeyondDimensionsReflection.fluidKey(FluidTokenItem.fluid(template))
                     : BeyondDimensionsReflection.itemKey(template);
-            extract = nativeStorage.getClass().getMethod("extract", Class.forName("com.wintercogs.beyonddimensions.api.storage.key.IStackKey"), long.class, boolean.class, boolean.class);
+            StorageMethods methods = STORAGE_METHODS.get(nativeStorage.getClass());
+            extract = requireMethod(methods.extract(), nativeStorage.getClass(), "extract");
+            methods.checkKey(nativeKey);
         } catch (Exception | LinkageError e) {
             return StorageOperationResult.failedExtraction(mode(simulate), amount,
                     StorageOperationStatus.FAILED, List.of(), List.of(),
@@ -357,7 +419,9 @@ public final class BeyondDimensionsSession implements StorageSession {
             nativeKey = FluidTokenItem.isToken(stack)
                     ? BeyondDimensionsReflection.fluidKey(FluidTokenItem.fluid(stack))
                     : BeyondDimensionsReflection.itemKey(stack);
-            insert = storage.getClass().getMethod("insert", Class.forName("com.wintercogs.beyonddimensions.api.storage.key.IStackKey"), long.class, boolean.class);
+            StorageMethods methods = STORAGE_METHODS.get(storage.getClass());
+            insert = requireMethod(methods.insert(), storage.getClass(), "insert");
+            methods.checkKey(nativeKey);
         } catch (Exception | LinkageError e) {
             return StorageOperationResult.failedInsert(mode(simulate), stack,
                     StorageOperationStatus.FAILED, StorageDiagnosticCode.BACKEND_EXCEPTION);
@@ -415,8 +479,9 @@ public final class BeyondDimensionsSession implements StorageSession {
         }
         try {
             Object nativeStorage = storage();
-            Object entries = nativeStorage.getClass()
-                    .getMethod("getStorage").invoke(nativeStorage);
+            Method getStorage = requireMethod(STORAGE_METHODS.get(nativeStorage.getClass()).getStorage(),
+                    nativeStorage.getClass(), "getStorage");
+            Object entries = getStorage.invoke(nativeStorage);
             List<StoredFluid> fluids = new ArrayList<>();
             for (Object entry : (Iterable<?>) entries) {
                 Object key = BeyondDimensionsReflection.key(entry);
@@ -477,14 +542,9 @@ public final class BeyondDimensionsSession implements StorageSession {
             Object nativeStorage = storage();
             Object nativeKey = BeyondDimensionsReflection.fluidKey(
                     key.toStack(1));
-            Method extract = nativeStorage.getClass().getMethod(
-                    "extract",
-                    Class.forName(
-                            "com.wintercogs.beyonddimensions.api.storage.key.IStackKey"),
-                    long.class,
-                    boolean.class,
-                    boolean.class
-            );
+            StorageMethods methods = STORAGE_METHODS.get(nativeStorage.getClass());
+            Method extract = requireMethod(methods.extract(), nativeStorage.getClass(), "extract");
+            methods.checkKey(nativeKey);
             // 先限制实际扣量，保证取出的每一份流体都能放进有界回执。
             long request = Math.min(amount, StorageFluidChunks.MAX_AMOUNT_PER_CALL);
             Object got = extract.invoke(
@@ -551,13 +611,9 @@ public final class BeyondDimensionsSession implements StorageSession {
             FluidStack template = stack.copy();
             template.setAmount(1);
             nativeKey = BeyondDimensionsReflection.fluidKey(template);
-            insert = nativeStorage.getClass().getMethod(
-                    "insert",
-                    Class.forName(
-                            "com.wintercogs.beyonddimensions.api.storage.key.IStackKey"),
-                    long.class,
-                    boolean.class
-            );
+            StorageMethods methods = STORAGE_METHODS.get(nativeStorage.getClass());
+            insert = requireMethod(methods.insert(), nativeStorage.getClass(), "insert");
+            methods.checkKey(nativeKey);
         } catch (Exception | LinkageError failure) {
             return StorageFluidOperationResult.failedInsert(mode(simulate), stack,
                     StorageOperationStatus.FAILED, StorageDiagnosticCode.BACKEND_EXCEPTION);
@@ -618,11 +674,11 @@ public final class BeyondDimensionsSession implements StorageSession {
     }
 
     static StorageItemKey storedPayloadKey(StorageSnapshot snapshot, StorageItemKey requested) {
-        return snapshot.items().stream()
-                .map(StoredItem::key)
-                .filter(requested::equals)
-                .findFirst()
-                .orElse(requested);
+        for (StoredItem item : snapshot.items()) {
+            StorageItemKey candidate = item.key();
+            if (requested.equals(candidate)) return candidate;
+        }
+        return requested;
     }
 
     private static StorageSnapshotResult snapshotFailure(StoragePermissionResult permission) {
