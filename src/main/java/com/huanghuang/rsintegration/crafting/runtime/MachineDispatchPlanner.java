@@ -11,7 +11,7 @@ import net.minecraft.resources.ResourceLocation;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.function.Predicate;
 
@@ -36,13 +36,15 @@ public final class MachineDispatchPlanner {
                               boolean protectionRejected) {}
 
     public static List<BoundMachine> deduplicate(List<BoundMachine> machines) {
-        LinkedHashMap<MachineIdentity, BoundMachine> distinct = new LinkedHashMap<>();
+        if (machines.size() < 2) return machines;
+        var distinct = new HashSet<MachineIdentity>(machines.size() * 4 / 3 + 1);
+        var ordered = new ArrayList<BoundMachine>(machines.size());
         for (BoundMachine machine : machines) {
             MachineIdentity identity = new MachineIdentity(
                     machine.dim(), machine.pos().asLong(), machine.type());
-            distinct.putIfAbsent(identity, machine);
+            if (distinct.add(identity)) ordered.add(machine);
         }
-        return new ArrayList<>(distinct.values());
+        return ordered;
     }
 
     public static List<BoundMachine> frozenCandidates(List<BoundMachine> machines, @Nullable PhysicalRun run) {
@@ -62,11 +64,14 @@ public final class MachineDispatchPlanner {
     public static List<BoundMachine> filterUnleased(List<BoundMachine> machines,
                                              MachineLeaseRegistry leases,
                                              String logicalType) {
-        List<BoundMachine> available = new ArrayList<>();
+        if (machines.isEmpty() || leases.size() == 0) return machines;
+        if (machines.size() == 1) {
+            var machine = machines.get(0);
+            return leases.isLeased(machine.dim(), machine.pos(), logicalType) ? List.of() : machines;
+        }
+        List<BoundMachine> available = new ArrayList<>(machines.size());
         for (BoundMachine machine : machines) {
-            MachineLeaseRegistry.MachineKey key = new MachineLeaseRegistry.MachineKey(
-                    machine.dim(), machine.pos(), logicalType);
-            if (!leases.isLeased(key)) available.add(machine);
+            if (!leases.isLeased(machine.dim(), machine.pos(), logicalType)) available.add(machine);
         }
         return available;
     }

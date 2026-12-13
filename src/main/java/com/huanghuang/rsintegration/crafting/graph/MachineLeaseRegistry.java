@@ -25,8 +25,13 @@ public final class MachineLeaseRegistry {
 
         private static String normalizeLogicalType(String value) {
             String normalized = value.trim().toLowerCase(Locale.ROOT);
-            if (normalized.isEmpty() || normalized.chars().anyMatch(Character::isWhitespace)) {
+            if (normalized.isEmpty()) {
                 throw new IllegalArgumentException("logical machine type must be one stable token");
+            }
+            for (int i = 0; i < normalized.length(); i++) {
+                if (Character.isWhitespace(normalized.charAt(i))) {
+                    throw new IllegalArgumentException("logical machine type must be one stable token");
+                }
             }
             return normalized;
         }
@@ -84,6 +89,10 @@ public final class MachineLeaseRegistry {
 
     public synchronized boolean isLeased(MachineKey machine) {
         return leases.containsKey(machine);
+    }
+
+    public synchronized boolean isLeased(ResourceLocation dimension, BlockPos position, String logicalType) {
+        return !leases.isEmpty() && leases.containsKey(new MachineKey(dimension, position, logicalType));
     }
 
     /** 累计释放次数，单调递增；等待机器的执行链用它触发立即重试。 */

@@ -64,8 +64,9 @@ public final class RecipeDependencyCapture {
     private final Map<ContextInputKey, List<IngredientRef>> replacements = new HashMap<>();
     private final Map<ResourceKind, Set<ResourceLocation>> neededResources = new EnumMap<>(ResourceKind.class);
     private final ArrayDeque<ResourceLookup> pendingResources = new ArrayDeque<>();
-    private final Set<ResourceLocation> visitedRecipes = new LinkedHashSet<>();
-    private final Set<VariantKey> visitedVariants = new LinkedHashSet<>();
+    // 每个 ID 的首个变体随遍历顺序记录，仅碰到同 ID 的其他变体时才需要额外去重。
+    private final Map<ResourceLocation, RecipeNode> visitedRecipes = new LinkedHashMap<>();
+    private final Set<VariantKey> additionalVariants = new HashSet<>();
     private final Map<MaterialRef, List<RecipeNode>> captured = new LinkedHashMap<>();
     private ResourceLookup resource;
     private Iterator<RecipeNode> producers = Collections.emptyIterator();
@@ -108,8 +109,7 @@ public final class RecipeDependencyCapture {
             result = graph;
         } else {
             if (buildLocalIndex) indexBuckets = graph.recipesByOutput().entrySet().iterator();
-            visitedRecipes.add(targetId);
-            visitedVariants.add(new VariantKey(target));
+            visitedRecipes.put(targetId, target);
         }
     }
 
@@ -180,7 +180,7 @@ public final class RecipeDependencyCapture {
                 && (captureProducers != null || visitedRecipes.size() == graph.recipesById().size() && replacements.isEmpty())) {
             result = graph;
         } else {
-            recipeIds = visitedRecipes.iterator();
+            recipeIds = visitedRecipes.keySet().iterator();
         }
     }
 
@@ -194,9 +194,9 @@ public final class RecipeDependencyCapture {
 
     private void visitProducer(RecipeNode node) {
         if (node.output().kind() == resource.kind() && node.output().resourceId().equals(resource.id())
-                && (dynamicRoot == null || !node.recipeId().equals(targetId))
-                && visitedVariants.add(new VariantKey(node))) {
-            visitedRecipes.add(node.recipeId());
+                && (dynamicRoot == null || !node.recipeId().equals(targetId))) {
+            var first = visitedRecipes.putIfAbsent(node.recipeId(), node);
+            if (first != null && (first.equals(node) || !additionalVariants.add(new VariantKey(node)))) return;
             // 每个候选仍独立采集上下文、保留 ID。上一组依赖已遍历完，单选端口的资源序列相同即可复用。
             var next = inputsFor(node);
             if (!sameDependencies(previousInputs, next)) inputs = next.iterator();
@@ -225,12 +225,15 @@ public final class RecipeDependencyCapture {
             if (dynamicRoot != null && id.equals(targetId)) return;
             var canonical = graph.recipesById().get(id);
             if (canonical != null) selectedById.put(id, replaceInputs(canonical));
-            if (buildLocalIndex) {
+            if (published != null) {
+                if (canonical != null) selectedOutputs.add(canonical.output());
+                var additional = published.additionalOutputs(id);
+                if (!additional.isEmpty()) recipeOutputs = additional.iterator();
+            } else if (buildLocalIndex) {
                 if (canonical != null) selectedOutputs.add(canonical.output());
                 recipeOutputs = localOutputs.getOrDefault(id, Set.of()).iterator();
             } else {
-                recipeOutputs = (published != null ? published.outputs(graph, id)
-                        : PlanningLookupCache.recipeOutputs(graph, id)).iterator();
+                recipeOutputs = PlanningLookupCache.recipeOutputs(graph, id).iterator();
             }
         } else if (outputs == null) {
             outputs = selectedOutputs.iterator();
@@ -239,7 +242,7 @@ public final class RecipeDependencyCapture {
             if (frozenBuckets != null) {
                 addOutput(output, node);
                 selectedById.putIfAbsent(node.recipeId(), node);
-            } else if (visitedRecipes.contains(node.recipeId())
+            } else if (visitedRecipes.containsKey(node.recipeId())
                     && (dynamicRoot == null || !targetId.equals(node.recipeId()))) {
                 var selected = replaceInputs(node);
                 addOutput(output, selected);

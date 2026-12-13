@@ -128,8 +128,12 @@ public final class RecipeProducerIndex {
     Set<ResourceLocation> transitionOutputs() { return transitionOutputs; }
     boolean contains(RecipeNode node) { return nodes.contains(node); }
 
+    List<MaterialRef> additionalOutputs(ResourceLocation recipeId) {
+        return additionalOutputs.getOrDefault(recipeId, List.of());
+    }
+
     List<MaterialRef> outputs(ImmutableRecipeGraph graph, ResourceLocation recipeId) {
-        List<MaterialRef> additional = additionalOutputs.getOrDefault(recipeId, List.of());
+        List<MaterialRef> additional = additionalOutputs(recipeId);
         RecipeNode canonical = graph.recipesById().get(recipeId);
         if (canonical == null) return additional;
         if (additional.isEmpty()) return List.of(canonical.output());

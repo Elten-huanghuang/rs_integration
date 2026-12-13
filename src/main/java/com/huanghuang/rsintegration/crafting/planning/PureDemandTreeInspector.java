@@ -521,9 +521,7 @@ public final class PureDemandTreeInspector {
                         break;
                     }
                     sawProducer = true;
-                    if (producers.stream().anyMatch(producer ->
-                            producer.inputs().stream().noneMatch(ingredient ->
-                                    SelfAmplifyingRecipePolicy.isSelfInput(ingredient, wanted)))) {
+                    if (SelfAmplifyingRecipePolicy.hasForwardProducer(producers, wanted)) {
                         reverseOnly = false;
                         break;
                     }

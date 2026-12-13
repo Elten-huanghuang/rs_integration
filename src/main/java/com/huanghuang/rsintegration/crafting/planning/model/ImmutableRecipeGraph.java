@@ -427,12 +427,15 @@ public final class ImmutableRecipeGraph {
             role = role == null ? DemandRole.CONSUMED : role;
             if (alternatives.isEmpty() || count <= 0) throw new IllegalArgumentException("empty ingredient");
             ResourceKind kind = alternatives.get(0).kind();
-            if (alternatives.stream().anyMatch(alternative -> alternative.kind() != kind)) {
-                throw new IllegalArgumentException("ingredient alternatives must share a resource kind");
+            for (int i = 1; i < alternatives.size(); i++) {
+                if (alternatives.get(i).kind() != kind) {
+                    throw new IllegalArgumentException("ingredient alternatives must share a resource kind");
+                }
             }
         }
 
         public IngredientRef withCount(long newCount) {
+            if (newCount == count) return this;
             return new IngredientRef(alternatives, newCount, nbtMatchMode, role, recursive, slotBinding, branchModes, transition);
         }
     }

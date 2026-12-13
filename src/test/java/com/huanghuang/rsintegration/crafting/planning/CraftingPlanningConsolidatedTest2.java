@@ -65,6 +65,16 @@ class CraftingPlanningConsolidatedTest2 {
     @Nested
     class PureDemandNormalizerTest {
         @Test
+        void mergesReorderedAlternativesAndKeepsFirstOccurrenceOrder() {
+            var a = new MaterialRef(new ResourceLocation("test", "a"), "");
+            var b = new MaterialRef(new ResourceLocation("test", "b"), "");
+            var merged = PureDemandNormalizer.mergeEquivalent(List.of(
+                    new IngredientRef(List.of(b, a, b), 2),
+                    new IngredientRef(List.of(a, b), 3)));
+            assertEquals(List.of(new IngredientRef(List.of(b, a), 5)), merged);
+        }
+
+        @Test
         void preservesInventoryOnlyDemandsWhenMerging() {
             MaterialRef material = new MaterialRef(new ResourceLocation("test", "inventory_only"), "");
             var stored = new IngredientRef(List.of(material), 1, NbtMatchMode.EXACT, DemandRole.CONSUMED, false);

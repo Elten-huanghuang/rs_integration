@@ -26,6 +26,7 @@ import java.util.Objects;
 import java.util.stream.Stream;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.Collection;
@@ -634,27 +635,31 @@ public final class PureRecipePlanner {
 
     private static CandidateCycleRelation cycleRelation(
             RecipeNode candidate, Set<MaterialRef> ancestors) {
+        if (ancestors.isEmpty()) return CandidateCycleRelation.NONE;
         boolean consumesOnlyAncestor = false;
         List<AncestorInput> touched = null;
-        for (IngredientRef input : candidate.inputs()) {
+        for (int i = 0; i < candidate.inputs().size(); i++) {
+            IngredientRef input = candidate.inputs().get(i);
             if (input.role() == DemandRole.CATALYST || input.alternatives().isEmpty()) continue;
+            MaterialRef first = input.alternatives().get(0);
+            if (!ancestors.contains(first)) continue;
             boolean hasOutsideAlternative = false;
-            for (MaterialRef alternative : input.alternatives()) {
-                if (!ancestors.contains(alternative)) {
+            for (int j = 1; j < input.alternatives().size(); j++) {
+                if (!ancestors.contains(input.alternatives().get(j))) {
                     hasOutsideAlternative = true;
+                    break;
                 }
             }
             if (!hasOutsideAlternative) consumesOnlyAncestor = true;
             // 标签候选是 OR；只有整个槽位必然消耗同一祖先时，才能用该数量证明零增益环。
             // 即使多个候选都在祖先集合里，也不能把槽位总量分别算给每一种候选。
-            MaterialRef first = input.alternatives().get(0);
-            if (ancestors.contains(first) && SelfAmplifyingRecipePolicy.isSelfInput(input, first)) {
+            if (SelfAmplifyingRecipePolicy.isSelfInput(input, first)) {
                 if (touched == null) touched = new ArrayList<>();
                 touched.add(new AncestorInput(first, input.count()));
             }
         }
-        return new CandidateCycleRelation(
-                consumesOnlyAncestor, touched == null ? List.of() : touched);
+        if (touched == null && !consumesOnlyAncestor) return CandidateCycleRelation.NONE;
+        return new CandidateCycleRelation(consumesOnlyAncestor, touched == null ? List.of() : touched);
     }
 
     private sealed interface Task permits DemandTask, CompleteRecipeTask {}
@@ -742,6 +747,8 @@ public final class PureRecipePlanner {
     private record AncestorInput(MaterialRef material, long count) {}
     private record CandidateCycleRelation(boolean consumesOnlyAncestor,
                                           List<AncestorInput> ancestorInputs) {
+        private static final CandidateCycleRelation NONE = new CandidateCycleRelation(false, List.of());
+
         private CandidateCycleRelation {
             ancestorInputs = List.copyOf(ancestorInputs);
         }
@@ -2582,7 +2589,7 @@ public final class PureRecipePlanner {
                 int rDepth = activeReachability != null ? activeReachability.depth(candidate) : 0;
                 scores[i] = new CandidateScore(candidate, counts, stocked, rDepth, sortInputDepthCache, scratchVisiting);
             }
-            java.util.Arrays.sort(scores, (a, b) -> {
+            Arrays.sort(scores, (a, b) -> {
                 if (rankWholeOrder && a.wholeOrderStocked != b.wholeOrderStocked) {
                     return a.wholeOrderStocked ? -1 : 1;
                 }
@@ -2600,7 +2607,10 @@ public final class PureRecipePlanner {
                 if (cmp != 0) return cmp;
                 cmp = Integer.compare(a.alternativeCount(), b.alternativeCount());
                 if (cmp != 0) return cmp;
-                return a.recipeId().compareTo(b.recipeId());
+                var left = a.candidate.recipeId();
+                var right = b.candidate.recipeId();
+                return left.getNamespace().equals(right.getNamespace())
+                        ? left.getPath().compareTo(right.getPath()) : a.recipeId().compareTo(b.recipeId());
             });
             for (int i = 0; i < size; i++) ordered.set(i, scores[i].candidate);
             var preferred = preferForcedCandidate(wanted, ordered);
@@ -2782,7 +2792,12 @@ public final class PureRecipePlanner {
         }
 
         private long rankingStock(IngredientRef input, @Nullable Map<IngredientRef, Long> counts) {
-            return counts == null ? stockAcross(input) : counts.computeIfAbsent(input, this::stockAcross);
+            if (counts == null) return stockAcross(input);
+            Long cached = counts.get(input);
+            if (cached != null) return cached;
+            long value = stockAcross(input);
+            counts.put(input, value);
+            return value;
         }
 
         private boolean hasAllInputsInStock(RecipeNode candidate, @Nullable Map<IngredientRef, Long> counts) {

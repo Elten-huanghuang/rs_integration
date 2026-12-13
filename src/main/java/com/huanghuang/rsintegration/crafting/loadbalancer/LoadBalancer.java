@@ -125,6 +125,12 @@ public final class LoadBalancer {
     public static boolean isMachineAvailable(@Nullable ServerLevel level, BlockPos pos,
                                              @Nullable IBatchDelegate delegate) {
         if (level == null || !level.isLoaded(pos)) return false;
+        return isLoadedMachineAvailable(level, pos, delegate);
+    }
+
+    /** 调用方已经确认区块加载，同时需要用加载状态区分等待原因。 */
+    public static boolean isLoadedMachineAvailable(ServerLevel level, BlockPos pos,
+                                                   @Nullable IBatchDelegate delegate) {
         BlockEntity be = level.getBlockEntity(pos);
         if (be == null || be.isRemoved()) {
             return delegate != null && delegate.acceptsMachineWithoutBlockEntity(level, pos);

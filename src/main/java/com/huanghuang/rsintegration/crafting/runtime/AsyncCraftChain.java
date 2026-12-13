@@ -1827,13 +1827,15 @@ public final class AsyncCraftChain {
         return machines.stream().anyMatch(machine -> !leases.isLeased(machine));
     }
 
-    private List<MachineLeaseRegistry.MachineKey> leasedMachineKeys(
-            List<BoundMachine> machines, String logicalType) {
-        return machines.stream()
-                .map(machine -> new MachineLeaseRegistry.MachineKey(
-                        machine.dim(), machine.pos(), logicalType))
-                .filter(machineLeases::isLeased)
-                .toList();
+    private int rememberWaitingMachines(NodeId nodeId, List<BoundMachine> machines, String logicalType) {
+        if (machineLeases.size() == 0) return 0;
+        List<MachineLeaseRegistry.MachineKey> leased = new ArrayList<>();
+        for (var machine : machines) {
+            var key = new MachineLeaseRegistry.MachineKey(machine.dim(), machine.pos(), logicalType);
+            if (machineLeases.isLeased(key)) leased.add(key);
+        }
+        if (!leased.isEmpty()) graphWaitingMachines.put(nodeId, leased);
+        return leased.size();
     }
 
     /** 相关机器真正空闲才提前结束退避，无关租约释放不会唤醒本节点。 */
@@ -1963,6 +1965,7 @@ public final class AsyncCraftChain {
                 AltarBindingRegistry.getBoundMachinesForRecipe(
                 online, step.modType(), step.recipeId()));
         int boundCount = machines.size();
+        int priorityCount = 0;
         if (boundCount > 1) {
             ResourceLocation playerDim = online.level().dimension().location();
             boolean needsSort = false;
@@ -1971,13 +1974,12 @@ public final class AsyncCraftChain {
                 BoundMachine m = machines.get(i);
                 if (MachinePriorityRegistry.hasPriority(m.blockKey())) {
                     needsSort = true;
-                    break;
+                    priorityCount++;
                 }
                 if (!m.dim().equals(playerDim)) {
                     seenOtherDim = true;
                 } else if (seenOtherDim) {
                     needsSort = true;
-                    break;
                 }
             }
             if (needsSort) {
@@ -1994,7 +1996,7 @@ public final class AsyncCraftChain {
         String label = machines.isEmpty() ? "" : machines.get(0).dim() + "@" + machines.get(0).pos().toShortString()
                 + (machines.size() > 1 ? " (+" + (machines.size() - 1) + ")" : "");
         graphMonitorDiagnostics.put(nodeId, new NodeDiagnostic(Reason.NONE, "", label));
-        graphWaitingMachines.put(nodeId, leasedMachineKeys(machines, step.modType().id()));
+        graphWaitingMachines.remove(nodeId);
         boolean useInference = InferenceModeHooks.shouldUseInference(node);
         IBatchDelegate delegate = createStepDelegate(step, null, useInference);
         if (delegate == null) {
@@ -2034,29 +2036,12 @@ public final class AsyncCraftChain {
             return PreparationResult.fatal("No bound machine matches " + step.recipeId()
                     + " (type=" + step.modType().id() + ")", null, Reason.NO_BOUND_MACHINE);
         }
-        boolean lazySingle = step.executions() == 1;
-        List<BoundMachine> available;
+        boolean single = step.executions() == 1;
+        String logicalType = step.modType().id();
         IBatchDelegate availabilityDelegate = delegate;
         delegate = null;
-        if (lazySingle) {
-            available = MachineDispatchPlanner.filterUnleased(machines, machineLeases, step.modType().id());
-        } else {
-            available = LoadBalancer.filterAvailable(machines, server, availabilityDelegate);
-            available = MachineDispatchPlanner.filterUnleased(
-                    available, machineLeases, step.modType().id());
-            releasePreparationQuietly(availabilityDelegate);
-            availabilityDelegate = null;
-            if (available.isEmpty()) {
-                boolean loaded = anyMachineLoaded(machines);
-                // 租约占用可以确认是排队；忙碌/缺方块的混合结果保留“待确认”。
-                Reason reason = !loaded ? Reason.CHUNK_UNLOADED
-                        : graphWaitingMachines.getOrDefault(nodeId, List.of()).size() == machines.size()
-                        ? Reason.MACHINE_BUSY : Reason.UNKNOWN;
-                return PreparationResult.retry(MACHINE_BUSY_DETAIL, reason);
-            }
-        }
-        List<BoundMachine> eligible = new ArrayList<>();
-        boolean anyAvailable = !lazySingle;
+        List<BoundMachine> eligible = new ArrayList<>(single ? 1 : machines.size());
+        boolean anyAvailable = false;
         boolean anyLoaded = false;
         boolean validationThrew = false;
         boolean retryableRejection = false;
@@ -2067,9 +2052,22 @@ public final class AsyncCraftChain {
         Component retryUserMessage = null;
         ResourceLocation lastDim = null;
         ServerLevel lastLevel = null;
-        try {
-            for (int i = 0, n = available.size(); i < n; i++) {
-                BoundMachine machine = available.get(i);
+        try (var ignored = PreparationMessageScope.open()) {
+            List<BoundMachine> probes = machines;
+            // 多次加工在偏好与维度排序后再按等级选机。混合绑定中不同类型比较为相等，
+            // 不可用的普通机器可能隔开两台有等级的机器，此时必须先过滤再排序。
+            boolean mixedPriority = !single && priorityCount > 0 && priorityCount < boundCount;
+            if (mixedPriority) {
+                probes = LoadBalancer.filterAvailable(machines, server, availabilityDelegate);
+                anyLoaded = !probes.isEmpty() || anyMachineLoaded(machines);
+            } else if (!single && priorityCount > 0 && machines.size() > 1) {
+                probes = new ArrayList<>(machines);
+                probes.sort(MachinePriorityRegistry.comparator());
+            }
+            // 探测只读租约，实际派发时仍须原子获取。
+            boolean checkLeases = machineLeases.size() != 0;
+            for (int i = 0, n = probes.size(); i < n; i++) {
+                BoundMachine machine = probes.get(i);
                 IBatchDelegate candidate = null;
                 boolean retained = false;
                 try {
@@ -2082,17 +2080,13 @@ public final class AsyncCraftChain {
                         lastDim = dim;
                         lastLevel = machineLevel;
                     }
-                    if (lazySingle) {
-                        if (machineLevel != null && machineLevel.isLoaded(machine.pos())) {
-                            anyLoaded = true;
-                        }
-                        if (!LoadBalancer.isMachineAvailable(machineLevel, machine.pos(), availabilityDelegate)) {
-                            continue;
-                        }
-                        anyAvailable = true;
-                    }
-                    if (machineLevel == null
-                            || !ProtectionChecker.canInteract(online, machineLevel, machine.pos())) {
+                    if (machineLevel == null || (!mixedPriority && !machineLevel.isLoaded(machine.pos()))) continue;
+                    anyLoaded = true;
+                    if (checkLeases && machineLeases.isLeased(dim, machine.pos(), logicalType)) continue;
+                    if (!mixedPriority && !LoadBalancer.isLoadedMachineAvailable(
+                            machineLevel, machine.pos(), availabilityDelegate)) continue;
+                    anyAvailable = true;
+                    if (!ProtectionChecker.canInteract(online, machineLevel, machine.pos())) {
                         protectionRejection = true;
                         continue;
                     }
@@ -2105,8 +2099,8 @@ public final class AsyncCraftChain {
                         // 燃料和催化剂复核沿用任务的库存端点。
                         abd.setStorageEndpoint(storageEndpoint);
                     }
-                    IBatchDelegate.PreparationResult result = PreparationMessageScope.prepare(
-                            candidate, online, step.recipeId(), machine.dim(), machine.pos());
+                    IBatchDelegate.PreparationResult result = candidate.prepare(
+                            online, step.recipeId(), dim, machine.pos());
                     if (result.state() == IBatchDelegate.PreparationState.READY) {
                         if (candidate instanceof AbstractBatchDelegate abd) {
                             abd.setMachineDim(machine.dim());
@@ -2119,7 +2113,7 @@ public final class AsyncCraftChain {
                         }
                         eligible.add(machine);
                         // 单次加工只使用首台成功的机器，无需继续准备其他候选。
-                        if (lazySingle) break;
+                        if (single) break;
                     } else if (result.state() == IBatchDelegate.PreparationState.RETRY) {
                         retryableRejection = true;
                         if (firstRetryDetail.isEmpty() && result.detail() != null) {
@@ -2141,13 +2135,12 @@ public final class AsyncCraftChain {
                 }
             }
         } finally {
-            if (availabilityDelegate != null) releasePreparationQuietly(availabilityDelegate);
+            releasePreparationQuietly(availabilityDelegate);
         }
         if (eligible.isEmpty()) {
-            if (lazySingle && !anyAvailable) {
-                boolean loaded = anyLoaded || (available.size() < machines.size() && anyMachineLoaded(machines));
-                Reason reason = !loaded ? Reason.CHUNK_UNLOADED
-                        : graphWaitingMachines.getOrDefault(nodeId, List.of()).size() == machines.size()
+            if (!anyAvailable) {
+                int leased = rememberWaitingMachines(nodeId, machines, logicalType);
+                Reason reason = !anyLoaded ? Reason.CHUNK_UNLOADED : leased == machines.size()
                         ? Reason.MACHINE_BUSY : Reason.UNKNOWN;
                 return PreparationResult.retry(MACHINE_BUSY_DETAIL, reason);
             }
@@ -2163,6 +2156,7 @@ public final class AsyncCraftChain {
                     : !firstRetryDetail.isEmpty()
                             ? firstRetryDetail
                             : "no available machine currently accepts the recipe";
+            if (isMachineWait(retryDetail)) rememberWaitingMachines(nodeId, machines, logicalType);
             return retryUserMessage == null
                     ? PreparationResult.retry(retryDetail)
                     : PreparationResult.waiting(retryDetail, retryUserMessage);

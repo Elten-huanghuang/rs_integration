@@ -61,12 +61,16 @@ public final class PureDemandNormalizer {
             IngredientRef demand = demands.get(i);
             // 保留机器整张槽位布局，不能合并相邻的同谓词端口。
             if (demand.slotBinding() != null || demand.mixedModes() || demand.transition() != null) return List.copyOf(demands);
-            DemandKey key = new DemandKey(Set.copyOf(demand.alternatives()),
+            // 键只在本次合并期间使用；同一份有序集合同时负责判等和保留首现顺序。
+            var alternatives = demand.alternatives();
+            Set<MaterialRef> distinct = alternatives.size() == 1
+                    ? Set.of(alternatives.get(0)) : new LinkedHashSet<>(alternatives);
+            DemandKey key = new DemandKey(distinct,
                     demand.nbtMatchMode(), demand.role(), demand.recursive());
             AccumulatedDemand accumulated = merged.get(key);
             if (accumulated == null) {
                 merged.put(key, new AccumulatedDemand(
-                        List.copyOf(new LinkedHashSet<>(demand.alternatives())), demand.count(),
+                        distinct.size() == alternatives.size() ? alternatives : List.copyOf(distinct), demand.count(),
                         demand.nbtMatchMode(), demand.role(), demand.recursive()));
             } else {
                 accumulated.add(demand.count());

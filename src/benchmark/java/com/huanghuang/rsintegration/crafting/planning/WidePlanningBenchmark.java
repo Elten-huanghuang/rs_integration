@@ -105,12 +105,14 @@ public final class WidePlanningBenchmark extends BootstrapTest {
         var catalog = new ImmutableRecipeGraph(outputs);
         if (catalog.recipesById().size() != total) throw new AssertionError("目录大小不符");
         ImmutableRecipeGraphProjector.publishCompiled(new RecipeManager(), 1, catalog, 0);
-        System.out.println("width,raw,scenario,total,sample,shortfall,cut_ms,solve_ms,solve_mib,status,steps,states,missing,trace,repeat_ms,repeat_mib");
+        System.out.println("width,raw,scenario,total,sample,shortfall,cut_ms,solve_ms,solve_mib,status,steps,states,missing,trace,repeat_ms,repeat_mib,cut_mib");
         for (int i = 0; i < targets; i++) {
             var target = id("target_" + i);
+            long cutBefore = THREADS.getCurrentThreadAllocatedBytes();
             long cutStart = System.nanoTime();
             var graph = ImmutableRecipeGraphProjector.restrictToDependencies(catalog, target);
             long elapsed = System.nanoTime() - cutStart;
+            long cutBytes = THREADS.getCurrentThreadAllocatedBytes() - cutBefore;
             if (graph.recipesById().size() != 10_000
                     || graph != ImmutableRecipeGraphProjector.restrictToDependencies(catalog, target)) {
                 throw new AssertionError("目标裁剪或缓存不符");
@@ -149,10 +151,11 @@ public final class WidePlanningBenchmark extends BootstrapTest {
                         throw new AssertionError("缺料结论或轨迹不符：" + result.missing());
                     }
                 }
-                System.out.printf(Locale.ROOT, "%d,%d,%s,%d,%d,%d,%.3f,%.3f,%.3f,%s,%d,%d,%d,%b,%.4f,%.4f%n",
+                System.out.printf(Locale.ROOT, "%d,%d,%s,%d,%d,%d,%.3f,%.3f,%.3f,%s,%d,%d,%d,%b,%.4f,%.4f,%.4f%n",
                         width, rawCount, scenario, total, i - WARMUP, shortfall, elapsed / 1e6, nanos / 1e6,
                         bytes / 1048576.0, result.status(), result.steps().size(), result.expandedStates(),
-                        result.missing().size(), result.previewTrace() != null, repeatNanos / 1e6, repeatBytes / 1048576.0);
+                        result.missing().size(), result.previewTrace() != null, repeatNanos / 1e6,
+                        repeatBytes / 1048576.0, cutBytes / 1048576.0);
             }
         }
     }

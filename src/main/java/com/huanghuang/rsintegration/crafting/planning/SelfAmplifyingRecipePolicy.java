@@ -25,22 +25,24 @@ public final class SelfAmplifyingRecipePolicy {
     public static List<IngredientRef> scaleTargetInputs(RecipeNode target, int executions) {
         int multiplier = Math.max(1, executions);
         boolean amplification = isSelfAmplifying(target);
-        List<IngredientRef> scaled = new ArrayList<>(target.inputs().size());
-        for (IngredientRef input : target.inputs()) {
-            boolean selfInput = input.role() != DemandRole.CATALYST
-                    && referencesOutput(input, target.output());
-            if (input.role() != DemandRole.CATALYST
-                    && !amplification && input.alternatives().stream().anyMatch(
-                            material -> !material.equals(target.output()))
-                    && input.alternatives().contains(target.output())) {
+        List<IngredientRef> inputs = target.inputs();
+        List<IngredientRef> scaled = null;
+        for (int i = 0; i < inputs.size(); i++) {
+            IngredientRef input = inputs.get(i);
+            if (input.role() == DemandRole.CATALYST) continue;
+            if (!amplification && input.alternatives().size() > 1
+                    && input.alternatives().contains(target.output())
+                    && input.alternatives().stream().anyMatch(material -> !material.equals(target.output()))) {
                 input = input.withoutAlternative(target.output());
             }
-            long count = input.role() == DemandRole.CATALYST
-                    || amplification && selfInput
-                    ? input.count() : saturatingMultiply(input.count(), multiplier);
-            scaled.add(input.withCount(count));
+            if (multiplier > 1 && !(amplification && referencesOutput(input, target.output()))) {
+                input = input.withCount(saturatingMultiply(input.count(), multiplier));
+            }
+            if (input == inputs.get(i)) continue;
+            if (scaled == null) scaled = new ArrayList<>(inputs);
+            scaled.set(i, input);
         }
-        return List.copyOf(scaled);
+        return scaled == null ? inputs : List.copyOf(scaled);
     }
 
     /**
@@ -93,14 +95,24 @@ public final class SelfAmplifyingRecipePolicy {
                     break;
                 }
                 sawProducer = true;
-                if (producers.stream().anyMatch(producer ->
-                        producer.inputs().stream().noneMatch(ingredient ->
-                                isSelfInput(ingredient, target.output())))) {
+                if (hasForwardProducer(producers, target.output())) {
                     reverseOnly = false;
                     break;
                 }
             }
             if (sawProducer && reverseOnly) return true;
+        }
+        return false;
+    }
+
+    /** 任一生产者不依赖当前目标，就不能把该材料判为只能反向换算。 */
+    static boolean hasForwardProducer(List<RecipeNode> producers, MaterialRef target) {
+        outer: for (int i = 0; i < producers.size(); i++) {
+            var inputs = producers.get(i).inputs();
+            for (int j = 0; j < inputs.size(); j++) {
+                if (isSelfInput(inputs.get(j), target)) continue outer;
+            }
+            return true;
         }
         return false;
     }

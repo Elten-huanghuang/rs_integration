@@ -1,6 +1,11 @@
 package com.huanghuang.rsintegration.crafting;
 
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate;
+import com.huanghuang.rsintegration.crafting.batch.PreparationMessageScope;
+import com.huanghuang.rsintegration.crafting.graph.MachineLeaseRegistry.MachineKey;
+import com.huanghuang.rsintegration.crafting.graph.OperationId;
+import com.huanghuang.rsintegration.crafting.runtime.OperationServices;
+import com.huanghuang.rsintegration.mods.ironfurnaces.IronFurnaceMachinePriority;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry.BoundMachine;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -8,9 +13,12 @@ import net.minecraft.world.level.Level;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.UUID;
 
 import static com.huanghuang.rsintegration.crafting.GraphPreparationFixture.component;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -103,10 +111,14 @@ class AsyncCraftChainPreparationTest {
     void preparationExceptionReleasesCandidateAndContinues() throws Throwable {
         try (GraphPreparationFixture fixture = new GraphPreparationFixture(8, 1, true)) {
             fixture.resultAt = index -> {
+                assertTrue(PreparationMessageScope.isSilent());
+                assertTrue(PreparationMessageScope.callSilently(PreparationMessageScope::isSilent));
+                assertTrue(PreparationMessageScope.isSilent());
                 if (index == 0) throw new IllegalStateException("machine temporarily unavailable");
                 return IBatchDelegate.PreparationResult.ready();
             };
             Object result = fixture.prepare();
+            assertFalse(PreparationMessageScope.isSilent());
             assertEquals(List.of(0, 1), fixture.probes);
             assertEquals(1, fixture.delegates.get(1).releases);
             fixture.release(result);
@@ -132,7 +144,7 @@ class AsyncCraftChainPreparationTest {
 
     @Test
     void machinePriorityStillSelectsFastestFurnace() throws Throwable {
-        com.huanghuang.rsintegration.mods.ironfurnaces.IronFurnaceMachinePriority.register();
+        IronFurnaceMachinePriority.register();
         try (GraphPreparationFixture fixture = new GraphPreparationFixture(3, 1, true)) {
             String[] keys = {"ironfurnaces_iron_furnace", "ironfurnaces_diamond_furnace",
                     "ironfurnaces_rainbow_furnace"};
@@ -144,6 +156,53 @@ class AsyncCraftChainPreparationTest {
             Object result = fixture.prepare();
             assertEquals(List.of(2), fixture.probes);
             fixture.release(result);
+        }
+    }
+
+    @Test
+    void parallelPriorityAppliesAfterFilteringAndBeforeProbing() throws Throwable {
+        IronFurnaceMachinePriority.register();
+        try (var fixture = new GraphPreparationFixture(3, 2, true)) {
+            var slow = fixture.machines.get(0);
+            var fast = fixture.machines.get(2);
+            fixture.machines.set(0, new BoundMachine(slow.dim(), slow.pos(), slow.type(), "ironfurnaces_iron"));
+            fixture.machines.set(2, new BoundMachine(Level.NETHER.location(), fast.pos(), fast.type(), "ironfurnaces_rainbow"));
+            fixture.unavailable.add(1);
+            Object result = fixture.prepare();
+            assertEquals(List.of(2, 0), fixture.probes);
+            fixture.release(result);
+            assertTrue(fixture.delegates.stream().allMatch(instance -> instance.releases == 1));
+        }
+    }
+
+    @Test
+    void unloadedLeasedAndDeniedHaveDistinctDiagnosticsForSingleAndParallel() throws Throwable {
+        var leases = OperationServices.current().machines();
+        for (int executions : List.of(1, 2)) {
+            try (var fixture = new GraphPreparationFixture(2, executions, true)) {
+                var machine = fixture.machines.get(0);
+                var key = new MachineKey(machine.dim(), machine.pos(), machine.type().id());
+                var lease = leases.tryAcquire(key, new OperationId(UUID.randomUUID(), GraphPreparationFixture.NODE, 0));
+                assertNotNull(lease);
+                try {
+                    fixture.unavailable.addAll(List.of(0, 1));
+                    assertEquals("CHUNK_UNLOADED", component(fixture.prepare(), "reason").toString());
+                    fixture.unavailable.remove(0);
+                    assertEquals("UNKNOWN", component(fixture.prepare(), "reason").toString());
+                    fixture.unavailable.clear();
+                    fixture.denied.add(1);
+                    assertEquals("FATAL", component(fixture.prepare(), "state").toString());
+                    fixture.machines.remove(1);
+                    assertEquals("MACHINE_BUSY", component(fixture.prepare(), "reason").toString());
+                    assertTrue(fixture.probes.isEmpty());
+                } finally {
+                    leases.release(lease);
+                }
+                Object result = fixture.prepare();
+                assertEquals(List.of(0), fixture.probes);
+                fixture.release(result);
+                assertTrue(fixture.delegates.stream().allMatch(instance -> instance.releases == 1));
+            }
         }
     }
 
