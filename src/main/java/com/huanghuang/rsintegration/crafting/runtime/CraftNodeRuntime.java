@@ -199,7 +199,9 @@ public final class CraftNodeRuntime implements ConcurrentNodeExecutor.Worker {
     }
 
     public void prepareGraphPublications() {
-        if (queuedPublications.isEmpty()) queuedPublications.addAll(drainIncrementalOutputs());
+        if (!queuedPublications.isEmpty()) return;
+        var outputs = drainIncrementalOutputs();
+        if (!outputs.isEmpty()) queuedPublications.addAll(outputs);
     }
 
     @Override

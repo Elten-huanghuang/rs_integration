@@ -339,6 +339,32 @@ class MaterialBrokerTest extends BootstrapTest {
         assertEquals(2, broker.available(initDiamond, diamond));
     }
 
+    @Test void releasedTokensRemainDistinctFromLiveAndNeverIssuedTokensAcrossRetries() {
+        publishDiamonds(3);
+        var retained = res(0, 1);
+        var first = res(1, 2);
+        broker.release(first);
+        for (int i = 0; i < 1024; i++) {
+            var retry = res(1, 2);
+            assertNull(res(2, 1));
+            broker.release(retry);
+        }
+        var next = res(2, 2);
+        var copy = new ReservationToken(first.value());
+        assertEquals(ReservationState.RELEASED, broker.state(copy));
+        assertThrows(IllegalStateException.class, () -> broker.checkout(copy));
+        assertThrows(IllegalStateException.class, () -> broker.producerFragments(copy));
+        assertThrows(IllegalStateException.class, () -> broker.release(copy));
+        var unknown = new ReservationToken(next.value() + 1);
+        assertNull(broker.state(unknown));
+        assertThrows(IllegalArgumentException.class, () -> broker.checkout(unknown));
+        assertEquals(ReservationState.RESERVED, broker.state(retained));
+        assertEquals(1, broker.heldBy(nid(0)));
+        assertEquals(0, broker.heldBy(nid(1)));
+        assertEquals(2, broker.heldBy(nid(2)));
+        assertEquals(0, broker.totalAvailable());
+    }
+
     @Test void committedAssetsCanSettleButCannotRefundAfterSettlement() {
         publishDiamonds(1);
         var token = res(0, 1);

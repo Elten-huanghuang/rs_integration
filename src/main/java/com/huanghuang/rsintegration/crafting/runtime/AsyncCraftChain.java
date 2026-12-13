@@ -669,7 +669,7 @@ public final class AsyncCraftChain {
             NodeId nodeId = plan.topologicalOrder().get(index);
             if (graphScheduler.state(nodeId) != DagScheduler.NodeState.BLOCKED) continue;
             for (MaterialBroker.Request request : graphRequests.getOrDefault(nodeId, List.of())) {
-                graphMaterialWakeIndex.subscribe(request.source(), nodeId, orderOffset + index);
+                graphMaterialWakeIndex.subscribe(request, nodeId, orderOffset + index);
             }
         }
         if (graphMaterials != null) {
@@ -2642,7 +2642,7 @@ public final class AsyncCraftChain {
     }
 
     private void includeGraphMaterialConsumers(MaterialSource source) {
-        graphMaterialWakeIndex.include(source, graphRefreshCandidates);
+        graphMaterialWakeIndex.include(source, graphRefreshCandidates, graphMaterials);
     }
 
     private boolean canReserveGraphNodeMaterials(NodeId nodeId) {

@@ -269,15 +269,6 @@ public class CraftingExecutionBenchmark extends BootstrapTest {
         requestField.set(data.chain, counted);
         data.callbacks();
         CraftingExecutionBenchmark benchmark = new CraftingExecutionBenchmark();
-        boolean selective;
-        try {
-            AsyncCraftChain.class.getDeclaredField("graphConsumersBySource");
-            selective = true;
-        } catch (NoSuchFieldException ignored) {
-            selective = false;
-        }
-        long checksPerRefresh = data.activeNodes - WORKERS;
-        if (selective && "distributed".equals(fanout)) checksPerRefresh /= WORKERS;
         for (String scenario : List.of("waiting", "one_return", "every_return")) {
             counted.checks = 0L;
             for (int i = 0; i < 100; i++) {
@@ -288,16 +279,18 @@ public class CraftingExecutionBenchmark extends BootstrapTest {
                     default -> throw new AssertionError(scenario);
                 }
             }
-            long expected = checksPerRefresh * switch (scenario) {
-                case "waiting" -> 0;
-                case "one_return" -> 100;
-                case "every_return" -> 3200;
-                default -> throw new AssertionError(scenario);
-            };
-            check(counted.checks == expected);
-            System.out.println(fanout + "," + scenario + ",100,3200," + counted.checks + "," + expected);
+            // 每次仅归还 1 件，所有消费者至少需要 2 件，不应进入逐节点复查。
+            check(counted.checks == 0);
+            System.out.println(fanout + "," + scenario + ",100,3200," + counted.checks + ",0");
             data.verifyConservation();
         }
+        // 补到阈值后，只能唤醒来源 0 的消费者。该校验不进入 JMH 计时。
+        data.returnUnit();
+        data.broker.publish(data.partialOutput.source(), data.partialOutput.material(), 1);
+        data.callbacks();
+        int expected = (data.activeNodes - WORKERS) / ("distributed".equals(fanout) ? WORKERS : 1);
+        check(counted.checks == expected && data.scheduler.readyCount() == expected);
+        System.out.println(fanout + ",threshold,1," + WORKERS + "," + counted.checks + "," + expected);
     }
 
     private static final class CountingRequests extends HashMap<NodeId, List<MaterialBroker.Request>> {

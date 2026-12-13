@@ -147,6 +147,43 @@ class AsyncCraftChainMaterialRefreshTest extends BootstrapTest {
         f.broker.publish(src(99), IRON, 8); f.refresh(); assertEquals(List.of(), f.requests.checked);
     }
 
+    @Test void sharedSourceSkipsInsufficientReturnsThenChecksEveryConsumerAtTheThreshold() throws Exception {
+        var f = new Fixture(true);
+        f.refresh();
+        f.requests.checked.clear();
+        f.broker.publish(src(20), IRON, 1);
+        f.refresh();
+        assertTrue(f.requests.checked.isEmpty());
+        assertEquals(DagScheduler.NodeState.BLOCKED, f.scheduler.state(new NodeId(50)));
+        f.broker.publish(src(20), IRON, 1);
+        f.refresh();
+        assertEquals(List.of(new NodeId(50), new NodeId(30)), f.requests.checked);
+        assertEquals(DagScheduler.NodeState.READY, f.scheduler.state(new NodeId(50)));
+        assertEquals(DagScheduler.NodeState.BLOCKED, f.scheduler.state(new NodeId(30)));
+        f.broker.publish(src(10), IRON, 2);
+        f.refresh();
+        assertEquals(DagScheduler.NodeState.READY, f.scheduler.state(new NodeId(30)));
+        assertEquals(DagScheduler.NodeState.BLOCKED, f.scheduler.state(new NodeId(40)));
+    }
+
+    @Test void wakeThresholdTracksTheSmallestRequestAndFallsBackForMixedMaterials() {
+        var index = new GraphMaterialWakeIndex();
+        var broker = new MaterialBroker();
+        var candidates = new BitSet();
+        index.subscribe(new MaterialBroker.Request(SOURCE, IRON, 8), new NodeId(1), 1);
+        index.subscribe(new MaterialBroker.Request(SOURCE, IRON, 3), new NodeId(2), 2);
+        broker.publish(SOURCE, IRON, 3);
+        index.include(SOURCE, candidates, broker);
+        assertEquals(List.of(1, 2), candidates.stream().boxed().toList());
+        candidates.clear();
+        var gold = MaterialKey.of(new ItemStack(Items.GOLD_INGOT));
+        index.subscribe(new MaterialBroker.Request(SOURCE, gold, 1), new NodeId(3), 3);
+        broker.reserve(PRODUCER, List.of(new MaterialBroker.Request(SOURCE, IRON, 3)));
+        broker.publish(SOURCE, gold, 1);
+        index.include(SOURCE, candidates, broker);
+        assertEquals(List.of(1, 2, 3), candidates.stream().boxed().toList());
+    }
+
     @Test void changedSourcesMergeInTopologyOrderAndKeepCompleteMultiSourceChecks() throws Exception {
         var f = new Fixture(true); f.scheduler.claim(new NodeId(10)); f.scheduler.claim(new NodeId(20)); f.refresh(); f.requests.checked.clear();
         f.broker.publish(src(20), IRON, 4); f.broker.publish(src(10), IRON, 6); f.refresh();

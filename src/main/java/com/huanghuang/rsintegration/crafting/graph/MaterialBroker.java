@@ -93,6 +93,7 @@ public final class MaterialBroker {
 
     private final BrokerAssetLots lots = new BrokerAssetLots();
     private final Map<MaterialKey, Predicate<ItemStack>> outputMatchers = new HashMap<>();
+    // 令牌从零连续发放且不复用。只有 RELEASED 移除明细，其他状态始终有记录。
     private final Map<ReservationToken, Reservation> reservations = new HashMap<>();
     private final Set<MaterialSource> increasedSources = new HashSet<>();
     private final Thread ownerThread = Thread.currentThread();
@@ -315,28 +316,20 @@ public final class MaterialBroker {
         requireOwnerThread();
         Objects.requireNonNull(owner, "owner");
         List<Request> immutableRequests = List.copyOf(requests);
-        if (immutableRequests.isEmpty()) {
-            ReservationToken token = new ReservationToken(nextToken++);
-            reservations.put(token, new Reservation(owner, List.of(), ReservationState.RESERVED));
-            return token;
-        }
-
         // 先确认区间份额齐备，失败的准入不会展开未触及的初始批次。
         if (lots.hasRanges() && !canAllocate(immutableRequests)) return null;
-        Map<Lot, Long> planned = plan(immutableRequests);
-        if (planned == null) return null;
-
-        List<Claim> claims = new ArrayList<>(planned.size());
-        for (Map.Entry<Lot, Long> entry : planned.entrySet()) {
-            Lot lot = entry.getKey();
-            long qty = entry.getValue();
+        List<Claim> claims = plan(immutableRequests);
+        if (claims == null) return null;
+        ReservationToken token = new ReservationToken(nextToken);
+        for (Claim claim : claims) {
+            Lot lot = claim.lot;
+            long qty = claim.quantity;
             lot.changeAvailable(-qty);
             lot.reserved += qty;
             if (lot.available == 0L && lot.bucket != null) lot.bucket.advanceExhausted();
-            claims.add(new Claim(lot, qty));
         }
-        ReservationToken token = new ReservationToken(nextToken++);
-        reservations.put(token, new Reservation(owner, List.copyOf(claims), ReservationState.RESERVED));
+        reservations.put(token, new Reservation(owner, claims, ReservationState.RESERVED));
+        nextToken++;
         return token;
     }
 
@@ -360,7 +353,7 @@ public final class MaterialBroker {
             lot.changeAvailable(claim.quantity);
             if (claim.quantity > 0L) markAvailabilityIncreased(lot.source);
         }
-        reservation.state = ReservationState.RELEASED;
+        reservations.remove(token);
     }
 
     public void settle(ReservationToken token) {
@@ -516,7 +509,8 @@ public final class MaterialBroker {
         }
     }
 
-    private Map<Lot, Long> plan(List<Request> requests) {
+    /** 返回独占的可变明细，全部可用后才由 reserve 统一扣账。 */
+    private List<Claim> plan(List<Request> requests) {
         // 缺料复查通常没有任何可分配批次，等首次分配时再创建计划表。
         Map<Lot, Long> planned = null;
         for (int i = 0, n = requests.size(); i < n; i++) {
@@ -534,6 +528,11 @@ public final class MaterialBroker {
                     if (planned != null) available -= planned.getOrDefault(lot, 0L);
                     if (available <= 0) continue;
                     long take = Math.min(available, remaining);
+                    if (planned == null && requests.size() == 1 && take == remaining) {
+                        List<Claim> claims = new ArrayList<>(1);
+                        claims.add(new Claim(lot, take));
+                        return claims;
+                    }
                     if (planned == null) planned = new LinkedHashMap<>();
                     planned.merge(lot, take, Long::sum);
                     remaining -= take;
@@ -541,14 +540,15 @@ public final class MaterialBroker {
             }
             if (remaining > 0) return null;
         }
-        return planned == null ? Map.of() : planned;
+        if (planned == null) return new ArrayList<>(0);
+        List<Claim> claims = new ArrayList<>(planned.size());
+        for (var entry : planned.entrySet()) claims.add(new Claim(entry.getKey(), entry.getValue()));
+        return claims;
     }
 
     public Checkout checkout(ReservationToken token) {
         requireOwnerThread();
-        Objects.requireNonNull(token, "token");
-        Reservation reservation = reservations.get(token);
-        if (reservation == null) throw new IllegalArgumentException("unknown reservation token " + token.value());
+        Reservation reservation = requireRecord(token);
         if (reservation.state != ReservationState.RESERVED
                 && reservation.state != ReservationState.COMMITTED) {
             throw new IllegalStateException("reservation " + token.value() + " is " + reservation.state);
@@ -565,7 +565,8 @@ public final class MaterialBroker {
     public ReservationState state(ReservationToken token) {
         requireOwnerThread();
         Reservation reservation = reservations.get(token);
-        return reservation == null ? null : reservation.state;
+        if (reservation != null) return reservation.state;
+        return issued(token) ? ReservationState.RELEASED : null;
     }
 
     public long available(MaterialSource source, MaterialKey material) {
@@ -652,9 +653,7 @@ public final class MaterialBroker {
     /** Exact producer fragments owned by a reservation. */
     public List<ItemStack> producerFragments(ReservationToken token) {
         requireOwnerThread();
-        Objects.requireNonNull(token, "token");
-        Reservation reservation = reservations.get(token);
-        if (reservation == null) throw new IllegalArgumentException("unknown reservation token " + token.value());
+        Reservation reservation = requireRecord(token);
         if (reservation.state != ReservationState.RESERVED
                 && reservation.state != ReservationState.COMMITTED) {
             throw new IllegalStateException("reservation " + token.value() + " is " + reservation.state);
@@ -705,10 +704,20 @@ public final class MaterialBroker {
         }
     }
 
-    private Reservation require(ReservationToken token, ReservationState expected) {
+    private boolean issued(ReservationToken token) {
+        return token != null && Long.compareUnsigned(token.value(), nextToken) < 0;
+    }
+
+    private Reservation requireRecord(ReservationToken token) {
         Objects.requireNonNull(token, "token");
         Reservation reservation = reservations.get(token);
-        if (reservation == null) throw new IllegalArgumentException("unknown reservation token " + token.value());
+        if (reservation != null) return reservation;
+        if (issued(token)) throw new IllegalStateException("reservation " + token.value() + " is RELEASED");
+        throw new IllegalArgumentException("unknown reservation token " + token.value());
+    }
+
+    private Reservation require(ReservationToken token, ReservationState expected) {
+        Reservation reservation = requireRecord(token);
         if (reservation.state != expected) {
             throw new IllegalStateException("reservation " + token.value() + " is "
                     + reservation.state + ", expected " + expected);
@@ -739,7 +748,7 @@ public final class MaterialBroker {
 
         Reservation(NodeId owner, List<Claim> claims, ReservationState state) {
             this.owner = owner;
-            this.claims = new ArrayList<>(claims);
+            this.claims = claims;
             this.state = state;
         }
     }
