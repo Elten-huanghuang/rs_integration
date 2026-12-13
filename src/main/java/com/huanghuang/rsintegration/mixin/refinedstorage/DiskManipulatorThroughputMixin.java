@@ -1,28 +1,17 @@
 package com.huanghuang.rsintegration.mixin.refinedstorage;
 
-import com.huanghuang.rsintegration.crafting.endpoint.InternalStorageWrite;
 import com.huanghuang.rsintegration.config.RSStorageConfig;
-import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
-import com.huanghuang.rsintegration.storage.disk.core.FrozenKey;
-import com.huanghuang.rsintegration.storage.disk.core.ResourceTable;
-import com.huanghuang.rsintegration.storage.disk.rs.DiskManipulatorBudget;
-import com.huanghuang.rsintegration.storage.disk.rs.DiskManipulatorMove;
-import com.huanghuang.rsintegration.storage.disk.rs.DiskManipulatorTransferSession;
-import com.huanghuang.rsintegration.storage.disk.rs.DiskManipulatorTransferSession.Step;
-import com.huanghuang.rsintegration.storage.disk.rs.UnifiedBoundDisk;
+import com.huanghuang.rsintegration.crafting.endpoint.InternalStorageWrite;
+import com.huanghuang.rsintegration.storage.disk.rs.DiskManipulatorBatchController;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.refinedmods.refinedstorage.api.network.INetwork;
 import com.refinedmods.refinedstorage.api.storage.disk.IStorageDisk;
 import com.refinedmods.refinedstorage.api.util.Action;
-import com.refinedmods.refinedstorage.api.util.StackListEntry;
 import com.refinedmods.refinedstorage.apiimpl.network.node.diskmanipulator.DiskManipulatorNetworkNode;
-import com.refinedmods.refinedstorage.inventory.fluid.FluidInventory;
-import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.fluids.FluidStack;
-import net.minecraftforge.items.IItemHandler;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -30,30 +19,20 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.UUID;
-
-/** 将磁盘操纵器的单次搬运转为受时间预算约束的分片批处理。 */
+/** 将磁盘操纵器的单次搬运转为受时间预算约束的分片批处理；批处理逻辑已收口到 {@link DiskManipulatorBatchController}。 */
 @Mixin(value = DiskManipulatorNetworkNode.class, remap = false)
 public abstract class DiskManipulatorThroughputMixin {
     @Shadow
     private void moveDriveToOutput(int slot) {}
 
     @Unique
-    private DiskManipulatorTransferSession<ItemStack> rsi$itemInsert;
-    @Unique
-    private DiskManipulatorTransferSession<ItemStack> rsi$itemExtract;
-    @Unique
-    private DiskManipulatorTransferSession<FluidStack> rsi$fluidInsert;
-    @Unique
-    private DiskManipulatorTransferSession<FluidStack> rsi$fluidExtract;
+    private final DiskManipulatorBatchController rsi$controller = new DiskManipulatorBatchController();
 
     @ModifyExpressionValue(method = "update", at = @At(value = "INVOKE", target =
             "Lcom/refinedmods/refinedstorage/inventory/item/UpgradeItemHandler;getSpeed()I"), require = 1)
     private int rsi$useBatchSpeed(int original) {
         if (!RSStorageConfig.enabled(RSStorageConfig.FAST_DISK_MANIPULATOR)) {
-            rsi$clearSessions();
+            rsi$controller.clearSessions();
             return original;
         }
         return 1;
@@ -62,40 +41,43 @@ public abstract class DiskManipulatorThroughputMixin {
     @Inject(method = "insertItemIntoNetwork", at = @At("HEAD"), cancellable = true, require = 1)
     private void rsi$insertItems(IStorageDisk<ItemStack> disk, CallbackInfo ci) {
         if (!RSStorageConfig.enabled(RSStorageConfig.FAST_DISK_MANIPULATOR)) {
-            rsi$itemInsert = null;
+            rsi$controller.clearItemInsert();
             return;
         }
-        rsi$batchInsertItems(disk);
+        rsi$controller.batchInsertItems((DiskManipulatorNetworkNode) (Object) this, disk);
         ci.cancel();
     }
 
     @Inject(method = "extractItemFromNetwork", at = @At("HEAD"), cancellable = true, require = 1)
     private void rsi$extractItems(IStorageDisk<ItemStack> disk, int slot, CallbackInfo ci) {
         if (!RSStorageConfig.enabled(RSStorageConfig.FAST_DISK_MANIPULATOR)) {
-            rsi$itemExtract = null;
+            rsi$controller.clearItemExtract();
             return;
         }
-        rsi$batchExtractItems(disk, slot);
+        rsi$controller.batchExtractItems((DiskManipulatorNetworkNode) (Object) this, disk, slot,
+                this::moveDriveToOutput);
         ci.cancel();
     }
 
     @Inject(method = "insertFluidIntoNetwork", at = @At("HEAD"), cancellable = true, require = 1)
     private void rsi$insertFluids(IStorageDisk<FluidStack> disk, int slot, CallbackInfo ci) {
         if (!RSStorageConfig.enabled(RSStorageConfig.FAST_DISK_MANIPULATOR)) {
-            rsi$fluidInsert = null;
+            rsi$controller.clearFluidInsert();
             return;
         }
-        rsi$batchInsertFluids(disk, slot);
+        rsi$controller.batchInsertFluids((DiskManipulatorNetworkNode) (Object) this, disk, slot,
+                this::moveDriveToOutput);
         ci.cancel();
     }
 
     @Inject(method = "extractFluidFromNetwork", at = @At("HEAD"), cancellable = true, require = 1)
     private void rsi$extractFluids(IStorageDisk<FluidStack> disk, int slot, CallbackInfo ci) {
         if (!RSStorageConfig.enabled(RSStorageConfig.FAST_DISK_MANIPULATOR)) {
-            rsi$fluidExtract = null;
+            rsi$controller.clearFluidExtract();
             return;
         }
-        rsi$batchExtractFluids(disk, slot);
+        rsi$controller.batchExtractFluids((DiskManipulatorNetworkNode) (Object) this, disk, slot,
+                this::moveDriveToOutput);
         ci.cancel();
     }
 
@@ -113,359 +95,4 @@ public abstract class DiskManipulatorThroughputMixin {
                                                 Operation<FluidStack> original) {
         return InternalStorageWrite.run(() -> original.call(network, stack, amount, action));
     }
-
-    @Unique
-    private void rsi$batchInsertItems(IStorageDisk<ItemStack> disk) {
-        DiskManipulatorNetworkNode node = rsi$node();
-        MinecraftServer server = node.getLevel().getServer();
-        INetwork network = node.getNetwork();
-        if (server == null || network == null) return;
-        DiskManipulatorTransferSession<ItemStack> session = rsi$itemInsert;
-        if (session == null || session.disk != disk) {
-            session = new DiskManipulatorTransferSession<>(disk, -1);
-            rsi$itemInsert = session;
-        }
-        long now = server.getTickCount();
-        if (now < session.cooldownUntil) return;
-        boolean progressed = false;
-        int executed = 0;
-        int maxOps = RSStorageConfig.diskManipulatorMaxOperationsPerTick();
-        for (int op = 0; op < maxOps && DiskManipulatorBudget.hasTime(server); op++) {
-            Step step = rsi$insertItemStep(disk, session, network);
-            executed++;
-            if (step == Step.STOP) break;
-            if (step == Step.PROGRESS) progressed = true;
-        }
-        if (executed > 0) {
-            session.cooldownUntil = progressed ? 0L
-                    : now + RSStorageConfig.diskManipulatorNoProgressCooldownTicks();
-        }
-    }
-
-    @Unique
-    private Step rsi$insertItemStep(IStorageDisk<ItemStack> disk,
-                                    DiskManipulatorTransferSession<ItemStack> session, INetwork network) {
-        var node = rsi$node();
-        int compare = node.getCompare();
-        var server = node.getLevel().getServer();
-        UUID owner = node.getOwner() != null ? node.getOwner() : disk.getOwner();
-        int maxItems = RSStorageConfig.diskManipulatorMaxItemsPerOperation();
-        if (disk instanceof UnifiedBoundDisk<?> unified) {
-            if (!unified.ready()) return Step.STOP;
-            ResourceTable table = unified.table();
-            int size = table.size();
-            if (size == 0) return Step.STOP;
-            if (session.livePosition >= size) {
-                if (session.passProgress) {
-                    session.livePosition = 0;
-                    session.passProgress = false;
-                    return Step.SKIP;
-                }
-                session.livePosition = 0;
-                return Step.STOP;
-            }
-            int position = session.livePosition;
-            int slot = table.liveSlot(position);
-            FrozenKey key = table.key(slot);
-            long amount = table.amount(slot);
-            if (key == null || amount <= 0) {
-                session.livePosition++;
-                return Step.SKIP;
-            }
-            int request = Math.min(SaturatingLongMath.clampToInt(amount), maxItems);
-            int moved = DiskManipulatorMove.item(server, owner, disk, network, key.itemStack(request), request, compare, false);
-            if (table.exactSlot(key) < 0) {
-                // 删除会把末尾槽位顶到当前位置，下一轮应继续检查同一位置。
-            } else if (moved <= 0) {
-                session.livePosition++;
-            }
-            return moved > 0 ? Step.PROGRESS : Step.SKIP;
-        }
-        if (session.sources == null) session.sources = new ArrayList<>(disk.getStacks());
-        if (session.cursor >= session.sources.size()) {
-            session.sources = null;
-            session.cursor = 0;
-            return Step.STOP;
-        }
-        ItemStack source = session.sources.get(session.cursor);
-        if (source.isEmpty()) {
-            session.cursor++;
-            return Step.SKIP;
-        }
-        int request = Math.min(source.getCount(), maxItems);
-        int moved = DiskManipulatorMove.item(server, owner, disk, network, source, request, compare, false);
-        if (source.isEmpty() || moved <= 0) session.cursor++;
-        return moved > 0 ? Step.PROGRESS : Step.SKIP;
-    }
-
-    @Unique
-    private void rsi$batchExtractItems(IStorageDisk<ItemStack> disk, int slot) {
-        DiskManipulatorNetworkNode node = rsi$node();
-        MinecraftServer server = node.getLevel().getServer();
-        INetwork network = node.getNetwork();
-        if (server == null || network == null) return;
-        DiskManipulatorTransferSession<ItemStack> session = rsi$itemExtract;
-        if (session == null || session.disk != disk || session.slot != slot) {
-            session = new DiskManipulatorTransferSession<>(disk, slot);
-            rsi$itemExtract = session;
-        }
-        long now = server.getTickCount();
-        if (now < session.cooldownUntil) return;
-        boolean progressed = false;
-        int executed = 0;
-        int maxOps = RSStorageConfig.diskManipulatorMaxOperationsPerTick();
-        for (int op = 0; op < maxOps && DiskManipulatorBudget.hasTime(server); op++) {
-            Step step = rsi$extractItemStep(disk, session, network);
-            executed++;
-            if (step == Step.STOP) {
-                moveDriveToOutput(slot);
-                rsi$itemExtract = null;
-                return;
-            }
-            if (step == Step.PROGRESS) progressed = true;
-        }
-        if (executed > 0) {
-            session.cooldownUntil = progressed ? 0L
-                    : now + RSStorageConfig.diskManipulatorNoProgressCooldownTicks();
-        }
-    }
-
-    @Unique
-    private Step rsi$extractItemStep(IStorageDisk<ItemStack> disk,
-                                     DiskManipulatorTransferSession<ItemStack> session, INetwork network) {
-        var node = rsi$node();
-        int compare = node.getCompare();
-        var server = node.getLevel().getServer();
-        UUID owner = node.getOwner() != null ? node.getOwner() : disk.getOwner();
-        if (session.sources == null) {
-            session.sources = rsi$itemSources(network);
-            session.cursor = 0;
-            if (session.sources.isEmpty()) return Step.STOP;
-        }
-        if (session.cursor >= session.sources.size()) {
-            boolean progressed = session.passProgress;
-            session.sources = null;
-            session.cursor = 0;
-            session.passProgress = false;
-            if (!progressed) return Step.STOP;
-            return Step.SKIP;
-        }
-        ItemStack source = session.sources.get(session.cursor++);
-        if (source.isEmpty()) return Step.SKIP;
-        int request = RSStorageConfig.diskManipulatorMaxItemsPerOperation();
-        int capacity = disk.getCapacity();
-        if (capacity >= 0) {
-            int free = capacity - disk.getStored();
-            if (free <= 0) return Step.STOP;
-            request = Math.min(request, free);
-        }
-        int moved = DiskManipulatorMove.item(server, owner, disk, network, source, request, compare, true);
-        if (moved > 0) session.passProgress = true;
-        return moved > 0 ? Step.PROGRESS : Step.SKIP;
-    }
-
-    @Unique
-    private List<ItemStack> rsi$itemSources(INetwork network) {
-        IItemHandler filters = rsi$node().getItemFilters();
-        List<ItemStack> filtered = new ArrayList<>();
-        for (int slot = 0; slot < filters.getSlots(); slot++) {
-            ItemStack stack = filters.getStackInSlot(slot);
-            if (!stack.isEmpty()) filtered.add(stack.copy());
-        }
-        if (!filtered.isEmpty()) return filtered;
-        List<ItemStack> result = new ArrayList<>();
-        for (StackListEntry<ItemStack> entry : network.getItemStorageCache().getList().getStacks()) {
-            ItemStack stack = entry.getStack();
-            if (!stack.isEmpty()) result.add(stack);
-        }
-        return result;
-    }
-
-    @Unique
-    private void rsi$batchInsertFluids(IStorageDisk<FluidStack> disk, int slot) {
-        DiskManipulatorNetworkNode node = rsi$node();
-        MinecraftServer server = node.getLevel().getServer();
-        INetwork network = node.getNetwork();
-        if (server == null || network == null) return;
-        DiskManipulatorTransferSession<FluidStack> session = rsi$fluidInsert;
-        if (session == null || session.disk != disk || session.slot != slot) {
-            session = new DiskManipulatorTransferSession<>(disk, slot);
-            rsi$fluidInsert = session;
-        }
-        long now = server.getTickCount();
-        if (now < session.cooldownUntil) return;
-        boolean progressed = false;
-        int executed = 0;
-        int maxOps = RSStorageConfig.diskManipulatorMaxOperationsPerTick();
-        for (int op = 0; op < maxOps && DiskManipulatorBudget.hasTime(server); op++) {
-            Step step = rsi$insertFluidStep(disk, session, network);
-            executed++;
-            if (step == Step.STOP) {
-                moveDriveToOutput(slot);
-                rsi$fluidInsert = null;
-                return;
-            }
-            if (step == Step.PROGRESS) progressed = true;
-        }
-        if (executed > 0) {
-            session.cooldownUntil = progressed ? 0L
-                    : now + RSStorageConfig.diskManipulatorNoProgressCooldownTicks();
-        }
-    }
-
-    @Unique
-    private Step rsi$insertFluidStep(IStorageDisk<FluidStack> disk,
-                                     DiskManipulatorTransferSession<FluidStack> session, INetwork network) {
-        var node = rsi$node();
-        int compare = node.getCompare();
-        var server = node.getLevel().getServer();
-        UUID owner = node.getOwner() != null ? node.getOwner() : disk.getOwner();
-        int maxItems = RSStorageConfig.diskManipulatorMaxItemsPerOperation();
-        if (disk instanceof UnifiedBoundDisk<?> unified) {
-            if (!unified.ready()) return Step.STOP;
-            ResourceTable table = unified.table();
-            int size = table.size();
-            if (size == 0) return Step.STOP;
-            if (session.livePosition >= size) {
-                session.livePosition = 0;
-                return Step.STOP;
-            }
-            int position = session.livePosition;
-            int slot = table.liveSlot(position);
-            FrozenKey key = table.key(slot);
-            long amount = table.amount(slot);
-            if (key == null || amount <= 0) {
-                session.livePosition++;
-                return Step.SKIP;
-            }
-            int request = Math.min(SaturatingLongMath.clampToInt(amount), maxItems);
-            int moved = DiskManipulatorMove.fluid(server, owner, disk, network, key.fluidStack(request), request, compare, false);
-            if (moved > 0) session.passProgress = true;
-            if (table.exactSlot(key) < 0) {
-                // 删除会把末尾槽位顶到当前位置。
-            } else if (moved <= 0) {
-                session.livePosition++;
-            }
-            return moved > 0 ? Step.PROGRESS : Step.SKIP;
-        }
-        if (session.sources == null) session.sources = new ArrayList<>(disk.getStacks());
-        if (session.cursor >= session.sources.size()) {
-            if (session.passProgress) {
-                session.passProgress = false;
-                session.sources = null;
-                session.cursor = 0;
-                return Step.SKIP;
-            }
-            session.sources = null;
-            session.cursor = 0;
-            return Step.STOP;
-        }
-        FluidStack source = session.sources.get(session.cursor);
-        if (source.isEmpty()) {
-            session.cursor++;
-            return Step.SKIP;
-        }
-        int request = Math.min(source.getAmount(), maxItems);
-        int moved = DiskManipulatorMove.fluid(server, owner, disk, network, source, request, compare, false);
-        if (moved > 0) session.passProgress = true;
-        if (source.isEmpty() || moved <= 0) session.cursor++;
-        return moved > 0 ? Step.PROGRESS : Step.SKIP;
-    }
-
-    @Unique
-    private void rsi$batchExtractFluids(IStorageDisk<FluidStack> disk, int slot) {
-        DiskManipulatorNetworkNode node = rsi$node();
-        MinecraftServer server = node.getLevel().getServer();
-        INetwork network = node.getNetwork();
-        if (server == null || network == null) return;
-        DiskManipulatorTransferSession<FluidStack> session = rsi$fluidExtract;
-        if (session == null || session.disk != disk || session.slot != slot) {
-            session = new DiskManipulatorTransferSession<>(disk, slot);
-            rsi$fluidExtract = session;
-        }
-        long now = server.getTickCount();
-        if (now < session.cooldownUntil) return;
-        boolean progressed = false;
-        int executed = 0;
-        int maxOps = RSStorageConfig.diskManipulatorMaxOperationsPerTick();
-        for (int op = 0; op < maxOps && DiskManipulatorBudget.hasTime(server); op++) {
-            Step step = rsi$extractFluidStep(disk, session, network);
-            executed++;
-            if (step == Step.STOP) {
-                moveDriveToOutput(slot);
-                rsi$fluidExtract = null;
-                return;
-            }
-            if (step == Step.PROGRESS) progressed = true;
-        }
-        if (executed > 0) {
-            session.cooldownUntil = progressed ? 0L
-                    : now + RSStorageConfig.diskManipulatorNoProgressCooldownTicks();
-        }
-    }
-
-    @Unique
-    private Step rsi$extractFluidStep(IStorageDisk<FluidStack> disk,
-                                      DiskManipulatorTransferSession<FluidStack> session, INetwork network) {
-        var node = rsi$node();
-        int compare = node.getCompare();
-        var server = node.getLevel().getServer();
-        UUID owner = node.getOwner() != null ? node.getOwner() : disk.getOwner();
-        if (session.sources == null) {
-            session.sources = rsi$fluidSources(network);
-            session.cursor = 0;
-            if (session.sources.isEmpty()) return Step.STOP;
-        }
-        if (session.cursor >= session.sources.size()) {
-            boolean progressed = session.passProgress;
-            session.sources = null;
-            session.cursor = 0;
-            session.passProgress = false;
-            if (!progressed) return Step.STOP;
-            return Step.SKIP;
-        }
-        FluidStack source = session.sources.get(session.cursor++);
-        if (source.isEmpty()) return Step.SKIP;
-        int request = RSStorageConfig.diskManipulatorMaxItemsPerOperation();
-        int capacity = disk.getCapacity();
-        if (capacity >= 0) {
-            int free = capacity - disk.getStored();
-            if (free <= 0) return Step.STOP;
-            request = Math.min(request, free);
-        }
-        int moved = DiskManipulatorMove.fluid(server, owner, disk, network, source, request, compare, true);
-        if (moved > 0) session.passProgress = true;
-        return moved > 0 ? Step.PROGRESS : Step.SKIP;
-    }
-
-    @Unique
-    private List<FluidStack> rsi$fluidSources(INetwork network) {
-        FluidInventory filters = rsi$node().getFluidFilters();
-        List<FluidStack> filtered = new ArrayList<>();
-        for (int slot = 0; slot < filters.getSlots(); slot++) {
-            FluidStack stack = filters.getFluid(slot);
-            if (!stack.isEmpty()) filtered.add(stack.copy());
-        }
-        if (!filtered.isEmpty()) return filtered;
-        List<FluidStack> result = new ArrayList<>();
-        for (StackListEntry<FluidStack> entry : network.getFluidStorageCache().getList().getStacks()) {
-            FluidStack stack = entry.getStack();
-            if (!stack.isEmpty()) result.add(stack);
-        }
-        return result;
-    }
-
-    @Unique
-    private DiskManipulatorNetworkNode rsi$node() {
-        return (DiskManipulatorNetworkNode) (Object) this;
-    }
-
-    @Unique
-    private void rsi$clearSessions() {
-        rsi$itemInsert = null;
-        rsi$itemExtract = null;
-        rsi$fluidInsert = null;
-        rsi$fluidExtract = null;
-    }
-
 }
