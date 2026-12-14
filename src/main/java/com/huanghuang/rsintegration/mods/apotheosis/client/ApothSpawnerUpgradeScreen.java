@@ -2,9 +2,11 @@ package com.huanghuang.rsintegration.mods.apotheosis.client;
 
 import com.huanghuang.rsintegration.client.gui.ControlCenterChrome.FlatButton;
 import com.huanghuang.rsintegration.client.gui.ThemedPopupScreen;
+import com.huanghuang.rsintegration.client.gui.style.ListScrollBar;
+import com.huanghuang.rsintegration.client.gui.style.ListScrollState;
+import com.huanghuang.rsintegration.client.gui.style.ScrollBarStyle;
 import com.huanghuang.rsintegration.client.gui.style.UiBackgroundTarget;
 import com.huanghuang.rsintegration.client.ui.UiRect;
-import com.huanghuang.rsintegration.client.ui.UiScroll;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
 import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceChrome;
@@ -39,7 +41,8 @@ public final class ApothSpawnerUpgradeScreen extends ThemedPopupScreen {
     private List<Entry> entries;
     private final Map<ResourceLocation, Integer> selected = new HashMap<>();
     private View view = View.UPGRADES;
-    private final UiScroll scroll = new UiScroll();
+    private final ListScrollState scroll = new ListScrollState();
+    private ListScrollBar scrollBar;
     private String message;
     private ResourceLocation draggingSlider;
 
@@ -71,7 +74,7 @@ public final class ApothSpawnerUpgradeScreen extends ThemedPopupScreen {
             screen.selected.replaceAll((id, amount) -> Math.min(amount, screen.entries.stream()
                     .filter(e -> e.recipeId().equals(id)).mapToInt(Entry::applications).findFirst().orElse(0)));
             screen.draggingSlider = null;
-            screen.scroll.setExtent(screen.entries.size(), screen.visibleRows);
+            screen.updateScrollRange();
             screen.updateButtonStates();
             return;
         }
@@ -83,10 +86,13 @@ public final class ApothSpawnerUpgradeScreen extends ThemedPopupScreen {
         int listY = panel.y() + HEADER_H + 30;
         visibleRows = Math.max(0, (panel.bottom() - FOOTER_H - listY - 10) / ROW_H);
         list = new UiRect(panel.x() + 10, listY, panel.w() - 20, visibleRows * ROW_H + 6);
-        scroll.setExtent(entries.size(), visibleRows);
+        int barWidth = ScrollBarStyle.COMPACT_WIDTH;
+        scrollBar = addRenderableWidget(new ListScrollBar(list.right() - 3 - barWidth, list.y() + 3,
+                barWidth, visibleRows * ROW_H, scroll, () -> draggingSlider = null));
+        updateScrollRange();
         draggingSlider = null;
         sliderW = Math.min(96, Math.max(36, list.w() / 3));
-        sliderX = list.right() - 68 - sliderW;
+        sliderX = scrollBar.getX() - ScrollBarStyle.CONTENT_GAP - 65 - sliderW;
 
         int buttonW = (list.w() - 12) / 4;
         int toolbarY = panel.y() + HEADER_H + 6;
@@ -106,9 +112,15 @@ public final class ApothSpawnerUpgradeScreen extends ThemedPopupScreen {
         updateButtonStates();
     }
 
+    private void updateScrollRange() {
+        scroll.range(entries.size(), visibleRows);
+        scrollBar.visible = visibleRows > 0;
+        scrollBar.active = scroll.maximum() > 0 && scrollBar.visible;
+    }
+
     private void switchView(View next) {
         view = next;
-        scroll.reset();
+        scroll.offset(0);
         draggingSlider = null;
         updateButtonStates();
     }
@@ -164,7 +176,9 @@ public final class ApothSpawnerUpgradeScreen extends ThemedPopupScreen {
     }
 
     private UiRect rowBounds(int index) {
-        return new UiRect(list.x() + 3, list.y() + 3 + index * ROW_H, list.w() - 6, ROW_H - ROW_GAP);
+        int x = list.x() + 3;
+        int right = scrollBar.getX() - ScrollBarStyle.CONTENT_GAP;
+        return new UiRect(x, list.y() + 3 + index * ROW_H, right - x, ROW_H - ROW_GAP);
     }
 
     private void renderRow(GuiGraphics graphics, Entry entry, UiRect row, boolean hovered) {
@@ -280,14 +294,22 @@ public final class ApothSpawnerUpgradeScreen extends ThemedPopupScreen {
 
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        if (themeButton.isWheelOpen()) return super.mouseReleased(mouseX, mouseY, button);
         draggingSlider = null;
+        // 原版只向指针下方的控件派发松开事件，拖出轨道后也要结束抓取。
+        if (scrollBar.mouseReleased(mouseX, mouseY, button)) {
+            setDragging(false);
+            return true;
+        }
         return super.mouseReleased(mouseX, mouseY, button);
     }
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
         if (themeButton.isWheelOpen()) return super.mouseScrolled(mouseX, mouseY, delta);
-        if (scroll.wheel(Math.signum(delta), 1)) draggingSlider = null;
+        int previous = scroll.offset();
+        scroll.scroll(-(int) Math.signum(delta));
+        if (previous != scroll.offset()) draggingSlider = null;
         return true;
     }
 

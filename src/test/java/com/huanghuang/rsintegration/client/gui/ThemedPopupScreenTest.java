@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.client.gui;
 
 import com.electronwill.nightconfig.toml.TomlParser;
+import com.huanghuang.rsintegration.client.gui.style.ListScrollBar;
 import com.huanghuang.rsintegration.client.gui.style.UiBackgroundStore;
 import com.huanghuang.rsintegration.client.gui.style.UiBackgroundTarget;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
@@ -153,6 +154,72 @@ class ThemedPopupScreenTest extends BootstrapTest {
         assertTrue(done.active);
         ApothSpawnerUpgradeScreen.accept(packet(0));
         assertFalse(done.active);
+    }
+
+    @Test
+    void spawnerScrollbarSharesRowsWithWheelAndStopsOutsideTrack() {
+        var state = packet(12);
+        // 仅末行可勾选，用它验证拖动和滚轮命中了同一组可见行。
+        var entries = state.entries().stream().map(e -> e == state.entries().get(11) ? e :
+                new Entry(e.recipeId(), e.statId(), e.material(), 1, 1, 0, 0, true, true)).toList();
+        ApothSpawnerUpgradeScreen.accept(new ApothSpawnerStatePacket(state.dimension(), state.pos(), entries, ""));
+        var capture = ArgumentCaptor.forClass(ApothSpawnerUpgradeScreen.class);
+        verify(client).setScreen(capture.capture());
+        var screen = capture.getValue();
+        client.screen = screen;
+        screen.init(client, 376, 264);
+        var bar = screen.children().stream().filter(ListScrollBar.class::isInstance)
+                .map(ListScrollBar.class::cast).findFirst().orElseThrow();
+        assertTrue(bar.visible && bar.active);
+        int x = bar.getX() + 2, top = bar.getY() + 2, bottom = bar.getY() + bar.getHeight() - 1;
+        assertTrue(screen.mouseClicked(x, top, 0));
+        assertTrue(screen.mouseDragged(x, bottom, 0, 0, bottom - top));
+        assertTrue(screen.mouseReleased(10, bottom, 0));
+        assertFalse(screen.mouseDragged(x, top, 0, 0, top - bottom));
+        assertFalse(button(screen, "gui.done").active);
+        assertTrue(screen.mouseClicked(40, bottom - 10, 0));
+        screen.mouseScrolled(40, bottom - 10, 1);
+        assertFalse(screen.mouseClicked(40, bottom - 10, 0));
+        button(screen, "rsi.apotheosis.spawner.materials").onPress();
+        assertTrue(screen.mouseClicked(x, bottom, 0));
+        screen.mouseReleased(x, bottom, 0);
+        ApothSpawnerUpgradeScreen.accept(packet(2));
+        assertFalse(bar.active);
+        assertFalse(screen.mouseClicked(x, top, 0));
+    }
+
+    @Test
+    void wheelPagesFoodAndEffectsWithoutCrossingOverlayOrContinuingDrag() {
+        for (var mode : AutoEatMode.values()) {
+            var screen = new AutoEatScreen(mode);
+            screen.init(client, 320, 160);
+            assertWheelPaging(screen);
+            if (mode == AutoEatMode.STACK) continue;
+            button(screen, "rsi.autoeat.tab.effects").onPress();
+            assertWheelPaging(screen);
+            assertTrue(screen.mouseClicked(80, 100, 0));
+            assertTrue(screen.mouseScrolled(80, 100, -1));
+            assertFalse(screen.mouseDragged(190, 100, 0, 110, 0));
+        }
+    }
+
+    private static void assertWheelPaging(AutoEatScreen screen) {
+        var prev = button(screen, "rsi.autoeat.btn.prev_page");
+        var next = button(screen, "rsi.autoeat.btn.next_page");
+        assertFalse(prev.active);
+        assertTrue(next.active);
+        screen.themeButton.onPress();
+        assertTrue(screen.mouseScrolled(160, 100, -1));
+        assertFalse(prev.active);
+        screen.keyPressed(GLFW.GLFW_KEY_ESCAPE, 0, 0);
+        screen.mouseScrolled(0, 0, -1);
+        assertFalse(prev.active);
+        assertTrue(screen.mouseScrolled(160, 100, -1));
+        assertTrue(prev.active);
+        assertTrue(screen.mouseScrolled(160, 100, 1));
+        assertFalse(prev.active);
+        screen.mouseScrolled(160, 100, 1);
+        assertFalse(prev.active);
     }
 
     @Test

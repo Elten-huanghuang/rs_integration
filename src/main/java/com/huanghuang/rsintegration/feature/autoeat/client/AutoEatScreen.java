@@ -133,19 +133,31 @@ public final class AutoEatScreen extends ThemedPopupScreen {
         addRenderableWidget(new FlatButton(panel.x() + 16 + actionW, btnY, actionW, 20,
                 Component.translatable("rsi.autoeat.btn.deselect"), b -> modifyVisible(false)));
         prevBtn = addRenderableWidget(new FlatButton(prevX, btnY, 22, 20,
-                Component.translatable("rsi.autoeat.btn.prev_page"), b -> {
-                    if (page > 0) page--;
-                    updateButtonStates();
-                }));
+                Component.translatable("rsi.autoeat.btn.prev_page"), b -> turnPage(-1)));
         nextBtn = addRenderableWidget(new FlatButton(prevX + 26, btnY, 22, 20,
-                Component.translatable("rsi.autoeat.btn.next_page"), b -> {
-                    if (page < totalPages - 1) page++;
-                    updateButtonStates();
-                }));
+                Component.translatable("rsi.autoeat.btn.next_page"), b -> turnPage(1)));
         addRenderableWidget(new FlatButton(panel.right() - 66, btnY, 54, 20,
                 Component.translatable("gui.done"), b -> onClose())
                 .style(FlatButton.Style.SELECTED));
         updateButtonStates();
+    }
+
+    private void turnPage(int step) {
+        int next = page + step;
+        if (next < 0 || next >= totalPages || next == page) return;
+        page = next;
+        dragging = false;
+        toggledThisDrag.clear();
+        updateButtonStates();
+    }
+
+    @Override
+    public boolean mouseScrolled(double mx, double my, double delta) {
+        if (themeButton.isWheelOpen() || !panel.contains(mx, my) || delta == 0) {
+            return super.mouseScrolled(mx, my, delta);
+        }
+        turnPage(delta > 0 ? -1 : 1);
+        return true;
     }
 
     private void switchTab(Tab next) {
