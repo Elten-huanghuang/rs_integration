@@ -1,28 +1,37 @@
 package com.huanghuang.rsintegration.mods.apotheosis.client;
 
+import com.huanghuang.rsintegration.client.gui.ControlCenterChrome.FlatButton;
+import com.huanghuang.rsintegration.client.gui.ThemedPopupScreen;
+import com.huanghuang.rsintegration.client.gui.style.UiBackgroundTarget;
+import com.huanghuang.rsintegration.client.ui.UiRect;
+import com.huanghuang.rsintegration.client.ui.UiScroll;
+import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
+import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
+import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceChrome;
 import com.huanghuang.rsintegration.mods.apotheosis.model.ApothSpawnerModels.Entry;
+import com.huanghuang.rsintegration.mods.apotheosis.model.ApothSpawnerStatePacket;
 import com.huanghuang.rsintegration.mods.apotheosis.network.ApothSpawnerExecutePacket;
 import com.huanghuang.rsintegration.mods.apotheosis.network.ApothSpawnerRefreshPacket;
-import com.huanghuang.rsintegration.mods.apotheosis.model.ApothSpawnerStatePacket;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.util.SharedText;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.AbstractButton;
-import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.client.gui.narration.NarrationElementOutput;
-import net.minecraft.core.BlockPos;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.api.distmarker.OnlyIn;
 
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-public final class ApothSpawnerUpgradeScreen extends Screen {
-    private static final int PANEL_W = 360;
-    private static final int PANEL_H = 244;
-    private static final int ROW_H = 25;
+/** 神化刷怪笼远程升级弹窗，使用独立主题与控制中心控件。 */
+@OnlyIn(Dist.CLIENT)
+public final class ApothSpawnerUpgradeScreen extends ThemedPopupScreen {
+    private static final int ROW_H = 26;
+    private static final int ROW_GAP = 3;
+
     private enum View { UPGRADES, MATERIALS }
 
     private final ResourceLocation dimension;
@@ -30,18 +39,25 @@ public final class ApothSpawnerUpgradeScreen extends Screen {
     private List<Entry> entries;
     private final Map<ResourceLocation, Integer> selected = new HashMap<>();
     private View view = View.UPGRADES;
-    private int scroll;
+    private final UiScroll scroll = new UiScroll();
     private String message;
     private ResourceLocation draggingSlider;
 
+    private UiRect list = UiRect.EMPTY;
+    private int visibleRows;
+    private int sliderX;
+    private int sliderW;
+    private FlatButton upgradesTab;
+    private FlatButton materialsTab;
+    private FlatButton executeButton;
+
     private ApothSpawnerUpgradeScreen(ApothSpawnerStatePacket packet) {
-        super(Component.translatable("rsi.apotheosis.spawner.title"));
+        super(Component.translatable("rsi.apotheosis.spawner.title"), UiBackgroundTarget.APOTH_SPAWNER, 376, 264);
         this.dimension = packet.dimension();
         this.pos = packet.pos();
         this.entries = packet.entries();
         this.message = packet.message();
-        // Opt-in by default: displaying the maximum reachable value must not
-        // implicitly schedule every modifier for execution.
+        // 默认不自动勾选，避免展示可达上限时隐式安排全部改造执行。
     }
 
     public static void accept(ApothSpawnerStatePacket packet) {
@@ -50,139 +66,213 @@ public final class ApothSpawnerUpgradeScreen extends Screen {
                 && screen.dimension.equals(packet.dimension()) && screen.pos.equals(packet.pos())) {
             screen.entries = packet.entries();
             screen.message = packet.message();
-            screen.selected.keySet().removeIf(id -> screen.entries.stream().noneMatch(e -> e.recipeId().equals(id) && selectable(e)));
+            screen.selected.keySet().removeIf(id -> screen.entries.stream()
+                    .noneMatch(e -> e.recipeId().equals(id) && selectable(e)));
             screen.selected.replaceAll((id, amount) -> Math.min(amount, screen.entries.stream()
                     .filter(e -> e.recipeId().equals(id)).mapToInt(Entry::applications).findFirst().orElse(0)));
+            screen.draggingSlider = null;
+            screen.scroll.setExtent(screen.entries.size(), screen.visibleRows);
+            screen.updateButtonStates();
             return;
         }
         mc.setScreen(new ApothSpawnerUpgradeScreen(packet));
     }
 
     @Override
-    protected void init() {
-        int left = (width - PANEL_W) / 2;
-        int top = (height - PANEL_H) / 2;
-        addRenderableWidget(new FlatButton(left + 10, top + 27, 82, 18,
-                Component.translatable("rsi.apotheosis.spawner.upgrades"), () -> switchView(View.UPGRADES)));
-        addRenderableWidget(new FlatButton(left + 96, top + 27, 82, 18,
-                Component.translatable("rsi.apotheosis.spawner.materials"), () -> switchView(View.MATERIALS)));
-        addRenderableWidget(new FlatButton(left + 182, top + 27, 82, 18,
-                Component.translatable("rsi.apotheosis.spawner.select_all"), this::selectAll));
-        addRenderableWidget(new FlatButton(left + PANEL_W - 82, top + 27, 72, 18,
-                SharedText.REFRESH.text(), () ->
+    protected void initPopup() {
+        int listY = panel.y() + HEADER_H + 30;
+        visibleRows = Math.max(0, (panel.bottom() - FOOTER_H - listY - 10) / ROW_H);
+        list = new UiRect(panel.x() + 10, listY, panel.w() - 20, visibleRows * ROW_H + 6);
+        scroll.setExtent(entries.size(), visibleRows);
+        draggingSlider = null;
+        sliderW = Math.min(96, Math.max(36, list.w() / 3));
+        sliderX = list.right() - 68 - sliderW;
+
+        int buttonW = (list.w() - 12) / 4;
+        int toolbarY = panel.y() + HEADER_H + 6;
+        upgradesTab = addRenderableWidget(new FlatButton(list.x(), toolbarY, buttonW, 18,
+                Component.translatable("rsi.apotheosis.spawner.upgrades"), b -> switchView(View.UPGRADES)));
+        materialsTab = addRenderableWidget(new FlatButton(list.x() + buttonW + 4, toolbarY, buttonW, 18,
+                Component.translatable("rsi.apotheosis.spawner.materials"), b -> switchView(View.MATERIALS)));
+        addRenderableWidget(new FlatButton(list.x() + 2 * (buttonW + 4), toolbarY, buttonW, 18,
+                Component.translatable("rsi.apotheosis.spawner.select_all"), b -> selectAll()));
+        addRenderableWidget(new FlatButton(list.right() - buttonW, toolbarY, buttonW, 18,
+                SharedText.REFRESH.text(), b ->
                 NetworkHandler.CHANNEL.sendToServer(new ApothSpawnerRefreshPacket(dimension, pos))));
-        addRenderableWidget(new FlatButton(left + PANEL_W - 70, top + PANEL_H - 27, 60, 20,
-                Component.translatable("gui.done"), this::execute));
+
+        int footerBtnY = panel.bottom() - FOOTER_H + 6;
+        executeButton = addRenderableWidget(new FlatButton(panel.right() - 76, footerBtnY, 66, 20,
+                Component.translatable("gui.done"), b -> execute()));
+        updateButtonStates();
     }
 
-    private void switchView(View next) { view = next; scroll = 0; }
+    private void switchView(View next) {
+        view = next;
+        scroll.reset();
+        draggingSlider = null;
+        updateButtonStates();
+    }
+
     private void selectAll() {
         selected.clear();
-        for (Entry entry : entries) if (selectable(entry)) selected.put(entry.recipeId(), entry.applications());
+        for (Entry entry : entries) {
+            if (selectable(entry)) selected.put(entry.recipeId(), entry.applications());
+        }
+        updateButtonStates();
     }
+
+    private void updateButtonStates() {
+        if (upgradesTab != null) {
+            upgradesTab.style(view == View.UPGRADES ? FlatButton.Style.SELECTED : FlatButton.Style.NORMAL);
+        }
+        if (materialsTab != null) {
+            materialsTab.style(view == View.MATERIALS ? FlatButton.Style.SELECTED : FlatButton.Style.NORMAL);
+        }
+        if (executeButton != null) {
+            boolean hasSelection = selected.values().stream().anyMatch(v -> v > 0);
+            executeButton.active = hasSelection;
+            executeButton.style(hasSelection ? FlatButton.Style.SELECTED : FlatButton.Style.NORMAL);
+        }
+    }
+
     private void execute() {
         selected.entrySet().removeIf(e -> e.getValue() <= 0);
-        if (!selected.isEmpty()) NetworkHandler.CHANNEL.sendToServer(
-                new ApothSpawnerExecutePacket(dimension, pos, Map.copyOf(selected), true));
+        updateButtonStates();
+        if (!selected.isEmpty()) {
+            NetworkHandler.CHANNEL.sendToServer(
+                    new ApothSpawnerExecutePacket(dimension, pos, Map.copyOf(selected), true));
+        }
     }
 
     @Override
-    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        renderBackground(graphics);
-        int left = (width - PANEL_W) / 2;
-        int top = (height - PANEL_H) / 2;
-        graphics.fill(left, top, left + PANEL_W, top + PANEL_H, 0xEE111619);
-        border(graphics, left, top, PANEL_W, PANEL_H, 0xFF53616A);
-        graphics.drawString(font, title, left + 10, top + 9, 0xFFE8F0F2, false);
-        graphics.drawString(font, pos.toShortString(), left + PANEL_W - 90, top + 9, 0xFF8FA2AA, false);
-        super.render(graphics, mouseX, mouseY, partialTick);
+    protected void renderPopup(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        renderHeader(graphics, title.getString(), pos.toShortString());
+        PlanUiDraw.well(graphics, list.x(), list.y(), list.w(), list.h());
+        renderWidgets(graphics, mouseX, mouseY, partialTick);
 
-        int first = scroll / ROW_H;
-        int y = top + 51;
-        int visible = 6;
-        for (int i = first; i < Math.min(entries.size(), first + visible); i++) {
-            Entry entry = entries.get(i);
-            renderRow(graphics, entry, left + 10, y, mouseX, mouseY);
-            y += ROW_H;
+        for (int i = 0; i < visibleRows && scroll.offset() + i < entries.size(); i++) {
+            UiRect row = rowBounds(i);
+            renderRow(graphics, entries.get(scroll.offset() + i), row, row.contains(mouseX, mouseY));
         }
+
         if (message != null && !message.isEmpty()) {
             String key = message.contains(":") ? message.substring(0, message.indexOf(':')) : message;
-            graphics.drawString(font, Component.translatable(key), left + 122, top + PANEL_H - 21, 0xFFFFC766, false);
+            int footerTextY = PlanUiDraw.textCenterY(font, panel.bottom() - FOOTER_H, FOOTER_H);
+            String shown = PlanWorkspaceChrome.fitText(font, Component.translatable(key).getString(), panel.w() - 100);
+            graphics.drawString(font, shown, panel.x() + 12, footerTextY, Color.WARNING.value(), false);
         }
     }
 
-    private void renderRow(GuiGraphics graphics, Entry entry, int x, int y, int mouseX, int mouseY) {
+    private UiRect rowBounds(int index) {
+        return new UiRect(list.x() + 3, list.y() + 3 + index * ROW_H, list.w() - 6, ROW_H - ROW_GAP);
+    }
+
+    private void renderRow(GuiGraphics graphics, Entry entry, UiRect row, boolean hovered) {
+        int x = row.x(), y = row.y(), rowW = row.w(), rowH = row.h();
         int chosen = selected.getOrDefault(entry.recipeId(), 0);
         boolean active = chosen > 0;
-        boolean hovered = mouseX >= x && mouseX < x + PANEL_W - 20 && mouseY >= y && mouseY < y + 22;
-        int bg = entry.complete() ? 0x50334438 : !entry.supported() ? 0x50443333 : active ? 0x70406A50 : 0x50313A3F;
-        if (hovered) bg += 0x10000000;
-        graphics.fill(x, y, x + PANEL_W - 20, y + 22, bg);
-        border(graphics, x, y, PANEL_W - 20, 22, active ? 0xFF5EAD77 : 0xFF46535A);
-        graphics.renderItem(entry.material(), x + 3, y + 3);
+
+        int fill;
+        int border;
+        int stripe = 0;
+        if (entry.complete()) {
+            fill = hovered ? Color.HOVER.value() : Color.SELECTED.value();
+            border = Color.ACTIVE_BORDER.value();
+            stripe = Color.READY.value();
+        } else if (!entry.supported()) {
+            fill = Color.ERROR_SURFACE.value();
+            border = Color.BORDER.value();
+            stripe = Color.ERROR.value();
+        } else if (active) {
+            fill = hovered ? Color.HOVER.value() : Color.SELECTED.value();
+            border = Color.ACCENT.value();
+            stripe = Color.ACCENT.value();
+        } else {
+            fill = hovered ? Color.HOVER.value() : Color.SURFACE.value();
+            border = hovered ? Color.ACTIVE_BORDER.value() : Color.BORDER.value();
+        }
+        PlanUiDraw.card(graphics, x, y, rowW, rowH, fill, border, stripe);
+
+        int slotX = x + 5;
+        int slotY = y + 2;
+        PlanUiDraw.slot(graphics, slotX, slotY, 18, 18);
+        graphics.renderItem(entry.material(), slotX + 1, slotY + 1);
+
         String name = Component.translatable("rsi.apotheosis.spawner.stat." + entry.statId()).getString();
-        graphics.drawString(font, name, x + 24, y + 3, 0xFFE3EAED, false);
+        int detailX = view == View.UPGRADES ? sliderX : x + Math.min(165, rowW / 2);
+        int nameMaxW = detailX - (x + 28) - 8;
+        graphics.drawString(font, PlanWorkspaceChrome.fitText(font, name, nameMaxW),
+                x + 28, y + 3, Color.TEXT.value(), false);
+
         if (view == View.UPGRADES) {
             int previewTarget = entry.applications() == 0 ? entry.currentValue()
                     : entry.currentValue() + (int) Math.round((entry.targetValue() - entry.currentValue())
                     * (chosen / (double) entry.applications()));
-            String value = entry.complete() ? Component.translatable("rsi.apotheosis.spawner.complete").getString()
+            String value = entry.complete()
+                    ? Component.translatable("rsi.apotheosis.spawner.complete").getString()
                     : entry.currentValue() + " -> " + previewTarget;
-            graphics.drawString(font, value, x + 24, y + 13, entry.complete() ? 0xFF75CE8D : 0xFF9FB0B7, false);
-            if (view == View.UPGRADES && selectable(entry)) {
-                int sx = x + 190, sy = y + 16, sw = 100;
-                graphics.fill(sx, sy, sx + sw, sy + 2, 0xFF33444A);
-                graphics.fill(sx, sy, sx + (int) (sw * chosen / (double) entry.applications()), sy + 2, 0xFF65C58A);
-                graphics.fill(sx + (int) (sw * chosen / (double) entry.applications()) - 2, sy - 3,
-                        sx + (int) (sw * chosen / (double) entry.applications()) + 2, sy + 6, 0xFFDDEFE4);
-                graphics.drawString(font, chosen + "/" + entry.applications(), x + 298, y + 7, 0xFFE6C36A, false);
+            graphics.drawString(font, PlanWorkspaceChrome.fitText(font, value, nameMaxW), x + 28, y + 13,
+                    entry.complete() ? Color.READY.value() : Color.MUTED.value(), false);
+
+            if (selectable(entry)) {
+                int sy = y + 11;
+                int filled = (int) Math.round(sliderW * chosen / (double) entry.applications());
+                graphics.fill(sliderX, sy, sliderX + sliderW, sy + 2, Color.BORDER.value());
+                if (filled > 0) {
+                    graphics.fill(sliderX, sy, sliderX + filled, sy + 2, Color.ACCENT.value());
+                }
+                int knobX = sliderX + filled;
+                graphics.fill(knobX - 2, sy - 3, knobX + 2, sy + 5, Color.TEXT.value());
+                graphics.renderOutline(knobX - 2, sy - 3, 4, 8, Color.ACCENT.value());
+                graphics.drawString(font, chosen + "/" + entry.applications(),
+                        sliderX + sliderW + 8, PlanUiDraw.textCenterY(font, y, rowH),
+                        chosen > 0 ? Color.ACCENT.value() : Color.MUTED.value(), false);
             }
         } else {
-            int required = selected.getOrDefault(entry.recipeId(), 0);
-            if (required == 0) {
-                graphics.drawString(font, Component.translatable("rsi.apotheosis.spawner.not_selected"),
-                        x + 155, y + 7, 0xFF7F8D93, false);
-            } else {
-                int missing = Math.max(0, required - entry.available());
-                graphics.drawString(font, Component.translatable("rsi.apotheosis.spawner.stock", entry.available(), required),
-                        x + 155, y + 7, missing == 0 ? 0xFF75CE8D : 0xFFFF7B72, false);
-            }
+            Component stock = chosen == 0 ? Component.translatable("rsi.apotheosis.spawner.not_selected")
+                    : Component.translatable("rsi.apotheosis.spawner.stock", entry.available(), chosen);
+            Color stockColor = chosen == 0 ? Color.MUTED : chosen <= entry.available() ? Color.READY : Color.ERROR;
+            graphics.drawString(font, PlanWorkspaceChrome.fitText(font, stock.getString(), row.right() - detailX - 4),
+                    detailX, PlanUiDraw.textCenterY(font, y, rowH), stockColor.value(), false);
         }
     }
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        // Let actual widgets (especially the bottom Done button) consume the
-        // click before row/slider hit testing can interpret it as a hidden row.
+        if (themeButton.isWheelOpen()) {
+            return themeButton.mouseClicked(mouseX, mouseY, button);
+        }
+        // 先让按钮控件消费点击，避免底部完成按钮被当作隐藏列表行拦截。
         if (super.mouseClicked(mouseX, mouseY, button)) return true;
-        if (view != View.UPGRADES) return false;
-        int left = (width - PANEL_W) / 2;
-        int top = (height - PANEL_H) / 2;
-        int first = scroll / ROW_H;
-        int index = first + (int) ((mouseY - (top + 51)) / ROW_H);
-        if (mouseX >= left + 10 && mouseX < left + PANEL_W - 10 && mouseY >= top + 51 && index >= first && index < entries.size()) {
-            Entry entry = entries.get(index);
-            if (selectable(entry)) {
-                if (entry.applications() == 1) {
-                    if (selected.getOrDefault(entry.recipeId(), 0) > 0) selected.remove(entry.recipeId());
-                    else selected.put(entry.recipeId(), 1);
-                    return true;
-                }
-                if (mouseX >= left + 196 && mouseX <= left + 304) {
-                    draggingSlider = entry.recipeId();
-                    setSliderAmount(entry, mouseX, left + 200);
-                    return true;
-                }
-            }
+        if (view != View.UPGRADES || button != 0) return false;
+        int local = (int) ((mouseY - list.y() - 3) / ROW_H);
+        if (local < 0 || local >= visibleRows || !rowBounds(local).contains(mouseX, mouseY)) return false;
+        int index = scroll.offset() + local;
+        if (index >= entries.size()) return false;
+        Entry entry = entries.get(index);
+        if (!selectable(entry)) return false;
+
+        if (entry.applications() == 1) {
+            if (selected.getOrDefault(entry.recipeId(), 0) > 0) selected.remove(entry.recipeId());
+            else selected.put(entry.recipeId(), 1);
+            updateButtonStates();
+            return true;
+        }
+        if (mouseX >= sliderX - 4 && mouseX <= sliderX + sliderW + 4) {
+            draggingSlider = entry.recipeId();
+            setSliderAmount(entry, mouseX);
+            return true;
         }
         return false;
     }
 
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
-        if (draggingSlider != null) {
-            Entry entry = entries.stream().filter(e -> e.recipeId().equals(draggingSlider)).findFirst().orElse(null);
-            if (entry != null) setSliderAmount(entry, mouseX, (width - PANEL_W) / 2 + 200);
+        if (themeButton.isWheelOpen()) return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+        if (button == 0 && draggingSlider != null) {
+            Entry entry = entries.stream()
+                    .filter(e -> e.recipeId().equals(draggingSlider)).findFirst().orElse(null);
+            if (entry != null && selectable(entry)) setSliderAmount(entry, mouseX);
             return true;
         }
         return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
@@ -196,44 +286,25 @@ public final class ApothSpawnerUpgradeScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
-        int max = Math.max(0, (entries.size() - 6) * ROW_H);
-        scroll = Math.max(0, Math.min(max, scroll - (int) Math.signum(delta) * ROW_H));
+        if (themeButton.isWheelOpen()) return super.mouseScrolled(mouseX, mouseY, delta);
+        if (scroll.wheel(Math.signum(delta), 1)) draggingSlider = null;
         return true;
     }
 
-    private static boolean selectable(Entry entry) { return entry.supported() && !entry.complete() && entry.applications() > 0; }
-    private static int sliderAmount(Entry entry, double mouseX, int sliderLeft) {
+    private static boolean selectable(Entry entry) {
+        return entry.supported() && !entry.complete() && entry.applications() > 0;
+    }
+
+    private int sliderAmount(Entry entry, double mouseX) {
         if (entry.applications() <= 0) return 0;
-        int value = (int) Math.round((mouseX - sliderLeft) / 100.0 * entry.applications());
+        int value = (int) Math.round((mouseX - sliderX) / (double) sliderW * entry.applications());
         return Math.max(0, Math.min(entry.applications(), value));
     }
-    private void setSliderAmount(Entry entry, double mouseX, int sliderLeft) {
-        int amount = sliderAmount(entry, mouseX, sliderLeft);
+
+    private void setSliderAmount(Entry entry, double mouseX) {
+        int amount = sliderAmount(entry, mouseX);
         if (amount <= 0) selected.remove(entry.recipeId());
         else selected.put(entry.recipeId(), amount);
+        updateButtonStates();
     }
-
-    private final class FlatButton extends AbstractButton {
-        private final Runnable action;
-        private FlatButton(int x, int y, int w, int h, Component label, Runnable action) {
-            super(x, y, w, h, label); this.action = action;
-        }
-        @Override public void onPress() { action.run(); }
-        @Override public void renderWidget(GuiGraphics g, int mx, int my, float partial) {
-            int color = isHoveredOrFocused() ? 0xFF3D6652 : 0xFF294238;
-            g.fill(getX(), getY(), getX() + width, getY() + height, color);
-            border(g, getX(), getY(), width, height, isHoveredOrFocused() ? 0xFF8ED8AE : 0xFF527B66);
-            g.drawCenteredString(font, getMessage(), getX() + width / 2, getY() + (height - 8) / 2, 0xFFE5F3EA);
-        }
-        @Override protected void updateWidgetNarration(
-                NarrationElementOutput output) {
-            defaultButtonNarrationText(output);
-        }
-    }
-    private static void border(GuiGraphics g, int x, int y, int w, int h, int c) {
-        g.fill(x, y, x + w, y + 1, c); g.fill(x, y + h - 1, x + w, y + h, c);
-        g.fill(x, y, x + 1, y + h, c); g.fill(x + w - 1, y, x + w, y + h, c);
-    }
-
-    @Override public boolean isPauseScreen() { return false; }
 }

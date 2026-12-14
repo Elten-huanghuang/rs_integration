@@ -251,6 +251,51 @@ class CraftingUiThemeTest extends BootstrapTest {
         }
     }
 
+    @Test
+    void dedicatedPopupThemesDefaultToQuartzPersistIndependentlyAndHonorRenderScope() {
+        CommentedConfig values = new TomlParser().parse("[craftingUi]\ntheme = \"PARCHMENT\"\n");
+        RSIntegrationConfig.CLIENT_SPEC.setConfig(values);
+
+        // 全局主题已切到羊皮卷轴，但三个独立弹窗默认均保持石英终端（QUARTZ）。
+        assertEquals(CraftingUiTheme.PARCHMENT, CraftingUiTheme.current());
+        assertEquals(CraftingUiTheme.QUARTZ, CraftingUiTheme.current(CraftingUiTheme.Scope.APOTH_SPAWNER));
+        assertEquals(CraftingUiTheme.QUARTZ, CraftingUiTheme.current(CraftingUiTheme.Scope.AETHERWORKS_ANVIL));
+        assertEquals(CraftingUiTheme.QUARTZ, CraftingUiTheme.current(CraftingUiTheme.Scope.AUTO_EAT));
+
+        // 各自切换互不影响，也不污染全局控制中心主题。
+        assertTrue(CraftingUiTheme.select(CraftingUiTheme.Scope.APOTH_SPAWNER, CraftingUiTheme.OBSIDIAN));
+        assertTrue(CraftingUiTheme.select(CraftingUiTheme.Scope.AETHERWORKS_ANVIL, CraftingUiTheme.FROSTED_GLASS));
+        assertTrue(CraftingUiTheme.select(CraftingUiTheme.Scope.AUTO_EAT, CraftingUiTheme.SAKURA_PORCELAIN));
+        assertEquals(CraftingUiTheme.PARCHMENT, CraftingUiTheme.current());
+        assertEquals(CraftingUiTheme.OBSIDIAN, CraftingUiTheme.current(CraftingUiTheme.Scope.APOTH_SPAWNER));
+        assertEquals(CraftingUiTheme.FROSTED_GLASS, CraftingUiTheme.current(CraftingUiTheme.Scope.AETHERWORKS_ANVIL));
+        assertEquals(CraftingUiTheme.SAKURA_PORCELAIN, CraftingUiTheme.current(CraftingUiTheme.Scope.AUTO_EAT));
+
+        // 渲染期作用域内 Color.value() 与 current() 切换到该弹窗主题，退出后恢复全局主题。
+        CraftingUiTheme.withScope(CraftingUiTheme.Scope.APOTH_SPAWNER, () -> {
+            assertEquals(CraftingUiTheme.OBSIDIAN, CraftingUiTheme.current());
+            assertEquals(Color.FRAME.value(CraftingUiTheme.OBSIDIAN), Color.FRAME.value());
+        });
+        assertEquals(CraftingUiTheme.PARCHMENT, CraftingUiTheme.current());
+        assertEquals(Color.FRAME.value(CraftingUiTheme.PARCHMENT), Color.FRAME.value());
+
+        // 模拟重进游戏重新加载配置：各自主题仍持久保留。
+        RSIntegrationConfig.CLIENT_SPEC.setConfig(null);
+        RSIntegrationConfig.CLIENT_SPEC.setConfig(values);
+        assertEquals(CraftingUiTheme.PARCHMENT, CraftingUiTheme.current());
+        assertEquals(CraftingUiTheme.OBSIDIAN, CraftingUiTheme.current(CraftingUiTheme.Scope.APOTH_SPAWNER));
+        assertEquals(CraftingUiTheme.FROSTED_GLASS, CraftingUiTheme.current(CraftingUiTheme.Scope.AETHERWORKS_ANVIL));
+        assertEquals(CraftingUiTheme.SAKURA_PORCELAIN, CraftingUiTheme.current(CraftingUiTheme.Scope.AUTO_EAT));
+
+        // 保存失败时独立弹窗主题同样回滚原值。
+        try (var config = mockStatic(RSIntegrationConfig.class, CALLS_REAL_METHODS)) {
+            config.when(RSIntegrationConfig::saveClientConfig).thenThrow(new IllegalStateException("模拟保存失败"));
+            assertThrows(IllegalStateException.class,
+                    () -> CraftingUiTheme.select(CraftingUiTheme.Scope.AUTO_EAT, CraftingUiTheme.DEEP_COSMOS));
+            assertEquals(CraftingUiTheme.SAKURA_PORCELAIN, CraftingUiTheme.current(CraftingUiTheme.Scope.AUTO_EAT));
+        }
+    }
+
     private static double contrast(int fgArgb, int bgArgb) {
         double l1 = relativeLuminance(fgArgb);
         double l2 = relativeLuminance(bgArgb);

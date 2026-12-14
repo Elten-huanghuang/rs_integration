@@ -72,6 +72,14 @@ public final class ThemeOverlayInputGuard {
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onKeyReleased(ScreenEvent.KeyReleased.Pre event) {
+        Screen screen = event.getScreen();
+        if (!isHostedPage(screen) && CraftingThemeButton.activeOverlay(screen) != null) {
+            event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onCharacterTyped(ScreenEvent.CharacterTyped.Pre event) {
         Screen screen = event.getScreen();
         if (isHostedPage(screen)) return;

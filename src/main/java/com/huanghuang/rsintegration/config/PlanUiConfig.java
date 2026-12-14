@@ -129,7 +129,7 @@ public final class PlanUiConfig {
         }
 
         public int value() {
-            CraftingUiTheme theme = CraftingUiTheme.current(CraftingUiTheme.Scope.TREE);
+            CraftingUiTheme theme = CraftingUiTheme.current();
             if (theme != CraftingUiTheme.CUSTOM) return THEME_TABLE[theme.ordinal()][ordinal()];
             String text = SPEC.isLoaded() ? config.get() : config.getDefault();
             if (!text.equals(cachedText)) {

@@ -39,6 +39,7 @@ public final class CraftingThemeButton extends Button {
     private int highlighted;
     private int lastMouseX = Integer.MIN_VALUE, lastMouseY = Integer.MIN_VALUE;
     private CraftingUiTheme lastTheme;
+    private boolean lastOverlayOpen;
     private boolean saveFailed;
     private List<Component> tooltipLines = List.of();
 
@@ -48,8 +49,17 @@ public final class CraftingThemeButton extends Button {
     }
 
     public CraftingThemeButton(int x, int y, UiBackgroundTarget backgroundTarget) {
-        this(x, y, backgroundTarget == UiBackgroundTarget.PLAN
-                ? CraftingUiTheme.Scope.TREE : CraftingUiTheme.Scope.MONITOR, backgroundTarget);
+        this(x, y, scopeFor(backgroundTarget), backgroundTarget);
+    }
+
+    static CraftingUiTheme.Scope scopeFor(UiBackgroundTarget target) {
+        return switch (target) {
+            case PLAN -> CraftingUiTheme.Scope.TREE;
+            case CONTROL_CENTER -> CraftingUiTheme.Scope.MONITOR;
+            case APOTH_SPAWNER -> CraftingUiTheme.Scope.APOTH_SPAWNER;
+            case AETHERWORKS_ANVIL -> CraftingUiTheme.Scope.AETHERWORKS_ANVIL;
+            case AUTO_EAT -> CraftingUiTheme.Scope.AUTO_EAT;
+        };
     }
 
     private CraftingThemeButton(int x, int y, CraftingUiTheme.Scope scope, UiBackgroundTarget backgroundTarget) {
@@ -74,6 +84,15 @@ public final class CraftingThemeButton extends Button {
     }
 
     public boolean isWheelOpen() { return open || backgroundEditor.isOpen(); }
+
+    void closeOverlay() {
+        if (!isWheelOpen()) return;
+        backgroundEditor.close(true);
+        open = false;
+        lastTheme = null;
+        updateState();
+    }
+
     public void setWheelViewport(int width, int height) {
         viewportWidth = width;
         viewportHeight = height;
@@ -195,7 +214,8 @@ public final class CraftingThemeButton extends Button {
     public void renderOverlayNow(GuiGraphics graphics, Font font, int width, int height, int mouseX, int mouseY) {
         setWheelViewport(width, height);
         if (backgroundEditor.isOpen()) {
-            backgroundEditor.render(graphics, font, width, height, mouseX, mouseY, this::toggleWheel);
+            CraftingUiTheme.withScope(scope, () ->
+                    backgroundEditor.render(graphics, font, width, height, mouseX, mouseY, this::toggleWheel));
             return;
         }
         if (!open) return;
@@ -212,8 +232,9 @@ public final class CraftingThemeButton extends Button {
         active = RSIntegrationConfig.CLIENT_SPEC.isLoaded();
         if (!active) open = false;
         CraftingUiTheme theme = CraftingUiTheme.current(scope);
-        if (lastTheme == theme) return;
+        if (lastTheme == theme && lastOverlayOpen == isWheelOpen()) return;
         lastTheme = theme;
+        lastOverlayOpen = isWheelOpen();
         setMessage(Component.translatable("rsi.theme.current", themeName(theme)));
         List<Component> lines = new ArrayList<>(4);
         lines.add(PlanTooltips.keyValueTitle(
@@ -226,13 +247,13 @@ public final class CraftingThemeButton extends Button {
             lines.add(PlanTooltips.body(ChatFormatting.RED, "rsi.theme.save_failed"));
         }
         tooltipLines = List.copyOf(lines);
-        setTooltip(open ? null : PlanTooltips.toWidgetTooltip(lines));
+        setTooltip(isWheelOpen() ? null : PlanTooltips.toWidgetTooltip(lines));
     }
 
     /** 供托管在原生容器内的控制中心页面主动绘制主题按钮悬浮提示。 */
     public List<Component> currentTooltipLines() {
         updateState();
-        return open ? List.of() : tooltipLines;
+        return isWheelOpen() ? List.of() : tooltipLines;
     }
 
     @Override

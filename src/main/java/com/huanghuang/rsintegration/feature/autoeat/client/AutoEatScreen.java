@@ -1,18 +1,18 @@
 package com.huanghuang.rsintegration.feature.autoeat.client;
 
-import com.huanghuang.rsintegration.client.ui.UiDraw;
+import com.huanghuang.rsintegration.client.gui.ControlCenterChrome.FlatButton;
+import com.huanghuang.rsintegration.client.gui.ThemedPopupScreen;
+import com.huanghuang.rsintegration.client.gui.style.UiBackgroundTarget;
 import com.huanghuang.rsintegration.client.ui.UiRect;
 import com.huanghuang.rsintegration.client.ui.UiTextMatch;
+import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
+import com.huanghuang.rsintegration.crafting.ui.PlanFlatEditBox;
+import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
 import com.huanghuang.rsintegration.feature.autoeat.model.AutoEatMode;
 import com.huanghuang.rsintegration.feature.autoeat.network.UpdateBlacklistPacket;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.util.SharedText;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.AbstractButton;
-import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.client.gui.narration.NarrationElementOutput;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.effect.MobEffect;
@@ -28,11 +28,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
+/** 自动进食食物选择与黑名单管理弹窗，使用独立主题与控制中心控件。 */
 @OnlyIn(Dist.CLIENT)
-public final class AutoEatScreen extends Screen {
+public final class AutoEatScreen extends ThemedPopupScreen {
     private static final int COLS = 9, ROWS = 5, SLOT_SIZE = 18;
-    private static final int EFFECT_COLS = 2, EFFECT_ROWS = 4, EFFECT_W = 110, EFFECT_H = 21, EFFECT_GAP = 4;
-    private static final int PANEL_W = 252, PANEL_H = 210;
+    private static final int EFFECT_COLS = 2, EFFECT_ROWS = 4, EFFECT_W = 114, EFFECT_H = 21, EFFECT_GAP = 4;
 
     private enum Tab { FOOD, EFFECT }
 
@@ -42,9 +42,12 @@ public final class AutoEatScreen extends Screen {
 
     private Tab tab = Tab.FOOD;
     private List<ResourceLocation> filteredEntries = new ArrayList<>();
-    private int page, totalPages = 1, leftPos, topPos;
-    private UiRect panel = UiRect.EMPTY;
-    private EditBox searchBox;
+    private int page, totalPages = 1;
+    private UiRect search = UiRect.EMPTY;
+    private UiRect grid = UiRect.EMPTY;
+    private int columns, rows, cellWidth, cellHeight, gap;
+    private int leftPos, topPos;
+    private PlanFlatEditBox searchBox;
     private FlatButton foodTabBtn, effectTabBtn, prevBtn, nextBtn;
     private String lastFilterText = "";
     private boolean dragging, dragAdd;
@@ -52,13 +55,12 @@ public final class AutoEatScreen extends Screen {
     private static List<ResourceLocation> cachedFoods, cachedEffects;
 
     public AutoEatScreen(AutoEatMode mode) {
-        super(Component.translatable("rsi.autoeat.btn.blacklist"));
+        super(Component.translatable("rsi.autoeat.btn.blacklist"), UiBackgroundTarget.AUTO_EAT, 264, 232);
         this.mode = mode;
         originalItemBlacklist = new HashSet<>(ClientState.blacklistedItems);
         itemBlacklist = new HashSet<>(originalItemBlacklist);
         originalEffectBlacklist = new HashSet<>(ClientState.blacklistedEffects);
         effectBlacklist = new HashSet<>(originalEffectBlacklist);
-        applyFilter();
     }
 
     private static List<ResourceLocation> allEntries(Tab tab) {
@@ -85,46 +87,83 @@ public final class AutoEatScreen extends Screen {
     }
 
     @Override
-    protected void init() {
-        super.init();
-        panel = UiRect.centered(width, height, PANEL_W, PANEL_H);
-        leftPos = panel.x() + (PANEL_W - COLS * SLOT_SIZE) / 2;
-        topPos = panel.y() + 75;
-
+    protected void initPopup() {
+        int first = page * entriesPerPage();
+        boolean initial = searchBox == null;
+        dragging = false;
+        toggledThisDrag.clear();
+        int contentTop = panel.y() + HEADER_H + 6;
         if (mode != AutoEatMode.STACK) {
-            foodTabBtn = addRenderableWidget(new FlatButton(panel.x() + 12, panel.y() + 28, 104, 18,
-                    Component.translatable("rsi.autoeat.tab.food"), () -> switchTab(Tab.FOOD), false));
-            effectTabBtn = addRenderableWidget(new FlatButton(panel.right() - 116, panel.y() + 28, 104, 18,
-                    Component.translatable("rsi.autoeat.tab.effects"), () -> switchTab(Tab.EFFECT), false));
+            int tabW = (panel.w() - 28) / 2;
+            foodTabBtn = addRenderableWidget(new FlatButton(panel.x() + 12, contentTop, tabW, 18,
+                    Component.translatable("rsi.autoeat.tab.food"), b -> switchTab(Tab.FOOD)));
+            effectTabBtn = addRenderableWidget(new FlatButton(panel.right() - 12 - tabW, contentTop, tabW, 18,
+                    Component.translatable("rsi.autoeat.tab.effects"), b -> switchTab(Tab.EFFECT)));
+            contentTop += 23;
+        } else {
+            foodTabBtn = null;
+            effectTabBtn = null;
         }
 
-        searchBox = new EditBox(font, panel.x() + 12, panel.y() + 52, PANEL_W - 24, 16, Component.empty());
+        search = new UiRect(panel.x() + 12, contentTop, panel.w() - 24, 18);
+        int gridY = search.bottom() + 5;
+        grid = new UiRect(panel.x() + 10, gridY, panel.w() - 20, panel.bottom() - FOOTER_H - 6 - gridY);
+        layoutGrid();
+        if (initial) applyFilter();
+        else paginate(first);
+
+        searchBox = new PlanFlatEditBox(font, search.x() + 6, search.y() + 5, Math.max(1, search.w() - 12), 10,
+                Component.empty());
         searchBox.setHint(SharedText.SEARCH_HINT.text());
-        searchBox.setBordered(false);
         searchBox.setMaxLength(80);
         searchBox.setValue(lastFilterText);
-        searchBox.setResponder(t -> { if (!t.equals(lastFilterText)) { lastFilterText = t; applyFilter(); } });
+        searchBox.setResponder(t -> {
+            if (!t.equals(lastFilterText)) {
+                lastFilterText = t;
+                applyFilter();
+            }
+        });
         addRenderableWidget(searchBox);
 
-        int btnY = panel.bottom() - 27;
-        addRenderableWidget(new FlatButton(panel.x() + 12, btnY, 48, 20, Component.translatable("rsi.autoeat.btn.select_all"), () -> modifyVisible(true), false));
-        addRenderableWidget(new FlatButton(panel.x() + 64, btnY, 48, 20, Component.translatable("rsi.autoeat.btn.deselect"), () -> modifyVisible(false), false));
-        addRenderableWidget(new FlatButton(panel.right() - 62, btnY, 50, 20, Component.translatable("gui.done"), this::onClose, true));
-        prevBtn = addRenderableWidget(new FlatButton(panel.x() + 118, btnY, 20, 20, Component.translatable("rsi.autoeat.btn.prev_page"),
-                () -> { if (page > 0) page--; updateButtonStates(); }, false));
-        nextBtn = addRenderableWidget(new FlatButton(panel.x() + 142, btnY, 20, 20, Component.translatable("rsi.autoeat.btn.next_page"),
-                () -> { if (page < totalPages - 1) page++; updateButtonStates(); }, false));
+        int btnY = panel.bottom() - FOOTER_H + 6;
+        int actionW = Math.min(50, (panel.w() - 140) / 2);
+        int prevX = panel.x() + 22 + 2 * actionW;
+        addRenderableWidget(new FlatButton(panel.x() + 12, btnY, actionW, 20,
+                Component.translatable("rsi.autoeat.btn.select_all"), b -> modifyVisible(true)));
+        addRenderableWidget(new FlatButton(panel.x() + 16 + actionW, btnY, actionW, 20,
+                Component.translatable("rsi.autoeat.btn.deselect"), b -> modifyVisible(false)));
+        prevBtn = addRenderableWidget(new FlatButton(prevX, btnY, 22, 20,
+                Component.translatable("rsi.autoeat.btn.prev_page"), b -> {
+                    if (page > 0) page--;
+                    updateButtonStates();
+                }));
+        nextBtn = addRenderableWidget(new FlatButton(prevX + 26, btnY, 22, 20,
+                Component.translatable("rsi.autoeat.btn.next_page"), b -> {
+                    if (page < totalPages - 1) page++;
+                    updateButtonStates();
+                }));
+        addRenderableWidget(new FlatButton(panel.right() - 66, btnY, 54, 20,
+                Component.translatable("gui.done"), b -> onClose())
+                .style(FlatButton.Style.SELECTED));
         updateButtonStates();
     }
 
     private void switchTab(Tab next) {
         if (mode == AutoEatMode.STACK || tab == next) return;
-        tab = next; lastFilterText = ""; searchBox.setValue(""); applyFilter();
+        tab = next;
+        layoutGrid();
+        lastFilterText = "";
+        searchBox.setValue("");
+        applyFilter();
     }
 
     private void updateButtonStates() {
-        if (foodTabBtn != null) foodTabBtn.selected = tab == Tab.FOOD;
-        if (effectTabBtn != null) effectTabBtn.selected = tab == Tab.EFFECT;
+        if (foodTabBtn != null) {
+            foodTabBtn.style(tab == Tab.FOOD ? FlatButton.Style.SELECTED : FlatButton.Style.NORMAL);
+        }
+        if (effectTabBtn != null) {
+            effectTabBtn.style(tab == Tab.EFFECT ? FlatButton.Style.SELECTED : FlatButton.Style.NORMAL);
+        }
         if (prevBtn != null) prevBtn.active = page > 0;
         if (nextBtn != null) nextBtn.active = page < totalPages - 1;
     }
@@ -133,7 +172,8 @@ public final class AutoEatScreen extends Screen {
         String query = lastFilterText.trim().toLowerCase(Locale.ROOT);
         filteredEntries = new ArrayList<>();
         for (ResourceLocation k : allEntries(tab)) {
-            if (query.isEmpty() || UiTextMatch.matchesTerm(k.toString(), query) || UiTextMatch.matchesTerm(displayName(k), query)) {
+            if (query.isEmpty() || UiTextMatch.matchesTerm(k.toString(), query)
+                    || UiTextMatch.matchesTerm(displayName(k), query)) {
                 filteredEntries.add(k);
             }
         }
@@ -142,8 +182,13 @@ public final class AutoEatScreen extends Screen {
             int cmp = Boolean.compare(bl.contains(b), bl.contains(a));
             return cmp != 0 ? cmp : displayName(a).compareToIgnoreCase(displayName(b));
         });
-        page = 0;
-        totalPages = Math.max(1, (filteredEntries.size() + entriesPerPage() - 1) / entriesPerPage());
+        paginate(0);
+    }
+
+    private void paginate(int first) {
+        int capacity = Math.max(1, entriesPerPage());
+        totalPages = rows == 0 ? 1 : Math.max(1, (filteredEntries.size() + capacity - 1) / capacity);
+        page = Math.min(first / capacity, totalPages - 1);
         updateButtonStates();
     }
 
@@ -156,67 +201,92 @@ public final class AutoEatScreen extends Screen {
         return effect == null ? key.toString() : effect.getDisplayName().getString();
     }
 
-    private Set<ResourceLocation> activeBlacklist() { return tab == Tab.FOOD ? itemBlacklist : effectBlacklist; }
+    private Set<ResourceLocation> activeBlacklist() {
+        return tab == Tab.FOOD ? itemBlacklist : effectBlacklist;
+    }
 
     private void modifyVisible(boolean select) {
         int start = page * entriesPerPage();
-        List<ResourceLocation> visible = filteredEntries.subList(start, Math.min(start + entriesPerPage(), filteredEntries.size()));
+        List<ResourceLocation> visible = filteredEntries.subList(
+                start, Math.min(start + entriesPerPage(), filteredEntries.size()));
         if (mode == AutoEatMode.STACK) {
-            if (select) ClientState.selectItems(visible); else ClientState.deselectItems(visible);
+            if (select) ClientState.selectItems(visible);
+            else ClientState.deselectItems(visible);
         } else {
-            if (select) activeBlacklist().addAll(visible); else activeBlacklist().removeAll(visible);
+            if (select) activeBlacklist().addAll(visible);
+            else activeBlacklist().removeAll(visible);
         }
     }
 
     @Override
-    public void render(GuiGraphics g, int mx, int my, float partialTick) {
-        renderBackground(g);
-        g.fill(panel.x() - 1, panel.y() - 1, panel.right() + 1, panel.bottom() + 1, 0xFF11151A);
-        g.fill(panel.x(), panel.y(), panel.right(), panel.bottom(), 0xF020252B);
-        g.fill(panel.x(), panel.y(), panel.right(), panel.y() + 3, 0xFF4E9BD6);
-        g.fill(panel.x() + 8, panel.y() + 72, panel.right() - 8, panel.y() + 170, 0x7012171C);
-        UiDraw.box(g, new UiRect(panel.x() + 11, panel.y() + 51, PANEL_W - 22, 18), 0xFF171C21,
-                searchBox != null && searchBox.isFocused() ? 0xFF62B5E5 : 0xFF46535F);
-        if (mode != AutoEatMode.STACK) {
-            int ux = tab == Tab.FOOD ? panel.x() + 12 : panel.right() - 116;
-            g.fill(ux, panel.y() + 45, ux + 104, panel.y() + 47, 0xFF62B5E5);
-        }
-        super.render(g, mx, my, partialTick);
+    public void tick() {
+        if (searchBox != null) searchBox.tick();
+    }
 
-        int start = page * entriesPerPage(), end = Math.min(start + entriesPerPage(), filteredEntries.size());
-        int ew = entryW(), eh = entryH();
+    @Override
+    protected void renderPopup(GuiGraphics g, int mx, int my, float partialTick) {
+        renderHeader(g, titleText(), (page + 1) + " / " + totalPages);
+        searchBox.setTextColor(Color.TEXT.value());
+        PlanUiDraw.well(g, search.x(), search.y(), search.w(), search.h());
+        if (searchBox.isFocused()) {
+            g.renderOutline(search.x(), search.y(), search.w(), search.h(), Color.ACTIVE_BORDER.value());
+        }
+        PlanUiDraw.well(g, grid.x(), grid.y(), grid.w(), grid.h());
+        renderWidgets(g, mx, my, partialTick);
+
+        int start = page * entriesPerPage();
+        int end = Math.min(start + entriesPerPage(), filteredEntries.size());
+        Component hoveredTip = null;
         for (int i = start; i < end; i++) {
-            int local = i - start, sx = entryX(local), sy = entryY(local);
+            UiRect cell = cellAt(i - start);
+            int sx = cell.x(), sy = cell.y(), ew = cell.w(), eh = cell.h();
             ResourceLocation key = filteredEntries.get(i);
             boolean bl = activeBlacklist().contains(key);
             boolean sel = mode == AutoEatMode.STACK && ClientState.selectedItems.contains(key);
-            boolean hov = mx >= sx && mx < sx + ew && my >= sy && my < sy + eh;
-            int bg = sel ? (hov ? 0xA03388FF : 0x803366FF) : bl ? (hov ? 0xA0FF3333 : 0x80CC2222) : (hov ? 0x80FFFFFF : 0x40FFFFFF);
-            g.fill(sx, sy, sx + ew, sy + eh, bg);
-            UiDraw.outline(g, sx, sy, ew, eh, hov ? 0xFF9AA7B5 : 0xFF4B5560);
+            boolean hov = cell.contains(mx, my);
             if (tab == Tab.FOOD) {
+                int rim = sel ? Color.ACCENT.value()
+                        : bl ? Color.ERROR.value()
+                        : hov ? Color.ACTIVE_BORDER.value() : 0;
+                PlanUiDraw.slot(g, sx, sy, ew, eh, rim);
+                if (sel) {
+                    g.fill(sx + 1, sy + 1, sx + ew - 1, sy + eh - 1,
+                            PlanUiDraw.withAlpha(Color.ACCENT.value(), hov ? 0x58 : 0x38));
+                } else if (bl) {
+                    g.fill(sx + 1, sy + 1, sx + ew - 1, sy + eh - 1,
+                            PlanUiDraw.withAlpha(Color.ERROR.value(), hov ? 0x64 : 0x44));
+                } else if (hov) {
+                    g.fill(sx + 1, sy + 1, sx + ew - 1, sy + eh - 1, Color.HOVER_OVERLAY.value());
+                }
                 Item item = ForgeRegistries.ITEMS.getValue(key);
                 if (item != null) g.renderItem(new ItemStack(item), sx + 1, sy + 1);
+                if (bl && mode != AutoEatMode.STACK) {
+                    g.fill(sx + 1, sy + 1, sx + ew - 1, sy + eh - 1,
+                            PlanUiDraw.withAlpha(Color.ERROR.value(), 0x3A));
+                }
             } else {
+                int fill = bl ? Color.ERROR_SURFACE.value()
+                        : hov ? Color.HOVER.value() : Color.SURFACE.value();
+                int border = bl ? Color.ERROR.value()
+                        : hov ? Color.ACTIVE_BORDER.value() : Color.BORDER.value();
+                int stripe = bl ? Color.ERROR.value() : 0;
+                PlanUiDraw.card(g, sx, sy, ew, eh, fill, border, stripe);
                 MobEffect e = ForgeRegistries.MOB_EFFECTS.getValue(key);
-                if (e != null) g.blit(sx + 2, sy + 2, 0, 18, 18, minecraft.getMobEffectTextures().get(e));
+                if (e != null) g.blit(sx + 4, sy + 2, 0, 17, 17, minecraft.getMobEffectTextures().get(e));
+                int textY = PlanUiDraw.textCenterY(font, sy, eh);
+                g.drawString(font, font.plainSubstrByWidth(displayName(key), ew - 34),
+                        sx + 24, textY, bl ? Color.ERROR.value() : Color.TEXT.value(), false);
+                if (bl) g.drawString(font, "×", sx + ew - 10, textY, Color.ERROR.value(), false);
             }
-            if (bl && mode != AutoEatMode.STACK) g.fill(sx + 1, sy + 1, sx + ew - 1, sy + eh - 1, 0x48D83A3A);
-            if (tab == Tab.EFFECT) {
-                g.drawString(font, font.plainSubstrByWidth(displayName(key), EFFECT_W - 31), sx + 23, sy + 7, bl ? 0xFFFFB3B3 : 0xFFE7EDF3, false);
-                if (bl) g.drawString(font, "x", sx + EFFECT_W - 9, sy + 7, 0xFFFF6868, true);
-            }
-            if (hov) g.renderTooltip(font, Component.literal(displayName(key) + " (" + key + ")"), mx, my);
+            if (hov) hoveredTip = Component.literal(displayName(key) + " (" + key + ")");
         }
 
-        String pageText = (page + 1) + " / " + totalPages;
-        int pw = font.width(pageText), maxTitleW = PANEL_W - pw - 32;
-        String title = titleText();
-        if (maxTitleW > 0 && font.width(title) > maxTitleW) title = font.plainSubstrByWidth(title, maxTitleW);
-        g.drawString(font, title, panel.x() + 12, panel.y() + 10, 0xFFF1F5F9, true);
-        g.drawString(font, pageText, panel.right() - 12 - pw, panel.y() + 10, 0xFFB8C2CC, false);
         if (filteredEntries.isEmpty()) {
-            g.drawCenteredString(font, Component.translatable("rsi.autoeat.empty_search"), panel.x() + PANEL_W / 2, topPos + 38, 0xFF9AA4AF);
+            g.drawCenteredString(font, Component.translatable("rsi.autoeat.empty_search"),
+                    grid.x() + grid.w() / 2, grid.y() + grid.h() / 2 - 4, Color.MUTED.value());
+        }
+        if (hoveredTip != null) {
+            g.renderTooltip(font, hoveredTip, mx, my);
         }
     }
 
@@ -225,41 +295,50 @@ public final class AutoEatScreen extends Screen {
             if (ClientState.selectedItems.size() == 1) {
                 ResourceLocation id = ClientState.selectedItems.iterator().next();
                 Item sel = ForgeRegistries.ITEMS.getValue(id);
-                return Component.translatable("rsi.autoeat.title.select", sel == null ? id.toString() : sel.getDescription().getString()).getString();
+                return Component.translatable("rsi.autoeat.title.select",
+                        sel == null ? id.toString() : sel.getDescription().getString()).getString();
             }
-            return Component.translatable(ClientState.selectedItems.isEmpty() ? "rsi.autoeat.btn.select" : "rsi.autoeat.title.select_count",
+            return Component.translatable(ClientState.selectedItems.isEmpty()
+                            ? "rsi.autoeat.btn.select" : "rsi.autoeat.title.select_count",
                     ClientState.selectedItems.size()).getString();
         }
-        return Component.translatable(tab == Tab.FOOD ? "rsi.autoeat.title.food_blacklist" : "rsi.autoeat.title.effect_blacklist").getString();
+        return Component.translatable(tab == Tab.FOOD
+                ? "rsi.autoeat.title.food_blacklist" : "rsi.autoeat.title.effect_blacklist").getString();
     }
 
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
-        if (searchBox.mouseClicked(mx, my, button)) { setFocused(searchBox); return true; }
-        if (searchBox.isFocused()) searchBox.setFocused(false);
-        if (button == 0) {
-            int idx = slotAt(mx, my);
-            if (idx >= 0) {
-                ResourceLocation key = filteredEntries.get(idx);
-                if (mode == AutoEatMode.STACK) ClientState.toggleSelectedItem(key);
-                else {
-                    Set<ResourceLocation> bl = activeBlacklist();
-                    boolean added = !bl.remove(key);
-                    if (added) bl.add(key);
-                    dragging = true; dragAdd = added; toggledThisDrag.clear(); toggledThisDrag.add(idx);
-                }
-                return true;
-            }
+        if (themeButton.isWheelOpen()) {
+            return themeButton.mouseClicked(mx, my, button);
         }
-        return super.mouseClicked(mx, my, button);
+        if (button != 0) return super.mouseClicked(mx, my, button);
+        if (search.contains(mx, my)) return focusInput(searchBox, mx, my);
+        setFocused(null);
+        if (super.mouseClicked(mx, my, button)) return true;
+        int idx = slotAt(mx, my);
+        if (idx < 0) return false;
+        ResourceLocation key = filteredEntries.get(idx);
+        if (mode == AutoEatMode.STACK) {
+            ClientState.toggleSelectedItem(key);
+        } else {
+            Set<ResourceLocation> bl = activeBlacklist();
+            dragAdd = !bl.remove(key);
+            if (dragAdd) bl.add(key);
+            dragging = true;
+            toggledThisDrag.clear();
+            toggledThisDrag.add(idx);
+        }
+        return true;
     }
 
     @Override
     public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
-        if (dragging && mode != AutoEatMode.STACK) {
+        if (themeButton.isWheelOpen()) return super.mouseDragged(mx, my, button, dx, dy);
+        if (button == 0 && dragging && mode != AutoEatMode.STACK) {
             int idx = slotAt(mx, my);
             if (idx >= 0 && toggledThisDrag.add(idx)) {
-                if (dragAdd) activeBlacklist().add(filteredEntries.get(idx)); else activeBlacklist().remove(filteredEntries.get(idx));
+                if (dragAdd) activeBlacklist().add(filteredEntries.get(idx));
+                else activeBlacklist().remove(filteredEntries.get(idx));
             }
             return true;
         }
@@ -268,68 +347,58 @@ public final class AutoEatScreen extends Screen {
 
     @Override
     public boolean mouseReleased(double mx, double my, int button) {
-        if (dragging) { dragging = false; toggledThisDrag.clear(); return true; }
+        if (themeButton.isWheelOpen()) return super.mouseReleased(mx, my, button);
+        if (button == 0 && dragging) {
+            dragging = false;
+            toggledThisDrag.clear();
+            return true;
+        }
         return super.mouseReleased(mx, my, button);
     }
 
     @Override
     public void onClose() {
         if (mode != AutoEatMode.STACK) {
-            ClientState.blacklistedItems.clear(); ClientState.blacklistedItems.addAll(itemBlacklist);
-            ClientState.blacklistedEffects.clear(); ClientState.blacklistedEffects.addAll(effectBlacklist);
-            if (!itemBlacklist.equals(originalItemBlacklist) || !effectBlacklist.equals(originalEffectBlacklist)) {
+            ClientState.blacklistedItems.clear();
+            ClientState.blacklistedItems.addAll(itemBlacklist);
+            ClientState.blacklistedEffects.clear();
+            ClientState.blacklistedEffects.addAll(effectBlacklist);
+            if (!itemBlacklist.equals(originalItemBlacklist)
+                    || !effectBlacklist.equals(originalEffectBlacklist)) {
                 NetworkHandler.CHANNEL.sendToServer(new UpdateBlacklistPacket(itemBlacklist, effectBlacklist));
             }
         }
         super.onClose();
     }
 
+    private void layoutGrid() {
+        boolean food = tab == Tab.FOOD;
+        gap = food ? 0 : EFFECT_GAP;
+        columns = food ? Math.max(1, Math.min(COLS, (grid.w() - 8) / SLOT_SIZE)) : EFFECT_COLS;
+        cellWidth = food ? SLOT_SIZE : Math.min(EFFECT_W, (grid.w() - 8 - gap) / columns);
+        cellHeight = food ? SLOT_SIZE : EFFECT_H;
+        int fits = (grid.h() - 8 + gap) / (cellHeight + gap);
+        rows = Math.max(0, Math.min(food ? ROWS : EFFECT_ROWS, fits));
+        leftPos = grid.x() + (grid.w() - columns * (cellWidth + gap) + gap) / 2;
+        topPos = grid.y() + (grid.h() - rows * (cellHeight + gap) + gap) / 2;
+    }
+
+    private UiRect cellAt(int local) {
+        return new UiRect(leftPos + (local % columns) * (cellWidth + gap),
+                topPos + (local / columns) * (cellHeight + gap), cellWidth, cellHeight);
+    }
+
     private int slotAt(double mx, double my) {
-        int count = Math.min(entriesPerPage(), filteredEntries.size() - page * entriesPerPage());
-        int ew = entryW(), eh = entryH();
+        if (!grid.contains(mx, my)) return -1;
+        int start = page * entriesPerPage();
+        int count = Math.min(entriesPerPage(), filteredEntries.size() - start);
         for (int local = 0; local < count; local++) {
-            int x = entryX(local), y = entryY(local);
-            if (mx >= x && mx < x + ew && my >= y && my < y + eh) return page * entriesPerPage() + local;
+            if (cellAt(local).contains(mx, my)) return start + local;
         }
         return -1;
     }
 
-    private int entriesPerPage() { return tab == Tab.FOOD ? COLS * ROWS : EFFECT_COLS * EFFECT_ROWS; }
-    private int entryW() { return tab == Tab.FOOD ? SLOT_SIZE : EFFECT_W; }
-    private int entryH() { return tab == Tab.FOOD ? SLOT_SIZE : EFFECT_H; }
-    private int entryX(int local) {
-        if (tab == Tab.FOOD) return leftPos + (local % COLS) * SLOT_SIZE;
-        return panel.x() + (PANEL_W - (EFFECT_COLS * EFFECT_W + (EFFECT_COLS - 1) * EFFECT_GAP)) / 2
-                + (local % EFFECT_COLS) * (EFFECT_W + EFFECT_GAP);
-    }
-    private int entryY(int local) {
-        return topPos + (tab == Tab.FOOD ? (local / COLS) * SLOT_SIZE : (local / EFFECT_COLS) * (EFFECT_H + EFFECT_GAP));
-    }
-
-    @Override public boolean isPauseScreen() { return false; }
-
-    private static final class FlatButton extends AbstractButton {
-        private final Runnable action;
-        private final boolean primary;
-        boolean selected;
-
-        FlatButton(int x, int y, int w, int h, Component msg, Runnable action, boolean primary) {
-            super(x, y, w, h, msg);
-            this.action = action; this.primary = primary;
-        }
-
-        @Override public void onPress() { action.run(); }
-        @Override protected void updateWidgetNarration(NarrationElementOutput out) { defaultButtonNarrationText(out); }
-
-        @Override
-        protected void renderWidget(GuiGraphics g, int mx, int my, float pt) {
-            boolean hl = isHoveredOrFocused();
-            int border = !active ? 0xFF343B42 : hl ? 0xFF70C4F0 : selected ? 0xFF62B5E5 : 0xFF46535F;
-            int fill = !active ? 0xFF1C2227 : primary ? (hl ? 0xFF347EAA : 0xFF28698F)
-                    : selected ? 0xFF244C66 : hl ? 0xFF333D46 : 0xFF252D34;
-            UiDraw.box(g, new UiRect(getX(), getY(), width, height), fill, border);
-            g.drawCenteredString(Minecraft.getInstance().font, getMessage(), getX() + width / 2, getY() + (height - 8) / 2,
-                    active ? 0xFFF2F6FA : 0xFF68727B);
-        }
+    private int entriesPerPage() {
+        return columns * rows;
     }
 }

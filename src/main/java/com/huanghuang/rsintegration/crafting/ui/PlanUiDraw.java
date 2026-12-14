@@ -12,7 +12,7 @@ public final class PlanUiDraw {
 
     public static void rounded(GuiGraphics g, float x, float y, float w, float h, float radius, int color) {
         if (w <= 0 || h <= 0) return;
-        if (CraftingUiTheme.current(CraftingUiTheme.Scope.TREE).usesVanillaEdges()) radius = 0;
+        if (CraftingUiTheme.current().usesVanillaEdges()) radius = 0;
         int left = Math.round(x), top = Math.round(y), right = Math.round(x + w), bottom = Math.round(y + h);
         int r = Math.max(0, Math.min(Math.round(radius), Math.min((right - left) / 2, (bottom - top) / 2)));
         if (r <= 1) { g.fill(left, top, right, bottom, color); return; }
@@ -50,7 +50,7 @@ public final class PlanUiDraw {
     /** 第 3 层：内凹容器 (MC Well) —— 左上深阴影 + 右下微光，建立仓储工业纵深。 */
     public static void well(GuiGraphics g, int x, int y, int w, int h) {
         if (w <= 2 || h <= 2) return;
-        CraftingUiTheme theme = CraftingUiTheme.current(CraftingUiTheme.Scope.TREE);
+        CraftingUiTheme theme = CraftingUiTheme.current();
         int bg = Color.BACKGROUND.value();
         if (theme.isGlass()) {
             framed(g, x, y, w, h, 2, bg, Color.BORDER.value());
@@ -79,7 +79,7 @@ public final class PlanUiDraw {
 
     public static void slot(GuiGraphics g, int x, int y, int w, int h, int rimColor) {
         if (w <= 2 || h <= 2) return;
-        CraftingUiTheme theme = CraftingUiTheme.current(CraftingUiTheme.Scope.TREE);
+        CraftingUiTheme theme = CraftingUiTheme.current();
         int bg = Color.BACKGROUND.value();
         boolean light = isLight(bg);
         int slotFill = theme.isGlass()
@@ -106,7 +106,7 @@ public final class PlanUiDraw {
     public static void card(GuiGraphics g, int x, int y, int w, int h,
                             int fill, int border, int accentStripe) {
         if (w <= 2 || h <= 2) return;
-        CraftingUiTheme theme = CraftingUiTheme.current(CraftingUiTheme.Scope.TREE);
+        CraftingUiTheme theme = CraftingUiTheme.current();
         boolean light = isLight(fill);
         if (theme.isGlass()) {
             framed(g, x, y, w, h, 2, fill, border);
@@ -131,7 +131,7 @@ public final class PlanUiDraw {
     public static void bevelButton(GuiGraphics g, int x, int y, int w, int h,
                                    int fill, int border, boolean pressed) {
         if (w <= 2 || h <= 2) return;
-        CraftingUiTheme theme = CraftingUiTheme.current(CraftingUiTheme.Scope.TREE);
+        CraftingUiTheme theme = CraftingUiTheme.current();
         if (theme.isGlass()) {
             framed(g, x, y, w, h, 2, fill, border);
             glassSpecular(g, x, y, w, h, theme.isLightGlass(), pressed);
