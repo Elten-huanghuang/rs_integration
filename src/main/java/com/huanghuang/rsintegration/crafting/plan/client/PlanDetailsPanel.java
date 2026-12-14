@@ -38,11 +38,13 @@ import org.lwjgl.glfw.GLFW;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
@@ -109,6 +111,7 @@ public final class PlanDetailsPanel {
     private final UiHitLayer hitLayer = new UiHitLayer();
     private final UiScroll mainScroll = new UiScroll(), variantScroll = new UiScroll();
     private final Map<IngredientKey, List<ConsumerEntry>> consumersByKey = new HashMap<>();
+    private final ShortageTracker shortageTracker = new ShortageTracker();
 
     private PlanResponse plan;
     private PlanTreeNode root;
@@ -223,6 +226,13 @@ public final class PlanDetailsPanel {
     }
 
     public void updateInventory(PlanResponse plan) { this.plan = plan; rebuildBlockers(); }
+
+    public void updateInventory(PlanResponse plan, Collection<IngredientKey> changedKeys) {
+        this.plan = plan;
+        shortageTracker.updateInventory(plan, unitemizedShortages.size(), changedKeys);
+        hasBookmarkableShortage = shortageTracker.hasBookmarkableShortage();
+        shortageItemCount = shortageTracker.shortageItemCount();
+    }
 
     public void showPreviewFailure(List<Component> messages) {
         List<Component> filtered = filterPreviewFailures(messages);
@@ -440,13 +450,110 @@ public final class PlanDetailsPanel {
     }
 
     private void rebuildBlockers() {
-        if (plan.outcome().incomplete()) {
-            hasBookmarkableShortage = false;
-            shortageItemCount = PlanMaterialBill.draftGaps(plan).size();
-        } else {
-            var entries = MissingMaterialBookmarkList.textEntries(plan);
-            hasBookmarkableShortage = entries.stream().anyMatch(MissingMaterialBookmarkList.TextEntry::bookmarkable);
-            shortageItemCount = entries.size() + unitemizedShortages.size();
+        shortageTracker.rebuild(plan, unitemizedShortages.size());
+        hasBookmarkableShortage = shortageTracker.hasBookmarkableShortage();
+        shortageItemCount = shortageTracker.shortageItemCount();
+    }
+
+    /** 增量维护缺料计数与可收藏标记，避免常规库存更新全量扫描材料表与名称。 */
+    static final class ShortageTracker {
+        private final Set<IngredientKey> missingMaterialKeys = new HashSet<>();
+        @Nullable private PlanResponse cachedPlan;
+        private Set<IngredientKey> cachedMaterialKeys = Set.of();
+        private int cachedUnitemizedCount;
+        private int bookmarkableMissingCount;
+        private boolean cacheValid;
+        private boolean hasBookmarkableShortage;
+        private int shortageItemCount;
+
+        boolean hasBookmarkableShortage() { return hasBookmarkableShortage; }
+        int shortageItemCount() { return shortageItemCount; }
+
+        void rebuild(PlanResponse plan, int unitemizedCount) {
+            cachedPlan = plan;
+            cachedUnitemizedCount = unitemizedCount;
+            missingMaterialKeys.clear();
+            bookmarkableMissingCount = 0;
+            if (plan.outcome().incomplete()) {
+                cacheValid = false;
+                cachedMaterialKeys = Set.of();
+                hasBookmarkableShortage = false;
+                shortageItemCount = PlanMaterialBill.draftGaps(plan).size();
+                return;
+            }
+            for (var entry : plan.materials().entrySet()) {
+                if (entry.getValue().missingCount() > 0L) {
+                    missingMaterialKeys.add(entry.getKey());
+                    if (!entry.getKey().stack(1).isEmpty()) bookmarkableMissingCount++;
+                }
+            }
+            cachedMaterialKeys = Set.copyOf(plan.materials().keySet());
+            cacheValid = true;
+            if (plan.missing() == null || plan.missing().isEmpty()) {
+                hasBookmarkableShortage = bookmarkableMissingCount > 0;
+                shortageItemCount = missingMaterialKeys.size() + unitemizedCount;
+            } else {
+                var entries = MissingMaterialBookmarkList.textEntries(plan);
+                hasBookmarkableShortage = entries.stream().anyMatch(MissingMaterialBookmarkList.TextEntry::bookmarkable);
+                shortageItemCount = entries.size() + unitemizedCount;
+            }
+        }
+
+        void updateInventory(PlanResponse plan, int unitemizedCount,
+                             @Nullable Collection<IngredientKey> changedKeys) {
+            if (!cacheValid || cachedPlan == null || cachedUnitemizedCount != unitemizedCount
+                    || plan.outcome().incomplete() || cachedPlan.outcome().incomplete()) {
+                rebuild(plan, unitemizedCount);
+                return;
+            }
+            if (plan != cachedPlan) {
+                if (cachedPlan.graph() != plan.graph()
+                        || cachedPlan.steps() != plan.steps()
+                        || cachedPlan.outcome() != plan.outcome()
+                        || !Objects.equals(cachedPlan.missing(), plan.missing())
+                        || plan.materials().size() != cachedMaterialKeys.size()
+                        || !plan.materials().keySet().equals(cachedMaterialKeys)) {
+                    rebuild(plan, unitemizedCount);
+                    return;
+                }
+                cachedPlan = plan;
+            } else if (plan.materials().size() != cachedMaterialKeys.size()) {
+                rebuild(plan, unitemizedCount);
+                return;
+            }
+            if (changedKeys == null || changedKeys.isEmpty()) return;
+
+            boolean missingSetChanged = false;
+            for (IngredientKey key : changedKeys) {
+                if (key == null || !cachedMaterialKeys.contains(key)) {
+                    rebuild(plan, unitemizedCount);
+                    return;
+                }
+                PlanResponse.Availability value = plan.materials().get(key);
+                if (value == null) {
+                    rebuild(plan, unitemizedCount);
+                    return;
+                }
+                boolean wasMissing = missingMaterialKeys.contains(key);
+                boolean isMissing = value.missingCount() > 0L;
+                if (wasMissing == isMissing) continue;
+                missingSetChanged = true;
+                boolean bookmarkable = !key.stack(1).isEmpty();
+                if (isMissing) {
+                    missingMaterialKeys.add(key);
+                    if (bookmarkable) bookmarkableMissingCount++;
+                } else {
+                    missingMaterialKeys.remove(key);
+                    if (bookmarkable) bookmarkableMissingCount--;
+                }
+            }
+            if (!missingSetChanged) return;
+            if (plan.missing() == null || plan.missing().isEmpty()) {
+                hasBookmarkableShortage = bookmarkableMissingCount > 0;
+                shortageItemCount = missingMaterialKeys.size() + unitemizedCount;
+            } else {
+                rebuild(plan, unitemizedCount);
+            }
         }
     }
 

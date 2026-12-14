@@ -219,8 +219,10 @@ public final class CraftingPlanScreen extends Screen {
             }
         }
         JeiCraftingPlanContext.INSTANCE.updateMaterials(plan, state.changed());
-        if (detailsPanel != null) detailsPanel.updateInventory(plan);
-        if (materialTable != null) materialTable.update(plan, treeModel == null ? null : treeModel.root);
+        if (detailsPanel != null) detailsPanel.updateInventory(plan, state.changed());
+        if (materialTable != null) {
+            materialTable.updateInventory(plan, treeModel == null ? null : treeModel.root, state.changed());
+        }
         if (externalRequest == null && !publishPlanExtensions && !responseRequests.waitingForPreview() && !state.changed().isEmpty()) {
             planExtensions.update(plan, materialSources, true, minecraft);
         }

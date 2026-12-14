@@ -16,10 +16,12 @@ public final class IngredientKey {
     private final Item item;
     @Nullable
     private final CompoundTag tag;
+    private final int hash;
 
     private IngredientKey(Item item, @Nullable CompoundTag tag) {
         this.item = item;
         this.tag = tag == null || tag.isEmpty() ? null : CanonicalNbt.canonicalCopy(tag);
+        this.hash = Objects.hash(item, this.tag);
     }
 
     public static IngredientKey of(ItemStack stack) {
@@ -53,6 +55,6 @@ public final class IngredientKey {
 
     @Override
     public int hashCode() {
-        return Objects.hash(item, tag);
+        return hash;
     }
 }

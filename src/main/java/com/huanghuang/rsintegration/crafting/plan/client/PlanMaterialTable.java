@@ -8,8 +8,9 @@ import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
-import com.huanghuang.rsintegration.crafting.plan.PlanMaterialBill;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
+import com.huanghuang.rsintegration.crafting.plan.client.PlanMaterialTableModel.Cell;
+import com.huanghuang.rsintegration.crafting.plan.client.PlanMaterialTableModel.Kind;
 import com.huanghuang.rsintegration.crafting.tree.PlanTreeNode;
 import com.huanghuang.rsintegration.crafting.tree.RecipePreviewRenderer;
 import com.huanghuang.rsintegration.crafting.ui.PlanTooltips;
@@ -28,25 +29,16 @@ import net.minecraft.world.item.ItemStack;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
+import java.util.Collection;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /** Storage-first material card grid partitioned into Missing / Craft / Stock (UiScroll-backed). */
 public final class PlanMaterialTable {
     public enum Filter { ALL, MISSING, CRAFT, STOCK }
-    private enum Kind { MISSING, CRAFT, STOCK }
 
-    private record Cell(Kind kind, IngredientKey key, ItemStack stack, @Nullable PlanTreeNode node,
-                        long needed, long available, long missing, long production, String machineLabel,
-                        boolean blocked, boolean missingChild, boolean hasAlt, boolean hasUpstreamAlt,
-                        int parallelWorkers, DemandRole role, boolean pendingRoot, boolean isRoot) {}
     private record CellHit(Rect bounds, Rect starBounds, Cell cell) {}
     private record RichPart(String text, int color, boolean bold) {}
 
@@ -57,11 +49,11 @@ public final class PlanMaterialTable {
     private final Runnable bookmarkAll;
     private final UiScroll scroller = new UiScroll();
     private final List<CellHit> hits = new ArrayList<>();
+    private final PlanMaterialTableModel model;
 
     @Nullable private Consumer<PlanTreeNode> inspectNode;
     @Nullable private RecipePreviewRenderer recipePreview;
     @Nullable private PlanTreeNode selectedNode;
-    private List<Cell> missingAll = List.of(), craftAll = List.of(), stockAll = List.of();
     private List<Cell> missingFiltered = List.of(), craftFiltered = List.of(), stockFiltered = List.of();
     private boolean filterDirty = true, incomplete;
     private Rect bounds;
@@ -73,12 +65,26 @@ public final class PlanMaterialTable {
 
     public PlanMaterialTable(Font font, Consumer<IngredientKey> locate,
                              BiConsumer<ItemStack, Long> bookmark, Runnable bookmarkAll) {
+        this(font, locate, bookmark, bookmarkAll, null);
+    }
+
+    PlanMaterialTable(Font font, Consumer<IngredientKey> locate,
+                      BiConsumer<ItemStack, Long> bookmark, Runnable bookmarkAll,
+                      @Nullable Supplier<Object> localeTokenSupplier) {
         this.font = font; this.chrome = new PlanWorkspaceChrome(font);
         this.locate = locate; this.bookmark = bookmark; this.bookmarkAll = bookmarkAll;
+        this.model = localeTokenSupplier == null
+                ? new PlanMaterialTableModel(this::resolveWorkstationLabel)
+                : new PlanMaterialTableModel(this::resolveWorkstationLabel, localeTokenSupplier);
     }
 
     public void setInspectNode(@Nullable Consumer<PlanTreeNode> fn) { this.inspectNode = fn; }
-    public void setRecipePreview(@Nullable RecipePreviewRenderer p) { this.recipePreview = p; }
+    public void setRecipePreview(@Nullable RecipePreviewRenderer p) {
+        if (this.recipePreview != p) {
+            this.recipePreview = p;
+            model.invalidateWorkstations();
+        }
+    }
     public void setSelectedNode(@Nullable PlanTreeNode n) { this.selectedNode = n; }
 
     public void setFilter(Filter next) {
@@ -88,73 +94,47 @@ public final class PlanMaterialTable {
     }
 
     public void toggleMissingFilter() {
-        setFilter(filter == Filter.MISSING || missingAll.isEmpty() ? Filter.ALL : Filter.MISSING);
+        setFilter(filter == Filter.MISSING || model.missing().isEmpty() ? Filter.ALL : Filter.MISSING);
     }
 
     public void update(PlanResponse plan) { update(plan, null); }
 
     public void update(PlanResponse plan, @Nullable PlanTreeNode root) {
-        incomplete = plan.outcome().incomplete();
-        if (incomplete && filter == Filter.MISSING) filter = Filter.ALL;
-        Map<IngredientKey, PlanTreeNode> firstNode = new HashMap<>();
-        Map<IngredientKey, DemandRole> roles = new HashMap<>();
-        Set<IngredientKey> upstreamAlt = new HashSet<>();
-        Map<Object, PlanTreeNode> craftSteps = new LinkedHashMap<>();
-        Set<PlanTreeNode> missingChild = new HashSet<>();
-        if (root != null) indexTree(root, null, firstNode, roles, upstreamAlt, craftSteps, missingChild);
+        model.update(plan, root);
+        syncModelState();
+    }
 
-        List<Cell> missing = new ArrayList<>(), craft = new ArrayList<>(), stock = new ArrayList<>();
-        var gaps = PlanMaterialBill.draftGaps(plan);
-
-        plan.materials().forEach((key, val) -> {
-            long miss = incomplete ? gaps.getOrDefault(key, 0L) : val.missingCount();
-            boolean isMiss = miss > 0;
-            long stockUse = stockToConsume(val);
-            if (!isMiss && stockUse == 0L) return;
-            Cell c = new Cell(isMiss ? Kind.MISSING : Kind.STOCK, key, key.stack(1), firstNode.get(key),
-                    isMiss ? val.needed() : stockUse, val.available(), miss, 0L, "", false, false, false,
-                    isMiss && upstreamAlt.contains(key), 0, roles.getOrDefault(key, DemandRole.CONSUMED), false, false);
-            (isMiss ? missing : stock).add(c);
-        });
-        gaps.forEach((key, qty) -> {
-            if (!plan.materials().containsKey(key) && qty > 0) {
-                missing.add(new Cell(Kind.MISSING, key, key.stack(1), firstNode.get(key), 0L, -1L, qty, 0L, "",
-                        false, false, false, upstreamAlt.contains(key), 0, DemandRole.CONSUMED, false, false));
-            }
-        });
-        PlanMaterialBill.pendingRoots(plan).forEach((key, qty) -> {
-            if (qty > 0) stock.add(new Cell(Kind.STOCK, key, key.stack(1), firstNode.get(key), qty, -1L, 0L, 0L, "",
-                    false, false, false, false, 0, DemandRole.CONSUMED, true, false));
-        });
-        for (PlanTreeNode sn : craftSteps.values()) {
-            var avail = plan.materials().get(sn.key);
-            craft.add(new Cell(Kind.CRAFT, sn.key, sn.displayStack, sn, sn.amount,
-                    avail != null ? avail.available() : sn.available, 0L,
-                    sn.productionAmount > 0 ? sn.productionAmount : sn.amount, resolveWorkstationLabel(sn),
-                    sn.prerequisiteBlocked, missingChild.contains(sn), sn.hasAlternatives(), false,
-                    sn.parallelPlan == null ? 0 : sn.parallelPlan.workerCount(), sn.demandRole, false, sn.depth == 0));
+    /**
+     * 只有库存数量变化时增量更新材料表。调用方须先更新计划材料视图与对应树节点可用量，
+     * 这里只重建变更条目及其祖先上的生产卡片；若结构或环境变化则回退完整重建。
+     */
+    public void updateInventory(PlanResponse plan, @Nullable PlanTreeNode root,
+                                Collection<IngredientKey> changedKeys) {
+        if (model.updateInventory(plan, root, changedKeys)) {
+            syncModelState();
         }
-        Comparator<Cell> byName = Comparator.comparing(c -> c.stack().getHoverName().getString());
-        missing.sort(byName);
-        craft.sort(Comparator.comparing((Cell c) -> !c.isRoot()).thenComparing(c -> !c.blocked())
-                .thenComparing(c -> !c.missingChild()).thenComparing(byName));
-        stock.sort(byName);
-        missingAll = List.copyOf(missing); craftAll = List.copyOf(craft); stockAll = List.copyOf(stock);
+    }
+
+    PlanMaterialTableModel model() { return model; }
+
+    List<Cell> filteredMissing() { ensureFiltered(); return missingFiltered; }
+    List<Cell> filteredCraft() { ensureFiltered(); return craftFiltered; }
+    List<Cell> filteredStock() { ensureFiltered(); return stockFiltered; }
+
+    private void syncModelState() {
+        incomplete = model.incomplete();
+        if (incomplete && filter == Filter.MISSING) filter = Filter.ALL;
         filterDirty = true;
     }
 
-    private static boolean indexTree(PlanTreeNode node, @Nullable PlanTreeNode parent,
-                                     Map<IngredientKey, PlanTreeNode> firstNode, Map<IngredientKey, DemandRole> roles,
-                                     Set<IngredientKey> upstreamAlt, Map<Object, PlanTreeNode> craftSteps,
-                                     Set<PlanTreeNode> missingChild) {
-        firstNode.putIfAbsent(node.key, node);
-        if (node.demandRole != DemandRole.CONSUMED) roles.putIfAbsent(node.key, node.demandRole);
-        if (parent != null && parent.hasAlternatives() && node.step == null) upstreamAlt.add(node.key);
-        if (node.step != null && !node.referenceOnly) craftSteps.putIfAbsent(node.graphNodeId != null ? node.graphNodeId : node, node);
-        boolean anyMiss = false;
-        for (PlanTreeNode child : node.children) if (indexTree(child, node, firstNode, roles, upstreamAlt, craftSteps, missingChild)) anyMiss = true;
-        if (anyMiss) missingChild.add(node);
-        return anyMiss || node.missingCount > 0 || node.prerequisiteBlocked;
+    private void ensureFiltered() {
+        if (model.refreshIfLocaleChanged()) syncModelState();
+        if (filterDirty) {
+            missingFiltered = filterList(model.missing());
+            craftFiltered = filterList(model.craft());
+            stockFiltered = filterList(model.stock());
+            filterDirty = false;
+        }
     }
 
     static String materialSourceKey(PlanResponse.Availability value, boolean unresolved) {
@@ -163,7 +143,7 @@ public final class PlanMaterialTable {
         return "ready_source";
     }
 
-    static long stockToConsume(PlanResponse.Availability value) { return Math.max(0L, Math.min(value.needed(), value.available())); }
+    static long stockToConsume(PlanResponse.Availability value) { return PlanMaterialTableModel.stockToConsume(value); }
 
     public void search(String query) {
         String norm = query == null ? "" : query;
@@ -174,7 +154,9 @@ public final class PlanMaterialTable {
         this.bounds = bounds;
         hits.clear(); hoveredCell = null; hoveredStarCell = null; hoveredNotes = List.of(); hoveredToolbarTip = List.of();
         chrome.resetActions();
+        ensureFiltered();
 
+        List<Cell> missingAll = model.missing(), craftAll = model.craft(), stockAll = model.stock();
         int barH = 20, x = bounds.x(), y = bounds.y(), w = bounds.width();
         int totalAll = missingAll.size() + craftAll.size() + stockAll.size();
         boolean canBm = !incomplete && !missingAll.isEmpty();
@@ -223,10 +205,6 @@ public final class PlanMaterialTable {
         Rect well = new Rect(x, wellTop, w, Math.max(1, bounds.bottom() - wellTop));
         PlanUiDraw.well(g, well.x(), well.y(), well.width(), well.height());
 
-        if (filterDirty) {
-            missingFiltered = filterList(missingAll); craftFiltered = filterList(craftAll); stockFiltered = filterList(stockAll);
-            filterDirty = false;
-        }
         boolean showM = (filter == Filter.ALL || filter == Filter.MISSING) && !missingFiltered.isEmpty();
         boolean showC = (filter == Filter.ALL || filter == Filter.CRAFT) && !craftFiltered.isEmpty();
         boolean showS = (filter == Filter.ALL || filter == Filter.STOCK) && !stockFiltered.isEmpty();
@@ -276,7 +254,7 @@ public final class PlanMaterialTable {
         if (query.isEmpty()) return src;
         List<Cell> out = new ArrayList<>();
         for (Cell c : src) {
-            if (MaterialSearchMatcher.matches(c.stack().getHoverName().getString() + " " + c.machineLabel(),
+            if (MaterialSearchMatcher.matches(c.name() + " " + c.machineLabel(),
                     BuiltInRegistries.ITEM.getKey(c.stack().getItem()).toString(), query)) out.add(c);
         }
         return out;
@@ -375,7 +353,7 @@ public final class PlanMaterialTable {
         int tagCol = cell.blocked() ? Color.ERROR.value() : (cell.hasAlt() || cell.hasUpstreamAlt() || cell.role() == DemandRole.FUEL)
                 ? Color.WARNING.value() : cell.parallelWorkers() > 1 ? Color.ACCENT.value() : Color.REFERENCE.value();
         if (tag != null) badgeRight = drawMicroTag(g, tag, tagCol, textX, line1Y, badgeRight);
-        chrome.label(g, cell.stack().getHoverName().getString(), textX, line1Y, Math.max(10, badgeRight - textX), Color.TEXT);
+        chrome.label(g, cell.name(), textX, line1Y, Math.max(10, badgeRight - textX), Color.TEXT);
 
         int line2W = Math.max(10, rightEdge - textX);
         renderLine2(g, cell, textX, line2Y, line2W);
@@ -447,7 +425,7 @@ public final class PlanMaterialTable {
             if (!hit.bounds().contains(x, y)) continue;
             Cell c = hit.cell();
             if (!incomplete && c.kind() == Kind.MISSING && (button == 1 || button == 2 || (button == 0 && hit.starBounds().contains(x, y)))) {
-                bookmark.accept(c.stack(), c.missing()); return true;
+                bookmark.accept(c.stack().copy(), c.missing()); return true;
             }
             if (button == 0) {
                 if (inspectNode != null && c.node() != null) inspectNode.accept(c.node()); else locate.accept(c.key());
