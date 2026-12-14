@@ -17,14 +17,11 @@ import net.minecraftforge.fml.ModList;
 import java.util.Optional;
 
 /**
- * JEI universal recipe transfer handler that activates the standard JEI "+"
- * button with any open container (no RS Grid GUI required).
+ * JEI 通用配方转移处理器：任意打开的容器都能启用标准 JEI “+” 按钮，无需打开 RS 网格界面。
  * <p>
- * RS's own {@code GridRecipeTransferHandler} only matches
- * {@code GridContainerMenu}, so the "+" button disappears when the player
- * closes the Grid.  This handler matches any {@code AbstractContainerMenu},
- * giving the same one-click JEI→RS→inventory transfer whenever the RS side
- * panel is enabled.
+ * RS 自带的 {@code GridRecipeTransferHandler} 只匹配 {@code GridContainerMenu}，
+ * 关闭网格后 “+” 按钮会消失；本处理器匹配任意 {@code AbstractContainerMenu}，
+ * 在开启 RS 侧栏时提供同样的 JEI→RS→物品栏一键转移。
  */
 public final class RSInventoryTransferHandler
         implements IUniversalRecipeTransferHandler<AbstractContainerMenu> {

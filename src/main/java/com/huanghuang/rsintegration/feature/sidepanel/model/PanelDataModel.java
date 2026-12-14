@@ -12,6 +12,8 @@ import java.util.UUID;
 /** 所有入口均由客户端主线程调用。库存与预测以稳定的槽位 ID 为准。 */
 public final class PanelDataModel {
     private final Map<UUID, PanelStack> entries = new LinkedHashMap<>();
+    private final Map<String, UUID> keyIndex = new HashMap<>();
+    private boolean keyIndexDirty;
     private final Map<UUID, Pending> pending = new HashMap<>();
     private final Map<Long, UUID> operations = new HashMap<>();
     private final Map<UUID, SlotAnim> animations = new HashMap<>();
@@ -30,6 +32,8 @@ public final class PanelDataModel {
         networkName = name;
         if (SidePanelSyncPolicy.shouldRetainCurrentEntries(entries.size(), incoming.size(), available)) return;
         entries.clear();
+        keyIndex.clear();
+        keyIndexDirty = true;
         for (PanelStack entry : incoming) entries.put(entry.getId(), entry);
         totalSlotCount = slots;
         pending.clear();
@@ -66,10 +70,14 @@ public final class PanelDataModel {
     public Change applyDelta(UUID id, ItemStack stack, long timestamp, boolean craftable, int limit, long now) {        if (id == null || stack == null) return null;
         int count = stack.getCount();
         PanelStack target = entries.get(id);
-        if (target == null && !stack.isEmpty()) target = findByKey(PanelStack.searchKeyOf(stack));
+        if (target == null && !stack.isEmpty() && !entries.isEmpty()) {
+            target = findByKey(PanelStack.searchKeyOf(stack));
+        }
         if (target == null) {
             if (count <= 0 || entries.size() >= limit) return null;
-            entries.put(id, new PanelStack(id, stack, timestamp, craftable));
+            PanelStack added = new PanelStack(id, stack, timestamp, craftable);
+            entries.put(id, added);
+            if (!keyIndexDirty) keyIndex.putIfAbsent(added.searchKey(), id);
             totalSlotCount++;
             return changed(id, count, now);
         }
@@ -77,15 +85,24 @@ public final class PanelDataModel {
         forgetPrediction(targetId);
         if (count > 0) return change(target, count, timestamp, craftable, now);
         entries.remove(targetId);
+        if (!keyIndexDirty && targetId.equals(keyIndex.get(target.searchKey()))) {
+            keyIndexDirty = true;
+        }
         totalSlotCount = Math.max(0, totalSlotCount - 1);
         return changed(targetId, -target.getCount(), now);
     }
 
     private PanelStack findByKey(String key) {
-        for (PanelStack entry : entries.values()) {
-            if (entry.searchKey().equals(key)) return entry;
+        if (key == null || key.isEmpty()) return null;
+        if (keyIndexDirty) {
+            keyIndex.clear();
+            for (PanelStack entry : entries.values()) {
+                keyIndex.putIfAbsent(entry.searchKey(), entry.getId());
+            }
+            keyIndexDirty = false;
         }
-        return null;
+        UUID matchedId = keyIndex.get(key);
+        return matchedId == null ? null : entries.get(matchedId);
     }
 
     private void forgetPrediction(UUID id) {
@@ -119,7 +136,9 @@ public final class PanelDataModel {
             } else {
                 UUID id = item.getKey();
                 PanelStack current = entries.put(id, p.before);
-                changed(id, p.before.getCount() - current.getCount(), now);
+                int previousCount = current == null ? 0 : current.getCount();
+                changed(id, p.before.getCount() - previousCount, now);
+                if (!keyIndexDirty) keyIndex.putIfAbsent(p.before.searchKey(), id);
                 operations.values().removeIf(id::equals);
                 it.remove();
             }

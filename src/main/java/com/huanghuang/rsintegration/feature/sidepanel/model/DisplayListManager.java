@@ -4,7 +4,6 @@ import com.huanghuang.rsintegration.util.PinyinUtil;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
-import net.minecraft.world.item.Item;
 import net.minecraftforge.registries.ForgeRegistries;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
@@ -14,10 +13,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
-/**
- * Extracts display-list filtering, sorting, and rebuild logic
- * from {@link RSSidePanelClient}.
- */
+/** 显示列表的筛选、排序与重建逻辑。 */
 public final class DisplayListManager {
 
     private long revision = -1;
@@ -82,7 +78,7 @@ public final class DisplayListManager {
                         String name = ps.getName();
                         if (name.toLowerCase().contains(lower)) return false;
                         if (matchesPinyin(name, lower)) return false;
-                        var key = ForgeRegistries.ITEMS.getKey(ps.getStack().getItem());
+                        var key = ForgeRegistries.ITEMS.getKey(ps.getStackView().getItem());
                         return key == null || !key.getPath().contains(lower);
                     });
                 }
@@ -95,11 +91,13 @@ public final class DisplayListManager {
         return list;
     }
 
-    // Reversed .thenComparing order with null-safe comparators to fix sort stability
+    // 反向排序时 .thenComparing 的顺序也要反转，并用空安全的比较器保证排序稳定
     private static void resort(List<PanelStack> list, int sm, boolean asc) {
 
-        // 基础名称比较器（兜底用）
-        Comparator<PanelStack> nameCmp = Comparator.comparing(PanelStack::getName);
+        // 名称比较器：忽略大小写，再用原始名称保证结果稳定
+        Comparator<PanelStack> nameCmp = Comparator
+                .comparing(PanelStack::getName, String.CASE_INSENSITIVE_ORDER)
+                .thenComparing(PanelStack::getName);
 
         switch (sm) {
             case 0 -> {
@@ -114,8 +112,10 @@ public final class DisplayListManager {
                 else list.sort(qtyCmp.reversed().thenComparing(nameCmp.reversed()));
             }
             case 2 -> {
-                // 按 ID（ID为主，名称为辅）
-                Comparator<PanelStack> idCmp = Comparator.comparingInt(ps -> Item.getId(ps.getStack().getItem()));
+                // 按注册键排序（与历史侧栏和“ID”标签一致），名称为辅
+                Comparator<PanelStack> idCmp = Comparator
+                        .comparing(PanelStack::getRegistryId, String.CASE_INSENSITIVE_ORDER)
+                        .thenComparing(PanelStack::getRegistryId);
                 if (asc) list.sort(idCmp.thenComparing(nameCmp));
                 else list.sort(idCmp.reversed().thenComparing(nameCmp.reversed()));
             }

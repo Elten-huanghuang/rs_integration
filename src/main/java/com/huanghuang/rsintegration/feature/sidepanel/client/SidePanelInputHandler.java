@@ -4,15 +4,10 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.util.Mth;
 import org.lwjgl.glfw.GLFW;
 
-/**
- * Input-handling utilities for the side panel.
- * Extracts hit-testing, keyboard translation, and scrollbar logic
- * from {@link RSSidePanelClient} into pure static helpers.
- */
+/** 侧栏输入工具：命中测试、键盘字符转换与滚动条计算。 */
 public final class SidePanelInputHandler {
 
-    // Re-export layout constants used by hit-testing so callers
-    // (and the renderer) can reference them from one place.
+    // 转发命中测试使用的布局常量，供调用方与渲染器统一引用。
     public static final int GRID_W           = SidePanelLayout.GRID_W;
     public static final int HEADER_H         = SidePanelLayout.HEADER_H;
     public static final int SIDE_BTN_SIZE    = SidePanelLayout.SIDE_BTN_SIZE;
@@ -27,9 +22,9 @@ public final class SidePanelInputHandler {
 
     private SidePanelInputHandler() {}
 
-    // ── Hit-testing ──────────────────────────────────────────────
+    // ── 命中测试 ──────────────────────────────────────────────
 
-    /** Check whether the given screen coordinate falls within the panel's interactive area. */
+    /** 屏幕坐标是否位于面板交互区域。 */
     public static boolean anyPanelContains(double mx, double my,
                                             int panelX, int panelY,
                                             int visibleRows, boolean panelHidden) {
@@ -49,7 +44,7 @@ public final class SidePanelInputHandler {
         return false;
     }
 
-    /** Check whether the coordinate is within the floating side-button column. */
+    /** 坐标是否位于左侧悬浮按钮列。 */
     public static boolean sideButtonContains(double mx, double my,
                                               int panelX, int panelY) {
         int bx = panelX + SIDE_BTN_FLOAT_X;
@@ -58,9 +53,8 @@ public final class SidePanelInputHandler {
                 && my >= by && my < by + 5 * SIDE_BTN_PITCH;
     }
 
-    /** Check whether the coordinate hits a specific side button (0-4).
-     *  Uses the button's actual 18×18 bounds, not the 20-pitch cell,
-     *  so the 2 px gap between buttons is dead space. */
+    /** 坐标命中的侧按钮索引（0-4）。按 18×18 实际按钮范围判断，
+     *  按钮之间 2 像素间隙不响应点击。 */
     public static int sideButtonIndex(double mx, double my, int panelX, int panelY) {
         int bx = panelX + SIDE_BTN_FLOAT_X;
         int by = panelY + HEADER_H + 1;
@@ -72,31 +66,31 @@ public final class SidePanelInputHandler {
         return -1;
     }
 
-    /** Check whether the coordinate is within the search bar. */
+    /** 坐标是否位于搜索框。 */
     public static boolean searchBarContains(double mx, double my,
                                              int panelX, int panelY) {
         int sx = panelX + 81, sy = panelY + 7;
         return mx >= sx && mx < sx + 82 && my >= sy && my < sy + 9;
     }
 
-    /** Check whether the coordinate is within the header strip (excluding search bar). */
+    /** 坐标是否位于标题栏（搜索框之外的区域）。 */
     public static boolean headerContains(double mx, double my,
                                           int panelX, int panelY) {
         return mx >= panelX && mx < panelX + GRID_W
                 && my >= panelY && my < panelY + HEADER_H;
     }
 
-    // ── Scrollbar helpers ────────────────────────────────────────
+    // ── 滚动条辅助 ────────────────────────────────────────
 
     /**
-     * Compute the new scroll-row from a mouse Y position on the scrollbar track.
+     * 根据鼠标在滚动条轨道内的 Y 坐标计算新的滚动行。
      *
-     * @param my            mouse Y coordinate (gui-scaled)
-     * @param panelY        panel top Y
-     * @param visibleRows   number of visible rows
-     * @param totalRows     total content rows
-     * @param currentScroll current scroll row
-     * @return new scroll row (clamped)
+     * @param my            鼠标 Y 坐标（GUI 缩放后）
+     * @param panelY        面板顶部 Y
+     * @param visibleRows   可见行数
+     * @param totalRows     内容总行数
+     * @param currentScroll 当前滚动行
+     * @return 限幅后的新滚动行
      */
     public static int updateScrollFromMouse(double my, int panelY,
                                              int visibleRows, int totalRows,
@@ -111,7 +105,7 @@ public final class SidePanelInputHandler {
         return clampScroll(scrollRow, totalRows, visibleRows);
     }
 
-    /** Clamp scrollRow to valid range. */
+    /** 将滚动行限制在有效范围。 */
     public static int clampScroll(int scrollRow, int totalRows, int visibleRows) {
         int max = Math.max(0, totalRows - visibleRows);
         if (scrollRow < 0) scrollRow = 0;
@@ -119,10 +113,9 @@ public final class SidePanelInputHandler {
         return scrollRow;
     }
 
-    // ── Keyboard helpers ─────────────────────────────────────────
+    // ── 键盘辅助 ─────────────────────────────────────────
 
-    /** Translate a GLFW key+scancode to a character string for text input.
-     *  Returns null when the key does not produce a text character. */
+    /** 将 GLFW 按键与扫描码转换为文本输入字符；不产生字符时返回 null。 */
     public static String glfwKeyToChar(int key, int scanCode) {
         String cn = GLFW.glfwGetKeyName(key, scanCode);
         if (cn != null && cn.length() == 1)
@@ -149,9 +142,9 @@ public final class SidePanelInputHandler {
     }
 
     /**
-     * Cycle a side-button index to its next mode/value.
+     * 将某个侧按钮切换到下一个模式/取值。
      *
-     * @return a {@link SideButtonResult} with the new values after cycling
+     * @return 切换后的新状态 {@link SideButtonResult}
      */
     public static SideButtonResult cycleSideButton(int idx,
                                                     int viewType, boolean sortAsc,
@@ -197,9 +190,9 @@ public final class SidePanelInputHandler {
                 newSearchMode, newGridSize, newScrollRow, needsJeiPull, needsJeiClear);
     }
 
-    // ── Result type ──────────────────────────────────────────────
+    // ── 结果类型 ──────────────────────────────────────────────
 
-    /** Result returned by {@link #cycleSideButton}. */
+    /** {@link #cycleSideButton} 返回的结果。 */
     public static final class SideButtonResult {
         public final int viewType;
         public final boolean sortAsc;

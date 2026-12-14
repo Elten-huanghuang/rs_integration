@@ -8,12 +8,12 @@ import com.refinedmods.refinedstorage.api.network.INetwork;
 import com.refinedmods.refinedstorage.api.storage.cache.IStorageCache;
 import com.refinedmods.refinedstorage.api.util.StackListEntry;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.network.NetworkEvent;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.Iterator;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import net.minecraft.server.MinecraftServer;
 import net.minecraftforge.common.util.FakePlayer;
@@ -53,7 +53,11 @@ public final class RSSidePanelRequestPacket {
     }
 
     private static final Map<UUID, RefreshTask> REFRESH_TASKS = new ConcurrentHashMap<>();
-    private static final int ENTRIES_PER_TICK = 64;
+    /** 整服每 tick 允许处理的刷新条目上限，与时间预算共同防止多人同时刷新造成卡顿。 */
+    private static final int MAX_REFRESH_ENTRIES_PER_TICK = 512;
+    /** 单个任务单次切片上限，确保单个超大数据刷新不会饿死其余玩家。 */
+    private static final int MAX_ENTRIES_PER_TASK_SLICE = 256;
+    private static int nextRefreshIndex;
 
     public static void sendRequestSync() {
         if (!RSSidePanelFeatureFlag.isEnabled()) return;
@@ -70,163 +74,195 @@ public final class RSSidePanelRequestPacket {
     static boolean refreshOnServerThread(ServerPlayer player, boolean forceFullSync) {
         if (!RSSidePanelFeatureFlag.isEnabled()) return false;
         UUID id = player.getUUID();
-        if (REFRESH_TASKS.containsKey(id)) return true;
-        // Opening/refreshing the panel must authenticate again from a current
-        // RS context. A retained last-known listener is not a credential and
-        // must not resurrect RS after the wireless terminal was discarded.
+        // 打开或刷新面板必须基于当前 RS 上下文重新认证；保留的旧监听器不是凭据，
+        // 不应在无线终端已被丢弃后重新激活 RS。
         INetwork network = RSIntegrationNetwork.resolveCurrentNetworkFromPlayer(player);
         if (network == null) {
+            cancelRefresh(id);
             RSSidePanelNetworkHandler.unregisterListener(id);
             RSSidePanelNetworkHandler.sendSync(player, Collections.emptyList(), Collections.emptyList(), Collections.emptyList(), Collections.emptyList(), 0, false, "");
             return false;
         }
         try {
-            // Publish the authenticated RS session before the listener is
-            // installed. registerListener may invalidate the short-lived
-            // resolver cache while replacing an old storage-cache listener.
+            // 在安装监听器前发布已认证的 RS 会话；替换旧存储缓存监听器时，
+            // registerListener 可能使短期解析缓存失效。
             RSIntegrationNetwork.rememberResolvedNetwork(player, network);
             RSSidePanelNetworkHandler.registerListener(player, network);
-            // Re-publish after listener replacement for the same reason: the
-            // listener lifecycle must never erase the crafting context.
+            // 监听器替换后再次发布，原因相同：监听器生命周期不得清除合成上下文。
             RSIntegrationNetwork.rememberResolvedNetwork(player, network);
             IStorageCache<ItemStack> cache = network.getItemStorageCache();
-            if (cache == null) {
+            if (cache == null || cache.getList() == null) {
+                cancelRefresh(id);
+                RSSidePanelNetworkHandler.clearPendingDeltas(id);
                 RSSidePanelNetworkHandler.sendSync(player, Collections.emptyList(), Collections.emptyList(), Collections.emptyList(), Collections.emptyList(), 0, true, "");
                 return false;
             }
-            var list = cache.getList();
-            if (list == null) {
-                RSSidePanelNetworkHandler.sendSync(player, Collections.emptyList(), Collections.emptyList(), Collections.emptyList(), Collections.emptyList(), 0, true, "");
-                return false;
-            }
-            // Snapshot both the collection and each mutable stack before the
-            // refresh is spread across later server ticks.
-            var available = list.getStacks();
-            int snapshotLimit = SidePanelSyncPolicy.snapshotLimit(
-                    RSIntegrationConfig.RS_SIDE_PANEL_MAX_SLOTS.get(), available.size());
-            List<StackListEntry<ItemStack>> snapshot = new ArrayList<>(snapshotLimit);
-            Set<UUID> included = new HashSet<>();
-            var priorityTimestamps = RSSidePanelNetworkHandler.snapshotPriorities(id);
-            Map<UUID, Long> acknowledgedPriorities = new LinkedHashMap<>();
-            for (var priority : priorityTimestamps.entrySet()) {
-                if (snapshot.size() >= snapshotLimit) break;
-                UUID preferredId = priority.getKey();
-                ItemStack current = list.get(preferredId);
-                if (current != null && !current.isEmpty()) {
-                    snapshot.add(new StackListEntry<>(preferredId, current.copy()));
-                    included.add(preferredId);
+            RefreshTask existing = REFRESH_TASKS.get(id);
+            if (existing != null) {
+                if (existing.network == network && (!existing.captured || !forceFullSync)) {
+                    return true;
                 }
-                acknowledgedPriorities.put(preferredId, priority.getValue());
+                RSSidePanelNetworkHandler.cancelRefreshWindow(id);
+                REFRESH_TASKS.remove(id, existing);
             }
-            for (UUID preferredId : RSSidePanelNetworkHandler.trackedStackIds(id)) {
-                if (snapshot.size() >= snapshotLimit) break;
-                if (included.contains(preferredId)) continue;
-                ItemStack current = list.get(preferredId);
-                if (current != null && !current.isEmpty()) {
-                    snapshot.add(new StackListEntry<>(preferredId, current.copy()));
-                    included.add(preferredId);
-                }
-            }
-            for (StackListEntry<ItemStack> entry : available) {
-                if (snapshot.size() >= snapshotLimit) break;
-                if (entry == null || !included.add(entry.getId())) continue;
-                ItemStack stack = entry.getStack();
-                if (stack != null && !stack.isEmpty()) {
-                    snapshot.add(new StackListEntry<>(entry.getId(), stack.copy()));
-                }
-            }
-            REFRESH_TASKS.put(id, new RefreshTask(player, network, snapshot.iterator(),
-                    available.size(), acknowledgedPriorities));
+            // 延迟至受每 tick 预算控制的 advanceRefreshTasks 时才捕获并拷贝快照，
+            // 避免多人同 tick 刷新时同步产生大量 NBT 深拷贝尖刺。
+            REFRESH_TASKS.put(id, new RefreshTask(player, network));
             return true;
         } catch (Exception e) {
             RsiCore.LOGGER.warn("[RSI] SidePanel refresh setup failed", e);
+            cancelRefresh(id);
             RSSidePanelNetworkHandler.sendSync(player, Collections.emptyList(), Collections.emptyList(), Collections.emptyList(), Collections.emptyList(), 0, true, "");
             return false;
         }
     }
 
     static void advanceRefreshTasks(MinecraftServer server) {
-        for (RefreshTask task : List.copyOf(REFRESH_TASKS.values())) {
+        if (REFRESH_TASKS.isEmpty() || server == null || server.getPlayerList() == null) return;
+        List<RefreshTask> tasks = new ArrayList<>(REFRESH_TASKS.values());
+        if (tasks.isEmpty()) return;
+        long deadlineNanos = RSSidePanelNetworkHandler.activePhaseDeadlineNanos(
+                RSSidePanelNetworkHandler.REFRESH_TICK_BUDGET_NANOS);
+        int budgetEntries = MAX_REFRESH_ENTRIES_PER_TICK;
+        int start = Math.floorMod(nextRefreshIndex, tasks.size());
+        for (int offset = 0; offset < tasks.size(); offset++) {
+            if (offset > 0 && (budgetEntries <= 0 || System.nanoTime() >= deadlineNanos)) break;
+            int idx = (start + offset) % tasks.size();
+            nextRefreshIndex = (idx + 1) % tasks.size();
+            RefreshTask task = tasks.get(idx);
             ServerPlayer player = server.getPlayerList().getPlayer(task.playerId);
-            if (player == null || REFRESH_TASKS.get(task.playerId) != task) {
+            if (player == null || player.isRemoved() || player.hasDisconnected()
+                    || REFRESH_TASKS.get(task.playerId) != task) {
                 REFRESH_TASKS.remove(task.playerId, task);
+                RSSidePanelNetworkHandler.cancelRefreshWindow(task.playerId);
                 continue;
             }
-            if (!task.advance()) REFRESH_TASKS.remove(task.playerId, task);
+            int sliceCap = Math.max(1, Math.min(MAX_ENTRIES_PER_TASK_SLICE, budgetEntries));
+            int processed = task.advance(player, sliceCap, deadlineNanos);
+            budgetEntries -= processed;
+            if (task.done) {
+                REFRESH_TASKS.remove(task.playerId, task);
+            }
         }
     }
 
-    static void cancelRefresh(UUID playerId) { REFRESH_TASKS.remove(playerId); }
+    static void cancelRefresh(UUID playerId) {
+        if (playerId == null) return;
+        REFRESH_TASKS.remove(playerId);
+        RSSidePanelNetworkHandler.cancelRefreshWindow(playerId);
+    }
 
-    static void cancelAllRefreshTasks() { REFRESH_TASKS.clear(); }
+    static void cancelAllRefreshTasks() {
+        for (UUID id : List.copyOf(REFRESH_TASKS.keySet())) {
+            RSSidePanelNetworkHandler.cancelRefreshWindow(id);
+        }
+        REFRESH_TASKS.clear();
+        nextRefreshIndex = 0;
+    }
 
     static boolean hasRefresh(UUID playerId) { return REFRESH_TASKS.containsKey(playerId); }
 
     private static final class RefreshTask {
         final UUID playerId;
-        final ServerPlayer player;
         final INetwork network;
-        final Iterator<StackListEntry<ItemStack>> entries;
+        boolean captured;
+        boolean done;
+        long capturedAtSeq;
+        Iterator<StackListEntry<ItemStack>> entries;
         final List<UUID> ids = new ArrayList<>();
         final List<ItemStack> items = new ArrayList<>();
         final List<Long> timestamps = new ArrayList<>();
         final List<Boolean> craftable = new ArrayList<>();
         int total;
-        final Set<String> craftableKeys = new HashSet<>();
-        final Map<UUID, Long> priorityTimestamps;
-        final String networkName;
+        Set<ResourceLocation> craftableKeys = Set.of();
+        String networkName = "";
 
-        RefreshTask(ServerPlayer player, INetwork network,
-                    Iterator<StackListEntry<ItemStack>> entries,
-                    int totalSlotCount, Map<UUID, Long> priorityTimestamps) {
-            this.player = player; this.playerId = player.getUUID(); this.network = network; this.entries = entries;
-            this.total = Math.max(0, totalSlotCount);
-            this.priorityTimestamps = Map.copyOf(priorityTimestamps);
-            this.networkName = resolveNetworkName(network);
+        RefreshTask(ServerPlayer player, INetwork network) {
+            this.playerId = player.getUUID();
+            this.network = network;
+        }
+
+        private boolean ensureCaptured(ServerPlayer player) {
+            if (captured) return true;
+            captured = true;
             try {
-                var manager = network.getCraftingManager();
-                if (manager != null) for (var pattern : manager.getPatterns()) {
-                    for (ItemStack output : pattern.getOutputs()) {
-                        if (!output.isEmpty()) {
-                            var key = ForgeRegistries.ITEMS.getKey(output.getItem());
-                            if (key != null) craftableKeys.add(key.toString());
-                        }
+                IStorageCache<ItemStack> cache = network.getItemStorageCache();
+                var list = cache == null ? null : cache.getList();
+                if (list == null) {
+                    RSSidePanelNetworkHandler.sendSync(player, Collections.emptyList(), Collections.emptyList(),
+                            Collections.emptyList(), Collections.emptyList(), 0, true, "");
+                    done = true;
+                    return false;
+                }
+                var available = list.getStacks();
+                int configuredMax = RSIntegrationConfig.serverInt(RSIntegrationConfig.RS_SIDE_PANEL_MAX_SLOTS);
+                int snapshotLimit = SidePanelSyncPolicy.snapshotLimit(configuredMax, available.size());
+                List<StackListEntry<ItemStack>> snapshot = new ArrayList<>(snapshotLimit);
+                Set<UUID> included = new HashSet<>(Math.max(16, snapshotLimit * 2));
+                for (UUID preferredId : RSSidePanelNetworkHandler.prepareRefresh(playerId, snapshotLimit)) {
+                    if (snapshot.size() >= snapshotLimit) break;
+                    if (included.contains(preferredId)) continue;
+                    ItemStack current = list.get(preferredId);
+                    if (current != null && !current.isEmpty()) {
+                        snapshot.add(new StackListEntry<>(preferredId, current.copy()));
+                        included.add(preferredId);
                     }
                 }
+                for (StackListEntry<ItemStack> entry : available) {
+                    if (snapshot.size() >= snapshotLimit) break;
+                    if (entry == null || !included.add(entry.getId())) continue;
+                    ItemStack stack = entry.getStack();
+                    if (stack != null && !stack.isEmpty()) {
+                        snapshot.add(new StackListEntry<>(entry.getId(), stack.copy()));
+                    }
+                }
+                this.entries = snapshot.iterator();
+                this.total = Math.max(0, available.size());
+                this.craftableKeys = RSSidePanelNetworkHandler.craftableKeysFor(playerId);
+                this.networkName = resolveNetworkName(network);
+                // 记下快照捕获瞬间的网络序列号，同时保护在途 ID 直到真正发包后再精准清理旧增量。
+                this.capturedAtSeq = RSSidePanelNetworkHandler.beginRefreshWindow(playerId, included);
+                return true;
             } catch (Exception e) {
-                RsiCore.LOGGER.debug("[RSI] Craftable snapshot failed", e);
+                RsiCore.LOGGER.warn("[RSI] SidePanel refresh capture failed", e);
+                RSSidePanelNetworkHandler.cancelRefreshWindow(playerId);
+                RSSidePanelNetworkHandler.sendSync(player, Collections.emptyList(), Collections.emptyList(),
+                        Collections.emptyList(), Collections.emptyList(), 0, true, "");
+                done = true;
+                return false;
             }
         }
 
-        boolean advance() {
+        int advance(ServerPlayer player, int maxEntries, long deadlineNanos) {
+            if (!ensureCaptured(player)) return 1;
             int processed = 0;
             var tracker = network.getItemStorageTracker();
-            while (entries.hasNext() && processed++ < ENTRIES_PER_TICK) {
+            while (entries.hasNext() && processed < maxEntries) {
+                if (processed >= 64 && (processed & 31) == 0 && System.nanoTime() >= deadlineNanos) {
+                    break;
+                }
+                processed++;
                 StackListEntry<ItemStack> entry = entries.next();
                 try {
                     ItemStack stored = entry.getStack();
                     if (stored == null || stored.isEmpty()) continue;
                     UUID id = entry.getId();
-                    ids.add(id); items.add(stored.copy());
+                    ids.add(id);
+                    items.add(stored);
                     var tracked = tracker != null ? tracker.get(stored) : null;
                     long trackedTime = tracked != null ? tracked.getTime() : 0L;
-                    timestamps.add(trackedTime > 0L
-                            ? trackedTime
-                            : priorityTimestamps.getOrDefault(id, 0L));
+                    timestamps.add(trackedTime > 0L ? trackedTime : 0L);
                     var itemKey = ForgeRegistries.ITEMS.getKey(stored.getItem());
-                    craftable.add(itemKey != null && craftableKeys.contains(itemKey.toString()));
+                    craftable.add(itemKey != null && craftableKeys.contains(itemKey));
                 } catch (RuntimeException ignored) {
                     RsiCore.LOGGER.debug("[RSI] Invalid storage entry during refresh");
                 }
             }
-            if (entries.hasNext()) return true;
+            if (entries.hasNext()) return Math.max(1, processed);
             RSSidePanelNetworkHandler.sendSync(player, ids, items, timestamps, craftable, total, true, networkName);
-            if (RSSidePanelNetworkHandler.acknowledgeSnapshotPriorities(
-                    playerId, priorityTimestamps)) {
-                RSSidePanelNetworkHandler.schedulePriorityRefresh(
-                        playerId, player.getServer().getTickCount());
-            }
-            return false;
+            RSSidePanelNetworkHandler.completeRefreshWindow(playerId, capturedAtSeq);
+            done = true;
+            return Math.max(1, processed);
         }
     }
 
@@ -253,9 +289,8 @@ public final class RSSidePanelRequestPacket {
         }
         context.enqueueWork(() -> {
             if (packet.isClosing) {
-                // Closing the UI must not invalidate the last validated RS
-                // network. Crafting can legitimately continue after the
-                // panel is hidden, and BD being installed must not change that.
+                // 关闭界面不能使最后一次校验通过的 RS 网络失效；面板隐藏后合成仍可继续，
+                // 安装了 BD 也不能改变这一点。
                 RSSidePanelNetworkHandler.unregisterListener(player.getUUID(), false);
                 return;
             }

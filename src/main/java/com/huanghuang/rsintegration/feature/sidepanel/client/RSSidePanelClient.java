@@ -15,7 +15,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
@@ -143,8 +142,7 @@ public final class RSSidePanelClient {
 
         int sw = mc.getWindow().getGuiScaledWidth();
         int sh = mc.getWindow().getGuiScaledHeight();
-        SidePanelState.panelX = Mth.clamp(SidePanelState.panelX, 0, sw - SidePanelState.panelWidth());
-        SidePanelState.panelY = Mth.clamp(SidePanelState.panelY, 0, sh - SidePanelState.panelHeight());
+        SidePanelState.clampPanelToScreen(sw, sh);
 
         SearchController.ensureWidget(mc);
 
@@ -190,7 +188,8 @@ public final class RSSidePanelClient {
 
         if (!SidePanelState.panelHidden && SidePanelState.hoveredSlotIndex >= 0
                 && SidePanelState.hoveredSlotIndex < displayList.size()) {
-            ItemStack hs = displayList.get(SidePanelState.hoveredSlotIndex).getStack();
+            var hovered = displayList.get(SidePanelState.hoveredSlotIndex);
+            ItemStack hs = hovered.getStackView();
             if (!hs.isEmpty()) {
                 pose.pushPose();
                 pose.translate(0, 0, 900.0F);
@@ -199,7 +198,7 @@ public final class RSSidePanelClient {
                         SidePanelState.lastMouseX, SidePanelState.lastMouseY);
                 ClientTooltipGuard.end();
 
-                String hsKey = keyOf(hs);
+                String hsKey = hovered.searchKey();
                 if (!hsKey.isEmpty() && BindingCache.getInstance().hasGui(hsKey)) {
                     int col = SidePanelState.hoveredSlotIndex % COLUMNS;
                     int row = SidePanelState.hoveredSlotIndex / COLUMNS - SidePanelState.scrollRow;

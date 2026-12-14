@@ -10,10 +10,14 @@ import io.netty.handler.codec.DecoderException;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.nbt.CompoundTag;
 import org.junit.jupiter.api.Test;
 
 import java.util.Collections;
 import java.util.UUID;
+import java.util.List;
+import java.util.Arrays;
+import io.netty.buffer.ByteBufUtil;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -72,6 +76,21 @@ class RSSidePanelPacketTest extends BootstrapTest {
     }
 
     @Test
+    void dragPacketRejectsCountsAboveTheConfiguredSlotCeiling() {
+        FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
+        buffer.writeByte(RSSidePanelClickPacket.ACTION_DRAG_DISTRIBUTE);
+        buffer.writeVarLong(1L);
+        buffer.writeVarInt(RSSidePanelClickPacket.MAX_DRAG_ITEMS + 1);
+
+        assertThrows(IllegalArgumentException.class, () -> RSSidePanelClickPacket.decode(buffer));
+
+        var packet = new RSSidePanelClickPacket(Collections.nCopies(
+                RSSidePanelClickPacket.MAX_DRAG_ITEMS + 1, ItemStack.EMPTY));
+        FriendlyByteBuf out = new FriendlyByteBuf(Unpooled.buffer());
+        assertThrows(IllegalArgumentException.class, () -> packet.encode(out));
+    }
+
+    @Test
     void rejectsOversizedEncodedBatch() {
         var packet = new RSSidePanelDeltaPacket(Collections.nCopies(
                 RSSidePanelDeltaPacket.MAX_ENTRIES + 1, null));
@@ -86,6 +105,56 @@ class RSSidePanelPacketTest extends BootstrapTest {
         buffer.writeVarInt(RSSidePanelDeltaPacket.MAX_ENTRIES + 1);
 
         assertThrows(DecoderException.class, () -> RSSidePanelDeltaPacket.decode(buffer));
+    }
+
+    @Test
+    void sharedEncodingMatchesWireFormatAndKeepsZeroIdentity() {
+        ItemStack source = new ItemStack(Items.STONE, 42);
+        CompoundTag tag = new CompoundTag();
+        tag.putString("identity", "shared");
+        source.setTag(tag);
+        UUID id = UUID.randomUUID();
+        for (int count : new int[]{0, 42, Integer.MAX_VALUE}) {
+            var entry = new RSSidePanelDeltaPacket.Entry(id, source, count, 77, true, 9);
+            var packet = new RSSidePanelDeltaPacket(List.of(entry));
+            FriendlyByteBuf first = new FriendlyByteBuf(Unpooled.buffer());
+            FriendlyByteBuf second = new FriendlyByteBuf(Unpooled.buffer());
+            FriendlyByteBuf legacy = new FriendlyByteBuf(Unpooled.buffer());
+            try {
+                packet.encode(first);
+                packet.encode(second);
+                legacy.writeVarInt(1);
+                legacy.writeUUID(id);
+                legacy.writeItem(source.copyWithCount(1));
+                legacy.writeVarInt(count);
+                legacy.writeVarLong(77);
+                legacy.writeBoolean(true);
+                legacy.writeVarLong(9);
+                byte[] expectedWire = ByteBufUtil.getBytes(first);
+                assertTrue(Arrays.equals(ByteBufUtil.getBytes(legacy), expectedWire),
+                        "wire bytes differ for count " + count + ": legacy="
+                                + java.util.HexFormat.of().formatHex(ByteBufUtil.getBytes(legacy))
+                                + ", shared=" + java.util.HexFormat.of().formatHex(expectedWire));
+                assertTrue(Arrays.equals(ByteBufUtil.getBytes(first), ByteBufUtil.getBytes(second)));
+                var decoded = RSSidePanelDeltaPacket.decode(first).entries.get(0);
+                assertEquals(count, decoded.stack.getCount());
+                if (count > 0) assertEquals(tag, decoded.stack.getTag());
+                FriendlyByteBuf reencoded = new FriendlyByteBuf(Unpooled.buffer());
+                try {
+                    new RSSidePanelDeltaPacket(List.of(decoded)).encode(reencoded);
+                    assertTrue(Arrays.equals(expectedWire, ByteBufUtil.getBytes(reencoded)));
+                } finally {
+                    reencoded.release();
+                }
+                assertEquals(9, decoded.operationId);
+            } finally {
+                first.release();
+                second.release();
+                legacy.release();
+            }
+        }
+        assertEquals(42, source.getCount());
+        assertEquals("shared", source.getTag().getString("identity"));
     }
 
     @Test

@@ -10,15 +10,13 @@ import net.minecraft.world.item.ItemStack;
 
 import java.util.*;
 
-/**
- * Extracts sync/delta packet handling from {@link RSSidePanelClient}.
- */
+/** 侧栏全量同步与增量包处理。 */
 public final class SyncHandler {
 
     private static final Logger LOGGER = LogManager.getLogger("RS Integration");
     private SyncHandler() {}
 
-    // ── Chunked sync accumulator (§13.5 N-1) ─────────────────────────
+    // ── 分片同步累积器 ─────────────────────────
     private static final Map<Integer, RSSidePanelSyncPacket> chunkAccum = new HashMap<>();
     private static int expectedChunks = 0;
     private static long lastChunkTime = 0;
@@ -37,8 +35,7 @@ public final class SyncHandler {
         if (packet.generation > 0) appliedGeneration = packet.generation;
     }
 
-    /** Clear the chunked-sync accumulator on client logout so a stale partial
-     *  sync from a previous server can't bleed into the next one. */
+    /** 客户端登出时清空分片同步累积器，避免上一个服务器的残留分片影响下一次连接。 */
     public static void clearOnLogout() {
         clearAssembly();
         appliedGeneration = -1L;
@@ -53,8 +50,7 @@ public final class SyncHandler {
 
     private static void handleChunked(RSSidePanelSyncPacket packet) {
         long now = System.currentTimeMillis();
-        // Keep an in-flight generation intact while later chunks arrive.  Only
-        // an expired assembly or a new chunk-0 starts a fresh accumulator.
+        // 后续分片到达时保持正在拼装的代际；只有拼装过期或新的分片 0 才重新开始。
         if (lastChunkTime > 0 && now - lastChunkTime > CHUNK_EXPIRY_MS) {
             chunkAccum.clear();
             expectedChunks = 0;
@@ -130,9 +126,8 @@ public final class SyncHandler {
 
         if (!packet.success()) {
             LOGGER.debug("[RSI] Operation {} failed: code={}", opId, packet.errorCode());
-            // Keep the pending extraction until an authoritative delta/full sync
-            // arrives. Removing it here would discard the rollback snapshot even
-            // though failed operations normally produce no storage delta.
+            // 在收到权威增量或全量同步前保留预测快照；失败操作通常不会产生存储增量，
+            // 此时若直接移除就会丢失回滚依据。
         } else {
             LOGGER.debug("[RSI] Operation {} succeeded: count={}", opId, packet.actualCount());
         }

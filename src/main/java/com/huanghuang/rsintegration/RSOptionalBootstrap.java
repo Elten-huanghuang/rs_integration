@@ -129,7 +129,10 @@ public final class RSOptionalBootstrap {
         if (RSSidePanelNetworkHandler.hasListener(player.getUUID())) {
             RSSidePanelNetworkHandler.unregisterListener(player.getUUID());
             INetwork network = RSIntegrationNetwork.resolveNetworkFromPlayer(player);
-            if (network != null) RSSidePanelNetworkHandler.registerListener(player, network);
+            if (network != null) {
+                RSSidePanelNetworkHandler.registerListener(player, network);
+                RSSidePanelNetworkHandler.startRefresh(player, true);
+            }
         }
     }
 

@@ -16,6 +16,10 @@ public final class SidePanelLayout {
     public static final int SIDE_BTN_GAP     = 2;
     public static final int SIDE_BTN_PITCH   = SIDE_BTN_SIZE + SIDE_BTN_GAP;
     public static final int SIDE_BTN_FLOAT_X = -20;
+    /** 五个侧按钮从标题栏下方开始的完整高度，用于保证面板贴边时按钮仍可见。 */
+    public static final int SIDE_BTN_COLUMN_H = HEADER_H + 1 + 4 * SIDE_BTN_PITCH + SIDE_BTN_SIZE;
+    /** 面板左侧需要留给悬浮按钮的宽度。 */
+    public static final int SIDE_BTN_LEFT_MARGIN = -SIDE_BTN_FLOAT_X;
 
     public static final ResourceLocation RS_GRID_TEX =
             new ResourceLocation("refinedstorage", "textures/gui/grid.png");

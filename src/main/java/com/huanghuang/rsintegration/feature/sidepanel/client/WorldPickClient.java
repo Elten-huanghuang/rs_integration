@@ -49,7 +49,7 @@ public final class WorldPickClient {
             return;
         }
 
-        // Let vanilla select an existing matching stack before asking RS for one.
+        // 先让原版选取已有的匹配物品，再向 RS 请求
         if (!minecraft.player.getMainHandItem().isEmpty()
                 || minecraft.player.getInventory().findSlotMatchingItem(target) >= 0) return;
 
@@ -62,10 +62,8 @@ public final class WorldPickClient {
     public static void onOperationResult(long operationId, boolean outOfStock) {
         ItemStack target = pendingPicks.remove(operationId);
         if (target == null || !outOfStock) return;
-        // Always report a failed pick.  Previously the whole feedback path was
-        // inside the JEI-loaded check, so a missing JEI runtime (or a JEI
-        // startup timing issue) silently dropped both the bookmark attempt and
-        // the user-facing explanation.
+        // 取物失败始终要反馈；此前整段反馈都放在 JEI 已加载的判断内，
+        // JEI 未加载或启动时机不对时会静默丢掉收藏尝试和用户提示。
         boolean bookmarked = RecipeBrowserBridge.addFavorite(target)
                 != RecipeBrowserBridge.FavoriteResult.UNAVAILABLE;
         Minecraft minecraft = Minecraft.getInstance();

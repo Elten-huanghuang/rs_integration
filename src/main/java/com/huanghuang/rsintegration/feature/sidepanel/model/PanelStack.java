@@ -23,6 +23,7 @@ public final class PanelStack {
     private String cachedName;
     private String cachedModId;
     private String cachedModName;
+    private String cachedRegistryId;
     private String cachedSearchKey;
 
     public PanelStack(UUID id, ItemStack stack, long timestamp, boolean craftable) {
@@ -39,25 +40,41 @@ public final class PanelStack {
 
     public UUID getId()          { return id; }
 
-    /** Matches RS {@code IGridStack.getQuantity()}: returns 0 when zeroed. */
+    /** 与 RS {@code IGridStack.getQuantity()} 一致：归零时返回 0。 */
     public int getCount()        { return zeroed ? 0 : stack.getCount(); }
 
-    public PanelStack withQuantity(int count, long timestamp, boolean craftable) {        return new PanelStack(id, count > 0 ? stack.copyWithCount(count) : stack,
+    public PanelStack withQuantity(int count, long timestamp, boolean craftable) {        PanelStack next = new PanelStack(id, count > 0 ? stack.copyWithCount(count) : stack,
                 timestamp, craftable, count <= 0);
+        // 仅数量变化时身份不变。显示名称仍按新数量解析，兼容自定义物品实现。
+        next.cachedSearchKey = cachedSearchKey;
+        next.cachedRegistryId = cachedRegistryId;
+        return next;
     }
 
-    /** Always returns a renderable stack (count ≥ 1). */
+    /** 始终返回可渲染的副本（数量 ≥ 1）。 */
     public ItemStack getStack()  { return stack.copy(); }
+
+    /** 只读视图；仅供渲染、排序等只读消费者使用，调用方不得修改返回的 {@link ItemStack}。 */
+    public ItemStack getStackView() { return stack; }
 
     public String getName() {
         if (cachedName == null) cachedName = stack.getHoverName().getString();
         return cachedName;
     }
 
+    /** 物品注册键（含命名空间），按 ID 排序使用。 */
+    public String getRegistryId() {
+        if (cachedRegistryId == null) {
+            var key = ForgeRegistries.ITEMS.getKey(stack.getItem());
+            cachedRegistryId = key != null ? key.toString() : "";
+        }
+        return cachedRegistryId;
+    }
+
     public String getModId() {
         if (cachedModId == null) {
-            // getCreatorModId may return null for some modded items; default to
-            // "minecraft" so downstream sort/search comparators never NPE.
+            // 部分模组物品的 getCreatorModId 会返回 null，回退为 "minecraft"，
+            // 避免下游排序、搜索比较器出现空指针。
             String id = stack.getItem().getCreatorModId(stack);
             cachedModId = id != null ? id : "minecraft";
         }
@@ -90,8 +107,8 @@ public final class PanelStack {
         return nbt.isEmpty() ? key : key + "|" + nbt;
     }
 
-    /** Produce a deterministic string from a CompoundTag by sorting keys at each level.
-     *  Avoids the non-deterministic {@code CompoundTag.toString()} from HashMap iteration. */
+    /** 将 CompoundTag 逐层排序后生成稳定字符串，
+     *  避免 {@code CompoundTag.toString()} 因 HashMap 遍历顺序不同而不稳定。 */
     public static String stableNbtString(CompoundTag tag) {
         if (tag == null || tag.isEmpty()) return "";
         var keys = new ArrayList<>(tag.getAllKeys());

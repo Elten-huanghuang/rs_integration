@@ -8,7 +8,7 @@ import net.minecraftforge.network.NetworkEvent;
 import java.util.UUID;
 import java.util.function.Supplier;
 
-/** Server acknowledgement for exactly one accepted side-panel operation. */
+/** 服务端对一次已受理侧栏操作的回执。 */
 public final class RSSidePanelOperationResultPacket {
     public enum ErrorCode {
         NONE, INVALID_REQUEST, NO_NETWORK, NO_PERMISSION, NETWORK_STOPPED,

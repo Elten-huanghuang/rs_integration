@@ -13,12 +13,11 @@ import java.util.function.Supplier;
 
 public final class RSSidePanelSyncPacket {
 
-    // Chunking: for panels with >CHUNK_SIZE items, the server sends multiple
-    // packets. The client accumulates chunks by checking totalChunks>1 and
-    // only applies when all chunks are received. §13.5 N-1
-    public static final int CHUNK_SIZE = 120;
-    public final List<UUID> ids;    public final List<ItemStack> items;    public final List<Long> timestamps;    public final List<Boolean> craftableFlags;    public final int totalSlotCount;    public final boolean networkAvailable;    public final String networkName;    public final int chunkIndex;    public final int totalChunks;    /** Monotonic server-side snapshot generation; prevents stale chunk sets overwriting newer state. */
-    public final long generation;
+    // 分片：条目数超过 CHUNK_SIZE 时分多个包发送；客户端按 totalChunks > 1
+    // 累积，全部到齐后才应用。
+    public static final int CHUNK_SIZE = 120;
+    public final List<UUID> ids;    public final List<ItemStack> items;    public final List<Long> timestamps;    public final List<Boolean> craftableFlags;    public final int totalSlotCount;    public final boolean networkAvailable;    public final String networkName;    public final int chunkIndex;    public final int totalChunks;    /** 服务端单调递增的快照代际，防止旧分片集合覆盖较新状态。 */
+    public final long generation;
     public RSSidePanelSyncPacket(List<UUID> ids, List<ItemStack> items, List<Long> timestamps,                          List<Boolean> craftableFlags,
                           int totalSlotCount, boolean networkAvailable, String networkName) {
         this(ids, items, timestamps, craftableFlags, totalSlotCount, networkAvailable,
@@ -96,7 +95,7 @@ public final class RSSidePanelSyncPacket {
                 name, chunkIdx, totalChunks, generation);
     }
 
-    public boolean isChunked() { return totalChunks > 1; }
+    public boolean isChunked() { return totalChunks > 1; }
     @SuppressWarnings("resource")
     public static void handle(RSSidePanelSyncPacket packet,                       Supplier<NetworkEvent.Context> contextSupplier) {
         NetworkEvent.Context context = contextSupplier.get();

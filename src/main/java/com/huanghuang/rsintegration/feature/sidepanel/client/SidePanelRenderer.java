@@ -28,9 +28,7 @@ import java.util.function.Function;
 import static com.huanghuang.rsintegration.feature.sidepanel.client.SidePanelLayout.*;
 
 /**
- * Rendering utilities for the side panel.
- * All methods are {@code public static} and receive the data they need
- * as parameters — they hold no mutable state.
+ * 侧栏渲染工具。所有方法均为 {@code public static}，所需数据由参数传入，不持有可变状态。
  */
 public final class SidePanelRenderer {
     private static final Set<Item> RENDER_ERRORED_ITEMS = new HashSet<>();
@@ -64,7 +62,7 @@ public final class SidePanelRenderer {
         int gy = panelY + HEADER_H;
         int gridH = visibleRows * SLOT_SIZE;
 
-        // 1. Background strips (header, rows, bottom)
+        // 1. 背景条：标题栏、行背景和底栏
         g.blit(RS_GRID_TEX, panelX, panelY, 0, 0, GRID_W, HEADER_H);
         for (int row = 0; row < visibleRows; row++) {
             int v = row == 0 ? 19 : (row == visibleRows - 1 ? 55 : 37);
@@ -72,7 +70,7 @@ public final class SidePanelRenderer {
         }
         g.blit(RS_GRID_TEX, panelX, gy + gridH, 0, 73, GRID_W, BOTTOM_H);
 
-        // 2. Header title & search bar
+        // 2. 标题与搜索框
         renderHeaderTitle(g, font, panelX, panelY, networkAvailable, networkName, totalSlotCount);
         if (searchWidget != null) {
             searchWidget.setX(panelX + 81);
@@ -82,7 +80,7 @@ public final class SidePanelRenderer {
             searchWidget.render(g, mouseX, mouseY, 0);
         }
 
-        // 3. Floating side buttons
+        // 3. 悬浮侧按钮
         int hoveredSideButton = -1;
         int btnX = panelX + SIDE_BTN_FLOAT_X, sby = gy + 1;
         for (int i = 0; i < 5; i++) {
@@ -91,11 +89,11 @@ public final class SidePanelRenderer {
             if (h >= 0) hoveredSideButton = h;
         }
 
-        // 4. Fold button
+        // 4. 折叠按钮
         UiRect fold = new UiRect(panelX + GRID_W - 16, panelY + 2, 14, 14);
         g.blit(RS_ICONS_TEX, fold.x(), fold.y(), fold.contains(mouseX, mouseY) ? 16 : 0, 128, 14, 14, 256, 256);
 
-        // 5. Grid items
+        // 5. 网格物品
         int hoveredSlotIndex = -1;
         int itemLeft = panelX + GRID_ITEM_X;
         for (int row = 0; row < visibleRows; row++) {
@@ -103,7 +101,7 @@ public final class SidePanelRenderer {
                 int dIdx = (scrollRow + row) * COLUMNS + col;
                 if (dIdx >= displayList.size()) break;
                 PanelStack ps = displayList.get(dIdx);
-                ItemStack stack = ps.getStack();
+                ItemStack stack = ps.getStackView();
                 int ix = itemLeft + col * SLOT_SIZE + 1;
                 int iy = gy + row * SLOT_SIZE + 1;
 
@@ -146,7 +144,7 @@ public final class SidePanelRenderer {
                     pose.popPose();
                 }
 
-                String itemKey = PanelStack.searchKeyOf(stack);
+                String itemKey = ps.searchKey();
                 if (!itemKey.isEmpty() && BindingCache.getInstance().hasGui(itemKey)) {
                     UiRect guiIcon = new UiRect(ix + 10, iy + 10, 8, 8);
                     renderGuiIcon(g, guiIcon.x(), guiIcon.y(), guiIcon.contains(mouseX, mouseY));
@@ -154,12 +152,12 @@ public final class SidePanelRenderer {
             }
         }
 
-        // 6. Scrollbar
+        // 6. 滚动条
         renderScrollbar(g, panelX, panelY, visibleRows, scrollRow, (displayList.size() + COLUMNS - 1) / COLUMNS);
         return new PanelRenderResult(hoveredSideButton, hoveredSlotIndex);
     }
 
-    /** Render the network-name / "No Network" title in the header. */
+    /** 渲染标题栏中的网络名称或“无网络”提示。 */
     @SuppressWarnings("resource")
     public static void renderHeaderTitle(GuiGraphics g, Font font,
                                          int panelX, int panelY,
@@ -173,7 +171,7 @@ public final class SidePanelRenderer {
                 panelX + GRID_ITEM_X, panelY + 7, networkAvailable ? 0xFF7BAAF7 : 0xFFFF5555);
     }
 
-    /** Render the collapsed (title-only) bar shown when the panel is hidden. */
+    /** 渲染面板隐藏时显示的折叠标题栏。 */
     @SuppressWarnings("resource")
     public static void renderCollapsedBar(GuiGraphics g,
                                           int panelX, int panelY,
@@ -186,7 +184,7 @@ public final class SidePanelRenderer {
         g.drawString(font, "▶", panelX + GRID_W - 16, panelY + 5, 0xFFAAAAAA);
     }
 
-    /** Render one side button (view type, sort direction, sort mode, search mode, grid size). */
+    /** 渲染一个侧按钮（视图、排序方向、排序方式、搜索模式或网格尺寸）。 */
     public static int renderSideButton(GuiGraphics g,
                                        int bx, int by, int idx,
                                        int viewType, boolean sortAsc,
@@ -219,7 +217,7 @@ public final class SidePanelRenderer {
         return hovered ? idx : -1;
     }
 
-    /** Render a small 8×8 terminal icon indicating a bound machine can be opened. */
+    /** 渲染 8×8 终端小图标，表示存在可打开的绑定机器。 */
     public static void renderGuiIcon(GuiGraphics g, int x, int y, boolean hovered) {
         int bg = hovered ? 0xFF5588BB : 0xFF445566;
         int border = hovered ? 0xFFAACCDD : 0xFF667788;
@@ -230,7 +228,7 @@ public final class SidePanelRenderer {
         g.fill(x + 5, y + 4, x + 6, y + 5, dot);
     }
 
-    /** Render the scrollbar thumb. No-op if all rows are visible. */
+    /** 渲染滚动条滑块；所有行都可见时不绘制。 */
     public static void renderScrollbar(GuiGraphics g,
                                        int panelX, int panelY,
                                        int visibleRows, int scrollRow,
@@ -243,7 +241,7 @@ public final class SidePanelRenderer {
         g.blit(RS_ICONS_TEX, panelX + SCROLLBAR_X, thumbY, 232, 0, 12, 15, 256, 256);
     }
 
-    /** Render the item tooltip with a storage count line appended. */
+    /** 渲染物品提示框，并追加一行存储数量。 */
     @SuppressWarnings("resource")
     public static void renderItemTooltip(GuiGraphics g, Font font, ItemStack stack, int mx, int my) {
         Minecraft mc = Minecraft.getInstance();
@@ -255,7 +253,7 @@ public final class SidePanelRenderer {
         g.renderComponentTooltip(font, lines, mx, my);
     }
 
-    /** Render tooltip for a side button showing current mode. */
+    /** 渲染侧按钮提示框，显示当前模式。 */
     public static void renderSideButtonTooltip(GuiGraphics g, Font font, int idx,
                                                int viewType, boolean sortAsc,
                                                int sortMode, int searchMode,
@@ -281,7 +279,7 @@ public final class SidePanelRenderer {
         g.renderComponentTooltip(font, lines, mouseX, mouseY);
     }
 
-    /** Render a quantity/craft label on a grid slot (bottom-right aligned). */
+    /** 在网格槽位右下角渲染数量或可合成标记。 */
     public static void renderSlotQuantity(GuiGraphics g, Font font, int ix, int iy, String label, int color) {
         var pose = g.pose();
         pose.pushPose();
@@ -297,7 +295,7 @@ public final class SidePanelRenderer {
         pose.popPose();
     }
 
-    /** Format a count with K/M/B suffixes. */
+    /** 用 K/M/B 后缀格式化数量。 */
     public static String formatCount(int count) {
         if (count >= 1_000_000_000) return (count / 1_000_000_000) + "." + ((count / 100_000_000) % 10) + "B";
         if (count >= 1_000_000) {
@@ -317,7 +315,7 @@ public final class SidePanelRenderer {
 
     private static String tr(String key) { return Component.translatable(key).getString(); }
 
-    /** Result returned by {@link #renderPanel}. */
+    /** {@link #renderPanel} 返回的悬停结果。 */
     public static final class PanelRenderResult {
         public final int hoveredSideButton;
         public final int hoveredSlotIndex;

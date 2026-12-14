@@ -10,7 +10,6 @@ import com.huanghuang.rsintegration.network.machine.OpenBoundMachineGuiPacket;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.client.event.InputEvent;
 import net.minecraftforge.client.event.ScreenEvent;
@@ -21,10 +20,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-/**
- * Extracts mouse-event handling from {@link RSSidePanelClient}.
- * All methods operate on shared {@link SidePanelState} fields.
- */
+/** 侧栏鼠标事件处理，所有方法直接操作共享的 {@link SidePanelState} 字段。 */
 public final class SidePanelMouseHandler {
     private SidePanelMouseHandler() {}
 
@@ -51,7 +47,7 @@ public final class SidePanelMouseHandler {
         if (!SidePanelState.anyPanelContains(mx, my)) return;
         event.setCanceled(true);
 
-        // Search bar
+        // 搜索框
         if (SidePanelState.searchBarContains(mx, my)) {
             if (!SearchController.searchFocused) SearchController.searchChangedSinceBlur = false;
             SearchController.searchFocused = true;
@@ -64,7 +60,7 @@ public final class SidePanelMouseHandler {
             return;
         }
 
-        // Fold button
+        // 折叠按钮
         UiRect fold = new UiRect(SidePanelState.panelX + SidePanelState.panelWidth() - 16,
                 SidePanelState.panelY + 2, 14, 14);
         if (fold.contains(mx, my)) {
@@ -75,14 +71,14 @@ public final class SidePanelMouseHandler {
             return;
         }
 
-        // Header drag
+        // 标题栏拖动
         if (btn == GLFW.GLFW_MOUSE_BUTTON_LEFT && SidePanelState.headerContains(mx, my)) {
             beginPanelMove(mx, my);
             SearchController.onSearchBlur();
             return;
         }
 
-        // Side buttons
+        // 侧按钮
         if (btn == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
             int i = SidePanelInputHandler.sideButtonIndex(mx, my, SidePanelState.panelX, SidePanelState.panelY);
             if (i >= 0) {
@@ -95,7 +91,7 @@ public final class SidePanelMouseHandler {
         SearchController.onSearchBlur();
         if (!SidePanelState.dataModel.networkAvailable()) return;
 
-        // Scrollbar
+        // 滚动条
         UiRect scrollbar = new UiRect(SidePanelState.panelX + SidePanelState.SCROLLBAR_X,
                 SidePanelState.panelY + SidePanelState.HEADER_H, 12,
                 SidePanelState.visibleRows * SidePanelState.SLOT_SIZE);
@@ -105,17 +101,18 @@ public final class SidePanelMouseHandler {
             return;
         }
 
-        // Grid slots
+        // 网格槽位
         UiRect grid = gridRect();
         if (!grid.contains(mx, my)) return;
         int col = ((int) mx - grid.x()) / SidePanelState.SLOT_SIZE;
         int row = ((int) my - grid.y()) / SidePanelState.SLOT_SIZE;
 
-        // Ctrl+drag multi-entry selection
+        // Ctrl+拖拽多选
         if (Screen.hasControlDown() && (btn == GLFW.GLFW_MOUSE_BUTTON_LEFT || btn == GLFW.GLFW_MOUSE_BUTTON_RIGHT)) {
             PanelStack ps = slotAt(col, row);
             if (ps != null && !ps.zeroed && !ps.getStack().isEmpty()) {
                 SidePanelState.gridDragging = true;
+                SidePanelState.gridDragButton = btn;
                 SidePanelState.gridDragKeys.clear();
                 SidePanelState.gridDragCrossedSlots = false;
                 SidePanelState.gridDragKeys.add(ps.getId());
@@ -123,14 +120,14 @@ public final class SidePanelMouseHandler {
             }
         }
 
-        // GUI icon click — open bound machine
+        // 点击 GUI 小图标打开绑定机器
         if (btn == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
             UiRect guiIcon = new UiRect(grid.x() + col * SidePanelState.SLOT_SIZE + 11,
                     grid.y() + row * SidePanelState.SLOT_SIZE + 11, 8, 8);
             if (guiIcon.contains(mx, my)) {
                 PanelStack ps = slotAt(col, row);
                 if (ps != null) {
-                    String itemKey = SidePanelState.keyOf(ps.getStack());
+                    String itemKey = ps.searchKey();
                     var info = BindingCache.getInstance().getBinding(itemKey);
                     if (info != null) {
                         GuiNavStack.pushCurrent();
@@ -142,7 +139,7 @@ public final class SidePanelMouseHandler {
             }
         }
 
-        // Insert carried item or extract from slot
+        // 手持物品时存入，否则从槽位取出
         ItemStack carried = mc.player.containerMenu.getCarried();
         if (!carried.isEmpty()) handleInsert(carried, btn, mc);
         else handleExtract(col, row, btn);
@@ -210,9 +207,7 @@ public final class SidePanelMouseHandler {
             return;
         }
         if (SidePanelState.gridDragging) {
-            handleDragRelease();
-            SidePanelState.gridDragging = false;
-            SidePanelState.gridDragKeys.clear();
+            finishGridDrag();
             event.setCanceled(true);
             return;
         }
@@ -220,6 +215,15 @@ public final class SidePanelMouseHandler {
                 && SidePanelState.anyPanelContains(event.getMouseX(), event.getMouseY())) {
             event.setCanceled(true);
         }
+    }
+
+    static void finishGridDrag() {
+        if (!SidePanelState.gridDragging) return;
+        handleDragRelease();
+        SidePanelState.gridDragging = false;
+        SidePanelState.gridDragButton = -1;
+        SidePanelState.gridDragKeys.clear();
+        SidePanelState.gridDragCrossedSlots = false;
     }
 
     private static void handleDragRelease() {
@@ -257,10 +261,9 @@ public final class SidePanelMouseHandler {
 
         if (SidePanelState.movingPanel) {
             int sw = mc.getWindow().getGuiScaledWidth(), sh = mc.getWindow().getGuiScaledHeight();
-            SidePanelState.panelX = Mth.clamp(
-                    SidePanelState.moveStartPanelX + ((int) mx - SidePanelState.moveStartMouseX), 0, sw - SidePanelState.panelWidth());
-            SidePanelState.panelY = Mth.clamp(
-                    SidePanelState.moveStartPanelY + ((int) my - SidePanelState.moveStartMouseY), 0, sh - SidePanelState.panelHeight());
+            SidePanelState.panelX = SidePanelState.moveStartPanelX + ((int) mx - SidePanelState.moveStartMouseX);
+            SidePanelState.panelY = SidePanelState.moveStartPanelY + ((int) my - SidePanelState.moveStartMouseY);
+            SidePanelState.clampPanelToScreen(sw, sh);
             return;
         }
         if (SidePanelState.scrolling) {

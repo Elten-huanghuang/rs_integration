@@ -14,17 +14,14 @@ import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * Extracts search-bar state, keyboard handling, and JEI filter
- * push/pull logic from {@link RSSidePanelClient}.
- */
+/** 侧栏搜索框状态、键盘处理与 JEI 过滤同步。 */
 public final class SearchController {
 
-    // ── Search state ──────────────────────────────────────────────
-    public static final List<String> searchHistory = new ArrayList<>();    public static int historyIndex = -1;    public static EditBox searchWidget;    public static boolean searchChangedSinceBlur;    public static boolean searchFocused;
+    // ── 搜索状态 ──────────────────────────────────────────────
+    public static final List<String> searchHistory = new ArrayList<>();    public static int historyIndex = -1;    public static EditBox searchWidget;    public static boolean searchChangedSinceBlur;    public static boolean searchFocused;
     private SearchController() {}
 
-    // ── Lazy widget creation ──────────────────────────────────────
+    // ── 延迟创建输入框 ──────────────────────────────────────
 
     public static EditBox ensureWidget(Minecraft mc) {        if (searchWidget == null) {
             searchWidget = new EditBox(mc.font, 0, 0, 82, 9,
@@ -44,24 +41,22 @@ public final class SearchController {
 
     private static boolean isSidePanelHostScreen(Minecraft mc) {
         if (mc.screen == null) return false;
-        // The panel is an inventory/machine overlay. Keep the global keybind
-        // out of chat, JEI, options/key-bindings and other non-container screens.
+        // 侧栏是物品栏/机器界面的浮层，全局按键不作用于聊天、JEI、设置等非容器界面。
         return mc.screen instanceof AbstractContainerScreen<?>;
     }
 
-    // ── Key input (no screen open) ────────────────────────────────
+    // ── 按键输入（无界面打开时） ────────────────────────────────
 
     @SuppressWarnings("resource")
     public static void onKeyInput(InputEvent.Key event) {        var mc = Minecraft.getInstance();
         if (mc.player == null) return;
-        // The panel is an RS-grid overlay. Do not let its global keybind
-        // fire while typing in another screen or changing controls.
+        // 侧栏是 RS 网格浮层，在其它界面输入文字或修改按键时不应触发全局快捷键。
         if (!isSidePanelHostScreen(mc)) return;
         if (mc.screen.getFocused() instanceof EditBox) return;
         if (SidePanelState.KEY_TOGGLE_PANEL.isActiveAndMatches(
                 com.mojang.blaze3d.platform.InputConstants.getKey(event.getKey(), event.getScanCode()))
                 && event.getAction() == GLFW.GLFW_PRESS) {
-            if (mc.screen == null) return; // only toggle when a screen is open
+            if (mc.screen == null) return; // 只在界面打开时切换
             SidePanelState.panelVisible = !SidePanelState.panelVisible;
             if (SidePanelState.panelVisible) {
                 SidePanelState.panelScreenBound = true;
@@ -70,6 +65,7 @@ public final class SearchController {
                     SidePanelState.scrollRow = 0;
                 }
             } else {
+                SidePanelState.resetPointerState();
                 RSSidePanelRequestPacket.sendCloseRequest();
             }
             return;
@@ -87,7 +83,7 @@ public final class SearchController {
         handleTextInput(event.getKey(), event.getScanCode(), event.getAction(), false);
     }
 
-    // ── Key pressed (screen open) ─────────────────────────────────
+    // ── 按键按下（界面打开时） ─────────────────────────────────
 
     @SuppressWarnings("resource")
     public static void onScreenKeyPressed(ScreenEvent.KeyPressed.Pre event) {        if (!SidePanelState.panelVisible || SidePanelState.panelHidden) return;
@@ -113,7 +109,7 @@ public final class SearchController {
         }
     }
 
-    // ── Char typed (screen open) ──────────────────────────────────
+    // ── 字符输入（界面打开时） ──────────────────────────────────
 
     @SuppressWarnings("resource")
     public static void onScreenCharTyped(ScreenEvent.CharacterTyped.Pre event) {        if (!SidePanelState.panelVisible || SidePanelState.panelHidden || !searchFocused) return;
@@ -126,7 +122,7 @@ public final class SearchController {
         }
     }
 
-    // ── Text input handling ───────────────────────────────────────
+    // ── 文本输入处理 ───────────────────────────────────────
 
     public static void handleTextInput(int key, int scanCode, int action, boolean screenOpen) {        if (action != GLFW.GLFW_PRESS) return;
         if (searchWidget == null) return;
@@ -182,7 +178,7 @@ public final class SearchController {
         }
     }
 
-    // ── Blur / history ────────────────────────────────────────────
+    // ── 失焦与历史记录 ────────────────────────────────────────────
 
     public static void onSearchBlur() {        if (searchWidget != null) SidePanelState.searchText = searchWidget.getValue();
         if (searchChangedSinceBlur && !SidePanelState.searchText.isEmpty()) pushSearchHistory();
@@ -197,7 +193,7 @@ public final class SearchController {
         historyIndex = -1;
     }
 
-    // ── JEI filter bridge ─────────────────────────────────────────
+    // ── JEI 过滤桥接 ─────────────────────────────────────────
 
     public static void pushJeiFilter() {        SidePanelJeiBridge.pushFilter(SidePanelState.searchMode, SidePanelState.searchText);
     }

@@ -9,28 +9,22 @@ import mezz.jei.api.recipe.RecipeIngredientRole;
 import mezz.jei.api.runtime.IJeiRuntime;
 import net.minecraft.world.item.ItemStack;
 
-/**
- * JEI integration bridge for the side panel.
- * Handles push/pull of search text to/from JEI, and showing recipes/uses.
- */
+/** 侧栏的 JEI 集成桥接：搜索文本推送/拉取以及配方/用途展示。 */
 public final class SidePanelJeiBridge {
 
     private SidePanelJeiBridge() {}
 
-    /** Check whether JEI runtime is available. */
+    /** 判断 JEI 运行时是否可用。 */
     public static boolean isJeiAvailable() {
         return RecipeBrowserBridge.jeiRuntime() != null;
     }
 
-    /** Get the JEI runtime (may be null). */
+    /** 获取 JEI 运行时，可能为 null。 */
     public static IJeiRuntime getRuntime() {
         return RecipeBrowserBridge.jeiRuntime();
     }
 
-    /**
-     * Push the current search text to JEI's ingredient filter.
-     * Only does anything when searchMode >= 2 (JEI-linked modes).
-     */
+    /** 将当前搜索文本推送到 JEI 材料过滤器；仅 searchMode >= 2 时生效。 */
     public static void pushFilter(int searchMode, String searchText) {
         if (searchMode < 2) return;
         try {
@@ -41,13 +35,12 @@ public final class SidePanelJeiBridge {
     }
 
     /**
-     * Pull the current filter text from JEI.
-     * Only does anything when searchMode >= 2.
+     * 从 JEI 拉取当前过滤文本；仅 searchMode >= 2 时生效。
      *
-     * @param searchMode        current search mode
-     * @param currentSearchText current panel search text
-     * @param lastJeiFilterText last known JEI filter text (to avoid redundant updates)
-     * @return a {@link PullResult} indicating whether the search text changed
+     * @param searchMode        当前搜索模式
+     * @param currentSearchText 面板当前搜索文本
+     * @param lastJeiFilterText 上次已知的 JEI 过滤文本，用于避免重复更新
+     * @return 指示搜索文本是否变化的 {@link PullResult}
      */
     public static PullResult pullFilter(int searchMode, String currentSearchText,
                                          String lastJeiFilterText) {
@@ -59,8 +52,8 @@ public final class SidePanelJeiBridge {
             if (!t.equals(currentSearchText)) {
                 return new PullResult(t, t, true);
             }
-            // t differs from lastJeiFilterText but equals currentSearchText —
-            // just update the tracking field without triggering a rebuild.
+            // t 与 lastJeiFilterText 不同但与 currentSearchText 相同：
+            // 只更新跟踪字段，不触发重建。
             return new PullResult(currentSearchText, t, false);
         } catch (Exception e) {
             RsiCore.LOGGER.debug("[RSI-SidePanel] JEI pull failed", e);
@@ -68,7 +61,7 @@ public final class SidePanelJeiBridge {
         }
     }
 
-    /** Clear the JEI ingredient filter text. */
+    /** 清空 JEI 材料过滤器文本。 */
     public static void clearFilter() {
         try {
             RecipeBrowserBridge.setSearchText("");
@@ -78,10 +71,10 @@ public final class SidePanelJeiBridge {
     }
 
     /**
-     * Show JEI recipes or uses for the given item stack.
+     * 为指定物品栈展示 JEI 配方或用途。
      *
-     * @param usage true = show uses (U key), false = show recipes (R key)
-     * @param stack the item stack to look up
+     * @param usage true 表示展示用途（U 键），false 表示展示配方（R 键）
+     * @param stack 要查询的物品栈
      */
     public static void showJeiForItem(boolean usage, ItemStack stack) {
         if (stack == null || stack.isEmpty()) return;
@@ -99,18 +92,18 @@ public final class SidePanelJeiBridge {
         }
     }
 
-    // ── Result types ──────────────────────────────────────────────
+    // ── 结果类型 ──────────────────────────────────────────────
 
-    /** Result of {@link #pullFilter}. */
+    /** {@link #pullFilter} 的结果。 */
     public static final class PullResult {
-        /** Sentinel indicating no change was detected. */
+        /** 表示没有变化的哨兵值。 */
         public static final PullResult NO_CHANGE = new PullResult(null, null, false);
 
-        /** New search text to use (null if no change). */
+        /** 要采用的新搜索文本，未变化时为 null。 */
         public final String newSearchText;
-        /** Updated last-JEI-filter-text tracking value. */
+        /** 更新后的 JEI 过滤文本跟踪值。 */
         public final String newLastJeiFilterText;
-        /** Whether the display list needs rebuilding due to a search change. */
+        /** 搜索变化是否需要重建显示列表。 */
         public final boolean searchChanged;
 
         PullResult(String newSearchText, String newLastJeiFilterText, boolean searchChanged) {

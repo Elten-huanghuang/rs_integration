@@ -5,6 +5,7 @@ import com.huanghuang.rsintegration.feature.sidepanel.model.PanelStack;
 
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import net.minecraft.client.KeyMapping;
+import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
@@ -28,7 +29,7 @@ public final class SidePanelState {
     public static boolean panelVisible;    public static boolean panelHidden = true;    public static boolean panelScreenBound;    public static int panelX = 100, panelY = 100;    public static int viewType;    public static int sortMode;    public static boolean sortAsc = true;    public static int gridSize = 3;    public static int visibleRows = 5;    public static int scrollRow;    public static int tickCounter;    public static int hoveredSideButton = -1;    public static int hoveredSlotIndex = -1;    public static int lastMouseX, lastMouseY;    public static KeyMapping KEY_TOGGLE_PANEL;    public static boolean prefsLoaded;
     public static String searchText = "";    public static int searchMode;    public static String lastJeiFilterText = "";
     public static final PanelDataModel dataModel = new PanelDataModel();    public static final DisplayListManager display = new DisplayListManager();
-    public static boolean movingPanel;    public static int moveStartMouseX, moveStartMouseY;    public static int moveStartPanelX, moveStartPanelY;    public static boolean scrolling;    public static boolean gridDragging;    public static boolean isShifting;    public static final Set<UUID> gridDragKeys = new LinkedHashSet<>();    public static boolean gridDragCrossedSlots;
+    public static boolean movingPanel;    public static int moveStartMouseX, moveStartMouseY;    public static int moveStartPanelX, moveStartPanelY;    public static boolean scrolling;    public static boolean gridDragging;    public static int gridDragButton = -1;    public static boolean isShifting;    public static final Set<UUID> gridDragKeys = new LinkedHashSet<>();    public static boolean gridDragCrossedSlots;
     private SidePanelState() {}
 
     public static List<PanelStack> displayList() {        return display.project(dataModel, searchText, viewType, sortMode, sortAsc, canSort());
@@ -37,6 +38,28 @@ public final class SidePanelState {
     public static boolean canSort() { return !gridDragging; }
     public static String keyOf(ItemStack stack) { return PanelStack.searchKeyOf(stack); }
     public static int panelWidth() { return GRID_W; }    public static int panelHeight() { return HEADER_H + visibleRows * SLOT_SIZE + BOTTOM_H; }    public static boolean needsScrollbar() { return getTotalRows() > visibleRows; }
+
+    /** 保证面板及其左侧悬浮按钮列都留在当前屏幕内。 */
+    public static void clampPanelToScreen(int screenW, int screenH) {
+        int minX = SidePanelLayout.SIDE_BTN_LEFT_MARGIN;
+        int maxX = screenW - panelWidth();
+        if (maxX < minX) minX = Math.max(0, maxX);
+        panelX = Mth.clamp(panelX, minX, Math.max(minX, maxX));
+        int reservedH = Math.max(panelHeight(), SidePanelLayout.SIDE_BTN_COLUMN_H);
+        panelY = Mth.clamp(panelY, 0, Math.max(0, screenH - reservedH));
+    }
+
+    /** 清理只在当前鼠标手势内有效的状态，避免切屏或关闭面板后排序/拖动卡住。 */
+    public static void resetPointerState() {
+        movingPanel = false;
+        scrolling = false;
+        gridDragging = false;
+        gridDragButton = -1;
+        gridDragKeys.clear();
+        gridDragCrossedSlots = false;
+        hoveredSideButton = -1;
+        hoveredSlotIndex = -1;
+    }
     public static boolean anyPanelContains(double mx, double my) {        return SidePanelInputHandler.anyPanelContains(mx, my, panelX, panelY, visibleRows, panelHidden);
     }
     public static boolean sideButtonContains(double mx, double my) {        return SidePanelInputHandler.sideButtonContains(mx, my, panelX, panelY);

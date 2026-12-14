@@ -8,20 +8,16 @@ import java.io.FileReader;
 import java.io.FileWriter;
 import java.nio.file.Path;
 
-/**
- * Persistence for side-panel UI preferences.
- * Loads/saves sort mode, sort direction, search mode, grid size, and view type
- * to a JSON file in the config directory.
- */
+/** 侧栏界面偏好的持久化：排序方式、方向、搜索模式、网格尺寸与显示过滤。 */
 public final class SidePanelPreferences {
 
     private static final Gson GSON = new Gson();
 
     private SidePanelPreferences() {}
 
-    // ── Data record ───────────────────────────────────────────────
+    // ── 数据结构 ───────────────────────────────────────────────
 
-    /** Holds all persisted UI preference values. */
+    /** 所有持久化的界面偏好值。 */
     public static final class Data {
         public int sortMode;
         public boolean sortAsc;
@@ -45,7 +41,7 @@ public final class SidePanelPreferences {
             this.viewType = viewType;
         }
 
-        /** Clamp all values to their valid ranges. */
+        /** 将所有取值限制在有效范围内。 */
         public void clamp() {
             if (sortMode < 0 || sortMode > 3) sortMode = 0;
             if (searchMode < 0 || searchMode > 5) searchMode = 0;
@@ -54,13 +50,13 @@ public final class SidePanelPreferences {
         }
     }
 
-    // ── Load / Save ──────────────────────────────────────────────
+    // ── 读取与保存 ──────────────────────────────────────────────
 
     /**
-     * Load preferences from the given JSON file.
+     * 从指定 JSON 文件读取偏好。
      *
-     * @param path path to the preferences file
-     * @return loaded preferences data, or a default instance if the file does not exist
+     * @param path 偏好文件路径
+     * @return 读取到的偏好；文件不存在时返回默认值
      */
     public static Data load(Path path) {
         Data data = new Data();
@@ -82,10 +78,10 @@ public final class SidePanelPreferences {
     }
 
     /**
-     * Save preferences to the given JSON file.
+     * 将偏好保存到指定 JSON 文件。
      *
-     * @param path path to the preferences file
-     * @param data current preferences to persist
+     * @param path 偏好文件路径
+     * @param data 要持久化的当前偏好
      */
     public static void save(Path path, Data data) {
         try {

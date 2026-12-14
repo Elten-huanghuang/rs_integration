@@ -6,17 +6,12 @@ import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.util.Mth;
 import net.minecraftforge.event.TickEvent;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.*;
 
-/**
- * Extracts per-tick maintenance from {@link RSSidePanelClient}.
- * Handles animation cleanup, extraction timeout, zeroed-item removal,
- * delta batch flushing and periodic sync.
- */
+/** 侧栏每 tick 维护：动画与超时清理、周期同步及指针状态兜底。 */
 public final class SidePanelTickManager {
 
     private SidePanelTickManager() {}
@@ -27,10 +22,11 @@ public final class SidePanelTickManager {
         if (mc.player == null) return;
         if (event.phase == TickEvent.Phase.START) return;
 
-        // Auto-close panel when the screen it was opened from is closed
+        // 打开侧栏的界面关闭时自动收起
         if (SidePanelState.panelScreenBound && mc.screen == null && SidePanelState.panelVisible) {
             SidePanelState.panelVisible = false;
             SidePanelState.panelScreenBound = false;
+            SidePanelState.resetPointerState();
             RSSidePanelRequestPacket.sendCloseRequest();
             return;
         }
@@ -39,9 +35,11 @@ public final class SidePanelTickManager {
 
         SidePanelState.tickCounter++;
         SidePanelState.isShifting = Screen.hasShiftDown();
-        if (SidePanelState.gridDragging
-                && GLFW.glfwGetMouseButton(mc.getWindow().getWindow(), GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_RELEASE)
-            SidePanelState.gridDragging = false;
+        if (SidePanelState.gridDragging && SidePanelState.gridDragButton >= 0
+                && GLFW.glfwGetMouseButton(mc.getWindow().getWindow(),
+                        SidePanelState.gridDragButton) == GLFW.GLFW_RELEASE) {
+            SidePanelMouseHandler.finishGridDrag();
+        }
 
         int guiScale = (int) mc.getWindow().getGuiScale();
         int mx = (int) (mc.mouseHandler.xpos() / guiScale);
@@ -54,19 +52,16 @@ public final class SidePanelTickManager {
             if (SidePanelState.movingPanel) {
                 int sw = mc.getWindow().getGuiScaledWidth();
                 int sh = mc.getWindow().getGuiScaledHeight();
-                SidePanelState.panelX = Mth.clamp(
-                        SidePanelState.moveStartPanelX + (mx - SidePanelState.moveStartMouseX),
-                        0, sw - SidePanelState.panelWidth());
-                SidePanelState.panelY = Mth.clamp(
-                        SidePanelState.moveStartPanelY + (my - SidePanelState.moveStartMouseY),
-                        0, sh - SidePanelState.panelHeight());
+                SidePanelState.panelX = SidePanelState.moveStartPanelX + (mx - SidePanelState.moveStartMouseX);
+                SidePanelState.panelY = SidePanelState.moveStartPanelY + (my - SidePanelState.moveStartMouseY);
+                SidePanelState.clampPanelToScreen(sw, sh);
             }
         }
 
         if (SidePanelState.searchMode >= 2 && SidePanelState.tickCounter % 5 == 0)
             SearchController.pullJeiFilter();
 
-        // Periodic full sync
+        // 周期全量同步
         int syncInterval = SidePanelSyncPolicy.requestInterval(
                 RSIntegrationConfig.SIDE_PANEL_SYNC_INTERVAL.get(),
                 SidePanelState.dataModel.networkAvailable());
