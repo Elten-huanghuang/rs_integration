@@ -559,6 +559,7 @@
   "rsi.embers_machine.error.stalled": "§cEmbers processing timed out; check Ember supply and disable output extraction pipes",
   "gui.rs_integration.jei.rs_auto_craft": "RS Auto-Craft (recursive)",
   "gui.rs_integration.jei.lychee_virtual_craft": "Craft virtually with Resonance Disk substrate",
+  "gui.rs_integration.jei.deep_aether_poison_craft": "Convert virtually with a Resonance Disk poison bucket",
   "gui.rs_integration.jei.malum_void_favor_virtual_craft": "Perform void transmutation through the Resonance Disk",
   "rsi.generic.error.execution_context": "Recipe requirements are no longer available: %s",
   "gui.rs_integration.jei.ftb_quest_submit": "Recursive Craft and Submit Quest",

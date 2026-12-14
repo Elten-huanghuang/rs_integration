@@ -205,6 +205,7 @@ public final class RSIntegrationConfig {
     public static ForgeConfigSpec.BooleanValue ENABLE_EMBERS_MACHINES;
     public static ForgeConfigSpec.BooleanValue ENABLE_AETHERWORKS;
     public static ForgeConfigSpec.BooleanValue ENABLE_AETHER;
+    public static ForgeConfigSpec.BooleanValue ENABLE_DEEP_AETHER;
     public static ForgeConfigSpec.BooleanValue ENABLE_ARS_NOUVEAU;
     public static ForgeConfigSpec.BooleanValue ENABLE_CROCKPOT;
     public static ForgeConfigSpec.BooleanValue ENABLE_FARM_AND_CHARM;
@@ -706,6 +707,10 @@ public final class RSIntegrationConfig {
                 .comment("启用天境兼容",
                         "支持冷冻器、孵化器及祭坛。")
                 .define("enableAether", true);
+        ENABLE_DEEP_AETHER = c
+                .comment("启用深层天境毒液转换兼容",
+                        "共振盘中持有毒液桶时支持毒液配方虚拟合成，毒液桶不消耗。")
+                .define("enableDeepAether", true);
         ENABLE_ARS_NOUVEAU = c
                 .comment("启用新生魔艺兼容",
                         "只自动化浸润仪和附魔装置的物品配方；附魔、魔符、反应及染色等涉及 NBT 或世界交互的配方仍需手动完成。")

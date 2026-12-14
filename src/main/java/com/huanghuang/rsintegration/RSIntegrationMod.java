@@ -37,6 +37,7 @@ import com.huanghuang.rsintegration.feature.autoeat.AutoEatEngine;
 import com.huanghuang.rsintegration.feature.autoeat.AutoEatRateLimiter;
 import com.huanghuang.rsintegration.feature.autoeat.network.AutoEatNetworkHandler;
 import com.huanghuang.rsintegration.feature.doll.DollRegistry;
+import com.huanghuang.rsintegration.feature.deepaether.DeepAetherRSModule;
 import com.huanghuang.rsintegration.feature.doll.client.DollClientSetup;
 import com.huanghuang.rsintegration.feature.enchanting.EnchantingRestockNetworkHandler;
 import com.huanghuang.rsintegration.feature.enchanting.client.EnchantingRestockClient;
@@ -216,6 +217,7 @@ public final class RSIntegrationMod {
             "botania_mana_pool", "botania_pure_daisy", "botania_runic_altar",
             "botania_terra_plate", "mythicbotany_mana_infuser",
             "confluence", ModIds.CRABBERS_DELIGHT, "crockpot",
+            "deep_aether_poison",
             "distant_worlds_lithum_altar", "eidolon", "eidolon_worktable",
             "farmersdelight", "farmersdelight_cooking_pot", "miners_delight_copper_pot",
             "twilightdelight_fiery_cooking_pot", "farmersdelight_skillet",
@@ -267,6 +269,7 @@ public final class RSIntegrationMod {
             mod(ModIds.EMBERS, RSIntegrationConfig.ENABLE_EMBERS_MACHINES, () -> EmbersMachinesRSModule.INSTANCE),
             mod(ModIds.AETHERWORKS, RSIntegrationConfig.ENABLE_AETHERWORKS, () -> AetherworksRSModule.INSTANCE),
             mod(ModIds.AETHER, RSIntegrationConfig.ENABLE_AETHER, () -> AetherRSModule.INSTANCE),
+            mod(ModIds.DEEP_AETHER, RSIntegrationConfig.ENABLE_DEEP_AETHER, () -> DeepAetherRSModule.INSTANCE),
             mod(ModIds.ARS_NOUVEAU, RSIntegrationConfig.ENABLE_ARS_NOUVEAU, () -> ArsNouveauRSModule.INSTANCE),
             mod(ModIds.APOTHEOSIS, RSIntegrationConfig.ENABLE_APOTHEOSIS, () -> ApotheosisRSModule.INSTANCE),
             mod(ModIds.IRONS_SPELLBOOKS, RSIntegrationConfig.ENABLE_IRONS_SPELLBOOKS, () -> IronSpellBooksRSModule.INSTANCE),

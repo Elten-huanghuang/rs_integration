@@ -559,6 +559,7 @@
   "rsi.embers_machine.error.stalled": "§c余烬机器加工超时；请检查余烬能量供给，并停用抽取成品的管道",
   "gui.rs_integration.jei.rs_auto_craft": "RS 自动合成（递归）",
   "gui.rs_integration.jei.lychee_virtual_craft": "使用共振盘基底虚拟合成",
+  "gui.rs_integration.jei.deep_aether_poison_craft": "使用共振盘毒液桶虚拟转换",
   "gui.rs_integration.jei.malum_void_favor_virtual_craft": "通过共振盘进行虚空转化",
   "rsi.generic.error.execution_context": "配方执行条件已不满足：%s",
   "gui.rs_integration.jei.ftb_quest_submit": "递归合成并提交任务",

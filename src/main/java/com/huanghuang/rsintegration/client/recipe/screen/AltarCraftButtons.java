@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.client.recipe.screen;
 
 import com.huanghuang.rsintegration.mods.immortalersdelight.ImmortalersDelightRSModule;
+import com.huanghuang.rsintegration.feature.deepaether.DeepAetherPoisonRecipeHandler;
 
 
 import com.huanghuang.rsintegration.registry.ModType;
@@ -208,6 +209,9 @@ public final class AltarCraftButtons {
             return ClientDiskData.hasCatalyst(
                     LycheeVirtualCatalysts
                             .HOT_SPRING_BUCKET);
+        }
+        if (DeepAetherPoisonRecipeHandler.TYPE_ID.equals(type.id())) {
+            return ClientDiskData.hasCatalyst(LycheeVirtualCatalysts.DEEP_AETHER_POISON_BUCKET);
         }
         if (MalumRSModule.VOID_FAVOR_TYPE_ID
                 .equals(type.id())) {
