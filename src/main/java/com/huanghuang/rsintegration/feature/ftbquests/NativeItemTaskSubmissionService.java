@@ -213,6 +213,7 @@ public final class NativeItemTaskSubmissionService {
             ledger.setStorageEndpoint(endpoint);
             int mark = ledger.reservationMark();
             var ingredient = new QuestTaskIngredient(task, List.of(display));
+            QuestWalletSources.topUpInventory(player, ingredient::test, count);
             int reserved = ledger.reserveUpToFromMainInventoryThenEndpoint(
                     ingredient, count, player, endpoint);
             if (reserved <= 0) {
