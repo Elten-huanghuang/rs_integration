@@ -14,6 +14,7 @@ import com.huanghuang.rsintegration.storage.StorageOperationStatus;
 import com.huanghuang.rsintegration.storage.StoragePermission;
 import com.huanghuang.rsintegration.storage.service.StorageRestockSupport;
 import com.huanghuang.rsintegration.storage.rs.RefinedStorageVoucherInsert;
+import com.huanghuang.rsintegration.util.ModIds;
 import com.refinedmods.refinedstorage.api.network.INetwork;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
@@ -21,6 +22,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraftforge.fluids.FluidStack;
+import net.minecraftforge.fml.ModList;
 import net.minecraftforge.registries.ForgeRegistries;
 
 import javax.annotation.Nullable;
@@ -56,6 +58,7 @@ public final class FluidVoucherRecovery {
             endpoint = null;
         }
         if (endpoint != null) return restoreEndpoint(player, voucher, endpoint);
+        if (!isRefinedStorageLoaded()) return RestoreResult.UNAVAILABLE;
         HitResult hit = player.pick(5.0D, 0.0F, false);
         INetwork network = hit instanceof BlockHitResult block && hit.getType() == HitResult.Type.BLOCK
                 ? RSIntegrationNetwork.resolveNetworkStrict(player.server, player.level().dimension(), block.getBlockPos())
@@ -64,8 +67,15 @@ public final class FluidVoucherRecovery {
     }
 
     @Nullable
-    public static RestoreResult atBlock(ServerPlayer player, ItemStack voucher, BlockPos pos) {        INetwork network = RSIntegrationNetwork.resolveNetworkStrict(player.server, player.level().dimension(), pos);
+    public static RestoreResult atBlock(ServerPlayer player, ItemStack voucher, BlockPos pos) {
+        if (!isRefinedStorageLoaded()) return null;
+        INetwork network = RSIntegrationNetwork.resolveNetworkStrict(player.server, player.level().dimension(), pos);
         return network == null ? null : restore(player, voucher, network);
+    }
+
+    private static boolean isRefinedStorageLoaded() {
+        ModList mods = ModList.get();
+        return mods == null || mods.isLoaded(ModIds.REFINED_STORAGE);
     }
 
     public static RestoreResult restore(ServerPlayer player, ItemStack voucher, @Nullable INetwork network) {        return recover(player, voucher, fluid -> {

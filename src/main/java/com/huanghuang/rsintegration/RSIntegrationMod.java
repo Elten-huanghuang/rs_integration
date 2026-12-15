@@ -52,17 +52,14 @@ import com.huanghuang.rsintegration.feature.goety.brewing.CauldronAccess;
 import com.huanghuang.rsintegration.feature.reforging.ReforgingRestockNetworkHandler;
 import com.huanghuang.rsintegration.feature.reforging.client.ReforgingRestockClient;
 import com.huanghuang.rsintegration.feature.resonance.api.ResonanceStorageResolvers;
-import com.huanghuang.rsintegration.feature.resonance.backpack.ResonanceBackpackContainer;
 import com.huanghuang.rsintegration.feature.resonance.bd.BDResonanceDiskAccess;
 import com.huanghuang.rsintegration.feature.resonance.bd.BDResonanceDiskItem;
 import com.huanghuang.rsintegration.feature.resonance.bridge.ResonanceCraftingSource;
-import com.huanghuang.rsintegration.feature.resonance.magic.ResonantMagicBindingHandler;
 import com.huanghuang.rsintegration.feature.resonance.network.ResonanceNetworkHandler;
 import com.huanghuang.rsintegration.feature.resonance.passive.PassiveEffectEngine;
 import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelNetworkHandler;
 import com.huanghuang.rsintegration.feature.sidepanel.client.WorldPickClient;
 import com.huanghuang.rsintegration.feature.unifiedgrid.UnifiedGridActionPacket;
-import com.huanghuang.rsintegration.feature.unifiedgrid.UnifiedGridMenuAccess;
 import com.huanghuang.rsintegration.feature.unifiedgrid.UnifiedGridUpdatePacket;
 import com.huanghuang.rsintegration.feature.update.UpdateCheckClient;
 import com.huanghuang.rsintegration.feature.villager.VillagerRestockNetworkHandler;
@@ -167,7 +164,6 @@ import com.huanghuang.rsintegration.storage.StorageBackendDescriptors;
 import com.huanghuang.rsintegration.storage.StorageBackendRuntime;
 import com.huanghuang.rsintegration.storage.disk.UnifiedDiskEnabledCondition;
 import com.huanghuang.rsintegration.util.ModIds;
-import com.refinedmods.refinedstorage.container.GridContainerMenu;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerPlayer;
@@ -614,14 +610,12 @@ public final class RSIntegrationMod {
             if (handler == null || handler.modType(recipe) == ModType.GENERIC) handler = ModRecipeHandlers.handlerFor(type);
             return handler == null || handler.isCompatibleBinding(recipe, blockKey);
         });
-        ResonantMagicBindingHandler.register();
         BindingEventHandler.registerExcludedBlock(CauldronAccess::isTarget);
         GoetyDelightCookingPotSupport.registerBindingHook();
         ExternalIntegrationRuntime.registerBindingHook();
         FluidContainerCatalog.registerHandlerValidator();
         MachineBindingService.registerStorageDelegate();
         BindingEventHandler.registerRootPosResolver();
-        ResonanceBackpackContainer.registerAuthenticatedMenuCheck();
         FluidContainerCatalogSyncPacket.register();
         CraftNetworkRegistry.register();
 
@@ -642,13 +636,7 @@ public final class RSIntegrationMod {
             AnvilNamePacket.register();
             UnifiedGridUpdatePacket.register();
             UnifiedGridActionPacket.register();
-            UnifiedGridActionPacket.registerServerHandler((player, packet) -> {
-                if (player.containerMenu instanceof GridContainerMenu menu && menu.containerId == packet.containerId()
-                        && menu instanceof UnifiedGridMenuAccess access) {
-                    var session = access.rsi$unifiedSession();
-                    if (session != null) session.handle(packet);
-                }
-            });
+            RSOptionalBootstrap.registerUnifiedGridServerHandler();
             RSBulkTransferPacket.register();
         }
         ResonanceNetworkHandler.register();

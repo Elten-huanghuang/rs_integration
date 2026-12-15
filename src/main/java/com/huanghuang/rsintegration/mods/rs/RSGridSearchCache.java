@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.mods.rs;
 
 import com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge;
+import com.huanghuang.rsintegration.client.recipe.RecipeBrowserJeiAdapter;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.util.PinyinUtil;
@@ -680,7 +681,7 @@ public final class RSGridSearchCache {
 
     private static void ensureGlobalPrewarm(Minecraft mc) {
         if (diskState != DiskState.READY && diskState != DiskState.DISABLED) return;
-        var runtime = RecipeBrowserBridge.jeiRuntime();
+        var runtime = RecipeBrowserBridge.getJeiRuntime() == null ? null : RecipeBrowserJeiAdapter.runtime();
         if (runtime == null || diskContext == null) return;
         boolean catEnabled = RSIntegrationConfig.GRID_SEARCH_JEI_CATALOGUE_PREWARM.get();
         if (prewarmInitialized && diskContext.equals(prewarmContext) && prewarmCatalogueEnabled == catEnabled) return;
@@ -1110,7 +1111,7 @@ public final class RSGridSearchCache {
         if (term.mode() != GridSearchQuery.TOOLTIP || isSolCarrotTerm(term)) return;
         String norm = queryText.trim().toLowerCase(Locale.ROOT);
         if (!norm.equals("#" + term.text()) || MATCH_CACHE.containsKey(term) || JEI_SEEDED_TERMS.contains(term)) return;
-        var runtime = RecipeBrowserBridge.jeiRuntime();
+        var runtime = RecipeBrowserBridge.getJeiRuntime() == null ? null : RecipeBrowserJeiAdapter.runtime();
         if (runtime == null) return;
         var filter = runtime.getIngredientFilter();
         if (!norm.equals(filter.getFilterText().trim().toLowerCase(Locale.ROOT))) return;
@@ -1326,7 +1327,7 @@ public final class RSGridSearchCache {
     }
 
     private static void appendJeiAliases(List<String> lines, Object ingredient) {
-        var runtime = RecipeBrowserBridge.jeiRuntime();
+        var runtime = RecipeBrowserBridge.getJeiRuntime() == null ? null : RecipeBrowserJeiAdapter.runtime();
         if (runtime == null) return;
         var mgr = runtime.getIngredientManager();
         mgr.createTypedIngredient(ingredient).ifPresent(typed -> lines.addAll(mgr.getIngredientAliases(typed)));
@@ -1346,7 +1347,7 @@ public final class RSGridSearchCache {
     }
 
     @Nullable private static String buildJeiTags(ItemStack stack) {
-        var runtime = RecipeBrowserBridge.jeiRuntime();
+        var runtime = RecipeBrowserBridge.getJeiRuntime() == null ? null : RecipeBrowserJeiAdapter.runtime();
         if (runtime == null) return null;
         StringBuilder b = clearBuilder();
         try {

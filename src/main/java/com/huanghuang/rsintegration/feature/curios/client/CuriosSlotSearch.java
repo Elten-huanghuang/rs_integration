@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.feature.curios.client;
 
-import com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge;
+import com.huanghuang.rsintegration.client.recipe.RecipeBrowserJeiAdapter;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -49,7 +49,7 @@ public final class CuriosSlotSearch {
         if (!binding.isActiveAndMatches(input)) return;
         CurioSlot slot = emptySlot(event.getScreen());
         if (slot == null) return;
-        var runtime = RecipeBrowserBridge.getJeiRuntime();
+        var runtime = RecipeBrowserJeiAdapter.runtime();
         if (runtime == null) return;
         if (event instanceof ScreenEvent.KeyPressed && runtime.getIngredientListOverlay().hasKeyboardFocus()) return;
 

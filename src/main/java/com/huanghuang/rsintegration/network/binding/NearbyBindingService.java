@@ -6,6 +6,7 @@ import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.network.ProtectionChecker;
 import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
 import com.huanghuang.rsintegration.util.CuriosAccess;
+import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.storage.transfer.PlayerUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -19,6 +20,7 @@ import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.server.ServerStoppedEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.ModList;
 import net.minecraftforge.fml.common.Mod;
 import java.util.HashSet;
 
@@ -281,7 +283,9 @@ public final class NearbyBindingService {
                 // multiplayer client receives the new binding immediately.
                 syncPlayerInventory(player);
                 AltarBindingRegistry.invalidateScanCache();
-                RSIntegrationNetwork.invalidateNetworkResolution(player.getUUID());
+                if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)) {
+                    RSIntegrationNetwork.invalidateNetworkResolution(player.getUUID());
+                }
                 BindingEventHandler.sendBindingRefresh(player);
             }
             player.displayClientMessage(Component.translatable(

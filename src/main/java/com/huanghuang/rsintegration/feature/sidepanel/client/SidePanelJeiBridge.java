@@ -3,26 +3,12 @@ package com.huanghuang.rsintegration.feature.sidepanel.client;
 
 import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge;
-import mezz.jei.api.constants.VanillaTypes;
-import mezz.jei.api.recipe.IFocusFactory;
-import mezz.jei.api.recipe.RecipeIngredientRole;
-import mezz.jei.api.runtime.IJeiRuntime;
 import net.minecraft.world.item.ItemStack;
 
 /** 侧栏的 JEI 集成桥接：搜索文本推送/拉取以及配方/用途展示。 */
 public final class SidePanelJeiBridge {
 
     private SidePanelJeiBridge() {}
-
-    /** 判断 JEI 运行时是否可用。 */
-    public static boolean isJeiAvailable() {
-        return RecipeBrowserBridge.jeiRuntime() != null;
-    }
-
-    /** 获取 JEI 运行时，可能为 null。 */
-    public static IJeiRuntime getRuntime() {
-        return RecipeBrowserBridge.jeiRuntime();
-    }
 
     /** 将当前搜索文本推送到 JEI 材料过滤器；仅 searchMode >= 2 时生效。 */
     public static void pushFilter(int searchMode, String searchText) {
@@ -79,14 +65,7 @@ public final class SidePanelJeiBridge {
     public static void showJeiForItem(boolean usage, ItemStack stack) {
         if (stack == null || stack.isEmpty()) return;
         try {
-            if (RecipeBrowserBridge.showRecipesOrUses(stack, usage)) return;
-            IJeiRuntime runtime = RecipeBrowserBridge.jeiRuntime();
-            if (runtime == null) return;
-            IFocusFactory ff = runtime.getJeiHelpers().getFocusFactory();
-            var focus = ff.createFocus(
-                    usage ? RecipeIngredientRole.INPUT : RecipeIngredientRole.OUTPUT,
-                    VanillaTypes.ITEM_STACK, stack);
-            runtime.getRecipesGui().show(focus);
+            RecipeBrowserBridge.showRecipesOrUses(stack, usage);
         } catch (Exception e) {
             RsiCore.LOGGER.warn("[RSI-SidePanel] JEI {} failed", usage ? "showUses" : "showRecipes", e);
         }

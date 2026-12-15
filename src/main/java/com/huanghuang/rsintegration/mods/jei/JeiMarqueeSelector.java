@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.mods.jei;
 
 import com.huanghuang.rsintegration.client.input.RSIKeyBindings;
 import com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge;
+import com.huanghuang.rsintegration.client.recipe.RecipeBrowserJeiAdapter;
 import com.huanghuang.rsintegration.client.ui.UiDraw;
 import com.huanghuang.rsintegration.client.ui.UiRect;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
@@ -89,7 +90,7 @@ public final class JeiMarqueeSelector {
     }
 
     private static boolean dispatchShortcut(Screen screen, InputConstants.Key input, int mx, int my) {
-        if (RecipeBrowserBridge.jeiRuntime() == null) return false;
+        if (RecipeBrowserJeiAdapter.runtime() == null) return false;
         KeyMapping km = RSIKeyBindings.KEY_TRANSFER_RECIPE;
         if (km == null || !km.isActiveAndMatches(input) || isAnyEditBoxFocused(screen)
                 || !hasClassName(screen, "RecipesGui")) return false;
@@ -110,7 +111,7 @@ public final class JeiMarqueeSelector {
 
     private static boolean canStartDrag(Screen screen, int mx, int my) {
         if (!(screen instanceof AbstractContainerScreen)) return false;
-        IJeiRuntime runtime = RecipeBrowserBridge.jeiRuntime();
+        IJeiRuntime runtime = RecipeBrowserJeiAdapter.runtime();
         if (runtime == null || isOverVanillaGui(screen, mx, my)) return false;
 
         if (RSIntegrationConfig.ENABLE_JEI_BOOKMARK_MARQUEE_SELECTION.get()) {
@@ -154,7 +155,7 @@ public final class JeiMarqueeSelector {
         Screen screen = event.getScreen();
         if (screen == null || screen instanceof CraftingPlanScreen) return;
         int mx = (int) event.getMouseX(), my = (int) event.getMouseY();
-        IJeiRuntime runtime = RecipeBrowserBridge.jeiRuntime();
+        IJeiRuntime runtime = RecipeBrowserJeiAdapter.runtime();
         InputConstants.Key mouseKey = InputConstants.Type.MOUSE.getOrCreate(event.getButton());
 
         // Alt + middle-click over JEI area -> clear search
@@ -268,7 +269,7 @@ public final class JeiMarqueeSelector {
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onRender(ScreenEvent.Render.Post event) {
-        IJeiRuntime runtime = RecipeBrowserBridge.jeiRuntime();
+        IJeiRuntime runtime = RecipeBrowserJeiAdapter.runtime();
         boolean visible = runtime != null && (dragOnBookmarks
                 ? runtime.getBookmarkOverlay() != null
                 : runtime.getIngredientListOverlay() != null && runtime.getIngredientListOverlay().isListDisplayed());
@@ -293,7 +294,7 @@ public final class JeiMarqueeSelector {
     }
 
     private static void updateRealTimeSelection() {
-        IJeiRuntime runtime = RecipeBrowserBridge.jeiRuntime();
+        IJeiRuntime runtime = RecipeBrowserJeiAdapter.runtime();
         Object grid = runtime == null ? null : activeGrid(runtime, dragOnBookmarks);
         if (grid == null) return;
 
@@ -315,7 +316,7 @@ public final class JeiMarqueeSelector {
     }
 
     private static boolean toggleSelectionAt(int mx, int my) {
-        IJeiRuntime runtime = RecipeBrowserBridge.jeiRuntime();
+        IJeiRuntime runtime = RecipeBrowserJeiAdapter.runtime();
         Object grid = runtime == null ? null : activeGrid(runtime, dragOnBookmarks);
         if (grid == null) return false;
 
@@ -340,7 +341,7 @@ public final class JeiMarqueeSelector {
 
     private static void mutateBookmarks(List<ITypedIngredient<?>> ingredients, String operation) {
         if (ingredients.isEmpty()) return;
-        IJeiRuntime runtime = RecipeBrowserBridge.jeiRuntime();
+        IJeiRuntime runtime = RecipeBrowserJeiAdapter.runtime();
         if (runtime == null) return;
         probeReflection();
         if (bookmarkListGetter == null || bookmarkCreateMethod == null) return;
@@ -367,7 +368,7 @@ public final class JeiMarqueeSelector {
 
     private static void batchHide(List<ITypedIngredient<?>> ingredients) {
         if (ingredients.isEmpty()) return;
-        IJeiRuntime runtime = RecipeBrowserBridge.jeiRuntime();
+        IJeiRuntime runtime = RecipeBrowserJeiAdapter.runtime();
         if (runtime == null) return;
         IEditModeConfig config = runtime.getEditModeConfig();
         for (ITypedIngredient<?> ing : ingredients) {
@@ -378,7 +379,7 @@ public final class JeiMarqueeSelector {
     // ── Helpers & JEI reflection ─────────────────────────────────
 
     private static boolean isOverVanillaGui(Screen screen, int mx, int my) {
-        IJeiRuntime runtime = RecipeBrowserBridge.jeiRuntime();
+        IJeiRuntime runtime = RecipeBrowserJeiAdapter.runtime();
         return runtime != null && runtime.getScreenHelper().getGuiExclusionAreas(screen)
                 .anyMatch(a -> new UiRect(a.getX(), a.getY(), a.getWidth(), a.getHeight()).contains(mx, my));
     }
@@ -514,7 +515,7 @@ public final class JeiMarqueeSelector {
 
     private static void probeReflection() {
         if (reflectionProbed) return;
-        IJeiRuntime runtime = RecipeBrowserBridge.jeiRuntime();
+        IJeiRuntime runtime = RecipeBrowserJeiAdapter.runtime();
         if (runtime == null) return;
         reflectionProbed = true;
         try {

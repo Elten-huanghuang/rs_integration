@@ -1,17 +1,7 @@
 package com.huanghuang.rsintegration.client.recipe;
 
-import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.core.RsiCore;
-import com.huanghuang.rsintegration.mixin.jei.accessor.BookmarkOverlayAccessor;
-import com.huanghuang.rsintegration.util.Reflect;
-import mezz.jei.api.constants.VanillaTypes;
-import mezz.jei.api.forge.ForgeTypes;
-import mezz.jei.api.ingredients.ITypedIngredient;
-import mezz.jei.api.recipe.RecipeIngredientRole;
-import mezz.jei.api.runtime.IJeiRuntime;
-import mezz.jei.gui.bookmarks.IngredientBookmark;
-import mezz.jei.gui.overlay.bookmarks.BookmarkOverlay;
-import mezz.jei.gui.recipes.lookups.ILookupState;
+import com.huanghuang.rsintegration.util.ModIds;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
@@ -23,7 +13,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Predicate;
-import java.util.function.Supplier;
 
 /** Shared player-facing recipe-browser operations for JEI + EMI coexistence. */
 public final class RecipeBrowserBridge {
@@ -48,19 +37,37 @@ public final class RecipeBrowserBridge {
                                     int mouseX, int mouseY);
     }
 
-    private static volatile Supplier<IJeiRuntime> jeiRuntimeSupplier = () -> null;
+    /** 由 JEI 插件注册，公共入口不持有 JEI 的方法签名。 */
+    public interface JeiProvider {
+        @Nullable Object getRuntime();
+        @Nullable String hoveredDisplayName();
+        @Nullable ItemStack hoveredListItem();
+        boolean hasSearchFocus();
+        Optional<ItemStack> focusedOutput(Predicate<ItemStack> accepts);
+        void setSearchText(String value);
+        @Nullable String getSearchText();
+        boolean showRecipesOrUses(ItemStack stack, boolean uses);
+        FavoriteResult addFavorite(ItemStack stack);
+        List<ItemStack> favoriteItems(int limit);
+    }
+
+    private static volatile JeiProvider jeiProvider;
     private static volatile EmiProvider emiProvider;
     private static final List<Runnable> FAVORITE_ADDED_LISTENERS = new CopyOnWriteArrayList<>();
 
     private RecipeBrowserBridge() {}
 
     @Nullable
-    public static IJeiRuntime getJeiRuntime() {
-        return jeiRuntimeSupplier.get();
+    public static Object getJeiRuntime() {
+        return jeiProvider == null ? null : jeiProvider.getRuntime();
     }
 
-    public static void registerJeiRuntimeSupplier(Supplier<IJeiRuntime> supplier) {
-        if (supplier != null) jeiRuntimeSupplier = supplier;
+    public static void registerJeiProvider(JeiProvider provider) {
+        jeiProvider = provider;
+    }
+
+    public static boolean hasBrowser() {
+        return emiProvider() != null || getJeiRuntime() != null;
     }
 
     public static void registerEmiProvider(EmiProvider provider) {
@@ -71,11 +78,6 @@ public final class RecipeBrowserBridge {
         if (listener != null && !FAVORITE_ADDED_LISTENERS.contains(listener)) {
             FAVORITE_ADDED_LISTENERS.add(listener);
         }
-    }
-
-    @Nullable
-    public static IJeiRuntime jeiRuntime() {
-        return jeiRuntimeSupplier.get();
     }
 
     public static FavoriteResult addFavorite(ItemStack stack) {
@@ -114,6 +116,16 @@ public final class RecipeBrowserBridge {
         return List.copyOf(result);
     }
 
+    @Nullable
+    public static String hoveredJeiDisplayName() {
+        return isJeiLoaded() ? jeiProvider.hoveredDisplayName() : null;
+    }
+
+    @Nullable
+    public static ItemStack hoveredJeiListItem() {
+        return isJeiLoaded() ? jeiProvider.hoveredListItem() : null;
+    }
+
     public static boolean hasSearchFocus() {
         EmiProvider emi = emiProvider();
         if (emi != null) {
@@ -123,21 +135,14 @@ public final class RecipeBrowserBridge {
                 RsiCore.LOGGER.debug("[RSI-EMI] Failed to read search focus", exception);
             }
         }
-        var runtime = jeiRuntime();
-        return runtime != null && runtime.getIngredientListOverlay().hasKeyboardFocus();
+        if (!isJeiLoaded()) return false;
+        return jeiProvider.hasSearchFocus();
     }
 
     /** JEI 的公开 GUI 接口不暴露当前检索目标；仅在按钮点击时读取现有查找状态。 */
     public static Optional<ItemStack> focusedJeiOutput(Predicate<ItemStack> accepts) {
-        var runtime = jeiRuntime();
-        if (runtime == null) return Optional.empty();
-        return Reflect.getField(runtime.getRecipesGui(), "logic")
-                .flatMap(logic -> Reflect.getField(logic, "state"))
-                .filter(ILookupState.class::isInstance).map(ILookupState.class::cast)
-                .flatMap(state -> state.getFocuses().getItemStackFocuses(RecipeIngredientRole.OUTPUT)
-                        .map(focus -> focus.getTypedValue().getIngredient())
-                        .filter(stack -> !stack.isEmpty() && accepts.test(stack))
-                        .findFirst()).map(stack -> stack.copyWithCount(1));
+        if (!isJeiLoaded()) return Optional.empty();
+        return jeiProvider.focusedOutput(accepts);
     }
 
     public static void setSearchText(String text) {
@@ -150,8 +155,7 @@ public final class RecipeBrowserBridge {
                 RsiCore.LOGGER.debug("[RSI-EMI] Failed to set search", exception);
             }
         }
-        var runtime = jeiRuntime();
-        if (runtime != null) runtime.getIngredientFilter().setFilterText(value);
+        if (isJeiLoaded()) jeiProvider.setSearchText(value);
     }
 
     @Nullable
@@ -164,20 +168,21 @@ public final class RecipeBrowserBridge {
                 RsiCore.LOGGER.debug("[RSI-EMI] Failed to read search", exception);
             }
         }
-        var runtime = jeiRuntime();
-        return runtime == null ? null : runtime.getIngredientFilter().getFilterText();
+        return isJeiLoaded() ? jeiProvider.getSearchText() : null;
     }
 
     public static boolean showRecipesOrUses(ItemStack stack, boolean uses) {
         EmiProvider emi = emiProvider();
-        if (stack == null || stack.isEmpty() || emi == null) return false;
-        try {
-            emi.showRecipesOrUses(stack, uses);
-            return true;
-        } catch (LinkageError | RuntimeException exception) {
-            RsiCore.LOGGER.debug("[RSI-EMI] Failed to open recipe view", exception);
-            return false;
+        if (stack == null || stack.isEmpty()) return false;
+        if (emi != null) {
+            try {
+                emi.showRecipesOrUses(stack, uses);
+                return true;
+            } catch (LinkageError | RuntimeException exception) {
+                RsiCore.LOGGER.debug("[RSI-EMI] Failed to open recipe view", exception);
+            }
         }
+        return isJeiLoaded() && jeiProvider.showRecipesOrUses(stack, uses);
     }
 
     public static Optional<ItemStack> hoveredEmiItem(int mouseX, int mouseY) {
@@ -229,42 +234,24 @@ public final class RecipeBrowserBridge {
 
     @Nullable
     private static EmiProvider emiProvider() {
-        return ModList.get().isLoaded("emi") ? emiProvider : null;
+        ModList mods = ModList.get();
+        return mods != null && mods.isLoaded(ModIds.EMI) ? emiProvider : null;
     }
 
-    @SuppressWarnings({"rawtypes", "unchecked"})
+    private static boolean isJeiLoaded() {
+        ModList mods = ModList.get();
+        return jeiProvider != null && mods != null && mods.isLoaded(ModIds.JEI);
+    }
+
     private static FavoriteResult addJeiFavorite(ItemStack stack) {
-        var runtime = jeiRuntime();
-        if (runtime == null || !(runtime.getBookmarkOverlay() instanceof BookmarkOverlay overlay)) {
-            return FavoriteResult.UNAVAILABLE;
-        }
-        Optional<? extends ITypedIngredient<?>> typed = FluidTokenItem.isToken(stack)
-                ? runtime.getIngredientManager().createTypedIngredient(ForgeTypes.FLUID_STACK, FluidTokenItem.fluid(stack))
-                : runtime.getIngredientManager().createTypedIngredient(VanillaTypes.ITEM_STACK, stack.copyWithCount(1));
-        if (typed.isEmpty()) return FavoriteResult.UNAVAILABLE;
-        var bookmark = IngredientBookmark.create(typed.get(), runtime.getIngredientManager());
-        boolean added = ((BookmarkOverlayAccessor) overlay)
-                .rsIntegration$getBookmarkList().add(bookmark);
-        return added ? FavoriteResult.ADDED : FavoriteResult.EXISTS;
+        return isJeiLoaded() ? jeiProvider.addFavorite(stack) : FavoriteResult.UNAVAILABLE;
     }
 
     private static List<ItemStack> jeiFavoriteItems(int limit) {
-        var runtime = jeiRuntime();
-        if (runtime == null || !(runtime.getBookmarkOverlay() instanceof BookmarkOverlay overlay)) {
-            return List.of();
-        }
-        List<ItemStack> result = new ArrayList<>();
-        for (var element : ((BookmarkOverlayAccessor) overlay)
-                .rsIntegration$getBookmarkList().getElements()) {
-            element.getTypedIngredient().getIngredient(VanillaTypes.ITEM_STACK)
-                    .filter(stack -> !stack.isEmpty())
-                    .ifPresent(stack -> appendUnique(result, List.of(stack), limit));
-            if (result.size() >= limit) break;
-        }
-        return result;
+        return isJeiLoaded() ? jeiProvider.favoriteItems(limit) : List.of();
     }
 
-    private static void appendUnique(List<ItemStack> target, List<ItemStack> source, int limit) {
+    static void appendUnique(List<ItemStack> target, List<ItemStack> source, int limit) {
         for (ItemStack stack : source) {
             if (stack == null || stack.isEmpty()) continue;
             boolean duplicate = target.stream().anyMatch(existing ->

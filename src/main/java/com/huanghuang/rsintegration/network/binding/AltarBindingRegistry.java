@@ -606,8 +606,9 @@ public final class AltarBindingRegistry {
                 dimLoc, pos, rootPos, indexedEntries, removedEntries);
 
         if (server != null) {
+            boolean rsLoaded = ModList.get().isLoaded(ModIds.REFINED_STORAGE);
             for (ServerPlayer p : server.getPlayerList().getPlayers()) {
-                RSIntegrationNetwork.invalidateNetworkResolution(p.getUUID());
+                if (rsLoaded) RSIntegrationNetwork.invalidateNetworkResolution(p.getUUID());
                 MachineBindingSyncBridge.send(p);
             }
         }

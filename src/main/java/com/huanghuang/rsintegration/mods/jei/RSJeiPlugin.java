@@ -10,6 +10,8 @@ import com.huanghuang.rsintegration.feature.ftbquests.client.FtbQuestSubmissionC
 import com.huanghuang.rsintegration.feature.autoeat.client.AutoEatClientEvents;
 import com.huanghuang.rsintegration.client.recipe.screen.RecipeAvailabilityClient;
 import com.huanghuang.rsintegration.client.recipe.FluidContainerRecipeCategory;
+import com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge;
+import com.huanghuang.rsintegration.client.recipe.RecipeBrowserJeiAdapter;
 import com.huanghuang.rsintegration.crafting.client.MachineManagementScreen;
 import com.huanghuang.rsintegration.crafting.plan.client.PlanningTasksScreen;
 import com.huanghuang.rsintegration.crafting.progress.client.CraftProgressScreen;
@@ -71,7 +73,7 @@ import java.util.List;
 public final class RSJeiPlugin implements IModPlugin {
     static {
         RecipePreviewHooks.setJeiRuntimeSupplier(RSJeiPlugin::getRuntime);
-        com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge.registerJeiRuntimeSupplier(RSJeiPlugin::getRuntime);
+        RecipeBrowserBridge.registerJeiProvider(new RecipeBrowserJeiAdapter(RSJeiPlugin::getRuntime));
         com.huanghuang.rsintegration.client.storage.UnifiedDiskClientVisibility.registerJeiRefreshHook(
                 RSJeiPlugin::refreshUnifiedDiskVisibility);
     }
@@ -242,7 +244,8 @@ public final class RSJeiPlugin implements IModPlugin {
             }
         }
         if (RSIntegrationConfig.ENABLE_BOTANIA.get()
-                && ModList.get().isLoaded(ModIds.BOTANIA)) {
+                && ModList.get().isLoaded(ModIds.BOTANIA)
+                && RsiItems.RESONANT_MANA_POOL != null) {
             try {
                 Class<?> helper = Class.forName(
                         "com.huanghuang.rsintegration.mods.jei.BotaniaManaPoolJeiWorkstations");

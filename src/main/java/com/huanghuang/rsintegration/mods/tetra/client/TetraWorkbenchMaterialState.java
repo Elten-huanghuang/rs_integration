@@ -6,8 +6,8 @@ import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mods.jei.support.TetraJeiItemBridge;
 import com.huanghuang.rsintegration.mods.jei.support.TetraWorkbenchJeiFilterRefreshRegistry;
 import com.huanghuang.rsintegration.network.sync.JeiNetworkInventoryPacket;
-import mezz.jei.api.constants.VanillaTypes;
-import mezz.jei.api.runtime.IJeiRuntime;
+import com.huanghuang.rsintegration.util.ModIds;
+import net.minecraftforge.fml.ModList;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
@@ -339,7 +339,7 @@ public final class TetraWorkbenchMaterialState {
         candidates = Map.copyOf(indexed);
         candidateSortData = Map.copyOf(indexedSortData);
         if (changed) {
-            TetraJeiItemBridge.sync(active ? candidates.values() : List.of());
+            if (ModList.get().isLoaded(ModIds.JEI)) TetraJeiItemBridge.sync(active ? candidates.values() : List.of());
             TetraWorkbenchJeiFilterRefreshRegistry.refresh();
         }
     }
@@ -509,13 +509,12 @@ public final class TetraWorkbenchMaterialState {
     public static void refreshForJei() {
         lastContext = null;
         refresh(Minecraft.getInstance());
-        TetraJeiItemBridge.sync(active ? candidates.values() : List.of());
+        if (ModList.get().isLoaded(ModIds.JEI)) TetraJeiItemBridge.sync(active ? candidates.values() : List.of());
         TetraWorkbenchJeiFilterRefreshRegistry.refresh();
     }
 
     private static void updateJeiHoverPreview(AbstractContainerScreen<?> screen) {
-        IJeiRuntime runtime = RecipeBrowserBridge.jeiRuntime();
-        if (runtime == null) {
+        if (!ModList.get().isLoaded(ModIds.JEI)) {
             clearJeiHoverPreview(screen);
             return;
         }
@@ -549,8 +548,7 @@ public final class TetraWorkbenchMaterialState {
                 return;
             }
 
-            ItemStack hovered = active ? runtime.getIngredientListOverlay()
-                    .getIngredientUnderMouse(VanillaTypes.ITEM_STACK) : null;
+            ItemStack hovered = active ? RecipeBrowserBridge.hoveredJeiListItem() : null;
             if (hovered == null || hovered.isEmpty() || !matches(hovered)) {
                 if (RSIntegrationConfig.TETRA_JEI_PREVIEW_CACHE.get()
                         && lastJeiPreviewResult != null && !lastJeiPreviewResult.isEmpty()
@@ -629,13 +627,11 @@ public final class TetraWorkbenchMaterialState {
     private static void expireUncachedJeiPreview(AbstractContainerScreen<?> screen) {
         if (RSIntegrationConfig.TETRA_JEI_PREVIEW_CACHE.get()
                 || lastJeiPreviewKey == null) return;
-        IJeiRuntime runtime = RecipeBrowserBridge.jeiRuntime();
-        if (runtime == null) {
+        if (!ModList.get().isLoaded(ModIds.JEI)) {
             clearJeiHoverPreview(screen);
             return;
         }
-        ItemStack hovered = runtime.getIngredientListOverlay()
-                .getIngredientUnderMouse(VanillaTypes.ITEM_STACK);
+        ItemStack hovered = RecipeBrowserBridge.hoveredJeiListItem();
         if (hovered == null || hovered.isEmpty()
                 || !JeiNetworkInventoryPacket.key(hovered).equals(lastJeiPreviewIngredientKey)) {
             clearJeiHoverPreview(screen);

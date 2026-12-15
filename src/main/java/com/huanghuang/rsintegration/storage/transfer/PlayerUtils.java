@@ -30,7 +30,7 @@ public final class PlayerUtils {
         void retain(ServerPlayer player, ItemStack token, @Nullable CraftStorageEndpoint endpoint);
     }
 
-    private static volatile Function<INetwork, CraftStorageEndpoint> networkEndpointResolver = n -> null;
+    private static volatile Function<INetwork, CraftStorageEndpoint> networkEndpointResolver;
     private static volatile FluidTokenRetainer fluidTokenRetainer = (player, token, endpoint) -> {};
 
     private PlayerUtils() {}
@@ -40,7 +40,8 @@ public final class PlayerUtils {
     }
 
     public static CraftStorageEndpoint resolveNetworkEndpoint(INetwork network) {
-        return networkEndpointResolver.apply(network);
+        Function<INetwork, CraftStorageEndpoint> resolver = networkEndpointResolver;
+        return resolver == null ? null : resolver.apply(network);
     }
 
     public static void registerFluidTokenRetainer(FluidTokenRetainer retainer) {
@@ -91,7 +92,7 @@ public final class PlayerUtils {
             @Nullable INetwork network
     ) {
         return safeGiveToStorage(player, stack,
-                network == null ? null : networkEndpointResolver.apply(network));
+                network == null ? null : resolveNetworkEndpoint(network));
     }
 
     /**

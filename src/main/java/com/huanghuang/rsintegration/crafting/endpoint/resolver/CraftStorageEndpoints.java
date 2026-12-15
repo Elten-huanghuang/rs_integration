@@ -25,15 +25,15 @@ import javax.annotation.Nullable;
 
 /** Resolves the backend-selected storage endpoint for recursive crafting. */
 public final class CraftStorageEndpoints {
-    static {
-        registerRuntimeHooks();
-    }
-
     public static void registerRuntimeHooks() {
-        com.huanghuang.rsintegration.storage.transfer.PlayerUtils.registerNetworkEndpointResolver(
-                CraftStorageEndpoints::fromResolvedNetwork);
         com.huanghuang.rsintegration.network.binding.AltarBindingRegistry.registerStorageAvailabilityCheck(
                 (reference, player) -> resolve(reference, player).isPresent());
+    }
+
+    /** 仅在确认 Refined Storage 存在后调用，避免无 RS 环境解析 INetwork 方法引用。 */
+    public static void registerRefinedStorageHooks() {
+        com.huanghuang.rsintegration.storage.transfer.PlayerUtils.registerNetworkEndpointResolver(
+                CraftStorageEndpoints::fromResolvedNetwork);
     }
 
     private CraftStorageEndpoints() {}

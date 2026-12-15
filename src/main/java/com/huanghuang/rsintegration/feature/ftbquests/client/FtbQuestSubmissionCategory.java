@@ -1,5 +1,5 @@
 package com.huanghuang.rsintegration.feature.ftbquests.client;
-import com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge;
+import com.huanghuang.rsintegration.client.recipe.RecipeBrowserJeiAdapter;
 
 import com.huanghuang.rsintegration.feature.ftbquests.QuestSubmissionRequestPacket;
 import java.util.ArrayList;
@@ -117,7 +117,7 @@ public final class FtbQuestSubmissionCategory implements IRecipeCategory<QuestSu
     public boolean handleInput(QuestSubmissionSnapshot snapshot, double mouseX, double mouseY,
                                com.mojang.blaze3d.platform.InputConstants.Key input) {
         if (mouseY < 0 || mouseY > HEIGHT || input.getValue() != 0) return false;
-        var runtime = RecipeBrowserBridge.jeiRuntime();
+        var runtime = RecipeBrowserJeiAdapter.runtime();
         if (runtime == null) return false;
         NetworkHandler.CHANNEL.sendToServer(
                 new QuestSubmissionRequestPacket(

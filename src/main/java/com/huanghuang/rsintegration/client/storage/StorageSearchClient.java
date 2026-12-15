@@ -5,12 +5,6 @@ import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.client.input.RSIKeyBindings;
 import com.huanghuang.rsintegration.util.ModIds;
 import com.mojang.blaze3d.platform.InputConstants;
-import mezz.jei.api.constants.VanillaTypes;
-import mezz.jei.api.ingredients.IIngredientHelper;
-import mezz.jei.api.ingredients.ITypedIngredient;
-import mezz.jei.api.runtime.IBookmarkOverlay;
-import mezz.jei.api.runtime.IIngredientListOverlay;
-import mezz.jei.api.runtime.IJeiRuntime;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
@@ -99,63 +93,8 @@ public final class StorageSearchClient {
         }
 
         if (!ModList.get().isLoaded(ModIds.JEI)) return null;
-        IJeiRuntime runtime = RecipeBrowserBridge.getJeiRuntime();
-        if (runtime == null) return null;
-
-        try {
-            ITypedIngredient<?> typed = hoveredJeiIngredient(runtime);
-            if (typed == null) return null;
-            Optional<ItemStack> stack = typed.getItemStack();
-            if (stack.isEmpty() || stack.get().isEmpty()) return null;
-            ItemStack item = stack.get();
-            return new SearchCandidate(jeiDisplayName(runtime, typed, item));
-        } catch (LinkageError | RuntimeException failure) {
-            RsiCore.LOGGER.debug(
-                    "[RSI-StorageSearch] JEI ingredient lookup failed", failure);
-            return null;
-        }
-    }
-
-    @Nullable
-    private static ITypedIngredient<?> hoveredJeiIngredient(IJeiRuntime runtime) {
-        IIngredientListOverlay list = runtime.getIngredientListOverlay();
-        if (list != null && list.isListDisplayed()) {
-            Optional<ITypedIngredient<?>> ingredient = list.getIngredientUnderMouse();
-            if (ingredient.isPresent()) return ingredient.get();
-        }
-
-        IBookmarkOverlay bookmarks = runtime.getBookmarkOverlay();
-        if (bookmarks != null) {
-            Optional<ITypedIngredient<?>> ingredient = bookmarks.getIngredientUnderMouse();
-            if (ingredient.isPresent()) return ingredient.get();
-        }
-
-        // The public JEI runtime also exposes the ingredient under the mouse
-        // in an open recipe view, which is not part of either overlay above.
-        if (runtime.getRecipesGui() == null) return null;
-        Optional<ItemStack> recipeItem = runtime.getRecipesGui()
-                .getIngredientUnderMouse(VanillaTypes.ITEM_STACK);
-        return recipeItem
-                .filter(item -> !item.isEmpty())
-                .flatMap(item -> runtime.getIngredientManager()
-                        .createTypedIngredient(VanillaTypes.ITEM_STACK, item))
-                .orElse(null);
-    }
-
-    @SuppressWarnings({"rawtypes", "unchecked"})
-    private static String jeiDisplayName(IJeiRuntime runtime,
-                                         ITypedIngredient<?> typed,
-                                         ItemStack fallback) {
-        try {
-            Object ingredient = typed.getIngredient();
-            IIngredientHelper helper = runtime.getIngredientManager().getIngredientHelper(ingredient);
-            String displayName = helper.getDisplayName(ingredient);
-            if (displayName != null && !displayName.isBlank()) return displayName;
-        } catch (LinkageError | RuntimeException failure) {
-            RsiCore.LOGGER.debug(
-                    "[RSI-StorageSearch] JEI display-name lookup failed", failure);
-        }
-        return fallback.getHoverName().getString();
+        String text = RecipeBrowserBridge.hoveredJeiDisplayName();
+        return text == null ? null : new SearchCandidate(text);
     }
 
     /**

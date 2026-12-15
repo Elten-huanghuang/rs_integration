@@ -16,10 +16,7 @@ import net.minecraft.world.item.ItemStack;
 import com.huanghuang.rsintegration.feature.resonance.api.ResonanceStackRules;
 
 public class ResonanceBackpackContainer extends AbstractContainerMenu implements ResonanceStorageMenu {
-    static {
-        registerAuthenticatedMenuCheck();
-    }
-
+    /** 仅在确认 Refined Storage 存在后调用，避免无 RS 环境触发 RSIntegrationNetwork 类加载。 */
     public static void registerAuthenticatedMenuCheck() {
         com.huanghuang.rsintegration.network.RSIntegrationNetwork.registerAuthenticatedMenuCheck(
                 menu -> menu instanceof ResonanceBackpackContainer backpack && backpack.usesBackend("refinedstorage"));

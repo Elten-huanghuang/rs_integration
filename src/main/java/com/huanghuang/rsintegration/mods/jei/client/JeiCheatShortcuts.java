@@ -1,5 +1,5 @@
 package com.huanghuang.rsintegration.mods.jei.client;
-import com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge;
+import com.huanghuang.rsintegration.client.recipe.RecipeBrowserJeiAdapter;
 
 import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.api.RSIItemRetrievalInput;
@@ -128,7 +128,7 @@ public final class JeiCheatShortcuts {
         boolean enabled = ClientSyncedConfig.isSynced()
                 ? ClientSyncedConfig.ENABLE_JEI : RSIntegrationConfig.ENABLE_JEI.get();
         if (!enabled) return null;
-        IJeiRuntime runtime = RecipeBrowserBridge.jeiRuntime();
+        IJeiRuntime runtime = RecipeBrowserJeiAdapter.runtime();
         if (runtime == null || runtime.getIngredientListOverlay().hasKeyboardFocus()) return null;
         try {
             var state = Internal.getClientToggleState();
@@ -144,7 +144,7 @@ public final class JeiCheatShortcuts {
         boolean enabled = ClientSyncedConfig.isSynced()
                 ? ClientSyncedConfig.ENABLE_JEI : RSIntegrationConfig.ENABLE_JEI.get();
         if (!enabled) return null;
-        IJeiRuntime runtime = RecipeBrowserBridge.jeiRuntime();
+        IJeiRuntime runtime = RecipeBrowserJeiAdapter.runtime();
         if (runtime == null || runtime.getIngredientListOverlay().hasKeyboardFocus()) return null;
         try {
             return Internal.getClientToggleState().isOverlayEnabled() ? runtime : null;

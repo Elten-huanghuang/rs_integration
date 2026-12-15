@@ -72,7 +72,7 @@ public final class RSIntegrationNetwork {
             new CopyOnWriteArrayList<>();
     private static final List<Predicate<AbstractContainerMenu>> AUTHENTICATED_MENU_CHECKS =
             new CopyOnWriteArrayList<>();
-    private static volatile Function<ServerPlayer, INetwork> bindingFallbackResolver = p -> null;
+    private static volatile Function<ServerPlayer, INetwork> bindingFallbackResolver;
 
     private RSIntegrationNetwork() {}
 
@@ -187,7 +187,9 @@ public final class RSIntegrationNetwork {
         INetwork network = resolveDirectNetwork(player);
         if (network != null) return network;
         network = getActiveSidePanelNetwork(player.getUUID());
-        return network != null ? network : bindingFallbackResolver.apply(player);
+        if (network != null) return network;
+        Function<ServerPlayer, INetwork> fallback = bindingFallbackResolver;
+        return fallback == null ? null : fallback.apply(player);
     }
 
     /** Returns whether the supplied RS reference is backed by a current access context. */
@@ -217,7 +219,8 @@ public final class RSIntegrationNetwork {
             return net;
         }
         // Do not guess a network from spatial proximity; only explicit contexts or bindings are accepted.
-        return bindingFallbackResolver.apply(player);
+        Function<ServerPlayer, INetwork> fallback = bindingFallbackResolver;
+        return fallback == null ? null : fallback.apply(player);
     }
 
     @Nullable

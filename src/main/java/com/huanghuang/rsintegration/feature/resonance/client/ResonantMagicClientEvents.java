@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.feature.resonance.client;
 
 import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.util.ModIds;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.EntityRenderersEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -18,7 +19,7 @@ public final class ResonantMagicClientEvents {
 
     @SubscribeEvent
     public static void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {
-        if (!ModList.get().isLoaded("botania")) return;
+        if (!ModList.get().isLoaded(ModIds.REFINED_STORAGE) || !ModList.get().isLoaded(ModIds.BOTANIA)) return;
         try {
             Class<?> renderer = Class.forName(BOTANIA_RENDERER, true,
                     ResonantMagicClientEvents.class.getClassLoader());

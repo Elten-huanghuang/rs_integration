@@ -6,9 +6,14 @@ import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.network.binding.AltarBinding;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
 import com.huanghuang.rsintegration.network.binding.RSBindingHook;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftStorageEndpoints;
+import com.huanghuang.rsintegration.feature.resonance.backpack.ResonanceBackpackContainer;
+import com.huanghuang.rsintegration.feature.resonance.magic.ResonantMagicBindingHandler;
 import com.huanghuang.rsintegration.feature.resonance.magic.ResonantMagicBlockEntities;
 import com.huanghuang.rsintegration.feature.resonance.magic.client.ResonantMagicBindingHintOverlay;
 import com.huanghuang.rsintegration.feature.resonance.magic.client.ResonantMagicHud;
+import com.huanghuang.rsintegration.feature.unifiedgrid.UnifiedGridActionPacket;
+import com.huanghuang.rsintegration.feature.unifiedgrid.UnifiedGridMenuAccess;
 import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
 import com.huanghuang.rsintegration.feature.resonance.disk.ResonanceDiskFactory;
 import com.huanghuang.rsintegration.feature.resonance.disk.ResonanceDiskWrapper;
@@ -39,6 +44,7 @@ import com.huanghuang.rsintegration.storage.disk.rs.InfiniteDiskItem;
 import com.refinedmods.refinedstorage.api.network.INetwork;
 import com.refinedmods.refinedstorage.api.storage.StorageType;
 import com.refinedmods.refinedstorage.apiimpl.API;
+import com.refinedmods.refinedstorage.container.GridContainerMenu;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.Item;
@@ -77,7 +83,20 @@ public final class RSOptionalBootstrap {
         RsiCore.LOGGER.info("[RSI-Magic] 已注册 RS NetworkItem 共振方块绑定支持");
     }
 
+    public static void registerUnifiedGridServerHandler() {
+        UnifiedGridActionPacket.registerServerHandler((player, packet) -> {
+            if (player.containerMenu instanceof GridContainerMenu menu && menu.containerId == packet.containerId()
+                    && menu instanceof UnifiedGridMenuAccess access) {
+                var session = access.rsi$unifiedSession();
+                if (session != null) session.handle(packet);
+            }
+        });
+    }
+
     public static void registerCommon() {
+        CraftStorageEndpoints.registerRefinedStorageHooks();
+        ResonantMagicBindingHandler.register();
+        ResonanceBackpackContainer.registerAuthenticatedMenuCheck();
         com.huanghuang.rsintegration.mods.rs.monitor.RsMonitorServer.registerMenuExtractor();
         RsMonitorPackets.register(com.huanghuang.rsintegration.network.packet.NetworkHandler.CHANNEL);
         MonitorOpenPacket.registerBackendOpener(

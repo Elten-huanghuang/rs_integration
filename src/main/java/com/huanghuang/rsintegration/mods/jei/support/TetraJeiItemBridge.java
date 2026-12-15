@@ -1,5 +1,5 @@
 package com.huanghuang.rsintegration.mods.jei.support;
-import com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge;
+import com.huanghuang.rsintegration.client.recipe.RecipeBrowserJeiAdapter;
 
 import mezz.jei.api.constants.VanillaTypes;
 import mezz.jei.api.ingredients.subtypes.UidContext;
@@ -25,7 +25,7 @@ public final class TetraJeiItemBridge {
     private TetraJeiItemBridge() {}
 
     public static void sync(Collection<ItemStack> desiredStacks) {
-        IJeiRuntime runtime = RecipeBrowserBridge.jeiRuntime();
+        IJeiRuntime runtime = RecipeBrowserJeiAdapter.runtime();
         if (runtime == null) return;
         IIngredientManager nextManager = runtime.getIngredientManager();
         if (manager != nextManager) {

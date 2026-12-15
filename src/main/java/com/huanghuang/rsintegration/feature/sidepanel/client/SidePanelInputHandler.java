@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.feature.sidepanel.client;
 
+import com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge;
+
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.util.Mth;
 import org.lwjgl.glfw.GLFW;
@@ -173,7 +175,7 @@ public final class SidePanelInputHandler {
                 break;
             case 3:
                 newSearchMode = (searchMode + 1) % 6;
-                if (newSearchMode >= 2 && !SidePanelJeiBridge.isJeiAvailable())
+                if (newSearchMode >= 2 && !RecipeBrowserBridge.hasBrowser())
                     newSearchMode = 0;
                 if (prevSearchMode < 2 && newSearchMode >= 2)
                     needsJeiPull = true;

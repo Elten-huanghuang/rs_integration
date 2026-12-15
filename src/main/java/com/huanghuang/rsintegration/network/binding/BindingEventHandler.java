@@ -317,7 +317,9 @@ public final class BindingEventHandler {
                         Component.literal(bindingPos.toShortString()).withStyle(ChatFormatting.AQUA));
             }
             AltarBindingRegistry.invalidateScanCache();
-            RSIntegrationNetwork.invalidateNetworkResolution(player.getUUID());
+            if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)) {
+                RSIntegrationNetwork.invalidateNetworkResolution(player.getUUID());
+            }
             player.displayClientMessage(message, false);
             sendBindingRefresh(player);
         }
