@@ -58,7 +58,8 @@ import com.huanghuang.rsintegration.feature.resonance.bridge.ResonanceCraftingSo
 import com.huanghuang.rsintegration.feature.resonance.network.ResonanceNetworkHandler;
 import com.huanghuang.rsintegration.feature.resonance.passive.PassiveEffectEngine;
 import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelNetworkHandler;
-import com.huanghuang.rsintegration.feature.sidepanel.client.WorldPickClient;
+import com.huanghuang.rsintegration.feature.worldpick.WorldPickPacket;
+import com.huanghuang.rsintegration.feature.worldpick.client.WorldPickClient;
 import com.huanghuang.rsintegration.feature.unifiedgrid.UnifiedGridActionPacket;
 import com.huanghuang.rsintegration.feature.unifiedgrid.UnifiedGridUpdatePacket;
 import com.huanghuang.rsintegration.feature.update.UpdateCheckClient;
@@ -351,6 +352,7 @@ public final class RSIntegrationMod {
         onClient(() -> () -> DollClientSetup.register(bus));
         if (hasStorageMod()) {
             onClient(() -> ContainerTransferClient::registerKeyMappings);
+            onClient(() -> WorldPickClient::init);
             onClient(() -> ClientEventBootstrap::register);
             onClient(() -> StorageClientBootstrap::register);
         }
@@ -359,7 +361,6 @@ public final class RSIntegrationMod {
             onClient(() -> RecentSearchClient::init);
             onClient(() -> RSOptionalBootstrap::registerClientEventSubscribers);
             onClient(() -> MachineFavoritesClient::init);
-            onClient(() -> WorldPickClient::init);
         }
         onClient(() -> ClientEventBootstrap::registerClientSetup);
 
@@ -653,6 +654,7 @@ public final class RSIntegrationMod {
         ConfigSyncPacket.register();
         JeiCheatDropPacket.register();
         JeiStoragePullPacket.register();
+        WorldPickPacket.register();
         StorageSearchTextPacket.register();
         PacketRegistrar.register(NetworkPacketIds.JEI_NETWORK_INVENTORY, JeiNetworkInventoryPacket.class,
                 JeiNetworkInventoryPacket::encode, JeiNetworkInventoryPacket::decode, JeiNetworkInventoryPacket::handle, NetworkDirection.PLAY_TO_CLIENT);

@@ -2,7 +2,11 @@ package com.huanghuang.rsintegration.mixin.refinedstorage;
 
 
 import com.huanghuang.rsintegration.core.RsiItems;
+import com.huanghuang.rsintegration.config.ClientSyncedConfig;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
+import com.huanghuang.rsintegration.feature.rsdrag.RSDragQueue;
+import com.huanghuang.rsintegration.feature.rsdrag.RSGridSwipePacket;
+import com.huanghuang.rsintegration.network.packet.PacketRegistrar;
 import com.huanghuang.rsintegration.feature.unifiedgrid.client.UnifiedGridClient;
 import com.huanghuang.rsintegration.machine.client.MachineHub;
 import com.huanghuang.rsintegration.machine.client.MachineHubInputHandler;
@@ -11,9 +15,7 @@ import com.huanghuang.rsintegration.feature.voidupgrade.client.VoidUpgradeClient
 import com.refinedmods.refinedstorage.screen.grid.GridScreen;
 import com.refinedmods.refinedstorage.screen.grid.stack.IGridStack;
 import com.refinedmods.refinedstorage.api.network.grid.GridType;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.inventory.Slot;
 import net.minecraftforge.client.event.ScreenEvent;
@@ -86,8 +88,9 @@ public abstract class GridScreenMouseMixin {
             if (stacks != null && slot >= 0 && slot < stacks.size()) {
                 IGridStack gs = stacks.get(slot);
                 if (gs.getIngredient() instanceof ItemStack is && !is.isEmpty()
+                        && self.rsi$swipedItems.size() < RSDragQueue.MAX_ITEMS
                         && self.rsi$swipedIds.add(gs.getId())) {
-                    self.rsi$swipedItems.add(is.copy());
+                    self.rsi$swipedItems.add(is.copyWithCount(1));
                 }
             }
         }
@@ -107,7 +110,8 @@ public abstract class GridScreenMouseMixin {
             }
         }
 
-        if (RSIntegrationConfig.ENABLE_RS_GRID_SWIPE_EXTRACT.get()
+        if ((ClientSyncedConfig.isSynced() ? ClientSyncedConfig.ENABLE_GRID_SWIPE_EXTRACT
+                : RSIntegrationConfig.ENABLE_RS_GRID_SWIPE_EXTRACT.get())
                 && Screen.hasControlDown() && button == 0
                 && !UnifiedGridClient.wantsBulkExtract(currentScreen, mouseX, mouseY, button)
                 && !MachineTabHandler.isMachineCenterHovered()) {
@@ -124,7 +128,7 @@ public abstract class GridScreenMouseMixin {
                         rsi$swipedIds.clear();
                         rsi$swipedItems.clear();
                         rsi$swipedIds.add(gs.getId());
-                        rsi$swipedItems.add(is.copy());
+                        rsi$swipedItems.add(is.copyWithCount(1));
                         cir.setReturnValue(true);
                         return;
                     }
@@ -167,13 +171,9 @@ public abstract class GridScreenMouseMixin {
 
         if (rsi$swipeActive) {
             rsi$swipeActive = false;
-            int count = rsi$swipedItems.size();
-            if (count > 0) {
-                com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelClickPacket.sendDragDistribute(rsi$swipedItems);
-                if (Minecraft.getInstance().player != null) {
-                    Minecraft.getInstance().player.displayClientMessage(
-                            Component.translatable("rsi.swipe.extracted", count), true);
-                }
+            if (!rsi$swipedItems.isEmpty()) {
+                GridScreen screen = (GridScreen) (Object) this;
+                PacketRegistrar.sendToServer(new RSGridSwipePacket(screen.getMenu().containerId, rsi$swipedItems));
             }
             rsi$swipedIds.clear();
             rsi$swipedItems.clear();

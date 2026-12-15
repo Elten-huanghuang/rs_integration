@@ -163,4 +163,7 @@ public final class NetworkPacketIds {
     public static final int DOLL_VISION_UNLOCK = 181;
     public static final int DOLL_TITLE_STATE = 182;
     public static final int DOLL_TITLE_SELECT = 183;
+    public static final int WORLD_PICK = 184;
+    public static final int WORLD_PICK_RESULT = 185;
+    public static final int RS_GRID_SWIPE = 186;
 }

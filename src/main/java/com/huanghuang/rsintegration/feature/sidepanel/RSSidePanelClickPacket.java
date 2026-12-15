@@ -1,8 +1,8 @@
 package com.huanghuang.rsintegration.feature.sidepanel;
 
 import com.huanghuang.rsintegration.core.RsiCore;
-import com.huanghuang.rsintegration.api.RSIItemRetrieval;
-import com.huanghuang.rsintegration.api.RSIItemRetrieval.*;
+import com.huanghuang.rsintegration.feature.rsdrag.RSDragQueue;
+import com.huanghuang.rsintegration.network.packet.PacketRegistrar;
 import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelOperationResultPacket.ErrorCode;
 import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftStorageEndpoints;
 import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
@@ -11,8 +11,6 @@ import com.refinedmods.refinedstorage.RS;
 import com.refinedmods.refinedstorage.api.network.INetwork;
 import com.refinedmods.refinedstorage.api.network.security.Permission;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.chat.Component;
-import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.items.ItemHandlerHelper;
@@ -25,33 +23,35 @@ import net.minecraftforge.items.IItemHandler;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 
 public final class RSSidePanelClickPacket {
     private static final AtomicLong CLIENT_OPERATION_IDS = new AtomicLong(1L);
 
+    private static long nextOperationId() {
+        return CLIENT_OPERATION_IDS.getAndUpdate(current -> current == Long.MAX_VALUE ? 1L : current + 1L);
+    }
+
     public static long sendClick(ItemStack targetItem, byte action, boolean isShift, UUID panelId) {
-        long operationId = CLIENT_OPERATION_IDS.getAndUpdate(current ->
-                current >= Long.MAX_VALUE ? 1L : current + 1L);
+        long operationId = nextOperationId();
         RSSidePanelClickPacket packet = new RSSidePanelClickPacket(
                 targetItem, action, isShift, panelId, operationId);
-        com.huanghuang.rsintegration.network.packet.NetworkHandler.CHANNEL.sendToServer(packet);
+        PacketRegistrar.sendToServer(packet);
         return packet.operationId;
     }
 
     public static long sendDragDistribute(List<ItemStack> items) {
-        RSSidePanelClickPacket packet = new RSSidePanelClickPacket(items);
-        com.huanghuang.rsintegration.network.packet.NetworkHandler.CHANNEL.sendToServer(packet);
+        long operationId = nextOperationId();
+        RSSidePanelClickPacket packet = new RSSidePanelClickPacket(items, operationId);
+        PacketRegistrar.sendToServer(packet);
         return packet.operationId;
     }
 
     public static long sendInsert(ItemStack carried, boolean isRightClick) {
-        RSSidePanelClickPacket packet = new RSSidePanelClickPacket(carried, isRightClick);
-        com.huanghuang.rsintegration.network.packet.NetworkHandler.CHANNEL.sendToServer(packet);
+        RSSidePanelClickPacket packet = new RSSidePanelClickPacket(carried, isRightClick, nextOperationId());
+        PacketRegistrar.sendToServer(packet);
         return packet.operationId;
     }
 
@@ -60,32 +60,8 @@ public final class RSSidePanelClickPacket {
     public static final byte ACTION_EXTRACT_MAX = 2;
     public static final byte ACTION_DRAG_DISTRIBUTE = 3;
     public static final byte ACTION_INSERT = 4;
-    public static final byte ACTION_PICK_BLOCK = 5;
-
-    /** 单包拖拽条目上限；与侧栏最大槽位配置的上限一致，避免异常大包一次占用主线程。 */
-    static final int MAX_DRAG_ITEMS = 1024;
-    /** 每个玩家每 tick 最多处理的拖拽条目数，其余延后到后续 tick。 */
-    static final int DRAG_ITEMS_PER_TICK = 128;
-    /** 整服每 tick 最多推进的拖拽条目数，与时间预算共同防止多人同时拖拽打满主线程。 */
-    private static final int MAX_GLOBAL_DRAG_ITEMS_PER_TICK = 256;
-    private static final Map<UUID, DragJob> DRAG_JOBS = new ConcurrentHashMap<>();
-    private static int nextDragIndex;
-
-    private static final class DragJob {
-        final UUID playerId;
-        final long operationId;
-        final INetwork network;
-        final List<ItemStack> items;
-        int index;
-        int actual;
-
-        DragJob(UUID playerId, long operationId, INetwork network, List<ItemStack> items) {
-            this.playerId = playerId;
-            this.operationId = operationId;
-            this.network = network;
-            this.items = List.copyOf(items);
-        }
-    }
+    static final int MAX_DRAG_ITEMS = RSDragQueue.MAX_ITEMS;
+    private static final RSDragQueue DRAGS = new RSDragQueue();
 
     final byte action;
     final boolean isShift;
@@ -176,8 +152,7 @@ public final class RSSidePanelClickPacket {
             if (buf.readableBytes() != 0) throw new IllegalArgumentException("trailing side-panel insert bytes");
             return packet;
         }
-        if ((action < ACTION_EXTRACT_ONE || action > ACTION_EXTRACT_MAX)
-                && action != ACTION_PICK_BLOCK)
+        if (action < ACTION_EXTRACT_ONE || action > ACTION_EXTRACT_MAX)
             throw new IllegalArgumentException("invalid side-panel action: " + action);
         ItemStack item = readStack(buf);
         boolean shift = buf.readBoolean();
@@ -237,49 +212,10 @@ public final class RSSidePanelClickPacket {
 
     private static OperationResult executeSingleClick(ServerPlayer player, ItemStack targetItem,
                                                        byte action, boolean isShift, UUID panelId) {
-        if (action == ACTION_PICK_BLOCK) return executePickBlock(player, targetItem, panelId);
         ItemStack extracted = handleSingleClick(player, targetItem, action, isShift, panelId);
         return !extracted.isEmpty()
                 ? OperationResult.success(panelId, extracted.getCount())
                 : OperationResult.failure(panelId, ErrorCode.NOTHING_TRANSFERRED);
-    }
-
-    static OperationResult executePickBlock(ServerPlayer player, ItemStack target, UUID panelId) {
-        if (target.isEmpty() || player.isCreative() || player.isSpectator()) {
-            return OperationResult.failure(panelId, ErrorCode.INVALID_REQUEST);
-        }
-        // 此数据包到达时，超越维度可能已通过自己的选块按键完成取物。
-        ItemStack coalesced = coalescedNativePick(player.getMainHandItem(), target);
-        Result result = coalesced.isEmpty()
-                ? RSIItemRetrieval.retrieve(new Request(player, target, target.getMaxStackSize(), Scene.WORLD_PICK,
-                        Intent.STACK, new SelectedHotbar(player.getInventory().selected), Fallback.REGISTERED))
-                : new Result(Status.SUCCESS, coalesced.getCount());
-        if (result.status() == Status.INDETERMINATE) {
-            player.displayClientMessage(Component.translatable("rsi.world_pick.indeterminate", result.deliveredCount()), true);
-            return new OperationResult(false, panelId, result.deliveredCount(), ErrorCode.INDETERMINATE);
-        }
-        if (result.deliveredCount() > 0) {
-            player.displayClientMessage(Component.translatable(
-                    "rsi.world_pick.extracted", target.getHoverName(), result.deliveredCount()), true);
-            return OperationResult.success(panelId, result.deliveredCount());
-        }
-        ErrorCode error = switch (result.status()) {
-            case OUT_OF_STOCK -> ErrorCode.ITEM_NOT_FOUND;
-            case NO_NETWORK -> ErrorCode.NO_NETWORK;
-            case NO_PERMISSION -> ErrorCode.NO_PERMISSION;
-            case NO_SPACE -> ErrorCode.NOTHING_TRANSFERRED;
-            case INVALID_REQUEST -> ErrorCode.INVALID_REQUEST;
-            default -> ErrorCode.INTERNAL_ERROR;
-        };
-        String message = switch (result.status()) {
-            case NO_NETWORK -> "rsi.jei.pull.no_network";
-            case NO_PERMISSION -> "rsi.jei.pull.no_permission";
-            case NO_SPACE -> "rsi.jei.pull.inventory_full";
-            case BACKEND_FAILURE -> "rsi.jei.pull.failed";
-            default -> "rsi.world_pick.failed";
-        };
-        player.displayClientMessage(Component.translatable(message, target.getHoverName()), true);
-        return OperationResult.failure(panelId, error);
     }
 
     private static OperationResult executeInsert(ServerPlayer player, boolean rightClick, ItemStack carried) {
@@ -292,159 +228,23 @@ public final class RSSidePanelClickPacket {
     }
 
     private static void startDrag(ServerPlayer player, RSSidePanelClickPacket packet) {
-        UUID playerId = player.getUUID();
-        if (SidePanelRequestRateLimiter.isDragRateLimited(playerId)
-                || DRAG_JOBS.containsKey(playerId)) {
-            sendDragResult(player, packet.operationId,
-                    OperationResult.failure(null, ErrorCode.INVALID_REQUEST));
+        long id = packet.operationId;
+        if (SidePanelRequestRateLimiter.isDragRateLimited(player.getUUID())) {
+            RSSidePanelOperationResultPacket.send(player, id, false, null, 0, ErrorCode.INVALID_REQUEST);
             return;
         }
-        if (packet.dragItems.isEmpty() || packet.dragItems.size() > MAX_DRAG_ITEMS) {
-            sendDragResult(player, packet.operationId,
-                    OperationResult.failure(null, ErrorCode.NOTHING_TRANSFERRED));
-            return;
-        }
-        INetwork network = RSIntegrationNetwork.resolveNetworkFromPlayer(player);
-        if (!canExtract(player, network)) {
-            sendDragResult(player, packet.operationId,
-                    OperationResult.failure(null, ErrorCode.NO_PERMISSION));
-            return;
-        }
-        DRAG_JOBS.put(playerId, new DragJob(playerId, packet.operationId, network, packet.dragItems));
-    }
-
-    static void onPlayerLogout(UUID playerId) {
-        if (playerId != null) DRAG_JOBS.remove(playerId);
-    }
-
-    static void cancelAllDragJobs() {
-        DRAG_JOBS.clear();
-        nextDragIndex = 0;
-    }
-
-    /** 每个服务器 tick 末尾统一推进拖拽任务，限制单玩家和整服单 tick 的操作数及时间预算。 */
-    static void advanceDragJobs(MinecraftServer server) {
-        if (!RSSidePanelFeatureFlag.isEnabled()) {
-            cancelAllDragJobs();
-            return;
-        }
-        if (DRAG_JOBS.isEmpty() || server == null || server.getPlayerList() == null) return;
-        List<DragJob> jobs = new ArrayList<>(DRAG_JOBS.values());
-        if (jobs.isEmpty()) return;
-        long deadlineNanos = RSSidePanelNetworkHandler.activePhaseDeadlineNanos(
-                RSSidePanelNetworkHandler.DRAG_TICK_BUDGET_NANOS);
-        int remainingBudgetItems = MAX_GLOBAL_DRAG_ITEMS_PER_TICK;
-        int start = Math.floorMod(nextDragIndex, jobs.size());
-        for (int offset = 0; offset < jobs.size(); offset++) {
-            if (offset > 0 && (remainingBudgetItems <= 0 || System.nanoTime() >= deadlineNanos)) {
-                break;
-            }
-            int idx = (start + offset) % jobs.size();
-            nextDragIndex = (idx + 1) % jobs.size();
-            DragJob job = jobs.get(idx);
-            ServerPlayer player = server.getPlayerList().getPlayer(job.playerId);
-            if (player == null || player.isRemoved() || player.hasDisconnected()) {
-                DRAG_JOBS.remove(job.playerId, job);
-                continue;
-            }
-            int maxItems = Math.max(1, Math.min(DRAG_ITEMS_PER_TICK, remainingBudgetItems));
-            remainingBudgetItems -= continueDrag(player, job, maxItems, deadlineNanos);
-        }
-    }
-
-    private static int continueDrag(ServerPlayer player, DragJob job, int maxItems, long deadlineNanos) {
-        try {
-            INetwork network = RSIntegrationNetwork.resolveNetworkFromPlayer(player);
-            if (network != job.network || !canExtract(player, network)) {
-                finishDrag(player, job, job.actual);
-                return 0;
-            }
-            int from = job.index;
-            int to = Math.min(job.items.size(), from + maxItems);
-            processDragSlice(player, network, job, to, deadlineNanos);
-            if (job.index >= job.items.size()) {
-                finishDrag(player, job, job.actual);
-            }
-            return Math.max(0, job.index - from);
-        } catch (Exception e) {
-            DRAG_JOBS.remove(job.playerId, job);
-            RsiCore.LOGGER.warn("[RSI] Side-panel drag failed for {}",
-                    player.getGameProfile().getName(), e);
-            sendDragResult(player, job.operationId,
-                    new OperationResult(false, null, job.actual, ErrorCode.INTERNAL_ERROR));
-            return 0;
-        }
-    }
-
-    private static void finishDrag(ServerPlayer player, DragJob job, int actual) {
-        if (!DRAG_JOBS.remove(job.playerId, job)) return;
-        OperationResult result;
-        if (actual == job.items.size()) {
-            result = OperationResult.success(null, actual);
-        } else if (actual > 0) {
-            result = new OperationResult(false, null, actual, ErrorCode.PARTIAL_TRANSFER);
-        } else {
-            result = OperationResult.failure(null, ErrorCode.NOTHING_TRANSFERRED);
-        }
-        sendDragResult(player, job.operationId, result);
-    }
-
-    private static void sendDragResult(ServerPlayer player, long operationId,
-                                       OperationResult result) {
-        RSSidePanelOperationResultPacket.send(player, operationId,
-                result.success(), result.stackId(), result.actualCount(), result.errorCode());
-    }
-
-    private static boolean canExtract(ServerPlayer player, INetwork network) {
-        if (network == null) return false;
-        if (network.getSecurityManager() != null
-                && !network.getSecurityManager().hasPermission(Permission.EXTRACT, player)) {
-            RsiCore.LOGGER.debug("[RSI] Drag-distribute blocked by security manager for {}",
-                    player.getGameProfile().getName());
-            return false;
-        }
-        return network.canRun();
-    }
-
-    private static void processDragSlice(ServerPlayer player, INetwork network,
-                                         DragJob job, int to, long deadlineNanos) {
-        var tracker = network.getItemStorageTracker();
-        var inventory = playerFullInv(player);
-        int processed = 0;
-        while (job.index < to) {
-            if (processed > 0 && (processed & 15) == 0 && System.nanoTime() >= deadlineNanos) {
-                break;
-            }
-            processed++;
-            ItemStack req = job.items.get(job.index++).copyWithCount(1);
-            if (req.isEmpty()) continue;
-            ItemStack sim = extractExact(network, player, req, 1, true);
-            if (sim.isEmpty()) continue;
-            if (tracker != null) tracker.changed(player, req);
-            ItemStack extracted = extractExact(network, player, req, 1, false);
-            if (!extracted.isEmpty()) {
-                // 以实际提取结果计数，重复身份不会重复累加整网库存，且不会溢出。
-                job.actual += extracted.getCount();
-                // 只有实际取出的物品才产生能耗，未命中或模拟失败不收费。
-                drainDragEnergy(player, network, extracted.getCount());
-                ItemStack remainder = ItemHandlerHelper.insertItemStacked(inventory, extracted, false);
-                if (!remainder.isEmpty()) player.drop(remainder, false);
-            }
-        }
-    }
-
-    private static void drainDragEnergy(ServerPlayer player, INetwork network, int itemCount) {
-        if (itemCount <= 0) return;
-        try {
-            var nim = network != null ? network.getNetworkItemManager() : null;
-            if (nim != null) {
-                int extractCost = RS.SERVER_CONFIG
-                        .getWirelessGrid().getExtractUsage() * itemCount;
-                nim.drainEnergy(player, extractCost);
-            }
-        } catch (Exception e) {
-            RsiCore.LOGGER.warn("[RSI] Energy drain failed after drag-distribute", e);
-        }
+        DRAGS.submit(player, packet.dragItems, current -> RSSidePanelFeatureFlag.isEnabled()
+                ? RSIntegrationNetwork.resolveNetworkFromPlayer(current) : null, (current, result) -> {
+            ErrorCode code = switch (result.outcome()) {
+                case COMPLETE -> ErrorCode.NONE;
+                case PARTIAL -> ErrorCode.PARTIAL_TRANSFER;
+                case BUSY -> ErrorCode.INVALID_REQUEST;
+                case DENIED -> ErrorCode.NO_PERMISSION;
+                case EMPTY -> ErrorCode.NOTHING_TRANSFERRED;
+                case FAILED -> ErrorCode.INTERNAL_ERROR;
+            };
+            RSSidePanelOperationResultPacket.send(current, id, code == ErrorCode.NONE, null, result.actual(), code);
+        });
     }
 
     static record OperationResult(boolean success, UUID stackId, int actualCount,
@@ -603,14 +403,6 @@ public final class RSSidePanelClickPacket {
         // 增量由存储缓存监听器负责发送；
         // 与 RS 原生模式一致，由监听器而不是处理函数发送 GridItemDeltaMessage。
         return extracted;
-    }
-
-    static ItemStack coalescedNativePick(ItemStack mainHand, ItemStack targetItem) {
-        if (mainHand == null || mainHand.isEmpty() || targetItem == null || targetItem.isEmpty()) {
-            return ItemStack.EMPTY;
-        }
-        return ItemStack.isSameItemSameTags(mainHand, targetItem) && mainHand.areCapsCompatible(targetItem)
-                ? mainHand.copy() : ItemStack.EMPTY;
     }
 
     private static ItemStack extractExact(INetwork network, ServerPlayer player,

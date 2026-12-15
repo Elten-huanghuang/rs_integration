@@ -64,7 +64,7 @@ public final class RSInventoryTransferPacket {
         }
         context.enqueueWork(() -> {
             // 每项材料都可能扫描整个网络缓存，先限制请求频率。
-            if (SidePanelRequestRateLimiter.isRateLimited(player.getUUID())) {
+            if (SidePanelRequestRateLimiter.isTransferRateLimited(player.getUUID())) {
                 return;
             }
             try {

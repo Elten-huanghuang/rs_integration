@@ -54,10 +54,6 @@ public final class RSSidePanelModule {
                     RSSidePanelRequestPacket::cancelRefresh,
                     RSSidePanelRequestPacket::cancelAllRefreshTasks,
                     RSSidePanelRequestPacket::hasRefresh);
-            RSSidePanelNetworkHandler.registerDragHooks(
-                    RSSidePanelClickPacket::advanceDragJobs,
-                    RSSidePanelClickPacket::onPlayerLogout,
-                    RSSidePanelClickPacket::cancelAllDragJobs);
         }
         RSSidePanelNetworkHandler.registerEvents();
     }

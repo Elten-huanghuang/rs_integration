@@ -1,9 +1,7 @@
 package com.huanghuang.rsintegration.feature.sidepanel;
 
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
-import com.huanghuang.rsintegration.api.RSIItemRetrieval;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.entity.player.Inventory;
 import static org.mockito.Mockito.*;
 import io.netty.buffer.Unpooled;
 import io.netty.handler.codec.DecoderException;
@@ -11,67 +9,39 @@ import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraftforge.network.NetworkEvent;
 import org.junit.jupiter.api.Test;
 
 import java.util.Collections;
 import java.util.UUID;
 import java.util.List;
 import java.util.Arrays;
+import java.util.concurrent.CompletableFuture;
 import io.netty.buffer.ByteBufUtil;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RSSidePanelPacketTest extends BootstrapTest {
 
     @Test
-    void pickBlockActionRoundTripsWithoutJeiOrGridState() {
-        ItemStack target = new ItemStack(Items.STONE);
-        RSSidePanelClickPacket original = new RSSidePanelClickPacket(target,
-                RSSidePanelClickPacket.ACTION_PICK_BLOCK, false, null, 23L);
-        FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
-
-        original.encode(buffer);
-        RSSidePanelClickPacket decoded = RSSidePanelClickPacket.decode(buffer);
-
-        assertEquals(RSSidePanelClickPacket.ACTION_PICK_BLOCK, decoded.action);
-        assertEquals(23L, decoded.operationId);
-        assertTrue(ItemStack.isSameItemSameTags(target, decoded.targetItem));
-        assertFalse(decoded.isShift);
-        assertNull(decoded.panelId);
-        assertEquals(0, buffer.readableBytes());
-    }
-
-    @Test
-    void matchingNativeMiddleClickIsCoalescedButUnrelatedHandItemsAreNot() {
-        ItemStack target = new ItemStack(Items.STONE);
-        ItemStack nativePick = new ItemStack(Items.STONE, 48);
-
-        ItemStack coalesced = RSSidePanelClickPacket.coalescedNativePick(nativePick, target);
-
-        assertEquals(48, coalesced.getCount());
-        assertTrue(ItemStack.isSameItemSameTags(target, coalesced));
-        assertTrue(RSSidePanelClickPacket.coalescedNativePick(
-                new ItemStack(Items.DIRT), target).isEmpty());
-        assertTrue(RSSidePanelClickPacket.coalescedNativePick(
-                ItemStack.EMPTY, target).isEmpty());
-    }
-
-    @Test
-    void indeterminateWorldPickAcknowledgesTheDeliveredCountWithoutReportingSuccess() {
+    void disabledPanelRejectsBothSingleAndDragExtraction() {
         ServerPlayer player = mock(ServerPlayer.class);
-        when(player.getInventory()).thenReturn(new Inventory(player));
-        when(player.getMainHandItem()).thenReturn(ItemStack.EMPTY);
-        try (var retrieval = mockStatic(RSIItemRetrieval.class)) {
-            retrieval.when(() -> RSIItemRetrieval.retrieve(any())).thenReturn(
-                    new RSIItemRetrieval.Result(RSIItemRetrieval.Status.INDETERMINATE, 3));
-            var result = RSSidePanelClickPacket.executePickBlock(player, new ItemStack(Items.STONE), null);
-            assertFalse(result.success());
-            assertEquals(3, result.actualCount());
-            assertEquals(RSSidePanelOperationResultPacket.ErrorCode.INDETERMINATE, result.errorCode());
+        var context = mock(NetworkEvent.Context.class);
+        when(context.getSender()).thenReturn(player);
+        when(context.enqueueWork(any(Runnable.class))).thenAnswer(call -> {
+            call.<Runnable>getArgument(0).run();
+            return CompletableFuture.completedFuture(null);
+        });
+        var target = new ItemStack(Items.STONE);
+        try (var flag = mockStatic(RSSidePanelFeatureFlag.class)) {
+            flag.when(RSSidePanelFeatureFlag::isEnabled).thenReturn(false);
+            RSSidePanelClickPacket.handle(new RSSidePanelClickPacket(target,
+                    RSSidePanelClickPacket.ACTION_EXTRACT_STACK, false, null, 1L), () -> context);
+            RSSidePanelClickPacket.handle(new RSSidePanelClickPacket(List.of(target), 2L), () -> context);
+            verify(context, times(2)).setPacketHandled(true);
+            verifyNoInteractions(player);
         }
     }
 

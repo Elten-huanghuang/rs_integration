@@ -8,7 +8,6 @@ import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.ClientSyncedConfig;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.machine.client.MachineHub;
-import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelModule;
 import com.huanghuang.rsintegration.machine.client.MachineTabHandler;
 import com.huanghuang.rsintegration.network.binding.model.BindingInfo;
 import com.refinedmods.refinedstorage.api.network.grid.GridType;
@@ -66,11 +65,7 @@ public abstract class GridScreenMachineTabMixin {
         if (!rsi$bindingSyncRequested) {
             rsi$bindingSyncRequested = true;
             MachineHub.hideImmediate();
-            if (RSSidePanelModule.isEnabled()) {
-                com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelRequestPacket.sendRequestSync();
-            } else {
-                MachineNetworkHandler.sendBindingSyncRequest();
-            }
+            MachineNetworkHandler.sendBindingSyncRequest();
         }
 
         int topPos = screen.getGuiTop();

@@ -64,8 +64,6 @@ public final class RSSidePanelNetworkHandler {
     private static final long DELTA_FLUSH_MIN_BUDGET_NANOS = 600_000L;
     /** 刷新阶段单 tick 默认时间预算。 */
     static final long REFRESH_TICK_BUDGET_NANOS = 1_500_000L;
-    /** 拖拽阶段单 tick 默认时间预算。 */
-    static final long DRAG_TICK_BUDGET_NANOS = 1_000_000L;
     /** 增量缓冲每次从脏队列取出的切片大小。 */
     private static final int BUFFER_DRAIN_SLICE = 512;
     /** 主动刷新前从脏队列至少排空的最小条数，保证常规小批测试与刷新即时可见。 */
@@ -88,9 +86,6 @@ public final class RSSidePanelNetworkHandler {
     private static volatile Consumer<UUID> refreshCanceler = id -> {};
     private static volatile Runnable refreshCancelAll = () -> {};
     private static volatile Predicate<UUID> refreshActive = id -> false;
-    private static volatile Consumer<MinecraftServer> dragAdvancer = s -> {};
-    private static volatile Consumer<UUID> dragLogoutCleanup = id -> {};
-    private static volatile Runnable dragCancelAll = () -> {};
 
     static void registerRefreshHooks(Consumer<MinecraftServer> advancer,
                                      BiFunction<ServerPlayer, Boolean, Boolean> starter,
@@ -102,13 +97,6 @@ public final class RSSidePanelNetworkHandler {
         if (canceler != null) refreshCanceler = canceler;
         if (cancelAll != null) refreshCancelAll = cancelAll;
         if (active != null) refreshActive = active;
-    }
-
-    static void registerDragHooks(Consumer<MinecraftServer> advancer,
-                                  Consumer<UUID> logoutCleanup, Runnable cancelAll) {
-        if (advancer != null) dragAdvancer = advancer;
-        if (logoutCleanup != null) dragLogoutCleanup = logoutCleanup;
-        if (cancelAll != null) dragCancelAll = cancelAll;
     }
 
     static void registerEvents() {
@@ -158,11 +146,6 @@ public final class RSSidePanelNetworkHandler {
 
         runWithPhaseDeadline(Math.min(tickDeadline, System.nanoTime() + REFRESH_TICK_BUDGET_NANOS),
                 () -> refreshAdvancer.accept(event.getServer()));
-
-        // 拖拽分发按玩家每 tick 限量推进；产生的库存增量仍在本 tick 末尾统一刷新。
-        long dragBudget = Math.max(400_000L, Math.min(DRAG_TICK_BUDGET_NANOS, tickDeadline - System.nanoTime()));
-        runWithPhaseDeadline(System.nanoTime() + dragBudget,
-                () -> dragAdvancer.accept(event.getServer()));
 
         // 同一网络的存储变化先在网络级分片解析并按 Top-K 预筛选，再分发给各玩家。
         long fanoutDeadline = Math.min(
@@ -597,7 +580,6 @@ public final class RSSidePanelNetworkHandler {
 
     public static void clearServerState() {
         refreshCancelAll.run();
-        dragCancelAll.run();
         for (NetworkView view : List.copyOf(networkViews.values())) removeView(view);
         networkViews.clear();
         playerListeners.clear();
@@ -625,7 +607,6 @@ public final class RSSidePanelNetworkHandler {
             unregisterListener(playerId, false);
         }
         refreshCancelAll.run();
-        dragCancelAll.run();
     }
 
     static Set<UUID> trackedStackIds(UUID playerId) {
@@ -707,7 +688,6 @@ public final class RSSidePanelNetworkHandler {
             RemoteGuiAuth.onPlayerLogout(pid);
             PreviewRateLimiter.onPlayerLogout(pid);
             SidePanelRequestRateLimiter.onPlayerLogout(pid);
-            dragLogoutCleanup.accept(pid);
             CraftCancelPacket.onPlayerLogout(pid);
             CraftStatusRequestPacket.onPlayerLogout(pid);
             MonitorMaterialsRequest.clear(pid);

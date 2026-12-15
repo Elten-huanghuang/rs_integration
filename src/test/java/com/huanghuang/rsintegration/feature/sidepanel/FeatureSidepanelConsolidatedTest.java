@@ -335,6 +335,17 @@ class FeatureSidepanelConsolidatedTest {
 
     @Nested
     class SidePanelRequestRateLimiterTest {
+        @Test
+        void automaticRefreshDoesNotSwallowRecipeTransfers() {
+            UUID player = UUID.randomUUID();
+            assertFalse(SidePanelRequestRateLimiter.isRateLimited(player));
+            assertFalse(SidePanelRequestRateLimiter.isTransferRateLimited(player));
+            assertTrue(SidePanelRequestRateLimiter.isTransferRateLimited(player));
+            SidePanelRequestRateLimiter.onPlayerLogout(player);
+            assertFalse(SidePanelRequestRateLimiter.isTransferRateLimited(player));
+            SidePanelRequestRateLimiter.onPlayerLogout(player);
+        }
+
 
         @Test
         void immediateSecondDropped() {

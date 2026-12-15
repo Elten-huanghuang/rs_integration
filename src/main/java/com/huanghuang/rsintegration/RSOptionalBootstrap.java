@@ -21,6 +21,8 @@ import com.huanghuang.rsintegration.feature.resonance.disk.ResonanceDiskItem;
 import com.huanghuang.rsintegration.feature.resonance.api.ResonanceStorageResolvers;
 import com.huanghuang.rsintegration.feature.resonance.bridge.RSResonanceDiskAccess;
 import com.huanghuang.rsintegration.feature.resonance.passive.PassiveEffectEngine;
+import com.huanghuang.rsintegration.feature.rsdrag.RSDragQueue;
+import com.huanghuang.rsintegration.feature.rsdrag.RSGridSwipePacket;
 import com.huanghuang.rsintegration.feature.sidepanel.client.RSSidePanelClient;
 import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelModule;
 import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelNetworkHandler;
@@ -94,6 +96,8 @@ public final class RSOptionalBootstrap {
     }
 
     public static void registerCommon() {
+        MinecraftForge.EVENT_BUS.register(RSDragQueue.class);
+        RSGridSwipePacket.register();
         CraftStorageEndpoints.registerRefinedStorageHooks();
         ResonantMagicBindingHandler.register();
         ResonanceBackpackContainer.registerAuthenticatedMenuCheck();

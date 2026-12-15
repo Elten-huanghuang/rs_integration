@@ -18,6 +18,7 @@ public final class SidePanelRequestRateLimiter {
     /** 拖拽分发会逐项执行存储操作，单独使用更长的窗口，避免与普通请求互相影响。 */
     private static final long DRAG_MIN_INTERVAL_MS = 100;
     private static final PlayerRateLimiter LIMITER = new PlayerRateLimiter();
+    private static final PlayerRateLimiter TRANSFER_LIMITER = new PlayerRateLimiter();
     private static final PlayerRateLimiter DRAG_LIMITER = new PlayerRateLimiter();
 
     private SidePanelRequestRateLimiter() {}
@@ -27,6 +28,11 @@ public final class SidePanelRequestRateLimiter {
         return LIMITER.isRateLimited(playerId, MIN_INTERVAL_MS);
     }
 
+    /** 后台定时刷新不能占用玩家点击配方加号的时间窗口。 */
+    static boolean isTransferRateLimited(UUID playerId) {
+        return TRANSFER_LIMITER.isRateLimited(playerId, MIN_INTERVAL_MS);
+    }
+
     /** 是否应丢弃该拖拽分发包。 */
     public static boolean isDragRateLimited(UUID playerId) {
         return DRAG_LIMITER.isRateLimited(playerId, DRAG_MIN_INTERVAL_MS);
@@ -34,6 +40,7 @@ public final class SidePanelRequestRateLimiter {
 
     public static void onPlayerLogout(UUID playerId) {
         LIMITER.remove(playerId);
+        TRANSFER_LIMITER.remove(playerId);
         DRAG_LIMITER.remove(playerId);
     }
 }
