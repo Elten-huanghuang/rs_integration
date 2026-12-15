@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.mixin.minecraft;
 
 
 import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.feature.doll.DollFlight;
 import com.huanghuang.rsintegration.network.gui.RemoteGuiAuth;
 import com.huanghuang.rsintegration.storage.transfer.PlayerUtils;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
@@ -25,11 +26,17 @@ public abstract class ServerPlayerTickMixin {
     @Inject(method = "tick", at = @At("HEAD"))
     public void rsi$tickHead(CallbackInfo ci) {
         ServerPlayer self = (ServerPlayer) (Object) this;
+        DollFlight.recordFlying(self);
         if (RemoteGuiAuth.isAuthorizedCurrentMenu(self)) {
             RsiCore.LOGGER.debug("[RSI-Tick] Auth active for player={}, container={}",
                     self.getName().getString(),
                     self.containerMenu != null ? self.containerMenu.getClass().getSimpleName() : "null");
         }
+    }
+
+    @Inject(method = "onUpdateAbilities", at = @At("HEAD"))
+    private void rsi$preserveDollFlightBeforeAbilitySync(CallbackInfo ci) {
+        DollFlight.preserveBeforeAbilitySync((ServerPlayer) (Object) this);
     }
 
     @WrapOperation(

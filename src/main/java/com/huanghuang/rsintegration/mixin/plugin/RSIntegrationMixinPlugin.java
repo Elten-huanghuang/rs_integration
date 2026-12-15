@@ -156,6 +156,8 @@ public final class RSIntegrationMixinPlugin implements IMixinConfigPlugin {
             contains("AddonEventHandler", (t, m) -> isClassPresent("com.aizistral.enigmaticlegacy.handlers.SuperpositionHandler")),
             contains("enigmaticaddons.ArtificialFlowerMixin", (t, m) -> isClassPresent("auviotre.enigmatic.addon.handlers.SuperAddonHandler")
                     && hasMethod(t, "onEffectApply") && hasMethod("auviotre.enigmatic.addon.handlers.SuperAddonHandler", "getAllItem")),
+            ends(".enigmaticaddons.RevivalLeafMixin", (t, m) -> isClassPresent("auviotre.enigmatic.addon.contents.items.RevivalLeaf")
+                    && hasMethods(t, "curioTick", "handleFlight")),
             contains("moonstone.NineSwordBooks", (t, m) -> isClassPresent("top.theillusivec4.curios.api.SlotContext")),
             contains("terraequipment.AutoPotionTickerMixin", (t, m) -> allPresent("com.inolia_zaicek.terra_equipment.util.AutoPotionTicker",
                     "com.inolia_zaicek.terra_equipment.item.EffectPotionItem", "com.inolia_zaicek.terra_equipment.config.TEConfig") && hasMethod(t, "onPlayerTick")),

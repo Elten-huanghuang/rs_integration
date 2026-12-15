@@ -7,6 +7,7 @@ import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.feature.advancement.RecursiveCraftAdvancement;
 import com.huanghuang.rsintegration.feature.doll.client.DollClientSetup;
 import com.huanghuang.rsintegration.feature.doll.client.DollCurioRenderer;
+import com.huanghuang.rsintegration.feature.doll.client.DollFlightClient;
 import com.huanghuang.rsintegration.feature.doll.client.DollTitleClient;
 import com.huanghuang.rsintegration.feature.doll.client.DollTooltipClient;
 import com.huanghuang.rsintegration.network.packet.PacketRegistrar;
@@ -18,6 +19,7 @@ import net.minecraft.advancements.Advancement;
 import net.minecraft.advancements.AdvancementProgress;
 import net.minecraft.advancements.critereon.DeserializationContext;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.NonNullList;
@@ -896,6 +898,137 @@ class DollBlockTest extends BootstrapTest {
             assertEquals(1.0F, v, 1.0E-6F); assertEquals(1.0F, DollWardenVision.approach(1.0F, true));
             for (int t = 0; t < 30; t++) v = DollWardenVision.approach(v, false);
             assertEquals(0.0F, v, 1.0E-6F); assertEquals(0.0F, DollWardenVision.approach(0.0F, false));
+        }
+    }
+
+    @Nested class ExternalFlightConflictGuard {
+        @Test void deathAndConfigRevocationAreScopedToTheGrantedPlayer() {
+            var first = mock(ServerPlayer.class);
+            var second = mock(ServerPlayer.class);
+            var a = new Abilities();
+            var b = new Abilities();
+            when(first.getAbilities()).thenReturn(a);
+            when(second.getAbilities()).thenReturn(b);
+            when(first.isAlive()).thenReturn(true);
+            when(second.isAlive()).thenReturn(true);
+            try (var sync = mockStatic(DollFlightSync.class)) {
+                var doll = new ItemStack(dollItem);
+                DollFlight.refresh(first, true, true, doll, true, false);
+                DollFlight.refresh(second, true, true, doll, true, false);
+                a.flying = b.flying = true;
+                when(first.isAlive()).thenReturn(false);
+                DollFlight.refresh(first, true, true, doll, true, false);
+                assertFalse(a.mayfly);
+                assertFalse(a.flying);
+                assertTrue(b.mayfly);
+                assertTrue(b.flying);
+                DollFlight.refresh(second, true, false, doll, true, false);
+                assertFalse(b.mayfly);
+                assertFalse(b.flying);
+                sync.verify(() -> DollFlightSync.broadcast(second, DollFlightSync.State.DISABLED));
+            } finally {
+                DollFlight.onLogout(new PlayerEvent.PlayerLoggedOutEvent(first));
+                DollFlight.onLogout(new PlayerEvent.PlayerLoggedOutEvent(second));
+            }
+        }
+
+        @Test void serverPreservesFlightWhenExternalModClearsMayflyAndRevokesCleanlyOnUnequip() {
+            ServerPlayer player = mock(ServerPlayer.class);
+            Abilities abilities = new Abilities();
+            when(player.getAbilities()).thenReturn(abilities);
+            when(player.isAlive()).thenReturn(true);
+            try (var flightSync = mockStatic(DollFlightSync.class);
+                 var config = mockStatic(RSIntegrationConfig.class)) {
+                config.when(() -> RSIntegrationConfig.enabled(
+                        RSIntegrationConfig.SERVER_SPEC, RSIntegrationConfig.DOLL_CREATIVE_FLIGHT)).thenReturn(true);
+
+                // 先由其他饰品（如复苏之叶）赋予飞行，再戴上晃晃玩偶。
+                abilities.mayfly = true;
+                abilities.flying = true;
+                DollFlight.refresh(player, true, true, new ItemStack(dollItem), true, false);
+                DollFlight.recordFlying(player);
+                assertTrue(DollFlight.hasActiveFlight(player));
+
+                // 外部饰品离开条件或摘下时粗暴清零 mayfly + flying 并同步能力。
+                abilities.mayfly = false;
+                abilities.flying = false;
+                DollFlight.preserveBeforeAbilitySync(player);
+                assertTrue(abilities.mayfly);
+                assertTrue(abilities.flying);
+
+                // 玩家自己落地或双击空格（只关 flying，不关 mayfly）不得被强行拉回飞行。
+                abilities.flying = false;
+                DollFlight.preserveBeforeAbilitySync(player);
+                assertTrue(abilities.mayfly);
+                assertFalse(abilities.flying);
+
+                // 同一刻内，动画仍是 FLYING，但最近一次主动停飞应当优先。
+                abilities.mayfly = false;
+                DollFlight.preserveBeforeAbilitySync(player);
+                assertTrue(abilities.mayfly);
+                assertFalse(abilities.flying);
+                abilities.mayfly = false;
+                DollFlight.refresh(player, true, true, new ItemStack(dollItem), true, false);
+                assertTrue(abilities.mayfly);
+                assertFalse(abilities.flying);
+
+                // 随后摘下晃晃玩偶，先前接管的飞行权限必须正常收回，避免永久白嫖。
+                DollFlight.markEquipmentChanged(player);
+                assertFalse(DollFlight.hasActiveFlight(player));
+                DollFlight.refresh(player, true, true, ItemStack.EMPTY, true, false);
+                assertFalse(abilities.mayfly);
+                assertFalse(abilities.flying);
+                assertFalse(DollFlight.hasActiveFlight(player));
+                DollFlight.onLogout(new PlayerEvent.PlayerLoggedOutEvent(player));
+            }
+        }
+
+        @Test void clientPreservesLocalFlightWhenExternalCurioClearsMayfly() {
+            LocalPlayer local = mock(LocalPlayer.class);
+            Level clientLevel = mock(Level.class);
+            when(clientLevel.isClientSide()).thenReturn(true);
+            when(local.level()).thenReturn(clientLevel);
+            Abilities abilities = new Abilities();
+            abilities.mayfly = true;
+            abilities.flying = true;
+            when(local.getId()).thenReturn(4242);
+            when(local.getAbilities()).thenReturn(abilities);
+            when(local.isAlive()).thenReturn(true);
+
+            DollFlight.bindClientActiveFlightCheck(DollFlightClient::hasActiveFlight);
+            DollFlightClient.accept(new DollFlightSync.Update(4242, DollFlightSync.State.FLYING));
+            assertTrue(DollFlight.hasActiveFlight(local));
+
+            // 模拟客户端 curioTick（如复苏之叶）直接清空本地飞行并准备同步到服务端。
+            abilities.mayfly = false;
+            abilities.flying = false;
+            DollFlightClient.preserveLocalFlight(local);
+            assertTrue(abilities.mayfly);
+            assertTrue(abilities.flying);
+
+            // 玩家自己取消飞行时 mayfly 仍为 true，保持不干扰。
+            abilities.flying = false;
+            DollFlightClient.preserveLocalFlight(local);
+            assertTrue(abilities.mayfly);
+            assertFalse(abilities.flying);
+
+            DollFlightClient.accept(new DollFlightSync.Update(4242, DollFlightSync.State.FLYING));
+            abilities.mayfly = false;
+            DollFlightClient.preserveLocalFlight(local);
+            assertTrue(abilities.mayfly);
+            assertFalse(abilities.flying);
+
+            // 合法撤权包先到、玩偶状态还未到时，END 不得重新授予权限。
+            abilities.mayfly = false;
+            DollFlightClient.onPlayerTick(new TickEvent.PlayerTickEvent(TickEvent.Phase.END, local));
+            assertFalse(abilities.mayfly);
+            DollFlightClient.accept(new DollFlightSync.Update(4242, DollFlightSync.State.UNLOCKED));
+            assertFalse(DollFlight.hasActiveFlight(local));
+            abilities.mayfly = false;
+            abilities.flying = false;
+            DollFlightClient.preserveLocalFlight(local);
+            assertFalse(abilities.mayfly);
+            assertFalse(abilities.flying);
         }
     }
 

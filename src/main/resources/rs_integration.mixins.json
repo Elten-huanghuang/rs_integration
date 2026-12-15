@@ -119,6 +119,7 @@
     "reliquary.PyromancerStaffMixin",
     "enigmaticaddons.AvariceRingMixin",
     "enigmaticaddons.ArtificialFlowerMixin",
+    "enigmaticaddons.RevivalLeafMixin",
     "untileternity.ImFullInventoryHelperMixin",
     "untileternity.VibrantAmethystBlessingEventsMixin",
     "tarotcards.TarotItemMixin",
@@ -155,6 +156,7 @@
   "client": [
     "minecraft.FoodOrderFontMixin",
     "minecraft.DollTitleFontMixin",
+    "minecraft.LocalPlayerDollFlightMixin",
     "modernui.ModernUITooltipMixin",
     "obscuretooltips.ObscureTooltipConfigMixin",
     "taxfreelevels.TaxFreeAnvilScreenMixin",
