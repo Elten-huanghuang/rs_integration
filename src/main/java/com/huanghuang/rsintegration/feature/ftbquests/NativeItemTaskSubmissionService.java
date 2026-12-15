@@ -4,7 +4,6 @@ import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.runtime.AsyncCraftChain;
 import com.huanghuang.rsintegration.crafting.runtime.AsyncCraftManager;
 import com.huanghuang.rsintegration.crafting.CraftingPlanningTimeoutException;
-import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.storage.service.StorageRestockSupport;
 import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
@@ -209,13 +208,10 @@ public final class NativeItemTaskSubmissionService {
     private static SubmissionResult submitTransaction(
             ItemTask task, TeamData data, ServerPlayer player,
             @Nullable CraftStorageEndpoint endpoint, int count, ItemStack display) {
-        try (ExtractionLedger ledger = ExtractionLedger.external()) {
-            ledger.setStorageEndpoint(endpoint);
-            int mark = ledger.reservationMark();
+        try (QuestSubmissionEscrow escrow = new QuestSubmissionEscrow(player, endpoint)) {
             var ingredient = new QuestTaskIngredient(task, List.of(display));
-            QuestWalletSources.topUpInventory(player, ingredient::test, count);
-            int reserved = ledger.reserveUpToFromMainInventoryThenEndpoint(
-                    ingredient, count, player, endpoint);
+            long taskId = FtbQuestObjectId.getId(task);
+            int reserved = escrow.reserveNative(taskId, ingredient, count);
             if (reserved <= 0) {
                 RsiCore.LOGGER.info(
                         "[RSI-FTBQuests] No ledger match for task={} endpoint={}; trying native inventory submission",
@@ -227,13 +223,7 @@ public final class NativeItemTaskSubmissionService {
                     "[RSI-FTBQuests] Reserved task={} requested={} reserved={} endpoint={}",
                     FtbQuestObjectId.getId(task), count, reserved, endpoint == null ? "none"
                             : endpoint.session().reference().backendId());
-            ExtractionLedger.ReservationToken token = ledger.tokenSince(mark);
-            boolean committed;
-            try (QuestInventorySubmissionContext.Scope ignored =
-                         QuestInventorySubmissionContext.open()) {
-                committed = ledger.commitToEndpoint(endpoint, player);
-            }
-            if (!committed) {
+            if (!escrow.commit()) {
                 RsiCore.LOGGER.warn(
                         "[RSI-FTBQuests] Ledger commit rejected task={}; trying native inventory submission",
                         FtbQuestObjectId.getId(task));
@@ -242,9 +232,10 @@ public final class NativeItemTaskSubmissionService {
             }
 
             // 扣料可能同步触发其他 FTB 回调；写入前重新检查任务和实际扣出的物品。
+            var entry = escrow.entry(taskId);
             boolean canSettle;
             try {
-                List<ItemStack> extracted = ledger.committedStacks(token);
+                List<ItemStack> extracted = escrow.committedStacks(entry);
                 canSettle = !data.isLocked() && !data.isCompleted(task)
                         && extracted.stream().mapToLong(ItemStack::getCount).sum() == reserved
                         && extracted.stream().allMatch(ingredient::test);
@@ -257,7 +248,6 @@ public final class NativeItemTaskSubmissionService {
                 RsiCore.LOGGER.warn(
                         "[RSI-FTBQuests] Task {} became locked or rejected extracted materials; refunding {} item(s)",
                         FtbQuestObjectId.getId(task), reserved);
-                ledger.refundCommittedToEndpoint(token, endpoint, player);
                 return new SubmissionResult(SubmissionStatus.HANDLED,
                         Math.max(0L, task.getMaxProgress() - beforeProgress(data, task)));
             }
@@ -269,7 +259,6 @@ public final class NativeItemTaskSubmissionService {
                 RsiCore.LOGGER.warn(
                         "[RSI-FTBQuests] Reservation exceeds task capacity task={} reserved={} before={} max={}",
                         FtbQuestObjectId.getId(task), reserved, before, task.getMaxProgress());
-                ledger.refundCommittedToEndpoint(token, endpoint, player);
                 return new SubmissionResult(SubmissionStatus.HANDLED,
                         Math.max(0L, task.getMaxProgress() - before));
             }
@@ -287,16 +276,15 @@ public final class NativeItemTaskSubmissionService {
                         "[RSI-FTBQuests] Transaction invariant failed for task {}: reserved={}, accepted={}",
                         FtbQuestObjectId.getId(task), reserved, accepted);
                 if (QuestProgressSettlement.shouldRefundRejectedProgress(accepted)) {
-                    ledger.refundCommittedToEndpoint(token, endpoint, player);
                     return new SubmissionResult(SubmissionStatus.HANDLED,
                             Math.max(0L, task.getMaxProgress() - after));
                 }
                 // 任务已接受部分材料，不能整笔退回。
-                ledger.settleCommitted(token);
+                escrow.settle(entry);
                 return new SubmissionResult(SubmissionStatus.HANDLED,
                         Math.max(0L, task.getMaxProgress() - after));
             }
-            ledger.settleCommitted(token);
+            escrow.settle(entry);
             RsiCore.LOGGER.info(
                     "[RSI-FTBQuests] Settled task={} progress={} -> {} completed={}",
                     FtbQuestObjectId.getId(task), before, after, reachedCompletion);

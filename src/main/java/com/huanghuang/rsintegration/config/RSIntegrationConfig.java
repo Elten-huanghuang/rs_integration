@@ -842,7 +842,7 @@ public final class RSIntegrationConfig {
                         obj -> obj instanceof String string && !string.isBlank());
         LC_QUEST_WALLET = c
                 .comment("FTB 任务读取钱包内容",
-                        "提交 FTB 任务时把钱包里的硬币算作可用材料，并在提交前从钱包补足到玩家背包。")
+                        "提交 FTB 任务时把钱包里的硬币算作可用材料，并在提交时直接从钱包扣除缺少的部分。")
                 .define("enableQuestWalletSource", true);
         c.pop();
 

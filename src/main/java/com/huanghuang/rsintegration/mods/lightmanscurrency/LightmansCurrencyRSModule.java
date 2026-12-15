@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mods.lightmanscurrency;
 
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.feature.ftbquests.QuestWalletSources;
+import com.huanghuang.rsintegration.feature.ftbquests.QuestWallet;
 import com.huanghuang.rsintegration.mods.IModIntegration;
 import com.huanghuang.rsintegration.util.ModIds;
 import net.minecraftforge.common.ForgeConfigSpec;
@@ -42,8 +42,11 @@ public final class LightmansCurrencyRSModule implements IModIntegration {
         if (RSIntegrationConfig.LC_WALLET_COURIER.get()) {
             MinecraftForge.EVENT_BUS.addListener(LightmansCurrencyWalletCourier::onServerTick);
         }
-        if (RSIntegrationConfig.LC_QUEST_WALLET.get()) {
-            QuestWalletSources.register(LightmansCurrencyQuestWalletSource.INSTANCE);
-        }
+        QuestWallet.register(player -> {
+            if (!RSIntegrationConfig.LC_QUEST_WALLET.get()) return null;
+            var wallet = LightmansCurrencyBridge.open(player);
+            return wallet == null ? null : new QuestWallet(wallet.inventory(),
+                    LightmansCurrencyBridge::isCoin, wallet::save);
+        });
     }
 }

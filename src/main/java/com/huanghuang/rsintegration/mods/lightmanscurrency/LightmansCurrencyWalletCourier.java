@@ -3,7 +3,9 @@ package com.huanghuang.rsintegration.mods.lightmanscurrency;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
-import com.huanghuang.rsintegration.storage.StorageOperationResult;
+import com.huanghuang.rsintegration.crafting.recovery.CraftItemRecovery;
+import com.huanghuang.rsintegration.crafting.recovery.MaterialTransferAuditLedger;
+import com.huanghuang.rsintegration.mods.lightmanscurrency.LightmansCurrencyBridge.Wallet;
 import com.huanghuang.rsintegration.storage.service.StorageRestockSupport;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -12,8 +14,10 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.event.TickEvent;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * Lightman's Currency 钱包与 RS 网络之间的自动搬运。
@@ -54,48 +58,39 @@ public final class LightmansCurrencyWalletCourier {
         }
     }
 
-    private static void runForPlayer(ServerPlayer player) {
-        if (!LightmansCurrencyBridge.isAvailable()) return;
-        ItemStack wallet = LightmansCurrencyBridge.getWallet(player);
-        if (wallet.isEmpty()) return;
+    static void runForPlayer(ServerPlayer player) {
+        Wallet wallet = LightmansCurrencyBridge.open(player);
+        if (wallet == null) return;
+        CraftStorageEndpoint endpoint = StorageRestockSupport.resolve(player).orElse(null);
+        if (endpoint == null) return;
 
-        Optional<CraftStorageEndpoint> endpointOptional = StorageRestockSupport.resolve(player);
-        if (endpointOptional.isEmpty()) return;
-        CraftStorageEndpoint endpoint = endpointOptional.get();
+        int budget = RSIntegrationConfig.LC_WALLET_COURIER_MAX_ITEMS.get();
+        int pushed = RSIntegrationConfig.LC_WALLET_PUSH_BACK.get()
+                ? pushBack(player, endpoint, wallet, budget) : 0;
+        if (pushed < 0) return;
 
-        SimpleContainer inventory = LightmansCurrencyBridge.walletInventory(wallet);
-        if (inventory == null) return;
-
-        int budget = Math.max(1, RSIntegrationConfig.LC_WALLET_COURIER_MAX_ITEMS.get());
-        int pushed = 0;
-        int pulled = 0;
-        if (RSIntegrationConfig.LC_WALLET_PUSH_BACK.get()) {
-            pushed = pushBack(player, endpoint, inventory, budget);
-            budget -= pushed;
+        // 钱包写回前，只有网络实际提取的原始栈可用于退款，不能退压缩后的整份快照。
+        List<ItemStack> pending = new ArrayList<>();
+        try {
+            if (budget > pushed) pullCoins(player, endpoint, wallet.inventory(), budget - pushed, pending);
+            if (pending.isEmpty() && pushed == 0) return;
+            if (RSIntegrationConfig.LC_WALLET_SORT.get()) {
+                LightmansCurrencyBridge.sortByValue(wallet.inventory());
+            }
+            if (wallet.save()) pending.clear();
+        } finally {
+            if (!pending.isEmpty()) {
+                var recovery = CraftItemRecovery.get(player.server);
+                for (ItemStack stack : pending) recovery.retain(player.getUUID(), stack);
+            }
         }
-        if (budget > 0) {
-            pulled = pullCoins(player, endpoint, inventory, budget);
-        }
-
-        if (pushed <= 0 && pulled <= 0) return;
-
-        if (RSIntegrationConfig.LC_WALLET_SORT.get()) {
-            LightmansCurrencyBridge.sortByValue(inventory);
-        }
-        inventory.setChanged();
-        LightmansCurrencyBridge.saveWallet(wallet, inventory);
-        LightmansCurrencyBridge.notifyUpdated(player);
-
-        RsiCore.LOGGER.debug("[RSI-Wallet] Player {} courier: wallet->storage={}, storage->wallet={}",
-                player.getName().getString(), pushed, pulled);
     }
 
-    /** 钱包中的回存链物品（默认绿宝石 / 绿宝石块）写入存储网络。 */
-    private static int pushBack(ServerPlayer player, CraftStorageEndpoint endpoint,
-                                SimpleContainer inventory, int budget) {
+    /** 先扣钱包，再执行一次入库。负数表示中止本轮，禁止重放结果不明的写入。 */
+    private static int pushBack(ServerPlayer player, CraftStorageEndpoint endpoint, Wallet wallet, int budget) {
         List<? extends String> chains = RSIntegrationConfig.LC_WALLET_PUSH_BACK_CHAINS.get();
-        if (chains == null || chains.isEmpty()) return 0;
-
+        if (chains.isEmpty()) return 0;
+        SimpleContainer inventory = wallet.inventory();
         int moved = 0;
         for (int slot = 0; slot < inventory.getContainerSize() && moved < budget; slot++) {
             ItemStack stack = inventory.getItem(slot);
@@ -103,33 +98,38 @@ public final class LightmansCurrencyWalletCourier {
             String chain = LightmansCurrencyBridge.chainOf(stack);
             if (chain == null || !chains.contains(chain)) continue;
 
-            int take = Math.min(stack.getCount(), budget - moved);
-            ItemStack request = stack.copyWithCount(take);
-            StorageOperationResult result = endpoint.insert(player, request, false);
-            Optional<ItemStack> remainderOptional = result.remainder();
-            if (remainderOptional.isEmpty()) continue; // 结果不明时保留原物品，避免丢失
-
-            ItemStack remainder = remainderOptional.get();
-            int inserted = take - remainder.getCount();
-            if (inserted <= 0) continue;
-
-            int untouched = stack.getCount() - take;
-            if (remainder.isEmpty()) {
-                if (untouched <= 0) inventory.setItem(slot, ItemStack.EMPTY);
-                else stack.setCount(untouched);
-            } else {
-                remainder.grow(untouched);
-                inventory.setItem(slot, remainder);
+            ItemStack request = stack.split(budget - moved);
+            if (!wallet.save()) return -1;
+            Optional<ItemStack> result;
+            try {
+                result = CraftStorageEndpoint.insertInternal(endpoint, player, request.copy(), false).remainder();
+            } catch (RuntimeException | LinkageError failure) {
+                RsiCore.LOGGER.error("[RSI-Wallet] 钱包回存异常", failure);
+                result = Optional.empty();
             }
-            inventory.setChanged();
-            moved += inserted;
+            if (result.isEmpty()) {
+                var auditId = MaterialTransferAuditLedger.get(player.server).recordUnknownStack(
+                        UUID.randomUUID(), player.getUUID(), request, "钱包回存结果不明，停止自动重试");
+                RsiCore.LOGGER.error("[RSI-Wallet] 回存结果不明，待核对：{}", auditId);
+                return -1;
+            }
+            ItemStack remainder = result.get();
+            moved += request.getCount() - remainder.getCount();
+            if (!remainder.isEmpty()) {
+                inventory.setItem(slot, stack.isEmpty() ? remainder.copy()
+                        : stack.copyWithCount(stack.getCount() + remainder.getCount()));
+                if (!wallet.save()) {
+                    CraftItemRecovery.get(player.server).retain(player.getUUID(), remainder);
+                    return -1;
+                }
+            }
         }
         return moved;
     }
 
     /** 存储网络核心硬币搬入钱包；钱包满时先压缩再继续。 */
-    private static int pullCoins(ServerPlayer player, CraftStorageEndpoint endpoint,
-                                 SimpleContainer inventory, int budget) {
+    private static void pullCoins(ServerPlayer player, CraftStorageEndpoint endpoint,
+                                  SimpleContainer inventory, int budget, List<ItemStack> pending) {
         List<? extends String> excluded = RSIntegrationConfig.LC_WALLET_PULL_EXCLUDED_CHAINS.get();
         List<Item> coins = LightmansCurrencyBridge.collectCoreCoinItems(
                 excluded == null ? List.of() : excluded);
@@ -152,21 +152,20 @@ public final class LightmansCurrencyWalletCourier {
                 int want = Math.min(budget - moved, Math.min(capacity, template.getMaxStackSize()));
                 if (want <= 0) break;
 
-                ItemStack extracted = StorageRestockSupport.extract(endpoint, player, template, want);
+                ItemStack extracted = StorageRestockSupport.extractStackable(endpoint, player, template, want);
                 if (extracted.isEmpty()) break;
 
+                pending.add(extracted);
                 ItemStack remainder = insertIntoContainer(inventory, extracted);
                 moved += extracted.getCount() - remainder.getCount();
                 if (!remainder.isEmpty()) {
-                    // 放不进钱包的余量退回存储网络，不能丢失。
-                    endpoint.insert(player, remainder, false);
-                    break;
+                    // 实际容量发生变化，放弃未落盘的快照，将本批原始提取物全部交给恢复队列。
+                    throw new IllegalStateException("钱包剩余空间不足");
                 }
                 inventory.setChanged();
                 if (extracted.getCount() < want) break;
             }
         }
-        return moved;
     }
 
     private static int capacityFor(SimpleContainer inventory, ItemStack template) {

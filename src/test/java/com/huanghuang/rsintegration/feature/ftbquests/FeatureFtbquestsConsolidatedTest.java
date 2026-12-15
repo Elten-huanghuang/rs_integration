@@ -38,6 +38,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.item.ItemStack;
@@ -61,6 +62,7 @@ import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /** 合并同包小型回归测试，减少碎片测试类数量。 */
@@ -159,6 +161,81 @@ class FeatureFtbquestsConsolidatedTest {
                         .map(stack -> stack.getTag().getString("variant")).toList());
                 assertEquals(12, inventory.getItem(1).getCount());
                 escrow.settle(entry);
+            }
+        }
+
+        @Test
+        void fullInventorySharesOneWalletAndOnlyRefundsUnsettledTasks() {
+            ServerPlayer player = mock(ServerPlayer.class);
+            Inventory inventory = new Inventory(player);
+            for (int i = 0; i < inventory.items.size(); i++) inventory.setItem(i, new ItemStack(Items.STONE, 64));
+            when(player.getInventory()).thenReturn(inventory);
+            var coin = Ingredient.of(Items.EMERALD);
+            var contents = new SimpleContainer(new ItemStack(Items.EMERALD, 7), new ItemStack(Items.EMERALD, 3));
+            List<Integer> writes = new ArrayList<>();
+            var wallet = new QuestWallet(contents, coin::test, () -> writes.add(contents.countItem(Items.EMERALD)));
+            try (var provider = mockStatic(QuestWallet.class, CALLS_REAL_METHODS)) {
+                provider.when(() -> QuestWallet.open(player)).thenReturn(wallet);
+                assertEquals(10L, QuestWallet.mergeAvailable(player, Map.of()).get(StackKey.of(new ItemStack(Items.EMERALD), true)));
+                try (var escrow = new QuestSubmissionEscrow(player, null)) {
+                    assertTrue(escrow.reserve(1, coin, 6));
+                    assertFalse(escrow.reserve(2, coin, 5));
+                    assertTrue(escrow.reserve(2, coin, 4));
+                    assertTrue(writes.isEmpty());
+                    assertTrue(escrow.commit());
+                    var first = escrow.entry(1);
+                    assertEquals(6, escrow.committedStacks(first).get(0).getCount());
+                    escrow.settle(first);
+                }
+                assertEquals(List.of(0, 4), writes);
+                assertEquals(1, contents.getItem(0).getCount());
+                assertEquals(3, contents.getItem(1).getCount());
+                assertTrue(inventory.items.stream().allMatch(stack -> stack.is(Items.STONE) && stack.getCount() == 64));
+            }
+        }
+
+        @Test
+        void spendsUnreservedPersonalCoinsBeforeSharedStorage() {
+            ServerPlayer player = mock(ServerPlayer.class);
+            Inventory inventory = new Inventory(player);
+            inventory.setItem(0, new ItemStack(Items.EMERALD, 4));
+            when(player.getInventory()).thenReturn(inventory);
+            var coin = Ingredient.of(Items.EMERALD);
+            var contents = new SimpleContainer(new ItemStack(Items.EMERALD, 4));
+            var wallet = new QuestWallet(contents, coin::test, () -> true);
+            var network = mock(CraftStorageEndpoint.class);
+            try (var provider = mockStatic(QuestWallet.class, CALLS_REAL_METHODS)) {
+                provider.when(() -> QuestWallet.open(player)).thenReturn(wallet);
+                try (var escrow = new QuestSubmissionEscrow(player, network)) {
+                    assertTrue(escrow.reserve(1, coin, 4));
+                    assertEquals(4, contents.countItem(Items.EMERALD));
+                    assertTrue(escrow.reserve(2, coin, 4));
+                    assertEquals(0, contents.countItem(Items.EMERALD));
+                    assertEquals(4, inventory.countItem(Items.EMERALD));
+                    verifyNoInteractions(network);
+                }
+            }
+        }
+
+        @Test
+        void nativePartialSubmissionMatchesOnlyCoinsAndPreservesNbt() {
+            ServerPlayer player = mock(ServerPlayer.class);
+            when(player.getInventory()).thenReturn(new Inventory(player));
+            var contents = new SimpleContainer(new ItemStack(Items.STONE), variant("wrong", 8), variant("wanted", 2));
+            var wallet = new QuestWallet(contents, stack -> stack.is(Items.IRON_INGOT), () -> true);
+            var filter = new QuestTaskIngredient(stack -> !stack.hasTag()
+                    || "wanted".equals(stack.getTag().getString("variant")), List.of(variant("wanted", 1)));
+            try (var provider = mockStatic(QuestWallet.class, CALLS_REAL_METHODS)) {
+                provider.when(() -> QuestWallet.open(player)).thenReturn(wallet);
+                try (var escrow = new QuestSubmissionEscrow(player, null)) {
+                    assertEquals(2, escrow.reserveNative(1, filter, 5));
+                    assertTrue(escrow.commit());
+                    var entry = escrow.entry(1);
+                    assertTrue(ItemStack.matches(variant("wanted", 2), escrow.committedStacks(entry).get(0)));
+                    escrow.settle(entry);
+                }
+                assertEquals(8, contents.countItem(Items.IRON_INGOT));
+                assertEquals(1, contents.countItem(Items.STONE));
             }
         }
 

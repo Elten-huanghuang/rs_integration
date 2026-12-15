@@ -82,7 +82,6 @@ public final class FtbQuestSubmissionExecutor {
                 int remaining = Math.toIntExact(requirement.remaining());
                 // 展示列表不能完整表达 NBT、标签和自定义条件，扣料必须使用 FTB 原生匹配器。
                 var ingredient = new QuestTaskIngredient(task, List.of(requirement.displayStack()));
-                QuestWalletSources.topUpInventory(player, ingredient::test, remaining);
                 if (!escrow.reserve(FtbQuestObjectId.getId(task), ingredient, remaining)) {
                     RsiCore.LOGGER.warn(
                             "[RSI-FTBQuests] Escrow reservation failed task={} remaining={} display={}",

@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.mods.lightmanscurrency;
 
 import com.huanghuang.rsintegration.core.RsiCore;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
 import net.minecraft.world.SimpleContainer;
@@ -14,6 +15,7 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Lightman's Currency 钱包与硬币链的反射适配层。
@@ -97,7 +99,7 @@ public final class LightmansCurrencyBridge {
         }
     }
 
-    /** 钱包容器快照；写入后必须调用 {@link #saveWallet} 落回钱包物品 NBT。 */
+    /** 钱包容器快照；写入后必须调用 {@link Wallet#save} 落回钱包物品 NBT。 */
     public static SimpleContainer walletInventory(ItemStack wallet) {
         if (!isAvailable() || wallet.isEmpty()) return null;
         try {
@@ -108,12 +110,42 @@ public final class LightmansCurrencyBridge {
         }
     }
 
-    public static void saveWallet(ItemStack wallet, SimpleContainer inventory) {
-        if (!isAvailable() || wallet.isEmpty() || inventory == null) return;
-        try {
-            putWalletInventory.invoke(null, wallet, inventory);
-        } catch (Throwable failure) {
-            RsiCore.LOGGER.debug("[RSI-Wallet] Could not persist wallet contents: {}", failure.toString());
+    static Wallet open(ServerPlayer player) {
+        ItemStack wallet = getWallet(player);
+        SimpleContainer contents = walletInventory(wallet);
+        return contents == null ? null : new Wallet(player, wallet, contents);
+    }
+
+    static final class Wallet {
+        private final ServerPlayer player;
+        private final ItemStack wallet;
+        private final SimpleContainer inventory;
+        private CompoundTag expected;
+
+        private Wallet(ServerPlayer player, ItemStack wallet, SimpleContainer inventory) {
+            this.player = player;
+            this.wallet = wallet;
+            this.inventory = inventory;
+            this.expected = wallet.getTag() == null ? null : wallet.getTag().copy();
+        }
+
+        SimpleContainer inventory() { return inventory; }
+
+        /** 先在副本上序列化；换装、外部写入或反射失败都不能覆盖玩家当前的钱包。 */
+        boolean save() {
+            try {
+                ItemStack staged = wallet.copy();
+                putWalletInventory.invoke(null, staged, inventory);
+                if (wallet != getWallet(player) || wallet.isEmpty() || staged.getTag() == null
+                        || !Objects.equals(expected, wallet.getTag())) return false;
+                expected = staged.getTag().copy();
+                wallet.setTag(staged.getTag());
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
+                RsiCore.LOGGER.error("[RSI-Wallet] 钱包写入失败", failure);
+                return false;
+            }
+            notifyUpdated(player);
+            return true;
         }
     }
 
