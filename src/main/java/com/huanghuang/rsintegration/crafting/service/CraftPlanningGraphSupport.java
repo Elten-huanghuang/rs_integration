@@ -83,11 +83,17 @@ public final class CraftPlanningGraphSupport {
     public static BindingAwareGraph scopedBindingAwareGraph(
             ServerPlayer player, ImmutableRecipeGraph graph, ResourceLocation targetRecipeId,
             boolean inferMode, boolean preview) {
+        return scopedBindingAwareGraph(player, graph, targetRecipeId, inferMode, preview, false);
+    }
+
+    public static BindingAwareGraph scopedBindingAwareGraph(
+            ServerPlayer player, ImmutableRecipeGraph graph, ResourceLocation targetRecipeId,
+            boolean inferMode, boolean preview, boolean skipRootResolution) {
         ImmutableRecipeGraph scoped =
                 ImmutableRecipeGraphProjector.restrictToDependencies(graph, targetRecipeId);
         if (scoped.recipesById().values().stream().noneMatch(
                 CraftPlanningGraphSupport::hasContextualInputs)) {
-            return bindingAwareGraph(player, scoped, targetRecipeId, preview);
+            return bindingAwareGraph(player, scoped, targetRecipeId, preview, skipRootResolution);
         }
         Set<ResourceLocation> unsupported = new HashSet<>();
         ImmutableRecipeGraph contextual =
@@ -118,7 +124,8 @@ public final class CraftPlanningGraphSupport {
                             }
                             return List.copyOf(inputs);
                         });
-        BindingAwareGraph filtered = bindingAwareGraph(player, contextual, targetRecipeId, preview);
+        BindingAwareGraph filtered = bindingAwareGraph(player, contextual, targetRecipeId, preview,
+                skipRootResolution);
         boolean requiresTyped = unsupported.stream()
                 .anyMatch(filtered.graph().recipesById()::containsKey);
         return filtered.withGraph(filtered.graph(), requiresTyped);
@@ -126,7 +133,14 @@ public final class CraftPlanningGraphSupport {
 
     public static BindingAwareGraph bindingAwareGraph(
             ServerPlayer player, ImmutableRecipeGraph graph, ResourceLocation rootId, boolean preview) {
-        PreviewBindingCapture capture = bindingCapture(player, graph, false, rootId, preview);
+        return bindingAwareGraph(player, graph, rootId, preview, false);
+    }
+
+    private static BindingAwareGraph bindingAwareGraph(
+            ServerPlayer player, ImmutableRecipeGraph graph, ResourceLocation rootId, boolean preview,
+            boolean skipRootResolution) {
+        PreviewBindingCapture capture = bindingCapture(player, graph, false, rootId, preview,
+                skipRootResolution);
         capture.advance(() -> true);
         return capture.result();
     }
@@ -134,6 +148,12 @@ public final class CraftPlanningGraphSupport {
     public static PreviewBindingCapture bindingCapture(
             ServerPlayer player, ImmutableRecipeGraph graph, boolean requireIdleMachine,
             @Nullable ResourceLocation rootId, boolean preview) {
+        return bindingCapture(player, graph, requireIdleMachine, rootId, preview, false);
+    }
+
+    private static PreviewBindingCapture bindingCapture(
+            ServerPlayer player, ImmutableRecipeGraph graph, boolean requireIdleMachine,
+            @Nullable ResourceLocation rootId, boolean preview, boolean skipRootResolution) {
         boolean restrictIntermediates = !preview && !CraftExecutionPolicy.allowsMachineDependencies();
         Map<ResourceLocation, Optional<Recipe<?>>> recipes = new HashMap<>();
         Function<ResourceLocation, Recipe<?>> resolve = recipeId ->
@@ -142,12 +162,14 @@ public final class CraftPlanningGraphSupport {
                                 CraftRecipeResolver.resolve(player.serverLevel(), id)))
                         .orElse(null);
         return new PreviewBindingCapture(graph, node -> {
+            if (skipRootResolution && node.recipeId().equals(rootId)) return true;
             if (restrictIntermediates && !node.recipeId().equals(rootId)
                     && !ModType.GENERIC.id().equals(node.modTypeId())) return false;
             Recipe<?> recipe = resolve.apply(node.recipeId());
             return recipe == null
                     || CraftMachineBindingSupport.isRecipeAvailableForPlanning(player, recipe);
         }, node -> {
+            if (skipRootResolution && node.recipeId().equals(rootId)) return true;
             ModType type = ModType.byId(node.modTypeId());
             if (!CraftExecutionPolicy.requiresBoundMachine(type)) return true;
             Recipe<?> recipe = resolve.apply(node.recipeId());

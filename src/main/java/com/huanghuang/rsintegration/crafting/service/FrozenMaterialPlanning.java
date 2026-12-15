@@ -100,7 +100,8 @@ public final class FrozenMaterialPlanning {
         var lookup = player == null ? null : CraftPlanningGraphSupport.stockDependencyLookup(player, available, captureBudget);
         var scoped = ImmutableRecipeGraphProjector.captureDynamicTarget(graph, root, List.of(), captureBudget, lookup);
         if (player != null) {
-            var bound = CraftPlanningGraphSupport.scopedBindingAwareGraph(player, scoped, ROOT, false);
+            var bound = CraftPlanningGraphSupport.scopedBindingAwareGraph(
+                    player, scoped, ROOT, false, false, true);
             if (bound.hasUnfrozenInputs()) throw new UnsupportedInput();
             scoped = LockedRecipeProjection.freeze(player, bound.graph(), ROOT, true, locks);
         }

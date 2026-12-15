@@ -204,11 +204,18 @@ public final class CraftingPlanScreen extends Screen {
     public String getRecipeId() { return plan.recipeId(); }
     public long activeRequestId() { return responseRequests.activeRequestId(); }
 
+    private boolean usesLiveInventory() {
+        return !VirtualPlanTargetHooks.isRegistered(ResourceLocation.tryParse(plan.recipeId()));
+    }
+
     public void updateInventory(PlanInventoryUpdatePacket packet) {
         var state = inventoryWatch.accept(packet);
         if (state == null) return;
         if (state.status() == PreviewInventoryModel.Status.QUOTE_CHANGED && externalRequest == null && !responseRequests.waitingForPreview()) {
-            inventoryWatch.close(); refreshPlan(); return;
+            ResourceLocation recipeId = ResourceLocation.tryParse(plan.recipeId());
+            if (!VirtualPlanTargetHooks.isRegistered(recipeId)) {
+                inventoryWatch.close(); refreshPlan(); return;
+            }
         }
         this.plan = state.view();
         for (IngredientKey k : state.changed()) {
@@ -729,7 +736,8 @@ public final class CraftingPlanScreen extends Screen {
 
     @Override public void tick() {
         super.tick();
-        inventoryWatch.tick(plan, responseRequests.activeRequestId(), externalRequest == null && !responseRequests.waitingForPreview());
+        inventoryWatch.tick(plan, responseRequests.activeRequestId(),
+                usesLiveInventory() && externalRequest == null && !responseRequests.waitingForPreview());
         if (repeatCountBox != null) repeatCountBox.tick();
         if (workspaceSearch != null) workspaceSearch.tick();
         if (detailsPanel != null) detailsPanel.tick();
