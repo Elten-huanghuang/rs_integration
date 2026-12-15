@@ -3,6 +3,7 @@ package com.huanghuang.rsintegration.mods.jei.client;
 import com.huanghuang.rsintegration.mods.vanilla.brewing.VanillaBrewingCatalog;
 import com.huanghuang.rsintegration.reflection.probes.FAReflection;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
+import mezz.jei.api.gui.IRecipeLayoutDrawable;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.Registry;
 import net.minecraft.resources.ResourceKey;
@@ -18,9 +19,11 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.withSettings;
 
 class JeiRecipeIdentityTest extends BootstrapTest {
     public record BrewingDisplay(Object primary, ItemStack input, ItemStack reagent, ItemStack output) {
@@ -93,5 +96,57 @@ class JeiRecipeIdentityTest extends BootstrapTest {
                 .toList();
         when(registry.entrySet()).thenReturn(Set.copyOf(entries));
         return registry;
+    }
+
+    public static final class BrokenPrimaryLayoutWrapper {
+        private final boolean throwFirst;
+        private final IRecipeLayoutDrawable<?> fallback;
+
+        BrokenPrimaryLayoutWrapper(boolean throwFirst, IRecipeLayoutDrawable<?> fallback) {
+            this.throwFirst = throwFirst;
+            this.fallback = fallback;
+        }
+
+        public Object getRecipeLayout() {
+            if (throwFirst) throw new IllegalStateException("主访问器失败");
+            return "not-a-drawable";
+        }
+
+        public IRecipeLayoutDrawable<?> recipeLayout() {
+            return fallback;
+        }
+    }
+
+    abstract static class ParentRecipeLayout implements IRecipeLayoutDrawable<Object> {
+        @SuppressWarnings("unused")
+        private final Object recipe;
+
+        ParentRecipeLayout(Object recipe) {
+            this.recipe = recipe;
+        }
+
+        @Override public Object getRecipe() { return null; }
+    }
+
+    abstract static class ShadowingRecipeLayout extends ParentRecipeLayout {
+        @SuppressWarnings("unused")
+        private final Object recipe = null;
+
+        ShadowingRecipeLayout(Object parentRecipe) {
+            super(parentRecipe);
+        }
+    }
+
+    @Test void layoutAccessorFallsBackToSecondMethodWhenFirstFailsOrReturnsWrongType() {
+        IRecipeLayoutDrawable<?> drawable = mock(IRecipeLayoutDrawable.class);
+        assertEquals(drawable, JeiRecipeLayoutAccess.getRecipeLayout(new BrokenPrimaryLayoutWrapper(true, drawable)));
+        assertEquals(drawable, JeiRecipeLayoutAccess.getRecipeLayout(new BrokenPrimaryLayoutWrapper(false, drawable)));
+    }
+
+    @Test void recipeFieldFallsBackToSuperclassWhenSubclassShadowsWithNull() {
+        Object expected = new Object();
+        ShadowingRecipeLayout layout = mock(ShadowingRecipeLayout.class,
+                withSettings().useConstructor(expected).defaultAnswer(CALLS_REAL_METHODS));
+        assertEquals(expected, JeiRecipeLayoutAccess.getRecipeFromLayout(layout));
     }
 }

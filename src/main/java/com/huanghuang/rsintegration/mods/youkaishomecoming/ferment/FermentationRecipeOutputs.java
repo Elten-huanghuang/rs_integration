@@ -1,8 +1,8 @@
 package com.huanghuang.rsintegration.mods.youkaishomecoming.ferment;
 
 import com.huanghuang.rsintegration.reflection.probes.YHKReflection;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
@@ -15,8 +15,40 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Shared production semantics for YHK fermentation recipes. */
+/** 妖怪归家发酵配方的共享产出与输入流体容器语义。 */
 public final class FermentationRecipeOutputs {
+    private static final ClassValue<RecipeAccessor> RECIPE_ACCESSORS = new ClassValue<>() {
+        @Override
+        protected RecipeAccessor computeValue(Class<?> type) {
+            return new RecipeAccessor(
+                    findFieldUp(type, "ingredients"),
+                    findFieldUp(type, "results"),
+                    findFieldUp(type, "inputFluid"),
+                    findFieldUp(type, "outputFluid"),
+                    findPublicMethod(type, "isSimple"));
+        }
+    };
+
+    private static final ClassValue<Field> YH_FLUID_TYPE_FIELD = new ClassValue<>() {
+        @Override
+        protected Field computeValue(Class<?> type) {
+            try {
+                return type.getField("type");
+            } catch (NoSuchFieldException ignored) {
+                return null;
+            }
+        }
+    };
+
+    private static final ClassValue<FluidHolderAccessor> FLUID_HOLDER_ACCESSORS = new ClassValue<>() {
+        @Override
+        protected FluidHolderAccessor computeValue(Class<?> type) {
+            return new FluidHolderAccessor(
+                    findPublicMethod(type, "amount"),
+                    findPublicMethod(type, "asStack", int.class),
+                    findPublicMethod(type, "getContainer"));
+        }
+    };
 
     private FermentationRecipeOutputs() {}
 
@@ -33,7 +65,7 @@ public final class FermentationRecipeOutputs {
         }
     }
 
-    /** Item representation of a recipe's non-water input fluid. */
+    /** 配方非水输入流体对应的物品容器表示。 */
     public record FluidMaterial(FluidStack fluid, ItemStack filledContainers,
                                 ItemStack emptyContainers, boolean supported) {
         public FluidMaterial {
@@ -57,13 +89,11 @@ public final class FermentationRecipeOutputs {
     }
 
     /**
-     * Converts the recipe's input fluid into the filled item containers that
-     * recursive crafting can reserve. Water keeps the legacy tank-fill path;
-     * YHK fluids use their native holder API, and ordinary Forge fluids fall
-     * back to buckets when the amount is an exact bucket multiple.
+     * 将配方输入流体转换为递归合成可预留的满容器物品。
+     * 水保持原有注水逻辑；妖怪归家流体走原生 holder 接口，普通 Forge 流体按整桶换算。
      */
     public static FluidMaterial inputFluidMaterial(Recipe<?> recipe) {
-        return fluidMaterial(readFluidField(recipe, "inputFluid"));
+        return fluidMaterial(readFluidField(recipe, true));
     }
 
     static FluidMaterial fluidMaterial(FluidStack fluid) {
@@ -72,9 +102,7 @@ public final class FermentationRecipeOutputs {
             return new FluidMaterial(fluid, ItemStack.EMPTY, ItemStack.EMPTY, true);
         }
 
-        // Keep ordinary Forge fluids independent from YHK's reflection probe.
-        // Besides being cheaper, this lets standard bucket fluids work in
-        // environments where Youkai's Homecoming is not loaded.
+        // 普通 Forge 流体不依赖妖怪归家反射探针，未安装该模组时也能按标准桶换算。
         int buckets = exactContainerCount(fluid.getAmount(), 1000);
         Item bucket = fluid.getFluid().getBucket();
         if (buckets > 0 && bucket != Items.AIR) {
@@ -85,27 +113,27 @@ public final class FermentationRecipeOutputs {
         if (YHKReflection.yhFluidClass != null
                 && YHKReflection.yhFluidClass.isInstance(fluid.getFluid())) {
             try {
-                Field typeField = YHKReflection.yhFluidClass.getField("type");
+                Field typeField = YH_FLUID_TYPE_FIELD.get(YHKReflection.yhFluidClass);
+                if (typeField == null) return unsupportedFluid(fluid);
                 Object holder = typeField.get(fluid.getFluid());
                 if (holder == null || YHKReflection.yhFluidHolderClass == null
                         || !YHKReflection.yhFluidHolderClass.isInstance(holder)) {
                     return unsupportedFluid(fluid);
                 }
-                Method amountMethod = YHKReflection.yhFluidHolderClass.getMethod("amount");
-                Method asStackMethod = YHKReflection.yhFluidHolderClass.getMethod(
-                        "asStack", int.class);
-                Method containerMethod = YHKReflection.yhFluidHolderClass.getMethod(
-                        "getContainer");
-                int perContainer = (int) amountMethod.invoke(holder);
+                FluidHolderAccessor accessor = FLUID_HOLDER_ACCESSORS.get(YHKReflection.yhFluidHolderClass);
+                if (accessor.amount() == null || accessor.asStack() == null || accessor.getContainer() == null) {
+                    return unsupportedFluid(fluid);
+                }
+                int perContainer = (int) accessor.amount().invoke(holder);
                 int count = exactContainerCount(fluid.getAmount(), perContainer);
                 if (count <= 0) return unsupportedFluid(fluid);
 
-                Object filledValue = asStackMethod.invoke(holder, count);
+                Object filledValue = accessor.asStack().invoke(holder, count);
                 if (!(filledValue instanceof ItemStack filled) || filled.isEmpty()) {
                     return unsupportedFluid(fluid);
                 }
                 ItemStack empty = ItemStack.EMPTY;
-                Object containerValue = containerMethod.invoke(holder);
+                Object containerValue = accessor.getContainer().invoke(holder);
                 if (containerValue instanceof Item container && container != Items.AIR) {
                     empty = new ItemStack(container, count);
                 }
@@ -126,9 +154,10 @@ public final class FermentationRecipeOutputs {
     }
 
     public static int effectiveIngredientCount(Recipe<?> recipe) {
-        Field field = findFieldUp(recipe.getClass(), "ingredients");
-        if (field == null) return 0;
+        if (recipe == null) return 0;
         try {
+            Field field = RECIPE_ACCESSORS.get(recipe.getClass()).ingredients();
+            if (field == null) return 0;
             field.setAccessible(true);
             Object value = field.get(recipe);
             if (!(value instanceof List<?> list)) return 0;
@@ -170,9 +199,10 @@ public final class FermentationRecipeOutputs {
     }
 
     public static List<ItemStack> readResults(Recipe<?> recipe) {
-        Field field = findFieldUp(recipe.getClass(), "results");
-        if (field == null) return List.of();
+        if (recipe == null) return List.of();
         try {
+            Field field = RECIPE_ACCESSORS.get(recipe.getClass()).results();
+            if (field == null) return List.of();
             field.setAccessible(true);
             Object value = field.get(recipe);
             if (!(value instanceof List<?> list)) return List.of();
@@ -187,8 +217,10 @@ public final class FermentationRecipeOutputs {
     }
 
     public static boolean isSimple(Recipe<?> recipe) {
+        if (recipe == null) return false;
         try {
-            Method method = recipe.getClass().getMethod("isSimple");
+            Method method = RECIPE_ACCESSORS.get(recipe.getClass()).isSimple();
+            if (method == null) return false;
             Object value = method.invoke(recipe);
             return value instanceof Boolean simple && simple;
         } catch (Exception ignored) {
@@ -197,7 +229,7 @@ public final class FermentationRecipeOutputs {
     }
 
     private static ItemStack readFluidResult(Recipe<?> recipe) {
-        FluidStack fluid = readFluidField(recipe, "outputFluid");
+        FluidStack fluid = readFluidField(recipe, false);
         if (fluid.isEmpty() || YHKReflection.yhFluidClass == null
                 || YHKReflection.yhFluidHolderClass == null) return ItemStack.EMPTY;
         try {
@@ -205,19 +237,20 @@ public final class FermentationRecipeOutputs {
                 return ItemStack.EMPTY;
             }
 
-            Field typeField = YHKReflection.yhFluidClass.getField("type");
+            Field typeField = YH_FLUID_TYPE_FIELD.get(YHKReflection.yhFluidClass);
+            if (typeField == null) return ItemStack.EMPTY;
             Object holder = typeField.get(fluid.getFluid());
             if (holder == null || !YHKReflection.yhFluidHolderClass.isInstance(holder)) {
                 return ItemStack.EMPTY;
             }
-            Method amountMethod = YHKReflection.yhFluidHolderClass.getMethod("amount");
-            Method asStackMethod = YHKReflection.yhFluidHolderClass.getMethod("asStack", int.class);
-            Object amountValue = amountMethod.invoke(holder);
+            FluidHolderAccessor accessor = FLUID_HOLDER_ACCESSORS.get(YHKReflection.yhFluidHolderClass);
+            if (accessor.amount() == null || accessor.asStack() == null) return ItemStack.EMPTY;
+            Object amountValue = accessor.amount().invoke(holder);
             if (!(amountValue instanceof Integer amount) || amount <= 0
                     || fluid.getAmount() <= 0 || fluid.getAmount() % amount != 0) {
                 return ItemStack.EMPTY;
             }
-            Object result = asStackMethod.invoke(holder, fluid.getAmount() / amount);
+            Object result = accessor.asStack().invoke(holder, fluid.getAmount() / amount);
             return result instanceof ItemStack stack && !stack.isEmpty()
                     ? stack.copy() : ItemStack.EMPTY;
         } catch (Exception ignored) {
@@ -225,11 +258,12 @@ public final class FermentationRecipeOutputs {
         }
     }
 
-    private static FluidStack readFluidField(Recipe<?> recipe, String fieldName) {
+    private static FluidStack readFluidField(Recipe<?> recipe, boolean input) {
         if (recipe == null) return FluidStack.EMPTY;
-        Field field = findFieldUp(recipe.getClass(), fieldName);
-        if (field == null) return FluidStack.EMPTY;
         try {
+            RecipeAccessor accessor = RECIPE_ACCESSORS.get(recipe.getClass());
+            Field field = input ? accessor.inputFluid() : accessor.outputFluid();
+            if (field == null) return FluidStack.EMPTY;
             field.setAccessible(true);
             Object value = field.get(recipe);
             return value instanceof FluidStack fluid ? fluid.copy() : FluidStack.EMPTY;
@@ -268,8 +302,31 @@ public final class FermentationRecipeOutputs {
                 return scan.getDeclaredField(name);
             } catch (NoSuchFieldException ignored) {
                 scan = scan.getSuperclass();
+            } catch (RuntimeException ignored) {
+                return null;
             }
         }
         return null;
     }
+
+    @Nullable
+    private static Method findPublicMethod(Class<?> type, String name, Class<?>... params) {
+        try {
+            return type.getMethod(name, params);
+        } catch (NoSuchMethodException | RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    private record RecipeAccessor(
+            @Nullable Field ingredients,
+            @Nullable Field results,
+            @Nullable Field inputFluid,
+            @Nullable Field outputFluid,
+            @Nullable Method isSimple) {}
+
+    private record FluidHolderAccessor(
+            @Nullable Method amount,
+            @Nullable Method asStack,
+            @Nullable Method getContainer) {}
 }

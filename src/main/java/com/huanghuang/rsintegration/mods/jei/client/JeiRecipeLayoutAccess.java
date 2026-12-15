@@ -13,26 +13,78 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Recipe;
 
+import javax.annotation.Nullable;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import javax.annotation.Nullable;
 
 /** 兼容新旧 JEI 布局访问器，并读取配方对象和当前显示槽。 */
 final class JeiRecipeLayoutAccess {
+    private static final ResourceLocation FA_HEPHAESTUS_SMITHING_UID =
+            new ResourceLocation(ModIds.FORBIDDEN_ARCANUS, "hephaestus_smithing");
+    private static final String[] LAYOUT_METHOD_NAMES = {"getRecipeLayout", "recipeLayout"};
+
+    private static final ClassValue<List<Method>> LAYOUT_ACCESSORS = new ClassValue<>() {
+        @Override
+        protected List<Method> computeValue(Class<?> type) {
+            List<Method> methods = new ArrayList<>(LAYOUT_METHOD_NAMES.length);
+            for (String methodName : LAYOUT_METHOD_NAMES) {
+                try {
+                    methods.add(type.getMethod(methodName));
+                } catch (NoSuchMethodException | RuntimeException ignored) {
+                }
+            }
+            return List.copyOf(methods);
+        }
+    };
+
+    private static final ClassValue<List<Field>> RECIPE_FIELDS = new ClassValue<>() {
+        @Override
+        protected List<Field> computeValue(Class<?> type) {
+            List<Field> fields = new ArrayList<>();
+            for (Class<?> scan = type; scan != null; scan = scan.getSuperclass()) {
+                try {
+                    fields.add(scan.getDeclaredField("recipe"));
+                } catch (NoSuchFieldException ignored) {
+                } catch (RuntimeException ignored) {
+                    break;
+                }
+            }
+            return List.copyOf(fields);
+        }
+    };
+
+    private static final ClassValue<Field> INITIAL_RECIPES_FIELD = new ClassValue<>() {
+        @Override
+        protected Field computeValue(Class<?> type) {
+            for (Class<?> scan = type; scan != null; scan = scan.getSuperclass()) {
+                try {
+                    return scan.getDeclaredField("initialRecipes");
+                } catch (NoSuchFieldException ignored) {
+                } catch (RuntimeException ignored) {
+                    return null;
+                }
+            }
+            return null;
+        }
+    };
+
     private JeiRecipeLayoutAccess() {}
 
     static IRecipeLayoutDrawable<?> getRecipeLayout(Object layout) {
         if (layout == null) return null;
-        for (String methodName : new String[]{"getRecipeLayout", "recipeLayout"}) {
-            try {
-                Method method = layout.getClass().getMethod(methodName);
-                Object result = method.invoke(layout);
-                if (result instanceof IRecipeLayoutDrawable<?> drawable) return drawable;
-            } catch (ReflectiveOperationException ignored) {
-                // JEI 15.49 renamed the accessor; try the other supported name.
+        try {
+            for (Method method : LAYOUT_ACCESSORS.get(layout.getClass())) {
+                try {
+                    Object result = method.invoke(layout);
+                    if (result instanceof IRecipeLayoutDrawable<?> drawable) return drawable;
+                } catch (ReflectiveOperationException ignored) {
+                    // 按候选顺序继续尝试下一个受支持的布局访问方法。
+                }
             }
+        } catch (RuntimeException ignored) {
         }
         RsiCore.LOGGER.warn("[RSI-JEI-Mixin] Unsupported recipe layout wrapper: {}",
                 layout.getClass().getName());
@@ -45,33 +97,25 @@ final class JeiRecipeLayoutAccess {
             Object recipe = layout.getRecipe();
             if (recipe != null) return recipe;
         } catch (Throwable e) {
-            // A few optional JEI integrations ship layouts compiled against a
-            // different API revision. Keep the rest of JEI usable, but retain
-            // the exception so the incompatibility is diagnosable.
+            // 部分可选 JEI 扩展针对不同 API 版本编译，记录异常但不中断其余页面。
             RsiCore.LOGGER.warn("[RSI-JEI-Mixin] getRecipe() failed: layoutClass={} category={} error={}",
                     layout.getClass().getName(), safeCategoryUid(layout), e.toString());
         }
 
-        // JEI's public implementation stores the recipe in a private field.
-        // This fallback covers wrapper layouts which accidentally return null
-        // from the interface method while still retaining the delegate.
-        for (Class<?> type = layout.getClass(); type != null; type = type.getSuperclass()) {
-            try {
-                Field field = type.getDeclaredField("recipe");
+        // 部分包装布局的 getRecipe() 会返回 null，沿整条父类链逐个尝试读取底层私有 recipe 字段。
+        try {
+            for (Field field : RECIPE_FIELDS.get(layout.getClass())) {
                 field.setAccessible(true);
                 Object recipe = field.get(layout);
                 if (recipe != null) {
                     RsiCore.LOGGER.debug("[RSI-JEI-Mixin] recovered recipe from {}.recipe (layoutClass={})",
-                            type.getName(), layout.getClass().getName());
+                            field.getDeclaringClass().getName(), layout.getClass().getName());
                     return recipe;
                 }
-            } catch (NoSuchFieldException ignored) {
-                // Continue through the superclass chain.
-            } catch (Throwable e) {
-                RsiCore.LOGGER.debug("[RSI-JEI-Mixin] recipe field probe failed: layoutClass={}",
-                        layout.getClass().getName(), e);
-                break;
             }
+        } catch (Throwable e) {
+            RsiCore.LOGGER.debug("[RSI-JEI-Mixin] recipe field probe failed: layoutClass={}",
+                    layout.getClass().getName(), e);
         }
 
         Object recovered = recoverLycheeRecipe(layout);
@@ -85,25 +129,13 @@ final class JeiRecipeLayoutAccess {
         return null;
     }
 
-    /**
-     * Lychee 5.1 keeps the category's source list in {@code initialRecipes}.
-     * On affected JEI/Lychee combinations the drawable loses its recipe
-     * reference, but the category and rendered output remain available. Use
-     * that data to recover the supported recipe by its output stack.
-     */
+    /** Lychee 5.1 在部分 JEI 组合下会丢失 drawable 上的配方引用，兜底从分类的 initialRecipes 按产物匹配。 */
     private static Object recoverLycheeRecipe(IRecipeLayoutDrawable<?> layout) {
         String category = safeCategoryUid(layout);
         if (category == null || !category.startsWith("lychee:item_inside/")) return null;
         try {
             Object recipeCategory = layout.getRecipeCategory();
-            Field field = null;
-            for (Class<?> type = recipeCategory.getClass(); type != null && field == null; type = type.getSuperclass()) {
-                try {
-                    field = type.getDeclaredField("initialRecipes");
-                } catch (NoSuchFieldException ignored) {
-                    // Continue through Lychee's category hierarchy.
-                }
-            }
+            Field field = INITIAL_RECIPES_FIELD.get(recipeCategory.getClass());
             if (field == null) return null;
             field.setAccessible(true);
             Object raw = field.get(recipeCategory);
@@ -142,18 +174,12 @@ final class JeiRecipeLayoutAccess {
     static String safeCategoryUid(IRecipeLayoutDrawable<?> layout) {
         try {
             return layout.getRecipeCategory().getRecipeType().getUid().toString();
-        } catch (Exception e) { return "?"; }
+        } catch (Exception e) {
+            return "?";
+        }
     }
 
-    private static final ResourceLocation FA_HEPHAESTUS_SMITHING_UID =
-            new ResourceLocation(ModIds.FORBIDDEN_ARCANUS, "hephaestus_smithing");
-
-    /**
-     * Extracts the first OUTPUT slot's displayed stack from a JEI recipe layout.
-     * Used to capture NBT-variant outputs that share one recipe id — e.g. WR
-     * arcane iterator enchant recipes render the leveled book ("Curse II") in the
-     * output slot even though the recipe declares no static output.
-     */
+    /** 提取 JEI 配方布局中首个 OUTPUT 槽的展示物品，用于捕获共享配方 ID 的动态 NBT 变体产物。 */
     static ItemStack extractOutputStack(IRecipeLayoutDrawable<?> recipeLayout) {
         try {
             IRecipeSlotsView slotsView = recipeLayout.getRecipeSlotsView();
@@ -169,40 +195,27 @@ final class JeiRecipeLayoutAccess {
     }
 
     @Nullable
-    private static ItemStack extractFirstDisplayedInput(
-            IRecipeLayoutDrawable<?> recipeLayout
-    ) {
+    private static ItemStack extractFirstDisplayedInput(IRecipeLayoutDrawable<?> recipeLayout) {
         try {
-            IRecipeSlotsView slotsView =
-                    recipeLayout.getRecipeSlotsView();
-            for (IRecipeSlotView slot : slotsView.getSlotViews(
-                    RecipeIngredientRole.INPUT)) {
-                ItemStack displayed = slot.getDisplayedItemStack()
-                        .orElse(null);
+            IRecipeSlotsView slotsView = recipeLayout.getRecipeSlotsView();
+            for (IRecipeSlotView slot : slotsView.getSlotViews(RecipeIngredientRole.INPUT)) {
+                ItemStack displayed = slot.getDisplayedItemStack().orElse(null);
                 if (displayed != null && !displayed.isEmpty()) {
                     return displayed.copy();
                 }
             }
             return null;
         } catch (RuntimeException failure) {
-            RsiCore.LOGGER.debug(
-                    "[RSI-JEI] Failed to extract displayed input",
-                    failure
-            );
+            RsiCore.LOGGER.debug("[RSI-JEI] Failed to extract displayed input", failure);
             return null;
         }
     }
 
     @Nullable
-    static ItemStack extractResolverDisplayedInput(
-            IRecipeLayoutDrawable<?> recipeLayout
-    ) {
+    static ItemStack extractResolverDisplayedInput(IRecipeLayoutDrawable<?> recipeLayout) {
         try {
-            IRecipeSlotsView slotsView =
-                    recipeLayout.getRecipeSlotsView();
-            for (String slotName : List.of(
-                    "itemIn", "input", "base", "reagent"
-            )) {
+            IRecipeSlotsView slotsView = recipeLayout.getRecipeSlotsView();
+            for (String slotName : List.of("itemIn", "input", "base", "reagent")) {
                 ItemStack displayed = slotsView.findSlotByName(slotName)
                         .flatMap(IRecipeSlotView::getDisplayedItemStack)
                         .orElse(null);
@@ -211,30 +224,20 @@ final class JeiRecipeLayoutAccess {
                 }
             }
         } catch (RuntimeException failure) {
-            RsiCore.LOGGER.debug(
-                    "[RSI-JEI] Failed to extract named resolver input",
-                    failure
-            );
+            RsiCore.LOGGER.debug("[RSI-JEI] Failed to extract named resolver input", failure);
         }
         return extractFirstDisplayedInput(recipeLayout);
     }
 
     /**
-     * Extracts the specific base item displayed in JEI for an FA
-     * smithing recipe.  Two layouts exist:
-     * <ul>
-     *   <li>{@code hephaestus_smithing} — FA's own category; the
-     *       {@code mainIngredient} is the <b>first</b> INPUT slot (index 0).</li>
-     *   <li>{@code minecraft:smithing} — synthetic {@code SmithingTransformRecipe};
-     *       standard vanilla layout: template(0), <b>base(1)</b>, addition(2).</li>
-     * </ul>
+     * 提取禁忌魔法锻造配方在 JEI 中展示的具体底材：
+     * hephaestus_smithing 分类主材位于输入槽 0；原版 smithing 分类底材优先按 "base" 槽名或输入槽 1 读取。
      */
     static ItemStack extractFaSmithingBaseItem(IRecipeLayoutDrawable<?> recipeLayout) {
         try {
             IRecipeSlotsView slotsView = recipeLayout.getRecipeSlotsView();
             ResourceLocation uid = recipeLayout.getRecipeCategory().getRecipeType().getUid();
 
-            // FA hephaestus_smithing: mainIngredient is INPUT slot 0
             if (FA_HEPHAESTUS_SMITHING_UID.equals(uid)) {
                 var inputSlots = slotsView.getSlotViews(RecipeIngredientRole.INPUT);
                 if (!inputSlots.isEmpty()) {
@@ -242,8 +245,6 @@ final class JeiRecipeLayoutAccess {
                 }
             }
 
-            // Vanilla smithing: standard layout template/base/addition
-            // Named "base" slot first, then index 1
             Optional<IRecipeSlotView> named = slotsView.findSlotByName("base");
             if (named.isPresent()) {
                 return named.get().getDisplayedItemStack().orElse(null);

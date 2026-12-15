@@ -1,30 +1,39 @@
 package com.huanghuang.rsintegration.machine;
 
-import com.huanghuang.rsintegration.util.Reflect;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.Level;
 import com.huanghuang.rsintegration.core.RsiCore;
-import net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity;
-import net.minecraft.world.level.block.entity.BlockEntity;
+import com.huanghuang.rsintegration.util.Reflect;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.Container;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntity;
 
+import javax.annotation.Nullable;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 
-/**
- * Reads live status from a bound Quick-type machine's BlockEntity.
- * Only supports {@link AbstractFurnaceBlockEntity} (furnace/blast/smoker/campfire).
- */
+/** 读取已绑定快捷熔炉（原版炉与 Iron Furnaces）的实时工作状态。 */
 public final class MachineStatusReader {
+    private static final int[] FACTORY_LANES = {7, 8, 9, 10, 11, 12};
 
-    private MachineStatusReader() {}
-
-    // Cached reflective accessors for AbstractFurnaceBlockEntity private fields
     private static final Field COOKING_PROGRESS = resolveField("cookingProgress", "f_18769_");
     private static final Field COOKING_TOTAL_TIME = resolveField("cookingTotalTime", "f_18768_");
-    // MCP dev name + SRG name fallback for vanilla isLit()
     private static final Method IS_LIT = resolveIsLit();
+
+    private static final ClassValue<IronFurnaceFields> IRON_FURNACE_FIELDS = new ClassValue<>() {
+        @Override
+        protected IronFurnaceFields computeValue(Class<?> type) {
+            return new IronFurnaceFields(
+                    findPublicField(type, "factoryCookTime"),
+                    findPublicField(type, "factoryTotalCookTime"),
+                    findPublicField(type, "cookTime"),
+                    findPublicField(type, "totalCookTime"),
+                    findPublicMethod(type, "isBurning"));
+        }
+    };
+
+    private MachineStatusReader() {}
 
     private static Method resolveIsLit() {
         String[] names = {"isLit", "m_6050_"};
@@ -43,10 +52,7 @@ public final class MachineStatusReader {
         return f.orElse(null);
     }
 
-    /**
-     * Read the current status of a machine at the given position.
-     * Returns {@link MachineStatus#UNKNOWN} for unsupported or missing BEs.
-     */
+    /** 读取指定坐标机器的当前状态；不支持或未加载时返回 {@link MachineStatus#UNKNOWN}。 */
     public static MachineStatus read(Level level, BlockPos pos) {
         if (level == null || pos == null) return MachineStatus.UNKNOWN;
         if (!level.isLoaded(pos)) return MachineStatus.UNKNOWN;
@@ -65,15 +71,12 @@ public final class MachineStatusReader {
     }
 
     private static MachineStatus readFurnace(AbstractFurnaceBlockEntity furnace) {
-        ItemStack input = furnace.getItem(
-                FurnaceMachineAccess.INPUT_SLOT).copy();
-        ItemStack fuel = furnace.getItem(
-                FurnaceMachineAccess.FUEL_SLOT).copy();
-        ItemStack output = furnace.getItem(
-                FurnaceMachineAccess.OUTPUT_SLOT).copy();
+        ItemStack input = furnace.getItem(FurnaceMachineAccess.INPUT_SLOT).copy();
+        ItemStack fuel = furnace.getItem(FurnaceMachineAccess.FUEL_SLOT).copy();
+        ItemStack output = furnace.getItem(FurnaceMachineAccess.OUTPUT_SLOT).copy();
 
         int cookProgress = readIntField(furnace, COOKING_PROGRESS);
-        int cookTotal    = readIntField(furnace, COOKING_TOTAL_TIME);
+        int cookTotal = readIntField(furnace, COOKING_TOTAL_TIME);
 
         boolean lit = false;
         if (IS_LIT != null) {
@@ -99,21 +102,24 @@ public final class MachineStatusReader {
 
     private static MachineStatus readIronFurnace(BlockEntity be) {
         try {
+            IronFurnaceFields fields = IRON_FURNACE_FIELDS.get(be.getClass());
             if (FurnaceMachineAccess.isFactoryIronFurnace(be)) {
+                if (fields.factoryCookTime() == null || fields.factoryTotalCookTime() == null) {
+                    return MachineStatus.UNKNOWN;
+                }
                 Container container = (Container) be;
                 ItemStack input = ItemStack.EMPTY;
                 ItemStack output = ItemStack.EMPTY;
                 int progress = 0;
                 int total = 0;
-                int[] lanes = {7, 8, 9, 10, 11, 12};
-                for (int lane : lanes) {
+                for (int lane : FACTORY_LANES) {
                     ItemStack laneInput = container.getItem(lane);
                     ItemStack laneOutput = container.getItem(lane + 6);
                     if (input.isEmpty() && !laneInput.isEmpty()) input = laneInput.copy();
                     if (output.isEmpty() && !laneOutput.isEmpty()) output = laneOutput.copy();
                 }
-                int[] cook = (int[]) be.getClass().getField("factoryCookTime").get(be);
-                int[] cookTotal = (int[]) be.getClass().getField("factoryTotalCookTime").get(be);
+                int[] cook = (int[]) fields.factoryCookTime().get(be);
+                int[] cookTotal = (int[]) fields.factoryTotalCookTime().get(be);
                 for (int i = 0; i < cook.length; i++) {
                     progress = Math.max(progress, cook[i]);
                     total = Math.max(total, cookTotal[i]);
@@ -122,17 +128,17 @@ public final class MachineStatusReader {
                         : (progress > 0 || !input.isEmpty() ? MachineState.WORKING : MachineState.IDLE);
                 return new MachineStatus(state, progress, total > 0 ? total : 200, input, output, ItemStack.EMPTY);
             }
-            boolean ordinary = FurnaceMachineAccess.isOrdinaryIronFurnace(be);
-            if (!ordinary) return MachineStatus.UNKNOWN;
-            ItemStack input = ((Container) be).getItem(
-                    FurnaceMachineAccess.INPUT_SLOT).copy();
-            ItemStack fuel = ((Container) be).getItem(
-                    FurnaceMachineAccess.FUEL_SLOT).copy();
-            ItemStack output = ((Container) be).getItem(
-                    FurnaceMachineAccess.OUTPUT_SLOT).copy();
-            int progress = be.getClass().getField("cookTime").getInt(be);
-            int total = be.getClass().getField("totalCookTime").getInt(be);
-            boolean burning = (boolean) be.getClass().getMethod("isBurning").invoke(be);
+            if (!FurnaceMachineAccess.isOrdinaryIronFurnace(be)) return MachineStatus.UNKNOWN;
+            if (fields.cookTime() == null || fields.totalCookTime() == null || fields.isBurning() == null) {
+                return MachineStatus.UNKNOWN;
+            }
+            Container container = (Container) be;
+            ItemStack input = container.getItem(FurnaceMachineAccess.INPUT_SLOT).copy();
+            ItemStack fuel = container.getItem(FurnaceMachineAccess.FUEL_SLOT).copy();
+            ItemStack output = container.getItem(FurnaceMachineAccess.OUTPUT_SLOT).copy();
+            int progress = fields.cookTime().getInt(be);
+            int total = fields.totalCookTime().getInt(be);
+            boolean burning = (boolean) fields.isBurning().invoke(be);
             MachineState state = !output.isEmpty() ? MachineState.HAS_OUTPUT
                     : (burning || progress > 0 ? MachineState.WORKING : MachineState.IDLE);
             return new MachineStatus(state, progress, total > 0 ? total : 200, input, output, fuel);
@@ -150,4 +156,29 @@ public final class MachineStatusReader {
             return 0;
         }
     }
+
+    @Nullable
+    private static Field findPublicField(Class<?> type, String name) {
+        try {
+            return type.getField(name);
+        } catch (NoSuchFieldException ignored) {
+            return null;
+        }
+    }
+
+    @Nullable
+    private static Method findPublicMethod(Class<?> type, String name) {
+        try {
+            return type.getMethod(name);
+        } catch (NoSuchMethodException ignored) {
+            return null;
+        }
+    }
+
+    private record IronFurnaceFields(
+            @Nullable Field factoryCookTime,
+            @Nullable Field factoryTotalCookTime,
+            @Nullable Field cookTime,
+            @Nullable Field totalCookTime,
+            @Nullable Method isBurning) {}
 }

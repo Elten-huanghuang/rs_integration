@@ -60,6 +60,7 @@ import java.util.Map;
 
 import javax.annotation.Nullable;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Optional;
 
@@ -73,6 +74,21 @@ final class EmiCraftButtonResolver {
     private static final ResourceLocation ANVIL = id("minecraft", "anvil");
     private static final ResourceLocation CRAFTING = id("minecraft", "crafting");
     private static final ResourceLocation CRAB_TRAP = id("crabbersdelight", "crab_trap_loot");
+
+    private static final ClassValue<EmiFields> EMI_FIELDS = new ClassValue<>() {
+        @Override
+        protected EmiFields computeValue(Class<?> type) {
+            return new EmiFields(
+                    findFieldUp(type, "recipe"),
+                    findFieldUp(type, "originalId"),
+                    findFieldUp(type, "category"));
+        }
+    };
+
+    private static final ClassValue<Method> JEI_CATEGORY_RECIPE_TYPE = noArgMethodCache("getRecipeType");
+    private static final ClassValue<Method> RECIPE_TYPE_UID = noArgMethodCache("getUid");
+    private static final ClassValue<Method> GOETY_GET_RITUAL = noArgMethodCache("getRitual");
+    private static final ClassValue<Method> YHK_GET_RESULT = noArgMethodCache("getResult");
 
     private EmiCraftButtonResolver() {}
 
@@ -168,7 +184,7 @@ final class EmiCraftButtonResolver {
     @Nullable
     private static Object jemiDisplayRecipe(EmiRecipe recipe) {
         if (!"dev.emi.emi.jemi.JemiRecipe".equals(recipe.getClass().getName())) return null;
-        return readField(recipe, "recipe");
+        return readField(recipe, EMI_FIELDS.get(recipe.getClass()).recipe());
     }
 
     @Nullable
@@ -202,7 +218,7 @@ final class EmiCraftButtonResolver {
         ResourceLocation standard = StandardRecipeIdResolver.resolve(source);
         if (standard != null) return RecipeIdNormalizer.normalize(standard);
 
-        Object original = readField(emiRecipe, "originalId");
+        Object original = readField(emiRecipe, EMI_FIELDS.get(emiRecipe.getClass()).originalId());
         if (original instanceof ResourceLocation id) return RecipeIdNormalizer.normalize(id);
 
         ResourceLocation emiId = emiRecipe.getId();
@@ -211,11 +227,13 @@ final class EmiCraftButtonResolver {
 
     @Nullable
     private static ResourceLocation originalCategoryId(EmiRecipe recipe) {
-        Object jeiCategory = readField(recipe, "category");
+        Object jeiCategory = readField(recipe, EMI_FIELDS.get(recipe.getClass()).category());
         if (jeiCategory != null) {
             try {
-                Object recipeType = jeiCategory.getClass().getMethod("getRecipeType").invoke(jeiCategory);
-                Object uid = recipeType.getClass().getMethod("getUid").invoke(recipeType);
+                Method getRecipeType = JEI_CATEGORY_RECIPE_TYPE.get(jeiCategory.getClass());
+                Object recipeType = getRecipeType == null ? null : getRecipeType.invoke(jeiCategory);
+                Method getUid = recipeType == null ? null : RECIPE_TYPE_UID.get(recipeType.getClass());
+                Object uid = getUid == null ? null : getUid.invoke(recipeType);
                 if (uid instanceof ResourceLocation id) return id;
             } catch (ReflectiveOperationException | RuntimeException exception) {
                 RsiCore.LOGGER.debug("[RSI-EMI] Failed to read JEMI category", exception);
@@ -469,7 +487,9 @@ final class EmiCraftButtonResolver {
     private static boolean isUnsupportedGoetyRitual(Object recipe) {
         if (!isGoetyRitual(recipe.getClass().getName())) return false;
         try {
-            Object ritual = recipe.getClass().getMethod("getRitual").invoke(recipe);
+            Method getRitual = GOETY_GET_RITUAL.get(recipe.getClass());
+            if (getRitual == null) return true;
+            Object ritual = getRitual.invoke(recipe);
             return GoetyRitualPolicy.classify(recipe, ritual) == GoetyRitualPolicy.Execution.UNSUPPORTED;
         } catch (ReflectiveOperationException | RuntimeException exception) {
             return true;
@@ -487,7 +507,8 @@ final class EmiCraftButtonResolver {
             return null;
         }
         try {
-            ItemStack result = (ItemStack) recipe.getClass().getMethod("getResult").invoke(recipe);
+            Method getResult = YHK_GET_RESULT.get(recipe.getClass());
+            ItemStack result = getResult == null ? ItemStack.EMPTY : (ItemStack) getResult.invoke(recipe);
             if (!result.isEmpty() && result.hasCraftingRemainingItem()) {
                 ResourceLocation id = ForgeRegistries.ITEMS.getKey(result.getCraftingRemainingItem().getItem());
                 if (id != null) {
@@ -505,19 +526,44 @@ final class EmiCraftButtonResolver {
     }
 
     @Nullable
-    private static Object readField(Object target, String name) {
-        for (Class<?> type = target.getClass(); type != null; type = type.getSuperclass()) {
+    private static Object readField(Object target, @Nullable Field field) {
+        if (field == null) return null;
+        try {
+            return field.get(target);
+        } catch (ReflectiveOperationException | RuntimeException exception) {
+            return null;
+        }
+    }
+
+    @Nullable
+    private static Field findFieldUp(Class<?> type, String name) {
+        for (Class<?> scan = type; scan != null; scan = scan.getSuperclass()) {
             try {
-                Field field = type.getDeclaredField(name);
+                Field field = scan.getDeclaredField(name);
                 field.setAccessible(true);
-                return field.get(target);
+                return field;
             } catch (NoSuchFieldException ignored) {
-            } catch (ReflectiveOperationException | RuntimeException exception) {
+            } catch (RuntimeException ignored) {
                 return null;
             }
         }
         return null;
     }
+
+    private static ClassValue<Method> noArgMethodCache(String name) {
+        return new ClassValue<>() {
+            @Override
+            protected Method computeValue(Class<?> type) {
+                try {
+                    return type.getMethod(name);
+                } catch (NoSuchMethodException ignored) {
+                    return null;
+                }
+            }
+        };
+    }
+
+    private record EmiFields(@Nullable Field recipe, @Nullable Field originalId, @Nullable Field category) {}
 
     private static boolean isJemiSyntheticId(ResourceLocation id) {
         return "emi".equals(id.getNamespace()) && id.getPath().startsWith("jei/");

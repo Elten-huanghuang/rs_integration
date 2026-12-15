@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.biomancy;
 
+import com.huanghuang.rsintegration.util.ModIds;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
@@ -10,13 +11,18 @@ import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraft.world.level.Level;
+import net.minecraftforge.fml.ModList;
 
 import javax.annotation.Nullable;
 import java.lang.reflect.Constructor;
+import java.lang.reflect.Method;
 
+/** 将 Biomancy 食物消化展示 ID 解析为可执行的静态消化配方。 */
 public final class BiomancyDigestingRecipeResolver {
     private static final String DISPLAY_MARKER = "_jei_";
     private static final String RECIPE_PACKAGE = "com.github.elenterius.biomancy.crafting.recipe.";
+
+    private static volatile Bridge cachedBridge;
 
     private BiomancyDigestingRecipeResolver() {}
 
@@ -33,26 +39,48 @@ public final class BiomancyDigestingRecipeResolver {
         if (sourceId == null) return null;
         Recipe<?> source = manager.byKey(sourceId).orElse(null);
         if (source == null) return null;
+        Bridge bridge = bridge();
+        if (bridge == null || !bridge.foodRecipeClass().isInstance(source)) return null;
         try {
-            Class<?> foodRecipe = Class.forName(RECIPE_PACKAGE + "FoodDigestingRecipe");
-            if (!foodRecipe.isInstance(source)) return null;
-            Object ingredient = source.getClass().getMethod("getIngredient").invoke(source);
+            Object ingredient = bridge.getIngredient().invoke(source);
             if (!(ingredient instanceof Ingredient foods)) return null;
             ItemStack food = findFood(foods, sourceId, id);
             if (food.isEmpty()) return null;
             SimpleContainer input = new SimpleContainer(food.copyWithCount(1));
             ItemStack output = assemble(source, input, access);
             if (output.isEmpty()) return null;
-            int duration = ((Number) source.getClass().getMethod("getCraftingTimeTicks", Container.class)
-                    .invoke(source, input)).intValue();
-            int cost = ((Number) source.getClass().getMethod("getCraftingCostNutrients", Container.class)
-                    .invoke(source, input)).intValue();
-            Constructor<?> constructor = Class.forName(RECIPE_PACKAGE + "StaticDigestingRecipe")
-                    .getConstructor(ResourceLocation.class, ItemStack.class, int.class, int.class, Ingredient.class);
-            Object result = constructor.newInstance(id, output.copy(), duration, cost, Ingredient.of(food));
+            int duration = ((Number) bridge.getCraftingTimeTicks().invoke(source, input)).intValue();
+            int cost = ((Number) bridge.getCraftingCostNutrients().invoke(source, input)).intValue();
+            Object result = bridge.staticDigestingCtor().newInstance(
+                    id, output.copy(), duration, cost, Ingredient.of(food));
             return result instanceof Recipe<?> recipe ? recipe : null;
         } catch (ReflectiveOperationException | LinkageError | RuntimeException ignored) {
             return null;
+        }
+    }
+
+    @Nullable
+    private static Bridge bridge() {
+        Bridge ready = cachedBridge;
+        if (ready != null) return ready;
+        ModList modList = ModList.get();
+        if (modList != null && !modList.isLoaded(ModIds.BIOMANCY)) return null;
+        synchronized (BiomancyDigestingRecipeResolver.class) {
+            ready = cachedBridge;
+            if (ready != null) return ready;
+            try {
+                Class<?> foodRecipe = Class.forName(RECIPE_PACKAGE + "FoodDigestingRecipe");
+                Method getIngredient = foodRecipe.getMethod("getIngredient");
+                Method getTime = foodRecipe.getMethod("getCraftingTimeTicks", Container.class);
+                Method getCost = foodRecipe.getMethod("getCraftingCostNutrients", Container.class);
+                Constructor<?> ctor = Class.forName(RECIPE_PACKAGE + "StaticDigestingRecipe")
+                        .getConstructor(ResourceLocation.class, ItemStack.class, int.class, int.class, Ingredient.class);
+                ready = new Bridge(foodRecipe, getIngredient, getTime, getCost, ctor);
+                cachedBridge = ready;
+                return ready;
+            } catch (ReflectiveOperationException | LinkageError ignored) {
+                return null;
+            }
         }
     }
 
@@ -80,4 +108,11 @@ public final class BiomancyDigestingRecipeResolver {
         }
         return ItemStack.EMPTY;
     }
+
+    private record Bridge(
+            Class<?> foodRecipeClass,
+            Method getIngredient,
+            Method getCraftingTimeTicks,
+            Method getCraftingCostNutrients,
+            Constructor<?> staticDigestingCtor) {}
 }

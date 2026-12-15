@@ -281,6 +281,9 @@ class CraftingConsolidatedTest1 {
         @Test void transformDamageUsesActualDamageAmountAndDurabilityScaling() {
             var c = CraftTweakerRecipeInputs.craftTweakerTransformerConsumption(new TransformDamage(5));
             assertEquals(InputConsumption.Kind.DURABILITY, c.kind()); assertEquals(5L, c.unitsPerOperation());
+            // getAmount 返回 0 时必须继续回退到 getDamage。
+            var fallback = CraftTweakerRecipeInputs.craftTweakerTransformerConsumption(new TransformDamage(0, 7));
+            assertEquals(InputConsumption.Kind.DURABILITY, fallback.kind()); assertEquals(7L, fallback.unitsPerOperation());
         }
     }
 

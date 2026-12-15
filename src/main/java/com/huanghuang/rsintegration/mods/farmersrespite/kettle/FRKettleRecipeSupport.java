@@ -28,10 +28,31 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 
+/** 农夫暇事茶壶冲泡与装瓶配方的缓存反射读取工具。 */
 public final class FRKettleRecipeSupport {
 
     private static final ResourceLocation POURING_TYPE =
             ResourceLocation.fromNamespaceAndPath("farmersrespite", "kettle_pouring");
+
+    private static final ClassValue<KettleFluidMethods> KETTLE_FLUID_METHODS = new ClassValue<>() {
+        @Override
+        protected KettleFluidMethods computeValue(Class<?> type) {
+            return new KettleFluidMethods(
+                    findPublicMethod(type, "getFluidIn"),
+                    findPublicMethod(type, "getFluidOut"));
+        }
+    };
+
+    private static final ClassValue<PouringMethods> POURING_METHODS = new ClassValue<>() {
+        @Override
+        protected PouringMethods computeValue(Class<?> type) {
+            return new PouringMethods(
+                    findPublicMethod(type, "getFluid"),
+                    findPublicMethod(type, "getAmount"),
+                    findPublicMethod(type, "getContainer"),
+                    findPublicMethod(type, "getOutput"));
+        }
+    };
 
     private FRKettleRecipeSupport() {}
 
@@ -51,11 +72,21 @@ public final class FRKettleRecipeSupport {
     }
 
     public static FluidStack fluidIn(Recipe<?> recipe) {
-        return invokeFluid(recipe, "getFluidIn");
+        if (recipe == null) return FluidStack.EMPTY;
+        try {
+            return invokeFluid(recipe, KETTLE_FLUID_METHODS.get(recipe.getClass()).fluidIn());
+        } catch (RuntimeException ignored) {
+            return FluidStack.EMPTY;
+        }
     }
 
     public static FluidStack fluidOut(Recipe<?> recipe) {
-        return invokeFluid(recipe, "getFluidOut");
+        if (recipe == null) return FluidStack.EMPTY;
+        try {
+            return invokeFluid(recipe, KETTLE_FLUID_METHODS.get(recipe.getClass()).fluidOut());
+        } catch (RuntimeException ignored) {
+            return FluidStack.EMPTY;
+        }
     }
 
     public static boolean isWater(FluidStack fluid) {
@@ -103,22 +134,25 @@ public final class FRKettleRecipeSupport {
 
     @Nullable
     private static Bottling findBottling(List<? extends Recipe<?>> recipes, Class<?> pouringClass,
-                                        FluidStack batch, boolean exactVolume) {
+                                         FluidStack batch, boolean exactVolume) {
         if (batch.isEmpty()) return null;
         try {
-            Method getFluid = pouringClass.getMethod("getFluid");
-            Method getAmount = pouringClass.getMethod("getAmount");
-            Method getContainer = pouringClass.getMethod("getContainer");
-            Method getOutput = pouringClass.getMethod("getOutput");
+            PouringMethods methods = POURING_METHODS.get(pouringClass);
+            if (methods.getFluid() == null || methods.getAmount() == null
+                    || methods.getContainer() == null || methods.getOutput() == null) {
+                return null;
+            }
             for (Recipe<?> recipe : recipes) {
                 if (!pouringClass.isInstance(recipe)
-                        || !(getFluid.invoke(recipe) instanceof Fluid fluid)
+                        || !(methods.getFluid().invoke(recipe) instanceof Fluid fluid)
                         || !fluid.isSame(batch.getFluid())) continue;
-                int amount = (int) getAmount.invoke(recipe);
+                int amount = (int) methods.getAmount().invoke(recipe);
                 if (amount <= 0 || amount > batch.getAmount()
                         || exactVolume && batch.getAmount() % amount != 0) continue;
-                if (!(getContainer.invoke(recipe) instanceof ItemStack container) || container.isEmpty()
-                        || !(getOutput.invoke(recipe) instanceof ItemStack output) || output.isEmpty()) continue;
+                if (!(methods.getContainer().invoke(recipe) instanceof ItemStack container) || container.isEmpty()
+                        || !(methods.getOutput().invoke(recipe) instanceof ItemStack output) || output.isEmpty()) {
+                    continue;
+                }
 
                 int pours = batch.getAmount() / amount;
                 return new Bottling(container.copyWithCount(container.getCount() * pours),
@@ -165,14 +199,30 @@ public final class FRKettleRecipeSupport {
         }
     }
 
-    private static FluidStack invokeFluid(Recipe<?> recipe, String methodName) {
-        if (recipe == null) return FluidStack.EMPTY;
+    private static FluidStack invokeFluid(Recipe<?> recipe, @Nullable Method method) {
+        if (method == null) return FluidStack.EMPTY;
         try {
-            Method method = recipe.getClass().getMethod(methodName);
             Object value = method.invoke(recipe);
             return value instanceof FluidStack stack ? stack.copy() : FluidStack.EMPTY;
         } catch (ReflectiveOperationException | RuntimeException ignored) {
             return FluidStack.EMPTY;
         }
     }
+
+    @Nullable
+    private static Method findPublicMethod(Class<?> type, String name) {
+        try {
+            return type.getMethod(name);
+        } catch (NoSuchMethodException | RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    private record KettleFluidMethods(@Nullable Method fluidIn, @Nullable Method fluidOut) {}
+
+    private record PouringMethods(
+            @Nullable Method getFluid,
+            @Nullable Method getAmount,
+            @Nullable Method getContainer,
+            @Nullable Method getOutput) {}
 }

@@ -14,11 +14,34 @@ import javax.annotation.Nullable;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 
-/** Optional Brick Furnace access without linking its classes into common signatures. */
+/** 可选的砖炉（Brick Furnace）兼容访问层，不把第三方类型链接进公共签名。 */
 public final class BrickFurnaceCompat {
     private static final String BE_BASE =
             "cech12.brickfurnace.blockentity.AbstractBrickFurnaceBlockEntity";
     private static final String CONFIG = "cech12.brickfurnace.config.ServerConfig";
+
+    private static final ClassValue<Boolean> BRICK_FURNACE_TYPE = new ClassValue<>() {
+        @Override
+        protected Boolean computeValue(Class<?> type) {
+            Class<?> scan = type;
+            while (scan != null) {
+                if (BE_BASE.equals(scan.getName())) return Boolean.TRUE;
+                scan = scan.getSuperclass();
+            }
+            return Boolean.FALSE;
+        }
+    };
+
+    private static final ClassValue<Method> CONFIG_VALUE_GETTER = new ClassValue<>() {
+        @Override
+        protected Method computeValue(Class<?> type) {
+            try {
+                return type.getMethod("get");
+            } catch (NoSuchMethodException ignored) {
+                return null;
+            }
+        }
+    };
 
     private static volatile boolean probed;
     private static Field vanillaRecipesEnabled;
@@ -31,12 +54,7 @@ public final class BrickFurnaceCompat {
     private BrickFurnaceCompat() {}
 
     public static boolean isBrickFurnace(BlockEntity be) {
-        Class<?> type = be != null ? be.getClass() : null;
-        while (type != null) {
-            if (BE_BASE.equals(type.getName())) return true;
-            type = type.getSuperclass();
-        }
-        return false;
+        return be != null && BRICK_FURNACE_TYPE.get(be.getClass());
     }
 
     public static Eligibility canExecute(BlockEntity be, Recipe<?> recipe) {
@@ -51,7 +69,9 @@ public final class BrickFurnaceCompat {
         if (!probe()) return Eligibility.denied("Brick Furnace config is unavailable");
         try {
             Object enabledValue = vanillaRecipesEnabled.get(null);
-            boolean enabled = (boolean) enabledValue.getClass().getMethod("get").invoke(enabledValue);
+            Method getter = enabledValue == null ? null : CONFIG_VALUE_GETTER.get(enabledValue.getClass());
+            if (getter == null) return Eligibility.denied("Brick Furnace config check failed");
+            boolean enabled = (boolean) getter.invoke(enabledValue);
             if (!enabled) return Eligibility.denied("Brick Furnace vanilla recipes are disabled");
             boolean allowed = (boolean) isRecipeNotBlacklisted.invoke(null, recipe.getId());
             return allowed ? Eligibility.allow()
@@ -73,7 +93,7 @@ public final class BrickFurnaceCompat {
         }
     }
 
-    /** Clear Brick Furnace's identity-based recipe cache after automation changes slot 0. */
+    /** 自动化改动 0 号输入槽后，清空砖炉基于引用的配方缓存。 */
     public static void invalidateRecipeCache(BlockEntity be) {
         if (!isBrickFurnace(be) || !probe()) return;
         try {
@@ -114,7 +134,9 @@ public final class BrickFurnaceCompat {
         if (!probe()) return 0;
         try {
             Object value = cookTimeFactor.get(null);
-            return ((Number) value.getClass().getMethod("get").invoke(value)).doubleValue();
+            Method getter = value == null ? null : CONFIG_VALUE_GETTER.get(value.getClass());
+            if (getter == null) return 0;
+            return ((Number) getter.invoke(value)).doubleValue();
         } catch (ReflectiveOperationException | RuntimeException exception) {
             RsiCore.LOGGER.warn("[RSI-BrickFurnace] Cook-time factor check failed", exception);
             return 0;
