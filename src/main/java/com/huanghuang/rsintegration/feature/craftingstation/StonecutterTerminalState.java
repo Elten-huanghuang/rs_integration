@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.feature.craftingstation;
 
 import com.refinedmods.refinedstorage.container.GridContainerMenu;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.Slot;
@@ -10,6 +11,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.item.crafting.StonecutterRecipe;
 
+import javax.annotation.Nullable;
 import java.util.List;
 
 /** 以原版 StonecutterMenu 作为后端，RSI 只代理输入槽和结果槽。 */
@@ -123,6 +125,10 @@ public final class StonecutterTerminalState implements CraftingStationState {
 
     @Override
     public void fillFromJei(Player player, List<List<ItemStack>> options) {
+        fillFromJei(player, options, null);
+    }
+
+    public void fillFromJei(Player player, List<List<ItemStack>> options, @Nullable ResourceLocation target) {
         if (player.level().isClientSide) return;
         ItemStack previous = input.removeItemNoUpdate(0);
         if (!previous.isEmpty()) {
@@ -141,8 +147,14 @@ public final class StonecutterTerminalState implements CraftingStationState {
                 }
             }
         }
-        // JEI 已明确目标配方；输入完成后选中第一条原版候选，保留一键转移体验。
-        if (!recipes().isEmpty()) selectRecipe(0);
+        // 同一输入可能对应台阶、楼梯等多种产物，只允许选择服务端的实际候选。
+        var candidates = recipes();
+        for (int i = 0; i < candidates.size(); i++) {
+            if (target == null || target.equals(candidates.get(i).getId())) {
+                selectRecipe(i);
+                break;
+            }
+        }
         menu.broadcastChanges();
     }
 

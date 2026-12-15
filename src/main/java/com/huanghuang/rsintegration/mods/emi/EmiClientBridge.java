@@ -19,7 +19,7 @@ import dev.emi.emi.screen.EmiScreenManager;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.crafting.Recipe;
+import net.minecraftforge.event.TickEvent;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -30,9 +30,10 @@ import java.util.Map;
 /** Isolates optional EMI runtime references from the shared client code. */
 public final class EmiClientBridge {
     private static EmiRecipeManager indexedRecipeManager;
-    private static int indexedRecipeCount = -1;
-    private static Map<ResourceLocation, EmiRecipeCategory> categoriesByRecipeId = Map.of();
-    private static Map<ResourceLocation, EmiRecipe> recipesByRecipeId = Map.of();
+    private static List<EmiRecipe> indexedRecipes;
+    private static int cursor;
+    private static boolean needAliases;
+    private static final Map<ResourceLocation, EmiRecipe> aliases = new HashMap<>();
     private static final Map<ResourceLocation, RecipePreviewWidgets> previewWidgets = new HashMap<>();
 
     static {
@@ -121,13 +122,8 @@ public final class EmiClientBridge {
 
     public static boolean drawRecipeCategoryIcon(GuiGraphics graphics, ResourceLocation recipeId,
                                                  int x, int y, int size) {
-        EmiRecipeManager manager = EmiApi.getRecipeManager();
-        if (manager == null) return false;
-        List<EmiRecipe> recipes = manager.getRecipes();
-        if (manager != indexedRecipeManager || recipes.size() != indexedRecipeCount) {
-            rebuildRecipeCategoryIndex(manager, recipes);
-        }
-        EmiRecipeCategory category = categoriesByRecipeId.get(recipeId);
+        EmiRecipe recipe = findRecipe(recipeId);
+        EmiRecipeCategory category = recipe == null ? null : recipe.getCategory();
         if (category == null) return false;
 
         graphics.pose().pushPose();
@@ -186,12 +182,50 @@ public final class EmiClientBridge {
     @Nullable
     private static EmiRecipe findRecipe(ResourceLocation recipeId) {
         EmiRecipeManager manager = EmiApi.getRecipeManager();
-        if (manager == null) return null;
+        if (manager == null || recipeId == null) return null;
         List<EmiRecipe> recipes = manager.getRecipes();
-        if (manager != indexedRecipeManager || recipes.size() != indexedRecipeCount) {
-            rebuildRecipeCategoryIndex(manager, recipes);
+        if (manager != indexedRecipeManager || recipes != indexedRecipes) {
+            clearSession();
+            indexedRecipeManager = manager;
+            indexedRecipes = recipes;
         }
-        return recipesByRecipeId.get(recipeId);
+        // 两版 EMI 均已按 ID 建表。只有别名缺失时才按刻补建原版 ID 映射。
+        EmiRecipe direct = manager.getRecipe(recipeId);
+        if (direct != null && !isJemiRecipe(direct)) return direct;
+        needAliases = true;
+        return aliases.getOrDefault(recipeId, direct);
+    }
+
+    public static void clearSession() {
+        indexedRecipeManager = null;
+        indexedRecipes = null;
+        cursor = 0;
+        needAliases = false;
+        aliases.clear();
+        previewWidgets.clear();
+    }
+
+    public static void onClientTick(TickEvent.ClientTickEvent event) {
+        if (event.phase != TickEvent.Phase.END || indexedRecipeManager == null) return;
+        if (indexedRecipeManager != EmiApi.getRecipeManager() || indexedRecipes != indexedRecipeManager.getRecipes()) {
+            clearSession();
+            return;
+        }
+        if (!needAliases || cursor >= indexedRecipes.size()) return;
+        long start = System.nanoTime();
+        for (int n = 0; n < 512 && cursor < indexedRecipes.size(); n++) {
+            EmiRecipe recipe = indexedRecipes.get(cursor++);
+            var backing = EmiCraftButtonResolver.safeBackingRecipe(recipe);
+            if (backing != null && backing.getId() != null && !backing.getId().equals(recipe.getId())) {
+                var id = backing.getId();
+                EmiRecipe existing = aliases.get(id);
+                if (existing == null || (isJemiRecipe(existing) && !isJemiRecipe(recipe))) {
+                    aliases.put(id, recipe);
+                    previewWidgets.remove(id);
+                }
+            }
+            if (System.nanoTime() - start >= 500_000L) break;
+        }
     }
 
     private static RecipePreviewWidgets createPreviewWidgets(EmiRecipe recipe) {
@@ -206,42 +240,6 @@ public final class EmiClientBridge {
         }
         if (holder.widgets.isEmpty()) return RecipePreviewWidgets.EMPTY;
         return new RecipePreviewWidgets(width, height, List.copyOf(holder.widgets));
-    }
-
-    private static void rebuildRecipeCategoryIndex(EmiRecipeManager manager, List<EmiRecipe> recipes) {
-        Map<ResourceLocation, EmiRecipeCategory> rebuilt = new HashMap<>();
-        Map<ResourceLocation, EmiRecipe> rebuiltRecipes = new HashMap<>();
-        for (EmiRecipe recipe : recipes) {
-            EmiRecipeCategory category = recipe.getCategory();
-            if (category == null) continue;
-            ResourceLocation emiId = recipe.getId();
-            if (emiId != null) {
-                rebuilt.putIfAbsent(emiId, category);
-                putPreferredRecipe(rebuiltRecipes, emiId, recipe);
-            }
-            try {
-                Recipe<?> backing = recipe.getBackingRecipe();
-                if (backing != null && backing.getId() != null) {
-                    rebuilt.putIfAbsent(backing.getId(), category);
-                    putPreferredRecipe(rebuiltRecipes, backing.getId(), recipe);
-                }
-            } catch (RuntimeException ignored) {
-                // Some synthetic EMI recipes have no Minecraft recipe backing.
-            }
-        }
-        indexedRecipeManager = manager;
-        indexedRecipeCount = recipes.size();
-        categoriesByRecipeId = Map.copyOf(rebuilt);
-        recipesByRecipeId = Map.copyOf(rebuiltRecipes);
-        previewWidgets.clear();
-    }
-
-    private static void putPreferredRecipe(Map<ResourceLocation, EmiRecipe> target,
-                                           ResourceLocation id, EmiRecipe candidate) {
-        EmiRecipe existing = target.get(id);
-        if (existing == null || (isJemiRecipe(existing) && !isJemiRecipe(candidate))) {
-            target.put(id, candidate);
-        }
     }
 
     private static boolean isJemiRecipe(EmiRecipe recipe) {

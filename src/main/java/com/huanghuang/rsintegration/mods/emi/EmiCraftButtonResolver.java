@@ -64,7 +64,7 @@ import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Optional;
 
-final class EmiCraftButtonResolver {
+public final class EmiCraftButtonResolver {
     private static final ResourceLocation SMELTING = id("minecraft", "smelting");
     private static final ResourceLocation BLASTING = id("minecraft", "blasting");
     private static final ResourceLocation SMOKING = id("minecraft", "smoking");
@@ -96,7 +96,9 @@ final class EmiCraftButtonResolver {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.player == null || minecraft.level == null) return Optional.empty();
 
-        Object displayRecipe = jemiDisplayRecipe(emiRecipe);
+        Object displayRecipe = emiRecipe instanceof EmiBackedRecipe backed
+                ? backed.rsi$sourceRecipe()
+                : jemiDisplayRecipe(emiRecipe);
         Recipe<?> backingRecipe = safeBackingRecipe(emiRecipe);
         Object sourceRecipe = displayRecipe != null ? displayRecipe : backingRecipe;
         if (sourceRecipe == null) sourceRecipe = recipeFromManager(emiRecipe.getId());
@@ -188,7 +190,7 @@ final class EmiCraftButtonResolver {
     }
 
     @Nullable
-    private static Recipe<?> safeBackingRecipe(EmiRecipe recipe) {
+    static Recipe<?> safeBackingRecipe(EmiRecipe recipe) {
         try {
             return recipe.getBackingRecipe();
         } catch (RuntimeException exception) {
@@ -201,6 +203,13 @@ final class EmiCraftButtonResolver {
     private static Recipe<?> recipeFromManager(@Nullable ResourceLocation id) {
         if (id == null || isJemiSyntheticId(id) || Minecraft.getInstance().level == null) return null;
         return Minecraft.getInstance().level.getRecipeManager().byKey(id).orElse(null);
+    }
+
+    @Nullable
+    public static ResourceLocation recipeId(EmiRecipe recipe) {
+        Recipe<?> backing = safeBackingRecipe(recipe);
+        Object display = recipe instanceof EmiBackedRecipe backed ? backed.rsi$sourceRecipe() : jemiDisplayRecipe(recipe);
+        return resolveRecipeId(recipe, display != null ? display : backing, backing);
     }
 
     @Nullable

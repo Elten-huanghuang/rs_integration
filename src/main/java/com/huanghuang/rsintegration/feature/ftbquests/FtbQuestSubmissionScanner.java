@@ -3,6 +3,7 @@ package com.huanghuang.rsintegration.feature.ftbquests;
 import com.google.gson.JsonParseException;
 import com.huanghuang.rsintegration.core.RsiCore;
 import dev.ftb.mods.ftbquests.quest.BaseQuestFile;
+import dev.ftb.mods.ftbquests.quest.Chapter;
 import dev.ftb.mods.ftbquests.quest.Quest;
 import dev.ftb.mods.ftbquests.quest.ServerQuestFile;
 import dev.ftb.mods.ftbquests.quest.TeamData;
@@ -19,11 +20,55 @@ import javax.annotation.Nullable;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Collections;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 
 public final class FtbQuestSubmissionScanner {
 
     private FtbQuestSubmissionScanner() {}
+
+    /** 客户端分刻读取可变任务文件，不跨刻保存集合迭代器，也不发布半份目录。 */
+    public static final class ClientScan {
+        private final BaseQuestFile file;
+        private final TeamData data;
+        private final List<Chapter> chapters;
+        private final List<QuestSubmissionSnapshot> previous;
+        private final List<QuestSubmissionSnapshot> results = new ArrayList<>();
+        private int chapter;
+        private int quest;
+        private boolean changed;
+
+        public ClientScan(BaseQuestFile file, TeamData data, List<QuestSubmissionSnapshot> previous) {
+            this.file = file;
+            this.data = data;
+            this.previous = previous;
+            chapters = data.isLocked() ? List.of() : file.getAllChapters();
+        }
+
+        public boolean matches(BaseQuestFile file, TeamData data) {
+            return this.file == file && this.data == data;
+        }
+
+        @Nullable
+        public List<QuestSubmissionSnapshot> advance(int limit, BooleanSupplier hasTime) {
+            for (int n = 0; chapter < chapters.size() && n < limit && (n == 0 || hasTime.getAsBoolean()); n++) {
+                var quests = chapters.get(chapter).getQuests();
+                if (quest >= quests.size()) {
+                    chapter++;
+                    quest = 0;
+                    continue;
+                }
+                var snapshot = inspect(quests.get(quest++), data, true, true);
+                if (!snapshot.eligible()) continue;
+                int i = results.size();
+                if (!changed && (i >= previous.size() || !snapshot.contentEquals(previous.get(i)))) changed = true;
+                results.add(snapshot);
+            }
+            if (chapter < chapters.size()) return null;
+            return changed || results.size() != previous.size() ? Collections.unmodifiableList(results) : previous;
+        }
+    }
 
     public static List<QuestSubmissionSnapshot> scanServer(ServerPlayer player) {
         ServerQuestFile file = ServerQuestFile.INSTANCE;

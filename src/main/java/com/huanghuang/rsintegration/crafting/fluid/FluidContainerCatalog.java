@@ -164,18 +164,37 @@ public final class FluidContainerCatalog {
     }
 
     /** 安装服务端同步到客户端的只读目录；客户端不重新探测容器能力。 */
-    public static synchronized void publishSyncedClientRecipes(Level level,
-                                                                List<FluidContainerRecipe> recipes) {
-        if (!level.isClientSide()) throw new IllegalArgumentException("Expected a client level");
-        Map<ResourceLocation, FluidContainerRecipe> byId = new LinkedHashMap<>();
-        for (FluidContainerRecipe recipe : recipes) {
-            FluidContainerRecipe previous = byId.putIfAbsent(recipe.getId(), recipe);
-            if (previous != null) {
-                throw new IllegalArgumentException("重复的流体容器配方 ID：" + recipe.getId());
+    public static void publishSyncedClientRecipes(Level level, List<FluidContainerRecipe> recipes) {
+        var index = new SyncedIndex();
+        index.add(recipes);
+        index.publish(level);
+    }
+
+    /** 接收端按分块顺序构建索引，发布时只移交所有权，不在最后一包重新遍历全表。 */
+    public static final class SyncedIndex {
+        private final List<FluidContainerRecipe> recipes = new ArrayList<>();
+        private final Map<ResourceLocation, FluidContainerRecipe> byId = new LinkedHashMap<>();
+        private boolean published;
+
+        public void add(List<FluidContainerRecipe> chunk) {
+            if (published) throw new IllegalStateException("流体目录已发布");
+            for (var recipe : chunk) {
+                if (byId.putIfAbsent(recipe.getId(), recipe) != null) {
+                    throw new IllegalArgumentException("重复的流体容器配方 ID：" + recipe.getId());
+                }
+                recipes.add(recipe);
             }
         }
-        clientManager = level.getRecipeManager();
-        clientCatalog = new PublishedCatalog(List.copyOf(recipes), Collections.unmodifiableMap(byId));
+
+        public void publish(Level level) {
+            if (published || !level.isClientSide()) throw new IllegalStateException("无效的客户端流体目录");
+            published = true;
+            synchronized (FluidContainerCatalog.class) {
+                clientManager = level.getRecipeManager();
+                clientCatalog = new PublishedCatalog(Collections.unmodifiableList(recipes),
+                        Collections.unmodifiableMap(byId));
+            }
+        }
     }
 
     public static synchronized void invalidateClientRecipes(Level level) {

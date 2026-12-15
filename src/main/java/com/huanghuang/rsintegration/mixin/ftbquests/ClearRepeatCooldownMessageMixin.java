@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mixin.ftbquests;
 
-import com.huanghuang.rsintegration.feature.ftbquests.client.FtbQuestJeiRuntime;
+import com.huanghuang.rsintegration.feature.ftbquests.client.QuestRecipeRefreshState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.At;
@@ -13,6 +13,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class ClearRepeatCooldownMessageMixin {
     @Inject(method = "lambda$handle$0", at = @At("RETURN"))
     private void rsi$requestQuestRecipeRefresh(CallbackInfo ci) {
-        FtbQuestJeiRuntime.requestRefresh();
+        QuestRecipeRefreshState.onQuestUpdate();
     }
 }

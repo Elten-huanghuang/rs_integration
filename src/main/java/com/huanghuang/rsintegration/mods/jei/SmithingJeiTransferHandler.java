@@ -131,7 +131,8 @@ public final class SmithingJeiTransferHandler implements IRecipeTransferHandler<
         CraftingStationAccess access = CraftingStationAccess.access(container);
         access.rsi$setCraftingStationMode(targetMode);
         access.rsi$refreshCraftingStationSlots();
-        NetworkHandler.CHANNEL.sendToServer(new CraftingStationJeiTransferPacket(targetMode, options));
+        NetworkHandler.CHANNEL.sendToServer(new CraftingStationJeiTransferPacket(targetMode, options,
+                recipe instanceof StonecutterRecipe stonecutter ? stonecutter.getId() : null));
         return null;
     }
 

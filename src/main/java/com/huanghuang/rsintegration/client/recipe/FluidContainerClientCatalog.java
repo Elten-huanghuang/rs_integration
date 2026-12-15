@@ -9,6 +9,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.RecipesUpdatedEvent;
+import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -66,41 +67,54 @@ public final class FluidContainerClientCatalog {
             return;
         }
         pending.add(packet.chunkIndex(), packet.recipes());
-        if (!pending.isComplete()) return;
-        var complete = pending.join();
-        pending = null;
-        FluidContainerCatalog.publishSyncedClientRecipes(level, complete);
     }
 
-    private static final class PendingSnapshot {
+    @SubscribeEvent
+    public static void onClientTick(TickEvent.ClientTickEvent event) {
+        if (event.phase != TickEvent.Phase.END || pending == null) return;
+        if (pending.level != Minecraft.getInstance().level) {
+            pending = null;
+            return;
+        }
+        try {
+            if (pending.advance()) pending = null;
+        } catch (IllegalArgumentException invalid) {
+            pending = null;
+            RsiCore.LOGGER.warn("[RSI] 丢弃无效的流体容器目录", invalid);
+        }
+    }
+
+    static final class PendingSnapshot {
         private final ClientLevel level;
         private final UUID transferId;
         private final List<List<FluidContainerRecipe>> chunks;
-        private final boolean[] received;
-        private int receivedCount;
+        private final FluidContainerCatalog.SyncedIndex index = new FluidContainerCatalog.SyncedIndex();
+        private int cursor;
 
-        private PendingSnapshot(ClientLevel level, UUID transferId, int chunkCount) {
+        PendingSnapshot(ClientLevel level, UUID transferId, int chunkCount) {
             this.level = level;
             this.transferId = transferId;
             this.chunks = new ArrayList<>(Collections.nCopies(chunkCount, null));
-            this.received = new boolean[chunkCount];
         }
 
-        private void add(int index, List<FluidContainerRecipe> recipes) {
-            if (received[index]) return;
+        void add(int index, List<FluidContainerRecipe> recipes) {
+            if (index < cursor || chunks.get(index) != null) return;
             chunks.set(index, List.copyOf(recipes));
-            received[index] = true;
-            receivedCount++;
         }
 
-        private boolean isComplete() {
-            return receivedCount == chunks.size();
-        }
-
-        private List<FluidContainerRecipe> join() {
-            List<FluidContainerRecipe> recipes = new ArrayList<>();
-            chunks.forEach(recipes::addAll);
-            return List.copyOf(recipes);
+        boolean advance() {
+            // 每刻最多 8 包（512 条），按包检查 0.5 ms 软预算，缺包时保留游标。
+            long start = System.nanoTime();
+            for (int n = 0; n < 8 && cursor < chunks.size(); n++) {
+                var chunk = chunks.get(cursor);
+                if (chunk == null) return false;
+                index.add(chunk);
+                chunks.set(cursor++, null);
+                if (System.nanoTime() - start >= 500_000L) break;
+            }
+            if (cursor < chunks.size()) return false;
+            index.publish(level);
+            return true;
         }
     }
 }

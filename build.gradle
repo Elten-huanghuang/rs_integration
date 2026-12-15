@@ -311,11 +311,10 @@ dependencies {
     compileOnly "mezz.jei:jei-${minecraft_version}-common-api:${jei_version}"
 
     // EMI (optional client integration)
-    if (new File(localModJarsDir, "emi-${emi_version}+forge.jar").isFile()) {
-        compileOnly fg.deobf("local:emi:${emi_version}+forge")
-    } else {
-        compileOnly fg.deobf("dev.emi:emi-forge:${emi_version}")
-    }
+    def emiDependency = new File(localModJarsDir, "emi-${emi_version}+forge.jar").isFile()
+            ? "local:emi:${emi_version}+forge" : "dev.emi:emi-forge:${emi_version}"
+    compileOnly fg.deobf(emiDependency)
+    testImplementation fg.deobf(emiDependency)
 
     // Curios
     compileOnly fg.deobf("local:curios-forge:5.14.1+1.20.1")

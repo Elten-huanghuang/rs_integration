@@ -15,6 +15,11 @@ import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
 import com.huanghuang.rsintegration.crafting.fluid.FluidContainerCatalogSyncPacket;
 import com.huanghuang.rsintegration.feature.ftbquests.QuestMissingBookmarkPacket;
 import com.huanghuang.rsintegration.feature.ftbquests.client.FtbQuestMissingBookmarkClient;
+import com.huanghuang.rsintegration.feature.ftbquests.client.QuestRecipeRefreshState;
+import com.huanghuang.rsintegration.mods.emi.EmiFtbQuestSupport;
+import com.huanghuang.rsintegration.mods.emi.EmiStorageShortcuts;
+import com.huanghuang.rsintegration.mods.emi.EmiCustomCategories;
+import com.huanghuang.rsintegration.mods.emi.EmiClientBridge;
 import com.huanghuang.rsintegration.mods.rs.monitor.RsMonitorMaterialsPacket;
 import com.huanghuang.rsintegration.mods.rs.monitor.RsMonitorScopePacket;
 import com.huanghuang.rsintegration.mods.rs.monitor.RsMonitorClient;
@@ -160,7 +165,12 @@ public final class ClientEventBootstrap {
             com.huanghuang.rsintegration.mods.apotheosis.client.ApotheosisClientPacketHandler.register();
         }
         if (ModList.get().isLoaded(ModIds.EMI)) {
-            com.huanghuang.rsintegration.mods.emi.EmiClientBridge.registerProvider();
+            EmiClientBridge.registerProvider();
+            MinecraftForge.EVENT_BUS.addListener(EmiClientBridge::onClientTick);
+            EmiStorageShortcuts.register();
+            if (!ModList.get().isLoaded(ModIds.JEI)) {
+                MinecraftForge.EVENT_BUS.register(EmiCustomCategories.class);
+            }
         }
         MinecraftForge.EVENT_BUS.register(CraftProgressOverlay.class);
         MinecraftForge.EVENT_BUS.register(CraftFailureClientCommands.class);
@@ -189,8 +199,12 @@ public final class ClientEventBootstrap {
                     BeyondDimensionsMachineHubClient.class);
         }
         if (ModList.get().isLoaded(ModIds.FTB_QUESTS)) {
-            MinecraftForge.EVENT_BUS.register(
-                    FtbQuestJeiRuntime.class);
+            if (ModList.get().isLoaded(ModIds.JEI)) {
+                QuestRecipeRefreshState.bindRefresh(FtbQuestJeiRuntime::requestRefresh);
+                MinecraftForge.EVENT_BUS.register(FtbQuestJeiRuntime.class);
+            } else if (ModList.get().isLoaded(ModIds.EMI)) {
+                QuestRecipeRefreshState.bindRefresh(EmiFtbQuestSupport::requestRefresh);
+            }
         }
         com.huanghuang.rsintegration.feature.voidupgrade.RSVoidUpgradeItem.registerClientOpener(
                 com.huanghuang.rsintegration.feature.voidupgrade.client.VoidUpgradeClient::open);
@@ -238,6 +252,10 @@ public final class ClientEventBootstrap {
         RecipeBrowserSlowCallDiagnostics.reset();
         if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)) {
             RSSidePanelClient.clearOnLogout();
+        }
+        if (ModList.get().isLoaded(ModIds.EMI)) {
+            EmiClientBridge.clearSession();
+            EmiCustomCategories.clearSessionState();
         }
         ClientDiskData.clear();
     }

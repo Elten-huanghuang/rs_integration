@@ -95,6 +95,9 @@ public final class RSIntegrationMixinPlugin implements IMixinConfigPlugin {
                     "(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;Lvazkii/botania/common/block/block_entity/BreweryBlockEntity;)V",
                     "net/minecraft/world/level/Level", "addFreshEntity", "m_7967_", 1)),
             ends(".emi.RecipeDisplayMixin", (t, m) -> isClassPresent("dev.emi.emi.screen.RecipeDisplay") && hasMethod(t, "getWidgets")),
+            ends(".emi.EmiScreenSpaceOverlayMixin", (t, m) -> isClassPresent("dev.emi.emi.screen.EmiScreenManager$ScreenSpace") && hasMethod(t, "render")),
+            ends(".emi.RecipeDefaultButtonWidgetMixin", (t, m) -> isClassPresent("dev.emi.emi.widget.RecipeDefaultButtonWidget") && hasMethod(t, "mouseClicked")),
+            ends(".emi.RecipeButtonWidgetMixin", (t, m) -> isClassPresent("dev.emi.emi.widget.RecipeButtonWidget")),
             contains("farmandcharm.NativeRecipeBookWidgetMixin", (t, m) -> allPresent(t, "net.satisfy.farm_and_charm.client.recipebook.CookingPotRecipeBook")),
             contains("farmandcharm.NativeRecipeBookScreenMixin", (t, m) -> isClassPresent(t) && hasMethod(t, "m_88315_")),
             containsAny((t, m) -> isClassPresent(t) && hasMethod(t, "m_7856_"), "farmandcharm.CookingPotGuiMixin", "farmandcharm.RoasterGuiMixin"),
@@ -145,6 +148,8 @@ public final class RSIntegrationMixinPlugin implements IMixinConfigPlugin {
             contains("ftbquests.ItemRewardMixin", (t, m) -> isClassPresent("dev.ftb.mods.ftbquests.quest.reward.ItemReward") && hasMethod(t, "claim")),
             contains("ftbquests.accessor.ItemTaskSequenceAccessor", (t, m) -> isClassPresent("dev.ftb.mods.ftbquests.quest.task.Task") && hasMethod(t, "checkTaskSequence")),
             contains("ftbquests.FTBQuestsNetClientMixin", (t, m) -> isClassPresent("dev.ftb.mods.ftbquests.client.FTBQuestsNetClient") && hasMethods(t, "syncTeamData", "updateTaskProgress")),
+            ends(".ftbquests.TaskButtonEmiMixin", (t, m) -> allPresent(t, "dev.emi.emi.api.EmiApi")
+                    && hasMethod(t, "onClicked", "(Ldev/ftb/mods/ftblibrary/ui/input/MouseButton;)V")),
             contains("ftbquests.OtherButtonsPanelBottomMixin", (t, m) -> allPresent("dev.ftb.mods.ftbquests.client.gui.quests.OtherButtonsPanelBottom", "dev.ftb.mods.ftblibrary.icon.Icons") && hasMethod(t, "addWidgets")),
             contains("ftbquests.OtherButtonsPanelTopMixin", (t, m) -> allPresent("dev.ftb.mods.ftbquests.client.gui.quests.OtherButtonsPanelTop", "dev.ftb.mods.ftblibrary.icon.Icons") && hasMethod(t, "addWidgets")),
             contains("ftbquests.ClearRepeatCooldownMessageMixin", (t, m) -> isClassPresent("dev.ftb.mods.ftbquests.net.ClearRepeatCooldownMessage") && hasMethod(t, "lambda$handle$0")),
