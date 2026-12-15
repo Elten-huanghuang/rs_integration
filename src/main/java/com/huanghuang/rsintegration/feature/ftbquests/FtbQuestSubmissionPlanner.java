@@ -37,7 +37,7 @@ public final class FtbQuestSubmissionPlanner {
         var level = player.serverLevel();
         var file = ServerQuestFile.INSTANCE;
         Map<StackKey, Long> available =
-                MaterialSources.listAllAvailable(player, endpoint);
+                QuestWallet.mergeAvailable(player, MaterialSources.listAllAvailable(player, endpoint));
         List<IngredientSpec> specs = new ArrayList<>();
         List<ItemStack> displays = new ArrayList<>();
         List<String> overflow = new ArrayList<>();

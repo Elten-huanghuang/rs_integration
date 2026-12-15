@@ -235,6 +235,16 @@ public final class RSIntegrationConfig {
     public static ForgeConfigSpec.BooleanValue ENABLE_PMMO;
     public static ForgeConfigSpec.BooleanValue ENABLE_WISHING_FOUNTAIN;
     public static ForgeConfigSpec.BooleanValue ENABLE_QUARK;
+    public static ForgeConfigSpec.BooleanValue ENABLE_LIGHTMANS_CURRENCY;
+    public static ForgeConfigSpec.BooleanValue LC_WALLET_COURIER;
+    public static ForgeConfigSpec.IntValue LC_WALLET_COURIER_INTERVAL_TICKS;
+    public static ForgeConfigSpec.IntValue LC_WALLET_COURIER_MAX_ITEMS;
+    public static ForgeConfigSpec.BooleanValue LC_WALLET_COMPRESS;
+    public static ForgeConfigSpec.BooleanValue LC_WALLET_PUSH_BACK;
+    public static ForgeConfigSpec.BooleanValue LC_WALLET_SORT;
+    public static ForgeConfigSpec.BooleanValue LC_QUEST_WALLET;
+    public static ForgeConfigSpec.ConfigValue<List<? extends String>> LC_WALLET_PUSH_BACK_CHAINS;
+    public static ForgeConfigSpec.ConfigValue<List<? extends String>> LC_WALLET_PULL_EXCLUDED_CHAINS;
     public static ForgeConfigSpec.BooleanValue ENABLE_SRFIX;
     public static ForgeConfigSpec.ConfigValue<List<? extends String>> FTB_QUEST_CHECKMARK_BLACKLIST;
     public static ForgeConfigSpec.ConfigValue<List<? extends String>> LYCHEE_RECIPE_ALLOWLIST;
@@ -795,6 +805,45 @@ public final class RSIntegrationConfig {
                 .comment("启用懒人厨房兼容",
                         "支持贸易站等已适配机器的远程操作。")
                 .define("enableFarmingForBlockheads", true);
+        ENABLE_LIGHTMANS_CURRENCY = c
+                .comment("启用 Lightman's Currency 兼容",
+                        "允许在 RS 网络与钱包之间自动搬运硬币，并在 FTB 任务提交时读取钱包里的硬币。")
+                .define("enableLightmansCurrency", true);
+        c.pop();
+
+        c.comment("Lightman's Currency 钱包").push("lightmansCurrency");
+        LC_WALLET_COURIER = c
+                .comment("启用钱包自动搬运",
+                        "每个周期把存储网络里的硬币搬进钱包，并把钱包里的绿宝石 / 绿宝石块回存网络。")
+                .define("enableWalletCourier", true);
+        LC_WALLET_COURIER_INTERVAL_TICKS = c
+                .comment("钱包搬运周期（tick）", "默认 100 tick（5 秒）执行一次。")
+                .defineInRange("walletCourierIntervalTicks", 100, 20, 7200);
+        LC_WALLET_COURIER_MAX_ITEMS = c
+                .comment("单个玩家单次搬运上限", "限制每次搬运的物品总数，避免卡顿。")
+                .defineInRange("walletCourierMaxItems", 512, 1, 4096);
+        LC_WALLET_COMPRESS = c
+                .comment("钱包放不下时自动压缩",
+                        "按 Lightman's Currency 硬币链把小额硬币向上兑换成大面额腾出钱包槽位。")
+                .define("walletCourierCompress", true);
+        LC_WALLET_PUSH_BACK = c
+                .comment("回存绿宝石类硬币", "把钱包中指定硬币链的物品（默认绿宝石 / 绿宝石块）回存到存储网络。")
+                .define("walletCourierPushBack", true);
+        LC_WALLET_SORT = c
+                .comment("搬运后排序钱包", "搬运结束后按面额排序钱包内硬币。")
+                .define("walletCourierSort", true);
+        LC_WALLET_PUSH_BACK_CHAINS = c
+                .comment("回存到存储网络的硬币链", "硬币链名称列表；默认 emeralds 即绿宝石与绿宝石块。")
+                .defineList("walletPushBackChains", List.of("emeralds"),
+                        obj -> obj instanceof String string && !string.isBlank());
+        LC_WALLET_PULL_EXCLUDED_CHAINS = c
+                .comment("不搬进钱包的硬币链", "默认排除 emeralds 链，避免与回存逻辑互相搬运。")
+                .defineList("walletPullExcludedChains", List.of("emeralds"),
+                        obj -> obj instanceof String string && !string.isBlank());
+        LC_QUEST_WALLET = c
+                .comment("FTB 任务读取钱包内容",
+                        "提交 FTB 任务时把钱包里的硬币算作可用材料，并在提交时直接从钱包扣除缺少的部分。")
+                .define("enableQuestWalletSource", true);
         c.pop();
 
         c.comment("自动合成").push("autoCrafting");

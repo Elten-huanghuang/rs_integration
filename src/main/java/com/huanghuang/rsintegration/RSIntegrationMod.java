@@ -122,6 +122,7 @@ import com.huanghuang.rsintegration.mods.lychee.LycheeVirtualCatalysts;
 import com.huanghuang.rsintegration.mods.malum.MalumRSModule;
 import com.huanghuang.rsintegration.mods.pmmo.PmmoRSModule;
 import com.huanghuang.rsintegration.mods.quark.QuarkRSModule;
+import com.huanghuang.rsintegration.mods.lightmanscurrency.LightmansCurrencyRSModule;
 import com.huanghuang.rsintegration.mods.rs.RSBulkTransferPacket;
 import com.huanghuang.rsintegration.mods.rs.monitor.RsMonitorMenus;
 import com.huanghuang.rsintegration.mods.rs.recentsearch.RecentSearchClient;
@@ -296,7 +297,9 @@ public final class RSIntegrationMod {
             mod(ModIds.CTHULHU_CREATURES, RSIntegrationConfig.ENABLE_CTHULHU_CREATURES, () -> CthulhuCreaturesRSModule.INSTANCE),
             mod(ModIds.PMMO, RSIntegrationConfig.ENABLE_PMMO, () -> PmmoRSModule.INSTANCE),
             mod(ModIds.WISHING_FOUNTAIN, RSIntegrationConfig.ENABLE_WISHING_FOUNTAIN, () -> WishingFountainRSModule.INSTANCE),
-            mod(ModIds.QUARK, RSIntegrationConfig.ENABLE_QUARK, () -> QuarkRSModule.INSTANCE));
+            mod(ModIds.QUARK, RSIntegrationConfig.ENABLE_QUARK, () -> QuarkRSModule.INSTANCE),
+            mod(ModIds.LIGHTMANS_CURRENCY, RSIntegrationConfig.ENABLE_LIGHTMANS_CURRENCY,
+                    () -> LightmansCurrencyRSModule.INSTANCE));
 
     private static boolean loaded(String modId) { return ModList.get().isLoaded(modId); }
     private static boolean hasStorageMod() { return loaded(ModIds.REFINED_STORAGE) || loaded(ModIds.BEYOND_DIMENSIONS); }
