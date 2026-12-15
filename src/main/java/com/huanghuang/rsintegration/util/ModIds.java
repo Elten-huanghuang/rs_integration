@@ -67,6 +67,7 @@ public final class ModIds {
     public static final String ID_PMMO_SALVAGE = "pmmo_salvage";
     public static final String WISHING_FOUNTAIN = "wishing_fountain";
     public static final String QUARK = "quark";
+    public static final String LIGHTMANS_CURRENCY = "lightmanscurrency";
     public static final String SRFIX = "srfix";
     public static final String TETRA = "tetra";
     public static final String HISTORY_STAGES = "historystages";
