@@ -66,7 +66,7 @@ public abstract class PickupUpgradeWrapperMixin
 
     @Unique
     protected <U extends IUpgradeWrapper> List<U> rsi$getUpgradesOfType(Class<U> upgradeClass) {
-        return this.storageWrapper.getUpgradeHandler().getWrappersThatImplement(upgradeClass)
+        return this.storageWrapper.getUpgradeHandler().getWrappersThatImplementFromMainStorage(upgradeClass)
                 .stream().filter(IUpgradeWrapper::isEnabled).collect(Collectors.toList());
     }
 }

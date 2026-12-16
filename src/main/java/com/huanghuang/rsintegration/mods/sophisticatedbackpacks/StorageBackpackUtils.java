@@ -11,6 +11,8 @@ import com.huanghuang.rsintegration.storage.StorageResolutionResult;
 import com.huanghuang.rsintegration.storage.StorageSession;
 import com.huanghuang.rsintegration.storage.StorageSnapshotResult;
 import com.huanghuang.rsintegration.storage.StoredItem;
+import com.huanghuang.rsintegration.storage.transfer.InsertedStackDelta;
+import com.huanghuang.rsintegration.util.ExternalItemProgressHooks;
 import com.huanghuang.rsintegration.util.ExternalItemProgressSuppression;
 import com.huanghuang.rsintegration.util.RsOperationPlayerContext;
 import net.minecraft.core.BlockPos;
@@ -21,6 +23,7 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.items.IItemHandler;
 import net.p3pp3rf1y.sophisticatedcore.api.IStorageWrapper;
 import net.p3pp3rf1y.sophisticatedcore.upgrades.ContentsFilterLogic;
@@ -31,6 +34,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 
 import java.util.List;
+import java.util.function.Supplier;
 
 /** Sophisticated Backpacks storage operations through the backend-neutral session. */
 public final class StorageBackpackUtils {
@@ -78,19 +82,34 @@ public final class StorageBackpackUtils {
     public static boolean insertItem(ContentsFilterLogic filter, ItemEntity entity,
                                      StorageReference reference,
                                      List<VoidUpgradeWrapper> voidUpgrades, boolean voidUpgrade) {
+        ServerPlayer player = RsOperationPlayerContext.current();
+        return insertItem(filter, entity, player, () -> resolve(player, reference), voidUpgrades, voidUpgrade);
+    }
+
+    static boolean insertItem(ContentsFilterLogic filter, ItemEntity entity,
+                              ServerPlayer player, Supplier<StorageSession> sessionSupplier,
+                              List<VoidUpgradeWrapper> voidUpgrades, boolean voidUpgrade) {
         ItemStack stack = entity.getItem();
         if (stack.isEmpty() || !filter.matchesFilter(stack)) return false;
-        if (voidUpgrade && matchesVoidFilter(stack, voidUpgrades)) {
+        if (voidUpgrade && matchesAlwaysVoidFilter(stack, voidUpgrades)) {
             ExternalItemProgressSuppression.suppress();
+            entity.setItem(ItemStack.EMPTY);
             entity.discard();
             return true;
         }
-        ServerPlayer player = RsOperationPlayerContext.current();
-        StorageSession session = resolve(player, reference);
+        StorageSession session = sessionSupplier.get();
         if (session == null) return false;
         StorageOperationResult result = session.insert(player, stack.copy(), false);
         if (!result.remainder().isPresent()) return false;
         ItemStack remainder = result.remainder().orElseThrow();
+        if (!remainder.isEmpty() && isOverflowStatus(result.status())
+                && voidUpgrade && matchesOverflowVoidFilter(remainder, voidUpgrades)) {
+            reportAcceptedBeforeVoid(player, stack, remainder);
+            ExternalItemProgressSuppression.suppress();
+            entity.setItem(ItemStack.EMPTY);
+            entity.discard();
+            return true;
+        }
         entity.setItem(remainder);
         if (result.status() == StorageOperationStatus.SUCCESS) {
             entity.discard();
@@ -109,22 +128,63 @@ public final class StorageBackpackUtils {
     public static ItemStack pickupItem(ContentsFilterLogic filter, Level level, ItemStack stack,
                                        boolean simulate, StorageReference reference,
                                        List<VoidUpgradeWrapper> voidUpgrades, boolean voidUpgrade) {
+        ServerPlayer player = RsOperationPlayerContext.current();
+        return pickupItem(filter, stack, simulate, player, () -> resolve(player, reference),
+                voidUpgrades, voidUpgrade);
+    }
+
+    static ItemStack pickupItem(ContentsFilterLogic filter, ItemStack stack, boolean simulate,
+                                ServerPlayer player, Supplier<StorageSession> sessionSupplier,
+                                List<VoidUpgradeWrapper> voidUpgrades, boolean voidUpgrade) {
         if (stack.isEmpty() || !filter.matchesFilter(stack)) return stack;
-        if (voidUpgrade && matchesVoidFilter(stack, voidUpgrades)) {
-            ExternalItemProgressSuppression.suppress();
+        if (voidUpgrade && matchesAlwaysVoidFilter(stack, voidUpgrades)) {
+            if (!simulate) ExternalItemProgressSuppression.suppress();
             return ItemStack.EMPTY;
         }
-        ServerPlayer player = RsOperationPlayerContext.current();
-        StorageSession session = resolve(player, reference);
+        StorageSession session = sessionSupplier.get();
         if (session == null) return stack;
         StorageOperationResult result = session.insert(player, stack.copy(), simulate);
         if (!result.remainder().isPresent()) return stack;
-        return result.remainder().orElseThrow();
+        ItemStack remainder = result.remainder().orElseThrow();
+        if (!remainder.isEmpty() && isOverflowStatus(result.status())
+                && voidUpgrade && matchesOverflowVoidFilter(remainder, voidUpgrades)) {
+            if (!simulate) {
+                reportAcceptedBeforeVoid(player, stack, remainder);
+                ExternalItemProgressSuppression.suppress();
+            }
+            return ItemStack.EMPTY;
+        }
+        return remainder;
     }
 
-    private static boolean matchesVoidFilter(ItemStack stack, List<VoidUpgradeWrapper> upgrades) {
+    private static boolean isOverflowStatus(StorageOperationStatus status) {
+        return status == StorageOperationStatus.PARTIAL || status == StorageOperationStatus.REJECTED;
+    }
+
+    private static void reportAcceptedBeforeVoid(ServerPlayer player, ItemStack input, ItemStack remainder) {
+        if (player == null || player instanceof FakePlayer) return;
+        ItemStack accepted = InsertedStackDelta.between(input, remainder);
+        if (!accepted.isEmpty()) ExternalItemProgressHooks.enqueue(player, accepted);
+    }
+
+    private static boolean matchesAlwaysVoidFilter(ItemStack stack, List<VoidUpgradeWrapper> upgrades) {
+        if (upgrades == null) return false;
         for (VoidUpgradeWrapper upgrade : upgrades) {
-            if (upgrade.isEnabled() && upgrade.getFilterLogic().matchesFilter(stack)) return true;
+            if (upgrade.isEnabled() && !upgrade.shouldVoidOverflow()
+                    && upgrade.getFilterLogic().matchesFilter(stack)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean matchesOverflowVoidFilter(ItemStack stack, List<VoidUpgradeWrapper> upgrades) {
+        if (upgrades == null) return false;
+        for (VoidUpgradeWrapper upgrade : upgrades) {
+            if (upgrade.isEnabled() && upgrade.shouldVoidOverflow()
+                    && upgrade.getFilterLogic().matchesFilter(stack)) {
+                return true;
+            }
         }
         return false;
     }
