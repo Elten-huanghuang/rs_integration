@@ -31,9 +31,14 @@ public final class DollPlayerSync {
         refreshBoth(player, false);
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onDimensionChange(PlayerEvent.PlayerChangedDimensionEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) refreshBoth(player, true);
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void onRespawn(PlayerEvent.PlayerRespawnEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) refreshFlight(player, true);
     }
 
     @SubscribeEvent
@@ -61,6 +66,14 @@ public final class DollPlayerSync {
         if (DollFlight.ELYTRA.equals(event.getAdvancement().getId())) {
             refreshBoth(player, false);
         }
+    }
+
+    private static void refreshFlight(ServerPlayer player, boolean force) {
+        boolean curiosPresent = CuriosAccess.isPresent();
+        ItemStack wornDoll = curiosPresent && player.isAlive() ? DollCurioItem.wornDoll(player) : ItemStack.EMPTY;
+        boolean flightEnabled = curiosPresent && DollFlight.isFlightEnabled();
+        boolean hasElytra = flightEnabled && DollFlight.hasElytra(player);
+        DollFlight.refresh(player, curiosPresent, flightEnabled, wornDoll, hasElytra, force);
     }
 
     static void refreshBoth(ServerPlayer player, boolean force) {
