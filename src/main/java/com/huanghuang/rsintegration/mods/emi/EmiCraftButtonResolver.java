@@ -4,7 +4,7 @@ import com.huanghuang.rsintegration.util.SharedText;
 import com.huanghuang.rsintegration.machine.client.ClientBindingLookup;
 import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.core.RsiCore;
-import com.huanghuang.rsintegration.feature.ftbquests.QuestSubmissionRequestPacket;
+import com.huanghuang.rsintegration.feature.ftbquests.client.QuestSubmissionClient;
 import com.huanghuang.rsintegration.feature.ftbquests.QuestSubmissionSnapshot;
 import com.huanghuang.rsintegration.crafting.plan.QuestSubmissionTargetIds;
 import com.huanghuang.rsintegration.recipe.viewer.RecipeCraftTooltip;
@@ -111,8 +111,7 @@ public final class EmiCraftButtonResolver {
 
         if (sourceRecipe instanceof QuestSubmissionSnapshot quest) {
             ResourceLocation recipeId = QuestSubmissionTargetIds.of(quest.questId());
-            Runnable action = () -> BatchCraftNetworkHandler.CHANNEL.sendToServer(
-                    new QuestSubmissionRequestPacket(quest.questId()));
+            Runnable action = () -> QuestSubmissionClient.preview(quest.questId());
             return Optional.of(new EmiCraftButtonSpec(recipeId, null,
                     SharedText.CRAFT_AND_SUBMIT_QUEST.text(), action, null, null));
         }

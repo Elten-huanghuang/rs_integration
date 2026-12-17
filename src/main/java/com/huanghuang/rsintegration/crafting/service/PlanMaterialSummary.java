@@ -216,7 +216,7 @@ public final class PlanMaterialSummary {
     }
 
     /** 外部材料仅来自图上已分配的初始库存和未分配需求，保留图选定的精确身份。 */
-    private static Map<IngredientKey, PlanResponse.Availability> buildGraphNetMaterials(
+    public static Map<IngredientKey, PlanResponse.Availability> buildGraphNetMaterials(
             PlanGraphView graph,
             Map<StackKey, ? extends Number> stackAvailable) {
         Map<IngredientKey, Long> initial = new LinkedHashMap<>();

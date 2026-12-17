@@ -1,5 +1,24 @@
 package com.huanghuang.rsintegration.feature.ftbquests;
 import com.huanghuang.rsintegration.crafting.plan.QuestSubmissionTargetIds;
+import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources.QuotedVariant;
+import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources.StockSnapshot;
+import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
+import com.huanghuang.rsintegration.crafting.graph.AllocationId;
+import com.huanghuang.rsintegration.crafting.graph.CraftNode;
+import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
+import com.huanghuang.rsintegration.crafting.graph.InputDemand;
+import com.huanghuang.rsintegration.crafting.graph.InputPortId;
+import com.huanghuang.rsintegration.crafting.graph.MaterialAllocation;
+import com.huanghuang.rsintegration.crafting.graph.MaterialSource;
+import com.huanghuang.rsintegration.crafting.graph.NodeId;
+import com.huanghuang.rsintegration.crafting.graph.OutputDeclaration;
+import com.huanghuang.rsintegration.crafting.graph.OutputPortId;
+import com.huanghuang.rsintegration.crafting.graph.RootAllocation;
+import com.huanghuang.rsintegration.crafting.graph.RootDemand;
+import com.huanghuang.rsintegration.crafting.model.MaterialKey;
+import com.huanghuang.rsintegration.crafting.model.OutputKind;
+
+import java.math.BigInteger;
 
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.electronwill.nightconfig.core.CommentedConfig;
@@ -243,6 +262,57 @@ class FeatureFtbquestsConsolidatedTest {
             ItemStack stack = new ItemStack(Items.IRON_INGOT, count);
             stack.getOrCreateTag().putString("variant", name);
             return stack;
+        }
+    }
+
+    @Nested
+    class QuestSubmissionPlanTest extends BootstrapTest {
+        @Test
+        void quotesOnlyExtensionSharesAcrossCraftInputsAndQuestTargets() {
+            var iron = MaterialKey.plain(Items.IRON_INGOT);
+            ItemStack taggedStack = new ItemStack(Items.IRON_INGOT);
+            taggedStack.getOrCreateTag().putString("variant", "任务材料");
+            var taggedIron = MaterialKey.of(taggedStack);
+            var firstSource = ResourceLocation.parse("test:first_source");
+            var secondSource = ResourceLocation.parse("test:second_source");
+            var firstPool = ResourceLocation.parse("test:first_balance");
+            var secondPool = ResourceLocation.parse("test:second_balance");
+            var firstQuote = new QuotedVariant(firstSource, StackKey.plain(Items.IRON_INGOT),
+                    firstPool, BigInteger.ONE);
+            var secondQuote = new QuotedVariant(secondSource, StackKey.plain(Items.IRON_INGOT),
+                    secondPool, BigInteger.TWO);
+            var taggedQuote = new QuotedVariant(firstSource, StackKey.of(taggedStack, true),
+                    firstPool, BigInteger.TEN);
+            var quote = mock(StockSnapshot.class);
+            when(quote.quotedVariant(firstSource, firstQuote.key())).thenReturn(firstQuote);
+            when(quote.quotedVariant(secondSource, secondQuote.key())).thenReturn(secondQuote);
+            when(quote.quotedVariant(firstSource, taggedQuote.key())).thenReturn(taggedQuote);
+
+            var nodeId = new NodeId(0);
+            var input = new InputPortId(nodeId, 0);
+            var output = new OutputPortId(nodeId, 0);
+            var ingredient = Ingredient.of(Items.IRON_INGOT);
+            var node = new CraftNode(nodeId, ResourceLocation.parse("test:quest_material"), "test", null,
+                    1, List.of(), List.of(), false, null, null,
+                    List.of(new InputDemand(input, ingredient, 2, DemandRole.CONSUMED, iron.toStack(1))),
+                    List.of(OutputDeclaration.item(output, iron, 7, OutputKind.PRIMARY)));
+            var graph = new CraftPlanGraph(CraftPlanGraph.CURRENT_VERSION, List.of(node),
+                    List.of(new MaterialAllocation(new AllocationId(0), input,
+                            new MaterialSource.InitialPool(iron, firstSource), iron, 2)),
+                    List.of(new RootDemand(ingredient, 19, 0, iron.toStack(1), List.of(
+                                    new RootAllocation(new MaterialSource.InitialPool(iron, firstSource), iron, 3),
+                                    new RootAllocation(new MaterialSource.InitialPool(iron, secondSource), iron, 4),
+                                    new RootAllocation(new MaterialSource.InitialPool(iron), iron, 5),
+                                    new RootAllocation(new MaterialSource.ProducerOutput(output), iron, 7))),
+                            new RootDemand(ingredient, 6, 0, taggedStack, List.of(
+                                    new RootAllocation(new MaterialSource.InitialPool(taggedIron, firstSource),
+                                            taggedIron, 6)))),
+                    List.of(), List.of(nodeId));
+            var snapshot = new QuestSubmissionSnapshot(7L, "测试任务", iron.toStack(1), false, false,
+                    QuestSubmissionEligibility.ELIGIBLE, List.of(), List.of(), 0, false);
+            var prepared = new QuestSubmissionPlan.Prepared(snapshot, graph, Map.of(), List.of(), quote);
+
+            assertEquals(Map.of(firstQuote, 5L, secondQuote, 4L, taggedQuote, 6L), prepared.quotedAmounts());
         }
     }
 

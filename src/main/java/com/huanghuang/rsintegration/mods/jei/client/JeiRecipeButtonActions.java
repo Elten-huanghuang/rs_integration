@@ -9,7 +9,7 @@ import com.huanghuang.rsintegration.crafting.service.GenericCraftPacket;
 import com.huanghuang.rsintegration.crafting.ui.ClientPlanningPreferences;
 import com.huanghuang.rsintegration.crafting.ui.PlanBackgroundClient;
 import com.huanghuang.rsintegration.crafting.planning.PlanningRequestIds;
-import com.huanghuang.rsintegration.feature.ftbquests.QuestSubmissionRequestPacket;
+import com.huanghuang.rsintegration.feature.ftbquests.client.QuestSubmissionClient;
 import com.huanghuang.rsintegration.feature.ftbquests.QuestSubmissionSnapshot;
 import com.huanghuang.rsintegration.mods.jei.support.LongTravailCrownRecipeIdResolver;
 import com.huanghuang.rsintegration.network.machine.OpenBoundMachineGuiPacket;
@@ -163,7 +163,6 @@ final class JeiRecipeButtonActions {
     }
 
     static Runnable submitQuest(QuestSubmissionSnapshot quest) {
-        return () -> BatchCraftNetworkHandler.CHANNEL.sendToServer(
-                new QuestSubmissionRequestPacket(quest.questId()));
+        return () -> QuestSubmissionClient.preview(quest.questId());
     }
 }
