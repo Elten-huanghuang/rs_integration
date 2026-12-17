@@ -15,6 +15,7 @@ import com.huanghuang.rsintegration.util.RsiChatNotifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 
+import javax.annotation.Nullable;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.Date;
@@ -39,6 +40,11 @@ public final class FtbQuestSubmissionExecutor {
 
     public static boolean submit(ServerPlayer player, long questId,
                                CraftStorageEndpoint endpoint) {
+        return submit(player, questId, endpoint, null);
+    }
+
+    static boolean submit(ServerPlayer player, long questId, CraftStorageEndpoint endpoint,
+                          @Nullable QuestSubmissionPlan directPlan) {
         ServerQuestFile file = ServerQuestFile.INSTANCE;
         TeamData data = TeamData.get(player);
         if (file == null || file.isLoading() || data == null || data.isLocked()) {
@@ -55,7 +61,7 @@ public final class FtbQuestSubmissionExecutor {
         try {
             final boolean[] completed = {false};
             file.withPlayerContext(player,
-                    () -> completed[0] = submitLocked(player, data, quest, endpoint));
+                    () -> completed[0] = submitLocked(player, data, quest, endpoint, directPlan));
             return completed[0];
         } finally {
             ACTIVE.remove(key);
@@ -63,10 +69,16 @@ public final class FtbQuestSubmissionExecutor {
     }
 
     private static boolean submitLocked(ServerPlayer player, TeamData data, Quest quest,
-                                     CraftStorageEndpoint endpoint) {
+                                        CraftStorageEndpoint endpoint, @Nullable QuestSubmissionPlan directPlan) {
         QuestSubmissionSnapshot snapshot = FtbQuestSubmissionScanner.inspect(quest, data, true);
         if (!snapshot.eligible()) {
             RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.QUEST, "rsi.ftb_quest.error.not_eligible");
+            return false;
+        }
+        if (directPlan != null && (!directPlan.feasible() || !directPlan.graph().nodes().isEmpty()
+                || !snapshot.contentEquals(directPlan.snapshot())
+                || snapshot.requirements().size() != directPlan.graph().rootDemands().size())) {
+            RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.QUEST, "rsi.ftb_quest.error.material_changed");
             return false;
         }
 
@@ -76,13 +88,18 @@ public final class FtbQuestSubmissionExecutor {
         }
 
         try (QuestSubmissionEscrow escrow = new QuestSubmissionEscrow(player, endpoint)) {
-            for (QuestItemRequirement requirement : snapshot.requirements()) {
+            for (int i = 0; i < snapshot.requirements().size(); i++) {
+                QuestItemRequirement requirement = snapshot.requirements().get(i);
                 ItemTask task = tasks.get(requirement.taskId());
                 if (task == null) return false;
                 int remaining = Math.toIntExact(requirement.remaining());
                 // 展示列表不能完整表达 NBT、标签和自定义条件，扣料必须使用 FTB 原生匹配器。
                 var ingredient = new QuestTaskIngredient(task, List.of(requirement.displayStack()));
-                if (!escrow.reserve(FtbQuestObjectId.getId(task), ingredient, remaining)) {
+                boolean reserved = directPlan == null
+                        ? escrow.reserve(requirement.taskId(), ingredient, remaining)
+                        : escrow.reservePlanned(requirement.taskId(), ingredient, remaining,
+                                directPlan.graph().rootDemands().get(i));
+                if (!reserved) {
                     RsiCore.LOGGER.warn(
                             "[RSI-FTBQuests] Escrow reservation failed task={} remaining={} display={}",
                             FtbQuestObjectId.getId(task), remaining, requirement.displayStack());
@@ -90,7 +107,7 @@ public final class FtbQuestSubmissionExecutor {
                     return false;
                 }
             }
-            if (!escrow.commit()) {
+            if ((directPlan != null && !escrow.reserveSources(directPlan)) || !escrow.commit()) {
                 RsiCore.LOGGER.warn("[RSI-FTBQuests] Escrow commit failed quest={} requirements={}",
                         FtbQuestObjectId.getId(quest), snapshot.requirements().size());
                 RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.QUEST, "rsi.ftb_quest.error.material_changed");

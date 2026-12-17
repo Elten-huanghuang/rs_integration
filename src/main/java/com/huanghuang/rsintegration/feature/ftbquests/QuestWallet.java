@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.feature.ftbquests;
 
+import com.huanghuang.rsintegration.crafting.MaterialSourceSelection;
 import com.huanghuang.rsintegration.crafting.MaterialSources;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import net.minecraft.server.level.ServerPlayer;
@@ -35,7 +36,7 @@ public final class QuestWallet {
     }
 
     static QuestWallet open(ServerPlayer player) {
-        return opener.apply(player);
+        return MaterialSourceSelection.current().inventory() ? opener.apply(player) : null;
     }
 
     static Map<StackKey, Long> mergeAvailable(ServerPlayer player, Map<StackKey, Long> available) {

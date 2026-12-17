@@ -1,11 +1,9 @@
 package com.huanghuang.rsintegration.feature.ftbquests.client;
 import com.huanghuang.rsintegration.client.recipe.RecipeBrowserJeiAdapter;
 
-import com.huanghuang.rsintegration.feature.ftbquests.QuestSubmissionRequestPacket;
 import java.util.ArrayList;
 
 import com.huanghuang.rsintegration.feature.ftbquests.QuestItemRequirement;
-import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.feature.ftbquests.QuestSubmissionSnapshot;
 import mezz.jei.api.gui.builder.IRecipeLayoutBuilder;
 import mezz.jei.api.gui.drawable.IDrawable;
@@ -119,9 +117,7 @@ public final class FtbQuestSubmissionCategory implements IRecipeCategory<QuestSu
         if (mouseY < 0 || mouseY > HEIGHT || input.getValue() != 0) return false;
         var runtime = RecipeBrowserJeiAdapter.runtime();
         if (runtime == null) return false;
-        NetworkHandler.CHANNEL.sendToServer(
-                new QuestSubmissionRequestPacket(
-                        snapshot.questId()));
+        QuestSubmissionClient.preview(snapshot.questId());
         return true;
     }
 

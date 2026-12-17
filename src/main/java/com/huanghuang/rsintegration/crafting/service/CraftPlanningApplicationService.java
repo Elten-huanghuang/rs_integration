@@ -133,11 +133,19 @@ public final class CraftPlanningApplicationService {
             List<IngredientSpec> needed, Map<StackKey, ? extends Number> available,
             Level level, @Nullable ServerPlayer player, @Nullable CraftStorageEndpoint endpoint,
             List<String> missing, int timeoutMs) {
+        var sources = player == null ? RegisteredMaterialSources.StockSnapshot.EMPTY
+                : RevalidationStock.captureRevalidationStock(player, endpoint, PlanningPreferences.empty(), null);
+        return planMaterials(needed, available, level, player, missing, timeoutMs, sources);
+    }
+
+    /** 调用方可保留同一份报价，供执行时按来源和物品变体复验。 */
+    public static CraftPlanGraph planMaterials(
+            List<IngredientSpec> needed, Map<StackKey, ? extends Number> available,
+            Level level, @Nullable ServerPlayer player, List<String> missing, int timeoutMs,
+            RegisteredMaterialSources.StockSnapshot sources) {
         var scaled = needed.stream().map(spec -> ScaledIngredientSpec.of(spec, spec.count())).toList();
         return FrozenMaterialPlanning.collectMissing(FrozenMaterialPlanning.plan(scaled, available,
-                level, player, timeoutMs, Map.of(), Map.of(), PlanningPreferences.empty(),
-                player == null ? RegisteredMaterialSources.StockSnapshot.EMPTY
-                        : RevalidationStock.captureRevalidationStock(player, endpoint, PlanningPreferences.empty(), null)), missing);
+                level, player, timeoutMs, Map.of(), Map.of(), PlanningPreferences.empty(), sources), missing);
     }
 
     public static PlanGraphView planScaledMaterials(

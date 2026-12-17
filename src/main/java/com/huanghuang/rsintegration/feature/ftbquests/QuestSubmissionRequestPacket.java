@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.feature.ftbquests;
 
 import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
+import com.huanghuang.rsintegration.crafting.MaterialSourceSelection;
 import com.huanghuang.rsintegration.util.RsiChatNotifier;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
@@ -15,6 +16,7 @@ public final class QuestSubmissionRequestPacket {
     private final long questId;
     private final boolean preview;
     private final int repeatCount;
+    private final MaterialSourceSelection sources;
 
     public QuestSubmissionRequestPacket(long questId) {
         this(questId, true, 1);
@@ -25,20 +27,28 @@ public final class QuestSubmissionRequestPacket {
     }
 
     public QuestSubmissionRequestPacket(long questId, boolean preview, int repeatCount) {
+        this(questId, preview, repeatCount, MaterialSourceSelection.ALL);
+    }
+
+    public QuestSubmissionRequestPacket(long questId, boolean preview, int repeatCount, MaterialSourceSelection sources) {
         this.questId = questId;
         this.preview = preview;
         this.repeatCount = Math.max(1, repeatCount);
+        this.sources = sources;
     }
 
     public static void encode(QuestSubmissionRequestPacket packet, FriendlyByteBuf buf) {
         buf.writeLong(packet.questId);
         buf.writeBoolean(packet.preview);
         buf.writeVarInt(packet.repeatCount);
+        // 旧请求没有来源字段，默认全部启用时保持原编码。
+        if (!packet.sources.equals(MaterialSourceSelection.ALL)) buf.writeByte(packet.sources.mask());
     }
 
     public static QuestSubmissionRequestPacket decode(FriendlyByteBuf buf) {
         return new QuestSubmissionRequestPacket(buf.readLong(), buf.readBoolean(),
-                RSIntegrationConfig.clampServerRepeatCount(buf.readVarInt()));
+                RSIntegrationConfig.clampServerRepeatCount(buf.readVarInt()),
+                buf.isReadable() ? MaterialSourceSelection.fromMask(buf.readUnsignedByte()) : MaterialSourceSelection.ALL);
     }
 
     public static void handle(QuestSubmissionRequestPacket packet,
@@ -51,7 +61,7 @@ public final class QuestSubmissionRequestPacket {
                         "[RSI-FTBQuests] JEI request player={} quest={} preview={} repeat={}",
                         player.getGameProfile().getName(), Long.toHexString(packet.questId),
                         packet.preview, packet.repeatCount);
-                try {
+                try (var ignored = packet.sources.enter()) {
                     if (packet.preview) FtbQuestSubmissionService.preview(player, packet.questId,
                             packet.repeatCount);
                     else FtbQuestSubmissionService.execute(player, packet.questId,

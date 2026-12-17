@@ -36,6 +36,8 @@ public final class RegisteredMaterialSources {
     record Pool(ResourceLocation source, ResourceLocation id) {}
     record Stock(ResourceLocation source, StackKey key, Pool pool, BigInteger cost, long limit) {}
     public record Share(ResourceLocation source, StackKey key, long count) {}
+    /** 确认时只需保留实际用到的变体和计价条件，无需缓存玩家的全部可用物品。 */
+    public record QuotedVariant(ResourceLocation source, StackKey key, ResourceLocation pool, BigInteger unitCost) {}
 
     /** 只为扩展来源保留有序历史；回调可以长期持有以前的快照。 */
     static final class ReservationHistory {
@@ -183,6 +185,15 @@ public final class RegisteredMaterialSources {
         public Set<StackKey> variants() { return offers.keySet(); }
         public List<StackKey> variants(Item item) { return variantsByItem.getOrDefault(item, List.of()); }
         public Budget budget() { return new Budget(this); }
+
+        public QuotedVariant quotedVariant(ResourceLocation source, StackKey key) {
+            for (Stock offer : offers.getOrDefault(key, List.of())) {
+                if (offer.source().equals(source)) {
+                    return new QuotedVariant(source, key, offer.pool().id(), offer.cost());
+                }
+            }
+            throw new IllegalArgumentException("Missing material quote: " + source + " / " + key);
+        }
 
         public StockSnapshot withoutVariant(StackKey key) {
             if (!offers.containsKey(key)) return this;

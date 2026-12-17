@@ -5,6 +5,7 @@ import com.huanghuang.rsintegration.crafting.MaterialSourceSelection;
 import com.huanghuang.rsintegration.crafting.MaterialSources;
 import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources;
 import com.huanghuang.rsintegration.crafting.TaskFluidKey;
+import com.huanghuang.rsintegration.crafting.graph.InitialMaterialPlan;
 import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
 
 import com.huanghuang.rsintegration.crafting.recovery.MaterialTransferAuditLedger;
@@ -240,18 +241,13 @@ public final class RuntimeMaterialAccount implements MaterialAccountView {
         try (MaterialSourceSelection.Scope sources = materialSources.enter()) {
             acquisition = ExtractionLedger.forAcquisition(missingTypes);
         }
-        acquisition.setStorageEndpoint(endpoint);
         try {
-            acquisition.useRegisteredSources(player, endpoint, missingTypes, craftId, plan);
-            for (Ingredient ingredient : reusable) acquisition.preferResonanceFor(ingredient);
-            for (Map.Entry<MaterialKey, Long> entry : missing.entrySet()) {
-                if (!acquisition.reservePlannedMaterial(entry.getKey().toStack(1), entry.getValue(),
-                        sourceShares.getOrDefault(entry.getKey(), Map.of()), quote, player)) {
-                    admissionFailure = acquisition.reservationFailure();
-                    admissionShortage = acquisition.plannedMaterialShortage();
-                    acquisition.cancelUncommittedReservations();
-                    return false;
-                }
+            var demand = new InitialMaterialPlan(missing, reusable, sourceShares);
+            if (InitialMaterialPlan.reserveBatch(acquisition, player, endpoint, craftId, plan, quote,
+                    List.of(demand)).isEmpty()) {
+                admissionFailure = acquisition.reservationFailure();
+                admissionShortage = acquisition.plannedMaterialShortage();
+                return false;
             }
             if (!acquisition.commitToEndpoint(endpoint, player, stillValid)) {
                 admissionFailure = acquisition.reservationFailure();
