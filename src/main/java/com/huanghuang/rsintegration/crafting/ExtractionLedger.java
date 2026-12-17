@@ -955,17 +955,17 @@ public final class ExtractionLedger implements AutoCloseable {
         }
         collectMatchingAvailability(inventory, ingredient, pendingInv,
                 inventoryTemplates, inventoryCounts);
+        int inventoryAvailable = saturatedSum(inventoryCounts.values(), List.of());
 
         LinkedHashMap<StackKey, ItemStack> networkTemplates = new LinkedHashMap<>();
         LinkedHashMap<StackKey, Long> networkCounts = new LinkedHashMap<>();
         CraftStorageEndpoint selected = endpoint != null ? endpoint : storageEndpoint;
-        if (selected != null) {
+        if (selected != null && inventoryAvailable < limit) {
             List<ItemStack> stored = endpointEntries(selected, player);
             collectMatchingAvailability(stored, ingredient, pendingNet,
                     networkTemplates, networkCounts);
         }
 
-        int inventoryAvailable = saturatedSum(inventoryCounts.values(), List.of());
         int networkAvailable = saturatedSum(networkCounts.values(), List.of());
         int[] allocation = allocateInventoryFirst(limit, inventoryAvailable, networkAvailable);
         int target = allocation[0] + allocation[1];
@@ -1217,9 +1217,14 @@ public final class ExtractionLedger implements AutoCloseable {
                 }
             }
             if (!neededByIngredient.isEmpty()) {
-                var result = extensionBudget == null
-                        ? selected.snapshot(player, IngredientMatcher.itemTypesForAll(neededByIngredient.keySet()))
-                        : reservationSnapshotResult(selected, player);
+                StorageSnapshotResult result;
+                if (extensionBudget != null) {
+                    result = reservationSnapshotResult(selected, player);
+                } else {
+                    // 已按精确类型限定的准入账无需为自定义匹配器再读取整个网络。
+                    var types = IngredientMatcher.itemTypesForAll(neededByIngredient.keySet());
+                    result = selected.snapshot(player, types == null ? acquisitionItemTypes : types);
+                }
                 if (!result.successful()) {
                     recordNetworkReadFailure(result.status() + "/" + result.diagnosticCode());
                     return false;
@@ -2666,7 +2671,9 @@ public final class ExtractionLedger implements AutoCloseable {
 
         List<ItemStack> loaded;
         if (selected != null && player != null) {
-            loaded = selected.snapshot(player).snapshot()
+            // 按计划获取时已知全部候选类型，同批实物预留和扩展份额核对共用这次读取。
+            var stock = acquisitionItemTypes == null ? selected.snapshot(player) : reservationSnapshotResult(selected, player);
+            loaded = stock.snapshot()
                     .map(snapshot -> {
                         var items = snapshot.items();
                         List<ItemStack> list = new ArrayList<>(items.size());

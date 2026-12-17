@@ -31,6 +31,9 @@ public final class FtbQuestSubmissionExecutor {
     private static final Set<LockKey> ACTIVE = ConcurrentHashMap.newKeySet();
     private static final Method CHECK_REPEATABLE = findCheckRepeatable();
 
+    /** 只有还没开始扣料时可以放弃预览并重新规划。 */
+    enum Result { COMPLETED, REPLAN, FAILED }
+
     private FtbQuestSubmissionExecutor() {}
 
     public static boolean submit(ServerPlayer player, long questId, INetwork network) {
@@ -40,46 +43,47 @@ public final class FtbQuestSubmissionExecutor {
 
     public static boolean submit(ServerPlayer player, long questId,
                                CraftStorageEndpoint endpoint) {
-        return submit(player, questId, endpoint, null);
+        return submit(player, questId, endpoint, null, false) == Result.COMPLETED;
     }
 
-    static boolean submit(ServerPlayer player, long questId, CraftStorageEndpoint endpoint,
-                          @Nullable QuestSubmissionPlan directPlan) {
+    static Result submit(ServerPlayer player, long questId, CraftStorageEndpoint endpoint,
+                         @Nullable QuestSubmissionPlan.Direct directPlan, boolean fromPreview) {
         ServerQuestFile file = ServerQuestFile.INSTANCE;
         TeamData data = TeamData.get(player);
         if (file == null || file.isLoading() || data == null || data.isLocked()) {
             RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.QUEST, "rsi.ftb_quest.error.not_eligible");
-            return false;
+            return Result.FAILED;
         }
         Quest quest = file.getQuest(questId);
-        if (quest == null) return false;
+        if (quest == null) return Result.FAILED;
         LockKey key = new LockKey(data.getTeamId(), questId);
         if (!ACTIVE.add(key)) {
             RsiChatNotifier.sendWarn(player, RsiChatNotifier.Channel.QUEST, "rsi.ftb_quest.error.busy");
-            return false;
+            return Result.FAILED;
         }
         try {
-            final boolean[] completed = {false};
+            final Result[] completed = {Result.FAILED};
             file.withPlayerContext(player,
-                    () -> completed[0] = submitLocked(player, data, quest, endpoint, directPlan));
+                    () -> completed[0] = submitLocked(player, data, quest, endpoint, directPlan, fromPreview));
             return completed[0];
         } finally {
             ACTIVE.remove(key);
         }
     }
 
-    private static boolean submitLocked(ServerPlayer player, TeamData data, Quest quest,
-                                        CraftStorageEndpoint endpoint, @Nullable QuestSubmissionPlan directPlan) {
+    private static Result submitLocked(ServerPlayer player, TeamData data, Quest quest,
+                                       CraftStorageEndpoint endpoint, @Nullable QuestSubmissionPlan.Direct directPlan,
+                                       boolean fromPreview) {
         QuestSubmissionSnapshot snapshot = FtbQuestSubmissionScanner.inspect(quest, data, true);
         if (!snapshot.eligible()) {
             RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.QUEST, "rsi.ftb_quest.error.not_eligible");
-            return false;
+            return Result.FAILED;
         }
-        if (directPlan != null && (!directPlan.feasible() || !directPlan.graph().nodes().isEmpty()
-                || !snapshot.contentEquals(directPlan.snapshot())
-                || snapshot.requirements().size() != directPlan.graph().rootDemands().size())) {
+        if (directPlan != null && (!snapshot.contentEquals(directPlan.snapshot())
+                || snapshot.requirements().size() != directPlan.allocations().size())) {
+            if (fromPreview) return Result.REPLAN;
             RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.QUEST, "rsi.ftb_quest.error.material_changed");
-            return false;
+            return Result.FAILED;
         }
 
         Map<Long, ItemTask> tasks = new HashMap<>();
@@ -87,31 +91,35 @@ public final class FtbQuestSubmissionExecutor {
             if (task instanceof ItemTask itemTask) tasks.put(FtbQuestObjectId.getId(itemTask), itemTask);
         }
 
-        try (QuestSubmissionEscrow escrow = new QuestSubmissionEscrow(player, endpoint)) {
+        try (QuestSubmissionEscrow escrow = new QuestSubmissionEscrow(player, endpoint, directPlan)) {
             for (int i = 0; i < snapshot.requirements().size(); i++) {
                 QuestItemRequirement requirement = snapshot.requirements().get(i);
                 ItemTask task = tasks.get(requirement.taskId());
-                if (task == null) return false;
+                if (task == null) return Result.FAILED;
                 int remaining = Math.toIntExact(requirement.remaining());
                 // 展示列表不能完整表达 NBT、标签和自定义条件，扣料必须使用 FTB 原生匹配器。
                 var ingredient = new QuestTaskIngredient(task, List.of(requirement.displayStack()));
                 boolean reserved = directPlan == null
                         ? escrow.reserve(requirement.taskId(), ingredient, remaining)
                         : escrow.reservePlanned(requirement.taskId(), ingredient, remaining,
-                                directPlan.graph().rootDemands().get(i));
+                                directPlan.allocations().get(i));
                 if (!reserved) {
+                    if (fromPreview) return Result.REPLAN;
                     RsiCore.LOGGER.warn(
                             "[RSI-FTBQuests] Escrow reservation failed task={} remaining={} display={}",
                             FtbQuestObjectId.getId(task), remaining, requirement.displayStack());
                     RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.QUEST, "rsi.ftb_quest.error.material_changed");
-                    return false;
+                    return Result.FAILED;
                 }
             }
-            if ((directPlan != null && !escrow.reserveSources(directPlan)) || !escrow.commit()) {
+            boolean ready = directPlan == null || directPlan.sourceQuote().isEmpty()
+                    || escrow.reserveSources(directPlan, fromPreview);
+            if (!ready && fromPreview) return Result.REPLAN;
+            if (!ready || !escrow.commit()) {
                 RsiCore.LOGGER.warn("[RSI-FTBQuests] Escrow commit failed quest={} requirements={}",
                         FtbQuestObjectId.getId(quest), snapshot.requirements().size());
                 RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.QUEST, "rsi.ftb_quest.error.material_changed");
-                return false;
+                return Result.FAILED;
             }
 
             boolean questCompleted;
@@ -128,7 +136,7 @@ public final class FtbQuestSubmissionExecutor {
                             || extracted.stream().mapToLong(ItemStack::getCount).sum() != entry.count()
                             || extracted.stream().anyMatch(stack -> !task.test(stack))) {
                         RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.QUEST, "rsi.ftb_quest.error.material_changed");
-                        return false;
+                        return Result.FAILED;
                     }
                     // 所有实物通过原生匹配后一次回写进度，不把不同变体伪装成同一个栈。
                     data.addProgress(task, entry.count());
@@ -137,20 +145,20 @@ public final class FtbQuestSubmissionExecutor {
                     if (accepted > 0L || completed) escrow.settle(entry);
                     if (accepted != entry.count() && !completed) {
                         RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.QUEST, "rsi.ftb_quest.error.material_changed");
-                        return false;
+                        return Result.FAILED;
                     }
                 }
                 questCompleted = data.isCompleted(quest);
             }
             if (!questCompleted) {
                 RsiChatNotifier.sendWarn(player, RsiChatNotifier.Channel.QUEST, "rsi.ftb_quest.error.partial");
-                return false;
+                return Result.FAILED;
             }
             ensureCompletionTimestamps(data, quest, tasks.values());
         }
         claimSafeRewards(player, data, quest);
         RsiChatNotifier.sendSuccess(player, RsiChatNotifier.Channel.QUEST, "rsi.ftb_quest.complete", snapshot.title());
-        return true;
+        return Result.COMPLETED;
     }
 
     private static void claimSafeRewards(ServerPlayer player, TeamData data, Quest quest) {

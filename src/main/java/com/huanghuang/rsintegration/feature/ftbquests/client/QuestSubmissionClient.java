@@ -10,7 +10,7 @@ public final class QuestSubmissionClient {
     private QuestSubmissionClient() {}
 
     public static void preview(long questId) {
-        var sources = CraftingPlanPreferences.load(ClientPlanningPreferences.preferencesPath()).materialSources();
+        var sources = CraftingPlanPreferences.loadMaterialSources(ClientPlanningPreferences.preferencesPath());
         NetworkHandler.CHANNEL.sendToServer(new QuestSubmissionRequestPacket(questId, true, 1, sources));
     }
 }

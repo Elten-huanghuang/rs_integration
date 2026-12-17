@@ -4,8 +4,6 @@ import com.huanghuang.rsintegration.api.RSICraftingMaterialSources;
 import com.huanghuang.rsintegration.crafting.availability.RevalidationStock;
 import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
 import com.huanghuang.rsintegration.crafting.plan.QuestSubmissionTargetIds;
-import com.huanghuang.rsintegration.crafting.service.PlanGraphProjection;
-import com.huanghuang.rsintegration.crafting.service.PlanMaterialSummary;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.service.CraftPlanningApplicationService;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
@@ -34,11 +32,11 @@ public final class FtbQuestSubmissionPlanner {
     public static QuestSubmissionPlan plan(ServerPlayer player,
                                             QuestSubmissionSnapshot snapshot,
                                             CraftStorageEndpoint endpoint) {
-        return plan(player, snapshot, endpoint, RSICraftingMaterialSources.Phase.REVALIDATE);
+        return prepare(player, snapshot, endpoint, RSICraftingMaterialSources.Phase.REVALIDATE).preview();
     }
 
-    static QuestSubmissionPlan plan(ServerPlayer player, QuestSubmissionSnapshot snapshot,
-                                    CraftStorageEndpoint endpoint, RSICraftingMaterialSources.Phase phase) {
+    static QuestSubmissionPlan.Prepared prepare(ServerPlayer player, QuestSubmissionSnapshot snapshot,
+                                                CraftStorageEndpoint endpoint, RSICraftingMaterialSources.Phase phase) {
         var level = player.serverLevel();
         var file = ServerQuestFile.INSTANCE;
         var supply = RevalidationStock.readForPlanning(player, endpoint, PlanningPreferences.empty(),
@@ -81,8 +79,7 @@ public final class FtbQuestSubmissionPlanner {
         List<String> missing = new ArrayList<>(overflow);
         var graph = CraftPlanningApplicationService.planMaterials(specs, available, level, player, missing,
                 RSIntegrationConfig.CRAFTING_RESOLVE_TIMEOUT_MS.get(), quote);
-        var view = PlanGraphProjection.from(graph);
-        return new QuestSubmissionPlan(snapshot, graph, view, PlanMaterialSummary.buildGraphNetMaterials(view, available),
+        return new QuestSubmissionPlan.Prepared(snapshot, graph, available,
                 missing.stream().distinct().toList(), quote);
     }
 

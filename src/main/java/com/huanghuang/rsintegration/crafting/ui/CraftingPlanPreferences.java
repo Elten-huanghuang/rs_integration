@@ -6,6 +6,7 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.stream.JsonReader;
 import com.huanghuang.rsintegration.crafting.OutputDestination;
 import com.huanghuang.rsintegration.crafting.MaterialSourceSelection;
 import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
@@ -89,6 +90,23 @@ public final class CraftingPlanPreferences {
         } catch (Exception ignored) {
             return Snapshot.empty();
         }
+    }
+
+    /** 任务快捷提交只用来源开关，避免为一次点击反序列化其他配方和物品 NBT。 */
+    public static synchronized MaterialSourceSelection loadMaterialSources(Path path) {
+        if (path == null || !Files.isRegularFile(path)) return MaterialSourceSelection.ALL;
+        try (JsonReader reader = GSON.newJsonReader(Files.newBufferedReader(path, StandardCharsets.UTF_8))) {
+            reader.beginObject();
+            while (reader.hasNext()) {
+                if ("materialSources".equals(reader.nextName())) {
+                    return readMaterialSources(GSON.fromJson(reader, JsonElement.class));
+                }
+                reader.skipValue();
+            }
+        } catch (Exception ignored) {
+            return MaterialSourceSelection.ALL;
+        }
+        return MaterialSourceSelection.ALL;
     }
 
     public static synchronized boolean save(Path path, Snapshot snapshot) {        if (path == null || snapshot == null) return false;

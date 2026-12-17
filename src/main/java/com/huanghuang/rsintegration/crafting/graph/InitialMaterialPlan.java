@@ -50,10 +50,10 @@ public record InitialMaterialPlan(Map<MaterialKey, Long> materials, List<Ingredi
     }
 
     /** 已按业务顺序预留实物时，只补本目标在图上获配的扩展份额。 */
-    public static InitialMaterialPlan registeredPortion(RootDemand root) {
+    public static InitialMaterialPlan registeredPortion(List<RootAllocation> allocations) {
         Map<MaterialKey, Long> required = new LinkedHashMap<>();
         Map<MaterialKey, Map<ResourceLocation, Long>> shares = new LinkedHashMap<>();
-        for (var allocation : root.allocations()) {
+        for (var allocation : allocations) {
             if (allocation.source() instanceof MaterialSource.InitialPool pool && pool.extensionId() != null) {
                 collect(pool, allocation.material(), allocation.quantity(), required, shares);
             }
@@ -86,8 +86,7 @@ public record InitialMaterialPlan(Map<MaterialKey, Long> materials, List<Ingredi
         List<ReservationToken> tokens = new ArrayList<>(groups.size());
         for (var group : groups) {
             int mark = ledger.reservationMark();
-            if (!group.reserve(ledger, player, quote)) {
-                ledger.cancelUncommittedReservations();
+            if (!reserveBatch(ledger, player, quote, group.materials, group.reusable, group.sourceShares)) {
                 return Optional.empty();
             }
             tokens.add(ledger.tokenSince(mark));
@@ -95,11 +94,18 @@ public record InitialMaterialPlan(Map<MaterialKey, Long> materials, List<Ingredi
         return Optional.of(List.copyOf(tokens));
     }
 
-    private boolean reserve(ExtractionLedger ledger, ServerPlayer player, @Nullable StockSnapshot quote) {
-        reusable.forEach(ledger::preferResonanceFor);
+    /** 单组整批结算直接使用调用方准备好的缺料表，不复制材料或收集逐条结算凭据。 */
+    public static boolean reserveBatch(
+            ExtractionLedger ledger, ServerPlayer player, @Nullable StockSnapshot quote,
+            Map<MaterialKey, Long> materials, List<Ingredient> reusable,
+            Map<MaterialKey, Map<ResourceLocation, Long>> sourceShares) {
+        for (Ingredient ingredient : reusable) ledger.preferResonanceFor(ingredient);
         for (var entry : materials.entrySet()) {
             if (!ledger.reservePlannedMaterial(entry.getKey().toStack(1), entry.getValue(),
-                    sourceShares.getOrDefault(entry.getKey(), Map.of()), quote, player)) return false;
+                    sourceShares.getOrDefault(entry.getKey(), Map.of()), quote, player)) {
+                ledger.cancelUncommittedReservations();
+                return false;
+            }
         }
         return true;
     }

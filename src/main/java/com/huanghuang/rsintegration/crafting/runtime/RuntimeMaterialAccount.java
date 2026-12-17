@@ -242,9 +242,9 @@ public final class RuntimeMaterialAccount implements MaterialAccountView {
             acquisition = ExtractionLedger.forAcquisition(missingTypes);
         }
         try {
-            var demand = new InitialMaterialPlan(missing, reusable, sourceShares);
-            if (InitialMaterialPlan.reserveBatch(acquisition, player, endpoint, craftId, plan, quote,
-                    List.of(demand)).isEmpty()) {
+            acquisition.setStorageEndpoint(endpoint);
+            acquisition.useRegisteredSources(player, endpoint, missingTypes, craftId, plan);
+            if (!InitialMaterialPlan.reserveBatch(acquisition, player, quote, missing, reusable, sourceShares)) {
                 admissionFailure = acquisition.reservationFailure();
                 admissionShortage = acquisition.plannedMaterialShortage();
                 return false;
