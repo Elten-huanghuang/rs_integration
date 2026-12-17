@@ -10,6 +10,7 @@ import mezz.jei.api.gui.drawable.IDrawable;
 import mezz.jei.api.gui.ingredient.IRecipeSlotsView;
 import mezz.jei.api.helpers.IGuiHelper;
 import mezz.jei.api.recipe.IFocusGroup;
+import mezz.jei.api.recipe.RecipeIngredientRole;
 import mezz.jei.api.recipe.RecipeType;
 import mezz.jei.api.recipe.category.IRecipeCategory;
 import net.minecraft.client.Minecraft;
@@ -83,11 +84,9 @@ public final class FtbQuestSubmissionCategory implements IRecipeCategory<QuestSu
                         .forEach(focusStacks::add);
             }
         }
-        // FTB Quests opens JEI with showRecipes(item), i.e. an OUTPUT focus.
-        // The visible slots remain inputs because the items are consumed by the
-        // quest, while this invisible output link makes the virtual submission
-        // category discoverable directly from the quest task's item button.
-        builder.addInvisibleIngredients(mezz.jei.api.recipe.RecipeIngredientRole.OUTPUT)
+        // FTB 从任务物品按钮以产物焦点打开 JEI；添加隐藏产物关联，使其能找到提交配方。
+        // 可见槽位仍标为输入，表示提交任务会消耗这些物品。
+        builder.addInvisibleIngredients(RecipeIngredientRole.OUTPUT)
                 .addItemStacks(focusStacks);
 
         int rewardSlots = Math.min(snapshot.itemRewards().size(), 4);

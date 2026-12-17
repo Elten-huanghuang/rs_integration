@@ -3,11 +3,10 @@ package com.huanghuang.rsintegration.feature.ftbquests;
 import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources.QuotedVariant;
 import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources.StockSnapshot;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
-import com.huanghuang.rsintegration.crafting.graph.MaterialSource;
+import com.huanghuang.rsintegration.crafting.graph.InitialMaterialPlan;
 import com.huanghuang.rsintegration.crafting.graph.RootAllocation;
 import com.huanghuang.rsintegration.crafting.graph.RootDemand;
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
-import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.plan.PlanGraphView;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
@@ -59,22 +58,12 @@ public record QuestSubmissionPlan(
         Map<QuotedVariant, Long> quotedAmounts() {
             if (sourceQuote.isEmpty()) return Map.of();
             Map<QuotedVariant, Long> amounts = new HashMap<>();
-            for (var edge : graph.allocations()) {
-                collect(amounts, edge.source(), edge.material(), edge.quantity());
-            }
-            for (var root : graph.rootDemands()) {
-                for (var edge : root.allocations()) {
-                    collect(amounts, edge.source(), edge.material(), edge.quantity());
-                }
-            }
+            InitialMaterialPlan.from(graph).sourceShares().forEach((material, shares) -> {
+                var stack = StackKey.fromCanonical(material.item(), material.tag());
+                shares.forEach((source, count) ->
+                        amounts.merge(sourceQuote.quotedVariant(source, stack), count, Math::addExact));
+            });
             return Map.copyOf(amounts);
-        }
-
-        private void collect(Map<QuotedVariant, Long> amounts, MaterialSource source, MaterialKey key, long count) {
-            if (source instanceof MaterialSource.InitialPool pool && pool.extensionId() != null) {
-                var stack = StackKey.fromCanonical(key.item(), key.tag());
-                amounts.merge(sourceQuote.quotedVariant(pool.extensionId(), stack), count, Math::addExact);
-            }
         }
 
         Direct direct(Map<QuotedVariant, Long> amounts) {

@@ -10,7 +10,7 @@ import net.minecraftforge.network.NetworkEvent;
 
 import java.util.function.Supplier;
 
-/** Client request to execute one server-authoritative FTB Quest submission. */
+/** 客户端请求预览或执行 FTB 任务提交，由服务端核验并结算。 */
 public final class QuestSubmissionRequestPacket {
 
     private final long questId;
