@@ -1,6 +1,11 @@
 package com.huanghuang.rsintegration.network.machine;
 
 import com.huanghuang.rsintegration.machine.bd.BeyondDimensionsMachineOperations;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftStorageEndpoints;
+import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
+import com.refinedmods.refinedstorage.api.network.INetwork;
+import com.refinedmods.refinedstorage.apiimpl.util.ItemStackList;
 import com.huanghuang.rsintegration.network.binding.model.MachineEndpointId;
 import com.huanghuang.rsintegration.network.binding.model.BindingInfo;
 import com.huanghuang.rsintegration.network.binding.MachineFavoriteKey;
@@ -9,21 +14,43 @@ import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.huanghuang.rsintegration.util.ModIds;
 import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.NonNullList;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.SimpleContainer;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.inventory.SmithingMenu;
+import net.minecraft.world.inventory.StonecutterMenu;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.item.crafting.Recipe;
+import net.minecraft.world.item.crafting.RecipeManager;
+import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraftforge.fml.ModList;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
 
 class MachinePacketCodecTest extends BootstrapTest {
     @Test
@@ -154,6 +181,194 @@ class MachinePacketCodecTest extends BootstrapTest {
             assertTrue(OpenBoundMachineGuiPacket.allowsRsPrefill(player, dim, rsMachine));
             when(mods.isLoaded(ModIds.REFINED_STORAGE)).thenReturn(false);
             assertFalse(OpenBoundMachineGuiPacket.allowsRsPrefill(player, dim, rsMachine));
+        }
+    }
+
+    @Nested
+    class MachinePrefillValidationTest {
+        @Test
+        void stonecutterDoesNotMergeAlternativeItems() {
+            try (var fixture = new PrefillFixture(new ItemStack(Items.STONE, 5),
+                    new ItemStack(Items.ANDESITE, 7))) {
+                fixture.ingredients(Ingredient.of(Items.STONE, Items.ANDESITE));
+                fixture.fillStonecutter();
+
+                fixture.assertOnlyOneVariantExtracted();
+            }
+        }
+
+        @Test
+        void stonecutterDoesNotMergeDifferentNbt() {
+            ItemStack first = new ItemStack(Items.STONE, 5);
+            first.getOrCreateTag().putString("variant", "first");
+            ItemStack second = new ItemStack(Items.STONE, 7);
+            second.getOrCreateTag().putString("variant", "second");
+            try (var fixture = new PrefillFixture(first, second)) {
+                fixture.fillStonecutter();
+
+                fixture.assertOnlyOneVariantExtracted();
+            }
+        }
+
+        @Test
+        void stonecutterTopUpPreservesExistingVariant() {
+            ItemStack existing = new ItemStack(Items.STONE, 10);
+            existing.getOrCreateTag().putString("variant", "kept");
+            try (var fixture = new PrefillFixture(new ItemStack(Items.ANDESITE, 7),
+                    new ItemStack(Items.STONE, 5), existing.copyWithCount(3))) {
+                fixture.ingredients(Ingredient.of(Items.STONE, Items.ANDESITE));
+                fixture.input.set(existing.copy());
+                fixture.fillStonecutter();
+
+                assertEquals(13, fixture.input.getItem().getCount());
+                assertTrue(ItemStack.isSameItemSameTags(existing, fixture.input.getItem()));
+                assertEquals(3, fixture.extracted.stream().mapToInt(ItemStack::getCount).sum());
+            }
+        }
+
+        @Test
+        void stonecutterHonorsSlotRejectionBeforeExtraction() {
+            try (var fixture = new PrefillFixture(new ItemStack(Items.STONE, 5))) {
+                fixture.accepts = stack -> false;
+                fixture.fillStonecutter();
+
+                assertTrue(fixture.input.getItem().isEmpty());
+                assertTrue(fixture.extracted.isEmpty());
+            }
+        }
+
+        @Test
+        void stonecutterHonorsActualItemStackLimit() {
+            try (var fixture = new PrefillFixture(new ItemStack(Items.ENDER_PEARL, 40))) {
+                fixture.ingredients(Ingredient.of(Items.STONE, Items.ENDER_PEARL));
+                fixture.fillStonecutter();
+
+                assertEquals(16, fixture.input.getItem().getCount());
+                assertEquals(16, fixture.extracted.get(0).getCount());
+            }
+        }
+
+        @Test
+        void stonecutterHonorsSlotCapacityWhenToppingUp() {
+            try (var fixture = new PrefillFixture(new ItemStack(Items.STONE, 40))) {
+                fixture.limit = 8;
+                fixture.input.set(new ItemStack(Items.STONE, 6));
+                fixture.fillStonecutter();
+
+                assertEquals(8, fixture.input.getItem().getCount());
+                assertEquals(2, fixture.extracted.get(0).getCount());
+            }
+        }
+
+        @Test
+        void stonecutterRejectsOtherRecipeTypes() {
+            try (var fixture = new PrefillFixture(new ItemStack(Items.STONE, 5))) {
+                doReturn(RecipeType.CRAFTING).when(fixture.recipe).getType();
+                fixture.fillStonecutter();
+
+                assertTrue(fixture.extracted.isEmpty());
+            }
+        }
+
+        @Test
+        void smithingChecksEachSlotBeforeExtraction() {
+            try (var fixture = new PrefillFixture(new ItemStack(Items.STONE, 5))) {
+                SmithingMenu menu = mock(SmithingMenu.class);
+                fixture.player.containerMenu = menu;
+                doReturn(RecipeType.SMITHING).when(fixture.recipe).getType();
+                fixture.ingredients(Ingredient.of(Items.STONE), Ingredient.of(Items.STONE),
+                        Ingredient.of(Items.STONE));
+                fixture.accepts = stack -> false;
+                when(menu.getSlot(0)).thenReturn(fixture.input);
+                Slot base = new Slot(new SimpleContainer(1), 0, 0, 0);
+                when(menu.getSlot(1)).thenReturn(base);
+                when(menu.getSlot(2)).thenReturn(fixture.input);
+
+                OpenBoundMachineGuiRsPrefill.prefillSmithingTable(
+                        fixture.player, fixture.level, PrefillFixture.RECIPE_ID, null);
+
+                assertTrue(fixture.input.getItem().isEmpty());
+                assertEquals(1, base.getItem().getCount());
+                assertEquals(1, fixture.extracted.size());
+            }
+        }
+
+        @Test
+        void smithingRejectsOtherRecipeTypes() {
+            try (var fixture = new PrefillFixture(new ItemStack(Items.STONE, 5))) {
+                fixture.player.containerMenu = mock(SmithingMenu.class);
+                fixture.ingredients(Ingredient.of(Items.STONE), Ingredient.of(Items.STONE),
+                        Ingredient.of(Items.STONE));
+
+                OpenBoundMachineGuiRsPrefill.prefillSmithingTable(
+                        fixture.player, fixture.level, PrefillFixture.RECIPE_ID, null);
+
+                assertTrue(fixture.extracted.isEmpty());
+            }
+        }
+    }
+
+    private static final class PrefillFixture implements AutoCloseable {
+        private static final ResourceLocation RECIPE_ID = new ResourceLocation("test", "prefill");
+        final ServerPlayer player = mock(ServerPlayer.class);
+        final ServerLevel level = mock(ServerLevel.class);
+        final Recipe<?> recipe = mock(Recipe.class);
+        final List<ItemStack> extracted = new ArrayList<>();
+        Predicate<ItemStack> accepts = stack -> true;
+        int limit = 64;
+        final Slot input = new Slot(new SimpleContainer(1), 0, 0, 0) {
+            @Override
+            public boolean mayPlace(ItemStack stack) { return accepts.test(stack); }
+
+            @Override
+            public int getMaxStackSize() { return limit; }
+        };
+        final MockedStatic<RSIntegrationNetwork> networks = mockStatic(RSIntegrationNetwork.class);
+        final MockedStatic<CraftStorageEndpoints> endpoints = mockStatic(CraftStorageEndpoints.class);
+
+        PrefillFixture(ItemStack... stock) {
+            INetwork network = mock(INetwork.class, RETURNS_DEEP_STUBS);
+            CraftStorageEndpoint endpoint = mock(CraftStorageEndpoint.class);
+            ItemStackList cache = new ItemStackList();
+            for (ItemStack stack : stock) cache.add(stack, stack.getCount());
+            when(network.getItemStorageCache().getList()).thenReturn(cache);
+            networks.when(() -> RSIntegrationNetwork.resolveNetworkFromPlayer(player)).thenReturn(network);
+            endpoints.when(() -> CraftStorageEndpoints.fromResolvedNetwork(network)).thenReturn(endpoint);
+            endpoints.when(() -> CraftStorageEndpoints.extractExact(eq(endpoint), eq(player), any(),
+                    anyInt(), eq(false))).thenAnswer(call -> {
+                ItemStack stack = call.getArgument(2);
+                ItemStack result = stack.copyWithCount(call.getArgument(3));
+                extracted.add(result.copy());
+                return result;
+            });
+            RecipeManager manager = mock(RecipeManager.class);
+            when(level.getRecipeManager()).thenReturn(manager);
+            doReturn(Optional.of(recipe)).when(manager).byKey(RECIPE_ID);
+            doReturn(RecipeType.STONECUTTING).when(recipe).getType();
+            ingredients(Ingredient.of(Items.STONE));
+            StonecutterMenu menu = mock(StonecutterMenu.class);
+            player.containerMenu = menu;
+            when(menu.getSlot(0)).thenReturn(input);
+        }
+
+        void ingredients(Ingredient... values) {
+            when(recipe.getIngredients()).thenReturn(NonNullList.of(Ingredient.EMPTY, values));
+        }
+
+        void fillStonecutter() {
+            OpenBoundMachineGuiRsPrefill.prefillStonecutterMenu(player, level, RECIPE_ID);
+        }
+
+        void assertOnlyOneVariantExtracted() {
+            assertEquals(1, extracted.size());
+            assertTrue(ItemStack.isSameItemSameTags(input.getItem(), extracted.get(0)));
+            assertEquals(extracted.get(0).getCount(), input.getItem().getCount());
+        }
+
+        @Override
+        public void close() {
+            endpoints.close();
+            networks.close();
         }
     }
 

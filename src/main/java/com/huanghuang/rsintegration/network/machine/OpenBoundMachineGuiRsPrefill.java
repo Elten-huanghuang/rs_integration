@@ -18,6 +18,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.inventory.SmithingMenu;
+import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.inventory.StonecutterMenu;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.AbstractCookingRecipe;
@@ -134,7 +135,7 @@ public final class OpenBoundMachineGuiRsPrefill {
         }
 
         Recipe<?> recipe = level.getRecipeManager().byKey(recipeId).orElse(null);
-        if (recipe == null) return;
+        if (recipe == null || recipe.getType() != RecipeType.STONECUTTING) return;
 
         INetwork network = RSIntegrationNetwork.resolveNetworkFromPlayer(player);
         if (network == null) return;
@@ -145,20 +146,15 @@ public final class OpenBoundMachineGuiRsPrefill {
         Ingredient input = ingredients.get(0);
         if (input.isEmpty()) return;
 
-        int maxStack = 64;
-        ItemStack[] matching = input.getItems();
-        if (matching.length > 0) {
-            maxStack = matching[0].getMaxStackSize();
-        }
-
-        ItemStack existing = menu.getSlot(0).getItem();
+        Slot inputSlot = menu.getSlot(0);
+        ItemStack existing = inputSlot.getItem();
         int existingCount = existing.isEmpty() ? 0 : existing.getCount();
         if (!existing.isEmpty() && !input.test(existing)) return;
 
-        int needed = maxStack - existingCount;
+        int needed = inputSlot.getMaxStackSize() - existingCount;
         if (needed <= 0) return;
 
-        ItemStack extracted = extractIngredientFromRS(network, input, needed, player);
+        ItemStack extracted = extractIngredientFromRS(network, input, needed, player, inputSlot);
         if (!extracted.isEmpty()) {
             if (existing.isEmpty()) {
                 menu.getSlot(0).set(extracted.copy());
@@ -195,6 +191,7 @@ public final class OpenBoundMachineGuiRsPrefill {
             RsiCore.LOGGER.warn("[RSI-Prefill] Recipe not found: {}", recipeId);
             return;
         }
+        if (recipe.getType() != RecipeType.SMITHING) return;
 
         INetwork network = RSIntegrationNetwork.resolveNetworkFromPlayer(player);
         if (network == null) return;
@@ -224,7 +221,7 @@ public final class OpenBoundMachineGuiRsPrefill {
             ItemStack existing = menu.getSlot(slotIdx).getItem();
             if (!existing.isEmpty()) continue;
 
-            ItemStack extracted = extractIngredientFromRS(network, ing, 1, player);
+            ItemStack extracted = extractIngredientFromRS(network, ing, 1, player, menu.getSlot(slotIdx));
             if (!extracted.isEmpty()) {
                 menu.getSlot(slotIdx).set(extracted.copy());
                 filled++;
@@ -254,13 +251,15 @@ public final class OpenBoundMachineGuiRsPrefill {
 
             int filled = 0;
             if (!template.isEmpty() && menu.getSlot(0).getItem().isEmpty()) {
-                ItemStack extracted = extractIngredientFromRS(network, template, 1, player);
+                ItemStack extracted = extractIngredientFromRS(network, template, 1, player, menu.getSlot(0));
                 if (!extracted.isEmpty()) {
                     menu.getSlot(0).set(extracted.copy());
                     filled++;
                 }
             }
-            if (menu.getSlot(1).getItem().isEmpty() && baseItem != null && !baseItem.isEmpty()) {
+            if (menu.getSlot(1).getItem().isEmpty() && baseItem != null && !baseItem.isEmpty()
+                    && menu.getSlot(1).mayPlace(baseItem)
+                    && menu.getSlot(1).getMaxStackSize(baseItem) > 0) {
                 ItemStack extracted = extractExact(network, player, baseItem.copyWithCount(1), 1, false);
                 if (!extracted.isEmpty()) {
                     menu.getSlot(1).set(extracted.copy());
@@ -268,7 +267,7 @@ public final class OpenBoundMachineGuiRsPrefill {
                 }
             }
             if (!addition.isEmpty() && menu.getSlot(2).getItem().isEmpty()) {
-                ItemStack extracted = extractIngredientFromRS(network, addition, 1, player);
+                ItemStack extracted = extractIngredientFromRS(network, addition, 1, player, menu.getSlot(2));
                 if (!extracted.isEmpty()) {
                     menu.getSlot(2).set(extracted.copy());
                     filled++;
@@ -300,7 +299,7 @@ public final class OpenBoundMachineGuiRsPrefill {
     }
 
     private static ItemStack extractIngredientFromRS(INetwork network, Ingredient ingredient, int count,
-                                                     ServerPlayer player) {
+                                                     ServerPlayer player, Slot target) {
         var stacks = new ArrayList<>(network.getItemStorageCache().getList().getStacks());
         ItemStack result = ItemStack.EMPTY;
         int remaining = count;
@@ -308,8 +307,15 @@ public final class OpenBoundMachineGuiRsPrefill {
             if (remaining <= 0) break;
             ItemStack stack = entry.getStack();
             if (stack.isEmpty()) continue;
+            // 配方的可替代材料不能彼此堆叠，也不能绕过原生槽位的接纳规则。
+            ItemStack existing = target.getItem();
+            if (!target.mayPlace(stack)
+                    || (!existing.isEmpty() && !ItemStack.isSameItemSameTags(existing, stack))
+                    || (!result.isEmpty() && !ItemStack.isSameItemSameTags(result, stack))) continue;
             if (IngredientMatcher.test(ingredient, stack)) {
-                int toExtract = Math.min(remaining, stack.getCount());
+                int capacity = target.getMaxStackSize(stack) - existing.getCount() - result.getCount();
+                int toExtract = Math.min(Math.min(remaining, stack.getCount()), capacity);
+                if (toExtract <= 0) continue;
                 ItemStack extracted = extractExact(network, player, stack.copyWithCount(1), toExtract, false);
                 if (!extracted.isEmpty()) {
                     if (result.isEmpty()) {
