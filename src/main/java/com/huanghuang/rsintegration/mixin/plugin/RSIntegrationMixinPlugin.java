@@ -166,7 +166,6 @@ public final class RSIntegrationMixinPlugin implements IMixinConfigPlugin {
             contains("moonstone.NineSwordBooks", (t, m) -> isClassPresent("top.theillusivec4.curios.api.SlotContext")),
             contains("terraequipment.AutoPotionTickerMixin", (t, m) -> allPresent("com.inolia_zaicek.terra_equipment.util.AutoPotionTicker",
                     "com.inolia_zaicek.terra_equipment.item.EffectPotionItem", "com.inolia_zaicek.terra_equipment.config.TEConfig") && hasMethod(t, "onPlayerTick")),
-            contains("sophisticatedbackpacks.StorageUpgradeSlotMixin", (t, m) -> hasField(t, "slotIndex")),
             contains("sophisticatedbackpacks.StorageContainerMenuBaseMixin", (t, m) -> hasMethod(t, "getOpenContainer")),
             containsAny((t, m) -> hasMethod(t, "getFilterLogic"),
                     "sophisticatedbackpacks.RestockUpgradeWrapperMixin", "sophisticatedbackpacks.RefillUpgradeWrapperMixin",
