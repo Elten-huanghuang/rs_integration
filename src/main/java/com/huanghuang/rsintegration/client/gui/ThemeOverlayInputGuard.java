@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.client.gui;
 
 import com.huanghuang.rsintegration.core.RsiCore;
-import com.huanghuang.rsintegration.crafting.ui.PlanScreenHost;
+import com.huanghuang.rsintegration.crafting.ui.PlanGraphics;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraftforge.api.distmarker.Dist;
@@ -17,14 +17,13 @@ import net.minecraftforge.fml.common.Mod;
 public final class ThemeOverlayInputGuard {
     private ThemeOverlayInputGuard() {}
 
-    private static boolean isHostedPage(Screen screen) {
-        return screen instanceof PlanScreenHost host && host.rsi$planPage() != null;
-    }
+    // The overlay is drawn in screen coordinates, including embedded RS plan pages.
+    // Intercept before the page's own canvas scaling so a click maps exactly once.
+    private static PlanGraphics overlay;
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onMousePressed(ScreenEvent.MouseButtonPressed.Pre event) {
         Screen screen = event.getScreen();
-        if (isHostedPage(screen)) return;
         CraftingThemeButton button = CraftingThemeButton.activeOverlay(screen);
         if (button == null) return;
         event.setCanceled(true);
@@ -34,7 +33,6 @@ public final class ThemeOverlayInputGuard {
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onMouseDragged(ScreenEvent.MouseDragged.Pre event) {
         Screen screen = event.getScreen();
-        if (isHostedPage(screen)) return;
         CraftingThemeButton button = CraftingThemeButton.activeOverlay(screen);
         if (button == null) return;
         event.setCanceled(true);
@@ -44,7 +42,6 @@ public final class ThemeOverlayInputGuard {
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onMouseReleased(ScreenEvent.MouseButtonReleased.Pre event) {
         Screen screen = event.getScreen();
-        if (isHostedPage(screen)) return;
         CraftingThemeButton button = CraftingThemeButton.activeOverlay(screen);
         if (button == null) return;
         event.setCanceled(true);
@@ -54,7 +51,6 @@ public final class ThemeOverlayInputGuard {
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onMouseScrolled(ScreenEvent.MouseScrolled.Pre event) {
         Screen screen = event.getScreen();
-        if (isHostedPage(screen)) return;
         CraftingThemeButton button = CraftingThemeButton.activeOverlay(screen);
         if (button == null) return;
         event.setCanceled(true);
@@ -64,7 +60,6 @@ public final class ThemeOverlayInputGuard {
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onKeyPressed(ScreenEvent.KeyPressed.Pre event) {
         Screen screen = event.getScreen();
-        if (isHostedPage(screen)) return;
         CraftingThemeButton button = CraftingThemeButton.activeOverlay(screen);
         if (button == null) return;
         event.setCanceled(true);
@@ -74,7 +69,7 @@ public final class ThemeOverlayInputGuard {
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onKeyReleased(ScreenEvent.KeyReleased.Pre event) {
         Screen screen = event.getScreen();
-        if (!isHostedPage(screen) && CraftingThemeButton.activeOverlay(screen) != null) {
+        if (CraftingThemeButton.activeOverlay(screen) != null) {
             event.setCanceled(true);
         }
     }
@@ -82,7 +77,6 @@ public final class ThemeOverlayInputGuard {
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onCharacterTyped(ScreenEvent.CharacterTyped.Pre event) {
         Screen screen = event.getScreen();
-        if (isHostedPage(screen)) return;
         CraftingThemeButton button = CraftingThemeButton.activeOverlay(screen);
         if (button == null) return;
         event.setCanceled(true);
@@ -96,7 +90,11 @@ public final class ThemeOverlayInputGuard {
         if (button == null) return;
         Minecraft mc = Minecraft.getInstance();
         if (mc == null) return;
-        button.renderOverlayNow(event.getGuiGraphics(), mc.font,
-                screen.width, screen.height, event.getMouseX(), event.getMouseY());
+        var source = event.getGuiGraphics();
+        if (overlay == null || !overlay.matches(source, 1, screen.width, screen.height)) {
+            overlay = new PlanGraphics(source, 1, screen.width, screen.height);
+        }
+        overlay.draw(source, graphics -> button.renderOverlayNow(graphics, mc.font,
+                screen.width, screen.height, event.getMouseX(), event.getMouseY()));
     }
 }

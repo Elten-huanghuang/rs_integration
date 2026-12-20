@@ -48,10 +48,16 @@ public final class RecipeBrowserJeiAdapter implements JeiProvider {
     @Override
     public boolean showRecipesOrUses(ItemStack stack, boolean uses) {
         IJeiRuntime runtime = getRuntime();
-        if (runtime == null) return false;
-        var focus = runtime.getJeiHelpers().getFocusFactory().createFocus(
-                uses ? RecipeIngredientRole.INPUT : RecipeIngredientRole.OUTPUT, VanillaTypes.ITEM_STACK, stack);
-        runtime.getRecipesGui().show(focus);
+        if (runtime == null || stack.isEmpty()) return false;
+        var role = uses ? RecipeIngredientRole.INPUT : RecipeIngredientRole.OUTPUT;
+        var factory = runtime.getJeiHelpers().getFocusFactory();
+        if (FluidTokenItem.isToken(stack)) {
+            var fluid = FluidTokenItem.fluid(stack);
+            if (fluid.isEmpty()) return false;
+            runtime.getRecipesGui().show(factory.createFocus(role, ForgeTypes.FLUID_STACK, fluid));
+        } else {
+            runtime.getRecipesGui().show(factory.createFocus(role, VanillaTypes.ITEM_STACK, stack));
+        }
         return true;
     }
 

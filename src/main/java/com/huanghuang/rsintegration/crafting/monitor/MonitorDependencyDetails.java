@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting.monitor;
 
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
+import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.crafting.progress.model.CraftFailureUserReason;
 import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot.NodeProgress;
@@ -25,12 +26,33 @@ public final class MonitorDependencyDetails {
     public record Trace(List<NodeProgress> causes, boolean incomplete) {}
     public record Row(Component title, Component detail, ItemStack icon, int targetNodeId) {}
     private final Map<Integer, NodeProgress> nodes = new HashMap<>();
+    private final List<NodeProgress> ordered;
 
     public MonitorDependencyDetails(CraftProgressSnapshot snapshot) {
-        for (var node : snapshot.nodes()) nodes.put(node.nodeId(), node);
+        ordered = snapshot.nodes();
+        for (var node : ordered) nodes.put(node.nodeId(), node);
     }
 
     public NodeProgress node(int id) { return nodes.get(id); }
+
+    /** Only follow an actual output or a server-reported waiting input, never guess from recipe IDs. */
+    int stepForMaterial(ItemStack stack) {
+        if (stack.isEmpty()) return -1;
+        var key = MaterialKey.of(stack);
+        for (var node : ordered) {
+            if (matches(node.displayOutput(), key)) return node.nodeId();
+        }
+        for (var node : ordered) {
+            for (var input : node.waitingInputs()) {
+                if (matches(input.material(), key)) return node.nodeId();
+            }
+        }
+        return -1;
+    }
+
+    private static boolean matches(ItemStack item, MaterialKey key) {
+        return !item.isEmpty() && item.getItem() == key.item() && key.equals(MaterialKey.of(item));
+    }
 
     public static Component title(NodeProgress node) {
         var output = node.displayOutput();

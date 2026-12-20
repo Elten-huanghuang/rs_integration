@@ -1,6 +1,10 @@
 package com.huanghuang.rsintegration.mods.rs.monitor.client;
 
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
+import com.huanghuang.rsintegration.config.PlanUiConfig;
+import com.huanghuang.rsintegration.client.gui.CenterConfirmation;
+import com.huanghuang.rsintegration.crafting.ui.PlanGraphics;
+import net.minecraft.network.chat.Component;
 import com.huanghuang.rsintegration.crafting.client.MachineManagementScreen;
 import com.huanghuang.rsintegration.crafting.monitor.MonitorDiagnostics;
 import com.huanghuang.rsintegration.crafting.monitor.MonitorLayout;
@@ -92,9 +96,21 @@ public final class CraftingMonitorScreenController {
     private List<ICraftingMonitorElement> lastElements = List.of();
     private List<MonitorMaterialCell> cells = List.of();
     private float partialTick;
+    private final CenterConfirmation confirmation = new CenterConfirmation();
+    private PlanGraphics canvas;
 
     public MonitorLayout prepareLayout(int width, int height) {
         layout = MonitorLayout.forViewport(width, height);
+        if (layout.width() < 480 && width >= 400) {
+            // In compact mode trade some JEI columns for readable task names and cancellation actions.
+            layout = MonitorLayout.forViewport(Math.max(layout.width() + 42, width - 70), height, false);
+        }
+        if (layout.width() >= 480 && layout.height() >= 298) {
+            // Reclaim the room above the vanilla 580px cap, keeping JEI and RS side buttons outside.
+            int nativeWidth = Math.max(layout.width(), Math.min(1020, width - 242));
+            int nativeHeight = Math.max(layout.height(), Math.min(610, height - 40));
+            layout = MonitorLayout.forCenter(nativeWidth, nativeHeight);
+        }
         return layout;
     }
 
@@ -136,8 +152,8 @@ public final class CraftingMonitorScreenController {
                 () -> RsMonitorNavigationClient.returnToTerminal(host.screen().getMenu(), host.navigationAccess()),
                 host.onClose(),
                 () -> openDiagnostics(host),
-                nativeCancel::onPress,
-                nativeCancelAll::onPress,
+                () -> confirmCancel(host, nativeCancel, false),
+                () -> confirmCancel(host, nativeCancelAll, true),
                 () -> nativeTasks.size());
 
         panel = new MonitorPanel(layout, x, y, width, height, host.addRenderableWidget(), id -> {
@@ -168,6 +184,7 @@ public final class CraftingMonitorScreenController {
     public void tick(Host host) {
         var scope = scope(host.screen());
         if (lastScope != null && (scope == null || !Objects.equals(scope.network(), lastScope.network()))) {
+            confirmation.dismiss();
             setPlanPage(host.screen(), null);
             pendingSelection = null;
         }
@@ -221,6 +238,40 @@ public final class CraftingMonitorScreenController {
                 scrollbar.getOffset(), leftPos, topPos);
     }
 
+    private void confirmCancel(Host host, Button original, boolean all) {
+        IGridTab current = host.currentTab().get();
+        if (all ? nativeTasks.isEmpty() : current == null) return;
+        UUID id = all ? null : RsMonitorViewAdapter.id(current);
+        Component label = Component.translatable(all ? "rsi.monitor.cancel_all_rs" : "rsi.monitor.cancel_selected");
+        Component description = all ? Component.translatable("rsi.monitor.cancel_all_rs_hint")
+                : Component.translatable("rsi.progress.cancel.confirm.detail",
+                        RsMonitorViewAdapter.task(current, host.drawers().get()).title());
+        var originalTasks = all ? nativeTasks.stream().map(RsMonitorViewAdapter::id)
+                .collect(java.util.stream.Collectors.toSet()) : java.util.Set.<UUID>of();
+        confirmation.show(label, description, label, () -> {
+            if (!host.craftingMonitor().get().isActiveOnClient()) return;
+            if (all) {
+                if (nativeTasks.isEmpty() || nativeTasks.stream().anyMatch(t -> !originalTasks.contains(RsMonitorViewAdapter.id(t)))) return;
+            } else {
+                var selected = host.currentTab().get();
+                if (selected == null || !id.equals(RsMonitorViewAdapter.id(selected)) || !panel.cancelSelectedButton().active) return;
+            }
+            original.onPress();
+        });
+    }
+
+    public void renderScreen(GuiGraphics graphics, int width, int height, Consumer<GuiGraphics> render) {
+        if (layout == null || graphics.bufferSource() == null) {
+            render.accept(graphics);
+            return;
+        }
+        // The RS container owns its native hit boxes, so use the shared canvas at unit scale.
+        if (canvas == null || !canvas.matches(graphics, 1, width, height)) {
+            canvas = new PlanGraphics(graphics, 1, width, height);
+        }
+        PlanUiConfig.withCenterColors(() -> canvas.draw(graphics, render));
+    }
+
     public boolean cancelSelected(CraftingMonitorScreen screen, IGridTab currentTab) {
         if (currentTab instanceof RsiMonitorTask task) {
             RsMonitorClient.cancel(screen.getMenu(), task.craftId());
@@ -231,6 +282,7 @@ public final class CraftingMonitorScreenController {
 
     public Boolean mouseScrolled(double mouseX, double mouseY, double delta,
                                  int leftPos, int topPos, ScrollbarWidget scrollbar) {
+        if (confirmation.open()) return Boolean.TRUE;
         if (panel != null && panel.mouseScrolled(mouseX, mouseY, delta)) return Boolean.TRUE;
         if (layout != null && (detailsReplaceGrid() || !layout.overGrid(mouseX - leftPos, mouseY - topPos))) {
             return null;
@@ -248,19 +300,19 @@ public final class CraftingMonitorScreenController {
     }
 
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dx, double dy) {
-        return panel != null && panel.mouseDragged(mouseX, mouseY, button, dx, dy);
+        return confirmation.open() || panel != null && panel.mouseDragged(mouseX, mouseY, button, dx, dy);
     }
 
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
-        return panel != null && panel.mouseReleased(mouseX, mouseY, button);
+        return confirmation.open() || panel != null && panel.mouseReleased(mouseX, mouseY, button);
     }
 
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        return panel != null && panel.mouseClicked(mouseX, mouseY, button);
+        return confirmation.click(mouseX, mouseY, button) || panel != null && panel.mouseClicked(mouseX, mouseY, button);
     }
 
     public boolean wheelOpen() {
-        return panel != null && panel.wheelOpen();
+        return confirmation.open() || panel != null && panel.showingMaterial() || panel != null && panel.wheelOpen();
     }
 
     public void beginRender(float partialTick) {
@@ -268,6 +320,8 @@ public final class CraftingMonitorScreenController {
     }
 
     public void renderWheel(GuiGraphics graphics, Font font, int width, int height, int mouseX, int mouseY) {
+        if (panel != null) panel.renderMaterialDetails(graphics, font, mouseX, mouseY);
+        confirmation.render(graphics, font, width, height, mouseX, mouseY);
         if (panel != null) panel.renderWheel(graphics, font, width, height, mouseX, mouseY);
     }
 
@@ -276,11 +330,11 @@ public final class CraftingMonitorScreenController {
     }
 
     public boolean keyPressed(int key, int scan, int modifiers) {
-        return panel != null && panel.keyPressed(key, scan, modifiers);
+        return confirmation.key(key) || panel != null && panel.keyPressed(key, scan, modifiers);
     }
 
     public boolean charTyped(char character, int modifiers) {
-        return panel != null && panel.charTyped(character, modifiers);
+        return confirmation.open() || panel != null && panel.charTyped(character, modifiers);
     }
 
     public boolean onFilesDrop(List<Path> paths) {
@@ -329,6 +383,7 @@ public final class CraftingMonitorScreenController {
 
     public void setPlanPage(CraftingMonitorScreen screen, @Nullable Screen nextPage) {
         if (page != null) page.removed();
+        confirmation.dismiss();
         page = nextPage;
         if (nextPage != null) nextPage.init(Minecraft.getInstance(), screen.width, screen.height);
     }

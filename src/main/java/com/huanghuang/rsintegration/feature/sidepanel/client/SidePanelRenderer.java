@@ -1,5 +1,11 @@
 package com.huanghuang.rsintegration.feature.sidepanel.client;
 
+import com.huanghuang.rsintegration.config.CraftingUiTheme;
+import com.huanghuang.rsintegration.config.PlanUiConfig;
+import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
+import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
+import com.huanghuang.rsintegration.crafting.ui.PlanControlIcon;
+import com.huanghuang.rsintegration.client.ui.UiDepth;
 import com.huanghuang.rsintegration.client.ui.UiDraw;
 import com.huanghuang.rsintegration.client.ui.UiRect;
 import com.huanghuang.rsintegration.core.RsiCore;
@@ -33,6 +39,11 @@ import static com.huanghuang.rsintegration.feature.sidepanel.client.SidePanelLay
 public final class SidePanelRenderer {
     private static final Set<Item> RENDER_ERRORED_ITEMS = new HashSet<>();
     private static final String[] VIEW_KEYS = {"all", "non_craftables", "craftables"};
+    private static final Component[] FILTER_LABELS = {
+            Component.translatable("rsi.side_panel.btn.view_type.all"),
+            Component.translatable("rsi.side_panel.btn.view_type.non_craftables"),
+            Component.translatable("rsi.side_panel.btn.view_type.craftables")
+    };
     private static final String[] SORT_KEYS = {"name", "count", "id", "last_modified"};
     private static final String[] SEARCH_KEYS = {"normal", "normal_auto", "jei", "jei_auto", "jei_2way", "jei_2way_auto"};
     private static final String[] GRID_KEYS = {"stretch", "small", "medium", "large"};
@@ -62,27 +73,56 @@ public final class SidePanelRenderer {
         int gy = panelY + HEADER_H;
         int gridH = visibleRows * SLOT_SIZE;
 
-        // 1. 背景条：标题栏、行背景和底栏
-        g.blit(RS_GRID_TEX, panelX, panelY, 0, 0, GRID_W, HEADER_H);
-        for (int row = 0; row < visibleRows; row++) {
-            int v = row == 0 ? 19 : (row == visibleRows - 1 ? 55 : 37);
-            g.blit(RS_GRID_TEX, panelX, gy + row * SLOT_SIZE, 0, v, GRID_W, SLOT_SIZE);
-        }
-        g.blit(RS_GRID_TEX, panelX, gy + gridH, 0, 73, GRID_W, BOTTOM_H);
-
-        // 2. 标题与搜索框
+        PlanSurface.frame(g, panelX, panelY, GRID_W, HEADER_H + gridH + BOTTOM_H,
+                Color.PANEL.value(), Color.BORDER.value());
         renderHeaderTitle(g, font, panelX, panelY, networkAvailable, networkName, totalSlotCount);
+        UiRect search = SidePanelLayout.search(panelX, panelY);
+        PlanSurface.button(g, search.x(), search.y(), search.w(), search.h(), Color.BACKGROUND.value(),
+                searchFocused ? Color.ACCENT.value() : Color.BORDER.value());
+        PlanControlIcon.SEARCH.paint(g, search.x() + 8, search.y() + 8, 10, Color.MUTED.value());
         if (searchWidget != null) {
-            searchWidget.setX(panelX + 81);
-            searchWidget.setY(panelY + 7);
-            searchWidget.setWidth(82);
+            searchWidget.setTextColor(Color.TEXT.value());
+            searchWidget.setTextColorUneditable(Color.DISABLED.value());
+            searchWidget.setX(search.x() + 16);
+            searchWidget.setY(search.y() + 4);
+            searchWidget.setWidth(search.w() - 21);
             searchWidget.setFocused(searchFocused);
             searchWidget.render(g, mouseX, mouseY, 0);
+        }
+        if (!searchFocused && searchText.isEmpty()) {
+            g.drawString(font, tr("rsi.common.search_hint") + "   @ / #", search.x() + 16,
+                    search.y() + 4, Color.MUTED.value(), false);
+        }
+        for (int i = 0; i < 3; i++) {
+            UiRect r = SidePanelLayout.filter(panelX, panelY, i);
+            boolean active = viewType == i, hot = r.contains(mouseX, mouseY);
+            if (active || hot) PlanSurface.button(g, r.x(), r.y(), r.w(), r.h(),
+                    active ? Color.PRIMARY.value() : Color.HOVER.value(),
+                    active ? Color.PRIMARY_BORDER.value() : Color.BORDER.value());
+            String label = UiDraw.ellipsize(font, FILTER_LABELS[i].getString(), r.w() - 4);
+            g.drawString(font, label, r.x() + (r.w() - font.width(label)) / 2, r.y() + 4,
+                    active ? PlanUiConfig.primaryText() : Color.TEXT.value(), false);
+        }
+
+        int surface = Color.SURFACE.value(), border = Color.BORDER.value();
+        int left = panelX + GRID_ITEM_X;
+        int right = left + COLUMNS * SLOT_SIZE;
+        g.fill(left, gy, right, gy + gridH, Color.BACKGROUND.value());
+        for (int row = 0; row < visibleRows; row++) {
+            int count = Math.min(COLUMNS, displayList.size() - (scrollRow + row) * COLUMNS);
+            int y = gy + row * SLOT_SIZE;
+            if (count > 0) g.fill(left, y, left + count * SLOT_SIZE, y + SLOT_SIZE, surface);
+            PlanSurface.line(g, left, y, right, y, border);
+        }
+        PlanSurface.line(g, left, gy + gridH, right, gy + gridH, border);
+        for (int col = 0; col <= COLUMNS; col++) {
+            int x = left + col * SLOT_SIZE;
+            PlanSurface.line(g, x, gy, x, gy + gridH, border);
         }
 
         // 3. 悬浮侧按钮
         int hoveredSideButton = -1;
-        int btnX = panelX + SIDE_BTN_FLOAT_X, sby = gy + 1;
+        int btnX = panelX + SIDE_BTN_FLOAT_X, sby = panelY;
         for (int i = 0; i < 5; i++) {
             int h = renderSideButton(g, btnX, sby + i * SIDE_BTN_PITCH, i,
                     viewType, sortAsc, sortMode, searchMode, gridSize, mouseX, mouseY);
@@ -91,9 +131,14 @@ public final class SidePanelRenderer {
 
         // 4. 折叠按钮
         UiRect fold = new UiRect(panelX + GRID_W - 16, panelY + 2, 14, 14);
-        g.blit(RS_ICONS_TEX, fold.x(), fold.y(), fold.contains(mouseX, mouseY) ? 16 : 0, 128, 14, 14, 256, 256);
+        PlanControlIcon.UP.paint(g, fold.x() + 7, fold.y() + 7, 12,
+                fold.contains(mouseX, mouseY) ? Color.TEXT.value() : Color.ACCENT.value());
 
         // 5. 网格物品
+        int text = Color.TEXT.value(), accent = Color.ACCENT.value(), error = Color.ERROR.value();
+        int ready = Color.READY.value(), hover = Color.HOVER_OVERLAY.value();
+        int drag = (accent & 0x00FFFFFF) | 0x80000000;
+        String craftLabel = I18n.get("gui.refinedstorage.grid.craft");
         int hoveredSlotIndex = -1;
         int itemLeft = panelX + GRID_ITEM_X;
         for (int row = 0; row < visibleRows; row++) {
@@ -112,7 +157,7 @@ public final class SidePanelRenderer {
                     SlotAnim anim = slotAnims.apply(ps.getId());
                     if (anim != null) {
                         float fade = Math.max(0F, 1F - (System.currentTimeMillis() - anim.started()) / (float) SlotAnim.DURATION_MS);
-                        int animColor = ((int) (fade * 0x50) << 24) | (anim.delta() < 0 ? 0xFF4444 : 0x44FF44);
+                        int animColor = ((int) (fade * 0x50) << 24) | ((anim.delta() < 0 ? error : ready) & 0x00FFFFFF);
                         g.fill(ix - 1, iy - 1, ix + 17, iy + 17, animColor);
                     }
                 }
@@ -121,11 +166,11 @@ public final class SidePanelRenderer {
                     g.renderItem(stack, ix, iy);
                     g.renderItemDecorations(font, stack, ix, iy, "");
                     if (ps.zeroed && !ps.craftable) {
-                        renderSlotQuantity(g, font, ix, iy, "0", 0xFF5555);
+                        renderSlotQuantity(g, font, ix, iy, "0", error);
                     } else if (ps.craftable) {
-                        renderSlotQuantity(g, font, ix, iy, I18n.get("gui.refinedstorage.grid.craft"), 0xFFFFFF);
+                        renderSlotQuantity(g, font, ix, iy, craftLabel, accent);
                     } else if (ps.getCount() > 1) {
-                        renderSlotQuantity(g, font, ix, iy, formatCount(ps.getCount()), 0xFFFFFF);
+                        renderSlotQuantity(g, font, ix, iy, formatCount(ps.getCount()), text);
                     }
                 } catch (Exception t) {
                     if (RENDER_ERRORED_ITEMS.add(stack.getItem())) {
@@ -138,15 +183,15 @@ public final class SidePanelRenderer {
                 if (dragHighlight || hovered) {
                     var pose = g.pose();
                     pose.pushPose();
-                    pose.translate(0, 0, 300);
+                    pose.translate(0, 0, UiDepth.ABOVE_ITEMS);
                     RenderSystem.enableBlend();
-                    g.fill(ix, iy, ix + 16, iy + 16, dragHighlight ? 0x806699CC : 0x60FFFFFF);
+                    g.fill(ix, iy, ix + 16, iy + 16, dragHighlight ? drag : hover);
                     pose.popPose();
                 }
 
                 String itemKey = ps.searchKey();
                 if (!itemKey.isEmpty() && BindingCache.getInstance().hasGui(itemKey)) {
-                    UiRect guiIcon = new UiRect(ix + 10, iy + 10, 8, 8);
+                    UiRect guiIcon = SidePanelLayout.machineIcon(ix - 1, iy - 1);
                     renderGuiIcon(g, guiIcon.x(), guiIcon.y(), guiIcon.contains(mouseX, mouseY));
                 }
             }
@@ -164,11 +209,15 @@ public final class SidePanelRenderer {
                                          boolean networkAvailable,
                                          String networkName,
                                          int totalSlotCount) {
-        String title = networkAvailable
-                ? (!networkName.isEmpty() ? networkName : "Refined Storage") + " (" + totalSlotCount + ")"
+        int tint = networkAvailable ? Color.READY.value() : Color.ERROR.value();
+        PlanControlIcon.STORAGE.paint(g, panelX + 12, panelY + 10, 11, tint);
+        String title = networkAvailable ? (networkName.isEmpty() ? "Refined Storage" : networkName)
                 : tr("rsi.side_panel.no_network");
-        g.drawString(font, font.plainSubstrByWidth(title, 73),
-                panelX + GRID_ITEM_X, panelY + 7, networkAvailable ? 0xFF7BAAF7 : 0xFFFF5555);
+        String count = networkAvailable ? formatCount(totalSlotCount) : "";
+        int x = panelX + GRID_W - 23 - font.width(count);
+        PlanSurface.strong(g, font, UiDraw.ellipsize(font, title, x - panelX - 26),
+                panelX + 22, panelY + 6, networkAvailable ? Color.TEXT.value() : tint);
+        g.drawString(font, count, x, panelY + 6, tint, false);
     }
 
     /** 渲染面板隐藏时显示的折叠标题栏。 */
@@ -179,9 +228,9 @@ public final class SidePanelRenderer {
                                           String networkName,
                                           int totalSlotCount) {
         Font font = Minecraft.getInstance().font;
-        g.blit(RS_GRID_TEX, panelX, panelY, 0, 0, GRID_W, HEADER_H);
+        PlanSurface.button(g, panelX, panelY, GRID_W, TITLE_H, Color.PANEL.value(), Color.BORDER.value());
         renderHeaderTitle(g, font, panelX, panelY, networkAvailable, networkName, totalSlotCount);
-        g.drawString(font, "▶", panelX + GRID_W - 16, panelY + 5, 0xFFAAAAAA);
+        PlanControlIcon.CHEVRON.paint(g, panelX + GRID_W - 9, panelY + 10, 12, Color.ACCENT.value());
     }
 
     /** 渲染一个侧按钮（视图、排序方向、排序方式、搜索模式或网格尺寸）。 */
@@ -192,40 +241,39 @@ public final class SidePanelRenderer {
                                        int gridSize,
                                        int mouseX, int mouseY) {
         boolean hovered = new UiRect(bx, by, SIDE_BTN_SIZE, SIDE_BTN_SIZE).contains(mouseX, mouseY);
-        var p = g.pose();
-        p.pushPose();
-        p.translate(0, 0, 20);
-        g.blit(RS_ICONS_TEX, bx, by, 238, hovered ? 54 : 16, SIDE_BTN_SIZE, SIDE_BTN_SIZE, 256, 256);
-
-        int u, v;
-        switch (idx) {
-            case 0 -> { u = viewType * 16; v = 112; }
-            case 1 -> { u = sortAsc ? 0 : 16; v = 16; }
-            case 2 -> {
-                u = switch (sortMode) { case 0 -> 16; case 1 -> 0; case 2 -> 32; default -> 48; };
-                v = (sortMode >= 0 && sortMode <= 2) ? 32 : 48;
-            }
-            case 3 -> { u = (searchMode % 2 == 1) ? 16 : 0; v = 96; }
-            case 4 -> {
-                u = switch (gridSize) { case 0 -> 112; case 1 -> 64; case 2 -> 80; default -> 96; };
-                v = 64;
-            }
-            default -> { p.popPose(); return -1; }
-        }
-        g.blit(RS_ICONS_TEX, bx + 1, by + 1, u, v, 16, 16, 256, 256);
-        p.popPose();
+        PlanSurface.button(g, bx, by, SIDE_BTN_SIZE, SIDE_BTN_SIZE,
+                hovered ? Color.HOVER.value() : Color.BUTTON.value(), hovered ? Color.ACCENT.value() : Color.BORDER.value());
+        PlanControlIcon icon = switch (idx) {
+            case 0 -> viewType == 2 ? PlanControlIcon.CRAFT : viewType == 1 ? PlanControlIcon.BOX : PlanControlIcon.FILTER;
+            case 1 -> sortAsc ? PlanControlIcon.UP : PlanControlIcon.CHEVRON;
+            case 2 -> switch (sortMode) {
+                case 0 -> PlanControlIcon.LIST;
+                case 1 -> PlanControlIcon.STORAGE;
+                case 2 -> PlanControlIcon.CODE;
+                default -> PlanControlIcon.CLOCK;
+            };
+            case 3 -> searchMode >= 4 ? PlanControlIcon.SWAP : searchMode >= 2 ? PlanControlIcon.NEXT : PlanControlIcon.SEARCH;
+            default -> gridSize == 0 ? PlanControlIcon.EXPAND : PlanControlIcon.GRID;
+        };
+        int size = idx == 4 && gridSize != 0 ? 8 + gridSize * 2 : 12;
+        icon.paint(g, bx + 9, by + 9, size,
+                idx == 3 && searchMode % 2 == 1 ? Color.READY.value() : hovered ? Color.TEXT.value() : Color.ACCENT.value());
         return hovered ? idx : -1;
     }
 
     /** 渲染 8×8 终端小图标，表示存在可打开的绑定机器。 */
     public static void renderGuiIcon(GuiGraphics g, int x, int y, boolean hovered) {
-        int bg = hovered ? 0xFF5588BB : 0xFF445566;
-        int border = hovered ? 0xFFAACCDD : 0xFF667788;
-        int dot = hovered ? 0xFFCCDDEE : 0xFF8899AA;
-        UiDraw.box(g, new UiRect(x, y, 8, 8), bg, border);
-        g.fill(x + 2, y + 2, x + 6, y + 3, dot);
-        g.fill(x + 3, y + 4, x + 4, y + 5, dot);
-        g.fill(x + 5, y + 4, x + 6, y + 5, dot);
+        int bg = hovered ? Color.HOVER.value() : Color.SELECTED.value();
+        int border = hovered ? Color.ACCENT.value() : Color.ACTIVE_BORDER.value();
+        var pose = g.pose();
+        pose.pushPose();
+        try {
+            pose.translate(0, 0, UiDepth.DIALOG);
+            UiDraw.box(g, new UiRect(x, y, 8, 8), bg, border);
+            PlanControlIcon.MONITOR.paint(g, x + 4, y + 4, 6, Color.TEXT.value());
+        } finally {
+            pose.popPose();
+        }
     }
 
     /** 渲染滚动条滑块；所有行都可见时不绘制。 */
@@ -238,7 +286,8 @@ public final class SidePanelRenderer {
         int sy = panelY + HEADER_H + 2;
         int trackAvail = Math.max(1, visibleRows * SLOT_SIZE - 4 - 15);
         int thumbY = sy + (int) Math.round((double) trackAvail * scrollRow / maxScroll);
-        g.blit(RS_ICONS_TEX, panelX + SCROLLBAR_X, thumbY, 232, 0, 12, 15, 256, 256);
+        int x = panelX + SCROLLBAR_X + 4;
+        UiDraw.scrollRail(g, x, sy, 4, trackAvail + 15, thumbY, 15, Color.BORDER.value(), Color.ACCENT.value());
     }
 
     /** 渲染物品提示框，并追加一行存储数量。 */
@@ -283,16 +332,21 @@ public final class SidePanelRenderer {
     public static void renderSlotQuantity(GuiGraphics g, Font font, int ix, int iy, String label, int color) {
         var pose = g.pose();
         pose.pushPose();
-        pose.translate(0, 0, 200);
-        int textW = font.width(label);
-        if (textW > 16) {
-            float scale = 14.0F / textW;
+        try {
+            // Theme-aware backdrop keeps labels readable on light and dark item models.
+            int textW = font.width(label);
+            float preferred = Minecraft.getInstance().getWindow().getGuiScale() >= 2 ? 0.8F : 1F;
+            float scale = Math.min(preferred, 15F / Math.max(1, textW));
+            pose.translate(ix + 16, iy + 16, 201);
             pose.scale(scale, scale, 1);
-            g.drawString(font, label, (int) ((ix + 16) / scale - textW), (int) ((iy + 14) / scale - font.lineHeight), color);
-        } else {
-            g.drawString(font, label, ix + 17 - textW, iy + 14 - font.lineHeight + 2, color);
+            boolean classic = CraftingUiTheme.current() == CraftingUiTheme.CLASSIC;
+            if (classic) color = color == Color.ERROR.value() ? 0xFFFF9999 : 0xFFFFFFFF;
+            g.fill(-textW - 1, -font.lineHeight, 1, 1, classic ? 0xCC141414 : Color.TEXT_BACKDROP.value());
+            pose.translate(0, 0, 1);
+            g.drawString(font, label, -textW, -font.lineHeight, color, classic);
+        } finally {
+            pose.popPose();
         }
-        pose.popPose();
     }
 
     /** 用 K/M/B 后缀格式化数量。 */

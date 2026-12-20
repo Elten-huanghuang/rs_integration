@@ -323,6 +323,7 @@ public final class RSGridSearchCache {
     public static void onGridDelta(GridScreen screen, IGridView view, IGridStack changed) {
         bindView(screen, view);
         UUID id = changed.getId();
+        if (id == null) return;
         IGridStack actual = view.get(id);
         if (deferredEmptyView == view && actual != null) {
             clearDeferredEmptyReset(); synchronizePresentStacks(view); scheduleCurrentQuery(); return;
@@ -427,6 +428,8 @@ public final class RSGridSearchCache {
         Map<UUID, String> bindings = new HashMap<>();
         int fallbackUuids = 0;
         for (IGridStack stack : view.getAllStacks()) {
+            // RS also constructs display-only stacks without a network identity.
+            if (stack == null || stack.getId() == null) continue;
             PRESENT_STACKS.put(stack.getId(), stack);
             String stableKey = stableStackKey(stack);
             if (stableKey == null) fallbackUuids++;
@@ -527,6 +530,7 @@ public final class RSGridSearchCache {
     private static void enqueueMissing(IGridStack stack, int modes) {
         if (modes == 0) return;
         UUID id = stack.getId();
+        if (id == null) return;
         if (CANDIDATE_BINDINGS.key(id) == null) addCandidateKeyMapping(id, candidateKey(stack));
         Entry entry = CACHE.computeIfAbsent(id, ignored -> new Entry());
         if (entry.stableKey == null) entry.stableKey = stableStackKey(stack);

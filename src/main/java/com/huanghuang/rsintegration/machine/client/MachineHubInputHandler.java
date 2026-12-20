@@ -43,6 +43,8 @@ public final class MachineHubInputHandler {
             return true;
         }
 
+        if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && MachineHub.clickFilter(mouseX, mouseY)) return true;
+
         // Title bar drag
         if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && MachineHub.tryStartDrag(mouseX, mouseY)) {
             return true;
@@ -177,7 +179,7 @@ public final class MachineHubInputHandler {
     public static boolean mouseScrolled(double mouseX, double mouseY, double delta) {
         if (!MachineHub.isVisible()) return false;
         if (!MachineHub.isWithinBounds((int) mouseX, (int) mouseY)) return false;
-        int newOffset = MachineHub.getScrollOffset() - (int) delta * 16;
+        int newOffset = MachineHub.getScrollOffset() - (int) (delta * 36);
         if (newOffset < 0) newOffset = 0;
         MachineHub.setScrollOffset(newOffset);
         return true;

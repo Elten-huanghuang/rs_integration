@@ -4,11 +4,13 @@ import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import com.huanghuang.rsintegration.crafting.plan.PlanMaterialBill;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
+import com.huanghuang.rsintegration.crafting.plan.PlanStep;
 import com.huanghuang.rsintegration.crafting.tree.PlanTreeNode;
 import net.minecraft.locale.Language;
 import net.minecraft.world.item.ItemStack;
 
 import javax.annotation.Nullable;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -32,7 +34,10 @@ import java.util.function.Supplier;
  * 由调用方先更新计划材料视图与对应树节点可用量，保持全量与增量路径的读写边界一致。
  */
 final class PlanMaterialTableModel {
-    enum Kind { MISSING, CRAFT, STOCK }
+    enum Kind { MISSING, CRAFT, STOCK, RETURN }
+
+    /** 选择的是具体用料端口或消耗它的父配方，不是按同名材料随意取一个节点。 */
+    record Alternative(PlanTreeNode node, @Nullable PlanTreeNode parent, boolean material) {}
 
     record Cell(Kind kind, IngredientKey key, ItemStack stack, @Nullable PlanTreeNode node,
                 long needed, long available, long missing, long production, String machineLabel,
@@ -72,6 +77,7 @@ final class PlanMaterialTableModel {
     private List<Cell> missingAll = List.of();
     private List<Cell> craftAll = List.of();
     private List<Cell> stockAll = List.of();
+    private List<Cell> returns = List.of();
 
     PlanMaterialTableModel(Function<PlanTreeNode, String> workstationLabelResolver) {
         this(workstationLabelResolver, Language::getInstance);
@@ -86,6 +92,11 @@ final class PlanMaterialTableModel {
     List<Cell> missing() { return missingAll; }
     List<Cell> craft() { return craftAll; }
     List<Cell> stock() { return stockAll; }
+    List<Cell> returns() { return returns; }
+    boolean ownsTree(@Nullable PlanTreeNode root) { return cachedRoot == root; }
+    List<Alternative> alternatives(IngredientKey key) {
+        return cachedIndex == null ? List.of() : cachedIndex.alternatives.getOrDefault(key, List.of());
+    }
     boolean incomplete() { return incomplete; }
 
     void invalidateWorkstations() {
@@ -100,7 +111,7 @@ final class PlanMaterialTableModel {
         return true;
     }
 
-    /** 完整重建树索引、名称缓存与三区有序列表。 */
+    /** 完整重建树索引、名称缓存和各分组的有序列表。 */
     void update(PlanResponse plan, @Nullable PlanTreeNode root) {
         cachedPlan = plan;
         cachedRoot = root;
@@ -110,7 +121,6 @@ final class PlanMaterialTableModel {
         TreeIndex index = new TreeIndex(root);
         cachedIndex = index;
         incomplete = plan.outcome().incomplete();
-        index.refreshReadiness();
 
         List<Cell> missing = new ArrayList<>();
         List<Cell> craft = new ArrayList<>(index.craftSteps.size());
@@ -149,7 +159,7 @@ final class PlanMaterialTableModel {
             craft.add(new Cell(Kind.CRAFT, sn.key, sn.displayStack, sn, sn.amount,
                     avail != null ? avail.available() : sn.available, 0L,
                     sn.productionAmount > 0 ? sn.productionAmount : sn.amount, workstationLabelResolver.apply(sn),
-                    sn.prerequisiteBlocked, index.missingChild.contains(sn), sn.hasAlternatives(), false,
+                    sn.prerequisiteBlocked, index.shortages.missingChild.contains(sn), sn.hasRecipeChoices(), false,
                     sn.parallelPlan == null ? 0 : sn.parallelPlan.workerCount(), sn.demandRole, false, sn.depth == 0,
                     nameOf(sn.key, sn.displayStack)));
         }
@@ -159,6 +169,18 @@ final class PlanMaterialTableModel {
         missingAll = missing;
         craftAll = craft;
         stockAll = stock;
+        // 只列服务端提供的净余量，返还容器不一定有独立的制作步骤。
+        List<Cell> surplus = new ArrayList<>();
+        if (plan.leftovers() != null) plan.leftovers().forEach((key, quantity) -> {
+            if (quantity <= 0L) return;
+            ItemStack stack = key.stack(1);
+            PlanTreeNode source = index.nodesByKey.getOrDefault(key, List.of()).stream()
+                    .filter(n -> n.step != null && !n.referenceOnly).findFirst().orElse(null);
+            surplus.add(new Cell(Kind.RETURN, key, stack, source, 0L, -1L, 0L, quantity, "",
+                    false, false, false, false, 0, DemandRole.CONSUMED, false, false, nameOf(key, stack)));
+        });
+        surplus.sort(BY_NAME);
+        returns = List.copyOf(surplus);
 
         missingCells.clear();
         stockCells.clear();
@@ -252,13 +274,7 @@ final class PlanMaterialTableModel {
         for (PlanTreeNode node : changedNodes) {
             if (craftCells.containsKey(node)) dirtyCraft.add(node);
         }
-        for (PlanTreeNode changed : changedNodes) {
-            PlanTreeNode node = changed;
-            while (node != null) {
-                if (!refreshNodeState(index, node, dirtyCraft)) break;
-                node = index.parentByNode.get(node);
-            }
-        }
+        index.shortages.propagate(changedNodes, dirtyCraft);
 
         List<CraftReplacement> craftReplacements = new ArrayList<>();
         boolean craftOrderDirty = false;
@@ -313,6 +329,7 @@ final class PlanMaterialTableModel {
         return cached.graph() == next.graph()
                 && cached.steps() == next.steps()
                 && cached.outcome() == next.outcome()
+                && Objects.equals(cached.leftovers(), next.leftovers())
                 && Objects.equals(cached.recipeId(), next.recipeId());
     }
 
@@ -337,24 +354,9 @@ final class PlanMaterialTableModel {
                 || old.missingChild() != next.missingChild() || !old.name().equals(next.name());
     }
 
-    /** 更新节点自身及其祖先的缺失子树状态；只有子树状态变化才继续向父节点传播。 */
-    private static boolean refreshNodeState(TreeIndex index, PlanTreeNode node,
-                                            Set<PlanTreeNode> dirtyCraft) {
-        boolean childMissing = false;
-        for (PlanTreeNode child : node.children) {
-            if (Boolean.TRUE.equals(index.subtreeBad.get(child))) {
-                childMissing = true;
-                break;
-            }
-        }
-        boolean oldBad = Boolean.TRUE.equals(index.subtreeBad.get(node));
-        boolean oldChildMissing = index.missingChild.contains(node);
-        boolean bad = childMissing || node.missingCount > 0 || node.prerequisiteBlocked;
-        index.subtreeBad.put(node, bad);
-        if (childMissing) index.missingChild.add(node);
-        else index.missingChild.remove(node);
-        if (oldChildMissing != childMissing) dirtyCraft.add(node);
-        return oldBad != bad;
+    /** 合成树和清单共用同样的缺料判定，折叠不改变工序依赖。 */
+    static Set<PlanTreeNode> collectMissingChain(PlanTreeNode root) {
+        return new Shortages(root, false).bad;
     }
 
     private static Cell craftCell(PlanResponse plan, PlanTreeNode node, TreeIndex index, Cell old) {
@@ -362,7 +364,7 @@ final class PlanMaterialTableModel {
         return new Cell(Kind.CRAFT, node.key, node.displayStack, node, node.amount,
                 value != null ? value.available() : node.available, 0L,
                 node.productionAmount > 0 ? node.productionAmount : node.amount, old.machineLabel(),
-                node.prerequisiteBlocked, index.missingChild.contains(node), old.hasAlt(),
+                node.prerequisiteBlocked, index.shortages.missingChild.contains(node), old.hasAlt(),
                 old.hasUpstreamAlt(), old.parallelWorkers(), old.role(), old.pendingRoot(),
                 old.isRoot(), old.name());
     }
@@ -419,50 +421,133 @@ final class PlanMaterialTableModel {
         return name;
     }
 
+    /** 展开节点只绘制一次成本，但它的每一个真实消费者都要感知缺料。 */
+    private static final class Shortages {
+        final Set<PlanTreeNode> bad = Collections.newSetFromMap(new IdentityHashMap<>());
+        final Set<PlanTreeNode> missingChild = Collections.newSetFromMap(new IdentityHashMap<>());
+        private final Map<PlanTreeNode, PlanTreeNode> parents = new IdentityHashMap<>();
+        private final Map<PlanTreeNode, List<PlanTreeNode>> producers = new IdentityHashMap<>();
+        private final Map<PlanTreeNode, List<PlanTreeNode>> references = new IdentityHashMap<>();
+
+        Shortages(@Nullable PlanTreeNode root, boolean incremental) {
+            if (root == null) return;
+            List<PlanTreeNode> refs = new ArrayList<>();
+            scan(root, refs, incremental);
+            if (refs.isEmpty() || (!incremental && bad.isEmpty())) return;
+            Map<Integer, PlanTreeNode> graph = new HashMap<>();
+            Map<PlanStep, PlanTreeNode> trace = new IdentityHashMap<>();
+            indexProducers(root, graph, trace);
+            for (PlanTreeNode ref : refs) {
+                if (ref.producerNodeIds.isEmpty()) link(trace.get(ref.step), ref);
+                else for (int id : ref.producerNodeIds) link(graph.get(id), ref);
+            }
+            propagate(refs, null);
+        }
+
+        private boolean scan(PlanTreeNode node, List<PlanTreeNode> refs, boolean incremental) {
+            if (node.referenceOnly && node.step != null && !node.cycle) refs.add(node);
+            boolean waiting = false;
+            for (PlanTreeNode child : node.children) {
+                int before = refs.size();
+                waiting |= scan(child, refs, incremental);
+                // 一次性查询只需保留引用通向根的路径，普通树不必构建父索引。
+                if (incremental || before != refs.size()) parents.put(child, node);
+            }
+            if (waiting && incremental) missingChild.add(node);
+            boolean unavailable = waiting || node.missingCount > 0 || node.prerequisiteBlocked;
+            if (unavailable) bad.add(node);
+            return unavailable;
+        }
+
+        private static void indexProducers(PlanTreeNode node, Map<Integer, PlanTreeNode> graph,
+                                           Map<PlanStep, PlanTreeNode> trace) {
+            if (node.step != null && !node.referenceOnly && !node.cycle) {
+                if (node.producerNodeIds.isEmpty()) trace.putIfAbsent(node.step, node);
+                else for (int id : node.producerNodeIds) graph.putIfAbsent(id, node);
+            }
+            for (PlanTreeNode child : node.children) indexProducers(child, graph, trace);
+        }
+
+        private void link(@Nullable PlanTreeNode producer, PlanTreeNode reference) {
+            if (producer == null) return;
+            producers.computeIfAbsent(reference, ignored -> new ArrayList<>()).add(producer);
+            references.computeIfAbsent(producer, ignored -> new ArrayList<>()).add(reference);
+        }
+
+        private boolean anyMissing(List<PlanTreeNode> inputs) {
+            for (PlanTreeNode input : inputs) if (bad.contains(input)) return true;
+            return false;
+        }
+
+        /** 只在状态翻转时通知父节点和同批引用，增量更新也能解除已补足的缺料链。 */
+        void propagate(Collection<PlanTreeNode> changed, @Nullable Set<PlanTreeNode> dirtyCraft) {
+            if (changed.isEmpty()) return;
+            var queue = new ArrayDeque<>(changed);
+            // 合并同批通知，避免一个父节点的多个输入同时更新时反复扫描所有兄弟。
+            Set<PlanTreeNode> queued = Collections.newSetFromMap(new IdentityHashMap<>());
+            queued.addAll(changed);
+            while (!queue.isEmpty()) {
+                PlanTreeNode node = queue.removeFirst();
+                queued.remove(node);
+                boolean waiting = anyMissing(node.children) || anyMissing(producers.getOrDefault(node, List.of()));
+                boolean changedChild = waiting ? missingChild.add(node) : missingChild.remove(node);
+                if (changedChild && dirtyCraft != null) dirtyCraft.add(node);
+                boolean unavailable = waiting || node.missingCount > 0 || node.prerequisiteBlocked;
+                boolean changedState = unavailable ? bad.add(node) : bad.remove(node);
+                if (!changedState) continue;
+                PlanTreeNode parent = parents.get(node);
+                if (parent != null && queued.add(parent)) queue.addLast(parent);
+                for (PlanTreeNode ref : references.getOrDefault(node, List.of())) {
+                    if (queued.add(ref)) queue.addLast(ref);
+                }
+            }
+        }
+    }
+
     /** 与库存数量无关的树索引，只在完整重建时构建。 */
     private static final class TreeIndex {
+        private record ChoiceKey(IngredientKey input, @Nullable String lock, @Nullable IngredientKey recipeOutput) {}
+        private final Set<ChoiceKey> indexedChoices = new HashSet<>();
         final Map<IngredientKey, PlanTreeNode> firstNode = new HashMap<>();
         final Map<IngredientKey, DemandRole> roles = new HashMap<>();
         final Set<IngredientKey> upstreamAlt = new HashSet<>();
         final Map<Object, PlanTreeNode> craftSteps = new LinkedHashMap<>();
         final Map<IngredientKey, List<PlanTreeNode>> nodesByKey = new HashMap<>();
-        final Map<PlanTreeNode, PlanTreeNode> parentByNode = new IdentityHashMap<>();
-        final Map<PlanTreeNode, Boolean> subtreeBad = new IdentityHashMap<>();
-        final Set<PlanTreeNode> missingChild = new HashSet<>();
-        @Nullable private final PlanTreeNode root;
+        final Map<IngredientKey, List<Alternative>> alternatives = new HashMap<>();
+        final Shortages shortages;
 
         TreeIndex(@Nullable PlanTreeNode root) {
-            this.root = root;
+            shortages = new Shortages(root, true);
             if (root != null) index(root, null);
+            indexedChoices.clear();
+        }
+
+        // A repeated use of the same input lock or recipe preference changes all of its references.
+        private void addChoice(IngredientKey input, Alternative option) {
+            ChoiceKey key = option.material() ? new ChoiceKey(input, option.node().materialLockKey, null)
+                    : new ChoiceKey(input, null, option.node().key);
+            if (indexedChoices.add(key)) alternatives.computeIfAbsent(input, ignored -> new ArrayList<>()).add(option);
         }
 
         private void index(PlanTreeNode node, @Nullable PlanTreeNode parent) {
             firstNode.putIfAbsent(node.key, node);
             nodesByKey.computeIfAbsent(node.key, ignored -> new ArrayList<>()).add(node);
-            if (parent != null) parentByNode.put(node, parent);
             if (node.demandRole != DemandRole.CONSUMED) roles.putIfAbsent(node.key, node.demandRole);
-            if (parent != null && parent.hasAlternatives() && node.step == null) upstreamAlt.add(node.key);
+            if (node.materialLockKey != null && node.materialOptions.size() > 1) {
+                addChoice(node.key, new Alternative(node, parent, true));
+            }
+            if (parent != null && node.step == null && !node.recipeOptions.isEmpty() && !node.containsCycle()) {
+                // A stock-only leaf can still expose a real alternative without a synthetic PlanStep.
+                addChoice(node.key, new Alternative(node, null, false));
+            }
+            if (parent != null && node.step == null && parent.hasRecipeChoices()) {
+                upstreamAlt.add(node.key);
+                addChoice(node.key, new Alternative(parent, null, false));
+            }
             if (node.step != null && !node.referenceOnly) {
                 craftSteps.putIfAbsent(node.graphNodeId != null ? node.graphNodeId : node, node);
             }
             for (PlanTreeNode child : node.children) index(child, node);
-        }
-
-        void refreshReadiness() {
-            subtreeBad.clear();
-            missingChild.clear();
-            if (root != null) refreshSubtree(root);
-        }
-
-        private boolean refreshSubtree(PlanTreeNode node) {
-            boolean anyMiss = false;
-            for (PlanTreeNode child : node.children) {
-                if (refreshSubtree(child)) anyMiss = true;
-            }
-            if (anyMiss) missingChild.add(node);
-            boolean bad = anyMiss || node.missingCount > 0 || node.prerequisiteBlocked;
-            subtreeBad.put(node, bad);
-            return bad;
         }
     }
 }

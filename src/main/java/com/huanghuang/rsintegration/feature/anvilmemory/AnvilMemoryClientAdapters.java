@@ -21,9 +21,7 @@ public final class AnvilMemoryClientAdapters {
                 return new Bounds(left + 52, top + 46, 16, 16);
             }
             public Bounds memoryPanel(AbstractContainerScreen<?> screen) {
-                int left = (screen.width - 176) / 2;
-                int top = (screen.height - 166) / 2;
-                return new Bounds(left + 180, top + 18, 22, AnvilMemoryData.LIMIT * 20 + 4);
+                return sidebar(screen);
             }
             public Bounds resultSlot(AbstractContainerScreen<?> screen) {
                 int left = (screen.width - 176) / 2;
@@ -47,12 +45,19 @@ public final class AnvilMemoryClientAdapters {
                 return standardBounds(screen, 52, 46, 16, 16);
             }
             public Bounds memoryPanel(AbstractContainerScreen<?> screen) {
-                return standardBounds(screen, 180, 18, 22, AnvilMemoryData.LIMIT * 20 + 4);
+                return sidebar(screen);
             }
             public Bounds resultSlot(AbstractContainerScreen<?> screen) {
                 return standardBounds(screen, 134, 47, 16, 16);
             }
         };
+    }
+
+    private static AnvilMemoryClientAdapter.Bounds sidebar(AbstractContainerScreen<?> screen) {
+        int left = (screen.width - 176) / 2 + 180;
+        int width = Math.max(22, Math.min(112, screen.width - left - 4));
+        int height = 166;
+        return new AnvilMemoryClientAdapter.Bounds(left, (screen.height - height) / 2, width, height);
     }
 
     private static String menuTypeId(AbstractContainerMenu menu) {

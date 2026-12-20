@@ -1,10 +1,13 @@
 package com.huanghuang.rsintegration.crafting.plan.client;
 
+import com.huanghuang.rsintegration.client.ui.CloseToGame;
 import com.huanghuang.rsintegration.client.gui.ControlCenterChrome;
 import com.huanghuang.rsintegration.client.gui.ControlCenterChrome.FlatButton;
 import com.huanghuang.rsintegration.client.gui.ControlCenterChrome.NavTabButton;
 import com.huanghuang.rsintegration.client.gui.CraftingThemeButton;
-import com.huanghuang.rsintegration.client.gui.style.CraftingPanelBounds;
+import com.huanghuang.rsintegration.client.gui.ControlCenterScreen;
+import com.huanghuang.rsintegration.crafting.ui.PlanControlIcon;
+import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
 import com.huanghuang.rsintegration.client.gui.style.CraftingUiStyle;
 import com.huanghuang.rsintegration.client.gui.style.UiBackgroundTarget;
 import com.huanghuang.rsintegration.client.ui.UiRect;
@@ -44,11 +47,13 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.List;
 import java.util.function.LongConsumer;
 
 /** Planning tasks control center screen (backed by UiRect & UiScroll). */
-public final class PlanningTasksScreen extends Screen implements CraftingPanelBounds {
+public final class PlanningTasksScreen extends ControlCenterScreen {
     public enum Filter {
         ALL("all"), READY("ready"), ATTENTION("attention"), CALCULATING("calculating");
         final String keySuffix;
@@ -81,6 +86,14 @@ public final class PlanningTasksScreen extends Screen implements CraftingPanelBo
     private final UiScroll scroller = new UiScroll();
     private final FlatButton[] filterButtons = new FlatButton[Filter.values().length];
 
+    private record CachedRow(PlanResponse plan, Row row) {}
+    private final Map<Long, CachedRow> cachedRows = new HashMap<>();
+    private PlanningTasksLayout layout;
+    private PlanningTasksView view;
+    private boolean suppressSlash;
+    private int monitorCount;
+    private boolean monitorFailed;
+    private static final String LABEL = "rsi.planning.tasks.list.";
     private List<Row> rows = List.of();
     private List<Row> filteredRows = List.of();
     private Filter activeFilter = Filter.ALL;
@@ -105,19 +118,17 @@ public final class PlanningTasksScreen extends Screen implements CraftingPanelBo
         if (cur != null && network == null) PlanBackgroundClient.detach(cur.requestId());
     }
 
-    private static int runningExecutionCount() {
-        int c = 0;
+    private void refreshMonitorBadge() {
+        if (host != null) return;
+        monitorCount = 0;
+        monitorFailed = false;
         for (CraftProgressSnapshot s : CraftProgressTracker.taskSnapshots()) {
-            if (!s.isTerminal() || s.result() == CraftProgressSnapshot.Result.FAILED) c++;
+            if (layout != null && network != null && !network.equals(CraftProgressTracker.network(s.craftId()))) continue;
+            boolean failed = s.result() == CraftProgressSnapshot.Result.FAILED;
+            // The Moonlight monitor lists completed tasks too, until they expire.
+            if (layout != null || !s.isTerminal() || failed) monitorCount++;
+            monitorFailed |= failed;
         }
-        return c;
-    }
-
-    private static boolean hasFailedExecution() {
-        for (CraftProgressSnapshot s : CraftProgressTracker.taskSnapshots()) {
-            if (s.result() == CraftProgressSnapshot.Result.FAILED) return true;
-        }
-        return false;
     }
 
     private static int boundMachineCount() { return BindingCache.getInstance().getAll().size(); }
@@ -163,22 +174,37 @@ public final class PlanningTasksScreen extends Screen implements CraftingPanelBo
         if (network == null) {
             for (var t : PlanningProgressTracker.tasks()) {
                 String recipe = t.recipeId() == null ? "" : t.recipeId().toString();
-                result.put(t.requestId(), new Row(t.requestId(), recipe, recipe, Status.CALCULATING, false, !t.terminal(),
-                        ItemStack.EMPTY, 0, 0, 0, networkLabel(null),
+                var pending = PlanBackgroundClient.pendingDisplay(t.requestId());
+                ItemStack icon = pending == null ? ItemStack.EMPTY : pending.output();
+                String name = icon.isEmpty() ? recipe : icon.getHoverName().getString();
+                result.put(t.requestId(), new Row(t.requestId(), name, recipe, Status.CALCULATING, false, !t.terminal(),
+                        icon, 0, 0, 0, networkLabel(pending == null ? null : pending.network()),
                         Component.translatable(PlanningProgressOverlay.titleKey(t.state())).getString(),
                         Component.translatable(PlanningProgressOverlay.phaseKey(t.phase())).getString(), t.elapsedMillis()));
             }
         }
-        PlanBackgroundClient.completedPlans().forEach((id, plan) -> {
+        var completed = PlanBackgroundClient.completedPlans();
+        cachedRows.keySet().retainAll(completed.keySet());
+        completed.forEach((id, plan) -> {
             if (plan == null || (network != null && !network.equals(plan.storageReference()))) return;
+            // Completed snapshots can carry very large trees. Recalculate issues only on a new revision.
+            CachedRow old = cachedRows.get(id);
+            if (old != null && old.plan() == plan) {
+                result.put(id, old.row());
+                return;
+            }
             Status st = classify(plan);
             int issues = safeIssueCount(plan, st);
             String rid = plan.recipeId() == null ? "" : plan.recipeId();
-            String name = (plan.targetName() == null || plan.targetName().isEmpty()) ? rid : plan.targetName();
+            String name = plan.targetName();
+            if (name == null || name.isBlank() || name.equals(rid)) {
+                name = plan.targetResult() == null || plan.targetResult().isEmpty() ? rid : plan.targetResult().getHoverName().getString();
+            }
             result.put(id, new Row(id, name, rid, st, true, true,
                     plan.targetResult() == null ? ItemStack.EMPTY : plan.targetResult(),
                     Math.max(1, plan.repeatCount()), plan.steps() == null ? 0 : plan.steps().size(), issues,
                     networkLabel(plan.storageReference()), statusTagText(st, issues, 0L), "", 0L));
+            cachedRows.put(id, new CachedRow(plan, result.get(id)));
         });
         return result.values().stream().sorted(Comparator.comparingLong(Row::id).reversed()).toList();
     }
@@ -187,7 +213,8 @@ public final class PlanningTasksScreen extends Screen implements CraftingPanelBo
         List<Row> out = new ArrayList<>(source.size());
         for (Row r : source) {
             if (matchesFilter(r, filter) && ControlCenterChrome.matchesPinyinQuery(query,
-                    r.name(), r.recipeId(), r.networkLabel(), r.statusLabel(), r.phaseLabel())) out.add(r);
+                    r.name(), r.recipeId(), r.networkLabel(), r.statusLabel(), r.phaseLabel(),
+                    r.status() == Status.CALCULATING ? Component.translatable("rsi.planning.tasks.filter.calculating").getString() : "")) out.add(r);
         }
         return out;
     }
@@ -212,40 +239,42 @@ public final class PlanningTasksScreen extends Screen implements CraftingPanelBo
     }
 
     @Override
-    protected void init() {
+    protected void initCenter() {
         clearWidgets();
-        int pw = ControlCenterChrome.panelWidth(width), ph = ControlCenterChrome.panelHeight(height);
-        panel = UiRect.centered(width, height, pw, ph);
-        nav = ControlCenterChrome.layoutHeaderNav(panel.x(), panel.y(), pw);
+        cachedRows.clear();
+        int pw = centerWidth(), ph = centerHeight();
+        panel = UiRect.centered(canvasWidth(), canvasHeight(), pw, ph);
+        long previousSelection = view == null ? Long.MIN_VALUE : view.selectedId();
+        layout = centerMoon() ? PlanningTasksLayout.of(panel) : null;
+        view = layout == null ? null : new PlanningTasksView(font, layout);
+        if (view != null) view.select(previousSelection);
+        nav = centerMoon() ? ControlCenterChrome.centerHeader(panel.x(), panel.y(), pw)
+                : ControlCenterChrome.layoutHeaderNav(panel.x(), panel.y(), pw);
         int tabW = nav.tabW();
 
         themeButton = addRenderableWidget(new CraftingThemeButton(nav.themeX(), panel.y() + 9, UiBackgroundTarget.CONTROL_CENTER));
-        themeButton.setWheelViewport(width, height);
-        addRenderableWidget(new FlatButton(nav.closeX(), panel.y() + 9, 18, 18, Component.literal("×"), b -> onClose())
-                .tip(PlanTooltips.action(host == null ? "rsi.control_center.close.title" : "rsi.monitor.back",
-                        "rsi.control_center.close.body", "rsi.control_center.close.hint")));
+        themeButton.setWheelViewport(canvasWidth(), canvasHeight());
+        addRenderableWidget(new FlatButton(nav.closeX(), panel.y() + 9, 18, 18, Component.literal("×"), b -> CloseToGame.close(minecraft)));
 
         addRenderableWidget(new NavTabButton(nav.tabX(0), nav.tabY(), tabW, 20, Component.translatable("rsi.planning.tasks.open"), true,
-                () -> rows.size(), () -> countByFilter(Filter.ATTENTION) > 0, b -> {})
-                .tip(PlanTooltips.action("rsi.planning.tasks.open", "rsi.control_center.nav.plans.body", "rsi.control_center.nav.current_hint")));
+                () -> rows.size(), () -> countByFilter(Filter.ATTENTION) > 0, b -> {}));
         executionMonitorButton = addRenderableWidget(new NavTabButton(nav.tabX(1), nav.tabY(), tabW, 20,
                 Component.translatable("rsi.planning.tasks.executions"), false,
-                host == null ? PlanningTasksScreen::runningExecutionCount : host::rsi$monitorTaskCount,
-                host == null ? PlanningTasksScreen::hasFailedExecution : host::rsi$monitorNeedsAttention, b -> openExecutionMonitor()));
+                host == null ? () -> monitorCount : host::rsi$monitorTaskCount,
+                () -> monitorNotice != null || (host == null ? monitorFailed : host.rsi$monitorNeedsAttention()), b -> openExecutionMonitor()));
         updateExecutionMonitorTooltip();
         addRenderableWidget(new NavTabButton(nav.tabX(2), nav.tabY(), tabW, 20, Component.translatable("rsi.control_center.machines"), false,
-                PlanningTasksScreen::boundMachineCount, PlanningTasksScreen::hasBlockedMachine, b -> openMachines())
-                .tip(PlanTooltips.action("rsi.control_center.machines", "rsi.control_center.nav.machines.body", "rsi.control_center.nav.switch_hint")));
+                PlanningTasksScreen::boundMachineCount, PlanningTasksScreen::hasBlockedMachine, b -> openMachines()));
 
         int headerH = ControlCenterChrome.headerHeight(pw);
         int toolY = panel.y() + headerH + 5;
         var filters = ControlCenterChrome.layoutFilters(pw - 20, 4, pw >= 500 ? 64 : 52, 96);
-        searchRect = new UiRect(panel.x() + 10, toolY, filters.searchWidth(), 20);
-
-        searchBox = new PlanFlatEditBox(font, searchRect.x() + 6, searchRect.y() + 6, Math.max(1, searchRect.w() - 22), 10,
+        searchRect = layout == null ? new UiRect(panel.x() + 10, toolY, filters.searchWidth(), 20) : layout.search();
+        int textInset = layout == null ? 6 : 16;
+        searchBox = new PlanFlatEditBox(font, searchRect.x() + textInset, searchRect.y() + 6, Math.max(1, searchRect.w() - textInset - 16), 10,
                 Component.translatable("rsi.planning.tasks.search"));
         searchBox.setMaxLength(96);
-        searchBox.setHint(Component.translatable("rsi.planning.tasks.search_hint"));
+        searchBox.setHint(Component.translatable(layout != null && searchRect.w() >= 125 ? LABEL + "find" : "rsi.planning.tasks.search_hint"));
         searchBox.setValue(searchText);
         searchBox.setResponder(v -> { searchText = v == null ? "" : v; scroller.reset(); refilter(); });
         addRenderableWidget(searchBox);
@@ -254,12 +283,12 @@ public final class PlanningTasksScreen extends Screen implements CraftingPanelBo
         for (int i = 0; i < allFilters.length; i++) {
             Filter f = allFilters[i];
             String base = "rsi.planning.tasks.filter." + f.keySuffix;
-            filterButtons[i] = addRenderableWidget(new FlatButton(searchRect.x() + filters.chipX(i), toolY, filters.chipWidth(), 20,
-                    Component.translatable(base), b -> { if (activeFilter != f) { activeFilter = f; scroller.reset(); refilter(); } })
-                    .tip(PlanTooltips.action(base, base + ".body")));
+            UiRect button = layout == null ? new UiRect(searchRect.x() + filters.chipX(i), toolY, filters.chipWidth(), 20) : layout.chip(i);
+            filterButtons[i] = addRenderableWidget(new FlatButton(button.x(), button.y(), button.w(), button.h(),
+                    Component.translatable(base), b -> { if (activeFilter != f) { activeFilter = f; scroller.reset(); refilter(); } }));
         }
 
-        listRect = new UiRect(panel.x() + 10, panel.y() + headerH + TOOLBAR_H + 5, pw - 20,
+        listRect = layout != null ? layout.list() : new UiRect(panel.x() + 10, panel.y() + headerH + TOOLBAR_H + 5, pw - 20,
                 Math.max(48, ph - headerH - TOOLBAR_H - FOOTER_H - 10));
 
         int fy = panel.bottom() - FOOTER_H + 6;
@@ -267,29 +296,47 @@ public final class PlanningTasksScreen extends Screen implements CraftingPanelBo
         int clearW = Math.min(112, Math.max(84, (pw - 40) / 4));
         int backW = Math.min(86, Math.max(66, (pw - 40) / 5));
 
-        visibilityButton = addRenderableWidget(new FlatButton(panel.x() + 10, fy, visW, 20, Component.empty(),
+        int visX = panel.x() + 10;
+        if (layout != null) {
+            visW = Math.max(71, font.width(Component.translatable("rsi.planning.tasks.hud_label")) + 31);
+            clearW = Math.max(99, font.width(Component.translatable("rsi.planning.tasks.clear_completed", 88)) + 25);
+            backW = 54;
+            visX = panel.right() - 10 - backW - clearW - visW - 14;
+        }
+        if (layout != null) {
+            addRenderableWidget(new FlatButton(visX - 22, fy, 20, 20, Component.translatable("rsi.hud.position"),
+                    b -> CraftWorkspaceNavigation.openHudPreferences()).tool(PlanControlIcon.SLIDERS));
+        }
+        visibilityButton = addRenderableWidget(new FlatButton(visX, fy, visW, 20, Component.empty(),
                 b -> { PlanningProgressOverlay.toggleVisible(); updateFooterButtons(); }));
-        clearCompletedButton = addRenderableWidget(new FlatButton(panel.x() + 10 + visW + 6, fy, clearW, 20, Component.empty(),
+        clearCompletedButton = addRenderableWidget(new FlatButton(visX + visW + 6, fy, clearW, 20, Component.empty(),
                 b -> clearCompletedPlans()));
         addRenderableWidget(new FlatButton(panel.right() - 10 - backW, fy, backW, 20,
-                Component.translatable(host == null ? "gui.back" : "rsi.monitor.back"), b -> onClose())
-                .tip(PlanTooltips.action(host == null ? "gui.back" : "rsi.monitor.back", "rsi.control_center.back.body", "rsi.control_center.close.hint")));
+                Component.translatable(host == null ? "gui.back" : "rsi.monitor.back"), b -> onClose()));
 
+        if (layout != null) clearCompletedButton.icon(PlanControlIcon.TRASH);
         refreshData();
     }
 
-    private void refreshData() { rows = readRows(); refilter(); }
+    private void refreshData() { refreshMonitorBadge(); rows = readRows(); refilter(); }
 
     private void refilter() {
         filteredRows = filterRows(rows, activeFilter, searchText);
-        int contentH = filteredRows.isEmpty() ? 0 : filteredRows.size() * ROW_STRIDE - CARD_GAP + 12;
+        int contentH = layout != null ? layout.contentHeight(filteredRows.size())
+                : filteredRows.isEmpty() ? 0 : filteredRows.size() * ROW_STRIDE - CARD_GAP + 12;
+        if (view != null && selectedIndex() < 0) view.select(filteredRows.isEmpty() ? Long.MIN_VALUE : filteredRows.get(0).id());
         scroller.setExtent(contentH, listRect.h());
         for (int i = 0; i < filterButtons.length; i++) {
             if (filterButtons[i] == null) continue;
             Filter f = Filter.values()[i];
             int count = f == Filter.ALL ? rows.size() : countByFilter(f);
             String label = Component.translatable("rsi.planning.tasks.filter." + f.keySuffix).getString();
-            filterButtons[i].setMessage(Component.literal(count > 0 ? label + " " + count : label));
+            filterButtons[i].setMessage(Component.literal(layout == null && count > 0 ? label + " " + count : label));
+            if (layout != null) filterButtons[i].chip(count, switch (f) {
+                case READY -> Color.READY.value();
+                case ATTENTION -> Color.ERROR.value();
+                default -> 0;
+            });
             filterButtons[i].style(activeFilter == f ? FlatButton.Style.SELECTED : FlatButton.Style.NORMAL);
         }
         updateFooterButtons();
@@ -304,7 +351,10 @@ public final class PlanningTasksScreen extends Screen implements CraftingPanelBo
             boolean vis = PlanningProgressOverlay.isVisible();
             visibilityButton.active = RSIntegrationConfig.CLIENT_SPEC.isLoaded();
             visibilityButton.setMessage(Component.translatable(vis ? "rsi.planning.tasks.hud_on" : "rsi.planning.tasks.hud_off"));
-            visibilityButton.dot(vis ? Color.READY.value() : Color.MUTED.value());
+            if (layout != null) {
+                visibilityButton.setMessage(Component.translatable("rsi.planning.tasks.hud_label"));
+                visibilityButton.toggle(vis);
+            } else visibilityButton.dot(vis ? Color.READY.value() : Color.MUTED.value());
             visibilityButton.tip(PlanTooltips.of(
                     PlanTooltips.keyValueTitle(vis ? ChatFormatting.GREEN : ChatFormatting.AQUA, "rsi.planning.tasks.hud_label",
                             Component.translatable(vis ? "rsi.planning.tasks.state_on" : "rsi.planning.tasks.state_off")),
@@ -325,26 +375,36 @@ public final class PlanningTasksScreen extends Screen implements CraftingPanelBo
         if (executionMonitorButton == null) return;
         executionMonitorButton.tip(monitorNotice != null
                 ? PlanTooltips.of(PlanTooltips.title(ChatFormatting.RED, "rsi.planning.tasks.executions"),
-                        monitorNotice.copy().withStyle(ChatFormatting.GRAY), PlanTooltips.hint("rsi.control_center.nav.switch_hint"))
-                : PlanTooltips.action("rsi.planning.tasks.executions", "rsi.control_center.nav.monitor.body", "rsi.control_center.nav.switch_hint"));
+                        monitorNotice.copy().withStyle(ChatFormatting.GRAY))
+                : List.of());
     }
 
     private void clearCompletedPlans() {
         List<Long> ids = new ArrayList<>();
         for (Row r : rows) if (r.completed()) ids.add(r.id());
+        if (minecraft != null && !ids.isEmpty()) {
+            confirmation.show(Component.translatable(LABEL + "clear"),
+                    Component.translatable("rsi.planning.tasks.clear_completed.body"),
+                    Component.translatable("rsi.planning.tasks.clear_completed", ids.size()), () -> {
+                        ids.forEach(PlanBackgroundClient::dismiss);
+                        refreshData();
+                    });
+            return;
+        }
         for (long id : ids) PlanBackgroundClient.dismiss(id);
         refreshData();
     }
 
-    @Override public Rect2i panelBounds() { return new Rect2i(panel.x(), panel.y(), panel.w(), panel.h()); }
+    @Override public Rect2i centerBounds() { return new Rect2i(panel.x(), panel.y(), panel.w(), panel.h()); }
     @Override public boolean isPauseScreen() { return false; }
 
     @Override
     public void tick() {
         if (searchBox != null) searchBox.tick();
+        refreshMonitorBadge();
         List<Row> next = readRows();
         boolean changed = next.size() != rows.size();
-        for (int i = 0; !changed && i < next.size(); i++) if (!rows.get(i).sameContent(next.get(i))) changed = true;
+        for (int i = 0; !changed && i < next.size(); i++) if (rows.get(i) != next.get(i) && (next.get(i).completed() || !rows.get(i).sameContent(next.get(i)))) changed = true;
         if (changed) { rows = next; refilter(); } else updateFooterButtons();
     }
 
@@ -355,19 +415,23 @@ public final class PlanningTasksScreen extends Screen implements CraftingPanelBo
     }
 
     @Override
-    public void render(GuiGraphics g, int mx, int my, float pt) {
+    public void renderCenter(GuiGraphics g, int mx, int my, float pt) {
         int wheelMx = mx, wheelMy = my;
         boolean wheelOpen = themeButton != null && themeButton.isWheelOpen();
         if (wheelOpen) mx = my = -10000;
         if (searchBox != null) { searchBox.setTextColor(Color.TEXT.value()); searchBox.setTextColorUneditable(Color.MUTED.value()); }
 
         int headerH = ControlCenterChrome.headerHeight(panel.w());
-        ControlCenterChrome.renderFrame(g, width, height, panel.x(), panel.y(), panel.w(), panel.h(), headerH, FOOTER_H, pt, UiBackgroundTarget.CONTROL_CENTER);
+        ControlCenterChrome.renderFrame(g, canvasWidth(), canvasHeight(), panel.x(), panel.y(), panel.w(), panel.h(), headerH, FOOTER_H, pt, UiBackgroundTarget.CONTROL_CENTER);
         ControlCenterChrome.drawHubIcon(g, panel.x() + 10, panel.y() + 9, 18, 0);
-        ControlCenterChrome.drawHeaderTitle(g, font, panel.x() + 34, panel.y(), nav.titleRight(), title,
-                monitorNotice != null ? monitorNotice : buildSubtitle(), monitorNotice != null ? Color.ERROR.value() : Color.MUTED.value());
+        ControlCenterChrome.drawCenterTitle(g, font, panel.x() + 34, panel.y(), nav.titleRight());
         ControlCenterChrome.drawHeaderNav(g, nav, panel.y(), false);
 
+        if (layout != null) {
+            renderPlanList(g, mx, my, pt, wheelOpen);
+            themeButton.renderWheel(g, font, canvasWidth(), canvasHeight(), wheelMx, wheelMy);
+            return;
+        }
         g.fill(panel.x() + 1, panel.y() + headerH + TOOLBAR_H, panel.right() - 1, panel.y() + headerH + TOOLBAR_H + 1, Color.BORDER.value());
         PlanUiDraw.well(g, searchRect.x(), searchRect.y(), searchRect.w(), searchRect.h());
         if (searchBox != null && searchBox.isFocused()) g.renderOutline(searchRect.x(), searchRect.y(), searchRect.w(), searchRect.h(), Color.ACTIVE_BORDER.value());
@@ -412,20 +476,91 @@ public final class PlanningTasksScreen extends Screen implements CraftingPanelBo
             g.drawString(font, fitted, sumR - font.width(fitted), PlanUiDraw.textCenterY(font, panel.bottom() - FOOTER_H, FOOTER_H), Color.MUTED.value(), false);
         }
 
-        super.render(g, mx, my, pt);
+        super.renderWidgets(g, mx, my, pt);
         if (!wheelOpen && !ControlCenterChrome.renderWidgetTooltips(g, font, children(), mx, my, host != null)) {
             if (!searchText.isEmpty() && clearBtn.contains(mx, my)) {
                 g.renderComponentTooltip(font, PlanTooltips.action("rsi.control_center.search.clear.title", "rsi.control_center.search.clear.body"), mx, my);
             } else if (hoveredRow != null) renderRowTooltip(g, hoveredRow, hoveredOpen, hoveredCancel, mx, my);
         }
-        if (themeButton != null) themeButton.renderWheel(g, font, width, height, wheelMx, wheelMy);
+        if (themeButton != null) themeButton.renderWheel(g, font, canvasWidth(), canvasHeight(), wheelMx, wheelMy);
     }
 
-    private Component buildSubtitle() {
-        if (rows.isEmpty()) return Component.translatable(network == null ? "rsi.planning.tasks.personal_hint" : "rsi.planning.tasks.network_hint");
-        int ready = countByFilter(Filter.READY), att = countByFilter(Filter.ATTENTION), calc = countByFilter(Filter.CALCULATING);
-        return calc > 0 ? Component.translatable("rsi.planning.tasks.summary.with_calc", ready, att, calc)
-                : Component.translatable("rsi.planning.tasks.summary.ready_attention", ready, att);
+    private int selectedIndex() {
+        for (int i = 0; i < filteredRows.size(); i++) if (filteredRows.get(i).id() == view.selectedId()) return i;
+        return -1;
+    }
+
+    private UiRect clearFilterArea() {
+        return new UiRect(listRect.x() + listRect.w() / 2 - 43, listRect.y() + listRect.h() / 2 + 12, 86, 18);
+    }
+
+    private void renderPlanList(GuiGraphics g, int mx, int my, float pt, boolean wheelOpen) {
+        UiRect chips = layout.chips(), search = layout.search();
+        PlanSurface.button(g, chips.x(), chips.y(), chips.w(), chips.h(), Color.BACKGROUND.value(), Color.BORDER.value());
+        PlanSurface.button(g, search.x(), search.y(), search.w(), search.h(), Color.BACKGROUND.value(),
+                searchBox.isFocused() ? Color.ACCENT.value() : Color.BORDER.value());
+        PlanControlIcon.SEARCH.paint(g, search.x() + 8, search.y() + 10, 9, Color.MUTED.value());
+        UiRect clear = search.right(16);
+        if (!searchText.isEmpty()) PlanControlIcon.CLOSE.paint(g, clear.x() + 8, search.y() + 10, 9,
+                clear.contains(mx, my) ? Color.ERROR.value() : Color.MUTED.value());
+        else if (!searchBox.isFocused()) {
+            PlanSurface.button(g, clear.x() + 1, search.y() + 4, 11, 12, Color.PANEL.value(), Color.BORDER.value());
+            g.drawString(font, "/", clear.x() + 4, search.y() + 6, Color.MUTED.value(), false);
+        }
+
+        boolean bar = scroller.canScroll();
+        int offset = scroller.offset();
+        int hit = layout.rowAt(mx, my, offset, bar, filteredRows.size());
+        Row hovered = hit < 0 ? null : filteredRows.get(hit);
+        view.hover(hovered, mx, my);
+        if (hovered != null && view.shouldSelect(hovered)) view.select(hovered.id());
+        view.heading(g, layout.card(0, 0, bar));
+        boolean open = false, cancel = false;
+        if (filteredRows.isEmpty()) {
+            int cy = listRect.y() + listRect.h() / 2 - 14, cx = listRect.x() + listRect.w() / 2;
+            drawCentered(g, Component.translatable(rows.isEmpty() ? "rsi.planning.tasks.empty" : "rsi.planning.tasks.empty_filtered"),
+                    cx, cy, listRect.w() - 10, Color.TEXT.value());
+            drawCentered(g, Component.translatable(rows.isEmpty() ? "rsi.planning.tasks.empty_hint" : "rsi.planning.tasks.empty_filtered_hint"),
+                    cx, cy + 13, listRect.w() - 10, Color.MUTED.value());
+            if (!rows.isEmpty()) {
+                UiRect b = clearFilterArea();
+                PlanSurface.button(g, b.x(), b.y(), b.w(), b.h(), b.contains(mx, my) ? Color.HOVER.value() : Color.BUTTON.value(), Color.BORDER.value());
+                drawCentered(g, Component.translatable(LABEL + "reset"), cx, b.y() + 5, b.w() - 6, Color.ACCENT.value());
+            }
+        } else {
+            int end = scroller.lastVisibleRow(layout.stride(), listRect.h(), filteredRows.size());
+            g.enableScissor(listRect.x(), listRect.y(), listRect.right(), listRect.bottom());
+            for (int i = scroller.firstVisibleRow(layout.stride()); i < end; i++) {
+                UiRect card = layout.card(i, offset, bar);
+                Row row = filteredRows.get(i);
+                if (i == hit) {
+                    cancel = row.cancellable() && PlanningTasksLayout.cancel(card).contains(mx, my);
+                    open = PlanningTasksLayout.open(card).contains(mx, my);
+                }
+                view.card(g, row, card, i == hit, i == hit && open, i == hit && cancel);
+            }
+            g.disableScissor();
+            if (bar) ControlCenterChrome.drawScrollbar(g, listRect.right() - 3, listRect.y(), listRect.h(), offset, scroller.maxOffset());
+        }
+
+        int selected = selectedIndex();
+        CachedRow cached = cachedRows.get(view.selectedId());
+        view.sidebar(g, selected < 0 ? null : filteredRows.get(selected), cached != null ? cached.plan() : null, mx, my);
+        int x = panel.x() + layout.pad(), y = panel.bottom() - FOOTER_H / 2 - 4;
+        int space = visibilityButton.getX() - x - (layout == null ? 6 : 28);
+        String count = Component.translatable(LABEL + "count", filteredRows.size(), rows.size()).getString();
+        g.drawString(font, PlanWorkspaceChrome.fitText(font, count, space), x, y, Color.MUTED.value(), false);
+        if (monitorNotice != null) {
+            int start = font.width(count) + 8;
+            if (space - start > 24) g.drawString(font, PlanWorkspaceChrome.fitText(font, monitorNotice.getString(), space - start),
+                    x + start, y, Color.ERROR.value(), false);
+        }
+        super.renderWidgets(g, mx, my, pt);
+        if (wheelOpen || ControlCenterChrome.renderWidgetTooltips(g, font, children(), mx, my, host != null)) return;
+        if (!searchText.isEmpty() && clear.contains(mx, my)) {
+            g.renderComponentTooltip(font, PlanTooltips.action("rsi.control_center.search.clear.title", "rsi.control_center.search.clear.body"), mx, my);
+        } else if (hovered != null && view.tooltipReady()) renderRowTooltip(g, hovered, open, cancel, mx, my);
+        else if (!view.tips().isEmpty()) g.renderComponentTooltip(font, view.tips(), mx, my);
     }
 
     private void renderCard(GuiGraphics g, Row row, int x, int y, int w, boolean hov,
@@ -434,14 +569,13 @@ public final class PlanningTasksScreen extends Screen implements CraftingPanelBo
         boolean alert = row.status() == Status.BLOCKED;
         PlanUiDraw.card(g, x, y, w, CARD_H, ControlCenterChrome.cardFill(false, hov, alert), ControlCenterChrome.cardBorder(false, hov, alert), stripe);
         int slotX = x + 9, slotY = y + 9;
-        PlanUiDraw.slot(g, slotX, slotY, 26, 26);
         if (!row.icon().isEmpty()) FluidTokenRenderer.render(g, row.icon(), slotX + 5, slotY + 5);
         else CraftingUiStyle.planIcon(g, slotX + 6, slotY + 5, stripe);
         if (row.repeatCount() > 1) {
             String qty = "×" + CompactQuantityFormat.format(row.repeatCount());
             int qw = font.width(qty) + 4;
-            g.fill(slotX + 26 - qw, slotY + 17, slotX + 26, slotY + 26, 0xCC11141B);
-            g.drawString(font, qty, slotX + 28 - qw, slotY + 18, 0xFFF3F4F6, false);
+            g.fill(slotX + 26 - qw, slotY + 17, slotX + 26, slotY + 26, PlanUiDraw.withAlpha(Color.PANEL.value(), 0xe0));
+            g.drawString(font, qty, slotX + 28 - qw, slotY + 18, Color.TEXT.value(), false);
         }
         boolean canOpen = row.completed() || row.cancellable();
         if (canOpen) {
@@ -511,7 +645,7 @@ public final class PlanningTasksScreen extends Screen implements CraftingPanelBo
     }
 
     @Override
-    public boolean mouseClicked(double x, double y, int button) {
+    public boolean centerMouseClicked(double x, double y, int button) {
         if (themeButton != null && themeButton.mouseClicked(x, y, button)) return true;
         if (button == 0 && !searchText.isEmpty() && new UiRect(searchRect.right() - 16, searchRect.y() + 2, 14, 16).contains(x, y)) {
             if (searchBox != null) searchBox.setValue("");
@@ -519,6 +653,32 @@ public final class PlanningTasksScreen extends Screen implements CraftingPanelBo
         }
         if (button == 0 && searchRect.contains(x, y) && searchBox != null) {
             setFocused(searchBox); searchBox.setFocused(true); return searchBox.mouseClicked(x, y, button);
+        }
+        if (layout != null && button == 0) {
+            if (!searchRect.contains(x, y) && searchBox.isFocused()) setFocused(null);
+            if (filteredRows.isEmpty() && !rows.isEmpty() && clearFilterArea().contains(x, y)) {
+                activeFilter = Filter.ALL;
+                searchBox.setValue("");
+                scroller.reset();
+                refilter();
+                return true;
+            }
+            int hit = layout.rowAt(x, y, scroller.offset(), scroller.canScroll(), filteredRows.size());
+            if (hit >= 0) {
+                Row row = filteredRows.get(hit);
+                UiRect card = layout.card(hit, scroller.offset(), scroller.canScroll());
+                if (row.cancellable() && PlanningTasksLayout.cancel(card).contains(x, y)) return cancel(row);
+                view.select(row.id());
+                return open(row, null);
+            }
+            int i = selectedIndex();
+            if (i >= 0) {
+                if (view.chooseTab(x, y)) return true;
+                if (view.overOpen(x, y)) return open(filteredRows.get(i), null);
+                var entry = view.clickedEntry(x, y);
+                if (entry != null) return open(filteredRows.get(i), entry);
+            }
+            return super.centerMouseClicked(x, y, button);
         }
         if (button == 0 && listRect.inset(1).contains(x, y)) {
             if (searchBox != null) searchBox.setFocused(false);
@@ -529,45 +689,97 @@ public final class PlanningTasksScreen extends Screen implements CraftingPanelBo
                 if (!new UiRect(cardX, cy, cardW, CARD_H).contains(x, y)) continue;
                 Row row = filteredRows.get(i);
                 if (row.cancellable() && new UiRect(cardX + cardW - 24, cy + (CARD_H - 18) / 2, 18, 18).contains(x, y)) {
-                    if (row.completed()) PlanBackgroundClient.dismiss(row.id()); else PlanningProgressOverlay.cancel(row.id());
-                    refreshData(); return true;
+                    return cancel(row);
                 }
-                if (row.completed()) {
-                    if (openPlan != null) openPlan.accept(row.id());
-                    else PlanBackgroundClient.openRequest(row.id(), () -> { if (minecraft != null) minecraft.setScreen(this); });
-                    return true;
-                }
-                if (row.cancellable()) { PlanningProgressTracker.select(row.id()); onClose(); return true; }
+                return open(row, null);
             }
         }
-        return super.mouseClicked(x, y, button);
+        return super.centerMouseClicked(x, y, button);
+    }
+
+    private boolean cancel(Row row) {
+        if (!row.completed() && minecraft != null) {
+            confirmation.show(Component.translatable(LABEL + "abort"), Component.literal(row.name()),
+                    Component.translatable("rsi.planning.tasks.cancel_calculation.title"), () -> {
+                        var task = PlanningProgressTracker.get(row.id());
+                        if (task != null && !task.terminal()) PlanningProgressOverlay.cancel(row.id());
+                        refreshData();
+                    });
+            return true;
+        }
+        if (row.completed()) PlanBackgroundClient.dismiss(row.id());
+        else PlanningProgressOverlay.cancel(row.id());
+        refreshData();
+        return true;
+    }
+
+    private boolean open(Row row, @Nullable PlanningTasksView.Entry entry) {
+        if (row.completed()) {
+            if (openPlan != null) openPlan.accept(row.id());
+            else PlanBackgroundClient.openRequest(row.id(), () -> { if (minecraft != null) minecraft.setScreen(this); });
+            if (entry != null) {
+                CraftingPlanScreen screen = CraftingPlanScreen.current();
+                if (screen != null && screen.activeRequestId() == row.id()) screen.inspectFromControlCenter(entry.stack(), entry.recipe());
+            }
+            return true;
+        }
+        if (row.cancellable()) {
+            PlanningProgressTracker.select(row.id());
+            onClose();
+            return true;
+        }
+        return false;
     }
 
     @Override
-    public boolean mouseScrolled(double mx, double my, double delta) {
+    public boolean centerMouseScrolled(double mx, double my, double delta) {
         if (themeButton != null && themeButton.wheelScrolled(delta)) return true;
-        if (listRect.contains(mx, my) && scroller.wheel(delta, 24)) return true;
-        return super.mouseScrolled(mx, my, delta);
+        if (view != null && view.wheel(mx, my, delta)) return true;
+        if (listRect.contains(mx, my) && scroller.wheel(delta, layout == null ? 24 : layout.stride())) return true;
+        return super.centerMouseScrolled(mx, my, delta);
     }
 
-    @Override public boolean mouseDragged(double x, double y, int b, double dx, double dy) {
-        return themeButton != null && themeButton.isWheelOpen() ? themeButton.wheelMouseDragged(x, y, b) : super.mouseDragged(x, y, b, dx, dy);
+    @Override public boolean centerMouseDragged(double x, double y, int b, double dx, double dy) {
+        return themeButton != null && themeButton.isWheelOpen() ? themeButton.wheelMouseDragged(x, y, b) : super.centerMouseDragged(x, y, b, dx, dy);
     }
-    @Override public boolean mouseReleased(double x, double y, int b) {
-        return themeButton != null && themeButton.isWheelOpen() ? themeButton.wheelMouseReleased(b) : super.mouseReleased(x, y, b);
+    @Override public boolean centerMouseReleased(double x, double y, int b) {
+        return themeButton != null && themeButton.isWheelOpen() ? themeButton.wheelMouseReleased(b) : super.centerMouseReleased(x, y, b);
     }
 
     @Override
-    public boolean keyPressed(int key, int scan, int mods) {
+    protected boolean centerKeyPressed(int key, int scan, int mods) {
         if (themeButton != null && themeButton.wheelKeyPressed(key, scan, mods)) return true;
         if (searchBox != null && searchBox.isFocused()) {
-            if (key == GLFW.GLFW_KEY_ESCAPE) { if (!searchText.isEmpty()) searchBox.setValue(""); else searchBox.setFocused(false); return true; }
+            if (key == GLFW.GLFW_KEY_ESCAPE) { if (!searchText.isEmpty()) searchBox.setValue(""); else setFocused(null); return true; }
             if (searchBox.keyPressed(key, scan, mods)) return true;
         }
-        return super.keyPressed(key, scan, mods);
+        if (layout != null && mods == 0 && !searchBox.isFocused()) {
+            if (key == GLFW.GLFW_KEY_SLASH) suppressSlash = true;
+            if (!filteredRows.isEmpty()) {
+                int current = selectedIndex();
+                if (key == GLFW.GLFW_KEY_UP || key == GLFW.GLFW_KEY_DOWN) {
+                    int i = Math.max(0, Math.min(filteredRows.size() - 1, current + (key == GLFW.GLFW_KEY_UP ? -1 : 1)));
+                    setFocused(null);
+                    view.select(filteredRows.get(i).id());
+                    scroller.ensureVisible(i * layout.stride(), layout.rowHeight(), listRect.h());
+                    return true;
+                }
+                if ((key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) && current >= 0 && getFocused() == null) {
+                    return open(filteredRows.get(current), null);
+                }
+            }
+        }
+        return super.centerKeyPressed(key, scan, mods);
+    }
+
+    @Override public boolean keyReleased(int key, int scan, int mods) {
+        if (key == GLFW.GLFW_KEY_SLASH) suppressSlash = false;
+        return super.keyReleased(key, scan, mods);
     }
 
     @Override public boolean charTyped(char ch, int mods) {
+        if (confirmation.open()) return true;
+        if (suppressSlash && ch == '/') { suppressSlash = false; return true; }
         if (themeButton != null && themeButton.wheelCharTyped(ch, mods)) return true;
         return (searchBox != null && searchBox.isFocused()) ? searchBox.charTyped(ch, mods) : super.charTyped(ch, mods);
     }
@@ -590,7 +802,27 @@ public final class PlanningTasksScreen extends Screen implements CraftingPanelBo
 
     record Row(long id, String name, String recipeId, Status status, boolean completed, boolean cancellable,
                ItemStack icon, int repeatCount, int stepCount, int issueCount,
-               String networkLabel, String statusLabel, String phaseLabel, long elapsedMillis) {
+               String networkLabel, String statusLabel, String phaseLabel, long elapsedMillis) implements PlanningTasksView.Row {
+        @Override public boolean draft() { return status == Status.DRAFT; }
+        @Override public boolean blocked() { return status == Status.BLOCKED; }
+        @Override public Color badgeColor() {
+            return switch (status) {
+                case READY -> Color.READY;
+                case MISSING -> Color.ERROR;
+                case BLOCKED, DRAFT -> Color.WARNING;
+                case CALCULATING -> Color.ACCENT;
+            };
+        }
+        @Override public PlanControlIcon badgeIcon() {
+            return switch (status) {
+                case READY -> PlanControlIcon.CIRCLE_CHECK;
+                case MISSING -> PlanControlIcon.ALERT;
+                case BLOCKED -> PlanControlIcon.LOCK;
+                case DRAFT -> PlanControlIcon.EDIT;
+                case CALCULATING -> PlanControlIcon.CLOCK;
+            };
+        }
+
         boolean sameContent(Row o) {
             return id == o.id && name.equals(o.name) && status == o.status && completed == o.completed
                     && cancellable == o.cancellable && repeatCount == o.repeatCount && stepCount == o.stepCount

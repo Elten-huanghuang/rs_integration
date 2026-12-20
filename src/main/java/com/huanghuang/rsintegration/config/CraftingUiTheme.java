@@ -4,13 +4,11 @@ import com.electronwill.nightconfig.core.CommentedConfig;
 import net.minecraftforge.common.ForgeConfigSpec;
 
 import javax.annotation.Nullable;
-import java.util.EnumMap;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Objects;
 import java.util.function.BooleanSupplier;
 
-/** 合成计划、合成树与控制中心共用一套本地主题；默认使用石英终端，预设不改写玩家的自定义色值。 */
+/** 合成计划、合成树与控制中心共用一套本地主题；默认使用原版像素，预设不改写玩家的自定义色值。 */
 public enum CraftingUiTheme {
     // ── 第 1 页：明亮工业终端、经典质感与透光霜玻 ───────────────────────────────
     QUARTZ(new Palette(
@@ -18,9 +16,9 @@ public enum CraftingUiTheme {
             0xFF54536E, 0xFF30313F, 0xFF5C5F72, 0xFF9497A8, 0xFFD6D6E0,
             0xFF355F43, 0xFF77501A, 0xFF9C3E42, 0xFF415E87, 0xFF7E5095)),
     VANILLA(new Palette(
-            0xFFD8D8D8, 0xFFB0B0B0, 0xFFC6C6C6, 0xFFD2D2D2, 0xFFDFDFDF, 0xFFBCCBB6, 0xFF555555,
-            0xFF285431, 0xFF1F1F1F, 0xFF4A4A4A, 0xFF7A7A7A, 0xFF3E6947,
-            0xFF19522B, 0xFF663E00, 0xFF8A1E24, 0xFF1D426E, 0xFF5A2F6E),
+            0xFFD8D8D8, 0xFFB8B8B8, 0xFFC6C6C6, 0xFFD2D2D2, 0xFFDFDFDF, 0xFFF0F0F0, 0xFF555555,
+            0xFF303030, 0xFF1F1F1F, 0xFF4A4A4A, 0xFF7A7A7A, 0xFF515151,
+            0xFF373737, 0xFF663E00, 0xFF8A1E24, 0xFF1D426E, 0xFF5A2F6E),
             true, false, false, Decoration.NONE),
     PARCHMENT(new Palette(
             0xFFFBF6EC, 0xFFE4D7BE, 0xFFF4ECDC, 0xFFE9DEC8, 0xFFDFD1B5, 0xFFD9C49F, 0xFF967F5E,
@@ -81,36 +79,23 @@ public enum CraftingUiTheme {
             0x5C0D1520, 0x38080E16, 0x6C121C29, 0x86192636, 0xA024364B, 0xB622415C, 0x965A748A,
             0xFF8CE0F5, 0xFFF2F8FC, 0xFFB0C5D6, 0xFF72899C, 0xDC225B73,
             0xFF7CE6AB, 0xFFF4D078, 0xFFFF98A6, 0xFF90CAFC, 0xFFD5B0FA),
-            false, true, true, Decoration.NONE);
+            false, true, true, Decoration.NONE),
+    CLASSIC(new Palette(
+            0xFFC6C6C6, 0xFFBCBCBC, 0xFFC6C6C6, 0xFFC6C6C6, 0xFFEAEAEA, 0xFFA8A8A8, 0xFF373737,
+            0xFF202020, 0xFF252525, 0xFF404040, 0xFF676767, 0xFF606060,
+            0xFF27462A, 0xFF663E00, 0xFF8A1E24, 0xFF1D426E, 0xFF5A2F6E),
+            true, false, false, Decoration.NONE),
+    MOONLIGHT(new Palette(
+            0xFF191C2B, 0xFF121522, 0xFF191C2B, 0xFF242839, 0xFF30354B, 0xFF373450, 0xFF35394E,
+            0xFFB6A2FF, 0xFFF0F1FF, 0xFF9CA2BD, 0xFF767E9A, 0xFFA78AFF,
+            0xFF64DFBA, 0xFFF4C46F, 0xFFFF9687, 0xFFC4CCDF, 0xFFFF9687));
 
     private static ForgeConfigSpec.EnumValue<CraftingUiTheme> config;
-    private static final Map<Scope, ForgeConfigSpec.EnumValue<CraftingUiTheme>> SCOPED_CONFIGS =
-            new EnumMap<>(Scope.class);
-    private static final ThreadLocal<Scope> ACTIVE_SCOPE = new ThreadLocal<>();
+    private static final ThreadLocal<CraftingUiTheme> RENDER_THEME = new ThreadLocal<>();
     private static volatile BooleanSupplier clientLoaded = () -> false;
     private static volatile Runnable clientSaver = () -> {};
 
-    public enum Scope {
-        TREE(null, null),
-        MONITOR(null, null),
-        APOTH_SPAWNER("apothSpawnerTheme", "神化刷怪笼升级弹窗独立主题（默认 QUARTZ：石英终端）。"),
-        AETHERWORKS_ANVIL("aetherworksAnvilTheme", "天华砧配置弹窗独立主题（默认 QUARTZ：石英终端）。"),
-        AUTO_EAT("autoEatTheme", "自动进食黑名单弹窗独立主题（默认 QUARTZ：石英终端）。");
-
-        @Nullable
-        private final String configKey;
-        @Nullable
-        private final String comment;
-
-        Scope(@Nullable String configKey, @Nullable String comment) {
-            this.configKey = configKey;
-            this.comment = comment;
-        }
-
-        boolean isDedicated() {
-            return configKey != null;
-        }
-    }
+    public enum Scope { TREE, MONITOR, APOTH_SPAWNER, AETHERWORKS_ANVIL, AUTO_EAT }
     public enum Decoration { NONE, RUNE_SIGIL, STARFIELD, BRASS_RIVETS }
 
     private final Palette palette;
@@ -124,6 +109,8 @@ public enum CraftingUiTheme {
         if (loaded != null) clientLoaded = loaded;
         if (saver != null) clientSaver = saver;
     }
+
+    static void saveClientColors() { clientSaver.run(); }
 
     static boolean isClientLoaded() {
         return clientLoaded.getAsBoolean();
@@ -145,56 +132,56 @@ public enum CraftingUiTheme {
     @Nullable
     Palette palette() { return palette; }
 
-    boolean isLightTheme() { return lightTheme; }
+    public boolean isLightTheme() { return lightTheme; }
 
     static void define(ForgeConfigSpec.Builder builder) {
-        config = builder.comment("界面主题（默认 QUARTZ：石英终端）",
-                        "统一应用于合成计划、合成树、计划列表、运行监控与绑定机器界面，无需重启。",
-                        "明亮与经典：QUARTZ（石英终端·默认）、VANILLA（原版石板）、PARCHMENT（羊皮卷轴）、",
+        config = builder.comment("全局界面主题（默认 CLASSIC：原版像素）",
+                        "所有 RSI 界面和附加面板使用同一主题，不改变宿主容器。",
+                        "明亮与经典：QUARTZ（石英终端）、VANILLA（原版石板）、CLASSIC（原版像素·默认）、PARCHMENT（羊皮卷轴）、",
                         "  ARCTIC_BLUEPRINT（极地蓝图）、CELADON（青瓷工坊）、SAKURA_PORCELAIN（绯樱瓷韵）、",
                         "  FROSTED_GLASS（霜雾玻璃）、CUSTOM（自定义配色，使用下方颜色和 plan_ui.toml）。",
-                        "深色与氛围：OBSIDIAN（黑曜终端）、MIDNIGHT_CAD（深海蓝图）、EMERALD_PINE（幽林翠松）、",
+                        "深色与氛围：MOONLIGHT（星月紫）、OBSIDIAN（黑曜终端）、MIDNIGHT_CAD（深海蓝图）、EMERALD_PINE（幽林翠松）、",
                         "  BRASS_WORKS（机械黄铜）、FORGE_BASALT（熔炉玄武）、ARCANE_CODEX（星月秘典）、",
                         "  DEEP_COSMOS（沉星深空）、SMOKED_GLASS（熏黑玻璃）。",
                         "预设模式下暂不使用自定义颜色；切回 CUSTOM 即可恢复，布局不受影响。")
-                .defineEnum("theme", QUARTZ);
-        SCOPED_CONFIGS.clear();
-        for (Scope scope : Scope.values()) {
-            if (!scope.isDedicated()) continue;
-            SCOPED_CONFIGS.put(scope, builder.comment(scope.comment).defineEnum(scope.configKey, QUARTZ));
-        }
+                .defineEnum("theme", CLASSIC);
     }
 
-    /** 在指定独立弹窗主题作用域内执行渲染或取色逻辑，结束后恢复上层作用域。 */
+    /** A single config read per render pass, including any embedded child screen. */
     public static void withScope(@Nullable Scope scope, Runnable action) {
-        Scope previous = ACTIVE_SCOPE.get();
-        if (scope == null) ACTIVE_SCOPE.remove();
-        else ACTIVE_SCOPE.set(scope);
+        if (RENDER_THEME.get() != null) {
+            action.run();
+            return;
+        }
+        RENDER_THEME.set(current());
         try {
             action.run();
         } finally {
-            if (previous == null) ACTIVE_SCOPE.remove();
-            else ACTIVE_SCOPE.set(previous);
+            RENDER_THEME.remove();
+        }
+    }
+
+    /** Render a sample without touching the saved selection or other scopes. */
+    public void preview(Runnable draw) {
+        CraftingUiTheme previous = RENDER_THEME.get();
+        RENDER_THEME.set(this);
+        try {
+            draw.run();
+        } finally {
+            if (previous == null) RENDER_THEME.remove();
+            else RENDER_THEME.set(previous);
         }
     }
 
     public static CraftingUiTheme current() {
-        Scope active = ACTIVE_SCOPE.get();
-        if (active != null && active.isDedicated()) {
-            return current(active);
-        }
-        if (config == null || !isClientLoaded()) return QUARTZ;
-        return config.get();
+        if (PalettePreview.active()) return CUSTOM;
+        CraftingUiTheme rendering = RENDER_THEME.get();
+        if (rendering != null) return rendering;
+        return config != null && isClientLoaded() ? config.get() : CLASSIC;
     }
 
     public static CraftingUiTheme current(Scope scope) {
-        if (scope != null && scope.isDedicated()) {
-            ForgeConfigSpec.EnumValue<CraftingUiTheme> scoped = SCOPED_CONFIGS.get(scope);
-            if (scoped == null || !isClientLoaded()) return QUARTZ;
-            return scoped.get();
-        }
-        if (config == null || !isClientLoaded()) return QUARTZ;
-        return config.get();
+        return current();
     }
 
     static boolean migrateLegacyTheme(CommentedConfig data) {
@@ -207,7 +194,7 @@ public enum CraftingUiTheme {
                 && (theme == null || saved == theme || theme.name().equalsIgnoreCase(String.valueOf(saved)))) {
             return false;
         }
-        data.set("craftingUi.theme", (theme == null ? QUARTZ : theme).name());
+        data.set("craftingUi.theme", (theme == null ? CLASSIC : theme).name());
         data.remove("craftingUi.treeTheme");
         data.remove("craftingUi.themeSchema");
         return true;
@@ -252,6 +239,24 @@ public enum CraftingUiTheme {
     public int swatch() { return palette == null ? 0xFFE7C88E : palette.surface | 0xFF000000; }
     public int swatchAccent() { return palette == null ? 0xFF8861BA : palette.accent; }
 
+    /** Opaque palette strip for the wheel, independent of the active theme. */
+    public int swatch(int band) {
+        if (palette == null) return switch (band) {
+            case 0 -> 0xFF101320;
+            case 1 -> 0xFF25293C;
+            case 2 -> 0xFF383253;
+            case 3 -> swatchAccent();
+            default -> swatch();
+        };
+        return 0xFF000000 | switch (band) {
+            case 0 -> palette.background;
+            case 1 -> palette.surface;
+            case 2 -> palette.selected;
+            case 3 -> palette.accent;
+            default -> palette.text;
+        };
+    }
+
     public CraftingUiTheme next() {
         CraftingUiTheme[] themes = values();
         return themes[(ordinal() + 1) % themes.length];
@@ -269,9 +274,7 @@ public enum CraftingUiTheme {
 
     public static boolean select(Scope scope, CraftingUiTheme theme) {
         Objects.requireNonNull(scope, "界面不能为空");
-        ForgeConfigSpec.EnumValue<CraftingUiTheme> target =
-                scope.isDedicated() ? SCOPED_CONFIGS.get(scope) : config;
-        return selectTarget(target, theme);
+        return select(theme);
     }
 
     private static boolean selectTarget(@Nullable ForgeConfigSpec.EnumValue<CraftingUiTheme> target,
@@ -294,7 +297,7 @@ public enum CraftingUiTheme {
                    int accent, int text, int muted, int disabled, int primary,
                    int success, int warning, int danger, int reference, int stopping) {}
 
-    static boolean isLightColor(int argb) {
+    public static boolean isLightColor(int argb) {
         int r = (argb >>> 16) & 0xFF;
         int g = (argb >>> 8) & 0xFF;
         int b = argb & 0xFF;
@@ -303,7 +306,7 @@ public enum CraftingUiTheme {
 
     static int withAlpha(int color, int alpha) { return color & 0x00FFFFFF | alpha << 24; }
 
-    static int blend(int base, int tint, int percent) {
+    public static int blend(int base, int tint, int percent) {
         int inverse = 100 - percent;
         int red = ((base >>> 16 & 255) * inverse + (tint >>> 16 & 255) * percent) / 100;
         int green = ((base >>> 8 & 255) * inverse + (tint >>> 8 & 255) * percent) / 100;

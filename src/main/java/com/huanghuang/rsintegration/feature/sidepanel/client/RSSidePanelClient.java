@@ -1,4 +1,8 @@
 package com.huanghuang.rsintegration.feature.sidepanel.client;
+import com.huanghuang.rsintegration.crafting.ui.PlanGraphics;
+import com.huanghuang.rsintegration.crafting.progress.client.CraftFailureScreen;
+import com.huanghuang.rsintegration.crafting.progress.client.ProgressHudSettings;
+import net.minecraft.client.gui.screens.Screen;
 import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelFeatureFlag;
 import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelOperationResultPacket;
 import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelSyncPacket;
@@ -59,9 +63,12 @@ public final class RSSidePanelClient {
     private static volatile boolean keyMappingsRegistered;
     private static long lastScreenDiagLogTime;
 
+    private static PlanGraphics panelGraphics;
+
     private RSSidePanelClient() {}
 
     public static void clearOnLogout() {
+        panelGraphics = null;
         SidePanelState.dataModel.clear();
         SidePanelState.display.clear();
         SidePanelState.gridDragging = false;
@@ -117,8 +124,17 @@ public final class RSSidePanelClient {
         return SidePanelState.keyOf(stack);
     }
 
+    private static boolean blocked(Screen screen) {
+        if (screen == null) return false;
+        String name = screen.getClass().getName();
+        return SidePanelState.RS_SCREEN_CLASSES.contains(name) || SIDE_PANEL_BLOCKED_SCREENS.contains(name)
+                || screen instanceof ProgressHudSettings
+                || screen instanceof CraftFailureScreen failure && failure.isConfirming();
+    }
+
     private static void onRenderTooltipPre(RenderTooltipEvent.Pre event) {
         if (SidePanelState.panelVisible && !SidePanelState.panelHidden && !ClientTooltipGuard.isRendering()
+                && !blocked(Minecraft.getInstance().screen)
                 && SidePanelState.anyPanelContains(event.getX(), event.getY())) {
             event.setCanceled(true);
             return;
@@ -132,9 +148,9 @@ public final class RSSidePanelClient {
 
     @SuppressWarnings("resource")
     private static void doRenderContext(GuiGraphics g, Minecraft mc) {
-        int guiScale = (int) mc.getWindow().getGuiScale();
-        SidePanelState.lastMouseX = (int) (mc.mouseHandler.xpos() / guiScale);
-        SidePanelState.lastMouseY = (int) (mc.mouseHandler.ypos() / guiScale);
+        var window = mc.getWindow();
+        SidePanelState.lastMouseX = (int) (mc.mouseHandler.xpos() * window.getGuiScaledWidth() / window.getScreenWidth());
+        SidePanelState.lastMouseY = (int) (mc.mouseHandler.ypos() * window.getGuiScaledHeight() / window.getScreenHeight());
 
         SidePanelState.visibleRows = SidePanelState.gridSizeToRows(mc.getWindow().getGuiScaledHeight());
         SidePanelState.scrollRow = SidePanelInputHandler.clampScroll(
@@ -151,27 +167,31 @@ public final class RSSidePanelClient {
         pose.translate(0, 0, 400.0F);
 
         var displayList = SidePanelState.displayList();
-        if (SidePanelState.panelHidden) {
-            SidePanelRenderer.renderCollapsedBar(g, SidePanelState.panelX, SidePanelState.panelY,
-                    SidePanelState.dataModel.networkAvailable(), SidePanelState.dataModel.networkName(),
-                    SidePanelState.dataModel.getTotalSlotCount());
-            SidePanelState.hoveredSideButton = -1;
-            SidePanelState.hoveredSlotIndex = -1;
-        } else {
-            var result = SidePanelRenderer.renderPanel(g, SidePanelState.panelX, SidePanelState.panelY,
-                    SidePanelState.visibleRows, SidePanelState.scrollRow,
-                    SidePanelState.dataModel.networkAvailable(), SidePanelState.dataModel.networkName(),
-                    SidePanelState.dataModel.getTotalSlotCount(),
-                    SearchController.searchWidget, SidePanelState.searchText, SearchController.searchFocused,
-                    SidePanelState.viewType, SidePanelState.sortAsc, SidePanelState.sortMode,
-                    SidePanelState.searchMode, SidePanelState.gridSize,
-                    SidePanelState.lastMouseX, SidePanelState.lastMouseY,
-                    displayList, SidePanelState.dataModel::animation,
-                    SidePanelState.gridDragging, SidePanelState.gridDragKeys);
-            SidePanelState.hoveredSideButton = result.hoveredSideButton;
-            SidePanelState.hoveredSlotIndex = result.hoveredSlotIndex;
+        if (panelGraphics == null || !panelGraphics.matches(g, 1, sw, sh)) {
+            panelGraphics = new PlanGraphics(g, 1, sw, sh);
         }
-
+        panelGraphics.draw(g, layer -> {
+            if (SidePanelState.panelHidden) {
+                SidePanelRenderer.renderCollapsedBar(layer, SidePanelState.panelX, SidePanelState.panelY,
+                        SidePanelState.dataModel.networkAvailable(), SidePanelState.dataModel.networkName(),
+                        SidePanelState.dataModel.getTotalSlotCount());
+                SidePanelState.hoveredSideButton = -1;
+                SidePanelState.hoveredSlotIndex = -1;
+            } else {
+                var result = SidePanelRenderer.renderPanel(layer, SidePanelState.panelX, SidePanelState.panelY,
+                        SidePanelState.visibleRows, SidePanelState.scrollRow,
+                        SidePanelState.dataModel.networkAvailable(), SidePanelState.dataModel.networkName(),
+                        SidePanelState.dataModel.getTotalSlotCount(),
+                        SearchController.searchWidget, SidePanelState.searchText, SearchController.searchFocused,
+                        SidePanelState.viewType, SidePanelState.sortAsc, SidePanelState.sortMode,
+                        SidePanelState.searchMode, SidePanelState.gridSize,
+                        SidePanelState.lastMouseX, SidePanelState.lastMouseY,
+                        displayList, SidePanelState.dataModel::animation,
+                        SidePanelState.gridDragging, SidePanelState.gridDragKeys);
+                SidePanelState.hoveredSideButton = result.hoveredSideButton;
+                SidePanelState.hoveredSlotIndex = result.hoveredSlotIndex;
+            }
+        });
         pose.popPose();
 
         ItemStack carried = mc.player.containerMenu.getCarried();
@@ -191,31 +211,25 @@ public final class RSSidePanelClient {
             var hovered = displayList.get(SidePanelState.hoveredSlotIndex);
             ItemStack hs = hovered.getStackView();
             if (!hs.isEmpty()) {
+                int col = SidePanelState.hoveredSlotIndex % COLUMNS;
+                int row = SidePanelState.hoveredSlotIndex / COLUMNS - SidePanelState.scrollRow;
+                var icon = SidePanelLayout.machineIcon(SidePanelState.panelX + GRID_ITEM_X + col * SLOT_SIZE,
+                        SidePanelState.panelY + HEADER_H + row * SLOT_SIZE);
+                int mx = SidePanelState.lastMouseX, my = SidePanelState.lastMouseY;
+                String key = hovered.searchKey();
                 pose.pushPose();
-                pose.translate(0, 0, 900.0F);
                 ClientTooltipGuard.begin();
-                SidePanelRenderer.renderItemTooltip(g, mc.font, hs,
-                        SidePanelState.lastMouseX, SidePanelState.lastMouseY);
-                ClientTooltipGuard.end();
-
-                String hsKey = hovered.searchKey();
-                if (!hsKey.isEmpty() && BindingCache.getInstance().hasGui(hsKey)) {
-                    int col = SidePanelState.hoveredSlotIndex % COLUMNS;
-                    int row = SidePanelState.hoveredSlotIndex / COLUMNS - SidePanelState.scrollRow;
-                    if (row >= 0 && row < SidePanelState.visibleRows) {
-                        int gix = SidePanelState.panelX + GRID_ITEM_X + col * SLOT_SIZE + 1 + 10;
-                        int giy = SidePanelState.panelY + HEADER_H + row * SLOT_SIZE + 1 + 10;
-                        if (SidePanelState.lastMouseX >= gix && SidePanelState.lastMouseX < gix + 8
-                                && SidePanelState.lastMouseY >= giy && SidePanelState.lastMouseY < giy + 8) {
-                            ClientTooltipGuard.begin();
-                            g.renderTooltip(mc.font,
-                                    Component.translatable("rsi.side_panel.open_machine"),
-                                    SidePanelState.lastMouseX, SidePanelState.lastMouseY);
-                            ClientTooltipGuard.end();
-                        }
+                try {
+                    pose.translate(0, 0, 900.0F);
+                    if (icon.contains(mx, my) && !key.isEmpty() && BindingCache.getInstance().hasGui(key)) {
+                        g.renderTooltip(mc.font, Component.translatable("rsi.side_panel.open_machine"), mx, my);
+                    } else {
+                        SidePanelRenderer.renderItemTooltip(g, mc.font, hs, mx, my);
                     }
+                } finally {
+                    ClientTooltipGuard.end();
+                    pose.popPose();
                 }
-                pose.popPose();
             }
         }
         if (!SidePanelState.panelHidden && SidePanelState.hoveredSideButton >= 0) {
@@ -251,8 +265,7 @@ public final class RSSidePanelClient {
             LOGGER.debug("[RSI-SidePanel] Active screen: {}", screenName);
         }
 
-        if (SidePanelState.RS_SCREEN_CLASSES.contains(screenName)) return;
-        if (SIDE_PANEL_BLOCKED_SCREENS.contains(screenName)) return;
+        if (blocked(event.getScreen()) || blocked(mc.screen)) return;
         doRenderContext(event.getGuiGraphics(), mc);
     }
 
@@ -265,27 +278,31 @@ public final class RSSidePanelClient {
     }
 
     private static void onScreenKeyPressed(ScreenEvent.KeyPressed.Pre event) {
-        SearchController.onScreenKeyPressed(event);
+        if (!blocked(event.getScreen())) SearchController.onScreenKeyPressed(event);
     }
 
     private static void onScreenCharTyped(ScreenEvent.CharacterTyped.Pre event) {
-        SearchController.onScreenCharTyped(event);
+        if (!blocked(event.getScreen())) SearchController.onScreenCharTyped(event);
     }
 
     private static void onScreenMousePressed(ScreenEvent.MouseButtonPressed.Pre event) {
-        SidePanelMouseHandler.onScreenMousePressed(event);
+        if (!blocked(event.getScreen())) SidePanelMouseHandler.onScreenMousePressed(event);
     }
 
     private static void onScreenMouseReleased(ScreenEvent.MouseButtonReleased.Pre event) {
+        if (blocked(event.getScreen())) {
+            SidePanelState.resetPointerState();
+            return;
+        }
         SidePanelMouseHandler.onScreenMouseReleased(event);
     }
 
     private static void onScreenMouseDragged(ScreenEvent.MouseDragged.Pre event) {
-        SidePanelMouseHandler.onScreenMouseDragged(event);
+        if (!blocked(event.getScreen())) SidePanelMouseHandler.onScreenMouseDragged(event);
     }
 
     private static void onScreenMouseScrolled(ScreenEvent.MouseScrolled.Pre event) {
-        SidePanelMouseHandler.onScreenMouseScrolled(event);
+        if (!blocked(event.getScreen())) SidePanelMouseHandler.onScreenMouseScrolled(event);
     }
 
     private static void onInputMouseScrolled(InputEvent.MouseScrollingEvent event) {

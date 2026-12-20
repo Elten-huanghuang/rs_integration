@@ -295,7 +295,7 @@ public final class CraftFailureReport {
                 || ("Graph node " + node.nodeId() + " failed: " + detail).equals(taskDetail);
     }
 
-    private static void addEvidence(List<Component> lines, Reason reason, String detail, boolean detailed) {
+    public static void addEvidence(List<Component> lines, Reason reason, String detail, boolean detailed) {
         String rawDetail = CraftFailureUserReason.extract(detail).rawTechnicalDetail();
         var materialCheck = reason == Reason.WAITING_MATERIALS
                 ? BatchMaterialDiagnostic.read(rawDetail) : Optional.<BatchMaterialDiagnostic>empty();

@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.feature.foodorder.client;
 
+import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -86,7 +87,7 @@ public final class FoodOrderTooltip {
     private static Component onPaper(Component line) {
         var color = line.getStyle().getColor();
         return color == null || color.getValue() == 0xFFFFFF
-                ? line.copy().withStyle(style -> style.withColor(FoodOrderTheme.TEXT & 0xFFFFFF))
+                ? line.copy().withStyle(style -> style.withColor(Color.TEXT.value() & 0xFFFFFF))
                 : line;
     }
 }

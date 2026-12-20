@@ -66,7 +66,7 @@ public final class MachineDisplayNameResolver {
     }
 
     @Nullable
-    private static MachineStatusKey parseLocation(String label) {
+    public static MachineStatusKey parseLocation(String label) {
         var match = MACHINE_LOCATION.matcher(label);
         if (!match.matches()) return null;
         ResourceLocation dimension = ResourceLocation.tryParse(match.group(1));

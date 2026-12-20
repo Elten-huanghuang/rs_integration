@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.client;
 
+import com.huanghuang.rsintegration.client.ui.CloseToGame;
 import com.huanghuang.rsintegration.client.gui.ControlCenterChrome;
 import com.huanghuang.rsintegration.client.gui.ControlCenterChrome.FlatButton;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
@@ -16,18 +17,28 @@ import com.huanghuang.rsintegration.network.binding.MachineRenamePacket;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.util.SharedText;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.screens.Screen;
+import com.huanghuang.rsintegration.client.gui.ControlCenterScreen;
+import com.huanghuang.rsintegration.crafting.ui.PlanControlIcon;
+import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
+import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import org.lwjgl.glfw.GLFW;
 
+import java.util.function.Consumer;
+
 /** 为单条机器绑定设置名称；留空恢复方块原名。 */
-final class MachineRenameScreen extends Screen {
+final class MachineRenameScreen extends ControlCenterScreen {
     private static final int HEADER_H = 34;
     private static final int FOOTER_H = 32;
     private static final int PANEL_H = 158;
 
-    private final Runnable back;
+    private final Consumer<Boolean> back;
+    @FunctionalInterface
+    interface Backdrop {
+        void draw(GuiGraphics g, int width, int height, float partialTick);
+    }
+    private final Backdrop source;
     private final BindingInfo machine;
     private final String originalName;
     private String draft;
@@ -38,27 +49,29 @@ final class MachineRenameScreen extends Screen {
     private int panelWidth;
     private int inputX, inputY, inputW;
 
-    MachineRenameScreen(BindingInfo machine, Runnable back) {
+    MachineRenameScreen(BindingInfo machine, Backdrop source, Consumer<Boolean> back) {
         super(Component.translatable("rsi.control_center.rename"));
         this.machine = machine;
         this.back = back;
+        this.source = source;
         this.originalName = MachineDisplayNameResolver.defaultDisplayName(machine).getString();
         this.draft = machine.customName().isEmpty() ? this.originalName : machine.customName();
     }
 
     @Override
-    protected void init() {
+    protected Rect2i centerBounds() {
+        return new Rect2i(panelX, panelY, panelWidth, PANEL_H);
+    }
+
+    @Override
+    protected void initCenter() {
         clearWidgets();
-        panelWidth = Math.max(240, Math.min(360, width - 24));
-        panelX = (width - panelWidth) / 2;
-        panelY = (height - PANEL_H) / 2;
+        panelWidth = Math.max(240, Math.min(centerMoon() ? 272 : 360, canvasWidth() - 24));
+        panelX = (canvasWidth() - panelWidth) / 2;
+        panelY = (canvasHeight() - PANEL_H) / 2;
 
         addRenderableWidget(new FlatButton(panelX + panelWidth - 26, panelY + 8, 18, 18,
-                Component.literal("×"), b -> onClose())
-                .tip(PlanTooltips.action(
-                        "rsi.control_center.close.title",
-                        "rsi.control_center.close.body",
-                        "rsi.control_center.close.hint")));
+                Component.literal("×"), b -> CloseToGame.close(minecraft)));
 
         int resetW = 62;
         inputX = panelX + 12;
@@ -77,11 +90,13 @@ final class MachineRenameScreen extends Screen {
         });
         addRenderableWidget(nameBox);
         setInitialFocus(nameBox);
+        if (centerMoon()) nameBox.setHighlightPos(0);
 
         resetButton = addRenderableWidget(new FlatButton(inputX + inputW + 6, inputY, resetW, 20,
                 Component.translatable("rsi.control_center.rename.reset"), b -> {
                     nameBox.setValue(originalName);
                     nameBox.moveCursorToEnd();
+                    setFocused(nameBox);
                     draft = originalName;
                     updateResetState();
                 })
@@ -117,13 +132,17 @@ final class MachineRenameScreen extends Screen {
     }
 
     @Override
-    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+    public void renderCenter(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         if (nameBox != null) {
             nameBox.setTextColor(Color.TEXT.value());
             nameBox.setTextColorUneditable(Color.MUTED.value());
         }
 
-        ControlCenterChrome.renderFrame(g, width, height, panelX, panelY, panelWidth, PANEL_H,
+        if (centerMoon()) {
+            renderDialog(g, mouseX, mouseY, partialTick);
+            return;
+        }
+        ControlCenterChrome.renderFrame(g, canvasWidth(), canvasHeight(), panelX, panelY, panelWidth, PANEL_H,
                 HEADER_H, FOOTER_H, partialTick);
 
         // 顶栏
@@ -132,7 +151,6 @@ final class MachineRenameScreen extends Screen {
                 panelX + 34, PlanUiDraw.textCenterY(font, panelY, HEADER_H), Color.TEXT.value(), false);
 
         // 机器身份摘要卡
-        PlanUiDraw.slot(g, panelX + 12, panelY + 42, 24, 24);
         ItemStack icon = MachineTabRenderer.resolveIcon(machine);
         if (!icon.isEmpty()) FluidTokenRenderer.render(g, icon, panelX + 16, panelY + 46);
         String original = MachineDisplayNameResolver.defaultDisplayName(machine).getString();
@@ -152,8 +170,43 @@ final class MachineRenameScreen extends Screen {
                         Component.translatable("rsi.control_center.rename.hint").getString(), panelWidth - 24),
                 panelX + 12, inputY + 26, Color.MUTED.value(), false);
 
-        super.render(g, mouseX, mouseY, partialTick);
+        super.renderWidgets(g, mouseX, mouseY, partialTick);
         ControlCenterChrome.renderWidgetTooltips(g, font, children(), mouseX, mouseY, false);
+    }
+
+    private void renderDialog(GuiGraphics g, int mx, int my, float pt) {
+        source.draw(g, canvasWidth(), canvasHeight(), pt);
+        g.pose().pushPose();
+        try {
+            g.pose().translate(0, 0, 280);
+            g.fill(0, 0, canvasWidth(), canvasHeight(), 0xa8000000);
+            int x = panelX, y = panelY;
+            PlanSurface.frame(g, x, y, panelWidth, PANEL_H, Color.PANEL.value(), Color.BORDER.value());
+            PlanControlIcon.EDIT.paint(g, x + 17, y + 17, 10, Color.ACCENT.value());
+            PlanSurface.strong(g, font, title.getString(), x + 30, y + 13, Color.TEXT.value());
+            int rim = PlanSurface.frameInset();
+            PlanSurface.line(g, x + rim, y + HEADER_H, x + panelWidth - rim, y + HEADER_H, Color.BORDER.value());
+            ItemStack icon = MachineTabRenderer.resolveIcon(machine);
+            if (!icon.isEmpty()) FluidTokenRenderer.render(g, icon, x + 12, y + 43, 22);
+            String location = SharedText.DETAIL_PAIR.text(SharedText.dimensionName(machine.dim()).getString(),
+                    machine.pos().toShortString()).getString();
+            PlanSurface.strong(g, font, PlanWorkspaceChrome.fitText(font, originalName, panelWidth - 55),
+                    x + 42, y + 43, Color.TEXT.value());
+            g.drawString(font, PlanWorkspaceChrome.fitText(font, location, panelWidth - 55),
+                    x + 42, y + 56, Color.MUTED.value(), false);
+            PlanSurface.button(g, inputX, inputY, inputW, 20, Color.BACKGROUND.value(),
+                    (nameBox.isFocused() ? Color.ACCENT : Color.BORDER).value());
+            String counter = draft.length() + " / " + BindingStorage.MAX_CUSTOM_NAME_LENGTH;
+            int counterX = x + panelWidth - 12 - font.width(counter);
+            g.drawString(font, counter, counterX, inputY + 26, Color.MUTED.value(), false);
+            String hint = Component.translatable("rsi.control_center.rename.hint").getString();
+            g.drawString(font, PlanWorkspaceChrome.fitText(font, hint, counterX - inputX - 5), inputX,
+                    inputY + 26, Color.MUTED.value(), false);
+            super.renderWidgets(g, mx, my, pt);
+            ControlCenterChrome.renderWidgetTooltips(g, font, children(), mx, my, false);
+        } finally {
+            g.pose().popPose();
+        }
     }
 
     private void save() {
@@ -162,33 +215,39 @@ final class MachineRenameScreen extends Screen {
             String custom = trimmed.equals(originalName) ? "" : trimmed;
             NetworkHandler.CHANNEL.sendToServer(new MachineRenamePacket(
                     machine.bindingBookId(), machine.endpointId(), custom));
+            back.accept(true);
+            return;
         }
         onClose();
     }
 
     @Override
-    public boolean mouseClicked(double x, double y, int button) {
+    public boolean centerMouseClicked(double x, double y, int button) {
+        // Dispatch directly so vanilla's post-click focus assignment doesn't take
+        // keyboard focus away from the input after restoring the default name.
+        if (button == 0 && resetButton != null && resetButton.mouseClicked(x, y, button)) return true;
         if (button == 0 && nameBox != null
                 && x >= inputX && x < inputX + inputW && y >= inputY && y < inputY + 20) {
             setFocused(nameBox);
             nameBox.setFocused(true);
-            return nameBox.mouseClicked(x, y, button);
+            nameBox.mouseClicked(x, y, button);
+            return true;
         }
-        return super.mouseClicked(x, y, button);
+        return super.centerMouseClicked(x, y, button);
     }
 
     @Override
-    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+    protected boolean centerKeyPressed(int keyCode, int scanCode, int modifiers) {
         if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) {
             save();
             return true;
         }
-        return super.keyPressed(keyCode, scanCode, modifiers);
+        return super.centerKeyPressed(keyCode, scanCode, modifiers);
     }
 
     @Override
     public void onClose() {
-        back.run();
+        back.accept(false);
     }
 
     @Override

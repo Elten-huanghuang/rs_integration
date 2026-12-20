@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.feature.enchanting.client;
 
 import com.huanghuang.rsintegration.feature.enchanting.EnchantingRestockRequestPacket;
 import com.huanghuang.rsintegration.feature.enchanting.EnchantingRestockResultPacket;
+import com.huanghuang.rsintegration.feature.restock.client.RestockStrip;
 import com.huanghuang.rsintegration.feature.restock.client.RestockToastRenderer;
 import com.huanghuang.rsintegration.feature.restock.client.RestockToastRenderer.BannerStyle;
 import com.huanghuang.rsintegration.network.packet.PacketRegistrar;
@@ -21,6 +22,7 @@ public final class EnchantingRestockClient {
     private static EnchantingRestockResultPacket last;
     private static long visibleUntil;
     private static boolean initialized;
+    private static final ItemStack LAPIS = new ItemStack(Items.LAPIS_LAZULI);
 
     private EnchantingRestockClient() {}
 
@@ -46,11 +48,18 @@ public final class EnchantingRestockClient {
         event.setCanceled(true);
     }
 
+    @SubscribeEvent(priority = EventPriority.HIGH)
+    public static void click(ScreenEvent.MouseButtonPressed.Pre event) {
+        if (event.getScreen() instanceof EnchantmentScreen)
+            RestockStrip.click(event, 1, true, () -> PacketRegistrar.sendToServer(new EnchantingRestockRequestPacket()));
+    }
+
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void render(ScreenEvent.Render.Post event) {
-        if (last == null || System.currentTimeMillis() >= visibleUntil || !(event.getScreen() instanceof EnchantmentScreen)) return;
-        var icon = new RestockToastRenderer.Icon(new ItemStack(Items.LAPIS_LAZULI),
-                last.missing() > 0 ? "-" + last.missing() : null);
+        if (!(event.getScreen() instanceof EnchantmentScreen)) return;
+        RestockStrip.draw(event, 1, LAPIS, null);
+        if (last == null || System.currentTimeMillis() >= visibleUntil) return;
+        var icon = new RestockToastRenderer.Icon(LAPIS, last.missing() > 0 ? "-" + last.missing() : null);
         RestockToastRenderer.renderBanner(event.getGuiGraphics(), event.getScreen(), message(last),
                 last.status() == EnchantingRestockResultPacket.Status.COMPLETE, List.of(icon), BannerStyle.ENCHANTING);
     }

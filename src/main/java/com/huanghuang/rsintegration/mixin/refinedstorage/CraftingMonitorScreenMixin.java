@@ -189,8 +189,10 @@ public abstract class CraftingMonitorScreenMixin extends BaseScreen<CraftingMoni
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         rsi$controller.beginRender(partialTick);
         boolean wheel = rsi$controller.wheelOpen();
-        super.render(graphics, wheel ? -10000 : mouseX, wheel ? -10000 : mouseY, partialTick);
-        rsi$controller.renderWheel(graphics, font, width, height, mouseX, mouseY);
+        rsi$controller.renderScreen(graphics, width, height, g -> {
+            super.render(g, wheel ? -10000 : mouseX, wheel ? -10000 : mouseY, partialTick);
+            rsi$controller.renderWheel(g, font, width, height, mouseX, mouseY);
+        });
     }
 
     @Override

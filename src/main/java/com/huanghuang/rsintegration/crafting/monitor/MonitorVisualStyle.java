@@ -5,6 +5,8 @@ import com.huanghuang.rsintegration.config.CraftingUiColors;
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
+import com.huanghuang.rsintegration.crafting.ui.PlanGraphics;
+import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 
@@ -16,6 +18,10 @@ public final class MonitorVisualStyle {
     private MonitorVisualStyle() {}
 
     static void overviewPlate(GuiGraphics g, int x, int y, int width, int height, int signal, boolean alert) {
+        if (g instanceof PlanGraphics) {
+            MonitorMoonlight.banner(g, x, y, width, height);
+            return;
+        }
         int surface = signal == 0 ? Color.SURFACE.value() : ControlCenterChrome.cardFill(false, false, alert);
         int border = ControlCenterChrome.cardBorder(false, false, alert);
         PlanUiDraw.framed(g, x, y, width, height, 0, surface, border);
@@ -26,21 +32,28 @@ public final class MonitorVisualStyle {
 
     static void overviewBadge(GuiGraphics g, Font font, String label, int x, int y, int width, int color) {
         int surface = Color.PANEL.value();
-        PlanUiDraw.framed(g, x, y, width, 12, 0,
-                PlanUiDraw.blend(surface, color, 0.12f), PlanUiDraw.blend(surface, color, 0.40f));
+        if (g instanceof PlanGraphics) {
+            PlanSurface.button(g, x, y, width, 12, PlanUiDraw.blend(surface, color, 0.16f), 0);
+        } else {
+            PlanUiDraw.framed(g, x, y, width, 12, 0,
+                    PlanUiDraw.blend(surface, color, 0.12f), PlanUiDraw.blend(surface, color, 0.40f));
+        }
         g.drawString(font, label, x + 4, PlanUiDraw.textCenterY(font, y, 12), color, false);
     }
 
-    static void iconSeat(GuiGraphics g, int x, int y, int size) {
-        int surface = Color.SURFACE.value();
-        PlanUiDraw.framed(g, x, y, size, size, 0, surface, softBorder(surface));
-    }
-
-    private static int softBorder(int surface) {
-        return PlanUiDraw.blend(Color.BORDER.value(), surface, 0.36f);
+    static void well(GuiGraphics g, int x, int y, int width, int height) {
+        if (g instanceof PlanGraphics) {
+            PlanSurface.button(g, x, y, width, height, Color.BACKGROUND.value(), Color.BORDER.value());
+        } else {
+            PlanUiDraw.well(g, x, y, width, height);
+        }
     }
 
     static void row(GuiGraphics g, int x, int y, int width, int height, int fill, int border, int stripe) {
+        if (g instanceof PlanGraphics) {
+            PlanSurface.button(g, x, y, width, height, fill, border);
+            return;
+        }
         PlanUiDraw.framed(g, x, y, width, height, 0, fill, border);
         if (stripe != 0) {
             g.fill(x + 1, y + 1, x + 3, y + height - 1, stripe);
@@ -48,6 +61,7 @@ public final class MonitorVisualStyle {
     }
 
     static void drawMaterialGridLines(GuiGraphics g, int x, int y, MonitorLayout layout) {
+        if (g instanceof PlanGraphics) return;
         int color = CraftingUiColors.GRID_LINE.argb();
         if (CraftingUiTheme.current() == CraftingUiTheme.QUARTZ) {
             color = PlanUiDraw.blend(color, Color.BORDER.value(), 0.28f);
@@ -86,6 +100,10 @@ public final class MonitorVisualStyle {
         int border = blocked || hovered || style == MonitorCellStyle.STORED
                 ? ControlCenterChrome.cardBorder(false, hovered, blocked)
                 : PlanUiDraw.blend(Color.BORDER.value(), stripe, 0.45f);
+        if (graphics instanceof PlanGraphics) {
+            PlanSurface.button(graphics, x, y, width, height, fill, border);
+            return;
+        }
         graphics.fill(x, y, x + width, y + height, fill);
         graphics.fill(x, y, x + width, y + 1, PlanUiDraw.blend(fill, border, 0.20f));
         graphics.fill(x, y + height - 1, x + width, y + height, PlanUiDraw.blend(fill, border, 0.38f));

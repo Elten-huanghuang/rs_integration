@@ -63,6 +63,53 @@ public final class MachineHub {
     private int favoriteHoveredIndex = -1;
     private boolean closeButtonHovered;
     private int closeButtonX, closeButtonY, closeButtonW, closeButtonH;
+    private int stateTab;
+    private boolean favoritesOnly;
+    private int filterTicks;
+    private final List<BindingInfo> matching = new ArrayList<>();
+    private final int[] totals = new int[5];
+
+    static int count(int i) { return INSTANCE.totals[i]; }
+    static boolean selected(int i) { return i == 4 ? INSTANCE.favoritesOnly : INSTANCE.stateTab == i; }
+
+    static boolean clickFilter(double x, double y) {
+        int dx = (int)x - INSTANCE.hubX - 7;
+        int dy = (int)y - INSTANCE.hubY;
+        int width = INSTANCE.hubW - 14;
+        if (dy < 42 || dy >= 59 || dx < 0 || dx >= width) return false;
+        int tab = ((dx + 1) * 5 - 1) / width;
+        if (tab == 4) INSTANCE.favoritesOnly = !INSTANCE.favoritesOnly;
+        else INSTANCE.stateTab = tab;
+        INSTANCE.updateMatches(true);
+        return true;
+    }
+
+    private void updateMatches(boolean reset) {
+        matching.clear();
+        java.util.Arrays.fill(totals, 0);
+        for (var info : filteredMachines) {
+            boolean pinned = isFavorite(info);
+            if (pinned) totals[4]++;
+            if (favoritesOnly && !pinned) continue;
+            int state = switch (MachineStatusCache.getInstance().get(info).state()) {
+                case HAS_OUTPUT -> 1;
+                case WORKING -> 2;
+                case IDLE -> 3;
+                default -> -1;
+            };
+            totals[0]++;
+            if (state > 0) totals[state]++;
+            if (stateTab == 0 || stateTab == state) matching.add(info);
+        }
+        if (reset || !matching.equals(filteredView)) {
+            filteredView.clear();
+            filteredView.addAll(matching);
+            hoveredIndex = favoriteHoveredIndex = -1;
+            if (reset) scrollOffset = 0;
+        }
+    }
+
+    private final List<BindingInfo> filteredView = new ArrayList<>();
     private String filterText = "";
     private int scrollOffset;
 
@@ -111,8 +158,13 @@ public final class MachineHub {
                 && mouseY >= INSTANCE.closeButtonY
                 && mouseY < INSTANCE.closeButtonY + INSTANCE.closeButtonH;
     }
-    public static List<BindingInfo> getMachines() { return INSTANCE.filteredMachines; }
+    public static List<BindingInfo> getMachines() { return INSTANCE.filteredView; }
     public static List<BindingInfo> getAllMachines() { return INSTANCE.machines; }
+    static boolean isFavorite(BindingInfo info) {
+        return net.minecraftforge.fml.ModList.get().isLoaded("refinedstorage")
+                ? MachinePreferenceClient.isFavorite(info) : isLocalFavorite(info);
+    }
+
     public static boolean isLocalFavorite(BindingInfo info) {
         return info != null
                 && INSTANCE.localFavorites.contains(MachineFavoriteKey.from(info));
@@ -182,6 +234,8 @@ public final class MachineHub {
     }
 
     public static void clearFilter() {
+        INSTANCE.stateTab = 0;
+        INSTANCE.favoritesOnly = false;
         INSTANCE.filterText = "";
         INSTANCE.refilter();
     }
@@ -196,6 +250,8 @@ public final class MachineHub {
                 String localized = MachineDisplayNameResolver.displayText(m)
                         .toLowerCase(Locale.ROOT);
                 if (localized.contains(lower)
+                        || (m.dim() != null && m.dim().toString().toLowerCase(Locale.ROOT).contains(lower))
+                        || m.pos().toShortString().contains(lower)
                         || m.displayName().toLowerCase(Locale.ROOT).contains(lower)) {
                     filteredMachines.add(m);
                     continue;
@@ -206,6 +262,7 @@ public final class MachineHub {
                 }
             }
         }
+        updateMatches(true);
         scrollOffset = 0;
         hoveredIndex = -1;
         favoriteHoveredIndex = -1;
@@ -231,6 +288,8 @@ public final class MachineHub {
             INSTANCE.refilter();
             return;
         }
+        INSTANCE.stateTab = 0;
+        INSTANCE.favoritesOnly = false;
         INSTANCE.filterText = "";
         INSTANCE.refilter();
         INSTANCE.state = State.ANIMATING_IN;
@@ -290,6 +349,10 @@ public final class MachineHub {
         INSTANCE.animProgress = 0f;
         INSTANCE.machines.clear();
         INSTANCE.filteredMachines.clear();
+        INSTANCE.filteredView.clear();
+        INSTANCE.matching.clear();
+        INSTANCE.stateTab = 0;
+        INSTANCE.favoritesOnly = false;
         INSTANCE.filterText = "";
         INSTANCE.scrollOffset = 0;
         INSTANCE.hoveredIndex = -1;
@@ -328,6 +391,7 @@ public final class MachineHub {
 
     /** Call once per client tick. Advances animation progress. */
     public static void tick() {
+        if (isVisible() && ++INSTANCE.filterTicks % 5 == 0) INSTANCE.updateMatches(false);
         switch (INSTANCE.state) {
             case ANIMATING_IN -> {
                 long elapsed = System.currentTimeMillis() - INSTANCE.stateEnteredAt;

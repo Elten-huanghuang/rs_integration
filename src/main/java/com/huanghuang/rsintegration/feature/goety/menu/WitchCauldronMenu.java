@@ -37,9 +37,7 @@ import java.util.function.ToLongFunction;
 import java.util.stream.Collectors;
 
 /** 所有编辑与实际物品操作均由服务端菜单校验。 */
-public final class WitchCauldronMenu extends AbstractContainerMenu {
-    /** 紧凑的分步布局：目录每次只显示一个步骤，玩家物品栏固定在下方。 */
-    public static final int WIDTH = 380, HEIGHT = 282;
+public final class WitchCauldronMenu extends BrewNotebookMenu {
     private final SimpleContainer containers = new SimpleContainer(3);
     private final BrewCauldronBlockEntity target;
     private final BlockPos position;
@@ -58,10 +56,6 @@ public final class WitchCauldronMenu extends AbstractContainerMenu {
     private boolean sentCatalog;
     private ServerPlayer owner;
     private Map<ResourceLocation, Long> plannedStock = Map.of();
-    public CompoundTag clientState = new CompoundTag();
-    public List<BrewCatalog.Entry> clientCatalog = List.of();
-    public int clientRevision;
-
     private static volatile java.util.function.Supplier<net.minecraft.world.inventory.MenuType<WitchCauldronMenu>> menuTypeSupplier;
 
     public static void registerMenuType(java.util.function.Supplier<net.minecraft.world.inventory.MenuType<WitchCauldronMenu>> supplier) {
@@ -83,18 +77,18 @@ public final class WitchCauldronMenu extends AbstractContainerMenu {
     private WitchCauldronMenu(int id, Inventory inventory, BlockPos pos, BrewCauldronBlockEntity target, boolean remote) {
         super(menuTypeSupplier.get(), id);
         this.position = pos.immutable(); this.target = target; this.remote = remote;
-        addSlot(new Slot(containers, 0, 18, 44) {
+        addSlot(new Slot(containers, 0, 15, 127) {
             @Override public boolean mayPlace(ItemStack stack) { return NativeCauldronActions.water(stack); }
         });
-        addSlot(new Slot(containers, 1, 18, 86) {
+        addSlot(new Slot(containers, 1, 15, 193) {
             @Override public boolean mayPlace(ItemStack stack) { return stack.is(Items.GLASS_BOTTLE); }
         });
-        addSlot(new Slot(containers, 2, 65, 86) {
+        addSlot(new Slot(containers, 2, 91, 193) {
             @Override public boolean mayPlace(ItemStack stack) { return false; }
         });
         for (int row = 0; row < 3; row++) for (int col = 0; col < 9; col++)
-            addSlot(new Slot(inventory, 9 + col + row * 9, 100 + col * 18, 190 + row * 18));
-        for (int col = 0; col < 9; col++) addSlot(new Slot(inventory, col, 100 + col * 18, 244));
+            addSlot(new Slot(inventory, 9 + col + row * 9, BAG_X + col * 18, BAG_Y + row * 18));
+        for (int col = 0; col < 9; col++) addSlot(new Slot(inventory, col, BAG_X + col * 18, BAG_Y + 58));
         owner = inventory.player instanceof ServerPlayer server ? server : null;
         if (target != null) {
             catalog = BrewCatalog.discover(target.getLevel()); orders = new MissingMaterialOrders(); rebuild();

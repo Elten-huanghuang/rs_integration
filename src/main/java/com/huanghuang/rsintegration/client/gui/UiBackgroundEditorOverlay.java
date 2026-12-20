@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.client.gui;
 
+import com.huanghuang.rsintegration.client.ui.UiDepth;
 import com.huanghuang.rsintegration.client.gui.style.UiBackgroundStore;
 import com.huanghuang.rsintegration.client.gui.style.UiBackgroundTarget;
 import com.huanghuang.rsintegration.client.ui.UiDraw;
@@ -23,6 +24,9 @@ import org.slf4j.Logger;
 import javax.annotation.Nullable;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.nio.file.Files;
+import net.minecraft.resources.ResourceLocation;
+import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -82,6 +86,19 @@ public final class UiBackgroundEditorOverlay {
     private final UiHitLayer hitLayer = new UiHitLayer();
     private final List<SliderHit> sliders = new ArrayList<>();
 
+    public Runnable showBanner = () -> {};
+    private int viewWidth, viewHeight;
+    private boolean panning, moved;
+    private double startX, startY;
+    private float offsetX, offsetY;
+    private static final List<ResourceLocation> PRESETS = List.of(
+            preset("plan/moon_banner"), preset("disk_tooltip/water_disk_story"),
+            preset("disk_tooltip/lava_disk_story"), preset("disk_tooltip/kk_doll_story"));
+
+    private static ResourceLocation preset(String path) {
+        return ResourceLocation.fromNamespaceAndPath("rs_integration", "textures/gui/" + path + ".png");
+    }
+
     private boolean open, draftEnabled, dirty, renaming, statusError;
     private UiBackgroundTarget target = UiBackgroundTarget.PLAN;
     private UiBackgroundTemplate draft = UiBackgroundTemplate.createDefault("", "默认模板");
@@ -110,7 +127,7 @@ public final class UiBackgroundEditorOverlay {
         UiBackgroundStore store = UiBackgroundStore.instance();
         if (commitIfDirty) commitDirty(store);
         store.clearPreview();
-        open = renaming = false;
+        open = renaming = panning = false;
         activeSlider = null;
         renameBox = null;
     }
@@ -145,10 +162,11 @@ public final class UiBackgroundEditorOverlay {
     }
 
     private void layout(int viewportW, int viewportH) {
-        int w = Math.min(308, Math.max(230, viewportW - 16));
-        int h = Math.min(254, Math.max(216, viewportH - 16));
-        int x = viewportW >= 580 ? Math.max(8, viewportW - w - 14) : (viewportW - w) / 2;
-        panel = new UiRect(x, Math.max(8, (viewportH - h) / 2), w, h);
+        viewWidth = viewportW;
+        viewHeight = viewportH;
+        int w = Math.min(viewportW - 8, Math.min(352, Math.max(252, viewportW * 42 / 100)));
+        int h = Math.min(306, viewportH - 10);
+        panel = new UiRect(viewportW - w - Math.min(12, (viewportW - w) / 2), (viewportH - h) / 2, w, h);
     }
 
     public void render(GuiGraphics g, Font font, int width, int height,
@@ -158,28 +176,36 @@ public final class UiBackgroundEditorOverlay {
         hitLayer.clear();
         sliders.clear();
 
-        boolean compact = panel.h() < 242;
-        int rowH = compact ? 16 : 18, sliderStride = compact ? 19 : 22;
+        boolean compact = panel.h() < 266;
+        int rowH = compact ? 15 : 19, sliderStride = compact ? 15 : 20;
         List<UiBackgroundTemplate> all = UiBackgroundStore.instance().templates();
 
         g.pose().pushPose();
-        g.pose().translate(0, 0, 1000);
-        g.fill(0, 0, width, height, 0x3805080E);
+        g.pose().translate(0, 0, UiDepth.THEME);
+        g.fill(0, 0, width, height, panning ? 0 : 0x2405080E);
 
         CraftingUiTheme theme = CraftingUiTheme.current();
         int panelBg = theme.isGlass()
                 ? (theme.isLightGlass() ? 0xE6EEF5FA : 0xEB131B26)
                 : PlanUiDraw.withAlpha(Color.PANEL.value(), 0xF4);
         PlanUiDraw.dropShadow(g, panel.x(), panel.y(), panel.w(), panel.h(), 3);
-        PlanUiDraw.framed(g, panel.x(), panel.y(), panel.w(), panel.h(), 2, panelBg, Color.ACTIVE_BORDER.value());
+        PlanSurface.frame(g, panel.x(), panel.y(), panel.w(), panel.h(), panelBg, Color.BORDER.value());
 
         int x = panel.x() + PAD, w = panel.w() - PAD * 2, y = panel.y() + 7;
 
         // 标题栏
         UiRect closeBox = new UiRect(panel.right() - PAD - 16, y, 16, 16);
         UiRect backBox = new UiRect(closeBox.x() - 42, y, 38, 16);
+        boolean hasBanner = target == UiBackgroundTarget.PLAN || target == UiBackgroundTarget.CONTROL_CENTER;
+        if (hasBanner) {
+            drawActionButton(g, font, new UiRect(backBox.x() - 54, y, 50, 16),
+                    bg("banner"), false, true, mouseX, mouseY, () -> {
+                        close(true);
+                        showBanner.run();
+                    });
+        }
         String title = bg("editor.title_target", tr(target.translationKey()));
-        g.drawString(font, UiDraw.ellipsize(font, title, Math.max(40, backBox.x() - x - 6)),
+        g.drawString(font, UiDraw.ellipsize(font, title, Math.max(40, backBox.x() - x - (hasBanner ? 60 : 6))),
                 x, y + 4, Color.TEXT.value(), false);
         drawActionButton(g, font, backBox, bg("back"), false, true, mouseX, mouseY, () -> {
             close(true);
@@ -187,7 +213,8 @@ public final class UiBackgroundEditorOverlay {
         });
         drawActionButton(g, font, closeBox, "×", false, true, mouseX, mouseY, () -> close(true));
         y += 20;
-        g.fill(panel.x() + 1, y, panel.right() - 1, y + 1, Color.BORDER.value());
+        int rim = PlanSurface.frameInset();
+        g.fill(panel.x() + rim, y, panel.right() - rim, y + 1, Color.BORDER.value());
         y += 5;
 
         // 启用开关与模板切换行
@@ -230,6 +257,12 @@ public final class UiBackgroundEditorOverlay {
         drawActionButton(g, font, new UiRect(x + (opW + btnGap) * 4, y, w - (opW + btnGap) * 4, 15), bg("btn.delete"), false, hasTpl, mouseX, mouseY, this::deleteCurrent);
         y += 19;
 
+        int galleryHeight = Math.min(43, panel.h() - (compact ? 217 : 246));
+        if (galleryHeight >= 13) {
+            drawGallery(g, x, y, w, galleryHeight, mouseX, mouseY);
+            y += galleryHeight + 5;
+        }
+
         // 图片选择行
         int folderW = 34, clearW = 32, pickW = 66, infoW = Math.max(40, w - pickW - folderW - clearW - 9);
         UiRect infoBox = new UiRect(x, y, infoW, rowH);
@@ -255,8 +288,9 @@ public final class UiBackgroundEditorOverlay {
         // 滑块区
         renderSlider(g, font, x, y, w, SliderId.SCALE, mouseX, mouseY);
         y += sliderStride;
-        renderSlider(g, font, x, y, halfW, SliderId.OFFSET_X, mouseX, mouseY);
-        renderSlider(g, font, x + halfW + 6, y, w - halfW - 6, SliderId.OFFSET_Y, mouseX, mouseY);
+        renderSlider(g, font, x, y, w, SliderId.OFFSET_X, mouseX, mouseY);
+        y += sliderStride;
+        renderSlider(g, font, x, y, w, SliderId.OFFSET_Y, mouseX, mouseY);
         y += sliderStride;
         renderSlider(g, font, x, y, w, SliderId.IMAGE_ALPHA, mouseX, mouseY);
         y += sliderStride;
@@ -267,8 +301,10 @@ public final class UiBackgroundEditorOverlay {
         UiRect resetBox = new UiRect(panel.right() - PAD - 60, footerY, 60, 15);
         drawActionButton(g, font, resetBox, bg("btn.reset"), false, true, mouseX, mouseY,
                 () -> updateDraft(draft.withScale(1.0f).withOffsetX(0.0f).withOffsetY(0.0f)));
+        UiRect undoBox = new UiRect(resetBox.x() - 45, footerY, 42, 15);
+        drawActionButton(g, font, undoBox, bg("undo"), false, dirty, mouseX, mouseY, this::reloadFromStore);
         String footerText = statusMessage.isEmpty() ? bg("drop_hint") : statusMessage;
-        g.drawString(font, UiDraw.ellipsize(font, footerText, resetBox.x() - x - 6),
+        g.drawString(font, UiDraw.ellipsize(font, footerText, undoBox.x() - x - 6),
                 x, PlanUiDraw.textCenterY(font, footerY, 15),
                 statusError ? Color.ERROR.value() : Color.MUTED.value(), false);
 
@@ -276,7 +312,7 @@ public final class UiBackgroundEditorOverlay {
     }
 
     private void drawWellText(GuiGraphics g, Font font, UiRect box, String text, int color) {
-        PlanUiDraw.well(g, box.x(), box.y(), box.w(), box.h());
+        PlanSurface.button(g, box.x(), box.y(), box.w(), box.h(), Color.SURFACE.value(), Color.BORDER.value());
         g.drawString(font, UiDraw.ellipsize(font, text, box.w() - 8),
                 box.x() + 4, PlanUiDraw.textCenterY(font, box.y(), box.h()), color, false);
     }
@@ -285,23 +321,61 @@ public final class UiBackgroundEditorOverlay {
         float value = id.value(draft);
         String valueText = id.format(value);
         int valW = font.width(valueText);
-        g.drawString(font, UiDraw.ellipsize(font, bg(id.keySuffix), Math.max(16, w - valW - 4)),
-                x, y, Color.MUTED.value(), false);
-        g.drawString(font, valueText, x + w - valW, y, Color.TEXT.value(), false);
+        int labelW = Math.min(104, w * 36 / 100);
+        g.drawString(font, UiDraw.ellipsize(font, bg(id.keySuffix), labelW - 4),
+                x, y + 2, Color.MUTED.value(), false);
+        g.drawString(font, valueText, x + w - valW, y + 2, Color.ACCENT.value(), false);
 
-        UiRect track = new UiRect(x, y + 10, w, 7);
+        UiRect track = new UiRect(x + labelW, y, w - labelW - 38, 13);
         sliders.add(new SliderHit(id, track));
-
-        PlanUiDraw.well(g, track.x(), track.y() + 2, track.w(), 3);
         float ratio = (value - id.min) / (id.max - id.min);
-        int fillW = Math.max(0, Math.min(track.w() - 2, Math.round((track.w() - 2) * ratio)));
-        g.fill(track.x() + 1, track.y() + 3, track.x() + 1 + fillW, track.y() + 4, Color.ACCENT.value());
-
-        int knobX = track.x() + Math.max(0, Math.min(track.w() - 6, Math.round((track.w() - 6) * ratio)));
+        int knobX = track.x() + Math.round((track.w() - 8) * ratio);
         boolean hovered = activeSlider == id || track.contains(mouseX, mouseY);
-        PlanUiDraw.bevelButton(g, knobX, track.y(), 6, track.h(),
-                hovered ? Color.ACCENT.value() : Color.SURFACE.value(),
-                hovered ? Color.ACTIVE_BORDER.value() : Color.BORDER.value(), activeSlider == id);
+        PlanSurface.button(g, track.x(), y + 5, track.w(), 3, Color.BORDER.value(), 0);
+        PlanSurface.button(g, track.x(), y + 5, knobX - track.x() + 4, 3, Color.ACCENT.value(), 0);
+        PlanSurface.button(g, knobX, y + 2, 8, 8, hovered ? Color.TEXT.value() : Color.ACCENT.value(), 0);
+    }
+
+    private void drawGallery(GuiGraphics g, int x, int y, int width, int h, int mx, int my) {
+        int cell = (width + 4) / PRESETS.size();
+        for (int i = 0; i < PRESETS.size(); i++) {
+            ResourceLocation id = PRESETS.get(i);
+            UiRect box = new UiRect(x + i * cell, y, cell - 4, h);
+            boolean selected = draft.imageFile().equals(presetName(id));
+            PlanSurface.button(g, box.x(), y, box.w(), h, Color.SURFACE.value(),
+                    selected || box.contains(mx, my) ? Color.ACCENT.value() : Color.BORDER.value());
+            hitLayer.addClick(box, () -> selectPreset(id));
+        }
+        g.flush();
+        for (int i = 0; i < PRESETS.size(); i++) {
+            ResourceLocation id = PRESETS.get(i);
+            int tw = i == 0 ? 816 : 384, th = i == 0 ? 176 : 216;
+            int iw = cell - 8, ih = h - 4;
+            float scale = Math.min((float) tw / iw, (float) th / ih);
+            int sw = Math.round(iw * scale), sh = Math.round(ih * scale);
+            g.blit(id, x + i * cell + 2, y + 2, iw, ih, (tw - sw) * .85f, (th - sh) * .5f, sw, sh, tw, th);
+        }
+    }
+
+    private static String presetName(ResourceLocation id) {
+        return "rsi_preset_" + id.getPath().substring(id.getPath().lastIndexOf('/') + 1);
+    }
+
+    private void selectPreset(ResourceLocation id) {
+        Path images = UiBackgroundStore.instance().imagesDirectory();
+        Path image = images.resolve(presetName(id));
+        try {
+            Files.createDirectories(images);
+            if (!Files.exists(image)) {
+                try (var input = Minecraft.getInstance().getResourceManager().open(id)) {
+                    Files.copy(input, image);
+                }
+            }
+            importAndApply(image);
+        } catch (IOException e) {
+            LOGGER.warn("Could not load background {}", id, e);
+            setStatus(bg("status.unsupported"), true);
+        }
     }
 
     private void drawActionButton(GuiGraphics g, Font font, UiRect box, String label,
@@ -313,7 +387,7 @@ public final class UiBackgroundEditorOverlay {
                 : hover ? Color.HOVER.value() : Color.BUTTON.value();
         int border = enabled && (selected || hover) ? Color.ACTIVE_BORDER.value() : Color.BORDER.value();
         int textColor = !enabled ? Color.DISABLED.value() : selected ? Color.ACCENT.value() : Color.TEXT.value();
-        PlanUiDraw.bevelButton(g, box.x(), box.y(), box.w(), box.h(), fill, border, selected);
+        PlanSurface.button(g, box.x(), box.y(), box.w(), box.h(), fill, border);
         String fitted = UiDraw.ellipsize(font, label, Math.max(4, box.w() - 6));
         g.drawString(font, fitted, box.x() + (box.w() - font.width(fitted)) / 2,
                 PlanUiDraw.textCenterY(font, box.y(), box.h()), textColor, false);
@@ -321,7 +395,17 @@ public final class UiBackgroundEditorOverlay {
 
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (!open) return false;
-        if (!panel.contains(mouseX, mouseY)) { close(true); return true; }
+        if (!panel.contains(mouseX, mouseY)) {
+            if (button == 0 && draftEnabled && draft.hasImage()) {
+                panning = true;
+                moved = false;
+                startX = mouseX;
+                startY = mouseY;
+                offsetX = draft.offsetX();
+                offsetY = draft.offsetY();
+            } else close(true);
+            return true;
+        }
         if (button != 0) return true;
         if (renaming && renameBox != null && renameBox.mouseClicked(mouseX, mouseY, button)) return true;
         for (int i = sliders.size() - 1; i >= 0; i--) {
@@ -338,6 +422,13 @@ public final class UiBackgroundEditorOverlay {
 
     public boolean mouseDragged(double mouseX, double mouseY, int button) {
         if (!open) return false;
+        if (button == 0 && panning) {
+            double dx = mouseX - startX, dy = mouseY - startY;
+            if (Math.abs(dx) + Math.abs(dy) >= 2) moved = true;
+            if (moved) updateDraft(draft.withOffsetX(offsetX + (float) (2 * dx / viewWidth))
+                    .withOffsetY(offsetY + (float) (2 * dy / viewHeight)));
+            return true;
+        }
         if (button == 0 && activeSlider != null) {
             for (SliderHit hit : sliders) {
                 if (hit.id == activeSlider) {
@@ -351,7 +442,18 @@ public final class UiBackgroundEditorOverlay {
 
     public boolean mouseReleased(int button) {
         if (!open) return false;
-        if (button == 0) activeSlider = null;
+        if (button == 0) {
+            activeSlider = null;
+            if (panning && !moved) close(true);
+            panning = false;
+        }
+        return true;
+    }
+
+    public boolean mouseScrolled(double delta) {
+        if (!open) return false;
+        if (delta != 0 && draftEnabled && draft.hasImage() && !renaming)
+            updateDraft(draft.withScale(draft.scale() + .05f * (float) Math.signum(delta)));
         return true;
     }
 
@@ -363,7 +465,8 @@ public final class UiBackgroundEditorOverlay {
             else renameBox.keyPressed(keyCode, scanCode, modifiers);
             return true;
         }
-        if (keyCode == GLFW.GLFW_KEY_ESCAPE) close(true);
+        if (keyCode == GLFW.GLFW_KEY_ESCAPE) close(false);
+        else if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) saveCurrent();
         return true;
     }
 
@@ -395,9 +498,9 @@ public final class UiBackgroundEditorOverlay {
     private void updateDraft(UiBackgroundTemplate next) {
         if (draft.id().isEmpty()) {
             UiBackgroundTemplate created = UiBackgroundStore.instance().createTemplate(target, null);
-            draft = new UiBackgroundTemplate(
-                    created.id(), created.name(), draft.imageFile(), draft.scope(), draft.fitMode(),
-                    draft.scale(), draft.offsetX(), draft.offsetY(), draft.imageAlpha(), draft.scrimAlpha());
+            next = new UiBackgroundTemplate(
+                    created.id(), created.name(), next.imageFile(), next.scope(), next.fitMode(),
+                    next.scale(), next.offsetX(), next.offsetY(), next.imageAlpha(), next.scrimAlpha());
             draftEnabled = true;
         }
         draft = next;
@@ -481,7 +584,7 @@ public final class UiBackgroundEditorOverlay {
     private void pickImage() {
         UiBackgroundStore store = UiBackgroundStore.instance();
         NativeImagePicker.openAsync(bg("picker.title"), store.imagesDirectory(), selected -> {
-            if (selected != null) importAndApply(selected);
+            if (open && selected != null) importAndApply(selected);
         });
     }
 

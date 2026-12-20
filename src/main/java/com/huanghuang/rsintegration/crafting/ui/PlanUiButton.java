@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.crafting.ui;
 
-import com.huanghuang.rsintegration.client.gui.style.CraftingUiStyle;
+import com.huanghuang.rsintegration.client.widget.WidgetHighlight;
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import net.minecraft.client.Minecraft;
@@ -32,7 +32,16 @@ public final class PlanUiButton extends Button {
     @Override
     protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         int x = getX(), y = getY(), width = getWidth(), height = getHeight();
-        boolean hovered = isHoveredOrFocused() && active;
+        boolean hovered = WidgetHighlight.visible(this) && active;
+        if (CraftingUiTheme.current() == CraftingUiTheme.CLASSIC) {
+            boolean enabled = active && tone != Tone.BLOCKED;
+            PlanSurface.nativeButton(graphics, x, y, width, height, hovered && enabled, enabled);
+            Font font = Minecraft.getInstance().font;
+            String label = PlanWorkspaceChrome.fitText(font, getMessage().getString(), width - 6);
+            graphics.drawString(font, label, x + (width - font.width(label)) / 2,
+                    PlanUiDraw.textCenterY(font, y, height), enabled ? 0xFFFFFFFF : 0xFFA0A0A0, true);
+            return;
+        }
         int fill;
         int border;
         int textColor;
@@ -57,13 +66,25 @@ public final class PlanUiButton extends Button {
             textColor = Color.TEXT.value();
         }
 
-        if (CraftingUiTheme.current(CraftingUiTheme.Scope.TREE).usesVanillaEdges()) {
-            CraftingUiStyle.raised(graphics, x, y, width, height, fill, border, 0xFFFFFFFF, Color.BACKGROUND.value());
-        } else {
-            PlanUiDraw.bevelButton(graphics, x, y, width, height, fill, border, !active);
+        if (graphics instanceof PlanGraphics) {
+            boolean ready = tone == Tone.READY && active;
+            PlanSurface.button(graphics, x, y, width, height, fill, border);
+            Font font = Minecraft.getInstance().font;
+            String label = PlanWorkspaceChrome.fitText(font, getMessage().getString(), width - 6);
+            int start = x + (width - font.width(label)) / 2;
+            int top = PlanUiDraw.textCenterY(font, y, height);
+            if (ready && start >= x + 12) {
+                com.huanghuang.rsintegration.crafting.ui.PlanControlIcon.PLAY.paint(
+                        graphics, start - 6, y + height / 2, 10, textColor);
+                start += 7;
+            }
+            if (tone == Tone.DEFAULT) graphics.drawString(font, label, start, top, textColor, false);
+            else PlanSurface.strong(graphics, font, label, start, top, textColor);
+            return;
         }
+        PlanUiDraw.bevelButton(graphics, x, y, width, height, fill, border, !active);
         Font font = Minecraft.getInstance().font;
-        String label = PlanWorkspaceChrome.fitText(font, getMessage().getString(), width - 8);
+        String label = PlanWorkspaceChrome.fitText(font, getMessage().getString(), width - 6);
         boolean shadow = active && (tone == Tone.READY || tone == Tone.AMBER) && !PlanUiDraw.isLight(fill);
         graphics.drawString(font, label,
                 x + (width - font.width(label)) / 2,

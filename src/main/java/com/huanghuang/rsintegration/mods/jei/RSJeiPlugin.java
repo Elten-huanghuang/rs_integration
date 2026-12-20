@@ -316,6 +316,14 @@ public final class RSJeiPlugin implements IModPlugin {
                 screen -> CraftingGuiProperties.of(screen, screen.panelBounds()));
         registration.addGuiScreenHandler(MachineManagementScreen.class,
                 screen -> CraftingGuiProperties.of(screen, screen.panelBounds()));
+        registration.addGenericGuiContainerHandler(AbstractContainerScreen.class,
+                new IGuiContainerHandler<AbstractContainerScreen<?>>() {
+                    @Override
+                    public List<Rect2i> getGuiExtraAreas(AbstractContainerScreen<?> screen) {
+                        Rect2i area = com.huanghuang.rsintegration.feature.anvilmemory.AnvilMemoryClient.extraArea(screen);
+                        return area == null ? List.of() : List.of(area);
+                    }
+                });
         registerOptionalTetraGuiHandler(registration);
         if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)) {
             registration.addGuiScreenHandler(

@@ -140,6 +140,7 @@ public final class ClientEventBootstrap {
         RsiCore.modBus().addListener(AetherworksClientSetup::onRegisterOverlays);
         RsiCore.modBus().addListener(DistantWorldsClientSetup::onRegisterOverlays);
         CraftProgressKeybind.register();
+        com.huanghuang.rsintegration.crafting.ui.PlanSmoothText.warmUp();
         com.huanghuang.rsintegration.crafting.plan.client.CraftingPlanScreen.registerNavigation();
         com.huanghuang.rsintegration.crafting.plan.client.PlanningTasksScreen.registerNavigation();
         com.huanghuang.rsintegration.crafting.client.MachineManagementScreen.registerNavigation();

@@ -45,8 +45,14 @@ public final class UiDraw {
         if (!scroll.canScroll() || trackHeight <= minThumb) return;
         int thumbH = scroll.thumbHeight(trackHeight, minThumb);
         int thumbY = scroll.thumbY(trackTop, trackHeight, thumbH);
-        g.fill(trackX, trackTop, trackX + trackWidth, trackTop + trackHeight, trackColor);
-        g.fill(trackX, thumbY, trackX + trackWidth, thumbY + thumbH, thumbColor);
+        scrollRail(g, trackX, trackTop, trackWidth, trackHeight, thumbY, thumbH, trackColor, thumbColor);
+    }
+
+    /** Keep the one-pixel track centered within the visible grip, independent of the hit area. */
+    public static void scrollRail(GuiGraphics g, int x, int top, int width, int height,
+                                  int thumbY, int thumbH, int trackColor, int thumbColor) {
+        com.huanghuang.rsintegration.client.gui.style.ScrollBarStyle.scrollRail(
+                g, x, top, width, height, thumbY, thumbH, trackColor, thumbColor);
     }
 
     public static void outline(GuiGraphics g, int x, int y, int w, int h, int color) {

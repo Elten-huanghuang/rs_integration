@@ -1,4 +1,6 @@
 package com.huanghuang.rsintegration.client.gui;
+import com.huanghuang.rsintegration.client.widget.WidgetHighlight;
+import com.huanghuang.rsintegration.client.ui.UiDraw;
 import com.huanghuang.rsintegration.client.gui.style.CraftingGlassBackground;
 import com.huanghuang.rsintegration.client.gui.style.CraftingThemeDecoration;
 
@@ -6,8 +8,12 @@ import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.plan.client.CraftingPlanScreen;
 import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
+import com.huanghuang.rsintegration.crafting.ui.PlanMoonArt;
+import com.huanghuang.rsintegration.crafting.ui.PlanControlIcon;
+import com.huanghuang.rsintegration.crafting.ui.PlanGraphics;
 import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceChrome;
 import com.huanghuang.rsintegration.client.gui.style.UiBackgroundRenderer;
+import com.huanghuang.rsintegration.client.gui.style.TargetBanner;
 import com.huanghuang.rsintegration.client.gui.style.UiBackgroundTarget;
 import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.util.PinyinUtil;
@@ -107,11 +113,47 @@ public final class ControlCenterChrome {
                 stacked ? returnX - 6 : wellX, returnX, returnWidth, themeX, closeX);
     }
 
+    /** Only the workspace owns the help and expand controls. Native container tabs keep their offsets. */
+    public static NavLayout centerHeader(int x, int y, int w) {
+        int close = x + w - 27, theme = close - 42;
+        int backWidth = w < 608 ? 20 : 44;
+        int back = theme - 24 - backWidth;
+        int tab = Math.min(104, Math.max(64, (w - 266) / 3));
+        int span = tab * 3 + 8;
+        int start = x + (w - span) / 2;
+        return new NavLayout(start, y + 6, span, tab, start, back, backWidth, theme, close);
+    }
+
     public static void drawHeaderNav(GuiGraphics g, NavLayout nav, int panelY, boolean hasReturn) {
+        if (g instanceof PlanGraphics) return;
         PlanUiDraw.well(g, nav.wellX(), nav.wellY(), nav.wellW(), NAV_HEIGHT);
         int toolsX = (hasReturn ? nav.returnX() : nav.themeX()) - 6;
         int divider = PlanUiDraw.blend(Color.BORDER.value(), Color.HEADER.value(), 0.45f);
         g.fill(toolsX, panelY + 10, toolsX + 1, panelY + 26, divider);
+    }
+
+    /** Automatic banners keep the underlying theme card unless the theme supplies artwork. */
+    private static boolean hasBannerArt() {
+        return CraftingUiTheme.current() == CraftingUiTheme.MOONLIGHT
+                || TargetBanner.forTarget(UiBackgroundTarget.CONTROL_CENTER).saved().mode() != TargetBanner.Mode.AUTO;
+    }
+
+    public static int bannerTitle() { return hasBannerArt() ? 0xffffffff : Color.TEXT.value(); }
+    public static int bannerHint() { return hasBannerArt() ? 0xffebedf4 : Color.MUTED.value(); }
+
+    public static void drawCenterBanner(GuiGraphics g, int x, int y, int width, int height) {
+        if (hasBannerArt()) PlanMoonArt.banner(g, x, y, width, height, UiBackgroundTarget.CONTROL_CENTER);
+    }
+
+    /** Page counts and status belong to the active tab, list and its tooltip. */
+    public static void drawCenterTitle(GuiGraphics g, Font font, int x, int y, int right) {
+        if (g instanceof PlanGraphics) {
+            CenterLook.title(g, font, x, y, right);
+        } else {
+            String label = Component.translatable("rsi.center.title").getString();
+            g.drawString(font, PlanWorkspaceChrome.fitText(font, label, right - x - 5),
+                    x, PlanUiDraw.textCenterY(font, y, HEADER_HEIGHT), Color.TEXT.value(), false);
+        }
     }
 
     public static void drawHeaderTitle(GuiGraphics g, Font font, int x, int y, int right,
@@ -135,14 +177,18 @@ public final class ControlCenterChrome {
                                    int x, int y, int w, int h,
                                    int headerH, int footerH, float partialTick,
                                    UiBackgroundTarget backgroundTarget) {
+        if (g instanceof PlanGraphics) {
+            CenterLook.frame(g, screenW, screenH, x, y, w, h, headerH, footerH, backgroundTarget);
+            return;
+        }
         CraftingUiTheme theme = CraftingUiTheme.current();
         CraftingGlassBackground.render(g, theme, partialTick);
         boolean fullscreenImage = UiBackgroundRenderer.hasFullscreenBackground(backgroundTarget);
         boolean windowImage = UiBackgroundRenderer.hasWindowBackground(backgroundTarget);
 
         if (!fullscreenImage) {
-            int scrim = theme.isGlass() ? 0x16060A10
-                    : PlanUiDraw.isLight(Color.FRAME.value()) ? 0x42080E16 : 0x5C060A10;
+            int scrim = theme.isGlass() ? 0x16000000
+                    : PlanUiDraw.isLight(Color.FRAME.value()) ? 0x42000000 : 0x5C000000;
             g.fill(0, 0, screenW, screenH, scrim);
         }
         UiBackgroundRenderer.renderFullscreen(g, backgroundTarget, screenW, screenH);
@@ -243,12 +289,15 @@ public final class ControlCenterChrome {
         if (maxScroll <= 0 || trackH <= 12) return;
         int thumbH = Math.min(trackH, Math.max(14, trackH * trackH / (trackH + maxScroll)));
         int thumbY = top + (trackH - thumbH) * scroll / Math.max(1, maxScroll);
-        g.fill(trackX, top, trackX + 3, top + trackH, Color.SURFACE.value());
-        g.fill(trackX, thumbY, trackX + 3, thumbY + thumbH, Color.ACCENT.value());
+        UiDraw.scrollRail(g, trackX, top, 3, trackH, thumbY, thumbH, Color.BORDER.value(), Color.ACCENT.value());
     }
 
     /** 顶栏左侧像素图标（计划网格 / 机器阵列 / 监控波形）。 */
     public static void drawHubIcon(GuiGraphics g, int x, int y, int size, int kind) {
+        if (g instanceof PlanGraphics) {
+            PlanControlIcon.DASHBOARD.paint(g, x + size / 2, y + size / 2, 14, Color.ACCENT.value());
+            return;
+        }
         int accent = Color.ACCENT.value();
         PlanUiDraw.framed(g, x, y, size, size, 0,
                 PlanUiDraw.blend(Color.SURFACE.value(), accent, 0.10f), Color.BORDER.value());
@@ -344,6 +393,10 @@ public final class ControlCenterChrome {
     /** 顶栏导航页签，支持键盘导航、选中态与数量角标。 */
     public static final class NavTabButton extends Button {
         private final boolean selected;
+        private final PlanControlIcon icon;
+        private long nextCountRefresh;
+        private int cachedCount;
+        private boolean cachedAlert;
         @Nullable
         private final IntSupplier countSupplier;
         @Nullable
@@ -355,6 +408,7 @@ public final class ControlCenterChrome {
                             @Nullable BooleanSupplier alertSupplier, OnPress press) {
             super(x, y, width, height, message, press, DEFAULT_NARRATION);
             this.selected = selected;
+            this.icon = CenterLook.tabIcon(message);
             this.countSupplier = countSupplier;
             this.alertSupplier = alertSupplier;
         }
@@ -367,7 +421,18 @@ public final class ControlCenterChrome {
         @Override
         protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
             Font font = Minecraft.getInstance().font;
-            boolean hover = active && isHoveredOrFocused();
+            boolean hover = active && WidgetHighlight.visible(this);
+            if (g instanceof PlanGraphics) {
+                // Some providers enumerate binding books or task snapshots. Coalesce those reads per tab.
+                long now = net.minecraft.Util.getMillis();
+                if (now >= nextCountRefresh) {
+                    cachedCount = countSupplier == null ? -1 : countSupplier.getAsInt();
+                    cachedAlert = alertSupplier != null && alertSupplier.getAsBoolean();
+                    nextCountRefresh = now + 100;
+                }
+                CenterLook.tab(g, font, this, icon, selected, hover, cachedCount, cachedAlert);
+                return;
+            }
             if (selected) {
                 PlanUiDraw.bevelButton(g, getX(), getY(), width, height,
                         Color.SELECTED.value(), Color.ACTIVE_BORDER.value(), false);
@@ -409,7 +474,35 @@ public final class ControlCenterChrome {
         public enum Style { NORMAL, SELECTED, DANGER, SUCCESS }
 
         private Style style = Style.NORMAL;
-        private int dotColor;
+        private int dot;
+        private int count = -1, countColor;
+        @Nullable private PlanControlIcon icon;
+        @Nullable private Boolean toggle;
+        private boolean tool;
+
+        public FlatButton chip(int count, int color) {
+            this.count = count;
+            this.countColor = color;
+            return this;
+        }
+
+        public FlatButton toggle(boolean on) {
+            toggle = on;
+            return this;
+        }
+
+        public FlatButton icon(PlanControlIcon icon) {
+            this.icon = icon;
+            return this;
+        }
+
+        boolean isTool() { return tool; }
+
+        public FlatButton tool(PlanControlIcon icon) {
+            tool = true;
+            return icon(icon);
+        }
+
         private List<Component> tipLines = List.of();
 
         public FlatButton(int x, int y, int width, int height, Component message, OnPress press) {
@@ -422,7 +515,7 @@ public final class ControlCenterChrome {
         }
 
         public FlatButton dot(int argb) {
-            this.dotColor = argb;
+            this.dot = argb;
             return this;
         }
 
@@ -434,7 +527,7 @@ public final class ControlCenterChrome {
         @Override
         protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
             Font font = Minecraft.getInstance().font;
-            boolean hover = active && isHoveredOrFocused();
+            boolean hover = active && WidgetHighlight.visible(this);
             boolean pressed = style == Style.SELECTED;
             int fill;
             int border;
@@ -461,14 +554,19 @@ public final class ControlCenterChrome {
                 border = hover ? Color.ACTIVE_BORDER.value() : Color.BORDER.value();
                 textColor = Color.TEXT.value();
             }
+            if (g instanceof PlanGraphics || CraftingUiTheme.current() == CraftingUiTheme.CLASSIC) {
+                CenterLook.button(g, font, this, icon, tool, toggle, count, countColor, dot,
+                        fill, border, textColor, hover, pressed);
+                return;
+            }
             PlanUiDraw.bevelButton(g, getX(), getY(), width, height, fill, border, pressed);
-            int dotReserve = dotColor != 0 ? 8 : 0;
+            int dotReserve = dot != 0 ? 8 : 0;
             String label = PlanWorkspaceChrome.fitText(font, getMessage().getString(), Math.max(4, width - 8 - dotReserve));
             int contentW = font.width(label) + dotReserve;
             int startX = getX() + Math.max(3, (width - contentW) / 2);
-            if (dotColor != 0) {
+            if (dot != 0) {
                 int dy = getY() + (height - 4) / 2;
-                g.fill(startX, dy, startX + 4, dy + 4, dotColor);
+                g.fill(startX, dy, startX + 4, dy + 4, dot);
                 startX += 8;
             }
             g.drawString(font, label, startX, PlanUiDraw.textCenterY(font, getY(), height), textColor, false);

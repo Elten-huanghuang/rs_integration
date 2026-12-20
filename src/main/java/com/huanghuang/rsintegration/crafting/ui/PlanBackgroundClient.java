@@ -209,6 +209,15 @@ public final class PlanBackgroundClient {
         return stack == null ? ItemStack.EMPTY : stack.copyWithCount(1);
     }
 
+    /** Only expose the presentation data while waiting for the server to resolve a plan. */
+    public record PendingDisplay(ItemStack output, @Nullable StorageReference network) {}
+
+    @Nullable
+    public static synchronized PendingDisplay pendingDisplay(long requestId) {
+        PreviewTarget target = PREVIEW_TARGETS.get(requestId);
+        return target == null ? null : new PendingDisplay(copyVariant(target.clickedOutput()), target.network());
+    }
+
     /** 规划页关闭时调用；响应到达后不会突然切换界面，而是留给聊天栏入口。 */
     public static synchronized void detach(long requestId) {
         if (requestId <= 0L) return;

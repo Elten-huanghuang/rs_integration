@@ -75,6 +75,10 @@ public final class RSEmiPlugin implements EmiPlugin {
                 }
             });
         }
+        registry.addGenericExclusionArea((screen, consumer) -> {
+            var area = com.huanghuang.rsintegration.feature.anvilmemory.AnvilMemoryClient.extraArea(screen);
+            if (area != null) consumer.accept(toBounds(area));
+        });
         registerOptionalContainerExclusions(registry);
 
         if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)) {
@@ -101,9 +105,10 @@ public final class RSEmiPlugin implements EmiPlugin {
             public boolean dropStack(VoidUpgradeScreen screen, EmiIngredient stack, int x, int y) {
                 ItemStack item = firstItemStack(stack);
                 if (item.isEmpty()) return false;
-                Rect2i area = screen.getGhostIngredientArea();
-                if (!contains(area, x, y)) return false;
-                screen.acceptGhostIngredient(item);
+                if (contains(screen.getProbeArea(), x, y)) screen.testStack(item);
+                else if (contains(screen.getRuleArea(), x, y)) screen.addStack(item);
+                else if (contains(screen.getGhostIngredientArea(), x, y)) screen.acceptGhostIngredient(item);
+                else return false;
                 return true;
             }
 
@@ -111,10 +116,11 @@ public final class RSEmiPlugin implements EmiPlugin {
             public void render(VoidUpgradeScreen screen, EmiIngredient dragged, GuiGraphics graphics,
                                int mouseX, int mouseY, float delta) {
                 if (firstItemStack(dragged).isEmpty()) return;
-                Rect2i area = screen.getGhostIngredientArea();
-                int color = contains(area, mouseX, mouseY) ? 0x5546E0C8 : 0x3346E0C8;
-                graphics.fill(area.getX(), area.getY(),
-                        area.getX() + area.getWidth(), area.getY() + area.getHeight(), color);
+                for (Rect2i area : List.of(screen.getGhostIngredientArea(), screen.getRuleArea(), screen.getProbeArea())) {
+                    int color = contains(area, mouseX, mouseY) ? 0x5546E0C8 : 0x2246E0C8;
+                    graphics.fill(area.getX(), area.getY(),
+                            area.getX() + area.getWidth(), area.getY() + area.getHeight(), color);
+                }
             }
         });
     }

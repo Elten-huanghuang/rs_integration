@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.feature.foodorder.client;
 
+import com.huanghuang.rsintegration.client.widget.WidgetHighlight;
 import com.huanghuang.rsintegration.util.SharedText;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -9,7 +10,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
 
-/** 贴在详情纸页右下方的红色燕尾书签。 */
+/** Detail header favorite toggle. */
 @OnlyIn(Dist.CLIENT)
 public final class FoodOrderBookmarkButton extends Button {
     private boolean favorite;
@@ -29,6 +30,6 @@ public final class FoodOrderBookmarkButton extends Button {
     @Override
     protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         FoodOrderTheme.bookmark(graphics, Minecraft.getInstance().font, getMessage(),
-                getX(), getY(), getWidth(), getHeight(), isHoveredOrFocused(), favorite);
+                getX(), getY(), getWidth(), getHeight(), WidgetHighlight.visible(this), favorite);
     }
 }

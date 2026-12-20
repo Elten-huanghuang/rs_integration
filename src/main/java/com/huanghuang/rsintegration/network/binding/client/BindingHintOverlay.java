@@ -9,8 +9,8 @@ import com.huanghuang.rsintegration.feature.goety.brewing.CauldronAccess;
 import com.huanghuang.rsintegration.feature.resonance.magic.ResonantMagicBlockMarker;
 import com.huanghuang.rsintegration.util.ModIds;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.Font;
+import com.huanghuang.rsintegration.client.ui.SceneHud;
+import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
@@ -22,15 +22,9 @@ import net.minecraftforge.client.gui.overlay.VanillaGuiOverlay;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.registries.ForgeRegistries;
 
-/** One-line, non-modal hint for the only two terminal binding actions. */
+/** Contextual interaction hint for a held network terminal. */
 @OnlyIn(Dist.CLIENT)
 public final class BindingHintOverlay {
-    private static final int BG = 0xC0101418;
-    private static final int BIND = 0xFF69D6A3;
-    private static final int UNBIND = 0xFF78B7FF;
-    private static final int PADDING_X = 8;
-    private static final int PADDING_Y = 5;
-    private static final int BOTTOM_OFFSET = 96;
 
     private BindingHintOverlay() {}
 
@@ -43,7 +37,7 @@ public final class BindingHintOverlay {
     public static void onRender(RenderGuiOverlayEvent.Post event) {
         if (event.getOverlay() != VanillaGuiOverlay.HOTBAR.type()) return;
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.level == null || mc.screen != null) return;
+        if (mc.player == null || mc.level == null || mc.options.hideGui || mc.screen != null) return;
         if (!(mc.hitResult instanceof BlockHitResult hit)) return;
         // 先检查玩家双手是否持有绑定终端，99% 未持终端帧跳过世界方块/BE 读取。
         ItemStack held = mc.player.getMainHandItem();
@@ -57,7 +51,7 @@ public final class BindingHintOverlay {
         if (block instanceof ResonantMagicBlockMarker) return;
         if (CauldronAccess.isTarget(block)) {
             if (RSIntegrationConfig.isGoetyCauldronEnabled()) {
-                drawHint(event, Component.translatable("gui.rs_integration.cauldron_hint.open"), BIND);
+                SceneHud.hint(event.getGuiGraphics(), SceneHud.icon(block), held, Component.translatable("gui.rs_integration.cauldron_hint.open"), Color.READY.value());
             }
             return;
         }
@@ -72,7 +66,7 @@ public final class BindingHintOverlay {
             Component text = Component.translatable(bdTerminal
                     ? "gui.rs_integration.spawner_hint.open_alt"
                     : "gui.rs_integration.spawner_hint.open");
-            drawHint(event, text, BIND);
+            SceneHud.hint(event.getGuiGraphics(), SceneHud.icon(block), held, text, Color.READY.value());
             return;
         }
 
@@ -109,19 +103,8 @@ public final class BindingHintOverlay {
                 : (bound ? "gui.rs_integration.binding_hint.unbind"
                         : "gui.rs_integration.binding_hint.bind");
         Component text = Component.translatable(key);
-        int color = bound ? UNBIND : BIND;
+        int color = bound ? Color.ACCENT.value() : Color.READY.value();
 
-        drawHint(event, text, color);
-    }
-
-    private static void drawHint(RenderGuiOverlayEvent.Post event, Component text, int color) {
-        Minecraft mc = Minecraft.getInstance();
-        Font font = mc.font;
-        int width = font.width(text) + PADDING_X * 2;
-        int x = (mc.getWindow().getGuiScaledWidth() - width) / 2;
-        int y = mc.getWindow().getGuiScaledHeight() - BOTTOM_OFFSET;
-        GuiGraphics g = event.getGuiGraphics();
-        g.fill(x, y, x + width, y + font.lineHeight + PADDING_Y * 2, BG);
-        g.drawString(font, text, x + PADDING_X, y + PADDING_Y, color, true);
+        SceneHud.hint(event.getGuiGraphics(), SceneHud.icon(block), held, text, color);
     }
 }

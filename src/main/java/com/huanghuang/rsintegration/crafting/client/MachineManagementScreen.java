@@ -1,10 +1,14 @@
 package com.huanghuang.rsintegration.crafting.client;
 
+import com.huanghuang.rsintegration.client.ui.CloseToGame;
 import com.huanghuang.rsintegration.client.gui.ControlCenterChrome;
 import com.huanghuang.rsintegration.client.gui.ControlCenterChrome.FlatButton;
 import com.huanghuang.rsintegration.client.gui.ControlCenterChrome.NavTabButton;
 import com.huanghuang.rsintegration.client.gui.CraftingThemeButton;
-import com.huanghuang.rsintegration.client.gui.style.CraftingPanelBounds;
+import com.huanghuang.rsintegration.client.gui.ControlCenterScreen;
+import com.huanghuang.rsintegration.crafting.ui.PlanControlIcon;
+import com.huanghuang.rsintegration.crafting.ui.PlanGraphics;
+import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
 import com.huanghuang.rsintegration.client.gui.style.UiBackgroundTarget;
 import com.huanghuang.rsintegration.client.ui.UiRect;
 import com.huanghuang.rsintegration.client.ui.UiScroll;
@@ -43,8 +47,10 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
+import static com.huanghuang.rsintegration.crafting.client.MachineCenterPainter.canRename;
+
 /** Bound machine hub screen: cards, Pinyin search, filter chips, rename, favorite/unbind, marquee blacklist. */
-public final class MachineManagementScreen extends Screen implements CraftingPanelBounds {
+public final class MachineManagementScreen extends ControlCenterScreen {
     static { registerNavigation(); }
 
     public static void registerNavigation() {
@@ -68,7 +74,20 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
     private final List<BindingInfo> machines = new ArrayList<>();
     private final List<BindingInfo> filtered = new ArrayList<>();
     private final UiScroll rowScroll = new UiScroll();
-    private final View view;
+    private final View entry;
+    private View view;
+    @Nullable private MachineCenterLayout layout;
+    @Nullable private MachineCenterPainter painter;
+    @Nullable private List<BindingInfo> snapshot;
+    @Nullable private PendingRename pendingRename;
+    private record PendingRename(BindingInfo machine, List<BindingInfo> before) {}
+    private List<?> favorites = List.of();
+    private List<?> blockedSnapshot = List.of();
+    private int blockedTotal;
+    private int scrollGrab = -1;
+    private String summary = "";
+    private String hint = "";
+    private boolean ignoreSlash;
     @Nullable private final Screen parent;
     @Nullable private final PlanScreenHost host;
 
@@ -94,6 +113,7 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
     public MachineManagementScreen(@Nullable Screen parent, View view, @Nullable PlanScreenHost host) {
         super(Component.translatable(view == View.GUI_ONLY ? "rsi.control_center.gui_machines" : "rsi.control_center.all_machines"));
         this.view = view == null ? View.ALL_BOUND : view;
+        this.entry = this.view;
         this.parent = parent; this.host = host;
     }
 
@@ -103,7 +123,8 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
         return false;
     }
 
-    private static int runningExecutionCount() {
+    private int executionCount() {
+        if (centerMoon()) return CraftProgressTracker.taskSnapshots().size();
         int c = 0;
         for (CraftProgressSnapshot s : CraftProgressTracker.taskSnapshots()) {
             if (!s.isTerminal() || s.result() == CraftProgressSnapshot.Result.FAILED) c++;
@@ -116,29 +137,33 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
     }
 
     @Override
-    protected void init() {
-        clearWidgets(); clearSelection(); updateLayout();
+    protected void initCenter() {
+        clearWidgets(); clearSelection();
+        snapshot = null;
+        ignoreSlash = false;
+        if (!centerMoon() && entry == View.ALL_BOUND && view != entry) {
+            view = entry;
+            activeFilter = Filter.ALL;
+        }
+        updateLayout();
         int tabW = nav.tabW();
 
         themeButton = addRenderableWidget(new CraftingThemeButton(nav.themeX(), panel.y() + 9, UiBackgroundTarget.CONTROL_CENTER));
-        themeButton.setWheelViewport(width, height);
-        addRenderableWidget(new FlatButton(nav.closeX(), panel.y() + 9, 18, 18, Component.literal("×"), b -> onClose())
-                .tip(PlanTooltips.action("rsi.control_center.close.title", "rsi.control_center.close.body", "rsi.control_center.close.hint")));
+        themeButton.setWheelViewport(canvasWidth(), canvasHeight());
+        addRenderableWidget(new FlatButton(nav.closeX(), panel.y() + 9, 18, 18, Component.literal("×"), b -> { clearSelection(); CloseToGame.close(minecraft); }));
 
         plansButton = addRenderableWidget(new NavTabButton(nav.tabX(0), nav.tabY(), tabW, 20, Component.translatable("rsi.planning.tasks.open"), false,
-                PlanBackgroundClient::taskCount, PlanBackgroundClient::hasAttentionPlans, b -> openPlans())
-                .tip(PlanTooltips.action("rsi.planning.tasks.open", "rsi.control_center.nav.plans.body", "rsi.control_center.nav.switch_hint")));
+                PlanBackgroundClient::taskCount, PlanBackgroundClient::hasAttentionPlans, b -> openPlans()));
         plansButton.active = host == null || host.rsi$canOpenPlans();
 
         addRenderableWidget(new NavTabButton(nav.tabX(1), nav.tabY(), tabW, 20, Component.translatable("rsi.planning.tasks.executions"), false,
-                host == null ? MachineManagementScreen::runningExecutionCount : host::rsi$monitorTaskCount,
+                host == null ? this::executionCount : host::rsi$monitorTaskCount,
                 host == null ? MachineManagementScreen::hasFailedExecution : host::rsi$monitorNeedsAttention,
-                b -> { if (host != null) host.rsi$setPlanPage(null); else if (minecraft != null) CraftWorkspaceNavigation.openMonitorOrReturn(parent); })
-                .tip(PlanTooltips.action("rsi.planning.tasks.executions", "rsi.control_center.nav.monitor.body", "rsi.control_center.nav.switch_hint")));
+                b -> { if (host != null) host.rsi$setPlanPage(null); else if (minecraft != null) CraftWorkspaceNavigation.openMonitorOrReturn(parent); }));
 
         addRenderableWidget(new NavTabButton(nav.tabX(2), nav.tabY(), tabW, 20, Component.translatable("rsi.control_center.machines"), true,
-                () -> machines.size(), () -> blockedCount() > 0, b -> {})
-                .tip(PlanTooltips.action("rsi.control_center.machines", "rsi.control_center.nav.machines.body", "rsi.control_center.nav.current_hint")));
+                () -> layout != null && view == View.GUI_ONLY && snapshot != null ? snapshot.size() : machines.size(),
+                () -> blockedCount() > 0, b -> {}));
 
         int toolY = panel.y() + ControlCenterChrome.headerHeight(panel.w()) + 5;
         filterDefs = view == View.ALL_BOUND
@@ -147,9 +172,10 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
         if (view != View.ALL_BOUND && activeFilter != Filter.ALL && activeFilter != Filter.FAVORITED) activeFilter = Filter.ALL;
         int prefChip = view == View.ALL_BOUND ? (panel.w() >= 510 ? 64 : 52) : 72;
         var fl = ControlCenterChrome.layoutFilters(panel.w() - 20, filterDefs.length, prefChip, 96);
-        searchRect = new UiRect(panel.x() + 10, toolY, fl.searchWidth(), 20);
+        searchRect = layout != null ? layout.search() : new UiRect(panel.x() + 10, toolY, fl.searchWidth(), 20);
+        int inset = layout == null ? 6 : 17;
 
-        searchBox = new PlanFlatEditBox(font, searchRect.x() + 6, searchRect.y() + 6, Math.max(1, searchRect.w() - 22), 10,
+        searchBox = new PlanFlatEditBox(font, searchRect.x() + inset, searchRect.y() + 6, Math.max(1, searchRect.w() - inset - 17), 10,
                 Component.translatable("rsi.control_center.search"));
         searchBox.setHint(Component.translatable("rsi.control_center.search_hint"));
         searchBox.setMaxLength(96);
@@ -161,22 +187,44 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
         for (int i = 0; i < filterDefs.length; i++) {
             Filter f = filterDefs[i];
             String base = "rsi.control_center.filter." + f.suffix;
-            filterBtns[i] = addRenderableWidget(new FlatButton(searchRect.x() + fl.chipX(i), toolY, fl.chipWidth(), 20,
-                    Component.translatable(base), b -> { if (activeFilter != f) { activeFilter = f; rowScroll.reset(); refilter(); } })
-                    .tip(PlanTooltips.action(base, base + ".body")));
+            int x = layout != null ? layout.chipX(i) : searchRect.x() + fl.chipX(i);
+            int y = layout != null ? layout.toolbar().y() + 2 : toolY + fl.chipRowOffset();
+            int w = layout != null ? layout.chipWidth() : fl.chipWidth();
+            filterBtns[i] = addRenderableWidget(new FlatButton(x, y, w, layout == null ? 20 : 16,
+                    Component.translatable(base), b -> { if (activeFilter != f) { activeFilter = f; rowScroll.reset(); refilter(); } }));
         }
 
         int fy = panel.bottom() - footerHeight + (footerHeight - 20) / 2;
         enableAllButton = view == View.ALL_BOUND
-                ? addRenderableWidget(new FlatButton(panel.x() + 10, fy, 92, 20, Component.empty(), b -> enableAllBlockedMachines())
+                ? addRenderableWidget(new FlatButton(layout == null ? panel.x() + 10 : layout.enable().x(), fy,
+                        layout == null ? 92 : layout.enable().w(), 20, Component.empty(), b -> enableAllBlockedMachines())
                         .style(FlatButton.Style.SUCCESS)
                         .tip(PlanTooltips.action("rsi.control_center.enable_all.title", "rsi.control_center.enable_all.body", "rsi.control_center.enable_all.hint")))
                 : null;
-        addRenderableWidget(new FlatButton(panel.right() - 88, fy, 78, 20, Component.translatable("gui.back"), b -> onClose())
-                .tip(PlanTooltips.action("gui.back", "rsi.control_center.back.body", "rsi.control_center.close.hint")));
+        if (layout != null && enableAllButton != null) enableAllButton.icon(PlanControlIcon.POWER);
+        if (layout != null && entry == View.ALL_BOUND) {
+            boolean goToFavorites = view == View.ALL_BOUND;
+            String key = goToFavorites ? "rsi.control_center.shortcut_favorites" : "rsi.control_center.machines";
+            addRenderableWidget(new FlatButton(layout.mode().x(), fy, layout.mode().w(), 20,
+                    Component.translatable(key), b -> switchView())
+                    .icon(goToFavorites ? PlanControlIcon.STAR : PlanControlIcon.BACK)
+                    .tip(PlanTooltips.action(key, goToFavorites ? "rsi.control_center.hint.gui" : "rsi.control_center.hint.all")));
+        }
+        int backX = layout == null ? panel.right() - 88 : layout.back().x();
+        int backWidth = layout == null ? 78 : layout.back().w();
+        addRenderableWidget(new FlatButton(backX, fy, backWidth, 20, Component.translatable("gui.back"), b -> onClose()));
 
         refreshMachines();
         MachineTabHandler.requestBindingSync();
+    }
+
+    private void switchView() {
+        view = view == View.ALL_BOUND ? View.GUI_ONLY : View.ALL_BOUND;
+        activeFilter = Filter.ALL;
+        searchText = "";
+        rowScroll.reset();
+        setFocused(null);
+        rebuildWidgets();
     }
 
     private void enableAllBlockedMachines() {
@@ -204,11 +252,21 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
     }
 
     private void updateLayout() {
-        int pw = ControlCenterChrome.panelWidth(width), ph = ControlCenterChrome.panelHeight(height);
+        int pw = centerWidth(), ph = centerHeight();
         footerHeight = FOOTER_H;
-        panel = UiRect.centered(width, height, pw, ph);
-        nav = ControlCenterChrome.layoutHeaderNav(panel.x(), panel.y(), pw);
+        panel = UiRect.centered(canvasWidth(), canvasHeight(), pw, ph);
+        nav = centerMoon() ? ControlCenterChrome.centerHeader(panel.x(), panel.y(), pw)
+                : ControlCenterChrome.layoutHeaderNav(panel.x(), panel.y(), pw);
         int hdrH = ControlCenterChrome.headerHeight(pw);
+        layout = centerMoon() ? MachineCenterLayout.create(panel, hdrH, footerHeight, view == View.ALL_BOUND ? 4 : 2) : null;
+        painter = layout == null ? null : new MachineCenterPainter(layout, font, view == View.GUI_ONLY);
+        if (layout != null) {
+            wellRect = layout.grid();
+            gridX = wellRect.x(); gridY = wellRect.y();
+            gridWidth = wellRect.w(); gridHeight = wellRect.h();
+            tileWidth = layout.tileWidth();
+            return;
+        }
         wellRect = new UiRect(panel.x() + 10, panel.y() + hdrH + TOOLBAR_H + 5, Math.max(40, pw - 20),
                 Math.max(TILE_HEIGHT + 12, ph - hdrH - TOOLBAR_H - footerHeight - 10));
         gridX = wellRect.x() + 6; gridY = wellRect.y() + 6;
@@ -216,16 +274,40 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
         tileWidth = Math.max(1, (gridWidth - (columns() - 1) * GRID_GAP) / columns());
     }
 
-    @Override public Rect2i panelBounds() { return new Rect2i(panel.x(), panel.y(), panel.w(), panel.h()); }
+    @Override public Rect2i centerBounds() { return new Rect2i(panel.x(), panel.y(), panel.w(), panel.h()); }
 
     private void refreshMachines() {
+        List<BindingInfo> current = MachineTabHandler.getAllBoundMachinesForManagement();
+        // All three lists are immutable and replaced independently. A change in any one
+        // can affect the filtered rows even when no bindings were added or removed.
+        List<?> nextFavorites = MachinePreferenceClient.favorites();
+        List<?> nextBlocked = MachinePreferenceClient.blockedSnapshot();
+        if (current == snapshot && nextFavorites == favorites && nextBlocked == blockedSnapshot) return;
+        snapshot = current;
+        favorites = nextFavorites;
+        blockedSnapshot = nextBlocked;
+        if (painter != null) painter.invalidate();
         machines.clear();
-        for (BindingInfo info : MachineTabHandler.getAllBoundMachinesForManagement()) {
+        for (BindingInfo info : current) {
             if (view != View.GUI_ONLY || MachineEntryPolicy.isSelectable(info)) machines.add(info);
         }
         machines.sort(Comparator.comparing(this::displayName, String.CASE_INSENSITIVE_ORDER)
                 .thenComparing(i -> i.dim().toString()).thenComparing(i -> i.pos().asLong()));
         refilter();
+        // A rename can move the card between pages. Wait for an authoritative
+        // binding refresh before following its stable endpoint in the new order.
+        if (pendingRename != null && pendingRename.before() != current) {
+            BindingInfo old = pendingRename.machine();
+            pendingRename = null;
+            if (layout == null || !canRename(old)) return;
+            for (int i = 0; i < filtered.size(); i++) {
+                BindingInfo info = filtered.get(i);
+                if (old.bindingBookId().equals(info.bindingBookId()) && old.endpointId().equals(info.endpointId())) {
+                    rowScroll.ensureVisible(layout.tileY(i, 0) - gridY, layout.tileHeight(), gridHeight);
+                    break;
+                }
+            }
+        }
     }
 
     static boolean matchesFilter(BindingInfo info, Filter filter) {
@@ -240,20 +322,43 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
 
     private void refilter() {
         filtered.clear();
+        String query = searchText.replace('，', ' ').replace(',', ' ').trim();
+        String enabled = query.isEmpty() ? "" : Component.translatable("rsi.control_center.tag.auto").getString();
+        String disabled = query.isEmpty() ? "" : Component.translatable("rsi.control_center.tag.blocked").getString();
+        String open = query.isEmpty() ? "" : Component.translatable("rsi.control_center.tag.gui").getString();
+        String saved = query.isEmpty() ? "" : Component.translatable("rsi.control_center.filter.favorited").getString();
         for (BindingInfo info : machines) {
             if (!matchesFilter(info, activeFilter)) continue;
-            if (ControlCenterChrome.matchesPinyinQuery(searchText, displayName(info), info.displayName(),
-                    MachineDisplayNameResolver.defaultDisplayName(info).getString(), info.blockKey(),
-                    dimensionLabel(info.dim()), info.dim().toString(), info.pos().toShortString())) filtered.add(info);
+            if (query.isEmpty() || ControlCenterChrome.matchesPinyinQuery(query, displayName(info), info.displayName(),
+                    MachineDisplayNameResolver.defaultDisplayName(info).getString(), info.blockKey(), info.blockRegKey(),
+                    dimensionLabel(info.dim()), info.dim().toString(), info.pos().toShortString(),
+                    MachinePreferenceClient.isBlocked(info) ? disabled : enabled, MachineEntryPolicy.isSelectable(info) ? open : "",
+                    MachinePreferenceClient.isFavorite(info) ? saved : "")) filtered.add(info);
         }
-        int totalRows = (filtered.size() + columns() - 1) / columns();
-        rowScroll.setMaxOffset(Math.max(0, totalRows - visibleRows()));
+        blockedTotal = view == View.ALL_BOUND ? countForFilter(Filter.AUTO_BLOCKED) : 0;
+        if (layout != null && view == View.GUI_ONLY && snapshot != null) {
+            for (BindingInfo info : snapshot) if (MachinePreferenceClient.isBlocked(info)) blockedTotal++;
+        }
+        if (layout == null) {
+            int totalRows = (filtered.size() + columns() - 1) / columns();
+            rowScroll.setMaxOffset(Math.max(0, totalRows - visibleRows()));
+        } else {
+            rowScroll.setMaxOffset(layout.maxOffset(filtered.size()));
+            summary = Component.translatable("rsi.control_center.summary.count", filtered.size(), machines.size()).getString();
+            hint = Component.translatable(view == View.GUI_ONLY ? "rsi.control_center.hint.gui_footer"
+                    : "rsi.control_center.hint.selection_short").getString();
+        }
         for (int i = 0; i < filterBtns.length; i++) {
             if (filterBtns[i] == null) continue;
             Filter f = filterDefs[i];
             int count = f == Filter.ALL ? machines.size() : countForFilter(f);
-            String label = Component.translatable("rsi.control_center.filter." + f.suffix).getString();
-            filterBtns[i].setMessage(Component.literal(count > 0 ? label + " " + count : label));
+            if (layout == null) {
+                String label = Component.translatable("rsi.control_center.filter." + f.suffix).getString();
+                filterBtns[i].setMessage(Component.literal(count > 0 ? label + " " + count : label));
+            } else {
+                int tone = f == Filter.AUTO_ENABLED ? Color.READY.value() : f == Filter.AUTO_BLOCKED ? Color.ERROR.value() : 0;
+                filterBtns[i].chip(count, tone);
+            }
             filterBtns[i].style(activeFilter == f ? FlatButton.Style.SELECTED : FlatButton.Style.NORMAL);
         }
         if (enableAllButton != null) {
@@ -263,55 +368,62 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
         }
     }
 
-    private int blockedCount() {
-        if (view != View.ALL_BOUND) return 0;
-        int c = 0; for (BindingInfo i : machines) if (MachinePreferenceClient.isBlocked(i)) c++; return c;
-    }
+    private int blockedCount() { return blockedTotal; }
 
     private int countForFilter(Filter f) {
         int c = 0; for (BindingInfo i : machines) if (matchesFilter(i, f)) c++; return c;
     }
 
     @Override
-    public void render(GuiGraphics g, int mx, int my, float pt) {
+    public void renderCenter(GuiGraphics g, int mx, int my, float pt) {
         int wheelMx = mx, wheelMy = my;
         boolean wheelOpen = themeButton != null && themeButton.isWheelOpen();
         if (wheelOpen) mx = my = -10000;
         if (searchBox != null) { searchBox.setTextColor(Color.TEXT.value()); searchBox.setTextColorUneditable(Color.MUTED.value()); }
 
         int hdrH = ControlCenterChrome.headerHeight(panel.w());
-        ControlCenterChrome.renderFrame(g, width, height, panel.x(), panel.y(), panel.w(), panel.h(), hdrH, footerHeight, pt, UiBackgroundTarget.CONTROL_CENTER);
+        ControlCenterChrome.renderFrame(g, canvasWidth(), canvasHeight(), panel.x(), panel.y(), panel.w(), panel.h(), hdrH, footerHeight, pt, UiBackgroundTarget.CONTROL_CENTER);
         ControlCenterChrome.drawHubIcon(g, panel.x() + 10, panel.y() + 9, 18, 1);
-        int blocked = blockedCount();
-        ControlCenterChrome.drawHeaderTitle(g, font, panel.x() + 34, panel.y(), nav.titleRight(), title,
-                blocked > 0 ? Component.translatable("rsi.control_center.subtitle.with_blocked", machines.size(), blocked)
-                        : Component.translatable(view == View.GUI_ONLY ? "rsi.control_center.hint.gui" : "rsi.control_center.hint.all"),
-                blocked > 0 ? Color.WARNING.value() : Color.MUTED.value());
+        ControlCenterChrome.drawCenterTitle(g, font, panel.x() + 34, panel.y(), nav.titleRight());
         ControlCenterChrome.drawHeaderNav(g, nav, panel.y(), false);
 
-        g.fill(panel.x() + 1, panel.y() + hdrH + TOOLBAR_H, panel.right() - 1, panel.y() + hdrH + TOOLBAR_H + 1, Color.BORDER.value());
-        PlanUiDraw.well(g, searchRect.x(), searchRect.y(), searchRect.w(), searchRect.h());
-        if (searchBox != null && searchBox.isFocused()) g.renderOutline(searchRect.x(), searchRect.y(), searchRect.w(), searchRect.h(), Color.ACTIVE_BORDER.value());
         UiRect clearBtn = new UiRect(searchRect.right() - 16, searchRect.y() + 2, 14, 16);
-        if (!searchText.isEmpty()) {
-            g.drawString(font, "×", searchRect.right() - 11, PlanUiDraw.textCenterY(font, searchRect.y(), 20),
-                    clearBtn.contains(mx, my) ? Color.ERROR.value() : Color.MUTED.value(), false);
+        if (painter != null) {
+            painter.toolbar(g, searchBox != null && searchBox.isFocused(), !searchText.isEmpty(), clearBtn.contains(mx, my));
+        } else {
+            g.fill(panel.x() + 1, panel.y() + hdrH + TOOLBAR_H, panel.right() - 1, panel.y() + hdrH + TOOLBAR_H + 1, Color.BORDER.value());
+            PlanUiDraw.well(g, searchRect.x(), searchRect.y(), searchRect.w(), searchRect.h());
+            if (searchBox != null && searchBox.isFocused()) g.renderOutline(searchRect.x(), searchRect.y(), searchRect.w(), searchRect.h(), Color.ACTIVE_BORDER.value());
+            if (!searchText.isEmpty()) {
+                g.drawString(font, "×", searchRect.right() - 11, PlanUiDraw.textCenterY(font, searchRect.y(), 20),
+                        clearBtn.contains(mx, my) ? Color.ERROR.value() : Color.MUTED.value(), false);
+            }
+            PlanUiDraw.well(g, wellRect.x(), wellRect.y(), wellRect.w(), wellRect.h());
         }
-
-        PlanUiDraw.well(g, wellRect.x(), wellRect.y(), wellRect.w(), wellRect.h());
         renderGrid(g, mx, my);
         renderFooterInfo(g);
-        super.render(g, mx, my, pt);
+        super.renderWidgets(g, mx, my, pt);
 
         if (!wheelOpen && !selectingBlacklist && !ControlCenterChrome.renderWidgetTooltips(g, font, children(), mx, my, host != null)) {
             if (!searchText.isEmpty() && clearBtn.contains(mx, my)) {
                 g.renderComponentTooltip(font, PlanTooltips.action("rsi.control_center.search.clear.title", "rsi.control_center.search.clear.body"), mx, my);
             } else renderHoveredTooltip(g, mx, my);
         }
-        if (themeButton != null) themeButton.renderWheel(g, font, width, height, wheelMx, wheelMy);
+        if (themeButton != null) themeButton.renderWheel(g, font, canvasWidth(), canvasHeight(), wheelMx, wheelMy);
     }
 
     private void renderFooterInfo(GuiGraphics g) {
+        if (layout != null) {
+            int cy = panel.bottom() - footerHeight / 2;
+            int end = enableAllButton != null && enableAllButton.visible ? layout.enable().x() : layout.mode().x();
+            int start = gridX + font.width(summary) + 8;
+            g.drawString(font, summary, gridX, cy - 4, Color.MUTED.value(), false);
+            if (start + font.width(hint) + 15 < end) {
+                PlanSurface.line(g, start, cy - 6, start, cy + 6, Color.BORDER.value());
+                g.drawString(font, hint, start + 8, cy - 4, Color.MUTED.value(), false);
+            }
+            return;
+        }
         int leftX = enableAllButton != null && enableAllButton.visible ? enableAllButton.getX() + enableAllButton.getWidth() + 8 : panel.x() + 12;
         int rightEdge = panel.right() - 96, y = PlanUiDraw.textCenterY(font, panel.bottom() - footerHeight, footerHeight);
         String count = Component.translatable("rsi.control_center.summary.count", filtered.size(), machines.size()).getString();
@@ -330,30 +442,75 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
     private void renderGrid(GuiGraphics g, int mx, int my) {
         if (filtered.isEmpty()) {
             int cx = wellRect.x() + wellRect.w() / 2, cy = wellRect.y() + wellRect.h() / 2 - 11;
+            if (layout != null) {
+                UiRect action = emptyAction();
+                boolean noFilter = machines.isEmpty();
+                int mid = action.y() - 15;
+                PlanControlIcon.MACHINE.paint(g, cx, mid - 18, 19, Color.MUTED.value());
+                String title = Component.translatable(!noFilter ? "rsi.control_center.empty_filtered"
+                        : view == View.GUI_ONLY ? "rsi.control_center.empty_gui" : "rsi.control_center.empty").getString();
+                PlanSurface.strong(g, font, title, cx - font.width(title) / 2, mid - 4, Color.TEXT.value());
+                if (noFilter && view != View.GUI_ONLY) {
+                    String text = Component.translatable("rsi.control_center.empty_hint").getString();
+                    g.drawString(font, text, cx - font.width(text) / 2, mid + 11, Color.MUTED.value(), false);
+                } else if (!noFilter || entry == View.ALL_BOUND) {
+                    String text = Component.translatable(noFilter ? "rsi.control_center.machines" : "rsi.control_center.reset_filters").getString();
+                    PlanSurface.button(g, action.x(), action.y(), action.w(), action.h(),
+                            (action.contains(mx, my) ? Color.HOVER : Color.SURFACE).value(), Color.BORDER.value());
+                    g.drawString(font, text, cx - font.width(text) / 2, action.y() + 6, Color.ACCENT.value(), false);
+                }
+                return;
+            }
             String t = PlanWorkspaceChrome.fitText(font, Component.translatable(machines.isEmpty() ? "rsi.control_center.empty" : "rsi.control_center.empty_filtered").getString(), wellRect.w() - 24);
             String h = PlanWorkspaceChrome.fitText(font, Component.translatable(machines.isEmpty() ? "rsi.control_center.empty_hint" : "rsi.control_center.empty_filtered_hint").getString(), wellRect.w() - 24);
             g.drawString(font, t, cx - font.width(t) / 2, cy, Color.TEXT.value(), false);
             g.drawString(font, h, cx - font.width(h) / 2, cy + 14, Color.MUTED.value(), false);
             return;
         }
-        int cols = columns(), rows = visibleRows();
-        int start = Math.min(rowScroll.offset() * cols, Math.max(0, filtered.size() - 1));
-        int end = Math.min(filtered.size(), start + cols * rows);
+        int start = visibleStart(), end = visibleEnd();
+        boolean dragging = selectingBlacklist && selectionDragged();
         int selCount = 0, selBlocked = 0;
-
-        g.enableScissor(wellRect.x() + 1, wellRect.y() + 1, wellRect.right() - 1, wellRect.bottom() - 1);
-        for (int i = start; i < end; i++) {
-            int slot = i - start, x = gridX + (slot % cols) * (tileWidth + GRID_GAP), y = gridY + (slot / cols) * (TILE_HEIGHT + GRID_GAP);
-            BindingInfo info = filtered.get(i);
-            boolean sel = selectingBlacklist && selectionDragged() && tileIntersectsSelection(x, y);
-            if (sel) { selCount++; if (MachinePreferenceClient.isBlocked(info)) selBlocked++; }
-            renderTile(g, info, x, y, mx, my, sel);
+        if (dragging) {
+            for (int i = start; i < end; i++) {
+                if (tileIntersectsSelection(tileX(i), tileY(i))) {
+                    selCount++;
+                    if (MachinePreferenceClient.isBlocked(filtered.get(i))) selBlocked++;
+                }
+            }
         }
-        if (selectingBlacklist && selectionDragged()) renderSelection(g, selCount, selCount > 0 && selBlocked < selCount);
-        g.disableScissor();
+        int color = (selBlocked < selCount ? Color.ERROR : Color.READY).value();
+        UiRect clip = layout == null ? wellRect.inset(1) : wellRect.inset(-2, 0);
+        g.enableScissor(clip.x(), clip.y(), clip.right(), clip.bottom());
+        try {
+            for (int i = start; i < end; i++) {
+                int x = tileX(i), y = tileY(i);
+                boolean selected = dragging && tileIntersectsSelection(x, y);
+                if (painter == null) renderTile(g, filtered.get(i), x, y, mx, my, selected);
+                else painter.draw(g, filtered.get(i), x, y, mx, my, selectingBlacklist, selected ? color : 0);
+            }
+            if (dragging) {
+                int count = selCount;
+                boolean block = selBlocked < count;
+                PlanGraphics.renderLayer(g, 300, () -> renderSelection(g, count, block));
+            }
+        } finally {
+            g.disableScissor();
+        }
         if (rowScroll.canScroll()) {
-            ControlCenterChrome.drawScrollbar(g, wellRect.right() - 5, wellRect.y() + 5, wellRect.h() - 10, rowScroll.offset(), rowScroll.maxOffset());
+            if (layout != null) {
+                int thumb = rowScroll.thumbHeight(gridHeight, 14);
+                int y = rowScroll.thumbY(gridY, gridHeight, thumb);
+                PlanSurface.button(g, layout.track().x() + 2, y, 3, thumb,
+                        (scrollGrab >= 0 || layout.track().contains(mx, my) ? Color.ACCENT : Color.NODE_BORDER).value(), 0);
+            } else {
+                ControlCenterChrome.drawScrollbar(g, wellRect.right() - 5, wellRect.y() + 5, wellRect.h() - 10,
+                        rowScroll.offset(), rowScroll.maxOffset());
+            }
         }
+    }
+
+    private UiRect emptyAction() {
+        return new UiRect(gridX + gridWidth / 2 - 45, gridY + gridHeight / 2 + 7, 90, 20);
     }
 
     private void renderTile(GuiGraphics g, BindingInfo info, int x, int y, int mx, int my, boolean selected) {
@@ -364,7 +521,6 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
         PlanUiDraw.card(g, x, y, tileWidth, TILE_HEIGHT, ControlCenterChrome.cardFill(selected, hov, showBlocked),
                 ControlCenterChrome.cardBorder(selected, hov, showBlocked), stripe);
 
-        PlanUiDraw.slot(g, x + 8, y + 7, 24, 24);
         ItemStack icon = MachineTabRenderer.resolveIcon(info);
         if (!icon.isEmpty()) FluidTokenRenderer.render(g, icon, x + 12, y + 11);
 
@@ -412,7 +568,7 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
         TileBounds tb = hoveredTileBounds(mx, my);
         if (tb == null) return;
         BindingInfo info = tb.info();
-        if (canRename(info) && new UiRect(tb.x() + tileWidth - 21, tb.y() + 46, 16, 16).contains(mx, my)) {
+        if (canRename(info) && renameRect(tb).contains(mx, my)) {
             g.renderComponentTooltip(font, PlanTooltips.action("rsi.control_center.rename", "rsi.control_center.tooltip.rename_body", "rsi.control_center.tooltip.rename_hint"), mx, my);
             return;
         }
@@ -424,6 +580,11 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
             return;
         }
         boolean blocked = MachinePreferenceClient.isBlocked(info);
+        if (painter != null && painter.overToggle(info, tb.x(), tb.y(), mx, my)) {
+            g.renderComponentTooltip(font, PlanTooltips.action(blocked ? "rsi.control_center.automation.allow"
+                    : "rsi.control_center.automation.block", "rsi.control_center.toggle.hint"), mx, my);
+            return;
+        }
         List<Component> body = new ArrayList<>();
         if (!info.customName().isEmpty()) body.add(PlanTooltips.body("rsi.control_center.tooltip.original_name", MachineDisplayNameResolver.defaultDisplayName(info)));
         String dn = dimensionLabel(info.dim()), did = info.dim().toString();
@@ -438,17 +599,48 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
     }
 
     @Override
-    public boolean mouseClicked(double mx, double my, int button) {
+    public boolean centerMouseClicked(double mx, double my, int button) {
         if (themeButton != null && themeButton.mouseClicked(mx, my, button)) return true;
         if (button == 0 && !searchText.isEmpty() && new UiRect(searchRect.right() - 16, searchRect.y() + 2, 14, 16).contains(mx, my)) {
-            if (searchBox != null) searchBox.setValue("");
-            searchText = ""; rowScroll.reset(); refilter(); return true;
+            if (searchBox != null) {
+                searchBox.setValue("");
+                setFocused(searchBox);
+            }
+            return true;
+        }
+        if (button == 0 && !searchRect.contains(mx, my) && searchBox != null && searchBox.isFocused()) {
+            setFocused(null);
+            searchBox.setFocused(false);
         }
         if (button == 0 && searchRect.contains(mx, my) && searchBox != null) {
-            setFocused(searchBox); searchBox.setFocused(true); return searchBox.mouseClicked(mx, my, button);
+            setFocused(searchBox); searchBox.setFocused(true);
+            searchBox.mouseClicked(mx, my, button);
+            return true;
+        }
+        if (layout != null && button == 0) {
+            if (filtered.isEmpty() && emptyAction().contains(mx, my)) {
+                if (!machines.isEmpty()) {
+                    activeFilter = Filter.ALL;
+                    rowScroll.reset();
+                    if (!searchText.isEmpty()) searchBox.setValue("");
+                    else refilter();
+                    return true;
+                }
+                if (entry == View.ALL_BOUND && view == View.GUI_ONLY) {
+                    switchView();
+                    return true;
+                }
+            }
+            if (rowScroll.canScroll() && layout.track().contains(mx, my)) {
+                int thumb = rowScroll.thumbHeight(gridHeight, 14);
+                int from = (int) my - rowScroll.thumbY(gridY, gridHeight, thumb);
+                scrollGrab = from >= 0 && from < thumb ? from : thumb / 2;
+                scrollThumb(my);
+                return true;
+            }
         }
         if (view == View.ALL_BOUND && button == 1 && new UiRect(gridX, gridY, gridWidth, gridHeight).contains(mx, my)) {
-            if (searchBox != null) searchBox.setFocused(false);
+            if (searchBox != null && searchBox.isFocused()) { setFocused(null); searchBox.setFocused(false); }
             selectingBlacklist = true;
             TileBounds tb = hoveredTileBounds(mx, my);
             rightClickStartMachine = tb == null ? null : tb.info();
@@ -459,32 +651,50 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
         if (tb != null) {
             if (searchBox != null) searchBox.setFocused(false);
             BindingInfo info = tb.info();
-            if (button == 0 && canRename(info) && new UiRect(tb.x() + tileWidth - 21, tb.y() + 46, 16, 16).contains(mx, my)) {
-                showPage(new MachineRenameScreen(info, () -> showPage(this))); return true;
+            if (button == 0 && canRename(info) && renameRect(tb).contains(mx, my)) {
+                showPage(new MachineRenameScreen(info, this::renderBehindDialog, saved -> {
+                    if (saved && layout != null) pendingRename = new PendingRename(info, snapshot);
+                    showPage(this);
+                }));
+                return true;
             }
             if (new UiRect(tb.x() + tileWidth - 19, tb.y() + 3, 16, 16).contains(mx, my)) {
                 if (button == 0) {
-                    if (view == View.ALL_BOUND) { MachineTabHandler.onUnbind(info); machines.remove(info); refilter(); }
+                    if (view == View.ALL_BOUND) {
+                        if (MachineTabHandler.onUnbind(info)) { machines.remove(info); refilter(); }
+                    }
                     else { MachinePreferenceClient.requestFavoriteToggle(info); refreshMachines(); }
                 }
+                return true;
+            }
+            if (button == 0 && painter != null && painter.overToggle(info, tb.x(), tb.y(), mx, my)) {
+                MachinePreferenceClient.requestAutomationBlockToggle(info);
+                refreshMachines();
                 return true;
             }
             if (button == 0 && MachineEntryPolicy.isSelectable(info)) MachineTabHandler.onClick(info);
             return true;
         }
-        return super.mouseClicked(mx, my, button);
+        return super.centerMouseClicked(mx, my, button);
+    }
+
+    private void scrollThumb(double my) {
+        int range = gridHeight - rowScroll.thumbHeight(gridHeight, 14);
+        if (range > 0) rowScroll.setOffset((int) Math.round((my - gridY - scrollGrab) * rowScroll.maxOffset() / range));
     }
 
     @Override
-    public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+    public boolean centerMouseDragged(double mx, double my, int button, double dx, double dy) {
         if (themeButton != null && themeButton.isWheelOpen()) return themeButton.wheelMouseDragged(mx, my, button);
+        if (scrollGrab >= 0 && button == 0) { scrollThumb(my); return true; }
         if (selectingBlacklist && button == 1) { selCurX = clampX(mx); selCurY = clampY(my); return true; }
-        return super.mouseDragged(mx, my, button, dx, dy);
+        return super.centerMouseDragged(mx, my, button, dx, dy);
     }
 
     @Override
-    public boolean mouseReleased(double mx, double my, int button) {
+    public boolean centerMouseReleased(double mx, double my, int button) {
         if (themeButton != null && themeButton.isWheelOpen()) return themeButton.wheelMouseReleased(button);
+        if (scrollGrab >= 0 && button == 0) { scrollGrab = -1; return true; }
         if (selectingBlacklist && button == 1) {
             selCurX = clampX(mx); selCurY = clampY(my);
             if (!selectionDragged()) {
@@ -499,29 +709,42 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
             }
             clearSelection(); return true;
         }
-        return super.mouseReleased(mx, my, button);
+        return super.centerMouseReleased(mx, my, button);
     }
 
     @Override
-    public boolean mouseScrolled(double mx, double my, double delta) {
+    public boolean centerMouseScrolled(double mx, double my, double delta) {
         if (themeButton != null && themeButton.wheelScrolled(delta)) return true;
         if (selectingBlacklist) clearSelection();
-        if (wellRect.contains(mx, my)) { rowScroll.wheel(delta, 1); return true; }
-        return super.mouseScrolled(mx, my, delta);
+        if (wellRect.contains(mx, my) || layout != null && layout.track().contains(mx, my)) {
+            rowScroll.wheel(delta, layout == null ? 1 : layout.pitch());
+            return true;
+        }
+        return super.centerMouseScrolled(mx, my, delta);
     }
 
     @Override
-    public boolean keyPressed(int key, int scan, int mods) {
+    protected boolean centerKeyPressed(int key, int scan, int mods) {
         if (themeButton != null && themeButton.wheelKeyPressed(key, scan, mods)) return true;
+        ignoreSlash = false;
+        if (searchBox != null && !searchBox.isFocused() && key == GLFW.GLFW_KEY_SLASH && mods == 0) {
+            setFocused(searchBox); searchBox.setFocused(true); ignoreSlash = true;
+            return true;
+        }
         if (searchBox != null && searchBox.isFocused()) {
-            if (key == GLFW.GLFW_KEY_ESCAPE) { if (!searchText.isEmpty()) searchBox.setValue(""); else searchBox.setFocused(false); return true; }
+            if (key == GLFW.GLFW_KEY_ESCAPE) {
+                if (!searchText.isEmpty()) searchBox.setValue("");
+                else { setFocused(null); searchBox.setFocused(false); }
+                return true;
+            }
             if (searchBox.keyPressed(key, scan, mods)) return true;
         }
-        return super.keyPressed(key, scan, mods);
+        return super.centerKeyPressed(key, scan, mods);
     }
 
     @Override public boolean charTyped(char ch, int mods) {
         if (themeButton != null && themeButton.wheelCharTyped(ch, mods)) return true;
+        if (ignoreSlash) { ignoreSlash = false; if (ch == '/') return true; }
         return searchBox != null && searchBox.isFocused() ? searchBox.charTyped(ch, mods) : super.charTyped(ch, mods);
     }
     @Override public void onFilesDrop(List<Path> paths) { if (themeButton == null || !themeButton.wheelFilesDrop(paths)) super.onFilesDrop(paths); }
@@ -529,13 +752,34 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
     private int columns() { return Math.max(1, (gridWidth + GRID_GAP) / (MIN_TILE_WIDTH + GRID_GAP)); }
     private int visibleRows() { return Math.max(1, (gridHeight + GRID_GAP) / (TILE_HEIGHT + GRID_GAP)); }
 
+    private int visibleStart() {
+        return layout == null ? columns() * rowScroll.offset() : layout.visibleStart(rowScroll.offset());
+    }
+
+    private int visibleEnd() {
+        return layout == null ? Math.min(filtered.size(), visibleStart() + visibleRows() * columns())
+                : layout.visibleEnd(rowScroll.offset(), filtered.size());
+    }
+
+    private int tileX(int i) {
+        return layout == null ? gridX + i % columns() * (tileWidth + GRID_GAP) : layout.tileX(i);
+    }
+
+    private int tileY(int i) {
+        return layout == null ? gridY + (i / columns() - rowScroll.offset()) * (TILE_HEIGHT + GRID_GAP)
+                : layout.tileY(i, rowScroll.offset());
+    }
+
+    private UiRect renameRect(TileBounds tb) {
+        return layout == null ? new UiRect(tb.x() + tileWidth - 21, tb.y() + 46, 16, 16) : layout.rename(tb.x(), tb.y());
+    }
+
     @Nullable private TileBounds hoveredTileBounds(double mx, double my) {
-        int cols = columns(), rows = visibleRows();
-        int start = Math.min(rowScroll.offset() * cols, Math.max(0, filtered.size() - 1));
-        int end = Math.min(filtered.size(), start + cols * rows);
-        for (int i = start; i < end; i++) {
-            int slot = i - start, x = gridX + (slot % cols) * (tileWidth + GRID_GAP), y = gridY + (slot / cols) * (TILE_HEIGHT + GRID_GAP);
-            if (new UiRect(x, y, tileWidth, TILE_HEIGHT).contains(mx, my)) return new TileBounds(x, y, filtered.get(i));
+        if (!wellRect.contains(mx, my)) return null;
+        int h = layout == null ? TILE_HEIGHT : layout.tileHeight();
+        for (int i = visibleStart(), end = visibleEnd(); i < end; i++) {
+            int x = tileX(i), y = tileY(i);
+            if (mx >= x && mx < x + tileWidth && my >= y && my < y + h) return new TileBounds(x, y, filtered.get(i));
         }
         return null;
     }
@@ -543,17 +787,13 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
     private boolean selectionDragged() { return Math.abs(selCurX - selStartX) >= DRAG_THRESHOLD || Math.abs(selCurY - selStartY) >= DRAG_THRESHOLD; }
     private boolean tileIntersectsSelection(int x, int y) {
         return Math.min(selStartX, selCurX) < x + tileWidth && Math.max(selStartX, selCurX) > x
-                && Math.min(selStartY, selCurY) < y + TILE_HEIGHT && Math.max(selStartY, selCurY) > y;
+                && Math.min(selStartY, selCurY) < y + (layout == null ? TILE_HEIGHT : layout.tileHeight()) && Math.max(selStartY, selCurY) > y;
     }
 
     private List<BindingInfo> machinesInSelection() {
-        int cols = columns(), rows = visibleRows();
-        int start = Math.min(rowScroll.offset() * cols, Math.max(0, filtered.size() - 1));
-        int end = Math.min(filtered.size(), start + cols * rows);
         List<BindingInfo> out = new ArrayList<>();
-        for (int i = start; i < end; i++) {
-            int slot = i - start;
-            if (tileIntersectsSelection(gridX + (slot % cols) * (tileWidth + GRID_GAP), gridY + (slot / cols) * (TILE_HEIGHT + GRID_GAP))) out.add(filtered.get(i));
+        for (int i = visibleStart(), end = visibleEnd(); i < end; i++) {
+            if (tileIntersectsSelection(tileX(i), tileY(i))) out.add(filtered.get(i));
         }
         return out;
     }
@@ -565,18 +805,26 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
         g.fill(x, y, r, b, PlanUiDraw.withAlpha(color, 0x36));
         g.renderOutline(x, y, Math.max(1, r - x), Math.max(1, b - y), color);
         if (count > 0) {
-            String txt = Component.translatable(willBlock ? "rsi.control_center.selection.block" : "rsi.control_center.selection.allow", count).getString();
+            String key = layout != null
+                    ? (willBlock ? "rsi.control_center.batch.disable" : "rsi.control_center.batch.enable")
+                    : (willBlock ? "rsi.control_center.selection.block" : "rsi.control_center.selection.allow");
+            String txt = Component.translatable(key, count).getString();
             int bw = font.width(txt) + 10, bx = Math.max(gridX, Math.min(r + 4, panel.right() - bw - 8)), by = Math.max(gridY + 2, y - 16);
-            PlanUiDraw.framed(g, bx, by, bw, 14, 0, Color.SELECTED.value(), color);
+            if (layout != null) PlanSurface.button(g, bx, by, bw, 14, Color.PANEL.value(), color);
+            else PlanUiDraw.framed(g, bx, by, bw, 14, 0, Color.SELECTED.value(), color);
             g.drawString(font, txt, bx + 5, PlanUiDraw.textCenterY(font, by, 14), color, false);
         }
     }
 
-    private void clearSelection() { selectingBlacklist = false; selStartX = selStartY = selCurX = selCurY = 0; rightClickStartMachine = null; }
+    private void clearSelection() { scrollGrab = -1; selectingBlacklist = false; selStartX = selStartY = selCurX = selCurY = 0; rightClickStartMachine = null; }
     private double clampX(double x) { return Math.max(gridX, Math.min(gridX + gridWidth, x)); }
     private double clampY(double y) { return Math.max(gridY, Math.min(gridY + gridHeight, y)); }
     static String dimensionLabel(ResourceLocation dim) { return SharedText.dimensionName(dim).getString(); }
-    private static boolean canRename(BindingInfo info) { return info.bindingBookId() != null && info.endpointId() != null; }
+    private void renderBehindDialog(GuiGraphics g, int w, int h, float partialTick) {
+        if (centerMoon() && canvasWidth() == w && canvasHeight() == h) {
+            renderCenter(g, -10000, -10000, partialTick);
+        }
+    }
     private String displayName(BindingInfo info) { return MachineDisplayNameResolver.displayName(info).getString(); }
     @Override public void onClose() { clearSelection(); showPage(parent); }
     @Override public boolean isPauseScreen() { return false; }

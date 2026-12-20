@@ -119,34 +119,42 @@ public abstract class IngredientListOverlayTetraSortMixin implements IUserInputH
         if (!rsi$menuOpen) {
             return;
         }
-        ImmutableRect2i panelArea = rsi$getPanelArea();
-        int panelX = panelArea.getX();
-        int panelY = panelArea.getY();
-        int panelBottom = panelY + panelArea.getHeight();
-        graphics.fill(panelX, panelY, panelX + RSI_PANEL_WIDTH, panelBottom, 0xF0181818);
-        graphics.fill(panelX, panelY, panelX + RSI_PANEL_WIDTH, panelY + 1, 0xFF777777);
-        graphics.fill(panelX, panelBottom - 1, panelX + RSI_PANEL_WIDTH, panelBottom, 0xFF777777);
-        for (int index = 0; index < TetraMaterialSortMode.values().length; index++) {
-            TetraMaterialSortMode mode = TetraMaterialSortMode.values()[index];
-            int rowY = panelY + 3 + index * RSI_ROW_HEIGHT;
-            boolean selected = TetraWorkbenchMaterialState.isSortFieldSelected(mode);
-            if (selected) {
-                graphics.fill(panelX + 1, rowY - 1, panelX + RSI_PANEL_WIDTH - 1,
-                        rowY + 15, 0xFF303030);
+        var pose = graphics.pose();
+        pose.pushPose();
+        try {
+            // Expanded panel overlaps ingredient slots and their vanilla tooltips.
+            pose.translate(0, 0, 500);
+            ImmutableRect2i panelArea = rsi$getPanelArea();
+            int panelX = panelArea.getX();
+            int panelY = panelArea.getY();
+            int panelBottom = panelY + panelArea.getHeight();
+            graphics.fill(panelX, panelY, panelX + RSI_PANEL_WIDTH, panelBottom, 0xF0181818);
+            graphics.fill(panelX, panelY, panelX + RSI_PANEL_WIDTH, panelY + 1, 0xFF777777);
+            graphics.fill(panelX, panelBottom - 1, panelX + RSI_PANEL_WIDTH, panelBottom, 0xFF777777);
+            for (int index = 0; index < TetraMaterialSortMode.values().length; index++) {
+                TetraMaterialSortMode mode = TetraMaterialSortMode.values()[index];
+                int rowY = panelY + 3 + index * RSI_ROW_HEIGHT;
+                boolean selected = TetraWorkbenchMaterialState.isSortFieldSelected(mode);
+                if (selected) {
+                    graphics.fill(panelX + 1, rowY - 1, panelX + RSI_PANEL_WIDTH - 1,
+                            rowY + 15, 0xFF303030);
+                }
+                graphics.drawString(minecraft.font, mode.label(), panelX + 5, rowY, 0xFFFFFFFF);
+                rsi$drawSortButton(graphics, panelX + RSI_CONTROL_START, rowY,
+                        "▲", selected && ((mode == TetraWorkbenchMaterialState.getPrimarySortMode()
+                                && TetraWorkbenchMaterialState.isPrimaryAscendingSelected())
+                                || (mode == TetraWorkbenchMaterialState.getSecondarySortMode()
+                                && TetraWorkbenchMaterialState.isSecondaryAscendingSelected())));
+                rsi$drawSortButton(graphics, panelX + RSI_CONTROL_START + RSI_CONTROL_WIDTH, rowY,
+                        "▼", selected && ((mode == TetraWorkbenchMaterialState.getPrimarySortMode()
+                                && TetraWorkbenchMaterialState.isPrimaryDescendingSelected())
+                                || (mode == TetraWorkbenchMaterialState.getSecondarySortMode()
+                                && TetraWorkbenchMaterialState.isSecondaryDescendingSelected())));
+                rsi$drawSortButton(graphics, panelX + RSI_CONTROL_START + RSI_CONTROL_WIDTH * 2, rowY,
+                        selected ? "☑" : "☐", selected);
             }
-            graphics.drawString(minecraft.font, mode.label(), panelX + 5, rowY, 0xFFFFFFFF);
-            rsi$drawSortButton(graphics, panelX + RSI_CONTROL_START, rowY,
-                    "▲", selected && ((mode == TetraWorkbenchMaterialState.getPrimarySortMode()
-                            && TetraWorkbenchMaterialState.isPrimaryAscendingSelected())
-                            || (mode == TetraWorkbenchMaterialState.getSecondarySortMode()
-                            && TetraWorkbenchMaterialState.isSecondaryAscendingSelected())));
-            rsi$drawSortButton(graphics, panelX + RSI_CONTROL_START + RSI_CONTROL_WIDTH, rowY,
-                    "▼", selected && ((mode == TetraWorkbenchMaterialState.getPrimarySortMode()
-                            && TetraWorkbenchMaterialState.isPrimaryDescendingSelected())
-                            || (mode == TetraWorkbenchMaterialState.getSecondarySortMode()
-                            && TetraWorkbenchMaterialState.isSecondaryDescendingSelected())));
-            rsi$drawSortButton(graphics, panelX + RSI_CONTROL_START + RSI_CONTROL_WIDTH * 2, rowY,
-                    selected ? "☑" : "☐", selected);
+        } finally {
+            pose.popPose();
         }
     }
 
@@ -165,13 +173,20 @@ public abstract class IngredientListOverlayTetraSortMixin implements IUserInputH
         rsi$ensureSortBounds();
         if (TetraWorkbenchMaterialState.isActive() && !rsi$sortArea.isEmpty()
                 && rsi$sortArea.contains(mouseX, mouseY)) {
-            graphics.renderComponentTooltip(minecraft.font, List.of(
-                    Component.translatable("gui.rs_integration.tetra_sort.tooltip.title"),
-                    Component.translatable("gui.rs_integration.tetra_sort.tooltip.dual_priority"),
-                    Component.translatable("gui.rs_integration.tetra_sort.tooltip.primary"),
-                    Component.translatable("gui.rs_integration.tetra_sort.tooltip.secondary"),
-                    Component.translatable("gui.rs_integration.tetra_sort.tooltip.controls")),
-                    mouseX, mouseY);
+            var pose = graphics.pose();
+            pose.pushPose();
+            try {
+                if (rsi$menuOpen) pose.translate(0, 0, 500);
+                graphics.renderComponentTooltip(minecraft.font, List.of(
+                        Component.translatable("gui.rs_integration.tetra_sort.tooltip.title"),
+                        Component.translatable("gui.rs_integration.tetra_sort.tooltip.dual_priority"),
+                        Component.translatable("gui.rs_integration.tetra_sort.tooltip.primary"),
+                        Component.translatable("gui.rs_integration.tetra_sort.tooltip.secondary"),
+                        Component.translatable("gui.rs_integration.tetra_sort.tooltip.controls")),
+                        mouseX, mouseY);
+            } finally {
+                pose.popPose();
+            }
         }
     }
 

@@ -33,6 +33,11 @@ public final class MachinePreferenceClient {
         return favorites;
     }
 
+    /** Immutable snapshot, replaced on both optimistic edits and authoritative updates. */
+    public static List<MachineFavoriteKey> blockedSnapshot() {
+        return blocked;
+    }
+
     public static List<BindingInfo> resolveFavorites(
             List<BindingInfo> availableBindings) {
         if (availableBindings == null || availableBindings.isEmpty()) {

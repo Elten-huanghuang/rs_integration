@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.machine.client;
 
+import com.huanghuang.rsintegration.client.ui.UiDraw;
+import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.machine.MachineInteractType;
 import com.huanghuang.rsintegration.machine.MachineState;
 import com.huanghuang.rsintegration.machine.MachineStatus;
@@ -13,40 +15,23 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import net.minecraft.ChatFormatting;
-import net.minecraftforge.fml.ModList;
 
-/**
- * Renders the Terminal Hub overlay — a grid of machine icons displayed
- * anchored to the RS Grid screen, styled to match the RS light-gray aesthetic.
- */
+import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
+import com.huanghuang.rsintegration.crafting.ui.PlanGraphics;
+import com.huanghuang.rsintegration.crafting.ui.PlanControlIcon;
+
+/** Docked, draggable terminal. Only visible cards resolve item models. */
 public final class MachineHubRenderer {
+    private static final int PADDING = 7, CELL_SIZE = 36, SLOT_SIZE = 33, FILTER_H = 16;
+    private static final PlanControlIcon[] FILTERS = { PlanControlIcon.GRID, PlanControlIcon.DOWNLOAD,
+            PlanControlIcon.CLOCK, PlanControlIcon.CIRCLE_CHECK, PlanControlIcon.STAR_FILLED };
 
-    private static final int SLOT_SIZE = 18;
-    private static final int CELL_GAP  = 5;
-    private static final int CELL_SIZE = SLOT_SIZE + CELL_GAP;
-    private static final int COLS = 7;
-    private static final int PADDING = 8;
-    private static final int TITLE_H = 14;
-    private static final int FILTER_H = 14;
-
-    // ── Style (RS Classic Light Theme) ───────────────────────────────
-    private static final int PANEL_BORDER  = 0xFF373737;
-    private static final int PANEL_BG      = 0xFFC6C6C6;
-    private static final int HEADER_BG     = 0xFFC6C6C6;
-
-    private static final int FILTER_BG     = 0xFF000000;
-    private static final int FILTER_BORDER = 0xFF373737;
-    private static final int FILTER_TEXT   = 0xFFFFFFFF;
-
-    private static final int SLOT_BG       = 0xFF8B8B8B;
-    private static final int SLOT_HOVER    = 0x80FFFFFF;
-
-    private static final int SCROLL_TRACK  = 0xFF8B8B8B;
-    private static final int SCROLL_THUMB  = 0xFF373737;
-
-    private static final int TEXT_PRIMARY  = 0xFF404040;
+    private static final String[] FILTER_LABELS = {"rsi.control_center.filter.all", "rsi.hub.state.has_output",
+            "rsi.monitor.diagnosis.running", "rsi.common.idle", "rsi.common.favorite"};
+    private static PlanGraphics batch;
 
     private MachineHubRenderer() {}
 
@@ -60,25 +45,27 @@ public final class MachineHubRenderer {
     }
 
     public static int render(GuiGraphics g, int gridX, int gridY, int gridW, int mouseX, int mouseY) {
+        if (MachineHub.getAllMachines().isEmpty()) return -1;
+        if (batch == null || !batch.matches(g, 1, g.guiWidth(), g.guiHeight())) {
+            batch = new PlanGraphics(g, 1, g.guiWidth(), g.guiHeight());
+        }
+        batch.draw(g, layer -> draw(layer, gridX, gridY, gridW, mouseX, mouseY));
+        return MachineHub.getHoveredIndex();
+    }
+
+    private static int draw(GuiGraphics g, int gridX, int gridY, int gridW, int mouseX, int mouseY) {
         var machines = MachineHub.getMachines();
         var allMachines = MachineHub.getAllMachines();
         if (allMachines.isEmpty()) return -1;
 
-        int rows = Math.max(1, (int) Math.ceil((double) machines.size() / COLS));
-        int slotGridW = COLS * CELL_SIZE - CELL_GAP;
-        int maxVisibleRows = 12;
-        int visibleRows = Math.min(rows, maxVisibleRows);
-        int visibleGridH = visibleRows * CELL_SIZE - CELL_GAP;
-
         var font = Minecraft.getInstance().font;
-        int contentMinW = Math.max(slotGridW, 150);
-        int totalW = contentMinW + PADDING * 2;
-        int totalH = visibleGridH + TITLE_H + FILTER_H + PADDING * 3;
-
         int sw = Minecraft.getInstance().getWindow().getGuiScaledWidth();
         int sh = Minecraft.getInstance().getWindow().getGuiScaledHeight();
-        int x = gridX - totalW - 4 + MachineHub.getDragOffsetX();
-        int y = gridY + 30 + MachineHub.getDragOffsetY();
+        int totalW = Math.min(242, Math.max(164, Math.max(gridX, sw - gridX - gridW) - 8));
+        int visibleGridH = Math.min(9, Math.max(1, (sh - 72) / CELL_SIZE)) * CELL_SIZE - 3;
+        int totalH = visibleGridH + 69;
+        int x = (sw - gridX - gridW >= totalW + 6 ? gridX + gridW + 4 : gridX - totalW - 4) + MachineHub.getDragOffsetX();
+        int y = gridY + MachineHub.getDragOffsetY();
         if (x < 2) x = 2;
         if (x + totalW > sw - 2) x = sw - totalW - 2;
         if (y + totalH > sh - 2) y = sh - totalH - 2;
@@ -96,38 +83,17 @@ public final class MachineHubRenderer {
         MachineHub.setHubBounds(x, y, totalW, totalH);
 
         float alpha = MachineHub.getAnimProgress();
-        if (alpha <= 0f) return -1;
+        if (alpha <= 0f) { MachineHub.setHoveredIndex(-1); return -1; }
 
         var pose = g.pose();
         pose.pushPose();
         pose.translate(0, 0, 400f);
 
-        // ── Drop shadow (2-layer, soft) ──────────────────────────────
-        g.fill(x + 3, y + 3, x + totalW + 3, y + totalH + 3, 0x18000000);
-        g.fill(x + 1, y + 1, x + totalW + 1, y + totalH + 1, 0x38000000);
-
-        // ── Panel background + border ────────────────────────────────
-        g.fill(x, y, x + totalW, y + totalH, PANEL_BORDER);
-        g.fill(x + 1, y + 1, x + totalW - 1, y + totalH - 1, PANEL_BG);
-
-        // ── Header ───────────────────────────────────────────────────
-        int headerBottom = y + 1 + TITLE_H + PADDING * 2 - 2;
-        g.fill(x + 1, y + 1, x + totalW - 1, headerBottom, HEADER_BG);
-
-        // Title text
+        PlanSurface.frame(g, x, y, totalW, totalH, Color.PANEL.value(), Color.BORDER.value());
+        PlanControlIcon.GRID.paint(g, x + 12, y + 11, 11, Color.ACCENT.value());
+        int headerBottom = y + 22;
         String title = Component.translatable("rsi.hub.title", allMachines.size()).getString();
-        int closeAreaW = 24;
-        int titleMaxW = totalW - PADDING * 2 - closeAreaW - 4;
-        String truncatedTitle = font.plainSubstrByWidth(title, titleMaxW);
-        int titleX = x + PADDING + 2;
-        int titleY = y + PADDING + 1;
-        g.drawString(font, truncatedTitle, titleX, titleY, TEXT_PRIMARY);
-
-        // Close button (X)
-        String xMark = "✕";
-        int xW = font.width(xMark);
-        int xX = x + totalW - PADDING - xW - 4;
-        int xY = y + PADDING + (TITLE_H - font.lineHeight) / 2;
+        PlanSurface.strong(g, font, font.plainSubstrByWidth(title, totalW - 44), x + 22, y + 7, Color.TEXT.value());
         int closeX = x + totalW - 20;
         int closeY = y + 3;
         int closeW = 16;
@@ -136,15 +102,28 @@ public final class MachineHubRenderer {
         boolean closeHovered = mouseX >= closeX && mouseX < closeX + closeW
                 && mouseY >= closeY && mouseY < closeY + closeH;
         MachineHub.setCloseButtonHovered(closeHovered);
-        int closeColor = closeHovered ? 0xFFFF3333 : TEXT_PRIMARY;
-        g.drawString(font, xMark, xX, xY, closeColor);
+        int closeColor = closeHovered ? Color.ERROR.value() : Color.TEXT.value();
+        PlanControlIcon.CLOSE.paint(g, closeX + 8, closeY + 8, 10, closeColor);
 
-        // ── Filter bar (RS Black Style) ──────────────────────────────
+        // ── Filter bar ──────────────────────────────
         int filterX = x + PADDING;
         int filterY = headerBottom;
         int filterW = totalW - PADDING * 2;
-        g.fill(filterX, filterY, filterX + filterW, filterY + FILTER_H, FILTER_BORDER);
-        g.fill(filterX + 1, filterY + 1, filterX + filterW - 1, filterY + FILTER_H - 1, FILTER_BG);
+        PlanSurface.button(g, filterX, filterY, filterW, FILTER_H, Color.BACKGROUND.value(), Color.BORDER.value());
+        int filterHover = -1;
+        for (int i = 0; i < FILTERS.length; i++) {
+            int left = filterX + i * filterW / 5;
+            int right = filterX + (i + 1) * filterW / 5;
+            boolean active = MachineHub.selected(i);
+            boolean over = mouseX >= left && mouseX < right && mouseY >= y + 42 && mouseY < y + 59;
+            if (over) filterHover = i;
+            PlanSurface.button(g, left, y + 42, right - left - 1, 16,
+                    active ? Color.SELECTED.value() : over ? Color.HOVER.value() : Color.BUTTON.value(), active ? Color.ACTIVE_BORDER.value() : Color.BORDER.value());
+            FILTERS[i].paint(g, left + 8, y + 50, 10, i == 4 ? Color.WARNING.value() : active ? Color.ACCENT.value() : Color.MUTED.value());
+            String count = String.valueOf(MachineHub.count(i));
+            if (font.width(count) > right - left - 16) count = "+";
+            g.drawString(font, count, left + 15, y + 46, Color.TEXT.value(), false);
+        }
 
         String filterText = MachineHub.getFilterText();
         String countStr = machines.size() + "/" + allMachines.size();
@@ -154,18 +133,18 @@ public final class MachineHubRenderer {
         if (filterText.isEmpty()) {
             String hint = Component.translatable("rsi.hub.filter_hint").getString();
             g.drawString(font, font.plainSubstrByWidth(hint, filterTextMaxW),
-                    filterX + 4, filterY + 3, 0xFF666666);
+                    filterX + 4, filterY + 4, Color.MUTED.value(), false);
         } else {
             String display = font.plainSubstrByWidth(filterText, filterTextMaxW)
                     + (System.currentTimeMillis() % 1000 < 500 ? "|" : " ");
-            g.drawString(font, display, filterX + 4, filterY + 3, FILTER_TEXT);
+            g.drawString(font, display, filterX + 4, filterY + 4, Color.TEXT.value(), false);
         }
 
-        g.drawString(font, countStr, filterX + filterW - countW - 5, filterY + 3, 0xFF888888);
+        g.drawString(font, countStr, filterX + filterW - countW - 5, filterY + 4, Color.ACCENT.value(), false);
 
         // ── Machine grid ─────────────────────────────────────────────
-        int gridY_ = filterY + FILTER_H + PADDING;
-        int totalRowsHeight = rows * CELL_SIZE - CELL_GAP;
+        int gridY_ = y + 62;
+        int totalRowsHeight = machines.size() * CELL_SIZE - 3;
         int maxScroll = Math.max(0, totalRowsHeight - visibleGridH);
         int scrollOffset = MachineHub.getScrollOffset();
         if (scrollOffset > maxScroll) scrollOffset = maxScroll;
@@ -177,137 +156,111 @@ public final class MachineHubRenderer {
         MachineHub.setHoveredIndex(-1);
         MachineHub.setFavoriteHoveredIndex(-1);
 
-        for (int i = 0; i < machines.size(); i++) {
-            BindingInfo info = machines.get(i);
-            int col = i % COLS;
-            int row = i / COLS;
-            int sx = x + PADDING + col * CELL_SIZE;
-            int sy = gridY_ + row * CELL_SIZE - scrollOffset;
+        List<Component> tooltip = filterHover < 0 ? null : List.of(Component.translatable(FILTER_LABELS[filterHover]));
+        // A wheel step is shorter than a row. Clip only when there are partial rows.
+        if (machines.isEmpty()) g.drawString(font, Component.translatable("rsi.hub.no_machines"),
+                filterX + 4, gridY_ + 10, Color.MUTED.value(), false);
+        boolean clip = scrollOffset % CELL_SIZE != 0;
+        if (clip) g.enableScissor(x, gridY_, x + totalW, gridY_ + visibleGridH);
+        try {
+            for (int i = scrollOffset / CELL_SIZE; i < machines.size(); i++) {
+                BindingInfo info = machines.get(i);
+                int row = i;
+                int sx = x + PADDING;
+                int sy = gridY_ + row * CELL_SIZE - scrollOffset;
 
-            if (sy + SLOT_SIZE <= gridY_ || sy >= gridY_ + visibleGridH) continue;
+                if (sy >= gridY_ + visibleGridH) break;
+                if (sy + SLOT_SIZE <= gridY_) continue;
 
-            boolean isHovered = mouseX >= sx && mouseX < sx + SLOT_SIZE
-                    && mouseY >= sy && mouseY < sy + SLOT_SIZE;
-            boolean favorite = isFavorite(info);
-            int favoriteX = sx + 1;
-            int favoriteY = sy + 1;
-            boolean favoriteHovered = isHovered
-                    && mouseX >= favoriteX - 1 && mouseX < favoriteX + 9
-                    && mouseY >= favoriteY - 1 && mouseY < favoriteY + 9;
+                boolean isHovered = mouseY >= gridY_ && mouseY < gridY_ + visibleGridH
+                        && mouseX >= sx && mouseX < sx + filterW
+                        && mouseY >= sy && mouseY < sy + SLOT_SIZE;
+                boolean favorite = MachineHub.isFavorite(info);
+                int favoriteX = sx + filterW - 16;
+                int favoriteY = sy + 10;
+                boolean favoriteHovered = isHovered
+                        && mouseX >= favoriteX - 4 && mouseX < favoriteX + 16
+                        && mouseY >= favoriteY - 4 && mouseY < favoriteY + 16;
 
-            MachineInteractType iType = MachineInteractType.fromBlockKey(info.blockKey());
-            MachineStatus iStatus = MachineStatusCache.getInstance().get(info);
+                MachineInteractType iType = MachineInteractType.fromBlockKey(info.blockKey());
+                MachineStatus iStatus = MachineStatusCache.getInstance().get(info);
 
-            // Slot background
-            g.fill(sx, sy, sx + SLOT_SIZE, sy + SLOT_SIZE, SLOT_BG);
-
-            // Status-derived accent
-            int accentColor = switch (iStatus.state()) {
-                case HAS_OUTPUT -> 0xFF3388FF;
-                case WORKING   -> 0xFFFF8800;
-                case IDLE      -> 0xFF11AA11;
-                default        -> 0xFF999999;
-            };
-            if (iType == MachineInteractType.GUI) accentColor = 0xFF9944DD;
-            g.fill(sx, sy, sx + 2, sy + SLOT_SIZE, accentColor);
-
-            // Hover highlight
-            if (isHovered) {
-                g.fill(sx, sy, sx + SLOT_SIZE, sy + SLOT_SIZE, SLOT_HOVER);
-                hovered = i;
-            }
-
-            // Icon
-            ItemStack icon = resolveIcon(info);
-            if (!icon.isEmpty()) {
-                g.renderItem(icon, sx + 1, sy + 1);
-                g.renderItemDecorations(font, icon, sx + 1, sy + 1);
-            }
-
-            g.fill(favoriteX - 1, favoriteY - 1,
-                    favoriteX + 9, favoriteY + 9,
-                    favorite ? 0xDD514400 : 0xCC282828);
-            if (favoriteHovered) {
-                g.renderOutline(favoriteX - 1, favoriteY - 1, 10, 10, 0xFFFFFFFF);
-                MachineHub.setFavoriteHoveredIndex(i);
-            }
-            drawFavoriteStar(g, favoriteX, favoriteY,
-                    favorite ? 0xFFFFD740
-                            : favoriteHovered ? 0xFFFFFFFF : 0xFFB8B8B8);
-
-            // Working progress bar
-            if (iType == MachineInteractType.QUICK
-                    && iStatus.state() == MachineState.WORKING
-                    && iStatus.maxProgress() > 0) {
-                int barW = Math.max(1, (int) ((SLOT_SIZE - 4) * iStatus.progressFraction()));
-                g.fill(sx + 2, sy + SLOT_SIZE - 3, sx + 2 + barW, sy + SLOT_SIZE - 1, 0xFFFFB300);
-            }
-
-            // Output count badge
-            if (iType == MachineInteractType.QUICK
-                    && iStatus.state() == MachineState.HAS_OUTPUT
-                    && !iStatus.outputItem().isEmpty()) {
-                int cnt = iStatus.outputItem().getCount();
-                String cntStr = cnt > 99 ? "…" : String.valueOf(cnt);
-                int tw = font.width(cntStr);
-                g.fill(sx + SLOT_SIZE - tw - 3, sy + SLOT_SIZE - 9,
-                        sx + SLOT_SIZE - 1, sy + SLOT_SIZE - 1, 0xDD224488);
-                g.drawString(font, cntStr, sx + SLOT_SIZE - tw - 2,
-                        sy + SLOT_SIZE - 8, 0xFFFFFF);
-            }
-
-            // GUI-type indicator (gear dots)
-            if (iType == MachineInteractType.GUI && !favorite && !isHovered) {
-                int dx = sx + SLOT_SIZE - 6;
-                int dy = sy + 1;
-                for (int r = 0; r < 2; r++)
-                    for (int c = 0; c < 2; c++)
-                        g.fill(dx + c * 3, dy + r * 3, dx + c * 3 + 2, dy + r * 3 + 2, 0xFFCC77FF);
-            }
-
-            // Tooltip
-            if (isHovered) {
-                var tip = new ArrayList<Component>();
-                Component displayName = MachineDisplayNameResolver.displayName(info);
-                tip.add(displayName);
-                if (iType == MachineInteractType.QUICK) {
-                    String st = switch (iStatus.state()) {
-                        case HAS_OUTPUT -> "§b" + Component.translatable("rsi.hub.state.has_output").getString();
-                        case WORKING   -> "§6" + Component.translatable("rsi.hub.state.working",
-                                (int)(iStatus.progressFraction() * 100)).getString();
-                        case IDLE      -> "§a" + SharedText.IDLE.text().getString();
-                        case UNKNOWN   -> "§7" + Component.translatable("rsi.hub.state.unknown").getString();
-                    };
-                    tip.add(Component.literal(st));
-                } else {
-                    tip.add(Component.translatable("rsi.hub.type.gui_machine")
-                            .withStyle(ChatFormatting.LIGHT_PURPLE));
+                if (isHovered) hovered = i;
+                PlanSurface.button(g, sx, sy, filterW, SLOT_SIZE, isHovered ? Color.HOVER.value() : Color.SURFACE.value(),
+                        isHovered ? Color.ACCENT.value() : Color.BORDER.value());
+                int accent = switch (iStatus.state()) {
+                    case HAS_OUTPUT -> Color.READY.value();
+                    case WORKING -> Color.ACCENT.value();
+                    case IDLE -> Color.MUTED.value();
+                    default -> Color.DISABLED.value();
+                };
+                String name = MachineDisplayNameResolver.displayText(info);
+                String pos = (info.dim() == null ? "" : info.dim().getPath()) + "  " + info.pos().toShortString();
+                int textW = filterW - 49;
+                PlanSurface.strong(g, font, font.plainSubstrByWidth(name, textW), sx + 27, sy + 5, Color.TEXT.value());
+                g.drawString(font, font.plainSubstrByWidth(pos, textW), sx + 27, sy + 17, Color.MUTED.value(), false);
+                ItemStack icon = resolveIcon(info);
+                if (!icon.isEmpty()) g.renderItem(icon, sx + 5, sy + 7);
+                (favorite ? PlanControlIcon.STAR_FILLED : PlanControlIcon.STAR).paint(g, favoriteX + 6,
+                        favoriteY + 6, 12, favorite ? Color.WARNING.value() : favoriteHovered ? Color.TEXT.value() : Color.MUTED.value());
+                if (favoriteHovered) MachineHub.setFavoriteHoveredIndex(i);
+                if (iStatus.state() == MachineState.WORKING) {
+                    int width = filterW - 34;
+                    g.fill(sx + 27, sy + 28, sx + 27 + width, sy + 30, Color.BORDER.value());
+                    g.fill(sx + 27, sy + 28, sx + 27 + Math.max(1, (int)(width * iStatus.progressFraction())), sy + 30, accent);
+                } else if (iStatus.state() == MachineState.HAS_OUTPUT && !iStatus.outputItem().isEmpty()) {
+                    pose.translate(0, 0, 240);
+                    int count = iStatus.outputItem().getCount();
+                    g.drawString(font, count > 99 ? "99+" : String.valueOf(count), sx + 6, sy + 20, accent);
+                    pose.translate(0, 0, -240);
+                } else if (iType == MachineInteractType.GUI) {
+                    PlanControlIcon.GRID.paint(g, sx + 14, sy + 27, 8, Color.ACCENT.value());
                 }
-                if (info.dim() != null) {
-                    tip.add(SharedText.machineLocation(info.dim() + "@" + info.pos().toShortString())
-                            .copy().withStyle(ChatFormatting.GRAY));
-                }
-                if (iType == MachineInteractType.QUICK) {
-                    if (iStatus.state() == MachineState.HAS_OUTPUT) {
-                        tip.add(Component.translatable("rsi.hub.controls.quick_has_output")
-                                .withStyle(ChatFormatting.AQUA));
+
+                // Tooltip
+                if (isHovered) {
+                    var tip = new ArrayList<Component>();
+                    Component displayName = MachineDisplayNameResolver.displayName(info);
+                    tip.add(displayName);
+                    if (iType == MachineInteractType.QUICK) {
+                        String st = switch (iStatus.state()) {
+                            case HAS_OUTPUT -> "§b" + Component.translatable("rsi.hub.state.has_output").getString();
+                            case WORKING   -> "§6" + Component.translatable("rsi.hub.state.working",
+                                    (int)(iStatus.progressFraction() * 100)).getString();
+                            case IDLE      -> "§a" + SharedText.IDLE.text().getString();
+                            case UNKNOWN   -> "§7" + Component.translatable("rsi.hub.state.unknown").getString();
+                        };
+                        tip.add(Component.literal(st));
                     } else {
-                        tip.add(Component.translatable("rsi.hub.controls.quick_normal")
+                        tip.add(Component.translatable("rsi.hub.type.gui_machine")
+                                .withStyle(ChatFormatting.LIGHT_PURPLE));
+                    }
+                    if (info.dim() != null) {
+                        tip.add(SharedText.machineLocation(info.dim() + "@" + info.pos().toShortString())
+                                .copy().withStyle(ChatFormatting.GRAY));
+                    }
+                    if (iType == MachineInteractType.QUICK) {
+                        if (iStatus.state() == MachineState.HAS_OUTPUT) {
+                            tip.add(Component.translatable("rsi.hub.controls.quick_has_output")
+                                    .withStyle(ChatFormatting.AQUA));
+                        } else {
+                            tip.add(Component.translatable("rsi.hub.controls.quick_normal")
+                                    .withStyle(ChatFormatting.DARK_GRAY));
+                        }
+                    } else {
+                        tip.add(Component.translatable("rsi.hub.controls.gui")
                                 .withStyle(ChatFormatting.DARK_GRAY));
                     }
-                } else {
-                    tip.add(Component.translatable("rsi.hub.controls.gui")
-                            .withStyle(ChatFormatting.DARK_GRAY));
+                    tip.add(Component.translatable(favorite
+                                    ? "rsi.control_center.favorite.remove" : "rsi.control_center.favorite.add")
+                            .withStyle(ChatFormatting.YELLOW));
+                    tip.add(Component.translatable("rsi.hub.unbind")
+                            .withStyle(ChatFormatting.RED));
+                    tooltip = tip;
                 }
-                tip.add(Component.translatable(favorite
-                                ? "rsi.hub.unfavorite" : "rsi.hub.favorite")
-                        .withStyle(ChatFormatting.YELLOW));
-                tip.add(Component.translatable("rsi.hub.unbind")
-                        .withStyle(ChatFormatting.RED));
-                ClientTooltipGuard.begin();
-                g.renderTooltip(font, tip, Optional.empty(), mouseX, mouseY);
-                ClientTooltipGuard.end();
             }
+        } finally {
+            if (clip) g.disableScissor();
         }
 
         // ── Scrollbar ────────────────────────────────────────────────
@@ -317,10 +270,18 @@ public final class MachineHubRenderer {
             int sbH = visibleGridH;
             int thumbH = Math.max(16, sbH * sbH / totalRowsHeight);
             int thumbY = sbTop + (int) ((long) scrollOffset * (sbH - thumbH) / maxScroll);
-            g.fill(sbX, sbTop, sbX + 3, sbTop + sbH, SCROLL_TRACK);
-            g.fill(sbX, thumbY, sbX + 3, thumbY + thumbH, SCROLL_THUMB);
+            UiDraw.scrollRail(g, sbX, sbTop, 3, sbH, thumbY, thumbH, Color.BORDER.value(), Color.ACCENT.value());
         }
 
+        if (tooltip != null) {
+            pose.translate(0, 0, 260);
+            ClientTooltipGuard.begin();
+            try {
+                g.renderTooltip(font, tooltip, Optional.empty(), mouseX, mouseY);
+            } finally {
+                ClientTooltipGuard.end();
+            }
+        }
         pose.popPose();
 
         if (hovered >= 0) MachineHub.setHoveredIndex(hovered);
@@ -332,21 +293,4 @@ public final class MachineHubRenderer {
                 info.blockRegKey(), info.blockKey(), info.displayStack());
     }
 
-    private static boolean isFavorite(BindingInfo info) {
-        if (ModList.get().isLoaded("refinedstorage")) {
-            return MachineFavoritesClient.isFavorite(info);
-        }
-        return MachineHub.isLocalFavorite(info);
-    }
-
-    private static void drawFavoriteStar(GuiGraphics graphics, int x, int y, int color) {
-        graphics.fill(x + 3, y, x + 5, y + 2, color);
-        graphics.fill(x, y + 2, x + 8, y + 3, color);
-        graphics.fill(x + 1, y + 3, x + 7, y + 4, color);
-        graphics.fill(x + 2, y + 4, x + 6, y + 5, color);
-        graphics.fill(x + 1, y + 5, x + 3, y + 6, color);
-        graphics.fill(x + 5, y + 5, x + 7, y + 6, color);
-        graphics.fill(x, y + 6, x + 2, y + 7, color);
-        graphics.fill(x + 6, y + 6, x + 8, y + 7, color);
-    }
 }

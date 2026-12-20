@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.feature.villager.client;
 
+import com.huanghuang.rsintegration.feature.restock.client.RestockStrip;
 import com.huanghuang.rsintegration.feature.restock.client.RestockToastRenderer;
 import com.huanghuang.rsintegration.feature.restock.client.RestockToastRenderer.BannerStyle;
 import com.huanghuang.rsintegration.feature.villager.VillagerRestockRequestPacket;
@@ -8,6 +9,7 @@ import com.huanghuang.rsintegration.mixin.minecraft.accessor.MerchantScreenAcces
 import com.huanghuang.rsintegration.network.packet.PacketRegistrar;
 import net.minecraft.client.gui.screens.inventory.MerchantScreen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.client.event.ScreenEvent;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.eventbus.api.EventPriority;
@@ -50,13 +52,31 @@ public final class VillagerRestockClient {
         PacketRegistrar.sendToServer(new VillagerRestockRequestPacket(((MerchantScreenAccessor) screen).rsIntegration$getShopItem()));
     }
 
+    private static int selected(MerchantScreen screen) {
+        if (!SELECTED_SCREENS.contains(screen)) return -1;
+        int index = ((MerchantScreenAccessor) screen).rsIntegration$getShopItem();
+        return index < screen.getMenu().getOffers().size() ? index : -1;
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGH)
+    public static void click(ScreenEvent.MouseButtonPressed.Pre event) {
+        if (!(event.getScreen() instanceof MerchantScreen screen)) return;
+        int index = selected(screen);
+        RestockStrip.click(event, 0, index >= 0, () ->
+                PacketRegistrar.sendToServer(new VillagerRestockRequestPacket(index)));
+    }
+
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void render(ScreenEvent.Render.Post event) {
-        if (last == null || System.currentTimeMillis() >= visibleUntil || !(event.getScreen() instanceof MerchantScreen)) return;
+        if (!(event.getScreen() instanceof MerchantScreen screen)) return;
+        int index = selected(screen);
+        var offer = index >= 0 ? screen.getMenu().getOffers().get(index) : null;
+        RestockStrip.draw(event, 0, offer == null ? ItemStack.EMPTY : offer.getCostA(), offer);
+        if (last == null || System.currentTimeMillis() >= visibleUntil) return;
         var icons = last.missing().stream()
                 .map(m -> new RestockToastRenderer.Icon(m.stack(), "-" + m.count())).toList();
         RestockToastRenderer.renderBanner(event.getGuiGraphics(), event.getScreen(), message(last),
-                last.missing().isEmpty(), icons, BannerStyle.VILLAGER);
+                last.status() == VillagerRestockResultPacket.Status.COMPLETE, icons, BannerStyle.VILLAGER);
     }
 
     private static Component message(VillagerRestockResultPacket r) {

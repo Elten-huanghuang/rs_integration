@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.feature.resonance.backpack;
 
 import com.huanghuang.rsintegration.core.RsiItems;
+import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.feature.resonance.api.ResonanceStorageMenu;
 import com.huanghuang.rsintegration.feature.resonance.api.ResonanceStorageView;
 import net.minecraft.network.FriendlyByteBuf;
@@ -23,7 +24,6 @@ public class ResonanceBackpackContainer extends AbstractContainerMenu implements
     }
 
     static final int DISK_SLOTS = 36;
-    private static final int DISK_ROWS = 4;
     private static final int INV_SLOTS = 36;
 
     private final Container diskInventory;
@@ -40,6 +40,7 @@ public class ResonanceBackpackContainer extends AbstractContainerMenu implements
         this.disk = disk;
         this.diskInventory = new ResonanceDiskInventory(disk,
                 playerInv.player instanceof ServerPlayer serverPlayer ? serverPlayer : null);
+        classicGrid = false;
         layoutSlots(playerInv, true);
     }
 
@@ -48,6 +49,7 @@ public class ResonanceBackpackContainer extends AbstractContainerMenu implements
         super(RsiItems.RESONANCE_BACKPACK.get(), containerId);
         this.disk = null;
         this.diskInventory = new SimpleContainer(DISK_SLOTS);
+        classicGrid = CraftingUiTheme.current() == CraftingUiTheme.CLASSIC;
         layoutSlots(playerInv, false);
     }
 
@@ -55,47 +57,25 @@ public class ResonanceBackpackContainer extends AbstractContainerMenu implements
         return disk != null && disk.backendId().equals(backendId);
     }
 
-    private void layoutSlots(Inventory playerInv, boolean serverSide) {
-        int startX = 8;
+    final boolean classicGrid;
+    static final int CLASSIC_COLUMN = 172;
+    static final int COLUMN_WIDTH = 226;
+    static final int GRID_LEFT = 20;
+    static final int GRID_TOP = 66;
 
-        // Resonance backpack: 3 rows of 9 (y=18,36,54) + 1 hotbar row (y=76, 4px gap)
-        for (int row = 0; row < 3; row++) {
-            int y = 18 + row * 18;
-            for (int col = 0; col < 9; col++) {
-                if (serverSide && disk != null) {
-                    this.addSlot(new ResonanceSlot(diskInventory,
-                            row * 9 + col, startX + col * 18, y));
+    private void layoutSlots(Inventory playerInv, boolean serverSide) {
+        // Keep wire indices unchanged: disk 0..35, inventory 36..62, hotbar 63..71.
+        for (int side = 0; side < 2; side++) {
+            for (int i = 0; i < DISK_SLOTS; i++) {
+                int x = classicGrid ? 8 + side * CLASSIC_COLUMN + (i % 9) * 18 : GRID_LEFT + side * COLUMN_WIDTH + (i % 9) * 22;
+                int y = classicGrid ? 40 + (i / 9) * 18 + (i >= 27 ? 4 : 0) : GRID_TOP + (i / 9) * 22 + (i >= 27 ? 6 : 0);
+                if (side == 0) {
+                    addSlot(serverSide && disk != null ? new ResonanceSlot(diskInventory, i, x, y)
+                            : new Slot(diskInventory, i, x, y));
                 } else {
-                    this.addSlot(new Slot(diskInventory,
-                            row * 9 + col, startX + col * 18, y));
+                    addSlot(new Slot(playerInv, (i + 9) % INV_SLOTS, x, y));
                 }
             }
-        }
-        // Backpack hotbar row (indices 27-35)
-        int bpHotY = 76;
-        for (int col = 0; col < 9; col++) {
-            if (serverSide && disk != null) {
-                this.addSlot(new ResonanceSlot(diskInventory,
-                        27 + col, startX + col * 18, bpHotY));
-            } else {
-                this.addSlot(new Slot(diskInventory,
-                        27 + col, startX + col * 18, bpHotY));
-            }
-        }
-
-        // Player inventory: 3 rows — y=107,125,143
-        int invY = 107;
-        for (int row = 0; row < 3; row++) {
-            for (int col = 0; col < 9; col++) {
-                this.addSlot(new Slot(playerInv, col + row * 9 + 9,
-                        startX + col * 18, invY + row * 18));
-            }
-        }
-
-        // Player hotbar — y=165 (4px gap below player inventory)
-        int hotY = 165;
-        for (int col = 0; col < 9; col++) {
-            this.addSlot(new Slot(playerInv, col, startX + col * 18, hotY));
         }
     }
 

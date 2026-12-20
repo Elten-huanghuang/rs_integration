@@ -54,6 +54,12 @@ public abstract class GridScreenMouseMixin {
     private static void onMousePressedPre(ScreenEvent.MouseButtonPressed.Pre event) {
         if (!(event.getScreen() instanceof GridScreen screen)) return;
         if (screen.getGrid().getGridType() == GridType.PATTERN) return;
+        if (MachineHubInputHandler.isConsumingInput()
+                && MachineHub.isWithinBounds((int) event.getMouseX(), (int) event.getMouseY())) {
+            MachineHubInputHandler.mouseClicked(event.getMouseX(), event.getMouseY(), event.getButton());
+            event.setCanceled(true);
+            return;
+        }
         if (event.getButton() == 1 && Screen.hasShiftDown()
                 && RsiItems.RS_VOID_UPGRADE != null) {
             Slot slot = screen.getSlotUnderMouse();
@@ -66,11 +72,6 @@ public abstract class GridScreenMouseMixin {
                 }
             }
         }
-        if (!MachineHubInputHandler.isConsumingInput()) return;
-        if (!MachineHub.isWithinBounds((int) event.getMouseX(), (int) event.getMouseY())) return;
-
-        MachineHubInputHandler.mouseClicked(event.getMouseX(), event.getMouseY(), event.getButton());
-        event.setCanceled(true);
     }
 
     @Unique

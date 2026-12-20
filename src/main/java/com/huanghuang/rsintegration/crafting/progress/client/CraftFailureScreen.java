@@ -1,4 +1,6 @@
 package com.huanghuang.rsintegration.crafting.progress.client;
+import com.huanghuang.rsintegration.client.ui.CloseToGame;
+import com.huanghuang.rsintegration.client.ui.UiDepth;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressTracker;
 import com.huanghuang.rsintegration.crafting.progress.model.CraftFailureUserReason;
 import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftFailureContext;
@@ -8,7 +10,13 @@ import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftFailureRepor
 import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot;
 
 import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.storage.StorageReference;
 import com.huanghuang.rsintegration.client.gui.ControlCenterChrome;
+import com.huanghuang.rsintegration.client.gui.ControlCenterScreen;
+import com.huanghuang.rsintegration.crafting.ui.PlanControlIcon;
+import com.huanghuang.rsintegration.crafting.ui.PlanGraphics;
+import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
+import net.minecraft.client.renderer.Rect2i;
 import com.huanghuang.rsintegration.client.gui.ControlCenterChrome.FlatButton;
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
@@ -34,8 +42,10 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.stream.Stream;
 
+import static com.huanghuang.rsintegration.crafting.progress.client.FailureWorkspace.label;
+
 /** 只读失败诊断报告页：沿用统一工业终端外框与主题，导出文件始终由玩家手动触发。 */
-public final class CraftFailureScreen extends Screen {
+public final class CraftFailureScreen extends ControlCenterScreen {
     @javax.annotation.Nullable
     public static Screen create(@javax.annotation.Nullable Screen parent,
                                 @javax.annotation.Nullable java.util.UUID id,
@@ -55,6 +65,7 @@ public final class CraftFailureScreen extends Screen {
     private final java.util.function.Consumer<java.util.UUID> onDismissAction;
     private final CraftProgressSnapshot snapshot;
     private final ItemStack target;
+    private final StorageReference network;
     private final CraftFailureContext context;
     private boolean detailed;
     private List<Component> report;
@@ -65,15 +76,19 @@ public final class CraftFailureScreen extends Screen {
     private int bodyX, bodyY, bodyWidth, bodyHeight;
     private Path exportDirectory;
     private Component exportStatus;
-    private boolean exporting;
+    private boolean exporting, refreshExport, confirming;
     private FlatButton detailToggleButton;
+    private FlatButton summaryButton, copyButton;
+    private FailureLayout layout;
+    private FailureWorkspace workspace;
+    private long copiedUntil;
 
     public CraftFailureScreen(Screen parent, CraftFailureHistory.Entry entry) {
         this(parent, entry, null);
     }
 
     public CraftFailureScreen(Screen parent, CraftFailureHistory.Entry entry, Runnable onCloseAction) {
-        this(parent, entry, onCloseAction, id -> {});
+        this(parent, entry, onCloseAction, CraftProgressTracker::dismissFailure);
     }
 
     public CraftFailureScreen(Screen parent, CraftFailureHistory.Entry entry, Runnable onCloseAction,
@@ -85,57 +100,86 @@ public final class CraftFailureScreen extends Screen {
         this.snapshot = entry.snapshot();
         this.target = entry.target();
         this.context = entry.context();
+        this.network = entry.network();
         report = CraftFailureReport.lines(snapshot, target, context, detailed);
     }
 
     @Override
-    protected void init() {
+    protected void initCenter() {
         clearWidgets();
-        panelWidth = Math.max(300, Math.min(640, width - 24));
-        panelHeight = Math.max(220, Math.min(410, height - 24));
-        panelX = (width - panelWidth) / 2;
-        panelY = (height - panelHeight) / 2;
+        if (centerMoon()) {
+            layout = FailureLayout.fit(canvasWidth(), canvasHeight());
+            var frame = layout.frame();
+            panelX = frame.x();
+            panelY = frame.y();
+            panelWidth = frame.w();
+            panelHeight = frame.h();
+            if (workspace == null) workspace = new FailureWorkspace(font, snapshot, target, network, this::copy);
+        } else {
+            layout = null;
+            workspace = null;
+            panelWidth = Math.max(300, Math.min(640, width - 24));
+            panelHeight = Math.max(220, Math.min(410, height - 24));
+            panelX = (width - panelWidth) / 2;
+            panelY = (height - panelHeight) / 2;
 
-        bodyX = panelX + 10;
-        bodyY = panelY + HEADER_H + 8;
-        bodyWidth = Math.max(120, panelWidth - 20);
-        bodyHeight = Math.max(60, panelHeight - HEADER_H - FOOTER_H - 16);
-
+            bodyX = panelX + 10;
+            bodyY = panelY + HEADER_H + 8;
+            bodyWidth = Math.max(120, panelWidth - 20);
+            bodyHeight = Math.max(60, panelHeight - HEADER_H - FOOTER_H - 16);
+        }
         exportDirectory = CraftFailureReportExporter.directory(minecraft.gameDirectory.toPath());
-        refreshLines();
+        if (workspace != null) workspace.resize(layout, detailed, report, exportStatus);
+        else refreshLines();
+        refreshExport = false;
+        if (confirming) {
+            int x = panelX + panelWidth / 2, y = panelY + panelHeight / 2 + 11;
+            addRenderableWidget(new FlatButton(x - 91, y, 76, 20,
+                    Component.translatable("gui.cancel"), b -> confirm(false)));
+            addRenderableWidget(new FlatButton(x - 9, y, 100, 20,
+                    Component.translatable("rsi.diagnostic.dismiss"), b -> dismiss()).style(FlatButton.Style.DANGER));
+            return;
+        }
 
-        addRenderableWidget(new FlatButton(panelX + panelWidth - 26, panelY + 9, 18, 18,
-                Component.literal("×"), b -> onClose())
-                .tip(PlanTooltips.action(
-                        "rsi.control_center.close.title",
-                        "rsi.control_center.close.body",
-                        "rsi.control_center.close.hint")));
+        addRenderableWidget(new FlatButton(panelX + panelWidth - (centerMoon() ? 28 : 26),
+                panelY + (centerMoon() ? layout.header() / 2 - 9 : 9), 18, 18,
+                Component.literal("×"), b -> CloseToGame.close(minecraft)));
 
-        int footerY = panelY + panelHeight - FOOTER_H + 7;
+        int right = panelX + panelWidth - 14;
         int gap = 4;
         int btnW = Math.max(54, (panelWidth - 20 - gap * 4) / 5);
-
-        detailToggleButton = addRenderableWidget(new FlatButton(panelX + 10, footerY, btnW, 20,
-                Component.translatable("rsi.diagnostic.detailed_short"), b -> {
-                    detailed = !detailed;
-                    report = CraftFailureReport.lines(snapshot, target, context, detailed);
-                    scroll = 0;
-                    refreshLines();
-                    updateDetailToggle();
-                }));
+        int footerY = panelY + panelHeight - (centerMoon() ? layout.footer() / 2 + 10 : FOOTER_H - 7);
+        int buttonH = 20;
+        if (centerMoon()) {
+            int barX = panelX + panelWidth - 206;
+            int barY = panelY + layout.header() / 2 - 10;
+            summaryButton = addRenderableWidget(new FlatButton(barX, barY, 78, 20, label("summary"),
+                    b -> toggleDetails(false)).icon(PlanControlIcon.LIST));
+            detailToggleButton = addRenderableWidget(new FlatButton(barX + 80, barY, 78, 20,
+                    Component.translatable("rsi.diagnostic.detailed_short"), b -> toggleDetails(true))
+                    .icon(PlanControlIcon.CODE));
+            copyButton = addRenderableWidget(new FlatButton(right - 84, layout.console().y() - 25, 84, 20,
+                    label("copy"), b -> copy(CraftFailureReport.plainText(report))).icon(PlanControlIcon.COPY));
+        } else {
+            detailToggleButton = addRenderableWidget(new FlatButton(panelX + 10, footerY, btnW, 20,
+                    Component.translatable("rsi.diagnostic.detailed_short"), b -> toggleDetails(!detailed)));
+        }
         updateDetailToggle();
 
-        var exportButton = addRenderableWidget(new FlatButton(panelX + 10 + (btnW + gap), footerY, btnW, 20,
+        var exportButton = addRenderableWidget(new FlatButton(centerMoon() ? right - 142 : panelX + 10 + (btnW + gap),
+                footerY, centerMoon() ? 82 : btnW, buttonH,
                 Component.translatable("rsi.diagnostic.export"), b -> exportReport())
                 .style(FlatButton.Style.SELECTED)
                 .tip(PlanTooltips.action(
                         "rsi.diagnostic.export",
                         "rsi.diagnostic.export.tooltip_body",
                         "rsi.diagnostic.export.tooltip_hint")));
+        if (centerMoon()) exportButton.icon(PlanControlIcon.DOWNLOAD);
         exportButton.active = !exporting;
 
         boolean dirReady = Files.isDirectory(exportDirectory);
-        FlatButton openDirectory = addRenderableWidget(new FlatButton(panelX + 10 + (btnW + gap) * 2, footerY, btnW, 20,
+        FlatButton openDirectory = addRenderableWidget(new FlatButton(
+                centerMoon() ? right - 236 : panelX + 10 + (btnW + gap) * 2, footerY, centerMoon() ? 88 : btnW, buttonH,
                 Component.translatable("rsi.diagnostic.open_directory"),
                 b -> Util.getPlatform().openFile(exportDirectory.toFile()))
                 .tip(dirReady
@@ -146,33 +190,76 @@ public final class CraftFailureScreen extends Screen {
                         : PlanTooltips.of(
                                 PlanTooltips.title(ChatFormatting.GRAY, "rsi.diagnostic.open_directory"),
                                 PlanTooltips.body("rsi.diagnostic.open_directory.disabled_body"))));
+        if (centerMoon()) openDirectory.icon(PlanControlIcon.FOLDER);
         openDirectory.active = dirReady;
 
-        addRenderableWidget(new FlatButton(panelX + 10 + (btnW + gap) * 3, footerY, btnW, 20,
-                Component.translatable("rsi.diagnostic.dismiss"), b -> {
-                    onDismissAction.accept(snapshot.craftId());
-                    onClose();
-                })
-                .style(FlatButton.Style.DANGER)
+        var dismiss = addRenderableWidget(new FlatButton(centerMoon() ? panelX + 14 : panelX + 10 + (btnW + gap) * 3,
+                footerY, centerMoon() ? 90 : btnW, buttonH,
+                Component.translatable("rsi.diagnostic.dismiss"), b -> confirm(true))
+                .style(centerMoon() ? FlatButton.Style.NORMAL : FlatButton.Style.DANGER)
                 .tip(PlanTooltips.of(
                         PlanTooltips.title(ChatFormatting.RED, "rsi.diagnostic.dismiss"),
                         PlanTooltips.body("rsi.diagnostic.dismiss.tooltip_body"),
                         PlanTooltips.hint("rsi.diagnostic.dismiss.tooltip_hint"))));
 
-        addRenderableWidget(new FlatButton(panelX + panelWidth - 10 - btnW, footerY, btnW, 20,
-                Component.translatable("gui.back"), b -> onClose())
-                .tip(PlanTooltips.action(
-                        "gui.back",
-                        "rsi.control_center.back.body",
-                        "rsi.control_center.close.hint")));
+        if (centerMoon()) dismiss.icon(PlanControlIcon.TRASH);
+        addRenderableWidget(new FlatButton(centerMoon() ? right - 54 : panelX + panelWidth - 10 - btnW,
+                footerY, centerMoon() ? 54 : btnW, buttonH,
+                Component.translatable("gui.back"), b -> onClose()));
 
         clampScroll();
     }
 
+    // This page also runs inside the RS monitor. Keep confirmation within its menu.
+    public boolean isConfirming() { return confirming; }
+
+    private void confirm(boolean open) {
+        confirming = open;
+        rebuildWidgets();
+    }
+
+    private void renderConfirmation(GuiGraphics g) {
+        int x = panelX + panelWidth / 2, y = panelY + panelHeight / 2;
+        g.fill(0, 0, canvasWidth(), canvasHeight(), 0x99050916);
+        PlanSurface.card(g, x - 152, y - 44, 304, 88, Color.PANEL.value(), Color.BORDER.value(), false);
+        String title = label("confirm").getString();
+        PlanSurface.strong(g, font, title, x - font.width(title) / 2, y - 31, Color.TEXT.value());
+        String body = label("keep").getString();
+        g.drawString(font, body, x - font.width(body) / 2, y - 11, Color.MUTED.value(), false);
+    }
+
+    private void dismiss() {
+        confirming = false;
+        onDismissAction.accept(snapshot.craftId());
+        onClose();
+    }
+
+    private void copy(String value) {
+        minecraft.keyboardHandler.setClipboard(value);
+        copiedUntil = Util.getMillis() + 1300;
+    }
+
+    private void toggleDetails(boolean value) {
+        if (value == detailed) return;
+        detailed = value;
+        report = CraftFailureReport.lines(snapshot, target, context, detailed);
+        scroll = 0;
+        if (workspace != null) workspace.resize(layout, detailed, report, exportStatus);
+        else refreshLines();
+        updateDetailToggle();
+    }
+
     private void updateDetailToggle() {
         if (detailToggleButton == null) return;
-        detailToggleButton.dot(detailed ? Color.READY.value() : Color.MUTED.value());
+        if (centerMoon()) {
+            copyButton.visible = detailed;
+            summaryButton.style(detailed ? FlatButton.Style.NORMAL : FlatButton.Style.SELECTED);
+        } else detailToggleButton.dot(detailed ? Color.READY.value() : Color.MUTED.value());
         detailToggleButton.style(detailed ? FlatButton.Style.SELECTED : FlatButton.Style.NORMAL);
+        if (centerMoon()) {
+            detailToggleButton.tip(PlanTooltips.action("rsi.diagnostic.detailed_short", "rsi.diagnostic.detailed"));
+            return;
+        }
         detailToggleButton.tip(PlanTooltips.of(
                 PlanTooltips.keyValueTitle(detailed ? ChatFormatting.GREEN : ChatFormatting.AQUA,
                         "rsi.diagnostic.detailed_short",
@@ -235,8 +322,14 @@ public final class CraftFailureScreen extends Screen {
                         CraftFailureReport.safeText(cause.getMessage() == null
                                 ? cause.getClass().getSimpleName() : cause.getMessage())).withStyle(ChatFormatting.RED);
             }
-            if (client.screen == this) rebuildWidgets();
+            refreshExport = true;
         }, client);
+    }
+
+    @Override
+    public void tick() {
+        // The monitor ticks embedded pages even though they are not Minecraft.screen.
+        if (refreshExport) rebuildWidgets();
     }
 
     private static String bundleText(String name) {
@@ -244,7 +337,31 @@ public final class CraftFailureScreen extends Screen {
     }
 
     @Override
-    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+    protected Rect2i centerBounds() { return new Rect2i(panelX, panelY, panelWidth, panelHeight); }
+
+    @Override
+    protected void renderCenter(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        if (workspace != null) {
+            ControlCenterChrome.renderFrame(g, canvasWidth(), canvasHeight(), panelX, panelY, panelWidth, panelHeight,
+                    layout.header(), layout.footer(), partialTick);
+            workspace.render(g, confirming ? -1 : mouseX, confirming ? -1 : mouseY);
+            if (confirming) {
+                PlanGraphics.renderLayer(g, UiDepth.DIALOG, () -> {
+                    renderConfirmation(g);
+                    renderWidgets(g, mouseX, mouseY, partialTick);
+                });
+                return;
+            }
+            renderWidgets(g, mouseX, mouseY, partialTick);
+            if (copiedUntil > Util.getMillis()) {
+                String message = label("copied").getString();
+                int x = panelX + 118, y = panelY + panelHeight - layout.footer() / 2 - 4;
+                PlanSurface.strong(g, font, message, x, y, Color.READY.value());
+            }
+            if (!ControlCenterChrome.renderWidgetTooltips(g, font, children(), mouseX, mouseY, false))
+                workspace.tooltip(g, mouseX, mouseY);
+            return;
+        }
         ControlCenterChrome.renderFrame(g, width, height, panelX, panelY, panelWidth, panelHeight,
                 HEADER_H, FOOTER_H, partialTick);
 
@@ -278,7 +395,14 @@ public final class CraftFailureScreen extends Screen {
                     bodyHeight - 10, scroll, maxScroll);
         }
 
-        super.render(g, mouseX, mouseY, partialTick);
+        if (confirming) {
+            PlanGraphics.renderLayer(g, UiDepth.DIALOG, () -> {
+                renderConfirmation(g);
+                renderWidgets(g, mouseX, mouseY, partialTick);
+            });
+            return;
+        }
+        renderWidgets(g, mouseX, mouseY, partialTick);
         ControlCenterChrome.renderWidgetTooltips(g, font, children(), mouseX, mouseY, false);
     }
 
@@ -288,14 +412,58 @@ public final class CraftFailureScreen extends Screen {
     }
 
     @Override
-    public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
+    protected boolean centerMouseClicked(double x, double y, int button) {
+        if (confirming) {
+            if (button == 0 && !super.centerMouseClicked(x, y, button)
+                    && (Math.abs(x - panelX - panelWidth / 2) > 152 || Math.abs(y - panelY - panelHeight / 2) > 44)) {
+                confirm(false);
+            }
+            return true;
+        }
+        return workspace != null && button == 0 && workspace.click(x, y) || super.centerMouseClicked(x, y, button);
+    }
+
+    @Override
+    protected boolean centerMouseDragged(double x, double y, int b, double dx, double dy) {
+        return workspace != null && b == 0 && workspace.drag(y) || super.centerMouseDragged(x, y, b, dx, dy);
+    }
+
+    @Override
+    protected boolean centerMouseReleased(double x, double y, int b) {
+        if (workspace != null) workspace.release();
+        return super.centerMouseReleased(x, y, b);
+    }
+
+    @Override
+    protected boolean centerMouseScrolled(double mouseX, double mouseY, double delta) {
+        if (confirming) return true;
+        if (workspace != null) return workspace.wheel(mouseX, mouseY, delta);
         scroll -= (int) Math.signum(delta) * 3;
         clampScroll();
         return true;
     }
 
     @Override
-    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+    protected boolean centerKeyPressed(int keyCode, int scanCode, int modifiers) {
+        if (confirming) {
+            if (keyCode == GLFW.GLFW_KEY_ESCAPE) confirm(false);
+            else super.centerKeyPressed(keyCode, scanCode, modifiers);
+            return true;
+        }
+        if (workspace != null) {
+            switch (keyCode) {
+                case GLFW.GLFW_KEY_DOWN -> workspace.scroll(13);
+                case GLFW.GLFW_KEY_UP -> workspace.scroll(-13);
+                case GLFW.GLFW_KEY_PAGE_DOWN -> workspace.scroll(workspace.page());
+                case GLFW.GLFW_KEY_PAGE_UP -> workspace.scroll(-workspace.page());
+                case GLFW.GLFW_KEY_HOME -> workspace.scroll(Integer.MIN_VALUE);
+                case GLFW.GLFW_KEY_END -> workspace.scroll(Integer.MAX_VALUE);
+                case GLFW.GLFW_KEY_LEFT -> workspace.step(-1);
+                case GLFW.GLFW_KEY_RIGHT -> workspace.step(1);
+                default -> { return super.centerKeyPressed(keyCode, scanCode, modifiers); }
+            }
+            return true;
+        }
         int previous = scroll;
         int visible = Math.max(1, (bodyHeight - 10) / LINE_H);
         switch (keyCode) {
@@ -305,7 +473,7 @@ public final class CraftFailureScreen extends Screen {
             case GLFW.GLFW_KEY_PAGE_UP -> scroll -= visible;
             case GLFW.GLFW_KEY_HOME -> scroll = 0;
             case GLFW.GLFW_KEY_END -> scroll = wrapped.size();
-            default -> { return super.keyPressed(keyCode, scanCode, modifiers); }
+            default -> { return super.centerKeyPressed(keyCode, scanCode, modifiers); }
         }
         clampScroll();
         return previous != scroll;
@@ -313,6 +481,10 @@ public final class CraftFailureScreen extends Screen {
 
     @Override
     public void onClose() {
+        if (confirming) {
+            confirm(false);
+            return;
+        }
         if (onCloseAction != null) onCloseAction.run();
         else if (minecraft != null) minecraft.setScreen(parent);
     }

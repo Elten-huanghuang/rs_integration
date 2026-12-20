@@ -24,6 +24,13 @@ public final class BrewCatalog {
     }
     /** One effect or enhancement family; levels and interchangeable catalysts stay inside it. */
     public record Group(int kind, String key, Component name, List<Entry> entries) {
+        public static List<Group> groups(List<Entry> entries, int kind) {
+            var grouped = new LinkedHashMap<String, List<Entry>>();
+            entries.stream().filter(e -> e.kind() == kind).forEach(e -> grouped.computeIfAbsent(kind == EFFECT
+                    ? (e.familyAlternatives() ? e.family() : e.family() + "|" + e.ingredient()) : e.family(), ignored -> new ArrayList<>()).add(e));
+            return grouped.entrySet().stream().map(e -> new Group(kind, e.getKey(), kind == EFFECT
+                    ? Component.translatable(e.getValue().get(0).family()) : e.getValue().get(0).name(), List.copyOf(e.getValue()))).toList();
+        }
         public List<Integer> levels() { return entries.stream().map(Entry::level).distinct().sorted().toList(); }
     }
     private final List<Entry> entries;
@@ -44,11 +51,7 @@ public final class BrewCatalog {
     public List<Entry> entries() { return entries; }
     public Optional<Entry> find(ResourceLocation item) { return Optional.ofNullable(byItem.get(item)); }
     public static List<Group> groups(List<Entry> entries, int kind) {
-        var grouped = new LinkedHashMap<String, List<Entry>>();
-        entries.stream().filter(e -> e.kind() == kind).forEach(e -> grouped.computeIfAbsent(kind == EFFECT
-                ? (e.familyAlternatives() ? e.family() : e.family() + "|" + e.ingredient()) : e.family(), ignored -> new ArrayList<>()).add(e));
-        return grouped.entrySet().stream().map(e -> new Group(kind, e.getKey(), kind == EFFECT
-                ? Component.translatable(e.getValue().get(0).family()) : e.getValue().get(0).name(), List.copyOf(e.getValue()))).toList();
+        return Group.groups(entries, kind);
     }
     public Entry availableAlternative(Entry requested, ToLongFunction<Entry> stock) {
         Entry best = requested; long amount = stock.applyAsLong(requested);

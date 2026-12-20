@@ -1,7 +1,11 @@
 package com.huanghuang.rsintegration.feature.restock.client;
 
 import com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge;
-import com.mojang.blaze3d.systems.RenderSystem;
+import com.huanghuang.rsintegration.crafting.ui.PlanGraphics;
+import com.huanghuang.rsintegration.client.ui.HostSkin;
+import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
@@ -20,18 +24,13 @@ public final class RestockToastRenderer {
     public record Icon(ItemStack stack, @Nullable String label) {}
 
     public enum BannerStyle {
-        ENCHANTING(20, 11, 14),
-        REFORGING(22, 12, 12),
-        VILLAGER(20, 12, 14);
+        ENCHANTING(20),
+        REFORGING(22),
+        VILLAGER(20);
 
         private final int iconWidth;
-        private final int iconInset;
-        private final int textInset;
-
-        BannerStyle(int iconWidth, int iconInset, int textInset) {
+        BannerStyle(int iconWidth) {
             this.iconWidth = iconWidth;
-            this.iconInset = iconInset;
-            this.textInset = textInset;
         }
     }
 
@@ -54,25 +53,51 @@ public final class RestockToastRenderer {
                                     boolean success, List<Icon> icons, BannerStyle style) {
         Minecraft mc = Minecraft.getInstance();
         int iconArea = icons.size() * style.iconWidth;
-        int width = Math.max(180, mc.font.width(message) + 24 + iconArea);
-        int x = (screen.width - width) / 2;
-        int y = 8;
-        gfx.pose().pushPose();
-        gfx.pose().translate(0, 0, 1000);
-        RenderSystem.disableDepthTest();
-        gfx.fill(x - 1, y - 1, x + width + 1, y + 29, 0xFF000000);
-        gfx.fill(x, y, x + width, y + 28, success ? 0xE0185A35 : 0xE08A321F);
-        gfx.fill(x, y, x + 4, y + 28, success ? 0xFF55FF88 : 0xFFFFB04A);
-        int tx = x + style.iconInset;
-        for (Icon icon : icons) {
-            gfx.renderItem(icon.stack(), tx, y + 6);
-            if (icon.label() != null) {
-                gfx.renderItemDecorations(mc.font, icon.stack(), tx, y + 6, icon.label());
+        int width = screen instanceof AbstractContainerScreen<?> host
+                ? host.getXSize() : Math.min(240, screen.width - 10);
+        int x = screen instanceof AbstractContainerScreen<?> host
+                ? host.getGuiLeft() : (screen.width - width) / 2;
+        // Legacy translations embed bright colours that become unreadable on light frames.
+        int padding = 8;
+        int textWidth = Math.max(1, width - 2 * padding - iconArea);
+        String plain = ChatFormatting.stripFormatting(message.getString());
+        // Prefer a clause break so the count and its unit stay together on compact menus.
+        if (mc.font.width(plain) > textWidth) {
+            for (int i = 1; i < plain.length() - 1; i++) {
+                if ("，；,;".indexOf(plain.charAt(i)) < 0) continue;
+                String first = plain.substring(0, i);
+                String second = plain.substring(i + 1).stripLeading();
+                if (mc.font.width(first) <= textWidth && mc.font.width(second) <= textWidth) {
+                    plain = first + "\n" + second;
+                    break;
+                }
             }
-            tx += style.iconWidth;
         }
-        gfx.drawString(mc.font, message, x + style.textInset + iconArea, y + 10, 0xFFFFFFFF, true);
-        RenderSystem.enableDepthTest();
-        gfx.pose().popPose();
+        var lines = mc.font.split(Component.literal(plain), textWidth);
+        int height = Math.max(30, 12 + lines.size() * mc.font.lineHeight);
+        int bottom = screen instanceof AbstractContainerScreen<?> menu
+                ? menu.getGuiTop() + menu.getYSize() + 3 : screen.height - height - 5;
+        int y = Math.min(bottom, screen.height - height - 3);
+        if (canvas == null || !canvas.matches(gfx, 1, screen.width, screen.height))
+            canvas = new PlanGraphics(gfx, 1, screen.width, screen.height);
+        canvas.draw(gfx, g -> {
+            g.pose().translate(0, 0, 90);
+            int textColor = success ? Color.TEXT.value() : Color.WARNING.value();
+            HostSkin.frame(g, x, y, width, height);
+            int tx = x + padding;
+            for (Icon icon : icons) {
+                int iy = y + height / 2 - 8;
+                g.renderItem(icon.stack(), tx, iy);
+                if (icon.label() != null) g.renderItemDecorations(mc.font, icon.stack(), tx, iy, icon.label());
+                tx += style.iconWidth;
+            }
+            int ty = y + (height - lines.size() * mc.font.lineHeight) / 2;
+            for (var line : lines) {
+                g.drawString(mc.font, line, x + padding + iconArea, ty, textColor, false);
+                ty += mc.font.lineHeight;
+            }
+        });
     }
+
+    private static PlanGraphics canvas;
 }

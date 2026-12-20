@@ -1,8 +1,8 @@
 package com.huanghuang.rsintegration.crafting.ui;
 
 import com.huanghuang.rsintegration.client.gui.style.CraftingThemeDecoration;
-import com.huanghuang.rsintegration.client.gui.style.CraftingUiStyle;
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
+import com.huanghuang.rsintegration.config.PlanUiConfig;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceLayout.Rect;
 import com.huanghuang.rsintegration.client.gui.style.UiBackgroundRenderer;
@@ -18,6 +18,18 @@ public final class PlanWorkspaceChrome {
     private record Action(Rect bounds, Runnable callback, Runnable rightClick) {}
     private final Font font;
     private final List<Action> actions = new ArrayList<>();
+    private final java.util.Map<Rect, Float> fade = new java.util.HashMap<>();
+    private long lastFrame;
+    private float change;
+
+    private float hoverAmount(Rect b, boolean active) {
+        if (PlanUiConfig.reduceEffects()) return active ? 1 : 0;
+        float was = fade.getOrDefault(b, 0f);
+        if (!active && was == 0) return 0;
+        float next = active ? Math.min(1, was + change) : Math.max(0, was - change);
+        if (next == 0) fade.remove(b); else if (next != was) fade.put(b, next);
+        return next;
+    }
 
     public PlanWorkspaceChrome(Font font) { this.font = font; }
     public void resetActions() { actions.clear(); }
@@ -35,6 +47,12 @@ public final class PlanWorkspaceChrome {
         boolean fullscreenImage = UiBackgroundRenderer.hasFullscreenBackground(UiBackgroundTarget.PLAN);
         boolean windowImage = UiBackgroundRenderer.hasWindowBackground(UiBackgroundTarget.PLAN);
 
+        if (g instanceof PlanGraphics) {
+            long now = System.nanoTime();
+            change = Math.min(1, (now - lastFrame) / 115_000_000f);
+            lastFrame = now;
+            if (fade.size() > 64) fade.clear();
+        }
         // 全屏背景不叠加主题压暗底色，避免全屏图被双重压暗显得图层偏暗偏低
         if (!fullscreenImage) {
             int scrim = theme.isGlass() ? 0x16060A10
@@ -43,6 +61,24 @@ public final class PlanWorkspaceChrome {
         }
         UiBackgroundRenderer.renderFullscreen(g, UiBackgroundTarget.PLAN, screenW, screenH);
 
+        if (g instanceof PlanGraphics && !windowImage) {
+            PlanSurface.frame(g, frame.x(), frame.y(), frame.width(), frame.height(), Color.PANEL.value(), Color.BORDER.value());
+            Rect bar = layout.sourcesBar();
+            int end = bar.height() == 0 ? bar.y() - 4 : bar.y();
+            if (!PlanUiConfig.renderingMoonlight() || PlanUiConfig.reduceEffects()) g.fill(theme == CraftingUiTheme.CLASSIC ? Math.max(frame.x() + 3, bar.x()) : bar.x(),
+                    inspector.y(), bar.right(), end, Color.BACKGROUND.value());
+            else PlanMoonArt.canvas(g, bar.x(), inspector.y(), bar.width(), end - inspector.y());
+            int divider = Color.BORDER.value();
+            int rim = theme == CraftingUiTheme.CLASSIC ? 2 : 0;
+            PlanSurface.line(g, header.x() + rim, header.bottom(), header.right() - rim, header.bottom(), divider);
+            PlanSurface.line(g, inspector.x(), inspector.y(), inspector.x(), footer.y(), divider);
+            PlanSurface.line(g, inspector.x(), footer.y(), footer.right() - rim, footer.y(), divider);
+            if (bar.height() > 0) {
+                PlanSurface.line(g, bar.x() + rim, bar.y(), bar.right(), bar.y(), divider);
+                PlanSurface.line(g, inspector.x(), footer.y(), inspector.x(), bar.bottom() - rim, divider);
+            }
+            return;
+        }
         int frameFill = windowImage && !theme.isGlass()
                 ? PlanUiDraw.withAlpha(Color.FRAME.value(), 0x58)
                 : Color.FRAME.value();
@@ -80,6 +116,11 @@ public final class PlanWorkspaceChrome {
         int baseFooter = theme.isGlass() ? Color.HEADER.value()
                 : PlanUiDraw.darken(Color.PANEL.value(), PlanUiDraw.isLight(Color.PANEL.value()) ? 0.04f : 0.14f);
         int footerFill = windowImage && !theme.isGlass() ? PlanUiDraw.withAlpha(baseFooter, 0x94) : baseFooter;
+        Rect sources = layout.sourcesBar();
+        if (sources.height() > 0) {
+            g.fill(sources.x(), sources.y(), sources.right(), sources.bottom(), footerFill);
+            g.fill(sources.x(), sources.y(), sources.right(), sources.y() + 1, Color.BORDER.value());
+        }
         g.fill(footer.x(), footer.y(), footer.right(), footer.bottom(), footerFill);
         g.fill(footer.x(), footer.y(), footer.right(), footer.y() + 1, Color.BORDER.value());
 
@@ -90,11 +131,6 @@ public final class PlanWorkspaceChrome {
     }
 
     public static void panel(GuiGraphics g, Rect bounds, Color fill, Color border) {
-        if (CraftingUiTheme.current(CraftingUiTheme.Scope.TREE).usesVanillaEdges()) {
-            CraftingUiStyle.raised(g, bounds.x(), bounds.y(), bounds.width(), bounds.height(), fill.value(), border.value(),
-                    0xFFFFFFFF, Color.BACKGROUND.value());
-            return;
-        }
         g.drawManaged(() -> PlanUiDraw.framed(g, bounds.x(), bounds.y(), bounds.width(), bounds.height(),
                 2, fill.value(), border.value()));
     }
@@ -107,8 +143,21 @@ public final class PlanWorkspaceChrome {
     public void button(GuiGraphics g, Rect bounds, String label, boolean selected, boolean enabled,
                        int mouseX, int mouseY, Runnable callback, Runnable rightClick) {
         boolean hover = enabled && bounds.contains(mouseX, mouseY);
+        if (!selected && CraftingUiTheme.current() == CraftingUiTheme.CLASSIC) {
+            PlanSurface.nativeButton(g, bounds.x(), bounds.y(), bounds.width(), bounds.height(), hover, enabled);
+            String labelText = fit(label, bounds.width() - 6);
+            g.drawString(font, labelText, bounds.x() + (bounds.width() - font.width(labelText)) / 2,
+                    PlanUiDraw.textCenterY(font, bounds.y(), bounds.height()), enabled ? 0xFFFFFFFF : 0xFFA0A0A0, true);
+            if (enabled) actions.add(new Action(bounds, callback, rightClick));
+            return;
+        }
         int fill = selected ? Color.SELECTED.value() : hover ? Color.HOVER.value() : Color.BUTTON.value();
         int border = selected || hover ? Color.ACTIVE_BORDER.value() : Color.BORDER.value();
+        if (g instanceof PlanGraphics) {
+            float t = hoverAmount(bounds, hover);
+            fill = PlanUiDraw.blend((selected ? Color.SELECTED : Color.BUTTON).value(), Color.HOVER.value(), t);
+            border = PlanUiDraw.blend((selected ? Color.ACTIVE_BORDER : Color.BORDER).value(), Color.ACCENT.value(), t);
+        }
         PlanUiDraw.bevelButton(g, bounds.x(), bounds.y(), bounds.width(), bounds.height(), fill, border, selected);
         String visible = fit(label, bounds.width() - 6);
         int textColor = (!enabled ? Color.DISABLED : selected ? Color.ACCENT : Color.TEXT).value();
@@ -117,18 +166,45 @@ public final class PlanWorkspaceChrome {
         if (enabled) actions.add(new Action(bounds, callback, rightClick));
     }
 
+    public void iconChip(GuiGraphics g, Rect b, PlanControlIcon icon, String label, boolean selected,
+                         boolean enabled, int mx, int my, Runnable left, Runnable right) {
+        if (!(g instanceof PlanGraphics)) {
+            button(g, b, label, selected, enabled, mx, my, left, right);
+            return;
+        }
+        float t = hoverAmount(b, enabled && b.contains(mx, my));
+        int fill = PlanUiDraw.blend((selected ? Color.SELECTED : Color.BUTTON).value(), Color.HOVER.value(), t);
+        int edge = PlanUiDraw.blend(selected ? Color.ACTIVE_BORDER.value() : Color.BORDER.value(), Color.ACCENT.value(), t);
+        boolean nativeAction = !selected && CraftingUiTheme.current() == CraftingUiTheme.CLASSIC;
+        if (nativeAction) PlanSurface.nativeButton(g, b.x(), b.y(), b.width(), b.height(), enabled && b.contains(mx, my), enabled);
+        else PlanSurface.button(g, b.x(), b.y(), b.width(), b.height(), fill, edge);
+        int ink = nativeAction ? (enabled ? 0xFFFFFFFF : 0xFFA0A0A0) : (enabled ? Color.TEXT : Color.DISABLED).value();
+        String visible = fit(label, b.width() - 7);
+        int x = b.x() + (b.width() - font.width(visible)) / 2;
+        if (font.width(label) + 21 <= b.width()) {
+            icon.paint(g, x - 6, b.y() + b.height() / 2, 9, selected ? Color.ACCENT.value() : ink);
+            x += 7;
+        }
+        g.drawString(font, visible, x, PlanUiDraw.textCenterY(font, b.y(), b.height()), ink, nativeAction);
+        if (enabled) registerHit(b, left, right);
+    }
+
     public void pillButton(GuiGraphics g, Rect bounds, String label, Color dotColor, boolean emphasized,
                            int mouseX, int mouseY, Runnable callback) {
         boolean hover = bounds.contains(mouseX, mouseY);
         int fill = hover ? Color.HOVER.value() : Color.BUTTON.value();
         int border = emphasized ? dotColor.value() : hover ? Color.ACTIVE_BORDER.value() : Color.BORDER.value();
-        PlanUiDraw.bevelButton(g, bounds.x(), bounds.y(), bounds.width(), bounds.height(), fill, border, false);
+        boolean nativeAction = CraftingUiTheme.current() == CraftingUiTheme.CLASSIC;
+        if (nativeAction) PlanSurface.nativeButton(g, bounds.x(), bounds.y(), bounds.width(), bounds.height(), hover, true);
+        else PlanUiDraw.bevelButton(g, bounds.x(), bounds.y(), bounds.width(), bounds.height(), fill, border, false);
         String visible = fit(label, Math.max(8, bounds.width() - 16));
         int contentW = 4 + 4 + font.width(visible);
         int startX = bounds.x() + Math.max(4, (bounds.width() - contentW) / 2);
         int dotY = bounds.y() + (bounds.height() - 4) / 2;
         g.fill(startX, dotY, startX + 4, dotY + 4, dotColor.value());
-        label(g, visible, startX + 8, PlanUiDraw.textCenterY(font, bounds.y(), bounds.height()),
+        if (nativeAction) g.drawString(font, visible, startX + 8,
+                PlanUiDraw.textCenterY(font, bounds.y(), bounds.height()), 0xFFFFFFFF, true);
+        else label(g, visible, startX + 8, PlanUiDraw.textCenterY(font, bounds.y(), bounds.height()),
                 Math.max(8, bounds.right() - (startX + 8) - 3), emphasized ? dotColor : Color.TEXT);
         actions.add(new Action(bounds, callback, null));
     }
@@ -136,6 +212,24 @@ public final class PlanWorkspaceChrome {
     public void segmentedTab(GuiGraphics g, Rect bounds, String label, boolean selected,
                              int mouseX, int mouseY, Runnable callback) {
         boolean hover = bounds.contains(mouseX, mouseY);
+        if (g instanceof PlanGraphics) {
+            if (selected || hover) PlanSurface.button(g, bounds.x() + 2, bounds.y() + 2, bounds.width() - 4, bounds.height() - 4,
+                    selected ? Color.SELECTED.value() : Color.HOVER.value(), selected ? Color.ACTIVE_BORDER.value() : 0);
+            String visible = fit(label, bounds.width() - 9);
+            int ink = (selected ? Color.ACCENT : hover ? Color.TEXT : Color.MUTED).value();
+            int left = bounds.x() + (bounds.width() - font.width(visible)) / 2;
+            if (bounds.width() >= 61 && bounds.width() >= font.width(visible) + 25) {
+                PlanControlIcon icon = label.equals(net.minecraft.client.resources.language.I18n.get("rsi.plan.workspace.tree"))
+                        ? PlanControlIcon.TREE : label.equals(net.minecraft.client.resources.language.I18n.get("rsi.plan.workspace.embers"))
+                        ? PlanControlIcon.FIRE : PlanControlIcon.LIST;
+                left -= 7;
+                icon.paint(g, left + 5, bounds.y() + bounds.height() / 2, 10, ink);
+                left += 14;
+            }
+            PlanSurface.strong(g, font, visible, left, PlanUiDraw.textCenterY(font, bounds.y(), bounds.height()), ink);
+            actions.add(new Action(bounds, callback, null));
+            return;
+        }
         if (selected) {
             // 选中态微凸页签 + 底部强调线，与外侧凹槽清晰区分不重影
             PlanUiDraw.bevelButton(g, bounds.x(), bounds.y(), bounds.width(), bounds.height(),

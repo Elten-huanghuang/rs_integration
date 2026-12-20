@@ -15,18 +15,17 @@ public final class VoidUpgradeGhostIngredientHandler
                                                 ITypedIngredient<I> ingredient,
                                                 boolean doStart) {
         if (!(ingredient.getIngredient() instanceof ItemStack stack) || stack.isEmpty()) return List.of();
-        Rect2i area = screen.getGhostIngredientArea();
-        return List.of(new Target<>() {
-            @Override
-            public Rect2i getArea() {
-                return area;
-            }
+        return List.of(target(screen.getGhostIngredientArea(), screen::acceptGhostIngredient),
+                target(screen.getProbeArea(), screen::testStack), target(screen.getRuleArea(), screen::addStack));
+    }
 
-            @Override
-            public void accept(I value) {
-                if (value instanceof ItemStack dropped) screen.acceptGhostIngredient(dropped.copy());
+    private static <I> Target<I> target(Rect2i area, java.util.function.Consumer<ItemStack> action) {
+        return new Target<>() {
+            @Override public Rect2i getArea() { return area; }
+            @Override public void accept(I value) {
+                if (value instanceof ItemStack dropped) action.accept(dropped.copy());
             }
-        });
+        };
     }
 
     @Override

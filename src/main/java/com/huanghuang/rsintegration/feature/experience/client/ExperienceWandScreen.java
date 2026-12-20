@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.feature.experience.client;
 
+import com.huanghuang.rsintegration.client.widget.WidgetHighlight;
 import com.huanghuang.rsintegration.client.ui.UiDraw;
 import com.huanghuang.rsintegration.client.ui.UiRect;
 import com.huanghuang.rsintegration.core.RsiItems;
@@ -17,6 +18,13 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+import com.huanghuang.rsintegration.client.ui.ResonanceCanvas;
+import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
+import com.huanghuang.rsintegration.config.PlanUiConfig;
+import com.huanghuang.rsintegration.config.CraftingUiTheme;
+import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
+import com.huanghuang.rsintegration.crafting.ui.PlanControlIcon;
+import com.huanghuang.rsintegration.feature.experience.ExperienceFluids;
 import net.minecraft.resources.ResourceLocation;
 import org.lwjgl.glfw.GLFW;
 
@@ -28,10 +36,16 @@ import java.util.function.Consumer;
 
 /** 静态液态经验主题；沿用原版控件的输入、焦点与键盘操作。 */
 public final class ExperienceWandScreen extends Screen {
-    private static final int PANEL_WIDTH = 360, PANEL_HEIGHT = 248;
-    private static final int TEXT = 0x334337, MUTED = 0x68796C, GREEN = 0x416A37, CYAN = 0x336B66, ERROR = 0xAA4A39;
-    private static final ResourceLocation LIQUID =
-            new ResourceLocation("rs_integration", "textures/block/experience_still.png");
+    private static final int PANEL_WIDTH = 502, PANEL_HEIGHT = 268;
+    private final ResonanceCanvas view = new ResonanceCanvas();
+    // Header uses the same first frame as the HTML mockup, without ticking a 3D item renderer.
+    private static final ResourceLocation WAND = ResourceLocation.fromNamespaceAndPath(
+            "rs_integration", "textures/item/resonant_experience_wand.png");
+    private String xp = "";
+    private float progress;
+    private int autoX, transferX;
+    private String network, buffer, level, equivalent;
+    private Component status;
 
     private StatePacket state;
     private Mode mode;
@@ -47,6 +61,7 @@ public final class ExperienceWandScreen extends Screen {
     public ExperienceWandScreen(StatePacket state) {
         super(RsiItems.RESONANT_EXPERIENCE_WAND.get().getDescription());
         this.state = state;
+        refreshValues();
         mode = state.settings().mode();
         mending = state.settings().mending();
         targetDraft = Integer.toString(state.settings().targetLevel());
@@ -56,6 +71,7 @@ public final class ExperienceWandScreen extends Screen {
     public void accept(StatePacket packet) {
         if (state.id().equals(packet.id()) && state.hand() == packet.hand()) {
             state = packet;
+            refreshValues();
             if (!dirty) mode = packet.settings().mode();
             updateButtons();
         }
@@ -63,47 +79,47 @@ public final class ExperienceWandScreen extends Screen {
 
     @Override
     protected void init() {
-        panel = UiRect.centered(width, height, Math.min(PANEL_WIDTH, width - 12), Math.min(PANEL_HEIGHT, height - 16));
-        overviewBottom = panel.y() + Math.max(76, panel.h() - 156);
-        int modeY = overviewBottom + 7;
-        targetY = modeY + 28;
-        manualY = targetY + 34;
+        view.resize(width, height, PANEL_WIDTH, PANEL_HEIGHT);
+        panel = UiRect.centered(view.width(), view.height(), PANEL_WIDTH, PANEL_HEIGHT);
+        overviewBottom = panel.y() + 92;
+        autoX = panel.x() + 22;
+        transferX = panel.x() + 268;
+        int modeY = panel.y() + 130;
+        targetY = modeY + 32;
+        manualY = modeY;
         footerY = panel.bottom() - 28;
         modeButtons.clear();
         actionButtons.clear();
 
         Mode[] modes = Mode.values();
-        int modeW = (panel.w() - 24) / modes.length;
+        int modeW = 216 / modes.length;
         for (Mode candidate : modes) {
             int i = candidate.ordinal();
-            int bx = panel.x() + 12 + i * modeW;
-            int bw = i == modes.length - 1 ? panel.right() - 12 - bx : modeW;
+            int bx = autoX + i * modeW;
+            int bw = modeW - 2;
             WandButton btn = new WandButton(bx, modeY, bw, 22, modeName(candidate), unused -> {
                 mode = candidate;
                 dirty = true;
                 send(Action.SAVE);
                 updateButtons();
-            }, GREEN, Icon.NONE);
+            }, Color.TEXT, Icon.NONE);
             btn.setTooltip(Tooltip.create(text("mode." + candidate.name().toLowerCase(Locale.ROOT) + ".tip")));
             modeButtons.add(addRenderableWidget(btn));
         }
 
-        targetField = numberField(panel.x() + 100, targetY, panel.w() - 164, targetDraft, "target_label",
+        targetField = numberField(autoX + 93, targetY, 95, targetDraft, "target_label",
                 text("range", format(ExperiencePoints.MAX_LEVEL)), v -> targetDraft = v);
-        addRenderableWidget(new WandButton(panel.right() - 60, targetY, 22, 22,
-                text("decrease"), unused -> step(-1), GREEN, Icon.MINUS)).setTooltip(Tooltip.create(text("decrease")));
-        addRenderableWidget(new WandButton(panel.right() - 34, targetY, 22, 22,
-                text("increase"), unused -> step(1), GREEN, Icon.PLUS)).setTooltip(Tooltip.create(text("increase")));
-        manualField = numberField(panel.x() + 52, manualY, 56, manualDraft, "manual_label",
+        manualField = numberField(transferX + 93, manualY, 95, manualDraft, "manual_label",
                 text("manual_range", format(ExperiencePoints.MAX_LEVEL)), v -> manualDraft = v);
+        addSteppers(autoX, targetY, true);
+        addSteppers(transferX, manualY, false);
 
-        int actionW = (panel.w() - 132) / 2, half = (panel.w() - 28) / 2;
-        action("deposit", Action.STORE_LEVELS, panel.x() + 116, manualY, actionW, GREEN, Icon.DEPOSIT);
-        action("withdraw", Action.TAKE_LEVELS, panel.x() + 120 + actionW, manualY, panel.w() - 132 - actionW, CYAN, Icon.WITHDRAW);
-        action("store_all", Action.STORE_ALL, panel.x() + 12, manualY + 26, half, GREEN, Icon.DEPOSIT);
-        action("take_all", Action.TAKE_ALL, panel.x() + 16 + half, manualY + 26, panel.w() - 28 - half, CYAN, Icon.WITHDRAW);
+        action("deposit", Action.STORE_LEVELS, transferX, manualY + 32, 104, Color.READY, Icon.DEPOSIT);
+        action("withdraw", Action.TAKE_LEVELS, transferX + 110, manualY + 32, 104, Color.ACCENT, Icon.WITHDRAW);
+        action("store_all", Action.STORE_ALL, transferX, manualY + 62, 104, Color.READY, Icon.DEPOSIT);
+        action("take_all", Action.TAKE_ALL, transferX + 110, manualY + 62, 104, Color.ACCENT, Icon.WITHDRAW);
 
-        Checkbox checkbox = new Checkbox(panel.x() + 12, footerY, panel.w() - 100, 20, text("mending"), mending) {
+        Checkbox checkbox = new Checkbox(autoX, targetY + 31, 214, 20, text("mending"), mending) {
             @Override
             public void onPress() {
                 super.onPress();
@@ -115,22 +131,23 @@ public final class ExperienceWandScreen extends Screen {
             @Override
             public void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
                 int x = getX(), y = getY() + 4;
-                UiDraw.box(g, new UiRect(x, y, 24, 12), selected() ? 0xFF5A8248 : 0xFFA4B1A5,
-                        0xFF000000 | (isHoveredOrFocused() ? GREEN : 0x8B9E8D));
-                int thumb = x + (selected() ? 14 : 2);
-                g.fill(thumb, y + 2, thumb + 8, y + 10, 0xFFF3F6ED);
-                drawTrimmed(g, getMessage(), x + 31, getY() + 6, getWidth() - 31, TEXT);
+                int rail = x + getWidth() - 24;
+                PlanSurface.button(g, rail, y, 24, 12, selected() ? Color.READY.value() : Color.BORDER.value(),
+                        WidgetHighlight.visible(this) ? Color.ACCENT.value() : 0);
+                int thumb = rail + (selected() ? 14 : 2);
+                PlanSurface.button(g, thumb, y + 2, 8, 8, selected() ? Color.PANEL.value() : Color.TEXT.value(), 0);
+                drawTrimmed(g, getMessage(), x, getY() + 6, getWidth() - 31, Color.TEXT.value());
             }
         };
         checkbox.setTooltip(Tooltip.create(text("mending.tip")));
         addRenderableWidget(checkbox);
         addRenderableWidget(new WandButton(panel.right() - 76, footerY, 64, 20,
-                Component.translatable("gui.done"), unused -> onClose(), GREEN, Icon.NONE));
+                Component.translatable("gui.done"), unused -> onClose(), Color.PRIMARY, Icon.NONE));
         stopButton = addRenderableWidget(new WandButton(panel.right() - 54, panel.y() + 5, 18, 18,
-                text("stop"), unused -> send(Action.STOP), ERROR, Icon.STOP));
+                text("stop"), unused -> send(Action.STOP), Color.ERROR, Icon.STOP));
         stopButton.setTooltip(Tooltip.create(text("stop")));
         addRenderableWidget(new WandButton(panel.right() - 30, panel.y() + 5, 18, 18,
-                Component.translatable("gui.done"), unused -> onClose(), GREEN, Icon.CLOSE))
+                Component.translatable("gui.done"), unused -> onClose(), Color.TEXT, Icon.CLOSE))
                 .setTooltip(Tooltip.create(Component.translatable("gui.done")));
         setInitialFocus(targetField);
         updateButtons();
@@ -140,8 +157,6 @@ public final class ExperienceWandScreen extends Screen {
                                 Component tip, Consumer<String> onChange) {
         EditBox field = new EditBox(font, x + 7, y + 7, fieldWidth - 14, 10, text(label));
         field.setBordered(false);
-        field.setTextColor(TEXT);
-        field.setTextColorUneditable(MUTED);
         field.setMaxLength(9);
         field.setFilter(s -> s.isEmpty() || s.chars().allMatch(c -> c >= '0' && c <= '9'));
         field.setValue(value);
@@ -150,7 +165,7 @@ public final class ExperienceWandScreen extends Screen {
         return addRenderableWidget(field);
     }
 
-    private void action(String label, Action action, int x, int y, int buttonWidth, int accent, Icon icon) {
+    private void action(String label, Action action, int x, int y, int buttonWidth, Color accent, Icon icon) {
         var btn = new WandButton(x, y, buttonWidth, 22, text(label), unused -> send(action), accent, icon);
         String tipKey = switch (action) {
             case STORE_LEVELS -> "store_levels";
@@ -161,11 +176,19 @@ public final class ExperienceWandScreen extends Screen {
         actionButtons.add(addRenderableWidget(btn));
     }
 
-    private void step(int direction) {
-        int current = parse(targetDraft, 0);
-        if (current < 0) current = state.settings().targetLevel();
+    private void addSteppers(int x, int y, boolean target) {
+        addRenderableWidget(new WandButton(x + 67, y, 22, 22, text("decrease"),
+                unused -> step(target, -1), Color.TEXT, Icon.MINUS)).setTooltip(Tooltip.create(text("decrease")));
+        addRenderableWidget(new WandButton(x + 192, y, 22, 22, text("increase"),
+                unused -> step(target, 1), Color.TEXT, Icon.PLUS)).setTooltip(Tooltip.create(text("increase")));
+    }
+
+    private void step(boolean target, int direction) {
+        int min = target ? 0 : 1;
+        int current = parse(target ? targetDraft : manualDraft, min);
+        if (current < 0) current = target ? state.settings().targetLevel() : state.settings().manualLevels();
         int amount = hasControlDown() ? 1000 : hasShiftDown() ? 10 : 1;
-        targetField.setValue(Integer.toString(Math.max(0, Math.min(ExperiencePoints.MAX_LEVEL, current + direction * amount))));
+        (target ? targetField : manualField).setValue(Integer.toString(Math.max(min, Math.min(ExperiencePoints.MAX_LEVEL, current + direction * amount))));
     }
 
     private boolean valid() { return parse(targetDraft, 0) >= 0 && parse(manualDraft, 1) >= 0; }
@@ -192,8 +215,6 @@ public final class ExperienceWandScreen extends Screen {
         for (int i = 0; i < modeButtons.size(); i++) modeButtons.get(i).selected = modes[i] == mode;
         boolean canAct = ok && actionCooldown == 0 && !state.busy() && state.uncertainMb() == 0L;
         for (Button btn : actionButtons) btn.active = canAct;
-        if (targetField != null) targetField.setTextColor(parse(targetDraft, 0) < 0 ? ERROR : TEXT);
-        if (manualField != null) manualField.setTextColor(parse(manualDraft, 1) < 0 ? ERROR : TEXT);
         if (stopButton != null) { stopButton.visible = state.busy(); stopButton.active = actionCooldown == 0; }
     }
 
@@ -210,61 +231,85 @@ public final class ExperienceWandScreen extends Screen {
         if (++ticks % 20 == 0) send(Action.REFRESH);
     }
 
-    @Override
-    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        renderBackground(g);
-        g.fill(panel.x() + 3, panel.y() + 4, panel.right() + 3, panel.bottom() + 4, 0x60000000);
-        UiDraw.box(g, new UiRect(panel.x() - 1, panel.y() - 1, panel.w() + 2, panel.h() + 2), 0xFFDDE3DA, 0xFF788A79);
-        g.fill(panel.x(), panel.y(), panel.right(), panel.y() + 28, 0xFF2C3930);
-        g.fill(panel.x() + 1, panel.y(), panel.right() - 1, panel.y() + 1, 0xFF8DA47D);
-        g.fill(panel.x(), panel.y() + 27, panel.right(), panel.y() + 28, 0xFFAAC18C);
-        // 仅取液态经验贴图的首帧，界面不播放动画。
-        g.fill(panel.x() + 11, panel.y() + 6, panel.x() + 27, panel.y() + 22, 0xFF18261D);
-        g.blit(LIQUID, panel.x() + 13, panel.y() + 8, 12, 12, 0, 0, 16, 16, 16, 512);
-        g.fill(panel.x() + 13, panel.y() + 8, panel.x() + 25, panel.y() + 9, 0x66FFFFFF);
-        drawTrimmed(g, title, panel.x() + 35, panel.y() + 10, panel.w() - 96, 0xF0F6E9);
-
-        Component status = state.uncertainMb() > 0L ? text("uncertain", format(state.uncertainMb()))
+    private void refreshValues() {
+        network = state.networkMb() < 0 ? "--" : format(state.networkMb());
+        buffer = format(state.bufferedMb());
+        level = format(state.playerLevel());
+        var player = net.minecraft.client.Minecraft.getInstance().player;
+        progress = player == null ? 0 : Math.max(0, Math.min(1, player.experienceProgress));
+        long required = ExperiencePoints.toNextLevel(state.playerLevel());
+        xp = (long) (progress * (double) required) + " / " + required + " XP";
+        equivalent = state.networkMb() < 0 ? "" : "≈ " + format(state.networkMb() / ExperienceFluids.MILLIBUCKETS_PER_EXPERIENCE_POINT) + " XP";
+        status = state.uncertainMb() > 0L ? text("uncertain", format(state.uncertainMb()))
                 : !state.effective() ? text("other_wand")
                 : state.busy() ? text("busy")
                 : text(state.connected() ? "connected" : "disconnected");
-        int statusColor = state.uncertainMb() > 0L ? ERROR
-                : !state.effective() || !state.connected() ? 0x8E692E : state.busy() ? CYAN : GREEN;
-        g.fill(panel.x(), panel.y() + 28, panel.right(), overviewBottom, 0xFFEAF0E3);
-        g.fill(panel.x() + 12, panel.y() + 35, panel.x() + 16, panel.y() + 39, 0xFF000000 | statusColor);
-        drawTrimmed(g, status, panel.x() + 22, panel.y() + 33, panel.w() - 34, statusColor);
+    }
 
-        int colW = (panel.w() - 24) / 3, metricY = panel.y() + 47 + Math.max(0, overviewBottom - panel.y() - 76) / 3;
-        metric(g, "network_label", state.networkMb() < 0L ? "--" : format(state.networkMb()), panel.x() + 12, metricY, colW - 10, GREEN);
-        metric(g, "buffer_label", format(state.bufferedMb()), panel.x() + 12 + colW, metricY, colW - 10, CYAN);
-        metric(g, "current_label", format(state.playerLevel()), panel.x() + 12 + colW * 2, metricY, colW - 10, TEXT);
-        for (int i = 1; i < 3; i++) {
-            int sx = panel.x() + 6 + colW * i;
-            g.fill(sx, metricY, sx + 1, metricY + 23, 0xFFCCD8C4);
+    @Override
+    public void render(GuiGraphics source, int mouseX, int mouseY, float partialTick) {
+        renderBackground(source);
+        var canvas = view.graphics(source);
+        canvas.draw(source, g -> drawWand(g, canvas.hover(mouseX, true), canvas.hover(mouseY, false), partialTick));
+    }
+
+    private void drawWand(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        int x = panel.x(), y = panel.y();
+        PlanSurface.frame(g, x, y, panel.w(), panel.h(), Color.PANEL.value(), Color.NODE_BORDER.value());
+        int rim = PlanSurface.frameInset();
+        g.fill(x + rim, y + 29, panel.right() - rim, footerY - 7, Color.BACKGROUND.value());
+        PlanSurface.strong(g, font, title.getString(), x + 33, y + 10, Color.TEXT.value());
+        int statusColor = state.uncertainMb() > 0L ? Color.ERROR.value()
+                : !state.effective() || !state.connected() ? Color.WARNING.value() : state.busy() ? Color.ACCENT.value() : Color.READY.value();
+        int statusX = panel.right() - 64 - Math.min(font.width(status), 255);
+        PlanControlIcon.DISC.paint(g, statusX - 7, y + 14, 5, statusColor);
+        drawTrimmed(g, status, statusX, y + 10, 255, statusColor);
+
+        int row = y + 39;
+        PlanSurface.card(g, x + 10, row, 154, 53,
+                CraftingUiTheme.blend(Color.PANEL.value(), Color.READY.value(), 10),
+                CraftingUiTheme.blend(Color.BORDER.value(), Color.READY.value(), 28), false);
+        PlanSurface.card(g, x + 174, row, 154, 53, Color.SELECTED.value(), Color.ACTIVE_BORDER.value(), false);
+        PlanSurface.card(g, x + 338, row, 154, 53, Color.SURFACE.value(), Color.BORDER.value(), false);
+        metric(g, "current_label", level, x + 22, row + 8, 130, Color.READY.value());
+        metric(g, "network_label", network, x + 186, row + 8, 130, Color.ACCENT.value());
+        metric(g, "buffer_label", buffer, x + 350, row + 8, 130, Color.TEXT.value());
+        if (font.width(xp) + font.width(level) * 1.32F + 8 < 130) {
+            g.drawString(font, xp, x + 152 - font.width(xp), row + 24, Color.MUTED.value(), false);
         }
-        g.fill(panel.x() + 12, overviewBottom - 1, panel.right() - 12, overviewBottom, 0xFFBCCCB1);
-        g.drawString(font, text("target_label"), panel.x() + 12, targetY + 7, TEXT, false);
-        g.fill(panel.x() + 12, manualY - 7, panel.right() - 12, manualY - 6, 0xFFB9C6B6);
-        g.drawString(font, text("quantity_label"), panel.x() + 12, manualY + 7, TEXT, false);
+        g.fill(x + 22, row + 41, x + 152, row + 44, Color.BORDER.value());
+        g.fill(x + 22, row + 41, x + 22 + Math.round(130 * progress), row + 44, Color.READY.value());
+        g.drawString(font, equivalent, x + 186, row + 37, Color.MUTED.value(), false);
+        drawTrimmed(g, modeName(mode), x + 350, row + 37, 130, mode == Mode.OFF ? Color.MUTED.value() : Color.READY.value());
+
+        int body = y + 102;
+        PlanSurface.card(g, x + 10, body, 236, 121, Color.PANEL.value(), Color.BORDER.value(), false);
+        PlanSurface.card(g, x + 256, body, 236, 121, Color.PANEL.value(), Color.BORDER.value(), false);
+        PlanSurface.strong(g, font, text("auto_title").getString(), autoX, body + 10, Color.TEXT.value());
+        String transfer = text("transfer_title").getString();
+        PlanSurface.strong(g, font, transfer, transferX, body + 10, Color.TEXT.value());
+        int hintWidth = 205 - font.width(transfer);
+        String hint = UiDraw.ellipsize(font, text("transfer_hint").getString(), hintWidth);
+        g.drawString(font, hint, transferX + 214 - font.width(hint), body + 10, Color.MUTED.value(), false);
+        drawTrimmed(g, text("target_label"), autoX, targetY + 7, 64, Color.TEXT.value());
+        drawTrimmed(g, text("manual_label"), transferX, manualY + 7, 64, Color.TEXT.value());
         fieldFrame(g, targetField, parse(targetDraft, 0) >= 0);
         fieldFrame(g, manualField, parse(manualDraft, 1) >= 0);
-        g.fill(panel.x(), footerY - 5, panel.right(), panel.bottom(), 0xFFCFD9CB);
-        g.fill(panel.x() + 12, footerY - 5, panel.right() - 12, footerY - 4, 0xFFB7C4B2);
+        g.drawString(font, "Shift  ±10      Ctrl  ±1000", x + 14, footerY + 6, Color.MUTED.value(), false);
+        g.flush();
+        g.blit(WAND, x + 10, y + 6, 16, 16, 0, 0, 64, 64, 64, 2048);
         super.render(g, mouseX, mouseY, partialTick);
-
-        if (new UiRect(panel.x() + 12, panel.y() + 29, panel.w() - 24, overviewBottom - panel.y() - 29).contains(mouseX, mouseY)) {
-            Component networkAmount = text("network_label").copy().append(": ")
-                    .append(state.networkMb() < 0L ? "?" : format(state.networkMb()));
-            Component bufferedAmount = text("buffer_label").copy().append(": ").append(format(state.bufferedMb()));
-            g.renderTooltip(font, List.of(status, networkAmount, bufferedAmount, text("level", format(state.playerLevel())))
+        if (mouseY >= y && mouseY < overviewBottom && mouseX >= x && mouseX < panel.right() - (mouseY < y + 29 ? 58 : 0)) {
+            g.renderTooltip(font, List.of(status, text("network_label").copy().append(": " + network),
+                    text("buffer_label").copy().append(": " + buffer), text("level", level))
                     .stream().map(Component::getVisualOrderText).toList(), mouseX, mouseY);
         }
     }
 
     private void metric(GuiGraphics g, String label, String value, int x, int y, int maxWidth, int color) {
-        drawTrimmed(g, text(label), x, y, maxWidth, MUTED);
+        drawTrimmed(g, text(label), x, y, maxWidth, Color.MUTED.value());
         // 保留 long 数量的所有位数，缩放只影响绘制，不把数值转成浮点数。
-        float scale = Math.min(1.0F, (float) maxWidth / Math.max(1, font.width(value)));
+        float scale = Math.min(1.32F, (float) maxWidth / Math.max(1, font.width(value)));
         g.pose().pushPose();
         g.pose().translate(x, y + 14 + font.lineHeight * (1.0F - scale) / 2.0F, 0);
         g.pose().scale(scale, scale, 1.0F);
@@ -277,16 +322,29 @@ public final class ExperienceWandScreen extends Screen {
     }
 
     private void fieldFrame(GuiGraphics g, EditBox field, boolean valid) {
-        int edge = !valid ? ERROR : field.isFocused() ? GREEN : 0x9DAC97;
-        UiDraw.box(g, fieldRect(field), 0xFFF5F7F0, 0xFF000000 | edge);
+        field.setTextColor(valid ? Color.TEXT.value() : Color.ERROR.value());
+        field.setTextColorUneditable(Color.MUTED.value());
+        int edge = !valid ? Color.ERROR.value() : field.isFocused() ? Color.ACCENT.value() : Color.BORDER.value();
+        UiRect r = fieldRect(field);
+        PlanSurface.button(g, r.x(), r.y(), r.w(), r.h(), Color.BACKGROUND.value(), edge);
     }
 
     private void drawTrimmed(GuiGraphics g, Component text, int x, int y, int maxWidth, int color) {
         g.drawString(font, UiDraw.ellipsize(font, text.getString(), maxWidth), x, y, color, false);
     }
 
+    @Override public boolean mouseDragged(double x, double y, int button, double dx, double dy) {
+        return super.mouseDragged(view.x(x), view.y(y), button, dx / view.scale(), dy / view.scale());
+    }
+
+    @Override public boolean mouseReleased(double x, double y, int button) {
+        return super.mouseReleased(view.x(x), view.y(y), button);
+    }
+
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        mouseX = view.x(mouseX);
+        mouseY = view.y(mouseY);
         // 无边框输入框的外壳也可点击，不要求精确点到文字区域。
         if (button == 0) {
             for (EditBox field : List.of(targetField, manualField)) {
@@ -335,11 +393,11 @@ public final class ExperienceWandScreen extends Screen {
     private enum Icon { NONE, MINUS, PLUS, CLOSE, STOP, DEPOSIT, WITHDRAW }
 
     private final class WandButton extends Button {
-        private final int accent;
+        private final Color accent;
         private final Icon icon;
         private boolean selected;
 
-        private WandButton(int x, int y, int width, int height, Component label, OnPress press, int accent, Icon icon) {
+        private WandButton(int x, int y, int width, int height, Component label, OnPress press, Color accent, Icon icon) {
             super(x, y, width, height, label, press, DEFAULT_NARRATION);
             this.accent = accent;
             this.icon = icon;
@@ -349,16 +407,16 @@ public final class ExperienceWandScreen extends Screen {
         protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
             int x = getX(), y = getY(), w = getWidth(), h = getHeight();
             boolean header = icon == Icon.CLOSE || icon == Icon.STOP;
-            boolean hovered = active && isHoveredOrFocused();
-            int ink = !active ? 0x8C978A : selected ? 0xF1F8E8 : header ? 0xDCE8D3 : accent;
-            if (!header) {
-                int edge = selected || hovered ? accent : 0xA9B8A1;
-                int fill = !active ? 0xD2DACE : selected ? accent : hovered ? 0xFCFFF6 : 0xEEF2E8;
-                UiDraw.box(g, new UiRect(x, y, w, h), 0xFF000000 | fill, 0xFF000000 | edge);
-                if (selected) g.fill(x + 3, y + h - 3, x + w - 3, y + h - 2, 0xFFB9DB85);
-                else if (active) g.fill(x + 1, y + 1, x + w - 1, y + 2, 0xFFFAFCF5);
-            } else if (hovered) {
-                g.fill(x, y, x + w, y + h, 0xFF526449);
+            boolean hovered = active && WidgetHighlight.visible(this);
+            boolean done = accent == Color.PRIMARY;
+            int ink = !active ? Color.DISABLED.value() : done ? PlanUiConfig.primaryText()
+                    : selected ? Color.ACCENT.value() : accent.value();
+            if (!header || hovered) {
+                int edge = hovered ? Color.TEXT.value() : done ? Color.PRIMARY_BORDER.value()
+                        : selected ? Color.ACCENT.value() : Color.BORDER.value();
+                int fill = !active ? Color.PANEL.value() : done ? Color.PRIMARY.value()
+                        : selected ? Color.SELECTED.value() : hovered ? Color.HOVER.value() : Color.BUTTON.value();
+                PlanSurface.button(g, x, y, w, h, fill, edge);
             }
             boolean onlyIcon = icon != Icon.NONE && icon != Icon.DEPOSIT && icon != Icon.WITHDRAW;
             if (onlyIcon) {
@@ -370,31 +428,23 @@ public final class ExperienceWandScreen extends Screen {
                 if (iconW > 0) drawIcon(g, contentX, y + h / 2 - 4, ink);
                 drawTrimmed(g, getMessage(), contentX + iconW, y + (h - 8) / 2, maxLabelW, ink);
             }
-            if (isFocused()) g.fill(x + 2, y + h - 2, x + w - 2, y + h - 1, 0xFF000000 | ink);
+            if (isFocused()) g.fill(x + 2, y + h - 2, x + w - 2, y + h - 1, ink);
         }
 
         private void drawIcon(GuiGraphics g, int x, int y, int color) {
-            int ink = 0xFF000000 | color;
+            int ink = color;
             switch (icon) {
-                case MINUS, PLUS -> {
-                    g.fill(x, y + 3, x + 9, y + 4, ink);
-                    if (icon == Icon.PLUS) g.fill(x + 4, y - 1, x + 5, y + 8, ink);
-                }
-                case CLOSE -> {
-                    for (int i = 0; i < 7; i++) {
-                        g.fill(x + i, y + i, x + i + 1, y + i + 1, ink);
-                        g.fill(x + 6 - i, y + i, x + 7 - i, y + i + 1, ink);
-                    }
-                }
-                case STOP -> g.fill(x + 1, y + 1, x + 8, y + 8, ink);
-                case DEPOSIT, WITHDRAW -> {
-                    boolean down = icon == Icon.DEPOSIT;
-                    g.fill(x + 4, y + 1, x + 5, y + 7, ink);
-                    for (int i = 0; i < 3; i++) {
-                        int row = y + (down ? 4 + i : 3 - i);
-                        g.fill(x + 2 + i, row, x + 7 - i, row + 1, ink);
-                    }
-                    g.fill(x + 1, y + (down ? 8 : -1), x + 8, y + (down ? 9 : 0), ink);
+                case MINUS -> PlanControlIcon.MINUS.paint(g, x + 4, y + 4, 9, ink);
+                case PLUS -> PlanControlIcon.PLUS.paint(g, x + 4, y + 4, 9, ink);
+                case CLOSE -> PlanControlIcon.CLOSE.paint(g, x + 4, y + 4, 10, ink);
+                case STOP -> PlanControlIcon.STOP.paint(g, x + 4, y + 4, 10, ink);
+                case DEPOSIT -> PlanControlIcon.DOWNLOAD.paint(g, x + 4, y + 4, 11, ink);
+                case WITHDRAW -> {
+                    g.pose().pushPose();
+                    g.pose().translate(x + 4, y + 4, 0);
+                    g.pose().scale(-1, -1, 1);
+                    PlanControlIcon.DOWNLOAD.paint(g, 0, 0, 11, ink);
+                    g.pose().popPose();
                 }
                 default -> { }
             }
