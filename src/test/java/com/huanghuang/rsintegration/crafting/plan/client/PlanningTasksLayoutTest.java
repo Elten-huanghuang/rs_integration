@@ -1,0 +1,72 @@
+package com.huanghuang.rsintegration.crafting.plan.client;
+
+import com.huanghuang.rsintegration.client.ui.UiRect;
+import com.huanghuang.rsintegration.client.ui.UiScroll;
+import com.huanghuang.rsintegration.crafting.ui.PlanBackgroundClient;
+import com.huanghuang.rsintegration.crafting.ui.PlanningProgressTracker;
+import com.huanghuang.rsintegration.testutil.BootstrapTest;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class PlanningTasksLayoutTest extends BootstrapTest {
+    @ParameterizedTest
+    @CsvSource({"510,316", "569,350", "570,316", "640,360", "742,413", "900,504", "1240,702"})
+    void gridAndActionsShareCoordinatesAfterScroll(int w, int h) {
+        UiRect panel = new UiRect(17, 24, w, h);
+        var l = PlanningTasksLayout.of(panel);
+        assertTrue(l.chip(0).x() >= panel.x());
+        assertTrue(l.chip(3).right() < l.search().x());
+        assertTrue(l.search().right() <= l.list().right());
+        assertTrue(l.list().right() < l.side().x());
+        assertEquals(panel.right(), l.side().right());
+        var scroll = new UiScroll();
+        scroll.setExtent(l.contentHeight(24), l.list().h());
+        scroll.ensureVisible(23 * l.stride(), l.rowHeight(), l.list().h());
+        var card = l.card(23, scroll.offset(), true);
+        assertEquals(l.list().bottom(), card.bottom());
+        var open = PlanningTasksLayout.open(card);
+        var cancel = PlanningTasksLayout.cancel(card);
+        var c = PlanningTasksLayout.Columns.of(card);
+        assertTrue(c.name() + 64 <= c.status());
+        assertTrue(c.status() + 64 <= c.steps());
+        assertTrue(c.steps() + 32 <= c.scope());
+        assertTrue(c.scope() + 44 <= open.x());
+        assertTrue(open.right() < cancel.x());
+        assertTrue(cancel.right() <= card.right());
+        assertEquals(23, l.rowAt(open.x(), open.y(), scroll.offset(), true, 24));
+        assertEquals(23, l.rowAt(cancel.right() - 0.1, cancel.bottom() - 0.1, scroll.offset(), true, 24));
+        assertEquals(-1, l.rowAt(l.list().right() - 1, cancel.y(), scroll.offset(), true, 24));
+        assertEquals(-1, l.rowAt(open.x(), card.y() - 0.1, scroll.offset(), true, 24));
+        assertEquals(-1, l.rowAt(open.x(), l.list().bottom(), scroll.offset(), true, 24));
+    }
+
+    @Test
+    void selectedPlanShowsActualOutputNotOnlyRepeatCount() {
+        var row = new PlanningTasksScreen.Row(21, "Iron", "test:iron", PlanningTasksScreen.Status.READY,
+                true, true, new ItemStack(Items.IRON_INGOT, 4), Integer.MAX_VALUE, 1, 0, "", "", "", 0);
+        assertEquals(4L * Integer.MAX_VALUE, PlanningTasksView.outputCount(row));
+    }
+
+    @Test
+    void pendingIconIsReadOnlyAndPreservesNbt() {
+        try {
+            var out = new ItemStack(Items.DIAMOND);
+            out.getOrCreateTag().putInt("variant", 3);
+            PlanBackgroundClient.startPreview(128, ResourceLocation.tryParse("test:gem"), null, out);
+            var snapshot = PlanBackgroundClient.pendingDisplay(128);
+            assertNotNull(snapshot);
+            assertTrue(ItemStack.isSameItemSameTags(out, snapshot.output()));
+            snapshot.output().getOrCreateTag().putInt("variant", 4);
+            assertTrue(ItemStack.isSameItemSameTags(out, PlanBackgroundClient.pendingDisplay(128).output()));
+        } finally {
+            PlanBackgroundClient.clear();
+            PlanningProgressTracker.clear();
+        }
+    }
+}
