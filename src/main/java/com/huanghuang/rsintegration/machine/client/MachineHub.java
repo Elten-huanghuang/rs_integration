@@ -1,6 +1,8 @@
 package com.huanghuang.rsintegration.machine.client;
 
 
+import com.huanghuang.rsintegration.client.ui.UiRect;
+import com.huanghuang.rsintegration.client.ui.UiScroll;
 import com.huanghuang.rsintegration.util.PinyinUtil;
 import com.huanghuang.rsintegration.config.ClientSyncedConfig;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
@@ -15,6 +17,8 @@ import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.fml.ModList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
@@ -41,6 +45,10 @@ public final class MachineHub {
     public enum State { HIDDEN, ANIMATING_IN, VISIBLE, ANIMATING_OUT }
 
     private static final long ANIM_DURATION_MS = 200;
+    static final int ROW_HEIGHT = 36;
+    static final int ROW_GAP = 3;
+    static final int LIST_TOP = 62;
+    private static final int LIST_INSETS = LIST_TOP + 7;
 
     // ── Singleton holder ──────────────────────────────────────────
 
@@ -73,9 +81,9 @@ public final class MachineHub {
     static boolean selected(int i) { return i == 4 ? INSTANCE.favoritesOnly : INSTANCE.stateTab == i; }
 
     static boolean clickFilter(double x, double y) {
-        int dx = (int)x - INSTANCE.hubX - 7;
-        int dy = (int)y - INSTANCE.hubY;
-        int width = INSTANCE.hubW - 14;
+        int dx = (int)x - INSTANCE.bounds.x() - 7;
+        int dy = (int)y - INSTANCE.bounds.y();
+        int width = INSTANCE.bounds.w() - 14;
         if (dy < 42 || dy >= 59 || dx < 0 || dx >= width) return false;
         int tab = ((dx + 1) * 5 - 1) / width;
         if (tab == 4) INSTANCE.favoritesOnly = !INSTANCE.favoritesOnly;
@@ -86,7 +94,7 @@ public final class MachineHub {
 
     private void updateMatches(boolean reset) {
         matching.clear();
-        java.util.Arrays.fill(totals, 0);
+        Arrays.fill(totals, 0);
         for (var info : filteredMachines) {
             boolean pinned = isFavorite(info);
             if (pinned) totals[4]++;
@@ -105,13 +113,14 @@ public final class MachineHub {
             filteredView.clear();
             filteredView.addAll(matching);
             hoveredIndex = favoriteHoveredIndex = -1;
-            if (reset) scrollOffset = 0;
+            if (reset) scroll.reset();
+            updateScrollExtent();
         }
     }
 
     private final List<BindingInfo> filteredView = new ArrayList<>();
     private String filterText = "";
-    private int scrollOffset;
+    private final UiScroll scroll = new UiScroll();
 
     // ── Drag state ─────────────────────────────────────────────────
     private int dragOffsetX, dragOffsetY;
@@ -119,8 +128,7 @@ public final class MachineHub {
     private int dragStartMouseX, dragStartMouseY;
     private int dragStartOffsetX, dragStartOffsetY;
 
-    // store last-rendered hub bounds for title-bar hit testing
-    private int hubX, hubY, hubW, hubH;
+    private UiRect bounds = UiRect.EMPTY;
 
     // Tooltip bleed guard — set while the Hub is rendering its own tooltips.
     // Kept static because it is cross-cutting (per-frame ephemeral, accessed
@@ -161,7 +169,7 @@ public final class MachineHub {
     public static List<BindingInfo> getMachines() { return INSTANCE.filteredView; }
     public static List<BindingInfo> getAllMachines() { return INSTANCE.machines; }
     static boolean isFavorite(BindingInfo info) {
-        return net.minecraftforge.fml.ModList.get().isLoaded("refinedstorage")
+        return ModList.get().isLoaded("refinedstorage")
                 ? MachinePreferenceClient.isFavorite(info) : isLocalFavorite(info);
     }
 
@@ -183,27 +191,40 @@ public final class MachineHub {
         return List.copyOf(result);
     }
     public static String getFilterText() { return INSTANCE.filterText; }
-    public static int getScrollOffset() { return INSTANCE.scrollOffset; }
-    public static void setScrollOffset(int off) { INSTANCE.scrollOffset = off; }
+    public static int getScrollOffset() { return INSTANCE.scroll.offset(); }
+    static UiScroll scroll() { return INSTANCE.scroll; }
+
+    private void updateScrollExtent() {
+        scroll.setExtent(filteredView.size() * ROW_HEIGHT - ROW_GAP, bounds.h() - LIST_INSETS);
+    }
+
+    /** JEI 在面板绘制前查询布局，不能依赖上一帧记录的命中区域。 */
+    static UiRect layout(int sw, int sh, int gridX, int gridY, int gridW) {
+        int right = sw - gridX - gridW;
+        int width = Math.min(Math.max(0, sw - 4), Mth.clamp(Math.max(gridX, right) - 8, 164, 242));
+        int rows = Mth.clamp((sh - LIST_INSETS - ROW_GAP) / ROW_HEIGHT, 1, 9);
+        int height = Math.min(Math.max(0, sh - 4), rows * ROW_HEIGHT - ROW_GAP + LIST_INSETS);
+        int x = right >= width + 6 ? gridX + gridW + 4 : gridX - width - 4;
+        return new UiRect(Mth.clamp(x + INSTANCE.dragOffsetX, 2, sw - width - 2),
+                Mth.clamp(gridY + INSTANCE.dragOffsetY, 2, sh - height - 2), width, height);
+    }
+
+    static int listHeight() { return Math.max(0, INSTANCE.bounds.h() - LIST_INSETS); }
 
     // ── Drag ───────────────────────────────────────────────────────
 
-    public static int getDragOffsetX() { return INSTANCE.dragOffsetX; }
-    public static int getDragOffsetY() { return INSTANCE.dragOffsetY; }
     public static boolean isDragging() { return INSTANCE.isDragging; }
-    public static void setHubBounds(int x, int y, int w, int h) {
-        INSTANCE.hubX = x; INSTANCE.hubY = y; INSTANCE.hubW = w; INSTANCE.hubH = h;
+    static void setHubBounds(UiRect bounds) {
+        INSTANCE.bounds = bounds;
+        INSTANCE.updateScrollExtent();
     }
-    public static boolean isWithinBounds(int mouseX, int mouseY) {
-        return mouseX >= INSTANCE.hubX && mouseX < INSTANCE.hubX + INSTANCE.hubW
-                && mouseY >= INSTANCE.hubY && mouseY < INSTANCE.hubY + INSTANCE.hubH;
+    public static boolean isWithinBounds(double mouseX, double mouseY) {
+        return INSTANCE.bounds.contains(mouseX, mouseY);
     }
 
     /** Start a drag from the title bar. */
     public static boolean tryStartDrag(double mouseX, double mouseY) {
-        int titleBottom = INSTANCE.hubY + 4 + 12 + 4;
-        if (mouseX >= INSTANCE.hubX && mouseX < INSTANCE.hubX + INSTANCE.hubW
-                && mouseY >= INSTANCE.hubY && mouseY < titleBottom) {
+        if (INSTANCE.bounds.top(20).contains(mouseX, mouseY)) {
             INSTANCE.isDragging = true;
             INSTANCE.dragStartMouseX = (int) mouseX;
             INSTANCE.dragStartMouseY = (int) mouseY;
@@ -224,23 +245,23 @@ public final class MachineHub {
 
     public static void appendFilterChar(char c) {
         INSTANCE.filterText += c;
-        INSTANCE.refilter();
+        INSTANCE.refilter(true);
     }
 
     public static void backspaceFilter() {
         if (INSTANCE.filterText.isEmpty()) return;
         INSTANCE.filterText = INSTANCE.filterText.substring(0, INSTANCE.filterText.length() - 1);
-        INSTANCE.refilter();
+        INSTANCE.refilter(true);
     }
 
     public static void clearFilter() {
         INSTANCE.stateTab = 0;
         INSTANCE.favoritesOnly = false;
         INSTANCE.filterText = "";
-        INSTANCE.refilter();
+        INSTANCE.refilter(true);
     }
 
-    private void refilter() {
+    private void refilter(boolean resetScroll) {
         filteredMachines.clear();
         if (filterText.isEmpty()) {
             filteredMachines.addAll(machines);
@@ -262,10 +283,8 @@ public final class MachineHub {
                 }
             }
         }
-        updateMatches(true);
-        scrollOffset = 0;
-        hoveredIndex = -1;
-        favoriteHoveredIndex = -1;
+        // 收藏和绑定同步只刷新数据；主动更换搜索条件或切页才回到列表开头。
+        updateMatches(resetScroll);
     }
 
     private static boolean matchesPinyin(String text, String lowerQuery) {
@@ -284,14 +303,14 @@ public final class MachineHub {
     public static void show(List<BindingInfo> list) {
         INSTANCE.machines.clear();
         INSTANCE.machines.addAll(list);
-        if (INSTANCE.state == State.VISIBLE) {
-            INSTANCE.refilter();
+        if (INSTANCE.state == State.VISIBLE || INSTANCE.state == State.ANIMATING_IN) {
+            INSTANCE.refilter(false);
             return;
         }
         INSTANCE.stateTab = 0;
         INSTANCE.favoritesOnly = false;
         INSTANCE.filterText = "";
-        INSTANCE.refilter();
+        INSTANCE.refilter(true);
         INSTANCE.state = State.ANIMATING_IN;
         INSTANCE.stateEnteredAt = System.currentTimeMillis();
         INSTANCE.animProgress = 0.001f;
@@ -310,7 +329,7 @@ public final class MachineHub {
     public static void refreshMachines() {
         INSTANCE.machines.clear();
         INSTANCE.machines.addAll(MachineEntryPolicy.selectableMachines());
-        INSTANCE.refilter();
+        INSTANCE.refilter(false);
         if (INSTANCE.machines.isEmpty() && INSTANCE.state != State.HIDDEN) {
             // There is no valid hub content left. Clear it now so the side
             // button and overlay stop rendering the removed machine during a
@@ -329,7 +348,7 @@ public final class MachineHub {
         INSTANCE.machines.removeIf(info -> info != null
                 && info.dim().equals(removed.dim())
                 && info.pos().equals(removed.pos()));
-        INSTANCE.refilter();
+        INSTANCE.refilter(false);
         if (INSTANCE.machines.isEmpty()) {
             hideImmediate();
         }
@@ -354,7 +373,8 @@ public final class MachineHub {
         INSTANCE.stateTab = 0;
         INSTANCE.favoritesOnly = false;
         INSTANCE.filterText = "";
-        INSTANCE.scrollOffset = 0;
+        INSTANCE.scroll.reset();
+        INSTANCE.bounds = UiRect.EMPTY;
         INSTANCE.hoveredIndex = -1;
         INSTANCE.favoriteHoveredIndex = -1;
         INSTANCE.closeButtonHovered = false;
@@ -405,10 +425,7 @@ public final class MachineHub {
                 long elapsed = System.currentTimeMillis() - INSTANCE.stateEnteredAt;
                 INSTANCE.animProgress = Mth.clamp(1f - (float) elapsed / ANIM_DURATION_MS, 0f, 1f);
                 if (INSTANCE.animProgress <= 0f) {
-                    INSTANCE.state = State.HIDDEN;
-                    INSTANCE.animProgress = 0f;
-                    INSTANCE.machines.clear();
-                    INSTANCE.hoveredIndex = -1;
+                    hideImmediate();
                 }
             }
             default -> {}

@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.machine.client;
 
+import com.huanghuang.rsintegration.client.input.GuiNavStack;
 import com.huanghuang.rsintegration.client.ui.UiDraw;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.machine.MachineInteractType;
@@ -12,12 +13,14 @@ import com.huanghuang.rsintegration.client.ClientTooltipGuard;
 import com.huanghuang.rsintegration.util.SharedText;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import net.minecraft.ChatFormatting;
+import org.lwjgl.glfw.GLFW;
 
 import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
 import com.huanghuang.rsintegration.crafting.ui.PlanGraphics;
@@ -25,7 +28,8 @@ import com.huanghuang.rsintegration.crafting.ui.PlanControlIcon;
 
 /** Docked, draggable terminal. Only visible cards resolve item models. */
 public final class MachineHubRenderer {
-    private static final int PADDING = 7, CELL_SIZE = 36, SLOT_SIZE = 33, FILTER_H = 16;
+    private static final int PADDING = 7, CELL_SIZE = MachineHub.ROW_HEIGHT,
+            SLOT_SIZE = CELL_SIZE - MachineHub.ROW_GAP, FILTER_H = 16;
     private static final PlanControlIcon[] FILTERS = { PlanControlIcon.GRID, PlanControlIcon.DOWNLOAD,
             PlanControlIcon.CLOCK, PlanControlIcon.CIRCLE_CHECK, PlanControlIcon.STAR_FILLED };
 
@@ -36,9 +40,9 @@ public final class MachineHubRenderer {
     private MachineHubRenderer() {}
 
     public static void registerGridOverlay() {
-        com.huanghuang.rsintegration.client.input.GuiNavStack.registerGridOverlayRenderer(event -> {
+        GuiNavStack.registerGridOverlayRenderer(event -> {
             if (!MachineHub.isVisible()) return;
-            if (!(event.getScreen() instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?> acs)) return;
+            if (!(event.getScreen() instanceof AbstractContainerScreen<?> acs)) return;
             render(event.getGuiGraphics(), acs.getGuiLeft(), acs.getGuiTop(),
                     acs.getXSize(), event.getMouseX(), event.getMouseY());
         });
@@ -59,28 +63,20 @@ public final class MachineHubRenderer {
         if (allMachines.isEmpty()) return -1;
 
         var font = Minecraft.getInstance().font;
-        int sw = Minecraft.getInstance().getWindow().getGuiScaledWidth();
-        int sh = Minecraft.getInstance().getWindow().getGuiScaledHeight();
-        int totalW = Math.min(242, Math.max(164, Math.max(gridX, sw - gridX - gridW) - 8));
-        int visibleGridH = Math.min(9, Math.max(1, (sh - 72) / CELL_SIZE)) * CELL_SIZE - 3;
-        int totalH = visibleGridH + 69;
-        int x = (sw - gridX - gridW >= totalW + 6 ? gridX + gridW + 4 : gridX - totalW - 4) + MachineHub.getDragOffsetX();
-        int y = gridY + MachineHub.getDragOffsetY();
-        if (x < 2) x = 2;
-        if (x + totalW > sw - 2) x = sw - totalW - 2;
-        if (y + totalH > sh - 2) y = sh - totalH - 2;
-        if (y < 2) y = 2;
+        var bounds = MachineHub.layout(g.guiWidth(), g.guiHeight(), gridX, gridY, gridW);
+        MachineHub.setHubBounds(bounds);
+        int x = bounds.x(), y = bounds.y(), totalW = bounds.w(), totalH = bounds.h();
+        int visibleGridH = MachineHub.listHeight();
 
         if (MachineHub.isDragging()) {
-            if (org.lwjgl.glfw.GLFW.glfwGetMouseButton(
+            if (GLFW.glfwGetMouseButton(
                     Minecraft.getInstance().getWindow().getWindow(),
-                    org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_LEFT) != org.lwjgl.glfw.GLFW.GLFW_PRESS) {
+                    GLFW.GLFW_MOUSE_BUTTON_LEFT) != GLFW.GLFW_PRESS) {
                 MachineHub.endDrag();
             } else {
                 MachineHub.updateDrag(mouseX, mouseY);
             }
         }
-        MachineHub.setHubBounds(x, y, totalW, totalH);
 
         float alpha = MachineHub.getAnimProgress();
         if (alpha <= 0f) { MachineHub.setHoveredIndex(-1); return -1; }
@@ -143,13 +139,9 @@ public final class MachineHubRenderer {
         g.drawString(font, countStr, filterX + filterW - countW - 5, filterY + 4, Color.ACCENT.value(), false);
 
         // ── Machine grid ─────────────────────────────────────────────
-        int gridY_ = y + 62;
-        int totalRowsHeight = machines.size() * CELL_SIZE - 3;
-        int maxScroll = Math.max(0, totalRowsHeight - visibleGridH);
-        int scrollOffset = MachineHub.getScrollOffset();
-        if (scrollOffset > maxScroll) scrollOffset = maxScroll;
-        if (scrollOffset < 0) scrollOffset = 0;
-        MachineHub.setScrollOffset(scrollOffset);
+        int gridY_ = y + MachineHub.LIST_TOP;
+        var scroll = MachineHub.scroll();
+        int scrollOffset = scroll.offset();
 
         int hovered = -1;
         // Clear stale hit target when the mouse leaves a machine slot.
@@ -264,12 +256,12 @@ public final class MachineHubRenderer {
         }
 
         // ── Scrollbar ────────────────────────────────────────────────
-        if (maxScroll > 0) {
+        if (scroll.canScroll()) {
             int sbX = x + totalW - 4;
             int sbTop = gridY_;
             int sbH = visibleGridH;
-            int thumbH = Math.max(16, sbH * sbH / totalRowsHeight);
-            int thumbY = sbTop + (int) ((long) scrollOffset * (sbH - thumbH) / maxScroll);
+            int thumbH = scroll.thumbHeight(sbH, 16);
+            int thumbY = scroll.thumbY(sbTop, sbH, thumbH);
             UiDraw.scrollRail(g, sbX, sbTop, 3, sbH, thumbY, thumbH, Color.BORDER.value(), Color.ACCENT.value());
         }
 

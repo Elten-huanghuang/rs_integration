@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.machine.client;
 
+import com.huanghuang.rsintegration.client.ui.UiRect;
 import com.huanghuang.rsintegration.client.widget.CreativeSideTab;
 import com.huanghuang.rsintegration.config.ClientSyncedConfig;
 import com.huanghuang.rsintegration.client.ClientTooltipGuard;
@@ -7,6 +8,7 @@ import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.network.binding.model.BindingInfo;
 import com.huanghuang.rsintegration.network.binding.MachineFavoritesSavedData;
 import com.huanghuang.rsintegration.util.SharedText;
+import com.refinedmods.refinedstorage.api.network.grid.GridType;
 import com.refinedmods.refinedstorage.screen.grid.GridScreen;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -46,6 +48,8 @@ public final class MachineFavoritesClient {
                 MachineFavoritesClient::onRender);
         MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGH,
                 MachineFavoritesClient::onMousePressed);
+        MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGHEST,
+                MachineFavoritesClient::onMouseScrolled);
     }
 
     public static boolean isFavorite(BindingInfo info) {
@@ -62,8 +66,20 @@ public final class MachineFavoritesClient {
         MachinePreferenceClient.requestFavoriteToggle(info);
     }
 
+    public static UiRect hubBounds(GridScreen screen) {
+        if (!MachineHub.isVisible() || screen.width <= 0 || screen.height <= 0
+                || screen.getXSize() <= 0 || screen.getGrid().getGridType() == GridType.PATTERN) {
+            return UiRect.EMPTY;
+        }
+        return MachineHub.layout(screen.width, screen.height, screen.getGuiLeft(),
+                screen.getGuiTop(), screen.getXSize());
+    }
+
     public static List<Rect2i> getJeiExtraAreas(GridScreen screen) {
-        if (MachineHub.isVisible()) return List.of();
+        if (MachineHub.isVisible()) {
+            var hub = hubBounds(screen);
+            return hub.isEmpty() ? List.of() : List.of(new Rect2i(hub.x(), hub.y(), hub.w(), hub.h()));
+        }
         DockLayout layout = layout(screen);
         if (layout.slots().isEmpty()) return List.of();
         int rows = (layout.slots().size() + layout.columns() - 1) / layout.columns();
@@ -98,6 +114,16 @@ public final class MachineFavoritesClient {
                     event.getMouseX(), event.getMouseY());
         } finally {
             graphics.pose().popPose();
+        }
+    }
+
+    static void onMouseScrolled(ScreenEvent.MouseScrolled.Pre event) {
+        if (!(event.getScreen() instanceof GridScreen screen) || !MachineHub.isVisible()) return;
+        var bounds = hubBounds(screen);
+        if (bounds.isEmpty()) return;
+        MachineHub.setHubBounds(bounds);
+        if (MachineHubInputHandler.mouseScrolled(event.getMouseX(), event.getMouseY(), event.getScrollDelta())) {
+            event.setCanceled(true);
         }
     }
 

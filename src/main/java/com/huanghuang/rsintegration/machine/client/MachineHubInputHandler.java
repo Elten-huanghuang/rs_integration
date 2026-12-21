@@ -31,7 +31,7 @@ public final class MachineHubInputHandler {
 
         // Only handle clicks within the hub panel bounds.
         // Clicks outside (e.g. grid interaction) pass through without closing the hub.
-        if (!MachineHub.isWithinBounds((int) mouseX, (int) mouseY)) {
+        if (!MachineHub.isWithinBounds(mouseX, mouseY)) {
             return false;
         }
 
@@ -178,10 +178,12 @@ public final class MachineHubInputHandler {
      */
     public static boolean mouseScrolled(double mouseX, double mouseY, double delta) {
         if (!MachineHub.isVisible()) return false;
-        if (!MachineHub.isWithinBounds((int) mouseX, (int) mouseY)) return false;
-        int newOffset = MachineHub.getScrollOffset() - (int) (delta * 36);
-        if (newOffset < 0) newOffset = 0;
-        MachineHub.setScrollOffset(newOffset);
+        if (!MachineHub.isWithinBounds(mouseX, mouseY)) return false;
+        if (MachineHub.scroll().wheel(delta, MachineHub.ROW_HEIGHT)) {
+            MachineHub.setHoveredIndex(-1);
+            MachineHub.setFavoriteHoveredIndex(-1);
+        }
+        // 列表滚到尽头后也不能让底下的 JEI 或终端接着翻页。
         return true;
     }
 
