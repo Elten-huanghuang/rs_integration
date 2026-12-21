@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.sophisticatedbackpacks;
 
+import com.google.gson.JsonParser;
 import com.huanghuang.rsintegration.storage.StorageDiagnosticCode;
 import com.huanghuang.rsintegration.storage.StorageOperationMode;
 import com.huanghuang.rsintegration.storage.StorageOperationResult;
@@ -14,10 +15,12 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.ForgeRegistry;
 import net.p3pp3rf1y.sophisticatedcore.api.IStorageWrapper;
@@ -25,6 +28,7 @@ import net.p3pp3rf1y.sophisticatedcore.common.gui.UpgradeContainerType;
 import net.p3pp3rf1y.sophisticatedcore.upgrades.ContentsFilterLogic;
 import net.p3pp3rf1y.sophisticatedcore.upgrades.FilterLogic;
 import net.p3pp3rf1y.sophisticatedcore.upgrades.IUpgradeCountLimitConfig;
+import net.p3pp3rf1y.sophisticatedcore.upgrades.UpgradeHandler;
 import net.p3pp3rf1y.sophisticatedcore.upgrades.magnet.MagnetUpgradeContainer;
 import net.p3pp3rf1y.sophisticatedcore.upgrades.magnet.MagnetUpgradeWrapper;
 import net.p3pp3rf1y.sophisticatedcore.upgrades.voiding.VoidUpgradeWrapper;
@@ -34,8 +38,10 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
+import java.io.InputStreamReader;
 import java.lang.reflect.Method;
 import java.lang.reflect.Field;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
@@ -46,9 +52,17 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 class RSMagnetUpgradeTest extends BootstrapTest {
-    private static synchronized RSMagnetUpgradeItem item() throws Exception {
-        ResourceLocation id = new ResourceLocation("rs_integration_test", "rs_magnet");
-        if (ForgeRegistries.ITEMS.getValue(id) instanceof RSMagnetUpgradeItem item) return item;
+    private static RSMagnetUpgradeItem item() throws Exception {
+        return registeredItem(new ResourceLocation("rs_integration_test", "rs_magnet"),
+                RSMagnetUpgradeItem.class,
+                () -> new RSMagnetUpgradeItem(() -> 5, () -> 16, mock(IUpgradeCountLimitConfig.class)));
+    }
+
+    private static synchronized <T extends Item> T registeredItem(
+            ResourceLocation id, Class<T> type, Supplier<T> factory) throws Exception {
+        if (ForgeRegistries.ITEMS.containsKey(id) && type.isInstance(ForgeRegistries.ITEMS.getValue(id))) {
+            return type.cast(ForgeRegistries.ITEMS.getValue(id));
+        }
         ForgeRegistry<Item> registry = (ForgeRegistry<Item>) ForgeRegistries.ITEMS;
         boolean locked = registry.isLocked();
         registry.unfreeze();
@@ -56,12 +70,72 @@ class RSMagnetUpgradeTest extends BootstrapTest {
             Method unfreeze = BuiltInRegistries.ITEM.getClass().getMethod("unfreeze");
             unfreeze.setAccessible(true);
             unfreeze.invoke(BuiltInRegistries.ITEM);
-            var item = new RSMagnetUpgradeItem(() -> 5, () -> 16, mock(IUpgradeCountLimitConfig.class));
+            T item = factory.get();
             registry.register(id, item);
             return item;
         } finally {
             BuiltInRegistries.ITEM.freeze();
             if (locked) registry.freeze();
+        }
+    }
+
+    @Nested
+    class UpgradeSlotValidationTest {
+        @Test
+        void noMixinBypassesNativeUpgradeSlotValidation() throws Exception {
+            try (var input = getClass().getClassLoader().getResourceAsStream("rs_integration.mixins.json")) {
+                assertNotNull(input);
+                var config = JsonParser.parseReader(new InputStreamReader(input, StandardCharsets.UTF_8))
+                        .getAsJsonObject();
+                for (String section : List.of("mixins", "client", "server")) {
+                    if (!config.has(section)) continue;
+                    for (var mixin : config.getAsJsonArray(section)) {
+                        assertNotEquals("sophisticatedbackpacks.StorageUpgradeSlotMixin", mixin.getAsString(),
+                                "升级槽必须保留精妙核心的类型、冲突和替换校验");
+                    }
+                }
+            }
+        }
+
+        @Test
+        void nativeUpgradeHandlerRejectsResonantSourceTankAndOrdinaryItems() throws Exception {
+            // 与共振魔源罐一样，使用 RSI 命名空间中的普通 BlockItem。
+            Item sourceTank = registeredItem(new ResourceLocation("rs_integration", "test_resonant_source_tank"),
+                    BlockItem.class, () -> new BlockItem(
+                            Blocks.AMETHYST_BLOCK, new Item.Properties()));
+            Item ordinaryItem = registeredItem(new ResourceLocation("rs_integration", "test_ordinary_item"),
+                    Item.class, () -> new Item(new Item.Properties()));
+            UpgradeHandler handler = upgradeHandler();
+
+            for (ItemStack stack : List.of(new ItemStack(sourceTank), new ItemStack(ordinaryItem),
+                    new ItemStack(Items.COBBLESTONE))) {
+                assertFalse(stack.isEmpty(), "测试物品栈不能为空：" + stack.getItem());
+                assertFalse(assertDoesNotThrow(() -> handler.isItemValid(0, stack)),
+                        "应拒绝非升级物品：" + stack.getItem());
+            }
+            assertTrue(handler.getStackInSlot(0).isEmpty());
+        }
+
+        @Test
+        void allFourRsUpgradesPassNativeItemTypeValidation() throws Exception {
+            IUpgradeCountLimitConfig limits = mock(IUpgradeCountLimitConfig.class);
+            List<Item> upgrades = List.of(item(),
+                    registeredItem(new ResourceLocation("rs_integration", "test_pickup_upgrade"),
+                            RSPickupUpgradeItem.class, () -> new RSPickupUpgradeItem(() -> 16, limits)),
+                    registeredItem(new ResourceLocation("rs_integration", "test_feeding_upgrade"),
+                            RSFeedingUpgradeItem.class, () -> new RSFeedingUpgradeItem(() -> 16, limits)),
+                    registeredItem(new ResourceLocation("rs_integration", "test_refill_upgrade"),
+                            RSRefillUpgradeItem.class, () -> new RSRefillUpgradeItem(() -> 16)));
+            UpgradeHandler handler = upgradeHandler();
+
+            for (Item upgrade : upgrades) {
+                assertTrue(handler.isItemValid(0, new ItemStack(upgrade)),
+                        upgrade.getClass().getSimpleName() + " 应由原生升级接口识别");
+            }
+        }
+
+        private UpgradeHandler upgradeHandler() {
+            return new UpgradeHandler(1, mock(IStorageWrapper.class), new CompoundTag(), () -> {}, () -> {});
         }
     }
 
