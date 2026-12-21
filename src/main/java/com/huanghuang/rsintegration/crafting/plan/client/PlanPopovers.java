@@ -30,6 +30,7 @@ import java.util.Locale;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
+import java.util.function.Predicate;
 
 /** Popover host for quantity, material sources, and machine selection (UiScroll-backed). */
 @OnlyIn(Dist.CLIENT)
@@ -61,12 +62,16 @@ public final class PlanPopovers {
     private int cursor = -1;
     private MachinePart part = MachinePart.CARD;
     private boolean revealMachine;
+    private Predicate<MachineCandidateView> supportsGui = candidate -> false;
     @Nullable private Consumer<MachineCandidateView> openCandidate;
     @Nullable private Runnable recheck;
 
     PlanPopovers(Actions actions) { this.actions = actions; }
 
-    void setOpenCandidate(Consumer<MachineCandidateView> callback) { openCandidate = callback; }
+    void setOpenCandidate(Predicate<MachineCandidateView> available, Consumer<MachineCandidateView> callback) {
+        supportsGui = available;
+        openCandidate = callback;
+    }
     void setRecheck(Runnable callback) { recheck = callback; }
     Kind currentKind() { return open; }
     boolean isOpen() { return open != Kind.NONE; }
@@ -125,7 +130,7 @@ public final class PlanPopovers {
             int start = Math.max(cursor, FIRST_MACHINE);
             cursor = Math.min(last, Math.max(FIRST_MACHINE, start + (key == GLFW.GLFW_KEY_PAGE_UP ? -rows : rows)));
         } else if (horizontal && row) {
-            int count = canOpenCandidate(view) ? PARTS.length : PARTS.length - 1;
+            int count = canOpenCandidate(view, cursor - FIRST_MACHINE) ? PARTS.length : PARTS.length - 1;
             part = PARTS[Math.floorMod(part.ordinal() + dir, count)];
         } else if (horizontal && machines && cursor >= 1) {
             cursor = 1 + Math.floorMod(cursor - 1 + dir, MODES.length);
@@ -236,8 +241,24 @@ public final class PlanPopovers {
         return view.canOpenMachine() && !view.calculating();
     }
 
-    private boolean canOpenCandidate(View view) {
-        return canOpenTarget(view) && openCandidate != null;
+    private boolean canOpenCandidate(View view, int index) {
+        return !view.calculating() && openCandidate != null && supportsGui.test(view.candidates().get(index));
+    }
+
+    static int modeCandidate(List<MachineCandidateView> candidates, MachineSelectionMode mode, int selected) {
+        if (mode == MachineSelectionMode.AUTO) return selected;
+        if (selected >= 0 && selected < candidates.size()) {
+            // 显式选中的机器不可用时，不能把「仅使用」悄悄切到另一台。
+            return mode == MachineSelectionMode.EXCLUSIVE && !ready(candidates.get(selected)) ? -1 : selected;
+        }
+        for (int i = 0; i < candidates.size(); i++) {
+            if (ready(candidates.get(i))) return i;
+        }
+        return -1;
+    }
+
+    private static boolean ready(MachineCandidateView candidate) {
+        return candidate.state() == MachineCandidateView.State.READY;
     }
 
     private void recheck(View view) {
@@ -253,18 +274,12 @@ public final class PlanPopovers {
             if (canOpenTarget(view)) { close(); actions.openMachine().run(); }
         } else if (index < FIRST_MACHINE) {
             MachineSelectionMode mode = MODES[index - 1];
-            int chosen = view.selectedMachine();
-            if (mode != MachineSelectionMode.AUTO && (chosen < 0 || chosen >= view.candidates().size())) {
-                chosen = -1;
-                for (int i = 0; i < view.candidates().size(); i++) {
-                    if (view.candidates().get(i).state() == MachineCandidateView.State.READY) { chosen = i; break; }
-                }
-            }
-            actions.selectMachine().accept(mode, chosen);
+            int chosen = modeCandidate(view.candidates(), mode, view.selectedMachine());
+            if (mode == MachineSelectionMode.AUTO || chosen >= 0) actions.selectMachine().accept(mode, chosen);
         } else if (index - FIRST_MACHINE < view.candidates().size()) {
             int candidate = index - FIRST_MACHINE;
             if (target == MachinePart.OPEN) {
-                if (canOpenCandidate(view)) {
+                if (canOpenCandidate(view, candidate)) {
                     close();
                     openCandidate.accept(view.candidates().get(candidate));
                 }
@@ -272,6 +287,7 @@ public final class PlanPopovers {
             }
             boolean exclusive = target == MachinePart.ONLY
                     || target == MachinePart.CARD && view.machineMode() == MachineSelectionMode.EXCLUSIVE;
+            if (exclusive && !ready(view.candidates().get(candidate))) return;
             actions.selectMachine().accept(exclusive ? MachineSelectionMode.EXCLUSIVE : MachineSelectionMode.PREFERRED, candidate);
         }
     }
@@ -519,7 +535,9 @@ public final class PlanPopovers {
                 Rect mr = machineModeButton(pop, mode);
                 boolean active = view.machineMode() == mode, hover = mr.contains(mx, my);
                 String key = "rsi.machine_candidate." + mode.name().toLowerCase(Locale.ROOT);
-                machineButton(g, font, mr, chrome.fit(I18n.get(key), mr.width() - 4), active, !view.calculating(), hover);
+                boolean enabled = !view.calculating() && (mode == MachineSelectionMode.AUTO
+                        || modeCandidate(view.candidates(), mode, view.selectedMachine()) >= 0);
+                machineButton(g, font, mr, chrome.fit(I18n.get(key), mr.width() - 4), active, enabled, hover);
                 focusRing(g, mr, mode.ordinal() + 1);
                 if (hover) tooltip = PlanTooltips.action(key, key + ".tip");
             }
@@ -599,7 +617,8 @@ public final class PlanPopovers {
             Rect br = machineAction(card, target);
             boolean hover = hovered && br.contains(mx, my);
             boolean open = target == MachinePart.OPEN;
-            boolean enabled = open ? canOpenCandidate(view) : !view.calculating();
+            boolean enabled = open ? canOpenCandidate(view, index)
+                    : !view.calculating() && (target != MachinePart.ONLY || ready(candidate));
             boolean active = selected && !open && (target == MachinePart.ONLY) == (view.machineMode() == MachineSelectionMode.EXCLUSIVE);
             String key = switch (target) {
                 case PREFER -> "rsi.machine_candidate.preferred";

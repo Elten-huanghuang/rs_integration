@@ -12,6 +12,7 @@ import net.minecraft.client.gui.screens.inventory.MerchantScreen;
 import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.inventory.MerchantContainer;
 import net.minecraft.world.item.trading.MerchantOffer;
+import net.minecraft.world.item.trading.MerchantOffers;
 import net.minecraftforge.event.TickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
@@ -77,14 +78,40 @@ public final class VillagerRestockClient {
         return Decision.MOVE;
     }
 
-    static boolean fits(Iterable<ItemStack> inventory, ItemStack result) {
-        int needed = result.getCount();
-        for (ItemStack stack : inventory) {
-            if (stack.isEmpty()) return true;
-            if (ItemStack.isSameItemSameTags(stack, result)) {
-                needed -= Math.max(0, stack.getMaxStackSize() - stack.getCount());
-                if (needed <= 0) return true;
+    // 一次快速移动会连续成交。只检查第一笔时，末笔可能被全额扣款却只放入部分产物。
+    static boolean fitsBatch(Iterable<ItemStack> inventory, MerchantOffers offers, int index,
+                             ItemStack first, ItemStack second) {
+        MerchantOffer offer = offers.get(index);
+        if (offer.getCostA().isEmpty() || offer.isOutOfStock()) return false;
+        ItemStack result = offer.getResult();
+        int limit = Math.min(64, result.getMaxStackSize());
+        if (result.isEmpty() || result.getCount() > limit) return false;
+        ItemStack a = first.copy(), b = second.copy();
+        int trades = 0;
+        int remaining = offer.getMaxUses() - offer.getUses();
+        // 原版每笔都重新匹配付款顺序，首行还可能匹配到其他同产物交易。
+        while (offer.take(a, b) || offer.take(b, a)) {
+            trades++;
+            if (index == 0) {
+                var next = offers.getRecipeFor(a, b, index);
+                if (next == null || next.isOutOfStock() || next == offer && trades >= remaining) {
+                    next = offers.getRecipeFor(b, a, index);
+                }
+                if (next != offer) {
+                    if (next != null && !next.isOutOfStock() && ItemStack.isSameItem(next.getResult(), result)) return false;
+                    break;
+                }
             }
+            if (trades >= remaining) break;
+        }
+        if (trades == 0) return false;
+        long needed = (long) result.getCount() * trades;
+        for (ItemStack stack : inventory) {
+            if (stack.isEmpty()) needed -= limit;
+            else if (result.isStackable() && ItemStack.isSameItemSameTags(stack, result)) {
+                needed -= Math.max(0, limit - stack.getCount());
+            }
+            if (needed <= 0) return true;
         }
         return false;
     }
@@ -103,7 +130,7 @@ public final class VillagerRestockClient {
         }
         ItemStack result = menu.getSlot(2).getItem();
         Decision decision = decide(selectedOffer, container.getActiveOffer(), result, submitted);
-        if (decision == Decision.STOP || !fits(mc.player.getInventory().items, selectedOffer.getResult())) {
+        if (decision == Decision.STOP) {
             stop();
             return;
         }
@@ -111,7 +138,11 @@ public final class VillagerRestockClient {
             submitted = false;
             return;
         }
-        // Vanilla consumes a whole batch in one shift-click. Never retry a stale output.
+        if (!fitsBatch(mc.player.getInventory().items, menu.getOffers(), selectedIndex,
+                menu.getSlot(0).getItem(), menu.getSlot(1).getItem())) {
+            stop();
+            return;
+        }
         submitted = true;
         mc.gameMode.handleInventoryMouseClick(menu.containerId, 2, 0, ClickType.QUICK_MOVE, mc.player);
     }

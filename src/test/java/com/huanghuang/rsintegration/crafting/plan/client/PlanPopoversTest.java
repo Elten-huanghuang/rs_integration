@@ -19,10 +19,11 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.lwjgl.glfw.GLFW.*;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class PlanPopoversTest {
     private final PlanWorkspaceLayout small = PlanWorkspaceLayout.create(320, 240, true, 240);
-    private final List<MachineCandidateView> candidates = Collections.nCopies(12, mock(MachineCandidateView.class));
+    private final List<MachineCandidateView> candidates = Collections.nCopies(12, machine(MachineCandidateView.State.READY));
     private final List<Map.Entry<MachineSelectionMode, Integer>> choices = new ArrayList<>();
     private final List<Integer> quantities = new ArrayList<>();
     private final List<Source> sources = new ArrayList<>();
@@ -31,6 +32,12 @@ class PlanPopoversTest {
     private final PlanPopovers popovers = new PlanPopovers(new PlanPopovers.Actions(
             quantities::add, sources::add, () -> cycles++, () -> fail("Not the requested machine"),
             (mode, index) -> choices.add(Map.entry(mode, index))));
+
+    private static MachineCandidateView machine(MachineCandidateView.State state) {
+        var candidate = mock(MachineCandidateView.class);
+        when(candidate.state()).thenReturn(state);
+        return candidate;
+    }
 
     private View view(PlanWorkspaceLayout layout, Rect anchor, boolean calculating) {
         return new View(layout, anchor, MaterialSourceSelection.ALL, true, candidates,
@@ -94,7 +101,7 @@ class PlanPopoversTest {
     @Test void machineButtonsUseTheVisibleRowAndOpenWithoutAlteringRouting() {
         View view = view(small, small.header(), false);
         Font font = mock(Font.class);
-        popovers.setOpenCandidate(opened::add);
+        popovers.setOpenCandidate(candidate -> true, opened::add);
         show(Kind.MACHINES);
         Rect menu = popovers.bounds(view);
         int y = menu.y() + 77;
@@ -111,8 +118,54 @@ class PlanPopoversTest {
         assertFalse(popovers.isOpen());
     }
 
+    @Test void candidateGuiIsIndependentOfExecutionMachineForMouseAndKeyboard() {
+        var closed = machine(MachineCandidateView.State.READY);
+        var open = machine(MachineCandidateView.State.READY);
+        var font = mock(Font.class);
+        popovers.setOpenCandidate(candidate -> candidate == open, opened::add);
+        for (boolean anchorGui : List.of(false, true)) {
+            var view = new View(small, small.header(), MaterialSourceSelection.ALL, true, List.of(closed, open),
+                    MachineSelectionMode.AUTO, -1, false, anchorGui);
+            show(Kind.MACHINES);
+            Rect box = popovers.bounds(view);
+            popovers.click(view, font, box.right() - 36, box.y() + 77, 0);
+            assertTrue(popovers.isOpen());
+            popovers.click(view, font, box.right() - 36, box.y() + 114, 0);
+            assertFalse(popovers.isOpen());
+            show(Kind.MACHINES);
+            for (int key : new int[]{GLFW_KEY_END, GLFW_KEY_LEFT, GLFW_KEY_ENTER}) popovers.keyPressed(key, view);
+            assertFalse(popovers.isOpen());
+            assertEquals(List.of(open, open), opened);
+            opened.clear();
+        }
+    }
+
+    @Test void unavailableMachinesCannotCreateAnEmptyExclusiveRoute() {
+        var busy = machine(MachineCandidateView.State.TEMPORARY);
+        var incompatible = machine(MachineCandidateView.State.INCOMPATIBLE);
+        var view = new View(small, small.header(), MaterialSourceSelection.ALL, true, List.of(busy, incompatible),
+                MachineSelectionMode.AUTO, -1, false, false);
+        var font = mock(Font.class);
+        show(Kind.MACHINES);
+        Rect box = popovers.bounds(view);
+        popovers.click(view, font, box.right() - 30, box.y() + 36, 0);
+        popovers.click(view, font, box.right() - 76, box.y() + 77, 0);
+        for (int key : new int[]{GLFW_KEY_END, GLFW_KEY_RIGHT, GLFW_KEY_RIGHT, GLFW_KEY_ENTER}) {
+            popovers.keyPressed(key, view);
+        }
+        assertTrue(choices.isEmpty());
+        var refreshed = new View(small, small.header(), MaterialSourceSelection.ALL, true,
+                List.of(busy, machine(MachineCandidateView.State.READY)), MachineSelectionMode.AUTO, -1, false, false);
+        var pinned = new View(small, small.header(), MaterialSourceSelection.ALL, true,
+                refreshed.candidates(), MachineSelectionMode.PREFERRED, 0, false, false);
+        popovers.click(pinned, font, box.right() - 30, box.y() + 36, 0);
+        assertTrue(choices.isEmpty());
+        popovers.click(refreshed, font, box.right() - 30, box.y() + 36, 0);
+        assertEquals(List.of(Map.entry(MachineSelectionMode.EXCLUSIVE, 1)), choices);
+    }
+
     @Test void keyboardCanSelectTheLastMachineAndRecalculationLocksAllMachineActions() {
-        popovers.setOpenCandidate(opened::add);
+        popovers.setOpenCandidate(candidate -> true, opened::add);
         var recheck = new ArrayList<Boolean>();
         popovers.setRecheck(() -> recheck.add(true));
         show(Kind.MACHINES);

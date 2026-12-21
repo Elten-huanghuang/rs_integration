@@ -66,6 +66,9 @@ import com.huanghuang.rsintegration.crafting.ui.PlanningProgressOverlay;
 import com.huanghuang.rsintegration.crafting.ui.PlanningProgressTracker;
 import com.huanghuang.rsintegration.feature.ftbquests.QuestSubmissionRequestPacket;
 import com.huanghuang.rsintegration.feature.sidepanel.client.SidePanelJeiBridge;
+import com.huanghuang.rsintegration.machine.MachineStatusKey;
+import com.huanghuang.rsintegration.machine.client.MachineEntryPolicy;
+import com.huanghuang.rsintegration.machine.client.data.BindingCache;
 import com.huanghuang.rsintegration.network.machine.OpenBoundMachineGuiPacket;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.recipe.viewer.LongTravailCrownRecipes;
@@ -414,12 +417,7 @@ public final class CraftingPlanScreen extends Screen {
                         @Override public MachineSelectionMode mode() { return machineSelectionMode; }
                         @Override public int selectedIndex() { return selectedMachineIndex; }
                         @Override public void selectMode(MachineSelectionMode m) {
-                            int index = selectedMachineIndex;
-                            if (m != MachineSelectionMode.AUTO && index < 0) {
-                                var cs = plan.machineCandidates();
-                                for (int i = 0; i < cs.size(); i++) if (cs.get(i).state() == MachineCandidateView.State.READY) { index = i; break; }
-                            }
-                            setMachine(m, index);
+                            setMachine(m, PlanPopovers.modeCandidate(plan.machineCandidates(), m, selectedMachineIndex));
                         }
                         @Override public void selectCandidate(int i) {
                             setMachine(machineSelectionMode == MachineSelectionMode.AUTO
@@ -432,7 +430,7 @@ public final class CraftingPlanScreen extends Screen {
             detailsPanel.setBackAction(this::backToSelection);
             detailsPanel.setBeforeNavigate(this::rememberSelection);
             detailsPanel.setMachineShortcut(() -> togglePopover(Kind.MACHINES));
-            popovers.setOpenCandidate(this::openCandidate);
+            popovers.setOpenCandidate(this::canOpenMachine, this::openCandidate);
             popovers.setRecheck(this::refreshPlan);
         }
         addWidget(recipeCandidatePanel.searchBox());
@@ -595,6 +593,8 @@ public final class CraftingPlanScreen extends Screen {
 
     private void setMachine(MachineSelectionMode mode, int idx) {
         var candidates = plan.machineCandidates();
+        if (mode != MachineSelectionMode.AUTO && (idx < 0 || idx >= candidates.size())) return;
+        if (mode == MachineSelectionMode.EXCLUSIVE && candidates.get(idx).state() != MachineCandidateView.State.READY) return;
         edits.machine(machineSelectionMode, selectedMachineCandidate(), mode,
                 idx >= 0 && idx < candidates.size() ? candidates.get(idx) : null);
         machineSelectionMode = mode;
@@ -895,7 +895,7 @@ public final class CraftingPlanScreen extends Screen {
     }
 
     private void openCandidate(@Nullable MachineCandidateView sel) {
-        if (!canOpenExecutionMachine()) return;
+        if (!canOpenMachine(sel)) return;
         String dimStr = sel == null ? plan.executionDim() : sel.dimension();
         ResourceLocation dim = dimStr == null ? null : ResourceLocation.tryParse(dimStr);
         if (dim == null) return;
@@ -1406,7 +1406,21 @@ public final class CraftingPlanScreen extends Screen {
     }
 
     private boolean canOpenExecutionMachine() {
-        return plan.executionMachineSupportsGui() && plan.executionDim() != null && !responseRequests.calculating();
+        return canOpenMachine(machineSelectionMode == MachineSelectionMode.AUTO ? null : selectedMachineCandidate());
+    }
+
+    private boolean canOpenMachine(@Nullable MachineCandidateView candidate) {
+        if (responseRequests.calculating()) return false;
+        if (candidate == null || (candidate.dimension().equals(plan.executionDim())
+                && candidate.x() == plan.executionPosX() && candidate.y() == plan.executionPosY()
+                && candidate.z() == plan.executionPosZ())) {
+            return plan.executionMachineSupportsGui() && plan.executionDim() != null;
+        }
+        // 预览包中的 GUI 标记只描述原执行位置，其他行按各自的同步绑定判断。
+        ResourceLocation dim = ResourceLocation.tryParse(candidate.dimension());
+        if (dim == null) return false;
+        var key = new MachineStatusKey(dim, new BlockPos(candidate.x(), candidate.y(), candidate.z()));
+        return MachineEntryPolicy.isSelectable(BindingCache.getInstance().getByLocation(key));
     }
 
     private void inspectRecipe(PlanTreeNode n) {
