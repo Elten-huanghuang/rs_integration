@@ -314,20 +314,25 @@ public final class PureRecipePlanner {
             case STEP_LIMIT, SEARCH_LIMIT, TIME_LIMIT -> List.of();
         };
         PreviewTrace previewTrace = null;
-        if (buildPartialPreview && sources.isEmpty()
-                && (status == Status.UNRESOLVABLE || status == Status.TIME_LIMIT && search.preferredCuts == 0)
+        boolean canPreview = sources.isEmpty()
+                ? status == Status.UNRESOLVABLE || status == Status.TIME_LIMIT && search.preferredCuts == 0
+                : status == Status.UNRESOLVABLE && search.sawMissingInputFailure;
+        if (buildPartialPreview && canPreview
                 && !roots.isEmpty() && roots.stream().noneMatch(root -> root.slotBinding() != null)) {
             var diagnosticBudget = new DiagnosticBudget(search.limits.diagnosticMaxOperations());
+            // 搜索已结束。复用报价索引，从原始余额重新分配整棵缺料树，不继承失败分支的占用。
+            if (search.sourceBudget != null) search.sourceBudget.rollback(0);
             PartialPlanBuilder partialBuilder = new PartialPlanBuilder(
                     graph, preciseAvailable, maxSteps, activeRootOutputs,
                     status == Status.UNRESOLVABLE
                             ? () -> { search.checkBudget(); diagnosticBudget.run(); }
                             : diagnosticBudget,
-                    forcedRecipes, preferences, search.limits);
+                    forcedRecipes, preferences, search.limits, search.sourceBudget);
             try {
                 PartialTrace partial = partialBuilder.build(normalizedRoots);
                 if (!partial.missing().isEmpty()
-                        && (partialBuilder.usedRestockBoundary || partial.steps().size() >= resultSteps.size())) {
+                        && (!sources.isEmpty() || partialBuilder.usedRestockBoundary
+                        || partial.steps().size() >= resultSteps.size())) {
                     missing = previewMissing(partial.missing(), provenMissing);
                     resultSteps = partial.steps();
                     previewTrace = partial.trace();
@@ -3509,15 +3514,18 @@ public final class PureRecipePlanner {
         private final PlanningPreferences preferences;
         private final PurePlannerLimits limits;
         private final Map<MissingKey, IngredientRef> missing = new LinkedHashMap<>();
+        @Nullable private final FrozenMaterialBudget sourceBudget;
 
         private PartialPlanBuilder(ImmutableRecipeGraph graph,
                                    Map<MaterialRef, Long> available,
                                    int maxSteps, Set<MaterialRef> activeRootOutputs,
                                    Runnable budgetCheck,
                                    Map<ResourceLocation, ResourceLocation> forcedRecipes,
-                                   PlanningPreferences preferences, PurePlannerLimits limits) {
+                                   PlanningPreferences preferences, PurePlannerLimits limits,
+                                   @Nullable FrozenMaterialBudget sourceBudget) {
             this.graph = graph;
             this.baseStock = available;
+            this.sourceBudget = sourceBudget;
             this.limits = limits;
             this.maxSteps = Math.max(1, maxSteps);
             visiting.addAll(activeRootOutputs);
@@ -3598,9 +3606,24 @@ public final class PureRecipePlanner {
                     new PreviewTrace(inputs, boundaries, List.of()));
         }
 
+        private long consumeQuoted(IngredientRef ingredient, long remaining, List<PreviewDemand> demands) {
+            if (remaining == 0L || sourceBudget == null || ingredient.role() == DemandRole.CATALYST) return remaining;
+            var items = ingredient.alternatives().stream().map(MaterialRef::itemId).distinct().toList();
+            for (var material : sourceBudget.matching(ingredient, items, budgetCheck)) {
+                budgetCheck.run();
+                for (Share share : sourceBudget.take(material, remaining)) {
+                    demands.add(new PreviewDemand(material, share.count(), ingredient.role(), -1, false, share.source()));
+                    remaining -= share.count();
+                }
+                if (remaining == 0L) break;
+            }
+            return remaining;
+        }
+
         private boolean expand(IngredientRef ingredient, List<PreviewDemand> demands) {
             budgetCheck.run();
             long remaining = consumeAvailable(ingredient, demands);
+            remaining = consumeQuoted(ingredient, remaining, demands);
             if (remaining == 0L) return true;
             if (steps.size() >= maxSteps || visiting.size() >= limits.auxiliaryMaxDepth()) {
                 noteMissing(ingredient, remaining);
@@ -4034,7 +4057,12 @@ public final class PureRecipePlanner {
     }
 
     /** 只描述诊断展开，不证明执行分配；负序号表示未记录生产者。 */
-    public record PreviewDemand(MaterialRef material, long quantity, DemandRole role, int producer, boolean shortage) {
+    public record PreviewDemand(MaterialRef material, long quantity, DemandRole role, int producer, boolean shortage,
+                                @Nullable ResourceLocation extensionId) {
+        public PreviewDemand(MaterialRef material, long quantity, DemandRole role, int producer, boolean shortage) {
+            this(material, quantity, role, producer, shortage, null);
+        }
+
         public PreviewDemand(MaterialRef material, long quantity, DemandRole role, int producer) {
             this(material, quantity, role, producer, false);
         }
@@ -4046,6 +4074,16 @@ public final class PureRecipePlanner {
             inputs = inputs.stream().map(List::copyOf).toList();
             roots = roots == null ? null : List.copyOf(roots);
             rootSpecs = List.copyOf(rootSpecs);
+        }
+
+        public boolean hasExtensionAllocations() {
+            if (roots != null) {
+                for (var root : roots) if (root.extensionId() != null) return true;
+            }
+            for (var step : inputs) {
+                for (var input : step) if (input.extensionId() != null) return true;
+            }
+            return false;
         }
     }
 
