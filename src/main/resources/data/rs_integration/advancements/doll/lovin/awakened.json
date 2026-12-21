@@ -1,0 +1,19 @@
+{
+  "parent": "rs_integration:doll/lovin/recognition",
+  "conditions": [
+    { "type": "forge:mod_loaded", "modid": "yuusha" },
+    { "type": "rs_integration:lovin_active", "food": -4 }
+  ],
+  "display": {
+    "icon": { "item": "rs_integration:lovin_doll", "nbt": "{CustomModelData:71022}" },
+    "title": { "translate": "advancement.rs_integration.doll.lovin.awakened.title" },
+    "description": { "translate": "advancement.rs_integration.doll.lovin.awakened.description" },
+    "frame": "challenge",
+    "show_toast": true,
+    "announce_to_chat": false,
+    "hidden": true
+  },
+  "criteria": {
+    "unlocked": { "trigger": "minecraft:impossible" }
+  }
+}

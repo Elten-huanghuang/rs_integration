@@ -15,7 +15,7 @@ import java.util.List;
 public final class DiskTooltipFrame {
     private DiskTooltipFrame() {}
 
-    enum Artwork { NEBULA, RESONANCE, GUIXU, EXPERIENCE, FOOD, MANA, SOURCE, DIMENSION, VOID, FLUID_STORY }
+    enum Artwork { NEBULA, RESONANCE, GUIXU, EXPERIENCE, FOOD, MANA, SOURCE, DIMENSION, VOID, FLUID_STORY, LOVIN_STORY }
 
     record Theme(ResourceLocation background, int glowA, int glowB,
                  int borderA, int borderB, Artwork artwork) {}

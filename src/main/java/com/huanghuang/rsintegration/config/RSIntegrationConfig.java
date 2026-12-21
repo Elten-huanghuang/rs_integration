@@ -269,6 +269,8 @@ public final class RSIntegrationConfig {
     public static ForgeConfigSpec.DoubleValue JEI_NETWORK_OVERLAY_SCALE;
     public static ForgeConfigSpec.DoubleValue JEI_CRAFTING_SHORTAGE_OVERLAY_SCALE;
     public static ForgeConfigSpec.BooleanValue DOLL_CREATIVE_FLIGHT;
+    public static final ForgeConfigSpec.ConfigValue<String> LOVIN_MODE;
+    public static final LovinSettings LOVIN;
     public static ForgeConfigSpec.BooleanValue ENABLE_VILLAGER_TRADE_LOCK;
     public static ForgeConfigSpec.BooleanValue ENABLE_JEI_MARQUEE_SELECTION;
     public static ForgeConfigSpec.BooleanValue ENABLE_JEI_BOOKMARK_MARQUEE_SELECTION;
@@ -986,6 +988,10 @@ public final class RSIntegrationConfig {
                 .define("diagnosticVerboseLogging", false);
         c.pop();
 
+        c.push("lovin");
+        LOVIN_MODE = c.comment("Lovin 联动。auto 要求勇3专属蛆已注册且材料标签有效，off 完全停用。")
+                .define("mode", "auto", value -> "auto".equals(value) || "off".equals(value));
+        c.pop();
         COMMON_SPEC = c.build();
 
         //  SERVER: per-world tuning
@@ -997,6 +1003,7 @@ public final class RSIntegrationConfig {
         s.comment("晃晃玩偶").push("doll");
         DOLL_CREATIVE_FLIGHT = s.comment("完成「天空即为极限」并在功能头饰栏佩戴玩偶后，允许创造飞行。")
                 .define("enableCreativeFlight", true);
+        LOVIN = new LovinSettings(s);
         s.pop();
 
         s.comment("模组兼容").push("integrations");

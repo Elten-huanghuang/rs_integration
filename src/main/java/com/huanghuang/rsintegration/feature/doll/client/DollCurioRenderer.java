@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.feature.doll.client;
 
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.core.RsiItems;
+import com.huanghuang.rsintegration.feature.doll.DollCurioItem;
 import com.huanghuang.rsintegration.feature.doll.DollDisplayStyle;
 import com.huanghuang.rsintegration.feature.doll.DollLaughAnimation;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -33,15 +34,10 @@ public final class DollCurioRenderer implements ICurioRenderer {
                 .map(inventory -> inventory.getCurios().get(slot.identifier())).orElse(null);
         if (group == null) return true;
 
-        var renders = group.getRenders();
         for (int i = 0; i < slot.index(); i++) {
-            // 与 Curios 一致：外观物品优先，显示开关只控制功能槽。
-            ItemStack visible = group.getCosmeticStacks().getStackInSlot(i);
-            if (visible.isEmpty()) {
-                if (i >= renders.size() || !renders.get(i)) continue;
-                visible = group.getStacks().getStackInSlot(i);
-            }
-            if (visible.is(RsiItems.HUANG_LOVE_DOLL.get()) || visible.is(RsiItems.KK_DOLL.get())) return false;
+            ItemStack visible = DollCurioItem.visibleHead(group, i);
+            if (visible.is(RsiItems.HUANG_LOVE_DOLL.get()) || visible.is(RsiItems.KK_DOLL.get())
+                    || visible.is(RsiItems.LOVIN_DOLL.get())) return false;
         }
         return true;
     }
@@ -66,14 +62,21 @@ public final class DollCurioRenderer implements ICurioRenderer {
         poseStack.scale(HEAD_BASE_SCALE, HEAD_BASE_SCALE, HEAD_BASE_SCALE);
         poseStack.translate(-0.5F, 0.0F, -0.5F);
 
-        boolean huang = stack.is(RsiItems.HUANG_LOVE_DOLL.get());
-        float spread = huang && "head".equals(slotContext.identifier()) && !slotContext.cosmetic()
-                && RSIntegrationConfig.enabled(RSIntegrationConfig.CLIENT_SPEC, RSIntegrationConfig.DOLL_SHOW_WINGS)
-                ? DollFlightClient.spread(slotContext.entity().getId()) : -1F;
+        var skin = DollBlockEntityRenderer.skin(stack.getItem());
+        float spread = -1F;
+        if ("head".equals(slotContext.identifier()) && !slotContext.cosmetic()) {
+            int entityId = slotContext.entity().getId();
+            if (skin.equals(DollBlockEntityRenderer.HUANG_SKIN)
+                    && RSIntegrationConfig.enabled(RSIntegrationConfig.CLIENT_SPEC, RSIntegrationConfig.DOLL_SHOW_WINGS)) {
+                spread = DollFlightClient.spread(entityId);
+            } else if (skin.equals(DollBlockEntityRenderer.LOVIN_SKIN)
+                    && LovinClient.active() && LovinClient.showWing(entityId)) {
+                spread = 1F;
+            }
+        }
         DollBlockEntityRenderer.renderDoll(
                 poseStack, bufferSource, light, OverlayTexture.NO_OVERLAY,
-                style, DollLaughAnimation.Pose.IDLE, spread, ageInTicks,
-                huang ? DollBlockEntityRenderer.HUANG_SKIN : DollBlockEntityRenderer.KK_SKIN);
+                style, DollLaughAnimation.Pose.IDLE, spread, ageInTicks, skin);
         poseStack.popPose();
     }
 }

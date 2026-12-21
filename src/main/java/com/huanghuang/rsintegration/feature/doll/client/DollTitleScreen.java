@@ -121,7 +121,8 @@ final class DollTitleScreen extends Screen {
         @Override
         public void onPress() {
             State state = currentState.get();
-            if (state != null && choice.available(state.unlocked()) && choice != state.choice()) {
+            if (state != null && choice.available(state.unlocked())
+                    && (choice != state.choice() || (LovinClient.state().wearing() && DollTitle.TIERS.contains(choice)))) {
                 PacketRegistrar.sendToServer(new Select(choice));
             }
         }
