@@ -983,6 +983,81 @@ class DollBlockTest extends BootstrapTest {
             }
         }
 
+        @Test void dimensionChangeAndRespawnResyncAbilitiesEvenWhenServerMayflyRemainsTrue() {
+            ServerPlayer player = mock(ServerPlayer.class);
+            Abilities abilities = new Abilities();
+            when(player.getAbilities()).thenReturn(abilities);
+            when(player.isAlive()).thenReturn(true);
+            when(player.getScoreboardName()).thenReturn("Mika");
+            when(player.getPersistentData()).thenReturn(new CompoundTag());
+            MinecraftServer server = mock(MinecraftServer.class, RETURNS_DEEP_STUBS);
+            RsiTestKit.setField(player, "server", server);
+            Advancement elytra = mock(Advancement.class);
+            when(server.getAdvancements().getAdvancement(DollFlight.ELYTRA)).thenReturn(elytra);
+            PlayerAdvancements progress = mock(PlayerAdvancements.class, RETURNS_DEEP_STUBS);
+            when(player.getAdvancements()).thenReturn(progress);
+            when(progress.getOrStartProgress(elytra).isDone()).thenReturn(true);
+
+            ICuriosItemHandler handler = mock(ICuriosItemHandler.class);
+            var equipped = curiosSlots(List.of(new ItemStack(dollItem)), List.of(ItemStack.EMPTY));
+            var empty = curiosSlots(List.of(ItemStack.EMPTY), List.of(ItemStack.EMPTY));
+
+            ServerPlayer respawned = mock(ServerPlayer.class);
+            Abilities respawnedAbilities = new Abilities();
+            respawnedAbilities.mayfly = true;
+            when(respawned.getAbilities()).thenReturn(respawnedAbilities);
+            when(respawned.isAlive()).thenReturn(true);
+            RsiTestKit.setField(respawned, "server", server);
+            when(respawned.getAdvancements()).thenReturn(progress);
+
+            try (var curios = mockStatic(CuriosAccess.class);
+                 var api = mockStatic(CuriosApi.class);
+                 var network = mockStatic(PacketRegistrar.class);
+                 var flightSync = mockStatic(DollFlightSync.class)) {
+                curios.when(CuriosAccess::isPresent).thenReturn(true);
+                api.when(() -> CuriosApi.getCuriosInventory(player)).thenReturn(LazyOptional.of(() -> handler));
+                api.when(() -> CuriosApi.getCuriosInventory(respawned)).thenReturn(LazyOptional.of(() -> handler));
+                when(handler.getCurios()).thenReturn(Map.of("head", equipped));
+
+                // 初始佩戴授予飞行，调用一次 onUpdateAbilities。
+                DollPlayerSync.onPlayerTick(new TickEvent.PlayerTickEvent(TickEvent.Phase.END, player));
+                assertTrue(abilities.mayfly);
+                verify(player, times(1)).onUpdateAbilities();
+
+                // 跨维度 teleportTo 复用服务端 ServerPlayer，mayfly 仍为 true，仍须重发能力包同步新客户端实体。
+                DollPlayerSync.onDimensionChange(new PlayerEvent.PlayerChangedDimensionEvent(
+                        player, Level.OVERWORLD, Level.NETHER));
+                verify(player, times(2)).onUpdateAbilities();
+                flightSync.verify(() -> DollFlightSync.broadcast(player, DollFlightSync.State.EQUIPPED), times(2));
+
+                // 飞行中切维度同样重发能力包并保持 FLYING 状态广播。
+                abilities.flying = true;
+                DollPlayerSync.onDimensionChange(new PlayerEvent.PlayerChangedDimensionEvent(
+                        player, Level.NETHER, Level.END));
+                verify(player, times(3)).onUpdateAbilities();
+                flightSync.verify(() -> DollFlightSync.broadcast(player, DollFlightSync.State.FLYING), times(1));
+
+                // 摘下后切维度不会额外触发能力同步。
+                when(handler.getCurios()).thenReturn(Map.of("head", empty));
+                DollFlight.markEquipmentChanged(player);
+                DollPlayerSync.onPlayerTick(new TickEvent.PlayerTickEvent(TickEvent.Phase.END, player));
+                verify(player, times(4)).onUpdateAbilities();
+                DollPlayerSync.onDimensionChange(new PlayerEvent.PlayerChangedDimensionEvent(
+                        player, Level.END, Level.OVERWORLD));
+                verify(player, times(4)).onUpdateAbilities();
+
+                // 末地返回或重生时，即便服务端 mayfly 已提前为 true，仍须补发能力包。
+                when(handler.getCurios()).thenReturn(Map.of("head", equipped));
+                DollPlayerSync.onRespawn(new PlayerEvent.PlayerRespawnEvent(respawned, true));
+                verify(respawned, times(1)).onUpdateAbilities();
+                flightSync.verify(() -> DollFlightSync.broadcast(respawned, DollFlightSync.State.EQUIPPED), times(1));
+            } finally {
+                DollFlight.onLogout(new PlayerEvent.PlayerLoggedOutEvent(player));
+                DollTitles.onLogout(new PlayerEvent.PlayerLoggedOutEvent(player));
+                DollFlight.onLogout(new PlayerEvent.PlayerLoggedOutEvent(respawned));
+            }
+        }
+
         @Test void clientPreservesLocalFlightWhenExternalCurioClearsMayfly() {
             LocalPlayer local = mock(LocalPlayer.class);
             Level clientLevel = mock(Level.class);

@@ -100,7 +100,6 @@
     "sophisticatedbackpacks.RefillUpgradeWrapperMixin",
     "sophisticatedbackpacks.FeedingUpgradeWrapperMixin",
     "sophisticatedbackpacks.UpgradeHandlerMixin",
-    "sophisticatedbackpacks.StorageUpgradeSlotMixin",
     "sophisticatedbackpacks.StorageContainerMenuBaseMixin",
     "sophisticatedbackpacks.CompactingUpgradeWrapperMixin",
     "crockpot.CrockPotMenuMixin",

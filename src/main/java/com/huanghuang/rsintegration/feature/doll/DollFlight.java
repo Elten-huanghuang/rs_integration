@@ -172,7 +172,8 @@ public final class DollFlight {
                 DollFlightSync.send(player, player, state);
             }
         }
-        if (changed) player.onUpdateAbilities();
+        // 跨维度 teleportTo 等场景原版不会补发能力包，强制刷新且具备飞行资格时需重发以同步客户端。
+        if (changed || (force && state.hasWings())) player.onUpdateAbilities();
     }
 
     private static State resolve(ServerPlayer player, boolean curiosPresent, boolean flightEnabled,

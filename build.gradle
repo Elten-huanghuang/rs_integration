@@ -356,6 +356,8 @@ dependencies {
     testImplementation fg.deobf("local:beyonddimensions:1.20.1-forge-0.7.30")
     localTestMod('testImplementation', 'local:sophisticatedcore:1.20.1-1.2.55.975',
             'sophisticatedcore-1.20.1-1.2.55.975.jar')
+    localTestMod('testImplementation', 'local:sophisticatedbackpacks:1.20.1-3.23.15.1236',
+            'sophisticatedbackpacks-1.20.1-3.23.15.1236.jar')
     // 使用 Jade 11 的真实接口验证可选的坩埚状态显示。
     testImplementation fg.deobf("local:Jade:1.20.1-forge-11.11.1")
     // 原生沸腾配方会调用 Minecraft 方法，测试依赖必须实际完成名称映射。
