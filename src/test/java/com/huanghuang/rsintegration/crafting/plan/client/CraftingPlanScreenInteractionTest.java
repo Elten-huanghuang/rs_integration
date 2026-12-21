@@ -1,18 +1,26 @@
 package com.huanghuang.rsintegration.crafting.plan.client;
 
+import com.huanghuang.rsintegration.client.gui.CraftingThemeButton;
+import com.huanghuang.rsintegration.client.gui.style.TargetBanner;
 import com.huanghuang.rsintegration.client.gui.style.UiBackgroundRenderer;
 import com.huanghuang.rsintegration.client.recipe.screen.JeiCraftingPlanContext;
+import com.huanghuang.rsintegration.client.ui.UiScroll;
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.PlanStep;
+import com.huanghuang.rsintegration.crafting.plan.QuestSubmissionTargetIds;
 import com.huanghuang.rsintegration.crafting.tree.JeiSubtreeBuilder;
 import com.huanghuang.rsintegration.crafting.tree.PlanTreeLayout;
 import com.huanghuang.rsintegration.crafting.tree.PlanTreeModel;
 import com.huanghuang.rsintegration.crafting.ui.ClientPlanningPreferences;
+import com.huanghuang.rsintegration.crafting.ui.PlanBackgroundClient;
+import com.huanghuang.rsintegration.crafting.ui.PlanScreenHost;
 import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceLayout;
 import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceLayout.Rect;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.huanghuang.rsintegration.testutil.RsiTestKit;
+import com.mojang.blaze3d.platform.Window;
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.GameNarrator;
 import net.minecraft.client.Minecraft;
@@ -30,6 +38,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.lwjgl.glfw.GLFW;
 
 import java.nio.file.Path;
@@ -135,7 +144,7 @@ class CraftingPlanScreenInteractionTest extends BootstrapTest {
         screen.mouseReleased(x, y, button);
     }
 
-    @org.junit.jupiter.api.Test
+    @Test
     void materialScrollbarCapturesDragAndStopsOnRelease() {
         withClient(game -> {
             var screen = new CraftingPlanScreen(plan(true), 41, null, () -> fail("unexpected close"));
@@ -148,7 +157,7 @@ class CraftingPlanScreenInteractionTest extends BootstrapTest {
             PlanMaterialTable table = getField(screen, "materialTable");
             Rect rail = getField(table, "rail");
             assertTrue(rail.height() > 15);
-            com.huanghuang.rsintegration.client.ui.UiScroll scroll = getField(table, "scroller");
+            UiScroll scroll = getField(table, "scroller");
             scroll.setExtent(900, 120);
             int x = rail.x() + 5;
             assertTrue(screen.mouseClicked(x, rail.y() + 4, 0));
@@ -270,6 +279,95 @@ class CraftingPlanScreenInteractionTest extends BootstrapTest {
             Rect resized = render(screen, g);
             assertTrue(screen.mouseScrolled(resized.x() + 1, resized.y() + 3, 1));
             assertEquals(7, screen.buildOrderControls().currentRepeat());
+        });
+    }
+
+    @Test
+    void maxUsesSingleSubmissionCostForQuestsAndWholeQuoteForCrafting() {
+        withClient(game -> {
+            var iron = new ItemStack(Items.IRON_INGOT);
+            var materials = Map.of(IngredientKey.of(iron), new PlanResponse.Availability(9, 18));
+            var quote = new PlanResponse(true, "任务", iron, List.of(), materials, List.of(),
+                    QuestSubmissionTargetIds.of(1).toString(), "ftb_quest_submission", null, 0, 0, 0, List.of(), 2);
+            var screen = new CraftingPlanScreen(quote, 0, null, null);
+            screen.init(game, 640, 360);
+            assertEquals(2, screen.buildOrderControls().currentRepeat());
+            screen.buildOrderControls().applyMax().run();
+            assertEquals(2, screen.buildOrderControls().currentRepeat());
+
+            var craft = plan(true);
+            var batch = new PlanResponse(true, "", craft.targetResult(), craft.steps(), materials, List.of(),
+                    craft.recipeId(), null, null, 0, 0, 0, List.of(), 2);
+            screen = new CraftingPlanScreen(batch, 41, null, null);
+            screen.init(game, 640, 360);
+            screen.buildOrderControls().incQty().run();
+            screen.buildOrderControls().applyMax().run();
+            assertEquals(4, screen.buildOrderControls().currentRepeat());
+            var large = batch.withMaterialAvailability(Map.of(IngredientKey.of(iron),
+                    new PlanResponse.Availability(Long.MAX_VALUE, Long.MAX_VALUE - 1)));
+            assertEquals(1, PlanQuantityControls.estimateMaxCraftable(large, 64));
+        });
+    }
+
+    @Test
+    void previewRefreshKeepsUnsavedBannerEdits() {
+        withClient(game -> {
+            var screen = new CraftingPlanScreen(plan(true), 41, null, null);
+            screen.init(game, 640, 360);
+            var button = screen.children().stream().filter(CraftingThemeButton.class::isInstance)
+                    .map(CraftingThemeButton.class::cast).findFirst().orElseThrow();
+            var store = mock(TargetBanner.class);
+            when(store.saved()).thenReturn(TargetBanner.DEFAULT);
+            try (var banners = mockStatic(TargetBanner.class)) {
+                banners.when(() -> TargetBanner.forTarget(any())).thenReturn(store);
+                button.openBanner();
+                assertTrue(screen.mouseScrolled(20, 20, 1));
+                assertTrue(screen.acceptResponse(41, plan(true)));
+                assertNotNull(CraftingThemeButton.activeOverlay(screen));
+                assertDoesNotThrow(() -> verify(store, never()).save(any()));
+                assertTrue(screen.keyPressed(GLFW.GLFW_KEY_ENTER, 0, 0));
+                assertDoesNotThrow(() -> verify(store).save(argThat(style -> style.crop() == 45)));
+                assertNull(CraftingThemeButton.activeOverlay(screen));
+            }
+        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void openingPlanRequiresReleaseBeforeEnterCanSubmit(boolean hosted) {
+        withClient(game -> {
+            var quote = plan(true);
+            var window = mock(Window.class);
+            when(window.getWidth()).thenReturn(1280);
+            when(window.getHeight()).thenReturn(720);
+            when(window.getGuiScale()).thenReturn(2.0);
+            when(game.getWindow()).thenReturn(window);
+            var sent = mock(CraftingPlanScreen.RequestHandler.class);
+            int key = hosted ? GLFW.GLFW_KEY_KP_ENTER : GLFW.GLFW_KEY_ENTER;
+            try (var render = mockStatic(RenderSystem.class)) {
+                render.when(RenderSystem::isOnRenderThread).thenReturn(true);
+                PlanBackgroundClient.remember(41L, quote);
+                var list = new PlanningTasksScreen(null, id -> {
+                    var preview = new CraftingPlanScreen(quote, id, sent, () -> {});
+                    preview.init(game, 640, 360);
+                    if (hosted) {
+                        game.screen = mock(Screen.class, withSettings().extraInterfaces(PlanScreenHost.class));
+                        when(((PlanScreenHost) game.screen).rsi$planPage()).thenReturn(preview);
+                    } else game.screen = preview;
+                }, null);
+                list.init(game, 640, 360);
+                list.keyPressed(GLFW.GLFW_KEY_DOWN, 0, 0);
+                assertTrue(list.keyPressed(key, 0, 0));
+                var preview = CraftingPlanScreen.current();
+                assertNotNull(preview);
+                assertTrue(preview.keyPressed(key, 0, 0));
+                verifyNoInteractions(sent);
+                preview.keyReleased(key, 0, 0);
+                assertTrue(preview.keyPressed(key, 0, 0));
+                verify(sent).request(eq(false), anyLong(), anyMap(), anyMap(), any());
+            } finally {
+                PlanBackgroundClient.clear();
+            }
         });
     }
 

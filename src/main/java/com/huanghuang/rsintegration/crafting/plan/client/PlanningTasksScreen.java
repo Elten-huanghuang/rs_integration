@@ -767,7 +767,14 @@ public final class PlanningTasksScreen extends ControlCenterScreen {
                     return true;
                 }
                 if ((key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) && current >= 0 && getFocused() == null) {
-                    return open(filteredRows.get(current), null);
+                    Row row = filteredRows.get(current);
+                    if (!open(row, null)) return false;
+                    // 打开预览的同一次长按不能继续确认订单，独立窗口和监控内嵌页都适用。
+                    CraftingPlanScreen preview = CraftingPlanScreen.current();
+                    if (row.completed() && preview != null && preview.activeRequestId() == row.id()) {
+                        preview.suppressConfirmationUntilRelease(key);
+                    }
+                    return true;
                 }
             }
         }

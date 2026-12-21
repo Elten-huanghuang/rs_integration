@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.crafting.plan.client;
 
 import com.huanghuang.rsintegration.crafting.plan.PlanStep;
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
+import com.huanghuang.rsintegration.crafting.tree.PlanTreeLayout;
 import com.huanghuang.rsintegration.crafting.tree.PlanTreeNode;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.resources.ResourceLocation;
@@ -11,10 +12,41 @@ import net.minecraft.world.item.Items;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Set;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PlanNodeSelectionTest extends BootstrapTest {
+    @Test
+    void revealAndHighlightFollowOnlyTheSelectedOccurrence() {
+        var root = node(Items.CRAFTING_TABLE, null);
+        var first = node(Items.OAK_PLANKS, null);
+        var second = node(Items.OAK_PLANKS, null);
+        var log = node(Items.OAK_LOG, null);
+        first.children.add(node(Items.OAK_LOG, null));
+        second.children.add(log);
+        root.children.addAll(List.of(first, second));
+        var navigation = new PlanTreeNavigation(root, new PlanTreeLayout());
+
+        navigation.setAllExpanded(false);
+        assertTrue(root.expanded);
+        assertEquals(Set.of(root, second, log), navigation.highlight(second));
+        navigation.reveal(log);
+        assertTrue(second.expanded);
+        assertFalse(first.expanded);
+        assertFalse(navigation.allExpanded());
+        assertTrue(navigation.highlight(null).isEmpty());
+
+        navigation.toggleSameKey(first);
+        assertTrue(navigation.allExpanded());
+        navigation.toggleSameKey(second);
+        assertFalse(first.expanded);
+        assertFalse(second.expanded);
+    }
+
     @Test
     void changingVariantFollowsTheIngredientRatherThanAnUnrelatedSameItem() {
         PlanTreeNode before = node(Items.CRAFTING_TABLE, null);

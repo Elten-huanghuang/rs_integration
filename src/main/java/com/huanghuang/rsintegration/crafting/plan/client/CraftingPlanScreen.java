@@ -117,6 +117,10 @@ public final class CraftingPlanScreen extends Screen {
         return s instanceof PlanScreenHost h && h.rsi$planPage() instanceof CraftingPlanScreen p ? p : null;
     }
 
+    void suppressConfirmationUntilRelease(int key) {
+        heldConfirmationKeys.add(key);
+    }
+
     private PlanOrderBar orderBar;
     @Nullable private Rect machineAnchor;
     private String treeQuery = "", materialQuery = "";
@@ -146,6 +150,7 @@ public final class CraftingPlanScreen extends Screen {
 
     private PlanResponse plan, executionPreview;
     private PlanTreeModel treeModel;
+    private PlanTreeNavigation treeNavigation;
     private int currentRepeat = 1, selectedMachineIndex = -1, mouseX, mouseY;
     private MachineSelectionMode machineSelectionMode = MachineSelectionMode.AUTO;
     private final Path preferencesPath = ClientPlanningPreferences.preferencesPath();
@@ -339,19 +344,21 @@ public final class CraftingPlanScreen extends Screen {
         Set<PlanTreeModel.CollapseKey> collapsed = new LinkedHashSet<>();
         if (treeModel != null) PlanTreeModel.collectCollapsedNodes(treeModel.root, collapsed);
         treeModel = PlanTreeModel.from(plan);
-        stepCount = countCraftSteps(treeModel.root);
+        treeNavigation = new PlanTreeNavigation(treeModel.root, treeLayout);
+        stepCount = 0;
         if (autoFit) treeCameraInit = false;
         inventoryNodes.clear();
         Deque<PlanTreeNode> q = new ArrayDeque<>(); q.add(treeModel.root);
         while (!q.isEmpty()) {
             PlanTreeNode n = q.removeFirst();
             inventoryNodes.computeIfAbsent(n.key, k -> new ArrayList<>()).add(n);
-            if (n.step != null && !n.referenceOnly) candidateStepHistory.put(n.key, n.step);
+            if (n.step != null && !n.referenceOnly) {
+                stepCount++;
+                candidateStepHistory.put(n.key, n.step);
+            }
             q.addAll(n.children);
         }
         PlanTreeModel.applyCollapsedNodes(treeModel.root, collapsed);
-        lastFocus = null;
-        lastPath = Set.of();
         refreshShortages();
         JeiSubtreeBuilder.enrichCarousels(treeModel.root, materialDisplayLocks());
         recipePreview.clear();
@@ -431,10 +438,13 @@ public final class CraftingPlanScreen extends Screen {
         createRepeatCountInput(font);
         chrome = new PlanWorkspaceChrome(font);
         orderBar = new PlanOrderBar(font, chrome);
-        PlanWorkspaceLayout initL = PlanWorkspaceLayout.create(canvasWidth, canvasHeight, true, PlanUiConfig.panelWidth());
-        themeButton = addRenderableWidget(new CraftingThemeButton(initL.header().x() + 5, initL.header().y() + (initL.header().height() - CraftingThemeButton.SIZE) / 2, true));
+        // 预览回包会重建控件，复用按钮以保留尚未保存的横幅和主题草稿。
+        if (themeButton == null) {
+            themeButton = new CraftingThemeButton(0, 0, true);
+            detailsPanel.setBannerEditor(themeButton::openBanner);
+        }
+        addRenderableWidget(themeButton);
         themeButton.setWheelViewport(canvasWidth, canvasHeight);
-        detailsPanel.setBannerEditor(themeButton::openBanner);
 
         if (materialTable == null) {
             materialTable = new PlanMaterialTable(font, this::centerOnKey, (s, c) -> bookmarkMissingMaterial(s), this::bookmarkAllMissingMaterials);
@@ -1347,20 +1357,7 @@ public final class CraftingPlanScreen extends Screen {
     }
 
     private long estimateMaxCraftable() {
-        if (plan == null || plan.outcome().incomplete() || plan.executionBlocked() || currentRepeat <= 0) return 0L;
-        var mats = plan.materials();
-        if (mats == null || mats.isEmpty()) return repeatCountLimit();
-        long max = repeatCountLimit(); boolean saw = false;
-        for (var av : mats.values()) {
-            if (av.needed() <= 0L) continue;
-            saw = true;
-            // Quantities belong to the last server quote, even while a new input is being debounced.
-            double perOne = (double) av.needed() / Math.max(1, plan.repeatCount());
-            if (perOne <= 0.0) continue;
-            max = Math.min(max, (long) Math.floor(av.available() / perOne));
-            if (max <= 0L) return 0L;
-        }
-        return saw ? Math.max(0L, Math.min(max, repeatCountLimit())) : repeatCountLimit();
+        return PlanQuantityControls.estimateMaxCraftable(plan, repeatCountLimit());
     }
 
     private void togglePreparationMode() {
@@ -1390,8 +1387,6 @@ public final class CraftingPlanScreen extends Screen {
 
     private Set<PlanTreeNode> missingChain = Set.of();
     @Nullable private Camera beforeFilter;
-    @Nullable private PlanTreeNode lastFocus;
-    private Set<PlanTreeNode> lastPath = Set.of();
 
     private Camera captureCamera() {
         Set<PlanTreeModel.CollapseKey> folds = new LinkedHashSet<>();
@@ -1408,9 +1403,8 @@ public final class CraftingPlanScreen extends Screen {
         treePanY = camera.offsetY() + (treeContentTop + treeViewBottom) / 2.0;
         autoFit = camera.fit();
         treeCameraInit = !autoFit;
-        setAllExpanded(treeModel.root, true);
+        treeNavigation.setAllExpanded(true);
         PlanTreeModel.applyCollapsedNodes(treeModel.root, camera.collapsed());
-        treeLayout.markDirty();
     }
 
     private final Deque<Location> locations = new ArrayDeque<>();
@@ -1548,12 +1542,6 @@ public final class CraftingPlanScreen extends Screen {
         return true;
     }
 
-
-    private static int countCraftSteps(PlanTreeNode n) {
-        int c = n.step != null && !n.referenceOnly ? 1 : 0;
-        for (PlanTreeNode ch : n.children) c += countCraftSteps(ch);
-        return c;
-    }
 
     // ── Embers Pedestal Sheet ───────────────────────────────────
 
@@ -1697,16 +1685,12 @@ public final class CraftingPlanScreen extends Screen {
         treeRenderer.setFavorites(materialTable.favoriteKeys());
         treeRenderer.setInspectedNode(inspected); treeRenderer.setZoom(treeZoom); treeRenderer.setOnlyMissing(onlyMissingTree, missingChain);
 
-        boolean expanded = treeAllExpanded(treeModel.root);
+        boolean expanded = treeNavigation.allExpanded();
         boolean overOv = bar.contains(mx, my) || miniMap.contains(mx, my) || treeSearch.contains(mx, my)
                 || draggingCanvas || foldIndicatorAt(mx, my) != null;
         PlanTreeNode hovered = overOv ? null : nodeAt(mx, my);
         PlanTreeNode focus = hovered != null ? hovered : (onlyMissingTree ? null : inspected);
-        if (focus != lastFocus) {
-            lastFocus = focus;
-            lastPath = focus != null && focus != treeModel.root ? collectPathHighlight(treeModel.root, focus) : Set.of();
-        }
-        treeRenderer.setActivePathNodes(lastPath);
+        treeRenderer.setActivePathNodes(treeNavigation.highlight(focus));
 
         switch (shortcut(hovered, mx, my)) {
             case NONE -> captureHoveredNodeTip(hovered, mx, my);
@@ -1792,8 +1776,7 @@ public final class CraftingPlanScreen extends Screen {
         if (fit.contains(mouseX, mouseY)) setTip(PlanTooltips.action("rsi.plan.workspace.fit", "rsi.plan.tooltip.tree_fit", "rsi.plan.tooltip.shortcut_fit"));
         Rect fold = new Rect(fit.right() + 2, y, h, h);
         iconButton(g, fold, expanded ? PlanControlIcon.FOLD : PlanControlIcon.UNFOLD, !onlyMissingTree, () -> {
-            setAllExpanded(treeModel.root, !expanded);
-            treeLayout.markDirty();
+            treeNavigation.setAllExpanded(!expanded);
             fitTree();
         }, expanded ? "fold" : "unfold");
         if (fold.contains(mouseX, mouseY)) setTip(onlyMissingTree
@@ -1869,7 +1852,7 @@ public final class CraftingPlanScreen extends Screen {
         onlyMissingTree = on;
         if (on) {
             beforeFilter = captureCamera();
-            revealShortages();
+            treeNavigation.revealShortages(missingChain);
             fitTree();
         } else if (beforeFilter != null) {
             restoreCamera(beforeFilter);
@@ -1877,20 +1860,11 @@ public final class CraftingPlanScreen extends Screen {
         }
     }
 
-    private void revealShortages() {
-        for (PlanTreeNode n : missingChain) {
-            if (!n.expanded && !n.children.isEmpty()) {
-                n.expanded = true;
-                treeLayout.markDirty();
-            }
-        }
-    }
-
     private void refreshShortages() {
         missingChain = PlanMaterialTableModel.collectMissingChain(treeModel.root);
         if (onlyMissingTree) {
             if (missingChain.isEmpty()) filterTree(false);
-            else revealShortages();
+            else treeNavigation.revealShortages(missingChain);
         }
     }
 
@@ -1902,20 +1876,11 @@ public final class CraftingPlanScreen extends Screen {
         return step.modType() != null ? PlanRenderEngine.formatMachineLabel(step) : workspaceText("recursive_crafting").getString();
     }
 
-    private Set<PlanTreeNode> collectPathHighlight(PlanTreeNode root, PlanTreeNode focus) {
-        Set<PlanTreeNode> set = Collections.newSetFromMap(new IdentityHashMap<>());
-        List<PlanTreeNode> anc = new ArrayList<>();
-        if (findNodePath(root, focus, anc)) set.addAll(anc);
-        collectDescendants(focus, set);
-        return set;
-    }
-    private static void collectDescendants(PlanTreeNode n, Set<PlanTreeNode> out) { out.add(n); for (PlanTreeNode c : n.children) collectDescendants(c, out); }
-
     private void focusNodeInTree(@Nullable PlanTreeNode target) {
         if (target == null || treeModel == null) return;
         updateTreeViewport();
         autoFit = false;
-        if (revealNode(treeModel.root, target)) treeLayout.markDirty();
+        treeNavigation.reveal(target);
         treeLayout.setIconLod(treeZoom < iconThreshold());
         treeLayout.ensureLayout(treeModel.root);
         PlanTreeLayout.Box b = treeLayout.boxFor(target);
@@ -1950,7 +1915,7 @@ public final class CraftingPlanScreen extends Screen {
         if (!missingChain.contains(node)) filterTree(false);
         autoFit = false;
         switchView(false, false); detailsPanel.locate(node); layoutWorkspace(); updateTreeViewport();
-        if (revealNode(treeModel.root, node)) treeLayout.markDirty();
+        treeNavigation.reveal(node);
         if (magnify && treeZoom < iconThreshold()) treeZoom = 0.85;
         treeLayout.setIconLod(treeZoom < iconThreshold());
         treeLayout.ensureLayout(treeModel.root);
@@ -1964,21 +1929,6 @@ public final class CraftingPlanScreen extends Screen {
         treePanX = (treeViewLeft + treeViewRight) / 2.0 - (magnify ? b.centerX() : b.connectorX()) * treeZoom;
         treePanY = (treeContentTop + treeViewBottom) / 2.0 - (b.y() + (magnify ? vh : b.h()) / 2.0) * treeZoom;
         treeCameraInit = true;
-    }
-
-    private boolean revealNode(PlanTreeNode parent, PlanTreeNode target) {
-        List<PlanTreeNode> path = new ArrayList<>();
-        if (!findNodePath(parent, target, path)) return false;
-        boolean ch = false;
-        for (PlanTreeNode a : path) if (a != target && !a.expanded) { a.expanded = true; ch = true; }
-        return ch;
-    }
-    private boolean findNodePath(PlanTreeNode cur, PlanTreeNode target, List<PlanTreeNode> path) {
-        path.add(cur);
-        if (cur == target) return true;
-        for (PlanTreeNode c : cur.children) if (findNodePath(c, target, path)) return true;
-        path.remove(path.size() - 1);
-        return false;
     }
 
     private double computeFitZoom(double availW, double availH, int padH, double minLodZoom) {
@@ -2123,8 +2073,7 @@ public final class CraftingPlanScreen extends Screen {
     private void toggleCollapseSameKey(PlanTreeNode t) {
         if (t == treeModel.root || t.isLeaf()) return;
         PlanTreeLayout.Box before = treeLayout.boxFor(t);
-        setExpandedForKey(treeModel.root, t.key, !t.expanded);
-        treeLayout.markDirty();
+        treeNavigation.toggleSameKey(t);
         treeLayout.ensureLayout(treeModel.root);
         PlanTreeLayout.Box after = treeLayout.boxFor(t);
         if (before != null && after != null) {
@@ -2132,20 +2081,6 @@ public final class CraftingPlanScreen extends Screen {
             treePanY += (before.bottom() - after.bottom()) * treeZoom;
         }
     }
-    private static void setExpandedForKey(PlanTreeNode n, IngredientKey k, boolean exp) {
-        if (n.key.equals(k) && !n.isLeaf()) n.expanded = exp;
-        for (PlanTreeNode c : n.children) setExpandedForKey(c, k, exp);
-    }
-    private static boolean treeAllExpanded(PlanTreeNode n) {
-        if (!n.isLeaf() && n.depth != 0 && !n.expanded) return false;
-        for (PlanTreeNode c : n.children) if (!treeAllExpanded(c)) return false;
-        return true;
-    }
-    private static void setAllExpanded(PlanTreeNode n, boolean exp) {
-        if (!n.isLeaf() && (exp || n.depth != 0)) n.expanded = exp;
-        for (PlanTreeNode c : n.children) setAllExpanded(c, exp);
-    }
-
     @Nullable private PlanTreeNode foldIndicatorAt(double sx, double sy) {
         if (onlyMissingTree || !inTreeViewport(sx, sy) || sy < treeContentTop) return null;
         int lx = (int) Math.round((sx - treePanX) / treeZoom), ly = (int) Math.round((sy - treePanY) / treeZoom);
