@@ -1332,7 +1332,7 @@ public final class CraftPlanningApplicationService {
         FrozenPlanAssessment assessment = directTerminalPlan
                 ? FrozenPlanAssessment.FEASIBLE
                 : pureTerminal || dynamicTarget != null || pureSlotTarget
-                ? CraftPlanDecisionRules.assessSearchResult(precomputedPlan)
+                ? CraftPlanDecisionRules.assessSearchResult(precomputedPlan, planningSnapshot.bindingBlockedOutputIds())
                 : CraftPlanDecisionRules.assessFrozenPlan(planningSnapshot, projectedOverrides, demandTree,
                         precomputedPlan);
         if (recipe instanceof CraftingRecipe crafting && CraftTerminalSteps.hasUnfrozenTransform(crafting, indexedTarget)) {
@@ -1363,22 +1363,9 @@ public final class CraftPlanningApplicationService {
                     CraftFailureMessages.purePreviewDiagnostic(precomputedPlan)));
             return;
         }
-        if (!assessment.usable() && !timedOutMissingRoute) {
+        if (!assessment.previewable() && !timedOutMissingRoute) {
             var code = CraftFailureMessages.frozenPlanDiagnostic(assessment, demandTree, precomputedPlan);
             var diagnostic = IntegrationDiagnostic.error(code);
-            if (code == IntegrationDiagnosticCode.NO_BOUND_MACHINE
-                    && assessment == FrozenPlanAssessment.BINDING_BLOCKED_DEPENDENCY) {
-                var blockedMaterial = CraftPlanDecisionRules.firstBlockedMissingMaterial(
-                        precomputedPlan.missing(), planningSnapshot.bindingBlockedOutputIds());
-                if (blockedMaterial != null) {
-                    String machineType = planningSnapshot.blockedMachines().get(blockedMaterial);
-                    RsiCore.LOGGER.warn(
-                            "[RSI-plan] binding-blocked dependency recipe={} material={} machine={}",
-                            recipeId, blockedMaterial.itemId(), machineType == null ? "-" : machineType);
-                    diagnostic = IntegrationDiagnostic.bindingBlockedDependency(
-                            blockedMaterial.itemId(), machineType);
-                }
-            }
             if (code == IntegrationDiagnosticCode.UNSUPPORTED_RECIPE) {
                 CraftPlanResultDispatcher.logUnsupported(recipeId, assessment, demandTree, routedPlan, precomputedPlan);
                 CraftTerminalSteps.logFreezeRejection(recipe, recipeModType, clickedOutput, freezeDecision);
@@ -1400,7 +1387,8 @@ public final class CraftPlanningApplicationService {
         DirectMaterialAllocator.Result directRecursiveAllocation = !pureTerminal && dynamicTarget == null && !slotTarget && !cuttingBoard && effectiveOverrides.isEmpty()
                 ? DirectMaterialAllocator.allocateScaled(recursiveRecipeSpecs, available)
                 : new DirectMaterialAllocator.Result(false, List.of(), -1, 0);
-        boolean directRecursiveTerminalPlan = !pureTerminal && dynamicTarget == null && !slotTarget && !targetHasInputTransitions
+        boolean bindingBlocked = assessment == FrozenPlanAssessment.BINDING_BLOCKED_DEPENDENCY;
+        boolean directRecursiveTerminalPlan = !bindingBlocked && !pureTerminal && dynamicTarget == null && !slotTarget && !targetHasInputTransitions
                 && CraftIngredientPlanMath.useDirectTerminalPlan(
                 directRecursiveAllocation, recursiveRecipeSpecs, planTargetOutput);
 
@@ -1759,7 +1747,7 @@ public final class CraftPlanningApplicationService {
         if (timedOutMissingRoute) {
             modWarnings.add(Component.translatable("rsi.plan.failure.complexity_limit"));
         }
-        boolean blockingPrerequisiteFailure = false;
+        boolean blockingPrerequisiteFailure = bindingBlocked;
         // 标签候选没有库存时，目标卡优先显示计划实际生产的材料。
         Set<Item> plannedOutputs = new HashSet<>();
         for (PlanStep s : steps) {
@@ -2067,7 +2055,7 @@ public final class CraftPlanningApplicationService {
         boolean missingExecutionMachineType = requiresExecutionBinding && recipeModType != null
                 && !boundMachineTypes.contains(recipeModType.id());
         // 缺少机器绑定时可以预览，但不能确认执行。
-        if (missingExecutionBinding) feasible = false;
+        if (missingExecutionBinding || bindingBlocked) feasible = false;
 
         if (RsiCore.LOGGER.isDebugEnabled()) {
             long shortageCount = materials.values().stream().filter(a -> a.missingCount() > 0).count();
@@ -2095,16 +2083,9 @@ public final class CraftPlanningApplicationService {
         boolean nbtMismatch = false;
         if (!feasible) {
             nbtMismatch = CraftPlanDecisionRules.hasNbtMismatch(materials, itemAvailable);
-            boolean bindingBlocked = responsePurePlan != null
-                    && CraftPlanDecisionRules.allMissingRequireBlockedOutput(
-                            responsePurePlan.missing(),
-                    planningSnapshot.bindingBlockedOutputIds());
             if (allExecutionMachinesLeased) {
                 modWarnings.add(Component.translatable(
                         "rsi.plan.failure.machines_leased"));
-            } else if (bindingBlocked) {
-                modWarnings.add(Component.translatable(
-                        "rsi.plan.failure.no_bound_machine"));
             } else if (CraftPlanDecisionRules.hasCyclicPureFailure(responsePurePlan)) {
                 PureRecipePlanner.CycleTrace cycleTrace = responsePurePlan.cycleTrace();
                 Component cycleWarning = buildCycleWarning(cycleTrace);
@@ -2125,8 +2106,8 @@ public final class CraftPlanningApplicationService {
             } else if (nbtMismatch) {
                 modWarnings.add(Component.translatable(
                         "rsi.plan.failure.nbt_mismatch"));
-            } else if (!dedupedMissing.isEmpty() || materials.values().stream()
-                    .anyMatch(a -> a.missingCount() > 0)) {
+            } else if (!bindingBlocked && (!dedupedMissing.isEmpty() || materials.values().stream()
+                    .anyMatch(a -> a.missingCount() > 0))) {
                 modWarnings.add(Component.translatable(
                         "rsi.plan.failure.missing_materials"));
             } else if (missingExecutionBinding || missingExecutionMachineType) {
@@ -2167,9 +2148,14 @@ public final class CraftPlanningApplicationService {
                         noReadyMachine, cyclicPureFailure, nbtMismatch,
                         materialShortage, blockingPrerequisiteFailure);
         PlanOutcome outcome = outcomeResolution.outcome();
-        if (outcomeResolution.diagnostic() != null) {
+        if (outcomeResolution.diagnostic() != null
+                && !(bindingBlocked && outcomeResolution.diagnostic() == IntegrationDiagnosticCode.MISSING_MATERIALS)) {
             diagnostics.add(IntegrationDiagnostic.error(
                     outcomeResolution.diagnostic()));
+        }
+        if (bindingBlocked) {
+            diagnostics.addAll(CraftPlanDecisionRules.blockedDependencyDiagnostics(
+                    precomputedPlan.missing(), planningSnapshot.blockedMachines()));
         }
         if (materialShortage && routedPlan != null && responsePurePlan != null) {
             var coverage = routedPlan.coverage();

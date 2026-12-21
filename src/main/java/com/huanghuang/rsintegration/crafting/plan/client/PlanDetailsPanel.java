@@ -414,17 +414,25 @@ public final class PlanDetailsPanel {
 
         List<ConditionRow> conds = new ArrayList<>();
         Set<String> attached = new HashSet<>(), seen = new HashSet<>(), diagErrors = new HashSet<>();
+        Map<ResourceLocation, String> bindingMessages = new HashMap<>();
         boolean hasSpecCycle = false;
         for (Component s : unitemizedShortages) { String v = cleanMessage(s); if (!v.isEmpty()) attached.add(v); }
         if (plan != null && plan.diagnostics() != null) {
             for (IntegrationDiagnostic d : plan.diagnostics()) {
                 if (d.severity() == IntegrationDiagnostic.Severity.ERROR) {
                     String v = cleanMessage(d.clientMessage()); if (!v.isEmpty()) diagErrors.add(v);
+                    ResourceLocation material = d.blockedMaterial();
+                    if (material != null) bindingMessages.put(material, v);
                 }
             }
         }
         Set<ResourceLocation> stepRecipeIds = new HashSet<>();
         for (PlanTreeNode cur : allNodes) {
+            // 绑定提示由材料节点负责，库存补足后不再从原始诊断重复显示。
+            if (!bindingMessages.isEmpty() && cur.isLeaf()) {
+                String message = bindingMessages.get(BuiltInRegistries.ITEM.getKey(cur.key.item()));
+                if (message != null) attached.add(message);
+            }
             String name = cur.displayStack.getHoverName().getString();
             if (cur.step != null) { stepRecipeIds.add(cur.step.recipeId()); if (!cur.referenceOnly) steps.add(cur); }
             String nk = cur.step == null ? cur.key.toString() : cur.step.recipeId().toString();

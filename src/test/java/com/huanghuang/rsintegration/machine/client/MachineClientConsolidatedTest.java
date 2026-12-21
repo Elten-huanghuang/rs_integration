@@ -18,6 +18,7 @@ import net.minecraftforge.fml.ModList;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.lwjgl.glfw.GLFW;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -34,6 +35,27 @@ class MachineClientConsolidatedTest {
             MachineHub.hideImmediate();
             MachinePreferenceClient.clear();
             BindingCache.getInstance().clear();
+        }
+
+        @Test
+        void letterEFiltersMachinesAndEscapeStillClosesTheHub() {
+            MachineHub.show(List.of());
+            MachineHubInputHandler.keyPressed(GLFW.GLFW_KEY_E);
+            assertTrue(MachineHubInputHandler.charTyped('e', 0));
+            assertEquals("e", MachineHub.getFilterText());
+            assertTrue(MachineHubInputHandler.keyPressed(GLFW.GLFW_KEY_ESCAPE));
+            assertFalse(MachineHub.isVisible());
+        }
+
+        @Test
+        void localFavoritesSurviveClosingTheHubButNotLogout() {
+            var binding = new BindingInfo("example:terminal", ResourceLocation.parse("minecraft:overworld"),
+                    new BlockPos(7, 64, 9), "||block.example.gui", "Machine", null, null);
+            MachineHub.toggleLocalFavorite(binding);
+            MachineHub.hideImmediate();
+            assertTrue(MachineHub.isLocalFavorite(binding));
+            MachineHub.getInstance().onClientLogout(null);
+            assertFalse(MachineHub.isLocalFavorite(binding));
         }
 
         @Test

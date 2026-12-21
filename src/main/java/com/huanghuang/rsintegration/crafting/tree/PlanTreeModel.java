@@ -7,6 +7,7 @@ import com.huanghuang.rsintegration.crafting.plan.ParallelPlan;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.PlanStep;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
@@ -32,6 +33,7 @@ import java.util.Set;
 public final class PlanTreeModel {
     public final PlanTreeNode root;
     private final boolean truncated;
+    private final Map<ResourceLocation, Component> bindingWarnings = new HashMap<>();
 
     public PlanTreeModel(PlanTreeNode root) {
         this(root, false);
@@ -58,12 +60,33 @@ public final class PlanTreeModel {
 
     private static PlanTreeModel from(PlanResponse plan, TreeLimits limits) {
         BuildBudget budget = new BuildBudget(limits);
-        if (plan.graph() == null) return fromTrace(plan, budget);
-        PlanTreeModel model = fromGraph(plan, budget);
-        // 图节点的兄弟合并会改变成本展开的位置，整棵树建完后再标记。
-        markReferenceNodes(model.root);
-        attachRecipeOptions(model.root, plan.graph());
+        PlanTreeModel model = plan.graph() == null ? fromTrace(plan, budget) : fromGraph(plan, budget);
+        if (plan.graph() != null) {
+            // 图节点的兄弟合并会改变成本展开的位置，整棵树建完后再标记。
+            markReferenceNodes(model.root);
+            attachRecipeOptions(model.root, plan.graph());
+        }
+        for (var diagnostic : plan.diagnostics()) {
+            ResourceLocation id = diagnostic.blockedMaterial();
+            if (id != null) model.bindingWarnings.putIfAbsent(id, diagnostic.clientMessage());
+        }
+        if (!model.bindingWarnings.isEmpty()) model.attachBindingWarnings(model.root);
         return model;
+    }
+
+    private void attachBindingWarnings(PlanTreeNode node) {
+        updateBindingWarning(node);
+        for (var child : node.children) attachBindingWarnings(child);
+    }
+
+    /** 现货补足后不再需要这台机器，但固定预览仍须由服务端重算才能执行。 */
+    public boolean updateBindingWarning(PlanTreeNode node) {
+        if (bindingWarnings.isEmpty() || !node.isLeaf()) return false;
+        Component warning = bindingWarnings.get(BuiltInRegistries.ITEM.getKey(node.key.item()));
+        if (warning == null || node.prerequisiteBlocked == (node.missingCount > 0)) return false;
+        node.prerequisiteBlocked = node.missingCount > 0;
+        node.warnings = node.prerequisiteBlocked ? List.of(warning) : List.of();
+        return true;
     }
 
     private static void attachRecipeOptions(PlanTreeNode node, PlanGraphView graph) {

@@ -10,6 +10,7 @@ import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
 import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
 import com.huanghuang.rsintegration.crafting.planning.PlanningSnapshot;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
+import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnostic;
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
@@ -47,6 +48,10 @@ public final class CraftPlanDecisionRules {
         public boolean usable() {
             return this == FEASIBLE || this == PROVEN_INFEASIBLE;
         }
+
+        public boolean previewable() {
+            return usable() || this == BINDING_BLOCKED_DEPENDENCY;
+        }
     }
 
     /** 冻结失败时返回明确原因。 */
@@ -68,17 +73,15 @@ public final class CraftPlanDecisionRules {
         if (ineligible != null) return ineligible;
         if (result == null) return FrozenPlanAssessment.SEARCH_UNAVAILABLE;
         // 覆盖诊断不影响纯图已经求出的结论；缺料仍可展开，预算耗尽也保留本义。
-        if (result.feasibility() == PureRecipePlanner.Feasibility.INFEASIBLE
-                && isBindingBlockedShortage(result, snapshot.bindingBlockedOutputIds())) {
-            return FrozenPlanAssessment.BINDING_BLOCKED_DEPENDENCY;
-        }
-        return assessSearchResult(result);
+        return assessSearchResult(result, snapshot.bindingBlockedOutputIds());
     }
 
-    public static FrozenPlanAssessment assessSearchResult(PureRecipePlanner.Result result) {
+    public static FrozenPlanAssessment assessSearchResult(PureRecipePlanner.Result result,
+                                                          Set<ResourceLocation> blockedOutputIds) {
         return switch (result.feasibility()) {
             case FEASIBLE -> FrozenPlanAssessment.FEASIBLE;
-            case INFEASIBLE -> FrozenPlanAssessment.PROVEN_INFEASIBLE;
+            case INFEASIBLE -> isBindingBlockedShortage(result, blockedOutputIds)
+                    ? FrozenPlanAssessment.BINDING_BLOCKED_DEPENDENCY : FrozenPlanAssessment.PROVEN_INFEASIBLE;
             case UNKNOWN -> FrozenPlanAssessment.BUDGET_EXHAUSTED;
         };
     }
@@ -173,22 +176,15 @@ public final class CraftPlanDecisionRules {
                 blockedOutputIds.contains(material.itemId())));
     }
 
-    @Nullable
-    public static ImmutableRecipeGraph.MaterialRef firstBlockedMissingMaterial(
+    /** 已确认所有候选都被绑定条件挡住，每项需求只提示预览中展示的代表材料。 */
+    public static List<IntegrationDiagnostic> blockedDependencyDiagnostics(
             List<ImmutableRecipeGraph.IngredientRef> missing,
-            Set<ResourceLocation> blockedOutputIds) {
-        if (missing == null || missing.isEmpty() || blockedOutputIds == null
-                || blockedOutputIds.isEmpty()) {
-            return null;
-        }
-        for (ImmutableRecipeGraph.IngredientRef demand : missing) {
-            if (demand == null || demand.alternatives().isEmpty()) continue;
-            if (demand.alternatives().stream().allMatch(material ->
-                    blockedOutputIds.contains(material.itemId()))) {
-                return demand.alternatives().get(0);
-            }
-        }
-        return null;
+            Map<ImmutableRecipeGraph.MaterialRef, String> blockedMachines) {
+        return missing.stream()
+                .map(demand -> demand.alternatives().get(0))
+                .map(material -> IntegrationDiagnostic.bindingBlockedDependency(
+                        material.itemId(), blockedMachines.get(material)))
+                .distinct().toList();
     }
 
     public static boolean isBindingBlockedShortage(

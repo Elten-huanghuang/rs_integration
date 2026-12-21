@@ -134,7 +134,7 @@ public final class MachineHubInputHandler {
     public static boolean keyPressed(int keyCode) {
         if (!MachineHub.isVisible()) return false;
 
-        if (keyCode == GLFW.GLFW_KEY_ESCAPE || keyCode == GLFW.GLFW_KEY_E) {
+        if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
             MachineHub.hideImmediate();
             return true;
         }

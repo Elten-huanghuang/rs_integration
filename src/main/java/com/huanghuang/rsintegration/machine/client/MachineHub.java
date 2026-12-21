@@ -367,6 +367,7 @@ public final class MachineHub {
     /** Clear all state on logout to prevent cross-server contamination. */
     @SubscribeEvent
     public void onClientLogout(ClientPlayerNetworkEvent.LoggingOut event) {
+        localFavorites.clear();
         BindingSyncChunkAccumulator.clear();
         BindingCache.getInstance().clear();
         MachineStatusCache.getInstance().clear();

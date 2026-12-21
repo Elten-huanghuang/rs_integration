@@ -12,6 +12,7 @@ import com.huanghuang.rsintegration.crafting.plan.QuestSubmissionTargetIds;
 import com.huanghuang.rsintegration.crafting.tree.JeiSubtreeBuilder;
 import com.huanghuang.rsintegration.crafting.tree.PlanTreeLayout;
 import com.huanghuang.rsintegration.crafting.tree.PlanTreeModel;
+import com.huanghuang.rsintegration.crafting.tree.PlanTreeNode;
 import com.huanghuang.rsintegration.crafting.ui.ClientPlanningPreferences;
 import com.huanghuang.rsintegration.crafting.ui.PlanBackgroundClient;
 import com.huanghuang.rsintegration.crafting.ui.PlanScreenHost;
@@ -142,6 +143,36 @@ class CraftingPlanScreenInteractionTest extends BootstrapTest {
         int x = chip.x() + chip.width() / 2, y = chip.y() + chip.height() / 2;
         assertTrue(screen.mouseClicked(x, y, button));
         screen.mouseReleased(x, y, button);
+    }
+
+    @Test
+    void leavingShortageFilterRestoresExplicitFitOnLargeTrees() {
+        withClient(game -> {
+            var screen = new CraftingPlanScreen(plan(false), 41, null, () -> fail());
+            screen.init(game, 640, 360);
+            var labels = new HashMap<String, Rect>();
+            var g = graphics(labels);
+            PlanTreeModel tree = getField(screen, "treeModel");
+            for (int i = 0; i < 46; ++i) {
+                var iron = new ItemStack(Items.IRON_INGOT);
+                tree.root.children.add(new PlanTreeNode(IngredientKey.of(iron), iron, 1, 1, null));
+            }
+            render(screen, g);
+            clickLabel(screen, labels, WORKSPACE + "tree", 0);
+            render(screen, g);
+            assertTrue(screen.keyPressed(GLFW.GLFW_KEY_0, 0, GLFW.GLFW_MOD_CONTROL));
+            render(screen, g);
+            double fit = getField(screen, "treeZoom");
+            assertTrue(fit < 0.45);
+            clickLabel(screen, labels, WORKSPACE + "only_missing", 0);
+            render(screen, g);
+            assertTrue((boolean) getField(screen, "onlyMissingTree"));
+            clickLabel(screen, labels, WORKSPACE + "only_missing", 0);
+            render(screen, g);
+            assertFalse((boolean) getField(screen, "onlyMissingTree"));
+            double restored = getField(screen, "treeZoom");
+            assertEquals(fit, restored, 0.001);
+        });
     }
 
     @Test

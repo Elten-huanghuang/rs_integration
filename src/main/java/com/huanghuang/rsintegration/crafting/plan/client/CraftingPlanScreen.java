@@ -239,16 +239,21 @@ public final class CraftingPlanScreen extends Screen {
         }
         this.plan = state.view();
         if (!state.changed().isEmpty()) miniMap.invalidateStatus();
+        boolean bindingChanged = false;
         for (IngredientKey k : state.changed()) {
             PlanResponse.Availability v = plan.materials().get(k);
             if (v == null) continue;
             for (PlanTreeNode n : inventoryNodes.getOrDefault(k, List.of())) {
                 n.available = v.available(); n.needed = v.needed(); n.missingCount = v.missingCount();
+                bindingChanged |= treeModel.updateBindingWarning(n);
             }
         }
         if (!state.changed().isEmpty()) refreshShortages();
         JeiCraftingPlanContext.INSTANCE.updateMaterials(plan, state.changed());
-        if (detailsPanel != null) detailsPanel.updateInventory(plan, state.changed());
+        if (detailsPanel != null) {
+            if (bindingChanged) detailsPanel.update(plan, executionPreview, treeModel.root, displayWarnings(plan));
+            else detailsPanel.updateInventory(plan, state.changed());
+        }
         if (materialTable != null) {
             materialTable.updateInventory(plan, treeModel == null ? null : treeModel.root, state.changed());
         }
@@ -1261,7 +1266,7 @@ public final class CraftingPlanScreen extends Screen {
         return SharedText.STORAGE_NETWORK.text().getString();
     }
 
-    private record Camera(double zoom, double offsetX, double offsetY, boolean fit,
+    private record Camera(double zoom, double offsetX, double offsetY, boolean fit, double fitMinimumZoom,
                           Set<PlanTreeModel.CollapseKey> collapsed) {}
     private record Location(boolean materials, boolean embers, boolean materialFilter,
                             @Nullable PlanNodeSelection node, Camera camera, @Nullable Camera beforeFilter) {}
@@ -1274,7 +1279,7 @@ public final class CraftingPlanScreen extends Screen {
         PlanTreeModel.collectCollapsedNodes(treeModel.root, folds);
         updateTreeViewport();
         return new Camera(treeZoom, treePanX - (treeViewLeft + treeViewRight) / 2.0,
-                treePanY - (treeContentTop + treeViewBottom) / 2.0, autoFit || !treeCameraInit, folds);
+                treePanY - (treeContentTop + treeViewBottom) / 2.0, autoFit || !treeCameraInit, fitMinimumZoom, folds);
     }
 
     private void restoreCamera(Camera camera) {
@@ -1283,6 +1288,7 @@ public final class CraftingPlanScreen extends Screen {
         treePanX = camera.offsetX() + (treeViewLeft + treeViewRight) / 2.0;
         treePanY = camera.offsetY() + (treeContentTop + treeViewBottom) / 2.0;
         autoFit = camera.fit();
+        fitMinimumZoom = camera.fitMinimumZoom();
         treeCameraInit = !autoFit;
         treeNavigation.setAllExpanded(true);
         PlanTreeModel.applyCollapsedNodes(treeModel.root, camera.collapsed());
@@ -1290,6 +1296,7 @@ public final class CraftingPlanScreen extends Screen {
 
     private final Deque<Location> locations = new ArrayDeque<>();
     private boolean autoFit = true, maximized, suppressSlash;
+    private double fitMinimumZoom = 0.45;
     @Nullable private Rect treeHelpButton;
     private boolean treeHelpPinned;
     private boolean draggingCanvas;
@@ -1557,7 +1564,7 @@ public final class CraftingPlanScreen extends Screen {
         }
 
         treeViewLeft = left; treeViewTop = top; treeViewRight = left + cw; treeViewBottom = bottom; treeContentTop = top + 2;
-        if (!treeCameraInit) centerCamera();
+        if (!treeCameraInit) fitTree(fitMinimumZoom);
         treeLayout.setIconLod(treeZoom < iconThreshold());
         treeLayout.ensureLayout(treeModel.root);
 
@@ -1826,10 +1833,9 @@ public final class CraftingPlanScreen extends Screen {
         fitTree(0.25);
     }
 
-    private void centerCamera() { fitTree(0.45); }
-
     private void fitTree(double minimumZoom) {
         autoFit = true;
+        fitMinimumZoom = minimumZoom;
         updateTreeViewport();
         double aw = Math.max(1, treeViewRight - treeViewLeft - 12);
         double ah = Math.max(1, treeViewBottom - treeContentTop - 8);

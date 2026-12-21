@@ -1033,6 +1033,8 @@ class GenericCraftPacketTest extends BootstrapTest {
                     new Result(false, List.of(), demands, Map.of()));
             assertEquals(demands.size() == 1 && demands.get(0).alternatives().size() == 1
                     ? FrozenPlanAssessment.BINDING_BLOCKED_DEPENDENCY : FrozenPlanAssessment.PROVEN_INFEASIBLE, decision);
+            assertTrue(decision.previewable());
+            if (decision == FrozenPlanAssessment.BINDING_BLOCKED_DEPENDENCY) assertFalse(decision.usable());
         }
     }
 
