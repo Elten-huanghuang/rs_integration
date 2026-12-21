@@ -20,6 +20,16 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 class RSIntegrationMixinPluginTest {
 
     @Test
+    void skipsPersonalityHooksWithoutCompatibleTargets() {
+        var plugin = new RSIntegrationMixinPlugin();
+        for (String hook : List.of("BattleDevice", "Memories", "Records", "Vow", "VowExistence")) {
+            String mixin = "com.huanghuang.rsintegration.mixin.touhoulittlemaid.Personality" + hook + "Mixin";
+            assertFalse(plugin.shouldApplyMixin("missing.Personality", mixin), hook);
+            assertFalse(plugin.shouldApplyMixin(getClass().getName(), mixin), hook);
+        }
+    }
+
+    @Test
     void nativeOutputHooksMatchTheSupportedModBytecode() {
         var plugin = new RSIntegrationMixinPlugin();
         String mixin = "com.huanghuang.rsintegration.mixin.";

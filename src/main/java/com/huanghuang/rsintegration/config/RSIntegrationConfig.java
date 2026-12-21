@@ -20,19 +20,20 @@ public final class RSIntegrationConfig {
             "youkaishomecoming_moka", "youkaishomecoming_steamer", "irons_spellbooks_alchemist_cauldron",
             "eidolon_crucible", "botania_petal_apothecary", "wizards_reborn_alchemy", "goety_witch_cauldron");
     public static ForgeConfigSpec.ConfigValue<List<? extends String>> FREE_WATER_MACHINES;
-    private static final List<String> LEGACY_DEFAULT_PASSIVE_TICK_ITEMS = List.of(
-            "reliquary:pyromancer_staff|mutates",
-            "enigmaticaddons:artificial_flower|mutates",
-            "forbidden_arcanus:spectral_eye_amulet|mutates",
-            "apotheosis:potion_charm|mutates",
-            "muyimeng_charm:fused_potion_charm|mutates");
     public static final List<String> DEFAULT_PASSIVE_TICK_ITEMS = List.of(
             "reliquary:pyromancer_staff|mutates",
             "enigmaticaddons:artificial_flower|mutates",
             "forbidden_arcanus:spectral_eye_amulet|mutates",
             "apotheosis:potion_charm|mutates",
             "muyimeng_charm:fused_potion_charm|mutates",
-            "composite_material:primitive_totem");
+            "composite_material:primitive_totem",
+            "touhou_little_maid_personality:eternal_enchanted_golden_potato|mutates",
+            "touhou_little_maid_personality:ripple_bow|mutates",
+            "touhou_little_maid_personality:spring_flower|mutates",
+            "touhou_little_maid_personality:holy_cross_staff|mutates",
+            "touhou_little_maid_personality:corrupt_cross_staff|mutates",
+            "touhou_little_maid_personality:sakura_book|mutates",
+            "touhou_little_maid_personality:lotus|mutates");
     public static final List<String> DEFAULT_PREFERRED_INGREDIENT_VARIANTS = List.of(
             // Stable color families.
             "minecraft:white_wool",
@@ -1845,7 +1846,9 @@ public final class RSIntegrationConfig {
 
     public static List<? extends String> migratePassiveTickItems(
             List<? extends String> currentValue) {
-        return currentValue.equals(LEGACY_DEFAULT_PASSIVE_TICK_ITEMS)
+        // 仅升级两个历史版本的完整默认列表，保留整合包自定义的增删和顺序。
+        int size = currentValue.size();
+        return (size == 5 || size == 6) && currentValue.equals(DEFAULT_PASSIVE_TICK_ITEMS.subList(0, size))
                 ? DEFAULT_PASSIVE_TICK_ITEMS : currentValue;
     }
 

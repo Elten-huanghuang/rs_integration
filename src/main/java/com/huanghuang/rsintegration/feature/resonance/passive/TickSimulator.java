@@ -28,6 +28,7 @@ public final class TickSimulator {
 
         // The delegate owns mutable ItemStack instances. Extraction and reinsertion may
         // mutate or reuse them, so each tick must work from an exact, detached snapshot.
+        boolean changed = false;
         for (MatchedStack matched : matchedStacks(disk)) {
             ItemStack stack = matched.stack();
             WhitelistEntry entry = matched.entry();
@@ -39,9 +40,12 @@ public final class TickSimulator {
                 if ("apotheosis:potion_charm".equals(entry.itemId) && !after.isEmpty()) {
                     after = PotionCharmMutationPolicy.preserveIdentity(before, after);
                 }
+                if (ItemStack.matches(before, after)) continue;
                 ResonanceStorageView.SlotMutationResult result =
                         disk.reconcileSlotView(originalSlot, before, after);
-                if (result != ResonanceStorageView.SlotMutationResult.SUCCESS) {
+                if (result == ResonanceStorageView.SlotMutationResult.SUCCESS) {
+                    changed = true;
+                } else {
                     RsiCore.LOGGER.warn(
                             "[RSI-Passive] Rejected mutation for {} in slot {}: {}",
                             entry.itemId, originalSlot, result);
@@ -52,6 +56,7 @@ public final class TickSimulator {
                         snapshot, player.level(), player, -1, false);
             }
         }
+        if (changed) disk.markDirty(player);
     }
 
     static List<ItemStack> snapshotStacks(Collection<ItemStack> stacks) {
@@ -101,7 +106,7 @@ public final class TickSimulator {
             boolean mutates = parts.length > 1 && "mutates".equals(parts[1].trim());
             ResourceLocation rl = ResourceLocation.tryParse(itemId);
             if (rl != null) {
-                Item item = BuiltInRegistries.ITEM.get(rl);
+                Item item = BuiltInRegistries.ITEM.getOptional(rl).orElse(null);
                 if (item != null) {
                     WhitelistEntry parsed = new WhitelistEntry(itemId, mutates);
                     entries.put(item, parsed);

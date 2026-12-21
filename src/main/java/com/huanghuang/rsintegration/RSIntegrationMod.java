@@ -385,7 +385,7 @@ public final class RSIntegrationMod {
         var next = RSIntegrationConfig.migratePassiveTickItems(cur);
         if (next.equals(cur)) return;
         RSIntegrationConfig.PASSIVE_TICK_ITEMS.set(next);
-        LOGGER.info("[RSI-Config] Enabled Composite Material Totem of Blessing resonance support");
+        LOGGER.info("[RSI-Config] 已更新共振磁盘背包被动效果默认列表");
         config.save();
     }
 

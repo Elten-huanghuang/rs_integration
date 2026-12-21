@@ -1,10 +1,12 @@
 package com.huanghuang.rsintegration.feature.resonance.passive;
 
+import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -43,6 +45,20 @@ class TickSimulatorTest extends BootstrapTest {
         assertEquals("apotheosis:test_effect", preserved.getTag().getString("Potion"));
         assertEquals(12, preserved.getDamageValue());
         assertFalse(preserved.getTag().contains("RSISlot"));
+    }
+
+    @Test
+    void upgradesOnlyCompleteLegacyDefaults() {
+        var previous = List.of("reliquary:pyromancer_staff|mutates", "enigmaticaddons:artificial_flower|mutates",
+                "forbidden_arcanus:spectral_eye_amulet|mutates", "apotheosis:potion_charm|mutates",
+                "muyimeng_charm:fused_potion_charm|mutates", "composite_material:primitive_totem");
+        var defaults = RSIntegrationConfig.DEFAULT_PASSIVE_TICK_ITEMS;
+        assertEquals(defaults, RSIntegrationConfig.migratePassiveTickItems(previous.subList(0, 5)));
+        assertEquals(defaults, RSIntegrationConfig.migratePassiveTickItems(previous));
+        var custom = new ArrayList<>(previous);
+        custom.set(0, "example:custom_item");
+        assertEquals(List.copyOf(custom), RSIntegrationConfig.migratePassiveTickItems(custom));
+        assertEquals(List.of(), RSIntegrationConfig.migratePassiveTickItems(List.of()));
     }
 
     private static ItemStack charm(String potion, int slot) {

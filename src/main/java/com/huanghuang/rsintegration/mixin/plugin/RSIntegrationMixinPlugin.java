@@ -156,6 +156,21 @@ public final class RSIntegrationMixinPlugin implements IMixinConfigPlugin {
             ends(".touhoulittlemaid.AltarRecipeOutputMixin", (t, m) -> callsEntitySpawn(t, "spawnOutputEntity",
                     "(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/core/BlockPos;Lcom/github/tartaricacid/touhoulittlemaid/inventory/AltarRecipeInventory;)V",
                     "net/minecraft/server/level/ServerLevel", "tryAddFreshEntityWithPassengers", "m_8860_")),
+            ends(".touhoulittlemaid.PersonalityBattleDeviceMixin", (t, m) -> hasResonanceBackend()
+                    && hasBattleDeviceStorage(t)),
+            ends(".touhoulittlemaid.PersonalityMemoriesMixin", (t, m) -> hasResonanceBackend()
+                    && hasMethods(t,
+                    "visit:(Lnet/minecraft/server/level/ServerPlayer;Lcn/blockforge/touhou_little_maid_personality/ripple/Memories$Work;)V",
+                    "visitBow:(Lnet/minecraft/server/level/ServerPlayer;Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/entity/LivingEntity;Lcn/blockforge/touhou_little_maid_personality/ripple/Memories$Work;)V")),
+            ends(".touhoulittlemaid.PersonalityRecordsMixin", (t, m) -> hasResonanceBackend()
+                    && hasRecordLoops(t)),
+            ends(".touhoulittlemaid.PersonalityVowMixin", (t, m) -> hasResonanceBackend()
+                    && hasMethods(t, "stackCarriesBoundVowFor:(Lnet/minecraft/world/item/ItemStack;Ljava/util/UUID;)Z",
+                    "playerCarriesStoredVowMaid:(Lnet/minecraft/server/level/ServerPlayer;)Z",
+                    "hasAnyTraceOfVowMaid:(Lnet/minecraft/server/MinecraftServer;Ljava/util/UUID;)Z")),
+            ends(".touhoulittlemaid.PersonalityVowExistenceMixin", (t, m) -> hasResonanceBackend()
+                    && hasMethods(t, "stackContains:(Lnet/minecraft/world/item/ItemStack;Ljava/lang/String;)Z",
+                    "foundInOnlinePlayer:(Lnet/minecraft/server/MinecraftServer;Ljava/lang/String;)Z")),
             containsAny((t, m) -> allPresent("com.refinedmods.refinedstorage.apiimpl.autocrafting.CraftingManager",
                     "dev.ftb.mods.ftbquests.quest.ServerQuestFile", "dev.ftb.mods.ftbquests.quest.TeamData"),
                     "CraftingManagerMixin", "CraftingTaskMixin", "CraftingTaskAccessor", "ItemGridHandlerMixin"),
@@ -366,6 +381,42 @@ public final class RSIntegrationMixinPlugin implements IMixinConfigPlugin {
 
     private static boolean implementsInterface(String className, String interfaceName) {
         return readClass(className, node -> node.interfaces.stream().anyMatch(interfaceName::equals));
+    }
+
+    // 查询和收纳必须同处一次调用，避免升级后只改了查询、却让女仆被写进临时快照。
+    private static boolean hasBattleDeviceStorage(String target) {
+        boolean lastStand = target.endsWith(".BattleDeviceLastStand");
+        String handler = lastStand ? "onMaidDeath" : "containVowMaid";
+        String lookup = lastStand ? "findDevice" : "findUsableBattleDevice";
+        return readClass(target, 0, node -> node.methods.stream().anyMatch(method -> {
+            if (!method.name.equals(handler)) return false;
+            boolean found = false;
+            for (var instruction : method.instructions) {
+                if (!(instruction instanceof MethodInsnNode call)) continue;
+                if (call.owner.equals(node.name) && call.name.equals(lookup)
+                        && call.desc.equals("(Lnet/minecraft/server/level/ServerPlayer;)Lnet/minecraft/world/item/ItemStack;")) found = true;
+                if (found && call.owner.equals("cn/blockforge/touhou_little_maid_personality/item/MonsterBattleDeviceItem")
+                        && call.name.equals("tryStoreMaid")
+                        && call.desc.equals("(Lnet/minecraft/world/item/ItemStack;Lcom/github/tartaricacid/touhoulittlemaid/entity/passive/EntityMaid;)Z")) return true;
+            }
+            return false;
+        }));
+    }
+
+    private static boolean hasRecordLoops(String target) {
+        return readClass(target, 0, node -> node.methods.stream().filter(method ->
+                method.name.equals("entries") && method.desc.equals("(Lnet/minecraft/world/entity/player/Player;)Ljava/util/List;")
+                        || method.name.equals("recordTypes") && method.desc.equals("(Lnet/minecraft/world/entity/player/Player;)Ljava/util/Set;"))
+                .filter(method -> {
+                    int bounds = 0, reads = 0;
+                    for (var instruction : method.instructions) {
+                        if (!(instruction instanceof MethodInsnNode call)) continue;
+                        if (call.owner.equals("java/lang/Math") && call.name.equals("min") && call.desc.equals("(II)I")) bounds++;
+                        if (call.owner.equals("net/minecraft/core/NonNullList") && call.name.equals("get")
+                                && call.desc.equals("(I)Ljava/lang/Object;")) reads++;
+                    }
+                    return bounds == 1 && reads == 1;
+                }).count() == 2);
     }
 
     private static boolean callsEntitySpawn(String className, String method, String desc,

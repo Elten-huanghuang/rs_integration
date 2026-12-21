@@ -163,6 +163,7 @@ Integrations are optional and discovered at runtime. JEI/EMI use the target mod'
 | Forbidden & Arcanus | Hephaestus Forge, Clibano, smithing/apply-modifier flow |
 | Wizards Reborn | Crystallizer, Arcane Iterator, Workbench, and Crystal Ritual |
 | Touhou Little Maid | Maid Altar, including automatic P-point replenishment from RS |
+| Touhou Little Maid - Personality | Resonance Disks support potato charge recovery, Ripple Bow memories, automatic battle device storage and detection of stored vow maids. Echoes of Days Past reads discs from the disk while equipped. |
 | Wishing Fountain | Built fountain binding and biome/structure map wishes; weather wishes without item outputs remain manual |
 | Embers Rekindled | Alchemy Tablet, Melter, Mixer Centrifuge, Stamper, and Mini Boiler; the Alchemy Tablet supports automatic trial-and-error code inference, saved inference results, and deterministic layouts |
 | Aetherworks | Aetherium Anvil, Forge Tool Station, and Metal Former, including automatic hammering, material refilling, forge-lever temperature control, and temperature/ember/hit-progress HUDs. Metal forming supports recursive item and RS fluid inputs; attach it to a complete forge, supply ember, and empty its item slot and fluid tank first |
