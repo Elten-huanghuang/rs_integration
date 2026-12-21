@@ -89,9 +89,9 @@ class ControlCenterPaletteTest extends BootstrapTest {
         for (int[] size : new int[][]{{320, 240}, {427, 240}, {640, 360}, {960, 540}, {1920, 1080}}) {
             int width = size[0], height = size[1];
             var wheel = CraftingThemeWheel.Layout.forViewport(width, height);
-            var moon = wheel.moonlightButton(width, height);
+            var moon = wheel.card(1);
             var background = wheel.backgroundButton(width, height, true);
-            assertTrue(moon.x() + moon.width() < background.x());
+            assertTrue(moon.y() + moon.height() < background.y());
             assertTrue(background.x() + background.width() <= width);
             button.setWheelViewport(width, height);
             button.onPress();

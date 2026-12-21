@@ -170,8 +170,33 @@ class CraftingPlanScreenInteractionTest extends BootstrapTest {
             clickLabel(screen, labels, WORKSPACE + "only_missing", 0);
             render(screen, g);
             assertFalse((boolean) getField(screen, "onlyMissingTree"));
+            Object renderer = getField(screen, "treeRenderer");
+            assertNull(getField(renderer, "missingChainNodes"));
             double restored = getField(screen, "treeZoom");
             assertEquals(fit, restored, 0.001);
+        });
+    }
+
+    @Test
+    void alertCounterIncludesInformationOnlyRows() {
+        withClient(game -> {
+            var plan = plan(true);
+            var screen = new CraftingPlanScreen(plan, 41, null, () -> fail());
+            screen.init(game, 640, 360);
+            PlanTreeModel tree = getField(screen, "treeModel");
+            PlanDetailsPanel panel = getField(screen, "detailsPanel");
+            panel.update(plan, plan, tree.root, List.of(
+                    Component.literal("Mana").withStyle(net.minecraft.ChatFormatting.GRAY),
+                    Component.literal("Souls").withStyle(net.minecraft.ChatFormatting.GRAY)));
+            assertEquals(0, panel.actionableConditionCount());
+            assertEquals(2, panel.conditionCount());
+            var labels = new HashMap<String, Rect>();
+            var g = graphics(labels);
+            render(screen, g);
+            Rect issues = labels.get(WORKSPACE + "issues");
+            assertNotNull(issues);
+            verify(g, atLeastOnce()).drawString(any(Font.class), eq("2"), intThat(x -> x >= issues.right()),
+                    eq(issues.y()), anyInt(), anyBoolean());
         });
     }
 

@@ -241,27 +241,33 @@ final class PlanInspectorSummary {
                 separateStatus ? 0xFFE5E1F3 : 0xFFFFFFFF, mx, my);
     }
 
+    boolean canEditBanner() { return bannerEditor != null; }
+
     private void editButton(GuiGraphics g, Rect box, int mx, int my, boolean dark) {
+        editButton(g, box, mx, my, dark, box.y(), box.bottom());
+    }
+
+    void editButton(GuiGraphics g, Rect box, int mx, int my, boolean dark, int top, int bottom) {
         boolean hover = box.contains(mx, my);
         int ink = dark ? (hover ? 0xFFFFFFFF : 0xFFE5E1F3) : (hover ? Color.ACCENT : Color.MUTED).value();
         PlanControlIcon.EDIT.paint(g, box.x() + 7, box.y() + 7, 10, ink);
-        hits.addClick(box.x(), box.y(), 14, 14, bannerEditor);
-        if (hover) hits.addClippedTip(box.x(), box.y(), 14, 14, box.y(), box.bottom(),
+        hits.addClippedAction(box.x(), box.y(), 14, 14, top, bottom, bannerEditor, null);
+        if (hover) hits.addClippedTip(box.x(), box.y(), 14, 14, top, bottom,
                 List.of(Component.translatable("rsi.ui.edit_banner")));
     }
 
     private void banner(GuiGraphics g, Rect card, ItemStack stack, String name, String quantity, boolean inlineEditor,
                         String subtitle, int subColor, int mx, int my) {
         int x = card.x(), y = card.y(), w = card.width(), h = card.height(), mid = y + h / 2;
-        boolean moon = PlanUiConfig.renderingMoonlight();
+        boolean art = PlanUiConfig.renderingMoonlight() || PlanMoonArt.hasCustomBanner();
         boolean classic = CraftingUiTheme.current() == CraftingUiTheme.CLASSIC;
-        if (!classic) PlanSurface.card(g, x, y, w, h, moon ? 0xFF24213D : Color.SURFACE.value(),
-                card.contains(mx, my) ? Color.ACCENT.value() : moon ? 0xFF554C81 : Color.BORDER.value(), false);
-        if (moon) PlanMoonArt.banner(g, x + 1, y + 1, w - 2, h - 2);
+        if (!classic || art) PlanSurface.card(g, x, y, w, h, art ? 0xFF24213D : Color.SURFACE.value(),
+                card.contains(mx, my) ? Color.ACCENT.value() : art ? 0xFF554C81 : Color.BORDER.value(), false);
+        if (art) PlanMoonArt.banner(g, x + 1, y + 1, w - 2, h - 2);
         boolean large = h >= 34 && w >= 155, twoLines = h >= 26;
         int pad = large ? 8 : 5, size = large ? 24 : 16;
         int labelX;
-        if (classic) {
+        if (classic && !art) {
             // 即使布局增高，工作台输出槽仍按原版尺寸绘制物品。
             int side = h >= 26 ? 26 : 18;
             int slotY = mid - side / 2;
@@ -273,23 +279,23 @@ final class PlanInspectorSummary {
             FluidTokenRenderer.render(g, stack, x + pad, mid - size / 2, size);
             labelX = x + pad * 2 + size;
         }
-        int right = card.right() - (classic ? 0 : pad);
+        int right = card.right() - (classic && !art ? 0 : pad);
         if (routeAvailable && (twoLines || right - labelX > 67)) {
             int side = large ? 17 : 15;
             Rect action = new Rect(right - side, mid - side / 2, side, side);
             boolean hover = action.contains(mx, my);
             if (classic) PlanSurface.nativeButton(g, action.x(), action.y(), side, side, hover, true);
             else PlanSurface.button(g, action.x(), action.y(), side, side,
-                    moon ? (hover ? 0xFF64538F : 0xBB211D39) : (hover ? Color.HOVER : Color.BUTTON).value(),
-                    hover ? Color.ACCENT.value() : moon ? 0x775F567E : Color.BORDER.value());
-            PlanControlIcon.SWAP.paint(g, action.x() + side / 2, mid, 10, classic ? 0xFFFFFFFF : moon ? 0xFFF4F2FF : Color.TEXT.value());
+                    art ? (hover ? 0xFF64538F : 0xBB211D39) : (hover ? Color.HOVER : Color.BUTTON).value(),
+                    hover ? Color.ACCENT.value() : art ? 0x775F567E : Color.BORDER.value());
+            PlanControlIcon.SWAP.paint(g, action.x() + side / 2, mid, 10, classic ? 0xFFFFFFFF : art ? 0xFFF4F2FF : Color.TEXT.value());
             hits.addClick(action.x(), action.y(), side, side, swapRoute);
             if (hover) hits.addClippedTip(action.x(), action.y(), side, side, y, y + h,
                     List.of(Component.translatable("rsi.plan.tooltip.switch_recipe_hint")));
             right = action.x() - 4;
         }
         if (inlineEditor && bannerEditor != null) {
-            editButton(g, new Rect(right - 14, mid - 7, 14, 14), mx, my, moon);
+            editButton(g, new Rect(right - 14, mid - 7, 14, 14), mx, my, art);
             right -= 16;
         }
         int available = right - labelX;
@@ -301,11 +307,11 @@ final class PlanInspectorSummary {
         g.pose().pushPose();
         g.pose().translate(labelX, nameY, 0);
         g.pose().scale(scale, scale, 1);
-        PlanSurface.strong(g, font, fitted, 0, 0, moon ? 0xFFFFFFFF : Color.TEXT.value());
+        PlanSurface.strong(g, font, fitted, 0, 0, art ? 0xFFFFFFFF : Color.TEXT.value());
         g.pose().popPose();
         int amountX = labelX + Math.round(font.width(fitted) * scale) + 4;
-        PlanSurface.strong(g, font, amount, amountX, nameY + (scale > 1 ? 1 : 0), moon ? 0xFFECE4FF : Color.ACCENT.value());
-        if (twoLines) chrome.label(g, subtitle, labelX, mid + (large ? 3 : 1), available, moon ? subColor : Color.MUTED.value());
+        PlanSurface.strong(g, font, amount, amountX, nameY + (scale > 1 ? 1 : 0), art ? 0xFFECE4FF : Color.ACCENT.value());
+        if (twoLines) chrome.label(g, subtitle, labelX, mid + (large ? 3 : 1), available, art ? subColor : Color.MUTED.value());
     }
 
     private void tab(GuiGraphics g, PlanInspectorLayout layout, Tab tab, int count, int mx, int my) {

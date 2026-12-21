@@ -924,6 +924,12 @@ public final class MonitorPanel {
         if (theme.wheelKeyPressed(key, scan, modifiers)) return true;
         if (materialTab != null && key == GLFW.GLFW_KEY_SLASH && modifiers == 0 && !details.visible()) toggleDetails();
         if (details.keyPressed(key, scan, modifiers)) return true;
+        if (layout.moon() && !details.searchFocused() && modifiers == 0
+                && key >= GLFW.GLFW_KEY_1 && key <= GLFW.GLFW_KEY_3) {
+            if (key == GLFW.GLFW_KEY_1 && plansTab.active) plansTab.onPress();
+            if (key == GLFW.GLFW_KEY_3) callbacks.openMachines().run();
+            return true;
+        }
         if (materialTab != null && key == GLFW.GLFW_KEY_ESCAPE && detailsReplaceGrid()) {
             toggleDetails();
             return true;

@@ -51,7 +51,7 @@ public final class EnchantingRestockClient {
     @SubscribeEvent(priority = EventPriority.HIGH)
     public static void click(ScreenEvent.MouseButtonPressed.Pre event) {
         if (event.getScreen() instanceof EnchantmentScreen)
-            RestockStrip.click(event, 1, true, () -> PacketRegistrar.sendToServer(new EnchantingRestockRequestPacket()));
+            RestockStrip.click(event, 1, null);
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)

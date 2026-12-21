@@ -7,7 +7,12 @@ import com.huanghuang.rsintegration.feature.villager.VillagerRestockRequestPacke
 import com.huanghuang.rsintegration.feature.villager.VillagerRestockResultPacket;
 import com.huanghuang.rsintegration.mixin.minecraft.accessor.MerchantScreenAccessor;
 import com.huanghuang.rsintegration.network.packet.PacketRegistrar;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.MerchantScreen;
+import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.inventory.MerchantContainer;
+import net.minecraft.world.item.trading.MerchantOffer;
+import net.minecraftforge.event.TickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.client.event.ScreenEvent;
@@ -24,6 +29,10 @@ public final class VillagerRestockClient {
     private static VillagerRestockResultPacket last;
     private static long visibleUntil;
     private static boolean initialized;
+    private static MerchantScreen trading;
+    private static MerchantOffer selectedOffer;
+    private static int selectedIndex;
+    private static boolean submitted;
     private static final Set<MerchantScreen> SELECTED_SCREENS = Collections.newSetFromMap(new WeakHashMap<>());
 
     private VillagerRestockClient() {}
@@ -42,7 +51,70 @@ public final class VillagerRestockClient {
         RestockToastRenderer.playFeedbackSound(result.missing().isEmpty());
     }
 
-    public static void markTradeSelected(MerchantScreen screen) { SELECTED_SCREENS.add(screen); }
+    public static void markTradeSelected(MerchantScreen screen) {
+        SELECTED_SCREENS.add(screen);
+        if (trading != null && (screen != trading || selected(screen) != selectedIndex)) stop();
+    }
+
+    private static void stop() {
+        trading = null;
+        selectedOffer = null;
+        submitted = false;
+    }
+
+    @SubscribeEvent
+    public static void close(ScreenEvent.Closing event) {
+        if (event.getScreen() == trading) stop();
+        if (event.getScreen() instanceof MerchantScreen screen) SELECTED_SCREENS.remove(screen);
+    }
+
+    enum Decision { STOP, WAIT, MOVE }
+
+    static Decision decide(MerchantOffer expected, MerchantOffer active, ItemStack result, boolean sent) {
+        if (expected.isOutOfStock()) return Decision.STOP;
+        if (result.isEmpty()) return Decision.WAIT;
+        if (sent || active != expected || !ItemStack.matches(expected.getResult(), result)) return Decision.STOP;
+        return Decision.MOVE;
+    }
+
+    static boolean fits(Iterable<ItemStack> inventory, ItemStack result) {
+        int needed = result.getCount();
+        for (ItemStack stack : inventory) {
+            if (stack.isEmpty()) return true;
+            if (ItemStack.isSameItemSameTags(stack, result)) {
+                needed -= Math.max(0, stack.getMaxStackSize() - stack.getCount());
+                if (needed <= 0) return true;
+            }
+        }
+        return false;
+    }
+
+    @SubscribeEvent
+    public static void tick(TickEvent.ClientTickEvent event) {
+        if (trading == null || event.phase != TickEvent.Phase.END) return;
+        Minecraft mc = Minecraft.getInstance();
+        var menu = trading.getMenu();
+        if (mc.screen != trading || mc.player == null || mc.gameMode == null || mc.player.containerMenu != menu
+                || !menu.getCarried().isEmpty() || selected(trading) != selectedIndex
+                || menu.getOffers().get(selectedIndex) != selectedOffer
+                || !(menu.getSlot(2).container instanceof MerchantContainer container)) {
+            stop();
+            return;
+        }
+        ItemStack result = menu.getSlot(2).getItem();
+        Decision decision = decide(selectedOffer, container.getActiveOffer(), result, submitted);
+        if (decision == Decision.STOP || !fits(mc.player.getInventory().items, selectedOffer.getResult())) {
+            stop();
+            return;
+        }
+        if (decision == Decision.WAIT) {
+            submitted = false;
+            return;
+        }
+        // Vanilla consumes a whole batch in one shift-click. Never retry a stale output.
+        submitted = true;
+        mc.gameMode.handleInventoryMouseClick(menu.containerId, 2, 0, ClickType.QUICK_MOVE, mc.player);
+    }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void keyPressed(ScreenEvent.KeyPressed.Pre event) {
@@ -62,8 +134,17 @@ public final class VillagerRestockClient {
     public static void click(ScreenEvent.MouseButtonPressed.Pre event) {
         if (!(event.getScreen() instanceof MerchantScreen screen)) return;
         int index = selected(screen);
-        RestockStrip.click(event, 0, index >= 0, () ->
-                PacketRegistrar.sendToServer(new VillagerRestockRequestPacket(index)));
+        if (index < 0) return;
+        var offer = screen.getMenu().getOffers().get(index);
+        if (RestockStrip.click(event, 0, offer)) {
+            if (trading == screen) stop();
+            else if (!offer.isOutOfStock()) {
+                trading = screen;
+                selectedIndex = index;
+                selectedOffer = offer;
+                submitted = false;
+            }
+        } else if (event.isCanceled() && event.getButton() == 0) stop();
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
@@ -71,7 +152,7 @@ public final class VillagerRestockClient {
         if (!(event.getScreen() instanceof MerchantScreen screen)) return;
         int index = selected(screen);
         var offer = index >= 0 ? screen.getMenu().getOffers().get(index) : null;
-        RestockStrip.draw(event, 0, offer == null ? ItemStack.EMPTY : offer.getCostA(), offer);
+        RestockStrip.draw(event, 0, offer == null ? ItemStack.EMPTY : offer.getCostA(), offer, screen == trading);
         if (last == null || System.currentTimeMillis() >= visibleUntil) return;
         var icons = last.missing().stream()
                 .map(m -> new RestockToastRenderer.Icon(m.stack(), "-" + m.count())).toList();

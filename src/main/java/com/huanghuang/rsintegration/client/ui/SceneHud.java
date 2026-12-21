@@ -18,6 +18,7 @@ import java.util.function.Consumer;
 public final class SceneHud {
     private static final int W = 204, INNER = W - 20;
     private static final String ANVIL = "rsi.aetherworks.hud.", ALTAR = "rsi.distant_worlds.hud.";
+    private enum Position { SIDE, PROMPT, BINDING }
     private static PlanGraphics batch;
     private static Block lastBlock;
     private static ItemStack lastIcon = ItemStack.EMPTY;
@@ -35,13 +36,17 @@ public final class SceneHud {
     private final int x;
     private int y;
 
-    private SceneHud(GuiGraphics graphics, int height, boolean prompt) {
+    private SceneHud(GuiGraphics graphics, int height, Position position, float scale) {
         g = graphics;
         font = Minecraft.getInstance().font;
         int edge = Math.min(40, Math.max(9, g.guiWidth() / 45));
         int left = g.guiWidth() - edge - W;
         int top = Math.max(6, (g.guiHeight() - height) / 2);
-        if (prompt) {
+        if (position == Position.BINDING) {
+            left = (g.guiWidth() - W) / 2;
+            // The hotbar and health rows use vanilla GUI units, unlike this scaled panel.
+            top = Math.max(g.guiHeight() / 2 + 6, g.guiHeight() - height - (int) Math.ceil(60 / scale));
+        } else if (position == Position.PROMPT) {
             int bottom = g.guiHeight() - 53;
             if (bottom - height > g.guiHeight() / 2 + 102) top = bottom - height;
             else left = edge;
@@ -51,7 +56,7 @@ public final class SceneHud {
         y = top + 8;
     }
 
-    private static void panel(GuiGraphics source, int height, boolean prompt, Consumer<SceneHud> renderer) {
+    private static void panel(GuiGraphics source, int height, Position position, Consumer<SceneHud> renderer) {
         int w = source.guiWidth(), h = source.guiHeight();
         double gui = Minecraft.getInstance().getWindow().getGuiScale();
         float ratio = (float) Math.min(Math.min(w / 458.0, h / 262.0),
@@ -59,7 +64,7 @@ public final class SceneHud {
         int width = (int) (w / ratio), logicalHeight = (int) (h / ratio);
         if (batch == null || !batch.matches(source, ratio, width, logicalHeight))
             batch = new PlanGraphics(source, ratio, width, logicalHeight);
-        batch.draw(source, layer -> renderer.accept(new SceneHud(layer, height, prompt)));
+        batch.draw(source, layer -> renderer.accept(new SceneHud(layer, height, position, ratio)));
     }
 
     private static String tr(String key, Object... args) {
@@ -114,10 +119,36 @@ public final class SceneHud {
         y += 10;
     }
 
+    /** Opaque state labels remain legible on translucent and custom palettes. */
+    public static void bindingHint(GuiGraphics graphics, ItemStack block, ItemStack held, boolean bound, boolean alternate) {
+        String key = bound ? "gui.rs_integration.binding_hint.unbind" : "gui.rs_integration.binding_hint.bind";
+        String message = tr(alternate ? key + "_alt" : key);
+        int split = message.indexOf("§7");
+        String state = split < 0 ? "" : message.substring(0, split).trim();
+        String action = split < 0 ? message : message.substring(split + 2).trim();
+        panel(graphics, 60, Position.BINDING, h -> {
+            int status = Math.min(95, h.font.width(state) + 12);
+            if (!block.isEmpty()) h.g.renderItem(block, h.x, h.y + 2);
+            int dx = block.isEmpty() ? 0 : 20;
+            int room = INNER - status - dx - 4;
+            h.text(block.getHoverName().getString(), dx, 0, room, Color.TEXT.value());
+            h.text(held.getHoverName().getString(), dx, 11, room, Color.TEXT.value());
+            if (!state.isEmpty()) {
+                PlanSurface.button(h.g, h.x + INNER - status, h.y + 1, status, 18,
+                        bound ? 0xFF14613D : 0xFFFFCF61, 0);
+                h.text(state, INNER - status + 6, 6, status - 12, bound ? 0xFFFFFFFF : 0xFF302000);
+            }
+            h.y += 24;
+            PlanSurface.button(h.g, h.x, h.y, INNER, 20, 0xFF20242A, 0);
+            int width = Math.min(INNER - 8, h.font.width(action));
+            h.text(action, (INNER - width) / 2, 6, INNER - 8, 0xFFFFFFFF);
+        });
+    }
+
     public static void hint(GuiGraphics graphics, ItemStack block, ItemStack held, Component action, int color) {
         String message = action.getString();
         int separator = message.indexOf("§7");
-        panel(graphics, 75, true, h -> {
+        panel(graphics, 75, Position.PROMPT, h -> {
             h.title(block, block.getHoverName().getString(), separator < 0 ? "" : message.substring(0, separator).trim(), color);
             h.text(held.getHoverName().getString(), 0, 1, INNER, Color.MUTED.value());
             h.y += 16;
@@ -133,7 +164,7 @@ public final class SceneHud {
 
     public static void magic(GuiGraphics graphics, ItemStack item, String amount, long value, long max,
                              boolean reachable, String action) {
-        panel(graphics, action.isEmpty() ? 60 : 85, false, h -> {
+        panel(graphics, action.isEmpty() ? 60 : 85, Position.SIDE, h -> {
             int color = reachable ? Color.READY.value() : Color.ERROR.value();
             h.title(item, item.getHoverName().getString(), tr(reachable ? "experience.rs_integration.connected"
                     : "block.rs_integration.resonant_magic.unreachable"), color);
@@ -151,7 +182,7 @@ public final class SceneHud {
         int height = 43 + 42 + (s.anvil ? 24 : 0) + (s.forge ? 38 : s.recipe && !s.anvil ? 14 : 0)
                 + (s.recipe && s.anvil ? 14 : 0) + (rate ? 14 : 0)
                 + (!s.forge ? 14 : 0);
-        panel(graphics, height, false, h -> {
+        panel(graphics, height, Position.SIDE, h -> {
             boolean warn = !s.forge || !s.recipe;
             String state = !s.recipe
                     ? (s.item.isEmpty() ? "" : tr(ANVIL + "no_recipe"))
@@ -186,7 +217,7 @@ public final class SceneHud {
     public static void altar(GuiGraphics graphics, ItemStack core, String recipe, double energy, double max,
                              double recovery, ItemStack[] items) {
         boolean idle = recipe.isEmpty();
-        panel(graphics, idle ? 182 : 196, false, h -> {
+        panel(graphics, idle ? 182 : 196, Position.SIDE, h -> {
             h.title(core, tr(ALTAR + "title"), idle ? SharedText.IDLE.text().getString()
                     : tr(ALTAR + "working"), idle ? Color.MUTED.value() : Color.ACCENT.value());
             if (!idle) h.row(SharedText.RECIPE.text(recipe).getString(), Color.TEXT.value());

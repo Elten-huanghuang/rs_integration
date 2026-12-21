@@ -44,9 +44,11 @@ class RecipeCandidateComparisonTest extends BootstrapTest {
                 }
             }
         }
-        assertEquals(1, RecipeCandidateLayout.columns(239, 2));
-        assertEquals(2, RecipeCandidateLayout.columns(240, 2));
-        assertEquals(1, RecipeCandidateLayout.columns(270, 1));
+        for (int width : new int[]{124, 239, 240, 270, 360}) {
+            var card = RecipeCandidateLayout.card(new Bounds(37, 19, width, 300, 30, 1), 4, 110);
+            assertEquals(37 + 5, card.x());
+            assertEquals(37 + width - 9, card.right());
+        }
     }
 
     @Test

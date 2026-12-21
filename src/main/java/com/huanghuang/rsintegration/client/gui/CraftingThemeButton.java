@@ -99,7 +99,6 @@ public final class CraftingThemeButton extends Button {
         if (!RSIntegrationConfig.CLIENT_SPEC.isLoaded()) return;
         open = !open;
         highlighted = CraftingThemeWheel.indexOf(CraftingUiTheme.current(scope));
-        wheel.setMoonlightFocused(isMoonlight());
         lastMouseX = lastMouseY = Integer.MIN_VALUE;
         saveFailed = false;
         lastTheme = null;
@@ -179,11 +178,6 @@ public final class CraftingThemeButton extends Button {
             editPalette();
             return true;
         }
-        if (button == 0 && supportsMoonlight()
-                && wheel.layout().moonlightButton(viewportWidth, viewportHeight).contains(mouseX, mouseY)) {
-            chooseMoonlight();
-            return true;
-        }
         if (button == 0 && wheel.layout().backgroundButton(viewportWidth, viewportHeight, supportsMoonlight()).contains(mouseX, mouseY)) {
             open = false;
             lastTheme = null;
@@ -233,14 +227,10 @@ public final class CraftingThemeButton extends Button {
 
     private void move(int step) {
         int count = CraftingThemeWheel.themeCount();
-        int index = wheel.moonlightFocused() ? count : highlighted;
-        index = Math.floorMod(index + step, count + (supportsMoonlight() ? 1 : 0));
-        wheel.setMoonlightFocused(index == count);
-        if (index < count) highlighted = index;
+        highlighted = Math.floorMod(highlighted + step, count);
     }
 
     private void showPage(int page) {
-        wheel.setMoonlightFocused(false);
         highlighted = Math.min(CraftingThemeWheel.themeCount() - 1, page * CraftingThemeWheel.PAGE_SIZE);
     }
 
@@ -260,8 +250,7 @@ public final class CraftingThemeButton extends Button {
             case GLFW.GLFW_KEY_C -> editPalette();
             case GLFW.GLFW_KEY_M -> chooseMoonlight();
             case GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER, GLFW.GLFW_KEY_SPACE -> {
-                if (wheel.moonlightFocused()) chooseMoonlight();
-                else choose(CraftingThemeWheel.theme(highlighted));
+                choose(CraftingThemeWheel.theme(highlighted));
             }
             default -> { }
         }
@@ -320,18 +309,11 @@ public final class CraftingThemeButton extends Button {
         if (!open) return;
         if (mouseX != lastMouseX || mouseY != lastMouseY) {
             int hovered = wheel.layout().themeAt(mouseX, mouseY, highlighted / CraftingThemeWheel.PAGE_SIZE);
-            if (hovered >= 0) {
-                highlighted = hovered;
-                wheel.setMoonlightFocused(false);
-            } else if (supportsMoonlight()
-                    && wheel.layout().moonlightButton(width, height).contains(mouseX, mouseY)) {
-                wheel.setMoonlightFocused(true);
-            }
+            if (hovered >= 0) highlighted = hovered;
             lastMouseX = mouseX; lastMouseY = mouseY;
         }
         wheel.render(graphics, font, width, height, scope, backgroundTarget,
-                highlighted, CraftingUiTheme.current(scope), saveFailed, mouseX, mouseY,
-                supportsMoonlight(), isMoonlight());
+                highlighted, CraftingUiTheme.current(scope), saveFailed, mouseX, mouseY);
     }
 
     private void updateState() {

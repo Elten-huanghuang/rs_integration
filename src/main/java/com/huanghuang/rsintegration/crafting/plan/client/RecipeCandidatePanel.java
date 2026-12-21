@@ -692,34 +692,28 @@ public final class RecipeCandidatePanel {
                         Math.max(1, Math.min(MAX_PREVIEW_HEIGHT, b.height())));
     }
 
-    private void layoutCards(List<Candidate> filtered) {
+    void layoutCards() {
         if (selectedNode.step == null && demand != selectedNode.missingCount) {
             demand = selectedNode.missingCount;
             comparisons.clear();
             cardHits.clear();
         }
         // JEI 图标可能延迟加载，未解析的尺寸每秒最多重试一次。
-        // 普通鼠标移动和滚动复用已有网格。
+        // 普通鼠标移动和滚动复用已有布局。
         if (!cardHits.isEmpty() && (retryLayoutAt == 0 || System.nanoTime() < retryLayoutAt)) {
             if (revealAfterLayout) revealCursorCard();
             revealAfterLayout = false;
             return;
         }
         retryLayoutAt = 0L;
-        int columns = embedded ? RecipeCandidateLayout.columns(bounds.width(), filtered.size()) : 1;
-        int cardW = (bounds.width() - 14 - (columns - 1) * CARD_GAP) / columns;
         int height = 0;
         cardHits.clear();
-        for (int i = 0; i < filtered.size(); i += columns) {
-            int limit = Math.min(filtered.size(), i + columns);
-            int rowH = cardHeight(filtered.get(i));
-            if (limit == i + 2) rowH = Math.max(rowH, cardHeight(filtered.get(i + 1)));
-            for (int j = i; j < limit; j++) {
-                UiRect card = new UiRect(bounds.x() + 5 + (j - i) * (cardW + CARD_GAP),
-                        height, cardW, rowH);
-                cardHits.add(new CardHit(j, filtered.get(j).recipeId(), card));
-            }
-            height += rowH + CARD_GAP;
+        List<Candidate> filtered = model.filtered();
+        for (int i = 0; i < filtered.size(); i++) {
+            Candidate candidate = filtered.get(i);
+            UiRect card = RecipeCandidateLayout.card(bounds, height, cardHeight(candidate));
+            cardHits.add(new CardHit(i, candidate.recipeId(), card));
+            height = card.bottom() + CARD_GAP;
         }
         cardScroller.setExtent(Math.max(0, height - CARD_GAP), cardViewportBottom - cardViewportTop);
         if (revealAfterLayout) revealCursorCard();
@@ -735,7 +729,7 @@ public final class RecipeCandidatePanel {
         int x = bounds.x(), w = bounds.width(), vpH = cardViewportBottom - cardViewportTop;
         if (vpH <= 0) { cardHits.clear(); cardScroller.setMaxOffset(0); return; }
         List<Candidate> filtered = model.filtered();
-        layoutCards(filtered);
+        layoutCards();
         if (filtered.isEmpty()) {
             UiDraw.centeredText(g, font, label("empty"), new UiRect(x + 4, cardViewportTop, w - 8, Math.min(vpH, 26)),
                     Color.MUTED.value());

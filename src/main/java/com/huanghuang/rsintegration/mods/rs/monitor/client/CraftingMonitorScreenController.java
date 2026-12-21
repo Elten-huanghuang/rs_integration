@@ -2,6 +2,9 @@ package com.huanghuang.rsintegration.mods.rs.monitor.client;
 
 import com.huanghuang.rsintegration.config.PlanUiConfig;
 import com.huanghuang.rsintegration.client.gui.CenterConfirmation;
+import com.huanghuang.rsintegration.client.gui.ControlCenterChrome;
+import com.huanghuang.rsintegration.client.gui.ControlCenterScreen;
+import com.huanghuang.rsintegration.crafting.ui.PlanControlIcon;
 import com.huanghuang.rsintegration.crafting.ui.PlanGraphics;
 import net.minecraft.network.chat.Component;
 import com.huanghuang.rsintegration.crafting.client.MachineManagementScreen;
@@ -100,18 +103,13 @@ public final class CraftingMonitorScreenController {
     private final CenterConfirmation confirmation = new CenterConfirmation();
     private PlanGraphics canvas;
 
+    private boolean expanded;
+    private boolean resizePending;
+    private boolean shortcuts;
+
     public MonitorLayout prepareLayout(int width, int height) {
-        layout = MonitorLayout.forViewport(width, height);
-        if (layout.width() < 480 && width >= 400) {
-            // 紧凑模式下少显示几列 JEI 物品，为任务名和取消按钮腾出空间。
-            layout = MonitorLayout.forViewport(Math.max(layout.width() + 42, width - 70), height, false);
-        }
-        if (layout.width() >= 480 && layout.height() >= 298) {
-            // 允许高度超过原版的 580 像素上限，仍给 JEI 和 RS 侧边按钮留出空间。
-            int nativeWidth = Math.max(layout.width(), Math.min(1020, width - 242));
-            int nativeHeight = Math.max(layout.height(), Math.min(610, height - 40));
-            layout = MonitorLayout.forCenter(nativeWidth, nativeHeight);
-        }
+        shortcuts = false;
+        layout = MonitorLayout.forNativeMonitor(width, height, expanded);
         return layout;
     }
 
@@ -167,6 +165,15 @@ public final class CraftingMonitorScreenController {
         }, row -> host.scrollbar().get().setOffset(Math.min(row, layout.maxGridOffset(cells.size()))),
                 panel == null ? null : panel.viewState(), true, callbacks);
         host.setCancelButtons().accept(panel.cancelSelectedButton(), panel.cancelAllNativeButton());
+        // Native RS hosts do not inherit ControlCenterScreen's header widgets.
+        if (layout.moon()) {
+            var nav = ControlCenterChrome.centerHeader(x, y, layout.width());
+            host.addRenderableWidget().accept(new ControlCenterChrome.FlatButton(nav.themeX() - 21, y + 9, 18, 18,
+                    Component.translatable("rsi.center.shortcuts"), b -> shortcuts = true).tool(PlanControlIcon.HELP));
+            host.addRenderableWidget().accept(new ControlCenterChrome.FlatButton(nav.themeX() + 21, y + 9, 18, 18,
+                    Component.translatable(expanded ? "rsi.center.restore" : "rsi.center.expand"),
+                    b -> resizePending = true).tool(expanded ? PlanControlIcon.MINIMIZE : PlanControlIcon.EXPAND));
+        }
 
         if (page != null) page.init(Minecraft.getInstance(), host.screen().width, host.screen().height);
         refreshPanel(host);
@@ -183,6 +190,12 @@ public final class CraftingMonitorScreenController {
     }
 
     public void tick(Host host) {
+        if (resizePending) {
+            resizePending = false;
+            expanded = !expanded;
+            var screen = host.screen();
+            screen.resize(Minecraft.getInstance(), screen.width, screen.height);
+        }
         var scope = scope(host.screen());
         if (lastScope != null && (scope == null || !Objects.equals(scope.network(), lastScope.network()))) {
             confirmation.dismiss();
@@ -282,7 +295,7 @@ public final class CraftingMonitorScreenController {
 
     public Boolean mouseScrolled(double mouseX, double mouseY, double delta,
                                  int leftPos, int topPos, ScrollbarWidget scrollbar) {
-        if (confirmation.open()) return Boolean.TRUE;
+        if (shortcuts || confirmation.open()) return Boolean.TRUE;
         if (panel != null && panel.mouseScrolled(mouseX, mouseY, delta)) return Boolean.TRUE;
         if (layout != null && (detailsReplaceGrid() || !layout.overGrid(mouseX - leftPos, mouseY - topPos))) {
             return null;
@@ -300,19 +313,20 @@ public final class CraftingMonitorScreenController {
     }
 
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dx, double dy) {
-        return confirmation.open() || panel != null && panel.mouseDragged(mouseX, mouseY, button, dx, dy);
+        return shortcuts || confirmation.open() || panel != null && panel.mouseDragged(mouseX, mouseY, button, dx, dy);
     }
 
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
-        return confirmation.open() || panel != null && panel.mouseReleased(mouseX, mouseY, button);
+        return shortcuts || confirmation.open() || panel != null && panel.mouseReleased(mouseX, mouseY, button);
     }
 
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (shortcuts) { shortcuts = false; return true; }
         return confirmation.click(mouseX, mouseY, button) || panel != null && panel.mouseClicked(mouseX, mouseY, button);
     }
 
     public boolean wheelOpen() {
-        return confirmation.open() || panel != null && panel.showingMaterial() || panel != null && panel.wheelOpen();
+        return shortcuts || confirmation.open() || panel != null && panel.showingMaterial() || panel != null && panel.wheelOpen();
     }
 
     public void beginRender(float partialTick) {
@@ -320,6 +334,10 @@ public final class CraftingMonitorScreenController {
     }
 
     public void renderWheel(GuiGraphics graphics, Font font, int width, int height, int mouseX, int mouseY) {
+        if (shortcuts) {
+            ControlCenterScreen.drawShortcuts(graphics, font, width, height, true);
+            return;
+        }
         if (panel != null) panel.renderMaterialDetails(graphics, font, mouseX, mouseY);
         confirmation.render(graphics, font, width, height, mouseX, mouseY);
         if (panel != null) panel.renderWheel(graphics, font, width, height, mouseX, mouseY);
@@ -332,11 +350,12 @@ public final class CraftingMonitorScreenController {
     }
 
     public boolean keyPressed(int key, int scan, int modifiers) {
+        if (shortcuts) { shortcuts = false; return true; }
         return confirmation.key(key) || panel != null && panel.keyPressed(key, scan, modifiers);
     }
 
     public boolean charTyped(char character, int modifiers) {
-        return confirmation.open() || panel != null && panel.charTyped(character, modifiers);
+        return shortcuts || confirmation.open() || panel != null && panel.charTyped(character, modifiers);
     }
 
     public boolean onFilesDrop(List<Path> paths) {

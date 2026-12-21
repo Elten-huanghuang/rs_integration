@@ -98,12 +98,12 @@ final class PlanToolbar {
 
     private void renderFilters(GuiGraphics g, Rect lack, Rect issues, boolean materialView,
                                boolean embersDetailsOpen, boolean onlyMissing) {
-        int missing = detailsPanel.shortageCount(), warnings = detailsPanel.actionableConditionCount();
+        int missing = detailsPanel.shortageCount(), conditions = detailsPanel.conditionCount();
         boolean filtering = !embersDetailsOpen && onlyMissing;
         statusButton(g, lack, "only_missing", "short_missing", missing, filtering,
                 missing > 0 ? Color.ERROR : Color.MUTED, actions.toggleShortage());
         Color color = detailsPanel.hasErrorCondition() ? Color.ERROR : detailsPanel.hasWarningCondition() ? Color.WARNING : Color.MUTED;
-        statusButton(g, issues, "issues", "short_issues", warnings, detailsPanel.showingConditions(), color, detailsPanel::toggleConditions);
+        statusButton(g, issues, "issues", "short_issues", conditions, detailsPanel.showingConditions(), color, detailsPanel::toggleConditions);
         if (lack.contains(mouseX, mouseY)) {
             actions.tooltip().accept(PlanTooltips.of(PlanTooltips.title(missing > 0 ? ChatFormatting.RED : ChatFormatting.GREEN, "rsi.plan.workspace.shortage_status", missing),
                     PlanTooltips.body(!materialView && !embersDetailsOpen ? "rsi.plan.tooltip.pill_missing_desc_tree" : "rsi.plan.tooltip.pill_missing_desc_overview"),
@@ -173,7 +173,7 @@ final class PlanToolbar {
             int tw = font.width(text);
             int x = b.x() + (b.width() - tw - 4 - font.width(count)) / 2;
             int y = PlanUiDraw.textCenterY(font, b.y(), b.height());
-            int ink = n == 0 ? 0xFFFFFFFF : full.equals("issues") ? 0xFFFFFF55 : 0xFFFF9999;
+            int ink = n == 0 || state == Color.MUTED ? 0xFFFFFFFF : state == Color.WARNING ? 0xFFFFFF55 : 0xFFFF9999;
             g.drawString(font, text, x, y, 0xFFFFFFFF, true);
             g.drawString(font, count, x + tw + 4, y, ink, true);
             chrome.registerHit(b, action, null);

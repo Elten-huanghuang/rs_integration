@@ -318,6 +318,7 @@ public final class CraftingPlanScreen extends Screen {
         MachineCandidateView prev = selectedMachineCandidate();
         this.embersInferMode = newPlan.embersInferenceSelected();
         this.plan = this.executionPreview = newPlan;
+        if (newPlan.machineCandidates().isEmpty() && popovers.isOpen(Kind.MACHINES)) popovers.close();
         this.currentRepeat = clampRepeatCount(newPlan.repeatCount());
         previewRefresh.rememberCount(currentRepeat);
         JeiCraftingPlanContext.INSTANCE.activate(newPlan);
@@ -894,13 +895,18 @@ public final class CraftingPlanScreen extends Screen {
     }
 
     private void openCandidate(@Nullable MachineCandidateView sel) {
-        if (responseRequests.calculating()) return;
+        if (!canOpenExecutionMachine()) return;
         String dimStr = sel == null ? plan.executionDim() : sel.dimension();
         ResourceLocation dim = dimStr == null ? null : ResourceLocation.tryParse(dimStr);
         if (dim == null) return;
         BlockPos pos = sel == null ? new BlockPos(plan.executionPosX(), plan.executionPosY(), plan.executionPosZ()) : new BlockPos(sel.x(), sel.y(), sel.z());
         GuiNavStack.pushCurrent();
-        NetworkHandler.CHANNEL.sendToServer(new OpenBoundMachineGuiPacket(dim, pos, plan.recipeId(), ResourceLocation.tryParse(plan.recipeId()), plan.baseItem()));
+        NetworkHandler.CHANNEL.sendToServer(machineInspectionPacket(dim, pos));
+    }
+
+    static OpenBoundMachineGuiPacket machineInspectionPacket(ResourceLocation dim, BlockPos pos) {
+        // A recipe ID requests server-side ingredient prefill, which can start the machine.
+        return new OpenBoundMachineGuiPacket(dim, pos, "");
     }
 
     private void schedulePlanRefresh() {
@@ -1100,7 +1106,15 @@ public final class CraftingPlanScreen extends Screen {
         iconButton(g, refresh, PlanControlIcon.RECHECK, !responseRequests.pending(), this::refreshPlan, "recheck");
         cursor = refresh.x() - gap;
         machineAnchor = null;
-        if (order.showSourcesAndMachines() && (order.totalMachines() > 0 || plan.executionDim() != null)) {
+        if (order.showSourcesAndMachines() && order.totalMachines() == 0 && order.canOpenMachineGui()) {
+            String label = I18n.get("rsi.plan.open_machine");
+            int mw = Math.min(compact ? 72 : 102, Math.max(36, font.width(label) + 14));
+            Rect direct = new Rect(cursor - mw, py, mw, ph);
+            chrome.button(g, direct, label, false, true, mouseX, mouseY, order.openMachineGui());
+            if (direct.contains(mouseX, mouseY)) setTip(PlanTooltips.action(
+                    "rsi.plan.tooltip.open_machine_title", "rsi.plan.tooltip.open_machine_body"));
+            cursor = direct.x() - gap;
+        } else if (order.showSourcesAndMachines() && order.totalMachines() > 0) {
             String counts = order.readyMachines() + "/" + order.totalMachines();
             String label = workspaceText("machines").getString();
             if (order.totalMachines() > 0) label = (r.width() >= 435 ? label + " " : "") + counts;
@@ -1375,6 +1389,7 @@ public final class CraftingPlanScreen extends Screen {
     }
 
     private void togglePopover(Kind k) {
+        if (k == Kind.MACHINES && plan.machineCandidates().isEmpty()) return;
         detailsPanel.releaseFocus();
         popovers.toggle(k, workspaceSearch, treeSearch, this::unfocusRepeatCountInput);
     }
@@ -1571,7 +1586,9 @@ public final class CraftingPlanScreen extends Screen {
         PlanTreeNode inspected = detailsPanel.selectedNode();
         treeRenderer.setMachineShortcut(externalRequest == null && !plan.machineCandidates().isEmpty());
         treeRenderer.setFavorites(materialTable.favoriteKeys());
-        treeRenderer.setInspectedNode(inspected); treeRenderer.setZoom(treeZoom); treeRenderer.setOnlyMissing(onlyMissingTree, missingChain);
+        treeRenderer.setInspectedNode(inspected); treeRenderer.setZoom(treeZoom);
+        // 关闭筛选后只标出真正缺料的节点，避免整条上游链仍然显示为红色。
+        treeRenderer.setOnlyMissing(onlyMissingTree, onlyMissingTree ? missingChain : null);
 
         boolean expanded = treeNavigation.allExpanded();
         boolean overOv = bar.contains(mx, my) || miniMap.contains(mx, my) || treeSearch.contains(mx, my)
@@ -1724,6 +1741,18 @@ public final class CraftingPlanScreen extends Screen {
                 showToast(workspaceText("only_missing_none"), Color.READY);
             } else materialTable.toggleMissingFilter();
         } else toggleOnlyMissingTree();
+        if (filtering) {
+            materialTable.setOnlyMissing(false);
+            filterTree(false);
+            // 保留节点浏览历史，但返回上个节点时不再恢复已取消的筛选。
+            int size = locations.size();
+            for (int i = 0; i < size; i++) {
+                Location previous = locations.removeFirst();
+                Camera unfiltered = previous.beforeFilter() == null ? previous.camera() : previous.beforeFilter();
+                locations.addLast(new Location(previous.materials(), previous.embers(), false,
+                        previous.node(), unfiltered, null));
+            }
+        }
     }
 
 

@@ -22,15 +22,6 @@ import java.util.Locale;
 
 /** 编辑文字颜色或透明度时，编辑控件仍需保持可读。 */
 public final class CustomPaletteEditor {
-    private static final CraftingUiTheme EDITOR = CraftingUiTheme.MOONLIGHT;
-    private static final int TEXT = PlanUiConfig.Color.TEXT.value(EDITOR);
-    private static final int MUTED = PlanUiConfig.Color.MUTED.value(EDITOR);
-    private static final int ACCENT = PlanUiConfig.Color.ACCENT.value(EDITOR);
-    private static final int BORDER = PlanUiConfig.Color.BORDER.value(EDITOR);
-    private static final int BACKGROUND = PlanUiConfig.Color.BACKGROUND.value(EDITOR);
-    private static final int HOVER = PlanUiConfig.Color.HOVER.value(EDITOR);
-    private static final int SELECTED = PlanUiConfig.Color.SELECTED.value(EDITOR);
-    private static final int ERROR = PlanUiConfig.Color.ERROR.value(EDITOR);
     private final UiScroll list = new UiScroll();
     private final CustomPalette palette = new CustomPalette();
     private final int[] ids = new int[palette.size()];
@@ -71,18 +62,22 @@ public final class CustomPaletteEditor {
     }
     private void button(GuiGraphics g,Font f,int x,int y,int w,String name,boolean hot) {
         boolean over=new UiRect(x, y, w, 17).contains(mx, my);
-        PlanSurface.button(g,x,y,w,17,hot?ACCENT:over?HOVER:PlanUiConfig.Color.BUTTON.value(EDITOR),over?ACCENT:BORDER);
+        PlanSurface.button(g,x,y,w,17,hot?PlanUiConfig.Color.ACCENT.value():over?PlanUiConfig.Color.HOVER.value():PlanUiConfig.Color.BUTTON.value(),over?PlanUiConfig.Color.ACCENT.value():PlanUiConfig.Color.BORDER.value());
         String t = UiDraw.ellipsize(f, name, w - 4);
-        g.drawString(f,t,x+(w-f.width(t))/2,y+5,hot?BACKGROUND:TEXT,false);
+        g.drawString(f,t,x+(w-f.width(t))/2,y+5,hot?(PlanUiDraw.isLight(PlanUiConfig.Color.ACCENT.value())?0xFF141414:0xFFFFFFFF):PlanUiConfig.Color.TEXT.value(),false);
     }
     public void render(GuiGraphics g,Font f,int width,int height,int mouseX,int mouseY) {
+        preset.preview(() -> renderPanel(g, f, width, height, mouseX, mouseY));
+    }
+
+    private void renderPanel(GuiGraphics g,Font f,int width,int height,int mouseX,int mouseY) {
         mx=mouseX; my=mouseY;
         int w=Math.min(470,width-8), h=Math.min(300,height-8);
         left=(width-w)/2+7; right=left+w-14;
         top=(height-h)/2+6; bottom=top+h-12;
         split=left+(right-left)*45/100;
         rowH=h>=226?18:15;
-        rows=Math.max(1,(bottom-top-66)/rowH);
+        rows=Math.max(1,(bottom-top-104)/rowH);
         list.setExtent(count, rows);
         int offset = list.offset();
         squareH=bottom-top-95;
@@ -90,12 +85,12 @@ public final class CustomPaletteEditor {
         try {
             g.pose().translate(0,0,UiDepth.THEME);
             g.drawManaged(()->{
-                g.fill(0,0,width,height,PlanUiDraw.withAlpha(BACKGROUND, 0x65));
-                PlanSurface.frame(g,left-7,top-6,w,h,PlanUiConfig.Color.PANEL.value(EDITOR),BORDER);
-                g.drawString(f,I18n.get("rsi.theme.edit_palette"),left,top+5,TEXT,false);
+                g.fill(0,0,width,height,PlanUiDraw.withAlpha(PlanUiConfig.Color.BACKGROUND.value(), 0x65));
+                PlanSurface.frame(g,left-7,top-6,w,h,PlanUiConfig.Color.PANEL.value(),PlanUiConfig.Color.BORDER.value());
+                g.drawString(f,I18n.get("rsi.theme.edit_palette"),left,top+5,PlanUiConfig.Color.TEXT.value(),false);
                 button(g,f,right-178,top,17,"<",false);
                 String name=f.plainSubstrByWidth(presetName,80);
-                g.drawString(f,name,right-119-f.width(name)/2,top+5,MUTED,false);
+                g.drawString(f,name,right-119-f.width(name)/2,top+5,PlanUiConfig.Color.MUTED.value(),false);
                 button(g,f,right-77,top,17,">",false);
                 button(g,f,right-56,top,56,confirm==1?I18n.get("rsi.theme.palette.confirm_replace"):I18n.get("rsi.theme.palette.load_preset"),confirm==1);
                 int tab=(split-left-9)/2;
@@ -106,24 +101,47 @@ public final class CustomPaletteEditor {
                     int id=ids[offset+n],y=start+n*rowH;
                     boolean active=id==selected;
                     if(active||new UiRect(left, y, split-left-9, rowH).contains(mx, my))
-                        g.fill(left,y,split-10,y+rowH-1,active?SELECTED:HOVER);
+                        g.fill(left,y,split-10,y+rowH-1,active?PlanUiConfig.Color.SELECTED.value():PlanUiConfig.Color.HOVER.value());
                     int cy=y+(rowH-10)/2;
                     sample(g,left+3,cy,10,palette.color(id));
-                    g.drawString(f,f.plainSubstrByWidth(palette.label(id),split-left-29),left+17,cy+1,active?TEXT:MUTED,false);
+                    g.drawString(f,f.plainSubstrByWidth(palette.label(id),split-left-29),left+17,cy+1,active?PlanUiConfig.Color.TEXT.value():PlanUiConfig.Color.MUTED.value(),false);
                 }
                 if(rows<count){
                     int track=rows*rowH,thumb=Math.max(10,track*rows/count);
                     int y = list.thumbY(start, track, thumb);
-                    UiDraw.scrollRail(g, split - 8, start, 4, track, y, thumb, BORDER, ACCENT);
+                    UiDraw.scrollRail(g, split - 8, start, 4, track, y, thumb, PlanUiConfig.Color.BORDER.value(), PlanUiConfig.Color.ACCENT.value());
                 }
+                palette.preview(() -> previewCard(g, f));
                 picker(g,f);
                 button(g,f,left,bottom-17,58,confirm==2?I18n.get("rsi.theme.palette.confirm_reset"):I18n.get("rsi.theme.palette.reset_all"),confirm==2);
-                if(failed)g.drawString(f,I18n.get("rsi.theme.palette.failed"),left+63,bottom-12,ERROR,false);
+                if(failed)g.drawString(f,I18n.get("rsi.theme.palette.failed"),left+63,bottom-12,PlanUiConfig.Color.ERROR.value(),false);
                 button(g,f,right-125,bottom-17,52,I18n.get("gui.cancel"),false);
                 button(g,f,right-69,bottom-17,69,I18n.get("rsi.theme.palette.apply"),true);
             });
         } finally {g.pose().popPose();}
     }
+    private void previewCard(GuiGraphics g, Font f) {
+        boolean shared = group == 0;
+        int panel = shared ? CraftingUiColors.PANEL.argb() : PlanUiConfig.Color.PANEL.value();
+        int line = shared ? CraftingUiColors.BORDER.argb() : PlanUiConfig.Color.BORDER.value();
+        int text = shared ? CraftingUiColors.TEXT.argb() : PlanUiConfig.Color.TEXT.value();
+        int accent = shared ? CraftingUiColors.ACCENT.argb() : PlanUiConfig.Color.ACCENT.value();
+        int row = shared ? CraftingUiColors.SELECTED_ROW.argb() : PlanUiConfig.Color.SELECTED.value();
+        int danger = shared ? CraftingUiColors.DANGER.argb() : PlanUiConfig.Color.ERROR.value();
+        int good = shared ? CraftingUiColors.SUCCESS.argb() : PlanUiConfig.Color.READY.value();
+        int w = split - left - 6, y = bottom - 59;
+        PlanSurface.card(g, left, y, w, 37, panel, line, false);
+        g.fill(left + 3, y + 3, left + w - 3, y + 18, row);
+        g.fill(left + 3, y + 3, left + 5, y + 18, accent);
+        String count = "12 / 64";
+        int rightX = left + w - 7 - f.width(count);
+        int room = Math.max(0, rightX - left - 10);
+        g.drawString(f, f.plainSubstrByWidth(I18n.get("item.minecraft.iron_ingot"), room), left + 7, y + 6, text, false);
+        g.drawString(f, count, rightX, y + 6, good, false);
+        g.drawString(f, f.plainSubstrByWidth(I18n.get("item.minecraft.redstone"), room), left + 7, y + 22, text, false);
+        g.drawString(f, "8 / 4", left + w - 7 - f.width("8 / 4"), y + 22, danger, false);
+    }
+
     private void sample(GuiGraphics g,int x,int y,int size,int c){
         g.fill(x,y,x+size,y+size,0xffeeeeee);
         g.fill(x,y,x+size/2,y+size/2,0xff797979);
@@ -142,7 +160,7 @@ public final class CustomPaletteEditor {
             g.drawString(f,"Aa",right-39,top+27,text,false);
         });
 
-        g.drawString(f,f.plainSubstrByWidth(activeLabel,right-x-65),x+21,top+27,TEXT,false);
+        g.drawString(f,f.plainSubstrByWidth(activeLabel,right-x-65),x+21,top+27,PlanUiConfig.Color.TEXT.value(),false);
         // 色相分六段线性变化，饱和度和明度合批绘制。
         for(int i=0;i<w;i++){
             int bright=Color.HSBtoRGB(hsv[0],(float)i/(w-1),1);
@@ -153,9 +171,9 @@ public final class CustomPaletteEditor {
                     Color.HSBtoRGB(i/6f,1,1),Color.HSBtoRGB((i+1)/6f,1,1));
         int cx=x+Math.round(hsv[1]*(w-1)),cy=y+Math.round((1-hsv[2])*(squareH-1));
         UiDraw.outline(g, cx-3,cy-3,7,7,0xff101010);
-        UiDraw.outline(g, cx-2,cy-2,5,5,TEXT);
+        UiDraw.outline(g, cx-2,cy-2,5,5,PlanUiConfig.Color.TEXT.value());
         int hy=y+Math.round(hsv[0]*(squareH-1));
-        UiDraw.outline(g, right-14,hy-2,16,5,TEXT);
+        UiDraw.outline(g, right-14,hy-2,16,5,PlanUiConfig.Color.TEXT.value());
         int ay=bottom-47;
         for(int i=0;i<right-x;i++){
             int a=i*255/(right-x-1);
@@ -165,11 +183,11 @@ public final class CustomPaletteEditor {
         }
         int ax=x+(c>>>24)*(right-x-1)/255;
         UiDraw.outline(g, ax-2,ay-2,5,11,0xff111111);
-        UiDraw.outline(g, ax-1,ay-1,3,9,TEXT);
+        UiDraw.outline(g, ax-1,ay-1,3,9,PlanUiConfig.Color.TEXT.value());
         boolean valid=hex.length()==6||hex.length()==8;
-        PlanSurface.button(g,x,bottom-36,right-x-55,15,focus&&replace?SELECTED:BACKGROUND,
-                !valid?ERROR:focus?ACCENT:BORDER);
-        g.drawString(f,"#"+hex+(focus&&!replace?"_":""),x+4,bottom-32,TEXT,false);
+        PlanSurface.button(g,x,bottom-36,right-x-55,15,focus&&replace?PlanUiConfig.Color.SELECTED.value():PlanUiConfig.Color.BACKGROUND.value(),
+                !valid?PlanUiConfig.Color.ERROR.value():focus?PlanUiConfig.Color.ACCENT.value():PlanUiConfig.Color.BORDER.value());
+        g.drawString(f,"#"+hex+(focus&&!replace?"_":""),x+4,bottom-32,PlanUiConfig.Color.TEXT.value(),false);
         button(g,f,right-51,bottom-37,51,I18n.get("rsi.theme.palette.reset_one"),false);
     }
     public void click(double x,double y,int button){

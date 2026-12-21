@@ -52,7 +52,7 @@ public final class ControlCenterChrome {
     private static final int SINGLE_ROW_HEADER_MIN_WIDTH = 480;
     private static final int NAV_TAB_WIDTH = 62;
     private static final int NAV_HEIGHT = 24;
-    private static final int NATIVE_SIDE_SPACE = 18 + NATIVE_SIDE_BUTTON_GAP;
+    public static final int NATIVE_SIDE_SPACE = 18 + NATIVE_SIDE_BUTTON_GAP;
     private static final int COMPACT_PANEL_WIDTH = 278;
     // JEI 至少显示四列（每列 18px），另外留出边距和可选背景。
     private static final int JEI_SIDE_SPACE = 100;

@@ -6,6 +6,7 @@ import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.PlanStep;
 import com.huanghuang.rsintegration.crafting.tree.PlanTreeNode;
 import com.huanghuang.rsintegration.crafting.ui.PlanFlatEditBox;
+import com.huanghuang.rsintegration.crafting.ui.PlanMoonArt;
 import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceLayout;
 import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceLayout.Rect;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
@@ -187,6 +188,27 @@ class PlanInspectorTest extends BootstrapTest {
         ui.panel.update(ui.plan, ui.plan, ui.root, List.of());
         ui.panel.locateBatch(ref);
         assertSame(producer, ui.located.get());
+    }
+
+    @Test
+    void customBannerReachesSummaryAndStepWithoutStealingLocateButton() {
+        var ui = new Fixture(PlanOutcome.READY);
+        var edits = new AtomicLong();
+        ui.panel.setBannerEditor(edits::incrementAndGet);
+        try (var art = org.mockito.Mockito.mockStatic(PlanMoonArt.class)) {
+            art.when(PlanMoonArt::hasCustomBanner).thenReturn(true);
+            ui.render();
+            ui.panel.open(ui.root);
+            ui.render();
+            art.verify(() -> PlanMoonArt.banner(org.mockito.ArgumentMatchers.same(ui.graphics),
+                    anyInt(), anyInt(), anyInt(), anyInt()), org.mockito.Mockito.times(2));
+            ui.panel.mouseClicked(NARROW.right() - 17, NARROW.y() + 50, 0);
+            assertEquals(1, edits.get());
+            assertSame(ui.root, ui.panel.selectedNode());
+            ui.panel.mouseClicked(NARROW.x() + 15, NARROW.y() + 73, 0);
+            assertSame(ui.root, ui.located.get());
+            assertEquals(1, edits.get());
+        }
     }
 
     private static final class Fixture {

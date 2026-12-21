@@ -74,7 +74,7 @@ public final class ReforgingRestockClient {
     @SubscribeEvent(priority = EventPriority.HIGH)
     public static void click(ScreenEvent.MouseButtonPressed.Pre event) {
         if (SUPPORTED_SCREENS.contains(event.getScreen().getClass().getName()) && !sigilStack().isEmpty())
-            RestockStrip.click(event, 2, true, ReforgingRestockClient::request);
+            RestockStrip.click(event, 2, null);
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)

@@ -65,6 +65,8 @@ final class PlanningTasksView {
     private long selectedId = Long.MIN_VALUE, hoverId;
     private long hoverTime;
     private int tab;
+    private int pendingOffset;
+    private boolean ignoreInitialHover;
     private int hoverX, hoverY;
     private UiRect banner = UiRect.EMPTY, tabs = UiRect.EMPTY, details = UiRect.EMPTY, primary = UiRect.EMPTY;
     private List<Component> tips = List.of();
@@ -79,17 +81,33 @@ final class PlanningTasksView {
     }
 
     long selectedId() { return selectedId; }
+    int section() { return tab; }
+    int detailOffset() { return pendingOffset > 0 ? pendingOffset : detailScroll.offset(); }
+
+    void restore(long id, int section, int offset) {
+        select(id);
+        tab = section;
+        pendingOffset = offset;
+        ignoreInitialHover = id != Long.MIN_VALUE;
+    }
+
     void select(long id) {
         if (id == selectedId) return;
         selectedId = id;
         hoverId = Long.MIN_VALUE;
-        tab = 0;
+        tab = pendingOffset = 0;
         visibleEntries.clear();
         details = tabs = UiRect.EMPTY;
         detailScroll.reset();
     }
 
     void hover(@Nullable Row row, int mx, int my) {
+        if (ignoreInitialHover) {
+            ignoreInitialHover = false;
+            hoverX = mx;
+            hoverY = my;
+            return;
+        }
         if (mx == hoverX && my == hoverY) return;
         hoverX = mx; hoverY = my;
         long id = row == null ? Long.MIN_VALUE : row.id();
@@ -272,6 +290,10 @@ final class PlanningTasksView {
         g.drawString(font, right, x + w - 2 - font.width(right), y + 7, Color.MUTED.value(), false);
         details = new UiRect(x, y + 19, w, Math.max(0, primary.y() - y - 29));
         detailScroll.setExtent(count(tab) * DETAIL_H, details.h());
+        if (pendingOffset > 0) {
+            detailScroll.setOffset(pendingOffset);
+            pendingOffset = 0;
+        }
         if (count(tab) == 0) {
             text(g, I18n.get(EMPTY[tab]), x + 2, details.y() + 6, w - 4, Color.MUTED.value());
             return;

@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting.plan.client;
 
 import com.huanghuang.rsintegration.crafting.ui.PlanControlIcon;
+import com.huanghuang.rsintegration.crafting.ui.PlanMoonArt;
 
 import com.huanghuang.rsintegration.client.ui.UiDraw;
 import com.huanghuang.rsintegration.client.ui.UiHitLayer;
@@ -1111,29 +1112,37 @@ public final class PlanDetailsPanel {
     private int renderNodeHeaderCard(GuiGraphics g, boolean isCraft, int ix, int cy, int iw, int ct, int cb, int mx, int my) {
         if (cy + 52 <= ct || cy >= cb) return cy + 58;
         boolean moon = PlanUiConfig.renderingMoonlight();
+        boolean art = moon || PlanMoonArt.hasCustomBanner();
         if (moon) {
             PlanSurface.card(g, ix, cy, iw, 52, 0xFF222538, Color.BORDER.value(), false);
         } else {
             PlanUiDraw.well(g, ix, cy, iw, 52);
-            PlanUiDraw.slot(g, ix + 5, cy + 5, 22, 22);
+            if (!art) PlanUiDraw.slot(g, ix + 5, cy + 5, 22, 22);
         }
+        // Keep the button row outside the artwork, including while scrolled.
+        if (art) PlanMoonArt.banner(g, ix + 1, cy + 1, iw - 2, 28);
+        int editor = summary.canEditBanner() ? 16 : 0;
+        int textWidth = iw - 35 - editor;
         ItemStack st = node.lockedMaterial != null && !node.lockedMaterial.isEmpty() ? node.lockedMaterial : node.displayStack;
-        if (mx >= ix + 5 && mx < ix + iw - 5 && my >= Math.max(ct, cy + 4) && my < Math.min(cb, cy + 28)) hoveredStack = st;
+        if (mx >= ix + 5 && mx < ix + iw - 5 - editor && my >= Math.max(ct, cy + 4) && my < Math.min(cb, cy + 28)) hoveredStack = st;
         FluidTokenRenderer.render(g, st, ix + 8, cy + 8);
         String heading = st.getHoverName().getString();
-        if (moon) PlanSurface.strong(g, font, chrome.fit(heading, iw - 35), ix + 31, cy + 6, Color.TEXT.value());
-        else chrome.label(g, heading, ix + 31, cy + 7, iw - 35, Color.TEXT);
-        hitLayer.addClippedItemTip(ix + 5, cy + 4, iw - 10, 24, ct, cb, st, List.of());
+        if (art) PlanSurface.strong(g, font, chrome.fit(heading, textWidth), ix + 31, cy + 6, 0xFFFFFFFF);
+        else chrome.label(g, heading, ix + 31, cy + 7, textWidth, Color.TEXT);
+        hitLayer.addClippedItemTip(ix + 5, cy + 4, iw - 10 - editor, 24, ct, cb, st, List.of());
         PlanTreeNode producer = batch(node);
         String stat = node.referenceOnly ? inspector("batch_tip", plainQty(st, node.amount), plainQty(st, producer == null ? node.displayAmount() : producer.displayAmount()))
                 : isCraft ? text("quantity", node.amount, node.productionAmount).getString()
                 : node.missingCount > 0 ? Component.translatable("rsi.plan.workspace.short_missing").getString() + " " + plainQty(st, node.missingCount)
                         + " · " + Component.translatable("rsi.plan.workspace.label_stock").getString() + " " + plainQty(st, node.available)
                 : text("availability", node.needed > 0 ? node.needed : node.amount, node.available, node.missingCount).getString();
-        chrome.label(g, stat, ix + 31, cy + 18, iw - 35, !isCraft && node.missingCount > 0 ? Color.ERROR : Color.MUTED);
+        boolean missing = !isCraft && node.missingCount > 0;
+        int ink = art ? (missing ? 0xFFFFBFBF : 0xFFE5E1F3) : (missing ? Color.ERROR : Color.MUTED).value();
+        chrome.label(g, stat, ix + 31, cy + 18, textWidth, ink);
+        if (editor > 0) summary.editButton(g, new Rect(ix + iw - 18, cy + 8, 14, 14), mx, my, art, ct, cb);
 
         boolean showBm = !isCraft && !node.referenceOnly && node.missingCount > 0 && !plan.outcome().incomplete();
-        hitLayer.addClippedTip(ix + 30, cy + 16, iw - 34, 13, ct, cb, List.of(Component.literal(stat)));
+        hitLayer.addClippedTip(ix + 30, cy + 16, iw - 34 - editor, 13, ct, cb, List.of(Component.literal(stat)));
         int by = cy + 31, bmW = showBm ? 18 : 0, jeiW = iw >= 168 ? 32 : 24, usesW = iw >= 168 ? 36 : 25;
         int locW = iw - 10 - jeiW - usesW - (showBm ? bmW + 3 : 0) - 6;
         drawBtn(g, text("locate_short").getString(), ix + 5, by, locW, 16, false, true, mx, my, () -> onLocateInTree.accept(node), null, ct, cb);

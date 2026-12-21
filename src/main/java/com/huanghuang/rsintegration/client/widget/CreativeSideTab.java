@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.client.widget;
 
-import com.mojang.math.Axis;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
@@ -9,25 +8,22 @@ import net.minecraft.world.item.ItemStack;
 public final class CreativeSideTab {
     private CreativeSideTab() {}
 
-    private static final ResourceLocation TABS = ResourceLocation.fromNamespaceAndPath(
-            "minecraft", "textures/gui/container/creative_inventory/tabs.png");
+    private static final ResourceLocation GRID = ResourceLocation.fromNamespaceAndPath(
+            "refinedstorage", "textures/gui/grid.png");
     public static final int BUTTON_SIZE = 20;
     public static final int BUTTON_GAP = 1;
 
     public static void draw(GuiGraphics graphics, int x, int y,
                                        ItemStack icon, boolean selected, boolean hovered) {
-        // 将顶部页签转到右侧，只有选中项跨过容器的三像素边框。
-        // 图标保持正向，且不能超出 JEI 排除区域。
+        // Use the RS grid's empty upper-right header and lower inventory rim. Both
+        // slices retain the active pack's bevel and native texel scale, including HD packs.
         int depth = selected ? BUTTON_SIZE + 1 : BUTTON_SIZE - 2;
-        graphics.pose().pushPose();
-        try {
-            graphics.pose().translate(x + BUTTON_SIZE, y, 0);
-            graphics.pose().mulPose(Axis.ZP.rotationDegrees(90));
-            graphics.blit(TABS, 0, 0, BUTTON_SIZE, depth, 26, selected ? 32 : 0, 26, 32, 256, 256);
-        } finally {
-            graphics.pose().popPose();
+        int left = x + BUTTON_SIZE - depth;
+        graphics.blit(GRID, left, y, 193 - depth, 0, depth, 17);
+        graphics.blit(GRID, left, y + 17, 177 - depth, 169, depth, 3);
+        if (!selected) {
+            graphics.fill(left, y + 1, x + 19, y + 19, hovered ? 0x30FFFFFF : 0x28000000);
         }
-        if (hovered && !selected) graphics.fill(x + 2, y + 2, x + 18, y + 18, 0x50FFFFFF);
         graphics.renderItem(icon, x + 2, y + 2);
     }
 }

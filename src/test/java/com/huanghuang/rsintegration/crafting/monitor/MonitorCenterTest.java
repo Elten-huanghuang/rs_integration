@@ -30,6 +30,25 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class MonitorCenterTest extends BootstrapTest {
+    @ParameterizedTest
+    @CsvSource({"640,360", "854,480", "960,540", "1280,720"})
+    void nativeMonitorCanExpandWithoutCoveringSideButtons(int width, int height) {
+        var standard = MonitorLayout.forNativeMonitor(width, height, false);
+        var wide = MonitorLayout.forNativeMonitor(width, height, true);
+        assertTrue(standard.moon());
+        assertTrue(wide.width() > standard.width());
+        assertTrue(wide.height() > standard.height());
+        for (var layout : List.of(standard, wide)) {
+            assertTrue(layout.nativeSideButtonX(width) + 18 <= width);
+            assertTrue(layout.cellWidth() >= 80);
+            var nav = com.huanghuang.rsintegration.client.gui.ControlCenterChrome.centerHeader(
+                    layout.mainLeft(width), layout.mainTop(height), layout.width());
+            assertTrue(nav.tabX(2) + nav.tabW() <= nav.returnX());
+            assertTrue(nav.returnX() + nav.returnWidth() <= nav.themeX() - 21);
+            assertTrue(nav.themeX() + 21 + 18 <= nav.closeX());
+        }
+    }
+
     @Test void centerUsesThreeColumnsAndKeepsCompactStepControlsAboveTheReusedGrid() {
         for (int width : new int[]{510, 540, 580, 594, 595, 596, 640, 752, 960, 1280, 1920}) {
             for (int height = 316; height <= 1090; height += 3) {

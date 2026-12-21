@@ -47,6 +47,31 @@ class ResonanceAmmoQuickMoveTest extends BootstrapTest {
     void closeApi() { apiMock.close(); }
 
     @Test
+    void stackedRowsKeepTheirSlotNumbersAndFitBothSkins() {
+        var menu = new ResonanceBackpackContainer(0, inventory, disk, null);
+        for (boolean classic : new boolean[]{true, false}) {
+            int width = classic ? 176 : 232;
+            int footer = classic ? 210 : 290;
+            for (int side = 0; side < 2; side++) {
+                for (int i = 0; i < 36; i++) {
+                    int x = ResonanceBackpackContainer.slotX(classic, i);
+                    int y = ResonanceBackpackContainer.slotY(classic, side, i);
+                    assertTrue(x >= 7 && x + 16 <= width - 7);
+                    assertTrue(y + 16 < (side == 0 ? ResonanceBackpackContainer.gridY(classic, 1) - 12 : footer));
+                    if (i % 9 != 0) assertTrue(x - ResonanceBackpackContainer.slotX(classic, i - 1) >= 18);
+                    if (i >= 9) assertTrue(y - ResonanceBackpackContainer.slotY(classic, side, i - 9) >= 18);
+                    var slot = menu.getSlot(side * 36 + i);
+                    assertEquals(side == 0 ? i : (i + 9) % 36, slot.getSlotIndex());
+                    if (!classic) {
+                        assertEquals(x, slot.x);
+                        assertEquals(y, slot.y);
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     void taggedAmmoStacksButOtherTaggedPassiveItemsRemainSingle() {
         assertFalse(ResonanceStackRules.isLogicallyNonStackable(ammo("tacz:9mm", 64)));
         ItemStack passive = new ItemStack(Items.PAPER, 64);

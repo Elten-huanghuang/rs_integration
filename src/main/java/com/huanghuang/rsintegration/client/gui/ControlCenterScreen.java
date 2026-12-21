@@ -128,7 +128,7 @@ public abstract class ControlCenterScreen extends Screen implements CraftingPane
                 confirmation.render(scaled, font, viewportWidth, viewportHeight, x, y);
                 return;
             }
-            if (help) drawShortcuts(scaled);
+            if (help) drawShortcuts(scaled, font, viewportWidth, viewportHeight, false);
             else if (theme != null && !theme.isWheelOpen()) {
                 for (var child : children()) {
                     if (child instanceof ControlCenterChrome.FlatButton b && b.isTool() && b.isMouseOver(x, y)) {
@@ -140,8 +140,9 @@ public abstract class ControlCenterScreen extends Screen implements CraftingPane
         }));
     }
 
-    private void drawShortcuts(GuiGraphics g) {
-        int w = Math.min(232, viewportWidth - 24), h = 128;
+    public static void drawShortcuts(GuiGraphics g, net.minecraft.client.gui.Font font,
+                                     int viewportWidth, int viewportHeight, boolean monitorOnly) {
+        int w = Math.min(232, viewportWidth - 24), h = monitorOnly ? 92 : 128;
         int x = (viewportWidth - w) / 2, y = (viewportHeight - h) / 2;
         g.pose().pushPose();
         g.pose().translate(0, 0, UiDepth.DIALOG);
@@ -151,8 +152,10 @@ public abstract class ControlCenterScreen extends Screen implements CraftingPane
                 x + 12, y + 10, Color.TEXT.value());
         PlanControlIcon.CLOSE.paint(g, x + w - 14, y + 14, 10, Color.MUTED.value());
         String[] keys = {"1 / 2 / 3", "/", "↑ ↓ / Enter", "RMB", "Esc"};
+        int row = 0;
         for (int i = 0; i < keys.length; i++) {
-            int ty = y + 32 + i * 18;
+            if (monitorOnly && (i == 2 || i == 3)) continue;
+            int ty = y + 32 + row++ * 18;
             String key = i == 3 ? Component.translatable("key.mouse.right").getString() : keys[i];
             String text = Component.translatable("rsi.center.keys." + i).getString();
             g.drawString(font, PlanWorkspaceChrome.fitText(font, text, w - 32 - font.width(key)),

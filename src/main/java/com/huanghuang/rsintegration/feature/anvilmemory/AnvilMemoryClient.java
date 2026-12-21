@@ -29,10 +29,6 @@ import java.util.ArrayList;
 import java.util.List;
 
 public final class AnvilMemoryClient {
-    private static final Component TITLE = Component.translatable("rsi.anvil_memory.title");
-    private static final Component COMPACT = Component.translatable("rsi.anvil_memory.compact");
-    private static final Component FIRST = Component.translatable("rsi.anvil_memory.first");
-    private static final String[] names = new String[AnvilMemoryData.LIMIT];
     private static final String[] amounts = new String[AnvilMemoryData.LIMIT];
     private static PlanGraphics canvas;
     private static int refreshIn;
@@ -82,7 +78,7 @@ public final class AnvilMemoryClient {
         if (!(event.getScreen() instanceof AbstractContainerScreen<?> screen)) return;
         AnvilMemoryClientAdapter adapter = AnvilMemoryClientAdapters.find(screen);
         if (adapter == null || !adapter.id().equals(activeAdapter)) return;
-        var panel = adapter.memoryPanel(screen);
+        var panel = visiblePanel(adapter.memoryPanel(screen));
         double mx = event.getMouseX(), my = event.getMouseY();
         if (panel.contains(mx, my)) {
             // 点击面板不能被判定为在容器外丢弃物品。
@@ -96,8 +92,6 @@ public final class AnvilMemoryClient {
                         : AnvilMemoryRequestPacket.Action.RESTOCK, adapter.id(), i);
                 return;
             }
-            if (expanded(panel) && !memories.isEmpty() && event.getButton() == 0 && first(panel).contains(mx, my))
-                send(AnvilMemoryRequestPacket.Action.RESTOCK, adapter.id(), 0);
             return;
         }
         if (event.getButton() != 0) return;
@@ -123,21 +117,22 @@ public final class AnvilMemoryClient {
         return new Rect2i(r.x(), r.y(), r.width(), r.height());
     }
 
-    // 旧版第三方适配器可能只提供图标栏。
+    // JEI reserves the full column, but only populated rows can capture clicks.
+    private static AnvilMemoryClientAdapter.Bounds visiblePanel(AnvilMemoryClientAdapter.Bounds p) {
+        if (memories.isEmpty()) return new AnvilMemoryClientAdapter.Bounds(p.x(), p.y(), 0, 0);
+        int pad = expanded(p) ? 5 : 2;
+        return new AnvilMemoryClientAdapter.Bounds(p.x(), p.y(), Math.min(48, p.width()),
+                Math.min(p.height(), 2 * pad + 20 * memories.size() - 2));
+    }
+
     private static boolean expanded(AnvilMemoryClientAdapter.Bounds p) {
-        return p.width() >= 58 && p.height() >= 46 + 20 * AnvilMemoryData.LIMIT;
+        return p.width() >= 48;
     }
 
     private static AnvilMemoryClientAdapter.Bounds row(AnvilMemoryClientAdapter.Bounds p, int i) {
-        return expanded(p)
-                ? new AnvilMemoryClientAdapter.Bounds(p.x() + 6, p.y() + 19 + 20 * i, p.width() - 12, 18)
-                : new AnvilMemoryClientAdapter.Bounds(p.x() + 2, p.y() + 2 + i * 20, 18, 18);
+        int pad = expanded(p) ? 5 : 2;
+        return new AnvilMemoryClientAdapter.Bounds(p.x() + pad, p.y() + pad + 20 * i, expanded(p) ? 38 : 18, 18);
     }
-
-    private static AnvilMemoryClientAdapter.Bounds first(AnvilMemoryClientAdapter.Bounds p) {
-        return new AnvilMemoryClientAdapter.Bounds(p.x() + 6, p.y() + p.height() - 25, p.width() - 12, 19);
-    }
-
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onRender(ScreenEvent.Render.Post event) {
         if (!(event.getScreen() instanceof AbstractContainerScreen<?> screen)) return;
@@ -148,7 +143,7 @@ public final class AnvilMemoryClient {
             canvas = new PlanGraphics(graphics, 1, screen.width, screen.height);
         canvas.draw(graphics, g -> {
             renderSwap(g, adapter.swapButton(screen), event.getMouseX(), event.getMouseY());
-            renderMemories(g, adapter.memoryPanel(screen), event.getMouseX(), event.getMouseY());
+            renderMemories(g, visiblePanel(adapter.memoryPanel(screen)), event.getMouseX(), event.getMouseY());
         });
         renderResult(graphics, screen);
     }
@@ -259,13 +254,12 @@ public final class AnvilMemoryClient {
         }
     }
 
-    private static void updateAmounts(Minecraft mc, int nameWidth) {
+    private static void updateAmounts(Minecraft mc) {
         if (refreshIn > 0 || mc.player == null) return;
         refreshIn = 5;
         var network = JeiNetworkItemCache.INSTANCE;
         for (int i = 0; i < memories.size(); i++) {
             var stack = memories.get(i);
-            names[i] = PlanWorkspaceChrome.fitText(mc.font, stack.getHoverName().getString(), nameWidth);
             // 与服务端实际取料范围一致，只统计主背包和快捷栏。
             int owned = 0;
             for (var item : mc.player.getInventory().items)
@@ -279,35 +273,20 @@ public final class AnvilMemoryClient {
                                        double mouseX, double mouseY) {
         Minecraft mc = Minecraft.getInstance();
         boolean wide = expanded(panel);
-        updateAmounts(mc, Math.max(0, panel.width() - 56));
+        if (memories.isEmpty()) return;
+        updateAmounts(mc);
         HostSkin.frame(g, panel.x(), panel.y(), panel.width(), panel.height());
-        if (wide) {
-            String count = memories.size() + "/" + AnvilMemoryData.LIMIT;
-            boolean room = panel.width() >= 94;
-            String title = PlanWorkspaceChrome.fitText(mc.font, (room ? TITLE : COMPACT).getString(),
-                    panel.width() - 15 - mc.font.width(count));
-            g.drawString(mc.font, title, panel.x() + 6, panel.y() + 6, Color.TEXT.value(), false);
-            g.drawString(mc.font, count, panel.x() + panel.width() - 6 - mc.font.width(count), panel.y() + 6, Color.ACCENT.value(), false);
-            var b = first(panel);
-            boolean active = !memories.isEmpty();
-            HostSkin.button(g, b.x(), b.y(), b.width(), b.height(), b.contains(mouseX, mouseY), active);
-            String label = PlanWorkspaceChrome.fitText(mc.font, FIRST.getString(), b.width() - 4);
-            g.drawString(mc.font, label, b.x() + (b.width() - mc.font.width(label)) / 2, b.y() + 5,
-                    HostSkin.buttonText(active), false);
-        }
         int hovered = -1;
-        for (int i = 0; i < AnvilMemoryData.LIMIT; i++) {
+        for (int i = 0; i < memories.size(); i++) {
             var b = row(panel, i);
-            boolean hover = b.contains(mouseX, mouseY) && i < memories.size();
+            boolean hover = b.contains(mouseX, mouseY);
             boolean locked = i < lockedMemories.size() && lockedMemories.get(i);
             int x = b.x(), y = b.y(), w = b.width();
             if (hover && mouseX < x + w - 18) g.fill(x, y, x + w - 18, y + 18, Color.HOVER.value());
             HostSkin.slot(g, x, y);
-            if (i >= memories.size()) continue;
             ItemStack stack = memories.get(i);
             g.renderItem(stack, x + 1, y + 1);
             if (wide) {
-                if (w >= 56) g.drawString(mc.font, names[i], x + 21, y + 5, Color.TEXT.value(), false);
                 int lx = x + w - 18;
                 HostSkin.button(g, lx, y, 18, 18, hover && mouseX >= lx, true);
                 drawGlyph(g, lx + 4, y + 4, locked ? LOCKED : OPEN, HostSkin.buttonText(true));

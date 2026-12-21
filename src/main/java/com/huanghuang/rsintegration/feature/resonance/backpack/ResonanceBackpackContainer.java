@@ -58,17 +58,25 @@ public class ResonanceBackpackContainer extends AbstractContainerMenu implements
     }
 
     final boolean classicGrid;
-    static final int CLASSIC_COLUMN = 172;
-    static final int COLUMN_WIDTH = 226;
-    static final int GRID_LEFT = 20;
-    static final int GRID_TOP = 66;
+    static int gridY(boolean classic, int side) {
+        return classic ? 36 + side * 92 : 56 + side * 130;
+    }
+
+    static int slotX(boolean classic, int i) {
+        return classic ? 8 + (i % 9) * 18 : 20 + (i % 9) * 22;
+    }
+
+    static int slotY(boolean classic, int side, int i) {
+        return gridY(classic, side) + (i / 9) * (classic ? 18 : 22)
+                + (side == 1 && i >= 27 ? 4 : 0);
+    }
 
     private void layoutSlots(Inventory playerInv, boolean serverSide) {
         // 保留协议槽位编号：磁盘 0～35，背包 36～62，快捷栏 63～71。
         for (int side = 0; side < 2; side++) {
             for (int i = 0; i < DISK_SLOTS; i++) {
-                int x = classicGrid ? 8 + side * CLASSIC_COLUMN + (i % 9) * 18 : GRID_LEFT + side * COLUMN_WIDTH + (i % 9) * 22;
-                int y = classicGrid ? 40 + (i / 9) * 18 + (i >= 27 ? 4 : 0) : GRID_TOP + (i / 9) * 22 + (i >= 27 ? 6 : 0);
+                int x = slotX(classicGrid, i);
+                int y = slotY(classicGrid, side, i);
                 if (side == 0) {
                     addSlot(serverSide && disk != null ? new ResonanceSlot(diskInventory, i, x, y)
                             : new Slot(diskInventory, i, x, y));

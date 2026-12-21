@@ -8,6 +8,9 @@ import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
+import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -51,6 +54,30 @@ class PlanningTasksLayoutTest extends BootstrapTest {
         var row = new PlanningTasksScreen.Row(21, "Iron", "test:iron", PlanningTasksScreen.Status.READY,
                 true, true, new ItemStack(Items.IRON_INGOT, 4), Integer.MAX_VALUE, 1, 0, "", "", "", 0);
         assertEquals(4L * Integer.MAX_VALUE, PlanningTasksView.outputCount(row));
+    }
+
+    @Test
+    void shortageMemoryMatchesOnlyTheOriginalRequestAndResetsOnSelectionChange() {
+        var plan = new PlanResponse(false, "Iron", new ItemStack(Items.IRON_INGOT), List.of(), Map.of(),
+                List.of("minecraft:iron_nugget"), "test:iron");
+        var replacement = new PlanResponse(false, "Iron", new ItemStack(Items.IRON_INGOT), List.of(), Map.of(),
+                List.of("minecraft:iron_nugget"), "test:iron");
+        var memory = new PlanningTasksScreen.ShortageMemory();
+        memory.save(plan, 17, PlanningTasksScreen.Filter.ATTENTION, 200, 1, 42);
+        assertTrue(memory.matches(plan, 17));
+        assertFalse(memory.matches(plan, 18));
+        assertFalse(memory.matches(replacement, 17));
+        assertFalse(memory.matches(null, 17));
+        assertEquals(PlanningTasksScreen.Filter.ATTENTION, memory.filter);
+        assertEquals(200, memory.listOffset);
+        var view = new PlanningTasksView(null, PlanningTasksLayout.of(new UiRect(0, 0, 640, 360)));
+        view.restore(memory.id, memory.tab, memory.detailOffset);
+        assertEquals(17, view.selectedId());
+        assertEquals(1, view.section());
+        assertEquals(42, view.detailOffset());
+        view.select(18);
+        assertEquals(0, view.section());
+        assertEquals(0, view.detailOffset());
     }
 
     @Test

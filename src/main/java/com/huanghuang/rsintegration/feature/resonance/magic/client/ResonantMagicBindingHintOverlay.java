@@ -5,8 +5,6 @@ import com.huanghuang.rsintegration.feature.resonance.magic.ResonantMagicStorage
 import com.huanghuang.rsintegration.network.binding.RSBindingHook;
 import net.minecraft.client.Minecraft;
 import com.huanghuang.rsintegration.client.ui.SceneHud;
-import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
-import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraftforge.api.distmarker.Dist;
@@ -36,8 +34,7 @@ public final class ResonantMagicBindingHintOverlay {
         if (entity != null && entity.isBound()) return;
         ItemStack held = terminal(mc);
         if (held.isEmpty()) return;
-        SceneHud.hint(event.getGuiGraphics(), SceneHud.icon(block), held,
-                Component.translatable("gui.rs_integration.binding_hint.bind"), Color.READY.value());
+        SceneHud.bindingHint(event.getGuiGraphics(), SceneHud.icon(block), held, false, false);
     }
 
     static ItemStack terminal(Minecraft mc) {

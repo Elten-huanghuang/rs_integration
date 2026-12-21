@@ -44,6 +44,7 @@ import net.minecraft.world.item.ItemStack;
 import org.lwjgl.glfw.GLFW;
 
 import javax.annotation.Nullable;
+import java.lang.ref.WeakReference;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -86,6 +87,29 @@ public final class PlanningTasksScreen extends ControlCenterScreen {
     private final PlanScreenHost host;
     private final UiScroll scroller = new UiScroll();
     private final FlatButton[] filterButtons = new FlatButton[Filter.values().length];
+
+    // Embedded center pages can be replaced without a removed() callback. Keep only the
+    // last inspected snapshot, and never retain a plan, world or screen after disconnect.
+    static final class ShortageMemory {
+        private WeakReference<PlanResponse> snapshot = new WeakReference<>(null);
+        long id = Long.MIN_VALUE;
+        int listOffset, detailOffset, tab;
+        Filter filter = Filter.ALL;
+
+        void save(PlanResponse plan, long request, Filter selected, int list, int section, int detail) {
+            if (snapshot.get() != plan) snapshot = new WeakReference<>(plan);
+            id = request;
+            filter = selected;
+            listOffset = list;
+            tab = section;
+            detailOffset = detail;
+        }
+
+        boolean matches(PlanResponse plan, long request) {
+            return plan != null && request == id && snapshot.get() == plan;
+        }
+    }
+    private static final ShortageMemory LAST_SHORTAGE = new ShortageMemory();
 
     private record CachedRow(PlanResponse plan, Row row) {}
     private final Map<Long, CachedRow> cachedRows = new HashMap<>();
@@ -245,10 +269,13 @@ public final class PlanningTasksScreen extends ControlCenterScreen {
         cachedRows.clear();
         int pw = centerWidth(), ph = centerHeight();
         panel = UiRect.centered(canvasWidth(), canvasHeight(), pw, ph);
-        long previousSelection = view == null ? Long.MIN_VALUE : view.selectedId();
+        boolean reopening = view == null;
+        long previousSelection = reopening ? Long.MIN_VALUE : view.selectedId();
+        int previousTab = reopening ? 0 : view.section();
+        int previousOffset = reopening ? 0 : view.detailOffset();
         layout = centerMoon() ? PlanningTasksLayout.of(panel) : null;
         view = layout == null ? null : new PlanningTasksView(font, layout);
-        if (view != null) view.select(previousSelection);
+        if (view != null) view.restore(previousSelection, previousTab, previousOffset);
         nav = centerMoon() ? ControlCenterChrome.centerHeader(panel.x(), panel.y(), pw)
                 : ControlCenterChrome.layoutHeaderNav(panel.x(), panel.y(), pw);
         int tabW = nav.tabW();
@@ -286,7 +313,13 @@ public final class PlanningTasksScreen extends ControlCenterScreen {
             String base = "rsi.planning.tasks.filter." + f.keySuffix;
             UiRect button = layout == null ? new UiRect(searchRect.x() + filters.chipX(i), toolY, filters.chipWidth(), 20) : layout.chip(i);
             filterButtons[i] = addRenderableWidget(new FlatButton(button.x(), button.y(), button.w(), button.h(),
-                    Component.translatable(base), b -> { if (activeFilter != f) { activeFilter = f; scroller.reset(); refilter(); } }));
+                    Component.translatable(base), b -> {
+                        if (activeFilter == f) return;
+                        activeFilter = f;
+                        LAST_SHORTAGE.snapshot.clear();
+                        scroller.reset();
+                        refilter();
+                    }));
         }
 
         listRect = layout != null ? layout.list() : new UiRect(panel.x() + 10, panel.y() + headerH + TOOLBAR_H + 5, pw - 20,
@@ -317,6 +350,16 @@ public final class PlanningTasksScreen extends ControlCenterScreen {
 
         if (layout != null) clearCompletedButton.icon(PlanControlIcon.TRASH);
         refreshData();
+        if (reopening && view != null) {
+            CachedRow saved = cachedRows.get(LAST_SHORTAGE.id);
+            if (saved != null && LAST_SHORTAGE.matches(saved.plan(), saved.row().id())) {
+                activeFilter = LAST_SHORTAGE.filter;
+                view.restore(saved.row().id(), LAST_SHORTAGE.tab, LAST_SHORTAGE.detailOffset);
+                refilter();
+                scroller.setOffset(LAST_SHORTAGE.listOffset);
+                scroller.ensureVisible(selectedIndex() * layout.stride(), layout.rowHeight(), listRect.h());
+            }
+        }
     }
 
     private void refreshData() { refreshMonitorBadge(); rows = readRows(); refilter(); }
@@ -548,6 +591,7 @@ public final class PlanningTasksScreen extends ControlCenterScreen {
         int selected = selectedIndex();
         CachedRow cached = cachedRows.get(view.selectedId());
         view.sidebar(g, selected < 0 ? null : filteredRows.get(selected), cached != null ? cached.plan() : null, mx, my);
+        rememberShortage(cached);
         int x = panel.x() + layout.pad(), y = panel.bottom() - FOOTER_H / 2 - 4;
         int space = visibilityButton.getX() - x - (layout == null ? 6 : 28);
         String count = Component.translatable(LABEL + "count", filteredRows.size(), rows.size()).getString();
@@ -660,6 +704,7 @@ public final class PlanningTasksScreen extends ControlCenterScreen {
             if (!searchRect.contains(x, y) && searchBox.isFocused()) setFocused(null);
             if (filteredRows.isEmpty() && !rows.isEmpty() && clearFilterArea().contains(x, y)) {
                 activeFilter = Filter.ALL;
+                LAST_SHORTAGE.snapshot.clear();
                 searchBox.setValue("");
                 scroller.reset();
                 refilter();
@@ -715,7 +760,14 @@ public final class PlanningTasksScreen extends ControlCenterScreen {
         return true;
     }
 
+    private void rememberShortage(@Nullable CachedRow cached) {
+        if (cached != null && (cached.row().status() == Status.MISSING || activeFilter == Filter.ATTENTION)) {
+            LAST_SHORTAGE.save(cached.plan(), view.selectedId(), activeFilter, scroller.offset(), view.section(), view.detailOffset());
+        }
+    }
+
     private boolean open(Row row, @Nullable PlanningTasksView.Entry entry) {
+        if (view != null && row.id() == view.selectedId()) rememberShortage(cachedRows.get(row.id()));
         if (row.completed()) {
             if (openPlan != null) openPlan.accept(row.id());
             else PlanBackgroundClient.openRequest(row.id(), () -> { if (minecraft != null) minecraft.setScreen(this); });

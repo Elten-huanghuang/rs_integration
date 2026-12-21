@@ -2135,6 +2135,9 @@ public final class CraftPlanningApplicationService {
         }
         List<MachineCandidateView> machineCandidates =
                 prerequisiteResult.machineCandidates();
+        if (machineCandidates.isEmpty() && requiresExecutionBinding && recipeModType != null) {
+            machineCandidates = machineAvailability.previewCandidates(player, recipeModType);
+        }
         boolean noReadyMachine = prerequisiteResult.noReadyMachine();
 
         boolean materialShortage = coolerFuelShortage || !dedupedMissing.isEmpty()

@@ -19,16 +19,16 @@ import java.util.Comparator;
 /** 主题卡围成一圈；中央显示名称与翻页，不用大色块遮住整个界面。 */
 public final class CraftingThemeWheel {
     private static final CraftingUiTheme[] THEMES = Arrays.stream(CraftingUiTheme.values())
-            .filter(theme -> theme != CraftingUiTheme.MOONLIGHT && theme != CraftingUiTheme.CUSTOM)
-            .sorted(Comparator.comparingInt(theme -> theme == CraftingUiTheme.CLASSIC ? 0 : 1))
+            .filter(theme -> theme != CraftingUiTheme.CUSTOM)
+            .sorted(Comparator.comparingInt(theme -> theme == CraftingUiTheme.CLASSIC ? 0 : theme == CraftingUiTheme.MOONLIGHT ? 1 : 2))
             .toArray(CraftingUiTheme[]::new);
     public static int themeCount() { return THEMES.length; }
     static CraftingUiTheme theme(int index) { return THEMES[index]; }
     static int indexOf(CraftingUiTheme theme) {
         for (int i = 0; i < THEMES.length; i++) if (THEMES[i] == theme) return i;
-        return 0; // 月夜主题有独立按钮，不占分页网格。
+        return 0;
     }
-    public static final int PAGE_SIZE = 8;
+    public static final int PAGE_SIZE = 6;
     public static final int PAGE_COUNT = (THEMES.length + PAGE_SIZE - 1) / PAGE_SIZE;
     public record Card(int x, int y, int width, int height) {
         public boolean contains(double mouseX, double mouseY) {
@@ -83,16 +83,9 @@ public final class CraftingThemeWheel {
         }
 
         public Card editButton(int viewportWidth, int viewportHeight) {
-            Card moon = moonlightButton(viewportWidth, viewportHeight);
-            int left = moon.x + moon.width + 5;
-            return new Card(left, moon.y, (2 * x - moon.x - left - 4) / 2, moon.height);
-        }
-
-        /** 在主题分页下方追加调色板。 */
-        public Card moonlightButton(int width, int height) {
-            int groupW = Math.min(324, panelWidth(width) - 20);
-            int btnY = Math.min(height - 32, y + radiusY + cardHeight / 2 + 7);
-            return new Card(x - groupW / 2, btnY, Math.min(82, groupW / 3), 18);
+            int groupW = Math.min(292, panelWidth(viewportWidth) - 20);
+            int btnY = Math.min(viewportHeight - 32, y + radiusY + cardHeight / 2 + 7);
+            return new Card(x - groupW / 2, btnY, (groupW - 4) / 2, 18);
         }
 
         public Card backgroundButton(int width, int height, UiBackgroundTarget target) {
@@ -105,9 +98,6 @@ public final class CraftingThemeWheel {
     }
 
     private Layout layout = Layout.forViewport(320, 180);
-    private boolean moonlightFocused;
-    boolean moonlightFocused() { return moonlightFocused; }
-    void setMoonlightFocused(boolean focused) { moonlightFocused = focused; }
     public Layout layout() { return layout; }
     private int cachedWidth, cachedHeight;
     private final int[] points = new int[192];
@@ -126,14 +116,6 @@ public final class CraftingThemeWheel {
     public void render(GuiGraphics graphics, Font font, int width, int height, CraftingUiTheme.Scope scope,
                        UiBackgroundTarget bgTarget, int highlighted, CraftingUiTheme current,
                        boolean saveFailed, int mouseX, int mouseY) {
-        boolean plan = bgTarget == UiBackgroundTarget.PLAN;
-        render(graphics, font, width, height, scope, bgTarget, highlighted, current, saveFailed, mouseX, mouseY,
-                plan, plan && PlanUiConfig.usesMoonlight());
-    }
-
-    void render(GuiGraphics graphics, Font font, int width, int height, CraftingUiTheme.Scope scope,
-                UiBackgroundTarget bgTarget, int highlighted, CraftingUiTheme current,
-                boolean saveFailed, int mouseX, int mouseY, boolean hasMoonlight, boolean moonlight) {
         resize(width, height);
         CraftingUiTheme[] themes = THEMES;
         int panel = Color.PANEL.value() | 0xFF000000, line = Color.BORDER.value();
@@ -148,26 +130,15 @@ public final class CraftingThemeWheel {
             graphics.fill(0, 0, left, height, 0x420A0D17);
             graphics.fill(left, 0, width, height, panel);
             graphics.fill(left, 0, left + 1, height, line);
-            for (int i = 0; i < points.length; i += 2) {
+            for (int i = 0; i < points.length; i += 4) {
                 int px = points[i], py = points[i + 1];
                 graphics.fill(px, py, px + 1, py + 1, muted);
             }
-            int radius = Math.min(56, Math.min(layout.radiusX - layout.cardWidth / 2 - 4,
-                    layout.radiusY - layout.cardHeight / 2 - 4));
-            if (radius >= 40) {
-                for (int r = -radius; r <= radius; r++) {
-                    int span = (int) Math.sqrt(radius * radius - r * r);
-                    int y = layout.y + r;
-                    graphics.fill(layout.x - span, y, layout.x + span + 1, y + 1, accent);
-                    int inside = Math.abs(r) >= radius - 1 ? 0 : (int) Math.sqrt((radius - 1) * (radius - 1) - r * r);
-                    if (inside > 0) graphics.fill(layout.x - inside, y, layout.x + inside + 1, y + 1, selected);
-                }
-            }
             for (int i = first; i < end; i++) {
                 Card card = layout.card(i);
-                boolean focus = i == highlighted && !moonlightFocused;
+                boolean focus = i == highlighted;
                 box(graphics, card, focus ? selected : surface,
-                        focus ? accent : !moonlight && themes[i] == current ? ready : line);
+                        focus ? accent : themes[i] == current ? ready : line);
                 int sampleWidth = card.width - 16, sampleX = card.x + 8;
                 int sampleY = card.y + Math.max(3, card.height / 7);
                 int sampleHeight = Math.min(card.height - 14 - (sampleY - card.y), card.height / 3);
@@ -175,7 +146,7 @@ public final class CraftingThemeWheel {
                     graphics.fill(sampleX + band * sampleWidth / 5, sampleY,
                             sampleX + (band + 1) * sampleWidth / 5, sampleY + sampleHeight, themes[i].swatch(band));
                 }
-                if (!moonlight && themes[i] == current) {
+                if (themes[i] == current) {
                     graphics.fill(card.x + card.width - 6, card.y + 3, card.x + card.width - 3, card.y + 6, ready);
                 }
             }
@@ -199,8 +170,7 @@ public final class CraftingThemeWheel {
             centered(graphics, font, name, card.x + card.width / 2, card.y + card.height - Math.max(11, card.height / 3),
                     text);
         }
-        var lines = font.split(moonlightFocused ? Component.translatable("rsi.theme.moonlight")
-                : themeName(themes[highlighted]), 74);
+        var lines = font.split(themeName(themes[highlighted]), 74);
         int lineCount = Math.min(2, lines.size());
         int textY = layout.y - (lineCount > 1 ? 17 : 8);
         for (int i = 0; i < lineCount; i++) {
@@ -211,17 +181,6 @@ public final class CraftingThemeWheel {
                 layout.y - layout.radiusY - layout.cardHeight / 2 - 20), text);
 
         // 最底部二级入口：自定义背景 / 插入图片（按当前界面显示独立启用状态）
-        if (hasMoonlight) {
-            Card swatch = layout.moonlightButton(width, height);
-            box(graphics, swatch, moonlightFocused ? selected : surface,
-                    moonlightFocused || moonlight ? accent : line);
-            int y = swatch.y + swatch.height / 2;
-            graphics.fill(swatch.x + 6, y - 3, swatch.x + 12, y + 3, accent);
-            if (!moonlight) graphics.fill(swatch.x + 7, y - 2, swatch.x + 11, y + 2, surface);
-            String label = Component.translatable("rsi.theme.moonlight").getString() + " [M]";
-            centered(graphics, font, CraftingUiStyle.fit(font, label, swatch.width - 18), swatch.x + swatch.width / 2 + 5,
-                    y - font.lineHeight / 2, text);
-        }
         Card edit = layout.editButton(width, height);
         boolean editing = edit.contains(mouseX, mouseY);
         box(graphics, edit, editing ? selected : surface, editing || current == CraftingUiTheme.CUSTOM ? accent : line);
@@ -229,7 +188,7 @@ public final class CraftingThemeWheel {
         if (font.width(label + " [C]") <= edit.width - 6) label += " [C]";
         centered(graphics, font, CraftingUiStyle.fit(font, label, edit.width - 4),
                 edit.x + edit.width / 2, edit.y + (edit.height - font.lineHeight) / 2 + 1, text);
-        Card bgBtn = layout.backgroundButton(width, height, hasMoonlight);
+        Card bgBtn = layout.backgroundButton(width, height, bgTarget);
         boolean bgHover = bgBtn.contains(mouseX, mouseY);
         UiBackgroundStore store = UiBackgroundStore.instance();
         boolean bgActive = store.isEnabled(bgTarget);
@@ -255,7 +214,7 @@ public final class CraftingThemeWheel {
         int free = width - Layout.panelWidth(width);
         if (free >= 164 && height >= 164) {
             CraftingUiTheme sample = editing ? CraftingUiTheme.CUSTOM
-                    : moonlightFocused ? CraftingUiTheme.MOONLIGHT : themes[highlighted];
+                    : themes[highlighted];
             sample.preview(() -> preview(graphics, font, free, height, sample));
         }
         graphics.pose().popPose();

@@ -19,9 +19,11 @@ import java.util.ArrayList;
 public final class RestockStrip {
     private static final Component CLEAR = Component.translatable("rsi.restock.clear");
     private static final Component REFILL = Component.translatable("rsi.restock.refill");
-    private static final Component TRADE = Component.translatable("rsi.restock.trade");
     private static final Component SOURCE = Component.translatable("rsi.restock.source");
     private static final Component STORAGE = Component.translatable("rsi.restock.storage");
+    private static final Component START = Component.translatable("rsi.restock.auto_start");
+    private static final Component STOP = Component.translatable("rsi.restock.auto_stop");
+    private static final Component AUTO_HINT = Component.translatable("rsi.restock.auto_hint");
     private static final int HEIGHT = 30;
     private static PlanGraphics canvas;
 
@@ -32,32 +34,33 @@ public final class RestockStrip {
             double u = mx / scale - x, v = my / scale - y;
             if (u < 0 || u >= w || v < 0 || v >= HEIGHT) return -1;
             if (v < 5 || v >= 25) return 0;
-            if (u >= w - 45 && u < w - 5) return 2;
-            return u >= w - 88 && u < w - 48 ? 1 : 0;
+            if (w > 134 && u >= w - 102 && u < w - 48) return 2;
+            return u >= w - 45 && u < w - 5 ? 1 : 0;
         }
     }
 
-    private static Box box(AbstractContainerScreen<?> host) {
+    private static Box box(AbstractContainerScreen<?> host, MerchantOffer offer) {
         // 沿用原版 GUI 单位，仅在宿主高度不足时收缩。
         float scale = Math.min(1, (host.getGuiTop() - 6f) / HEIGHT);
         if (scale <= 0 || scale * Minecraft.getInstance().getWindow().getGuiScale() < .96) return null;
-        int x = Math.round(host.getGuiLeft() / scale);
-        int right = Math.round((host.getGuiLeft() + host.getXSize()) / scale);
-        return new Box(scale, x, Math.round((host.getGuiTop() - 3) / scale) - HEIGHT, right - x);
+        int width = offer == null ? 134 : offer.getCostB().isEmpty() ? 177 : 215;
+        int x = Math.round((host.getGuiLeft() + host.getXSize() / 2f) / scale - width / 2f);
+        return new Box(scale, x, Math.round((host.getGuiTop() - 3) / scale) - HEIGHT, width);
     }
 
-    public static void click(ScreenEvent.MouseButtonPressed.Pre event, int slot, boolean ready, Runnable request) {
-        if (!(event.getScreen() instanceof AbstractContainerScreen<?> host)) return;
-        Box box = box(host);
-        if (box == null) return;
+    public static boolean click(ScreenEvent.MouseButtonPressed.Pre event, int slot, MerchantOffer offer) {
+        if (!(event.getScreen() instanceof AbstractContainerScreen<?> host)) return false;
+        if (slot == 0 && offer == null) return false;
+        Box box = box(host, offer);
+        if (box == null) return false;
         int action = box.action(event.getMouseX(), event.getMouseY());
-        if (action < 0) return;
+        if (action < 0) return false;
         event.setCanceled(true);
         Minecraft mc = Minecraft.getInstance();
         var menu = host.getMenu();
         if (menu.slots.size() <= slot || event.getButton() != 0 || mc.player == null || mc.gameMode == null ||
-                mc.player.containerMenu != menu || !menu.getCarried().isEmpty()) return;
-        if (action == 2 && ready) request.run();
+                mc.player.containerMenu != menu || !menu.getCarried().isEmpty()) return false;
+        if (action == 2) return true;
         if (action == 1) {
             for (int i = slot; i <= (slot == 0 ? 1 : slot); i++) {
                 if (menu.getSlot(i).hasItem() && menu.getSlot(i).mayPickup(mc.player)) {
@@ -65,16 +68,27 @@ public final class RestockStrip {
                 }
             }
         }
+        return false;
     }
 
     public static void draw(ScreenEvent.Render.Post event, int slot, ItemStack material, MerchantOffer offer) {
+        draw(event, slot, material, offer, false);
+    }
+
+    public static void draw(ScreenEvent.Render.Post event, int slot, ItemStack material, MerchantOffer offer, boolean running) {
         if (event.getScreen() instanceof AbstractContainerScreen<?> host)
-            draw(event.getGuiGraphics(), host, event.getMouseX(), event.getMouseY(), slot, material, offer);
+            draw(event.getGuiGraphics(), host, event.getMouseX(), event.getMouseY(), slot, material, offer, running);
     }
 
     public static void draw(GuiGraphics source, AbstractContainerScreen<?> host, int mx, int my,
                             int slot, ItemStack material, MerchantOffer offer) {
-        Box box = box(host);
+        draw(source, host, mx, my, slot, material, offer, false);
+    }
+
+    private static void draw(GuiGraphics source, AbstractContainerScreen<?> host, int mx, int my,
+                             int slot, ItemStack material, MerchantOffer offer, boolean running) {
+        if (slot == 0 && offer == null) return;
+        Box box = box(host, offer);
         if (box == null || host.getMenu().slots.size() <= slot) return;
         int w = Math.round(host.width / box.scale), h = Math.round(host.height / box.scale);
         if (canvas == null || !canvas.matches(source, box.scale, w, h))
@@ -87,7 +101,6 @@ public final class RestockStrip {
             g.pose().translate(0, 0, 70);
             HostSkin.frame(g, x, y, box.w, HEIGHT);
             boolean trade = slot == 0;
-            boolean ready = !trade || offer != null;
             var menu = host.getMenu();
             boolean occupied = menu.getSlot(slot).hasItem() || (trade && menu.getSlot(1).hasItem());
             int muted = Color.MUTED.value();
@@ -107,8 +120,9 @@ public final class RestockStrip {
                     g.fill(ax + 13 - i, row + 10 + i, ax + 16 - i, row + 11 + i, muted);
                 }
                 ingredient(g, pos + 28, row, offer.getResult());
-            } else if (trade) {
-                g.drawString(font, TRADE.getString(), x + 8, row + 6, muted, false);
+                boolean enabled = running || !offer.isOutOfStock();
+                HostSkin.button(g, end - 102, row, 54, 20, hover == 2, enabled);
+                centered(g, (running ? STOP : START).getString(), end - 102, row, 54, HostSkin.buttonText(enabled));
             } else {
                 var input = menu.getSlot(slot);
                 int count = input.getItem().getCount();
@@ -119,15 +133,16 @@ public final class RestockStrip {
                 g.fill(x + 29, row + 15, x + 82, row + 17, Color.BORDER.value());
                 g.fill(x + 29, row + 15, x + 29 + Math.min(53, 53 * count / cap), row + 17, Color.READY.value());
             }
-            HostSkin.button(g, end - 88, row, 40, 20, hover == 1, occupied);
-            centered(g, CLEAR.getString(), end - 88, row, 40, HostSkin.buttonText(occupied));
-            HostSkin.button(g, end - 45, row, 40, 20, hover == 2, ready);
-            centered(g, REFILL.getString(), end - 45, row, 40, HostSkin.buttonText(ready));
+            HostSkin.button(g, end - 45, row, 40, 20, hover == 1, occupied);
+            centered(g, CLEAR.getString(), end - 45, row, 40, HostSkin.buttonText(occupied));
         });
         if (hover >= 0 && host.getMenu().getCarried().isEmpty()) {
             var tip = new ArrayList<Component>(4);
-            if (slot == 0 && offer == null) {
-                tip.add(TRADE);
+            if (hover == 2) {
+                tip.add(running ? STOP : START);
+                tip.add(AUTO_HINT);
+            } else if (hover == 1) {
+                tip.add(CLEAR);
             } else {
                 tip.add(material.getHoverName());
                 if (offer != null && !offer.getCostB().isEmpty()) tip.add(offer.getCostB().getHoverName());

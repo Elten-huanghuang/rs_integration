@@ -55,6 +55,21 @@ public record MonitorLayout(int width, int height, int railWidth, int materialWi
         return new MonitorLayout(width, height, rail, material, cell, rows, details, overview, heading, true);
     }
 
+    /** Keep room for RS side buttons even when the JEI margins are collapsed. */
+    public static MonitorLayout forNativeMonitor(int width, int height, boolean expanded) {
+        int available = width - 2 * ControlCenterChrome.NATIVE_SIDE_SPACE;
+        if (available >= 510 && height >= 340) {
+            int inset = Math.min(96, Math.max(48, width / 10));
+            int panelWidth = expanded ? available : Math.min(1180, Math.max(510, width - 2 * inset));
+            return forCenter(panelWidth, expanded ? height - 8 : Math.min(680, height - 24));
+        }
+        MonitorLayout compact = forViewport(width, height);
+        if (compact.width() < 480 && width >= 400) {
+            return forViewport(Math.max(compact.width() + 42, width - 70), height, false);
+        }
+        return compact;
+    }
+
     public static MonitorLayout forViewport(int viewportWidth, int viewportHeight) {
         // 与计划列表、绑定机器共享完全一致的主窗体尺寸，保证顶部三段页签切换时不缩放、不跳位
         return forPanelWidth(ControlCenterChrome.panelWidth(viewportWidth), viewportHeight);

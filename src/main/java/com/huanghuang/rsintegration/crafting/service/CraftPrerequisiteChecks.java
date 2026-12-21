@@ -117,6 +117,10 @@ public final class CraftPrerequisiteChecks {
         register(candidates, type, check);
     }
 
+    boolean checksCandidates(String type) {
+        return candidates.containsKey(type);
+    }
+
     public CandidateResult candidates(@Nullable String type, Binding binding) {
         var check = candidates.get(type);
         return check == null ? CandidateResult.EMPTY : check.inspect(binding);

@@ -68,16 +68,13 @@ class PlanPreviewPaletteTest extends BootstrapTest {
         for (int[] size : new int[][]{{320, 240}, {427, 240}, {640, 360}, {960, 540}, {1920, 1080}}) {
             int width = size[0], height = size[1];
             var wheel = CraftingThemeWheel.Layout.forViewport(width, height);
-            var palette = wheel.moonlightButton(width, height);
+            var palette = wheel.editButton(width, height);
             var background = wheel.backgroundButton(width, height, UiBackgroundTarget.PLAN);
             assertTrue(palette.x() >= 0 && palette.x() + palette.width() < background.x());
             assertTrue(background.x() + background.width() <= width && background.y() + background.height() <= height);
             assertEquals(wheel.customBackgroundButton(width, height),
                     wheel.backgroundButton(width, height, UiBackgroundTarget.CONTROL_CENTER));
-            var editor = wheel.editButton(width, height);
-            assertTrue(palette.x() + palette.width() < editor.x());
-            assertTrue(editor.x() + editor.width() < background.x());
-            assertEquals(CraftingUiTheme.values().length - 2, CraftingThemeWheel.themeCount());
+            assertEquals(CraftingUiTheme.values().length - 1, CraftingThemeWheel.themeCount());
             for (int i = 0; i < CraftingThemeWheel.themeCount(); i++) {
                 var card = wheel.card(i);
                 assertTrue(card.y() + card.height() <= palette.y());

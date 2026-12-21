@@ -55,9 +55,9 @@ public final class AnvilMemoryClientAdapters {
 
     private static AnvilMemoryClientAdapter.Bounds sidebar(AbstractContainerScreen<?> screen) {
         int left = (screen.width - 176) / 2 + 180;
-        int width = Math.max(22, Math.min(112, screen.width - left - 4));
-        int height = 166;
-        return new AnvilMemoryClientAdapter.Bounds(left, (screen.height - height) / 2, width, height);
+        int width = Math.max(22, Math.min(48, screen.width - left - 4));
+        int height = 8 + 20 * AnvilMemoryData.LIMIT;
+        return new AnvilMemoryClientAdapter.Bounds(left, (screen.height - 166) / 2, width, height);
     }
 
     private static String menuTypeId(AbstractContainerMenu menu) {

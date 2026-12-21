@@ -97,14 +97,6 @@ public final class BindingHintOverlay {
         boolean bdTerminal = itemId != null
                 && ModIds.BEYOND_DIMENSIONS.equals(itemId.getNamespace())
                 && ModIds.BEYOND_DIMENSIONS_TERMINAL_ITEM_PATH.equals(itemId.getPath());
-        String key = bdTerminal
-                ? (bound ? "gui.rs_integration.binding_hint.unbind_alt"
-                        : "gui.rs_integration.binding_hint.bind_alt")
-                : (bound ? "gui.rs_integration.binding_hint.unbind"
-                        : "gui.rs_integration.binding_hint.bind");
-        Component text = Component.translatable(key);
-        int color = bound ? Color.ACCENT.value() : Color.READY.value();
-
-        SceneHud.hint(event.getGuiGraphics(), SceneHud.icon(block), held, text, color);
+        SceneHud.bindingHint(event.getGuiGraphics(), SceneHud.icon(block), held, bound, bdTerminal);
     }
 }

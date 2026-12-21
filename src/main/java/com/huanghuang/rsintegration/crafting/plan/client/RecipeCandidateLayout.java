@@ -30,5 +30,8 @@ record RecipeCandidateLayout(UiRect search, UiRect single, UiRect batch, UiRect 
 
     UiRect clearButton() { return search.right(15); }
 
-    static int columns(int width, int matched) { return width >= 240 && matched > 1 ? 2 : 1; }
+    static UiRect card(Bounds bounds, int y, int height) {
+        // Reserve five pixels on the left and the scrollbar's nine-pixel hit area on the right.
+        return new UiRect(bounds.x() + 5, y, Math.max(1, bounds.width() - 14), height);
+    }
 }

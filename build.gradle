@@ -191,6 +191,8 @@ repositories.withType(MavenArtifactRepository).configureEach { repository ->
 
 // 独立基准源集，不进入生产模组；复用单测中的 Minecraft/RS 运行环境。
 sourceSets {
+    // Optional IPN marker is supplied by Inventory Profiles Next at runtime.
+    ipnMarker {}
     benchmark {
         compileClasspath += sourceSets.test.runtimeClasspath
         runtimeClasspath += sourceSets.test.runtimeClasspath
@@ -204,6 +206,7 @@ sourceSets {
         runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
     }
 }
+sourceSets.main.compileClasspath += sourceSets.ipnMarker.output
 sourceSets.test.compileClasspath += sourceSets.apismoke.output
 sourceSets.test.runtimeClasspath += sourceSets.apismoke.output
 
