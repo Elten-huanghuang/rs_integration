@@ -80,6 +80,8 @@ public final class PlanSurface {
             return;
         }
         nativeSlice(g, NativeTextures.BUTTONS, x, y, w, h, v, 200, 20, 3);
+        // 先提交原版按钮底图，避免后续图标与底图之前的同图集图标合批。
+        g.bufferSource().endLastBatch();
     }
 
     private static void nativeSlice(GuiGraphics g, RenderType texture, int x, int y, int w, int h,

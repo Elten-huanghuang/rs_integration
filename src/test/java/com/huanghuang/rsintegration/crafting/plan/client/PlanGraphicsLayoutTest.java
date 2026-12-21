@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.crafting.plan.client;
 
 import com.huanghuang.rsintegration.client.ui.UiDepth;
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
+import com.huanghuang.rsintegration.crafting.ui.PlanControlIcon;
 import com.huanghuang.rsintegration.crafting.ui.PlanGraphics;
 import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
 import com.huanghuang.rsintegration.crafting.ui.PlanUiButton;
@@ -24,6 +25,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -32,14 +34,48 @@ import static org.mockito.Mockito.*;
 class PlanGraphicsLayoutTest extends BootstrapTest {
     @Test
     void buttonCaptionSurvivesTextureBatchingAfterTheTitle() {
+        var drawn = new ArrayList<RenderType>();
+        var graphics = batchingGraphics(drawn);
+        var glyphs = mock(RenderType.class);
+        graphics.bufferSource().getBuffer(glyphs);
+        CraftingUiTheme.VANILLA.preview(() ->
+                PlanSurface.button(graphics, 10, 10, 60, 20, 0xFFEEEEEE, 0xFF444444));
+        graphics.bufferSource().getBuffer(glyphs);
+        graphics.bufferSource().endLastBatch();
+        assertTrue(drawn.stream().anyMatch(layer -> layer != glyphs));
+        assertSame(glyphs, drawn.get(drawn.size() - 1), "按钮底色不能覆盖文字");
+    }
+
+    @Test
+    void classicButtonIconSurvivesAtlasReuse() {
+        var drawn = new ArrayList<RenderType>();
+        var graphics = batchingGraphics(drawn);
+        var game = mock(Minecraft.class);
+        var window = mock(Window.class);
+        when(game.getWindow()).thenReturn(window);
+        when(window.getGuiScale()).thenReturn(2.0);
+        try (var mc = mockStatic(Minecraft.class)) {
+            mc.when(Minecraft::getInstance).thenReturn(game);
+            CraftingUiTheme.CLASSIC.preview(() -> {
+                PlanControlIcon.SEARCH.paint(graphics, 5, 20, 10, 0xFFFFFFFF);
+                PlanSurface.nativeButton(graphics, 10, 10, 20, 20, false, true);
+                PlanControlIcon.FIT.paint(graphics, 20, 20, 10, 0xFFFFFFFF);
+                graphics.bufferSource().endLastBatch();
+            });
+        }
+        assertEquals(3, drawn.size(), "适配图标不能与底图之前的搜索图标合批");
+        assertNotSame(drawn.get(0), drawn.get(1));
+        assertSame(drawn.get(0), drawn.get(2));
+    }
+
+    private static PlanGraphics batchingGraphics(List<RenderType> drawn) {
         var graphics = mock(PlanGraphics.class);
         var buffers = mock(MultiBufferSource.BufferSource.class);
         var vertices = mock(VertexConsumer.class, RETURNS_SELF);
         when(graphics.pose()).thenReturn(new PoseStack());
         when(graphics.bufferSource()).thenReturn(buffers);
-        // 模拟按纹理首次出现的顺序合批：标题与按钮文字复用同一张字形图。
+        // 模拟按纹理首次出现的顺序合批，同一批内复用的图集只提交一次。
         var pending = new LinkedHashSet<RenderType>();
-        var drawn = new ArrayList<RenderType>();
         when(buffers.getBuffer(any())).thenAnswer(call -> {
             pending.add(call.getArgument(0));
             return vertices;
@@ -49,14 +85,7 @@ class PlanGraphicsLayoutTest extends BootstrapTest {
             pending.clear();
             return null;
         }).when(buffers).endLastBatch();
-        var glyphs = mock(RenderType.class);
-        buffers.getBuffer(glyphs);
-        CraftingUiTheme.VANILLA.preview(() ->
-                PlanSurface.button(graphics, 10, 10, 60, 20, 0xFFEEEEEE, 0xFF444444));
-        buffers.getBuffer(glyphs);
-        buffers.endLastBatch();
-        assertTrue(drawn.stream().anyMatch(layer -> layer != glyphs));
-        assertSame(glyphs, drawn.get(drawn.size() - 1), "按钮底色不能覆盖文字");
+        return graphics;
     }
 
     @Test
