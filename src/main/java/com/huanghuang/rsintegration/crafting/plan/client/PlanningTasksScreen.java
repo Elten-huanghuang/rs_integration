@@ -27,6 +27,7 @@ import com.huanghuang.rsintegration.crafting.ui.PlanFlatEditBox;
 import com.huanghuang.rsintegration.crafting.ui.PlanScreenHost;
 import com.huanghuang.rsintegration.crafting.ui.PlanTooltips;
 import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
+import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceChrome;
 import com.huanghuang.rsintegration.crafting.ui.PlanningProgressOverlay;
 import com.huanghuang.rsintegration.crafting.ui.PlanningProgressTracker;
@@ -496,7 +497,8 @@ public final class PlanningTasksScreen extends ControlCenterScreen {
 
     private void renderPlanList(GuiGraphics g, int mx, int my, float pt, boolean wheelOpen) {
         UiRect chips = layout.chips(), search = layout.search();
-        PlanSurface.button(g, chips.x(), chips.y(), chips.w(), chips.h(), Color.BACKGROUND.value(), Color.BORDER.value());
+        if (CraftingUiTheme.current() != CraftingUiTheme.CLASSIC)
+            PlanSurface.button(g, chips.x(), chips.y(), chips.w(), chips.h(), Color.BACKGROUND.value(), Color.BORDER.value());
         PlanSurface.button(g, search.x(), search.y(), search.w(), search.h(), Color.BACKGROUND.value(),
                 searchBox.isFocused() ? Color.ACCENT.value() : Color.BORDER.value());
         PlanControlIcon.SEARCH.paint(g, search.x() + 8, search.y() + 10, 9, Color.MUTED.value());

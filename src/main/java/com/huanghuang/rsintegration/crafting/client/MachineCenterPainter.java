@@ -6,6 +6,7 @@ import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
 import com.huanghuang.rsintegration.crafting.ui.PlanControlIcon;
 import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
 import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
+import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceChrome;
 import com.huanghuang.rsintegration.machine.client.MachineDisplayNameResolver;
 import com.huanghuang.rsintegration.machine.client.MachineEntryPolicy;
@@ -51,7 +52,8 @@ final class MachineCenterPainter {
 
     void toolbar(GuiGraphics g, boolean focus, boolean canClear, boolean hoveringClear) {
         UiRect box = layout.search(), chips = layout.toolbar();
-        PlanSurface.button(g, chips.x(), chips.y(), chips.w(), chips.h(), Color.BACKGROUND.value(), Color.BORDER.value());
+        if (CraftingUiTheme.current() != CraftingUiTheme.CLASSIC)
+            PlanSurface.button(g, chips.x(), chips.y(), chips.w(), chips.h(), Color.BACKGROUND.value(), Color.BORDER.value());
         PlanSurface.button(g, box.x(), box.y(), box.w(), box.h(), Color.BACKGROUND.value(),
                 (focus ? Color.ACCENT : Color.BORDER).value());
         PlanControlIcon.SEARCH.paint(g, box.x() + 9, box.y() + 10, 9, Color.MUTED.value());

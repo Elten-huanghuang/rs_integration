@@ -210,8 +210,10 @@ public final class PlanWorkspaceChrome {
         actions.add(new Action(bounds, callback, null));
     }
 
-    public void classicTab(GuiGraphics g, Rect r, String label, boolean active, boolean hover) {
-        int left = r.x(), top = r.y() + (active ? 0 : 2), right = r.right() - 1, bottom = r.bottom();
+    /** Inventory-style tab shared by the preview and control center. Returns the content center. */
+    public static int classicTabFace(GuiGraphics g, int x, int y, int width, int height,
+                                     boolean active, boolean hover) {
+        int left = x, top = y + (active ? 0 : 2), right = x + width - 1, bottom = y + height;
         int face = active ? 0xFFC6C6C6 : hover ? 0xFFBBBBBB : 0xFF999999;
         g.fill(left + 1, top, right - 1, bottom, 0xFF000000);
         g.fill(left, top + 1, right, bottom, 0xFF000000);
@@ -219,9 +221,14 @@ public final class PlanWorkspaceChrome {
         g.fill(left + 2, top + 2, right - 1, bottom, 0xFF555555);
         g.fill(left + 2, top + 2, right - 2, bottom, face);
         if (!active) g.fill(left, bottom - 1, right, bottom, 0xFF373737);
+        return top + (bottom - top) / 2;
+    }
+
+    public void classicTab(GuiGraphics g, Rect r, String label, boolean active, boolean hover) {
+        int mid = classicTabFace(g, r.x(), r.y(), r.width(), r.height(), active, hover);
         String display = fit(label, r.width() - 7);
-        g.drawString(font, display, left + (right - left - font.width(display)) / 2,
-                PlanUiDraw.textCenterY(font, top, bottom - top) + 1, active || hover ? 0xFF202020 : 0xFF303030, false);
+        g.drawString(font, display, r.x() + (r.width() - 1 - font.width(display)) / 2,
+                mid - font.lineHeight / 2 + 1, active || hover ? 0xFF202020 : 0xFF303030, false);
     }
 
     public void segmentedTab(GuiGraphics g, Rect bounds, String label, boolean selected,

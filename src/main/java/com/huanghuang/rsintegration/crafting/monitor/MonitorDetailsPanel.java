@@ -11,6 +11,7 @@ import com.huanghuang.rsintegration.crafting.ui.PlanControlIcon;
 import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
 import com.huanghuang.rsintegration.crafting.ui.PlanTooltips;
 import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
+import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceChrome;
 import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
@@ -755,7 +756,8 @@ public final class MonitorDetailsPanel {
             int headingRoom = filter.getX() - x - 4;
             String heading = !query().isBlank() || focusedGroup != null
                     ? filtered.size() + " / " + totalNodes : MonitorStepCards.text("steps").getString();
-            PlanSurface.button(g, filter.getX() - 2, y - 2, x + width - filter.getX() + 4, 22,
+            if (CraftingUiTheme.current() != CraftingUiTheme.CLASSIC)
+                PlanSurface.button(g, filter.getX() - 2, y - 2, x + width - filter.getX() + 4, 22,
                     Color.BACKGROUND.value(), Color.BORDER.value());
             if (detailedNodes < totalNodes) {
                 PlanControlIcon.ALERT.paint(g, filter.getX() - 8, y + 9, 9, Color.WARNING.value());
