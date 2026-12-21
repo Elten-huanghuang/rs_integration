@@ -1647,8 +1647,10 @@ public final class CraftPlanningApplicationService {
             List<String> alternativeModTypes = new ArrayList<>();
             ResolutionStep rs = mergedRs;
             if (rs != null && !rs.alternativeIds().isEmpty()) {
+                ResourceLocation preference = PlanningPreferences.preferenceKey(output);
                 for (int i = 0; i < rs.alternativeIds().size(); i++) {
                     ResourceLocation altId = rs.alternativeIds().get(i);
+                    if (ForcedRecipeGraphProjector.selectableNode(planningSnapshot.recipeGraph(), altId, preference) == null) continue;
                     String altMod = i < rs.alternativeModTypes().size()
                             ? rs.alternativeModTypes().get(i)
                             : rs.modType().id();
@@ -1965,7 +1967,7 @@ public final class CraftPlanningApplicationService {
         }
         if (displayGraph != null) {
             planGraphView = CraftDisplayMaterials.attachMaterialRecipeOptions(
-                    planGraphView, recipeIndex, player.serverLevel().registryAccess(),
+                    planGraphView, planningSnapshot.recipeGraph(), recipeIndex, player.serverLevel().registryAccess(),
                     (candidate, type) -> CraftMachineBindingSupport.isRecipeAvailableForPlanning(
                             player, candidate)
                             && (CraftExecutionPolicy.isSmithingRecipe(candidate)

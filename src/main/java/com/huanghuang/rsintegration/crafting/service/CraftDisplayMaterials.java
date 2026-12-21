@@ -6,6 +6,9 @@ import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.crafting.matcher.MaterialMatcher;
 import com.huanghuang.rsintegration.crafting.MaterialVariantPreferences;
 import com.huanghuang.rsintegration.crafting.plan.PlanGraphView;
+import com.huanghuang.rsintegration.crafting.planning.ForcedRecipeGraphProjector;
+import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 import com.huanghuang.rsintegration.crafting.matcher.CustomMatchHooks;
@@ -166,7 +169,7 @@ public final class CraftDisplayMaterials {
 
     /** 给实际出现的材料提供候选，库存充足和缺料叶节点也能显式改选生产配方。 */
     public static PlanGraphView attachMaterialRecipeOptions(
-            PlanGraphView graph, Map<Item, List<RecipeCatalogEntry>> recipeIndex,
+            PlanGraphView graph, ImmutableRecipeGraph planningGraph, Map<Item, List<RecipeCatalogEntry>> recipeIndex,
             RegistryAccess access, BiPredicate<Recipe<?>, ModType> available) {
         Set<IngredientKey> materials = new LinkedHashSet<>();
         graph.roots().forEach(root -> {
@@ -178,9 +181,12 @@ public final class CraftDisplayMaterials {
         Map<IngredientKey, List<PlanGraphView.RecipeOption>> choices = new LinkedHashMap<>();
         for (IngredientKey material : materials) {
             Map<ResourceLocation, PlanGraphView.RecipeOption> options = new LinkedHashMap<>();
+            ItemStack display = material.stack(1);
+            ResourceLocation preference = PlanningPreferences.preferenceKey(display);
             for (RecipeCatalogEntry entry : recipeIndex.getOrDefault(material.item(), List.of())) {
+                if (ForcedRecipeGraphProjector.selectableNode(planningGraph, entry.recipe().getId(), preference) == null) continue;
                 ItemStack output = ModRecipeHandlers.tryGetResultItem(entry.recipe(), access);
-                if (!sameRecipeOutput(material.stack(1), output)
+                if (!sameRecipeOutput(display, output)
                         || !available.test(entry.recipe(), entry.modType())) continue;
                 options.putIfAbsent(entry.recipe().getId(),
                         new PlanGraphView.RecipeOption(entry.recipe().getId(), entry.modType().id()));
