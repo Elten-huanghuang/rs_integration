@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.feature.experience.client;
 
+import com.huanghuang.rsintegration.crafting.ui.ClassicCheckbox;
 import com.huanghuang.rsintegration.client.widget.WidgetHighlight;
 import com.huanghuang.rsintegration.client.ui.UiDraw;
 import com.huanghuang.rsintegration.client.ui.UiRect;
@@ -132,10 +133,14 @@ public final class ExperienceWandScreen extends Screen {
             public void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
                 int x = getX(), y = getY() + 4;
                 int rail = x + getWidth() - 24;
-                PlanSurface.button(g, rail, y, 24, 12, selected() ? Color.READY.value() : Color.BORDER.value(),
-                        WidgetHighlight.visible(this) ? Color.ACCENT.value() : 0);
-                int thumb = rail + (selected() ? 14 : 2);
-                PlanSurface.button(g, thumb, y + 2, 8, 8, selected() ? Color.PANEL.value() : Color.TEXT.value(), 0);
+                if (CraftingUiTheme.current() == CraftingUiTheme.CLASSIC) {
+                    ClassicCheckbox.draw(g, rail + 12, y + 6, selected(), active, WidgetHighlight.visible(this));
+                } else {
+                    PlanSurface.button(g, rail, y, 24, 12, selected() ? Color.READY.value() : Color.BORDER.value(),
+                            WidgetHighlight.visible(this) ? Color.ACCENT.value() : 0);
+                    int thumb = rail + (selected() ? 14 : 2);
+                    PlanSurface.button(g, thumb, y + 2, 8, 8, selected() ? Color.PANEL.value() : Color.TEXT.value(), 0);
+                }
                 drawTrimmed(g, getMessage(), x, getY() + 6, getWidth() - 31, Color.TEXT.value());
             }
         };

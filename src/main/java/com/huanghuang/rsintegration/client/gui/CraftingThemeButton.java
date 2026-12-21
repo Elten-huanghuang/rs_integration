@@ -366,9 +366,12 @@ public final class CraftingThemeButton extends Button {
     protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         updateState();
         if (graphics instanceof com.huanghuang.rsintegration.crafting.ui.PlanGraphics) {
+            boolean classic = scope == CraftingUiTheme.Scope.TREE && CraftingUiTheme.current() == CraftingUiTheme.CLASSIC;
+            if (classic) com.huanghuang.rsintegration.crafting.ui.PlanSurface.nativeButton(
+                    graphics, getX(), getY(), width, height, open || WidgetHighlight.visible(this), active);
             com.huanghuang.rsintegration.crafting.ui.PlanControlIcon.PALETTE.paint(
                     graphics, getX() + width / 2, getY() + height / 2, 11,
-                    (open || WidgetHighlight.visible(this) ? Color.ACCENT : Color.MUTED).value());
+                    classic ? 0xFFFFFFFF : (open || WidgetHighlight.visible(this) ? Color.ACCENT : Color.MUTED).value());
             return;
         }
         int background = (WidgetHighlight.visible(this) ? Color.HOVER : Color.BUTTON).value();

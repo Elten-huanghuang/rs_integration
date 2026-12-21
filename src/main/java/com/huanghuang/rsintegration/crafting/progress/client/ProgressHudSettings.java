@@ -5,6 +5,7 @@ import com.huanghuang.rsintegration.client.ui.CloseToGame;
 import com.huanghuang.rsintegration.client.ui.UiDepth;
 import com.huanghuang.rsintegration.client.gui.ControlCenterChrome.FlatButton;
 import com.huanghuang.rsintegration.client.gui.ControlCenterScreen;
+import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressTracker;
@@ -99,7 +100,11 @@ public final class ProgressHudSettings extends ControlCenterScreen {
         g.pose().pushPose();
         try {
             g.pose().translate(0, 0, UiDepth.PROGRESS_SETTINGS);
-            PlanSurface.card(g, left, top, W, H, Color.PANEL.value(), Color.ACTIVE_BORDER.value(), false);
+            if (CraftingUiTheme.current() == CraftingUiTheme.CLASSIC) {
+                PlanSurface.frame(g, left, top, W, H, Color.PANEL.value(), Color.BORDER.value());
+                // Vanilla sliders blit immediately, before the managed panel batch would flush.
+                g.flush();
+            } else PlanSurface.card(g, left, top, W, H, Color.PANEL.value(), Color.ACTIVE_BORDER.value(), false);
             PlanSurface.strong(g, font, title.getString(), left + 12, top + 10, Color.TEXT.value());
             renderWidgets(g, mx, my, pt);
         } finally {
@@ -114,7 +119,9 @@ public final class ProgressHudSettings extends ControlCenterScreen {
         private String percent;
 
         Slider(int x, int y, String key, double initial, double min, double max, DoubleConsumer changed) {
-            super(x, y, W - 24, 32, Component.empty(), (initial - min) / (max - min));
+            super(x, y + (CraftingUiTheme.current() == CraftingUiTheme.CLASSIC ? 6 : 0), W - 24,
+                    CraftingUiTheme.current() == CraftingUiTheme.CLASSIC ? 20 : 32,
+                    Component.empty(), (initial - min) / (max - min));
             label = Component.translatable(key);
             this.min = min;
             this.range = max - min;
@@ -129,6 +136,10 @@ public final class ProgressHudSettings extends ControlCenterScreen {
         }
 
         @Override public void renderWidget(GuiGraphics g, int mx, int my, float pt) {
+            if (CraftingUiTheme.current() == CraftingUiTheme.CLASSIC) {
+                super.renderWidget(g, mx, my, pt);
+                return;
+            }
             int x = getX(), y = getY() + 23;
             int thumb = x + 4 + (int) Math.round(value * (width - 8));
             g.drawString(font, label, x, getY() + 3, Color.TEXT.value(), false);

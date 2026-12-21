@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.client.recipe.screen;
 
+import com.huanghuang.rsintegration.client.ui.UiDraw;
+import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.client.widget.WidgetHighlight;
 import com.huanghuang.rsintegration.client.ui.UiDepth;
 import com.huanghuang.rsintegration.client.recipe.screen.RecipeTargetChoices.Choice;
@@ -137,7 +139,10 @@ final class RecipeTargetFilter extends Button {
             int h = popup.h() - 6;
             int thumb = Math.max(9, visibleRows * h / choices.size());
             int start = y + 3 + offset * (h - thumb) / (choices.size() - visibleRows);
-            g.fill(popup.right() - 3, start, popup.right() - 1, start + thumb, Color.ACCENT.value());
+            if (CraftingUiTheme.current() == CraftingUiTheme.CLASSIC) {
+                UiDraw.scrollRail(g, popup.right() - 3, y + 3, 2, h, start, thumb,
+                        Color.BORDER.value(), Color.ACCENT.value());
+            } else g.fill(popup.right() - 3, start, popup.right() - 1, start + thumb, Color.ACCENT.value());
         }
         if (hover >= 0 && !choices.get(hover).icon().isEmpty()) {
             g.renderTooltip(font, choices.get(hover).icon(), mx, my);

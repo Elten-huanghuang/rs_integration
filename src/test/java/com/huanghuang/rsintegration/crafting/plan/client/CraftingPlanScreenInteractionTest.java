@@ -135,6 +135,34 @@ class CraftingPlanScreenInteractionTest extends BootstrapTest {
         screen.mouseReleased(x, y, button);
     }
 
+    @org.junit.jupiter.api.Test
+    void materialScrollbarCapturesDragAndStopsOnRelease() {
+        withClient(game -> {
+            var screen = new CraftingPlanScreen(plan(true), 41, null, () -> fail("unexpected close"));
+            screen.init(game, 640, 360);
+            var labels = new HashMap<String, Rect>();
+            var g = graphics(labels);
+            render(screen, g);
+            clickLabel(screen, labels, WORKSPACE + "materials_tab", 0);
+            render(screen, g);
+            PlanMaterialTable table = getField(screen, "materialTable");
+            Rect rail = getField(table, "rail");
+            assertTrue(rail.height() > 15);
+            com.huanghuang.rsintegration.client.ui.UiScroll scroll = getField(table, "scroller");
+            scroll.setExtent(900, 120);
+            int x = rail.x() + 5;
+            assertTrue(screen.mouseClicked(x, rail.y() + 4, 0));
+            assertTrue(screen.mouseDragged(x, rail.bottom() + 10, 0, 0, rail.height()));
+            assertEquals(scroll.maxOffset(), scroll.offset());
+            screen.mouseReleased(x, rail.bottom(), 0);
+            assertFalse(table.dragScrollbar(x, rail.y(), 0));
+            assertEquals(scroll.maxOffset(), scroll.offset());
+            assertTrue(screen.mouseClicked(x, rail.y(), 0));
+            assertEquals(0, scroll.offset());
+            screen.mouseReleased(x, rail.y(), 0);
+        });
+    }
+
     @ParameterizedTest
     @CsvSource({"320,240", "960,540"})
     void headerRendersThePlanTargetAndOpensItsDetails(int width, int height) {

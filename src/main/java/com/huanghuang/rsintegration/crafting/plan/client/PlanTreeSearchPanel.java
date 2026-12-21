@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.crafting.plan.client;
 
+import com.huanghuang.rsintegration.client.ui.UiDraw;
+import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
@@ -183,7 +185,10 @@ public final class PlanTreeSearchPanel {
                 int track = layout.rows() * layout.rowHeight();
                 int thumb = Math.max(8, track * layout.rows() / matches.size());
                 int top = y + layout.header() + (track - thumb) * firstRow / (matches.size() - layout.rows());
-                g.fill(bounds.right() - 4, top, bounds.right() - 2, top + thumb, Color.ACCENT.value());
+                if (CraftingUiTheme.current() == CraftingUiTheme.CLASSIC) {
+                    UiDraw.scrollRail(g, bounds.right() - 4, y + layout.header(), 2, track, top, thumb,
+                            Color.BORDER.value(), Color.ACCENT.value());
+                } else g.fill(bounds.right() - 4, top, bounds.right() - 2, top + thumb, Color.ACCENT.value());
             }
             if (layout.footer() > 0) {
                 int footY = bounds.bottom() - layout.footer();

@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.client.gui;
 
 import com.huanghuang.rsintegration.client.gui.style.UiBackgroundRenderer;
 import com.huanghuang.rsintegration.client.gui.style.UiBackgroundTarget;
+import com.huanghuang.rsintegration.crafting.ui.ClassicCheckbox;
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.config.PlanUiConfig;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
@@ -126,7 +127,9 @@ final class CenterLook {
         if (reserve + bw + 12 > width && !toggle) reserve = 0;
         String label = PlanWorkspaceChrome.fitText(f, text, Math.max(0, width - 5 - reserve - bw));
         int start = x + Math.max(1, (width - f.width(label) - reserve - bw) / 2);
-        if (toggle) {
+        if (toggle && CraftingUiTheme.current() == CraftingUiTheme.CLASSIC) {
+            ClassicCheckbox.draw(g, start + 9, mid, toggleValue, button.active, hover);
+        } else if (toggle) {
             PlanControlIcon.SWITCH_TRACK.paint(g, start + 9, mid, 18,
                     toggleValue ? Color.PRIMARY.value() : Color.DISABLED.value());
             PlanControlIcon.DISC.paint(g, start + (toggleValue ? 13 : 5), mid, 6,

@@ -1,8 +1,8 @@
 package com.huanghuang.rsintegration.crafting.plan.client;
 
-import com.huanghuang.rsintegration.client.ui.UiDraw;
 import com.huanghuang.rsintegration.client.ui.UiHitLayer;
 import com.huanghuang.rsintegration.client.ui.UiScroll;
+import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.config.PlanUiConfig;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
@@ -113,7 +113,12 @@ final class PlanInspectorSummary {
 
     void wheel(double delta) { activeScroll().wheel(delta, rowHeight); }
 
-    void render(GuiGraphics g, PlanInspectorLayout layout, PlanResponse plan, PlanTreeNode root, List<PlanTreeNode> ordered,
+    @FunctionalInterface
+    interface RailPainter {
+        void draw(GuiGraphics g, UiScroll scroll, int x, int top, int height);
+    }
+
+    void render(GuiGraphics g, RailPainter railPainter, PlanInspectorLayout layout, PlanResponse plan, PlanTreeNode root, List<PlanTreeNode> ordered,
                 List<PlanTreeNode> blocked, int shortageCount, boolean hasError, boolean waiting, int mx, int my) {
         hoveredStack = ItemStack.EMPTY;
         target(g, layout, plan, root, shortageCount, hasError, waiting, mx, my);
@@ -135,7 +140,7 @@ final class PlanInspectorSummary {
             case RETURNS -> extra.size();
         };
         Rect box = layout.rows();
-        rowHeight = layout.rowHeight();
+        rowHeight = CraftingUiTheme.current() == CraftingUiTheme.CLASSIC ? Math.min(21, layout.rowHeight()) : layout.rowHeight();
         UiScroll scroll = activeScroll();
         scroll.setExtent(size * rowHeight, box.height());
         if (selected == Tab.STEPS && revealStep >= 0) {
@@ -180,7 +185,7 @@ final class PlanInspectorSummary {
         } finally {
             g.disableScissor();
         }
-        UiDraw.scrollbar(g, scroll, box.right() + 1, box.y(), box.height(), 2, 10, Color.SURFACE.value(), Color.ACCENT.value());
+        railPainter.draw(g, scroll, box.right() + 1, box.y(), box.height());
     }
 
     private void target(GuiGraphics g, PlanInspectorLayout layout, PlanResponse plan, PlanTreeNode root,
@@ -249,22 +254,35 @@ final class PlanInspectorSummary {
                         String subtitle, int subColor, int mx, int my) {
         int x = card.x(), y = card.y(), w = card.width(), h = card.height(), mid = y + h / 2;
         boolean moon = PlanUiConfig.renderingMoonlight();
-        PlanSurface.card(g, x, y, w, h, moon ? 0xFF24213D : Color.SURFACE.value(),
+        boolean classic = CraftingUiTheme.current() == CraftingUiTheme.CLASSIC;
+        if (!classic) PlanSurface.card(g, x, y, w, h, moon ? 0xFF24213D : Color.SURFACE.value(),
                 card.contains(mx, my) ? Color.ACCENT.value() : moon ? 0xFF554C81 : Color.BORDER.value(), false);
         if (moon) PlanMoonArt.banner(g, x + 1, y + 1, w - 2, h - 2);
         boolean large = h >= 34 && w >= 155, twoLines = h >= 26;
         int pad = large ? 8 : 5, size = large ? 24 : 16;
-        FluidTokenRenderer.render(g, stack, x + pad, mid - size / 2, size);
-        int labelX = x + pad * 2 + size;
-        int right = card.right() - pad;
+        int labelX;
+        if (classic) {
+            // Workbench output slot keeps a native-size stack, even in the taller layout.
+            int side = h >= 26 ? 26 : 18;
+            int slotY = mid - side / 2;
+            PlanUiDraw.slot(g, x, slotY, side, side);
+            if (card.contains(mx, my)) g.fill(x + 1, slotY + 1, x + side - 1, slotY + side - 1, 0x70FFFFFF);
+            FluidTokenRenderer.render(g, stack, x + side / 2 - 8, mid - 8);
+            labelX = x + side + 5;
+        } else {
+            FluidTokenRenderer.render(g, stack, x + pad, mid - size / 2, size);
+            labelX = x + pad * 2 + size;
+        }
+        int right = card.right() - (classic ? 0 : pad);
         if (routeAvailable && (twoLines || right - labelX > 67)) {
             int side = large ? 17 : 15;
             Rect action = new Rect(right - side, mid - side / 2, side, side);
             boolean hover = action.contains(mx, my);
-            PlanSurface.button(g, action.x(), action.y(), side, side,
+            if (classic) PlanSurface.nativeButton(g, action.x(), action.y(), side, side, hover, true);
+            else PlanSurface.button(g, action.x(), action.y(), side, side,
                     moon ? (hover ? 0xFF64538F : 0xBB211D39) : (hover ? Color.HOVER : Color.BUTTON).value(),
                     hover ? Color.ACCENT.value() : moon ? 0x775F567E : Color.BORDER.value());
-            PlanControlIcon.SWAP.paint(g, action.x() + side / 2, mid, 10, moon ? 0xFFF4F2FF : Color.TEXT.value());
+            PlanControlIcon.SWAP.paint(g, action.x() + side / 2, mid, 10, classic ? 0xFFFFFFFF : moon ? 0xFFF4F2FF : Color.TEXT.value());
             hits.addClick(action.x(), action.y(), side, side, swapRoute);
             if (hover) hits.addClippedTip(action.x(), action.y(), side, side, y, y + h,
                     List.of(Component.translatable("rsi.plan.tooltip.switch_recipe_hint")));
@@ -277,7 +295,7 @@ final class PlanInspectorSummary {
         int available = right - labelX;
         String amount = chrome.fit(quantity, available / 2);
         int nameRoom = available - font.width(amount) - 4;
-        float scale = large && font.width(name) * 1.2f <= nameRoom ? 1.2f : 1f;
+        float scale = !classic && large && font.width(name) * 1.2f <= nameRoom ? 1.2f : 1f;
         String fitted = chrome.fit(name, (int) (nameRoom / scale));
         int nameY = mid - (twoLines ? large ? 11 : 10 : 4);
         g.pose().pushPose();
@@ -296,7 +314,10 @@ final class PlanInspectorSummary {
         Component title = label(tab.key);
         String full = title.getString() + " " + count;
         int ty = PlanUiDraw.textCenterY(font, r.y(), r.height());
-        if (PlanUiConfig.renderingMoonlight()) {
+        if (CraftingUiTheme.current() == CraftingUiTheme.CLASSIC) {
+            String display = font.width(full) <= r.width() - 7 ? full : chrome.fit(title.getString(), r.width() - 7);
+            chrome.classicTab(g, r, display, active, hover);
+        } else if (PlanUiConfig.renderingMoonlight()) {
             int inset = r.height() < 20 ? 1 : 2;
             if (active || hover) {
                 PlanSurface.button(g, r.x() + inset, r.y() + inset, r.width() - inset * 2, r.height() - inset * 2,
@@ -398,12 +419,21 @@ final class PlanInspectorSummary {
         boolean hovered = hovered(box, y, mx, my);
         boolean moon = PlanUiConfig.renderingMoonlight();
         if (hovered) hoveredStack = stack;
-        if (hovered && (node != null || mark != null)) {
+        boolean classic = CraftingUiTheme.current() == CraftingUiTheme.CLASSIC;
+        if (classic) {
+            int x = box.x(), right = box.right(), bottom = y + rowHeight;
+            g.fill(x, y, right, bottom, 0xFF707070);
+            g.fill(x, y, right - 1, bottom - 1, 0xFFFFFFFF);
+            g.fill(x + 1, y + 1, right - 1, bottom - 1, hovered ? 0xFFE4E4E4 : 0xFFC6C6C6);
+        } else if (hovered && (node != null || mark != null)) {
             if (moon) PlanSurface.button(g, box.x(), y, box.width(), rowHeight, Color.HOVER.value(), 0);
             else PlanUiDraw.rounded(g, box.x(), y, box.width(), rowHeight, 3, Color.HOVER.value());
         }
         int ty = PlanUiDraw.textCenterY(font, y, rowHeight);
         boolean compact = moon && box.width() < 160;
+        if (classic && rowHeight >= 20) {
+            PlanUiDraw.slot(g, box.x() + 1, y + (rowHeight - 18) / 2, 18, 18);
+        }
         FluidTokenRenderer.render(g, stack, box.x() + (compact ? 0 : 2), y + (rowHeight - 16) / 2);
         int right = box.right() - 3;
         // The target already reports success. Mark exceptions next to the quantity instead of
@@ -411,7 +441,13 @@ final class PlanInspectorSummary {
         boolean warning = moon && selected == Tab.MATERIALS && color == Color.ERROR;
         int max = box.width() * 3 / 5, nameX = box.x() + (compact ? 18 : 21);
         int valX;
-        if (moon && stock != null) {
+        if (classic && stock != null && font.width(amount) + font.width(" / ") + Math.max(18, font.width(stock)) <= max) {
+            int divider = right - Math.max(18, font.width(stock)) - font.width(" / ");
+            valX = divider - font.width(amount);
+            g.drawString(font, amount, valX, ty, color.value(), false);
+            g.drawString(font, " / ", divider, ty, Color.MUTED.value(), false);
+            g.drawString(font, stock, right - font.width(stock), ty, color.value(), false);
+        } else if (moon && stock != null) {
             int room = Math.min(right - nameX - font.width(name) - (warning ? 18 : 6), max);
             valX = drawAmounts(g, right, ty, room, max, amount, stock, color);
         } else {

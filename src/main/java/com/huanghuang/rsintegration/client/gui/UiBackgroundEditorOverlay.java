@@ -8,6 +8,7 @@ import com.huanghuang.rsintegration.client.ui.UiHitLayer;
 import com.huanghuang.rsintegration.client.ui.UiRect;
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
+import com.huanghuang.rsintegration.crafting.ui.PlanFlatEditBox;
 import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
 import com.huanghuang.rsintegration.feature.uibackground.client.NativeImagePicker;
 import com.huanghuang.rsintegration.feature.uibackground.client.UiBackgroundTemplate;
@@ -237,6 +238,7 @@ public final class UiBackgroundEditorOverlay {
             renameBox.setWidth(Math.max(12, nameBox.w() - 4));
             PlanUiDraw.well(g, nameBox.x(), nameBox.y(), nameBox.w(), nameBox.h());
             g.renderOutline(nameBox.x(), nameBox.y(), nameBox.w(), nameBox.h(), Color.ACCENT.value());
+            if (renameBox instanceof PlanFlatEditBox) renameBox.setTextColor(Color.TEXT.value());
             renameBox.render(g, mouseX, mouseY, 0);
         } else {
             String label = !hasTpl ? bg(all.isEmpty() ? "none" : "unselected") : draft.name() + (dirty ? "*" : "");
@@ -554,7 +556,10 @@ public final class UiBackgroundEditorOverlay {
         if (draft.id().isEmpty()) return;
         if (renaming) { finishRename(true); return; }
         renaming = true;
-        renameBox = new EditBox(Minecraft.getInstance().font, 0, 0, 100, 12, Component.empty());
+        Font font = Minecraft.getInstance().font;
+        renameBox = CraftingUiTheme.current() == CraftingUiTheme.CLASSIC
+                ? new PlanFlatEditBox(font, 0, 0, 100, 12, Component.empty())
+                : new EditBox(font, 0, 0, 100, 12, Component.empty());
         renameBox.setBordered(false);
         renameBox.setMaxLength(32);
         renameBox.setValue(draft.name());

@@ -19,6 +19,7 @@ import com.huanghuang.rsintegration.crafting.plan.client.PlanMaterialTableModel.
 import com.huanghuang.rsintegration.crafting.plan.client.PlanMaterialTableModel.Kind;
 import com.huanghuang.rsintegration.crafting.tree.PlanTreeNode;
 import com.huanghuang.rsintegration.crafting.tree.RecipePreviewRenderer;
+import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
 import com.huanghuang.rsintegration.crafting.ui.PlanTooltips;
 import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
@@ -63,6 +64,9 @@ public final class PlanMaterialTable {
     private final Consumer<IngredientKey> locate;
     private final BiConsumer<ItemStack, Long> bookmark;
     private final Runnable bookmarkAll;
+    private static final int THUMB_HEIGHT = 15;
+    private Rect rail = EMPTY;
+    private double grabOffset = -1;
     private final UiScroll scroller = new UiScroll();
     private final List<CellHit> hits = new ArrayList<>();
     private final PlanMaterialTableModel model;
@@ -216,6 +220,8 @@ public final class PlanMaterialTable {
     }
 
     private void invalidateGrid() {
+        releaseScrollbar();
+        rail = EMPTY;
         grid = null;
         cursor = -1;
         picker = List.of();
@@ -309,6 +315,7 @@ public final class PlanMaterialTable {
         this.bounds = bounds;
         hits.clear(); hoveredCell = null; hoveredNotes = List.of(); hoveredToolbarTip = List.of();
         chrome.resetActions();
+        rail = EMPTY;
         if (bounds.width() <= 0 || bounds.height() <= 0) return EMPTY;
         if (!favoritesLoaded) refreshFavorites();
         if (ext != extensions || decorationRevision != ext.decorationRevision()) {
@@ -327,6 +334,15 @@ public final class PlanMaterialTable {
         renderTabs(g, bar, mx, my);
         if (body.height() < 3) return EMPTY;
         PlanSurface.line(g, body.x(), body.y(), body.right(), body.y(), Color.BORDER.value());
+        if (CraftingUiTheme.current() == CraftingUiTheme.CLASSIC && body.height() > THUMB_HEIGHT + 6 && body.width() > 48) {
+            // Preserve the bookmark and locate hit targets in single-column layouts.
+            if (body.width() < 180) {
+                rail = new Rect(body.right() - 5, body.y() + 3, 4, body.height() - 6);
+            } else {
+                rail = new Rect(body.right() - 13, body.y() + 3, 12, body.height() - 6);
+                body = new Rect(body.x(), body.y(), body.width() - 14, body.height());
+            }
+        }
         grid = new PlanMaterialGrid(body, ext.hasNotes(), visibleGroups(), folded);
         if (cursor >= grid.count) cursor = -1;
         scroller.setExtent(grid.height, body.height());
@@ -359,13 +375,23 @@ public final class PlanMaterialTable {
                 }
             }
         } finally { g.disableScissor(); }
-        UiDraw.scrollbar(g, scroller, body.right() - 4, body.y() + 3, Math.max(1, body.height() - 6), 2, 12,
+        if (rail != EMPTY) {
+            if (!scroller.canScroll()) releaseScrollbar();
+            if (rail.width() == 12) {
+                PlanUiDraw.slot(g, rail.x() - 1, rail.y() - 1, 14, rail.height() + 2);
+                PlanSurface.creativeThumb(g, rail.x(), thumbTop(), scroller.canScroll());
+            } else if (scroller.canScroll()) {
+                UiDraw.scrollRail(g, rail.x(), rail.y(), rail.width(), rail.height(), thumbTop(), THUMB_HEIGHT,
+                        Color.BORDER.value(), Color.MUTED.value());
+            }
+        } else UiDraw.scrollbar(g, scroller, body.right() - 4, body.y() + 3, Math.max(1, body.height() - 6), 2, 12,
                 Color.SURFACE.value(), Color.ACCENT.value());
         return EMPTY;
     }
 
     private void renderTabs(GuiGraphics g, int bar, int mx, int my) {
         boolean lunar = PlanUiConfig.renderingMoonlight();
+        boolean classic = CraftingUiTheme.current() == CraftingUiTheme.CLASSIC;
         Filter[] tabs = Filter.values();
         String[] labels = {text("filter_all"), text(incomplete ? "draft_gap_short" : "filter_missing"),
                 text("sec_craft_short"), text("filter_stock"), text("bill_return"), text("bookmark_short_btn")};
@@ -376,7 +402,7 @@ public final class PlanMaterialTable {
         int[] widths = new int[tabs.length];
         for (int i = 0; i < tabs.length; i++) {
             String count = PlanRenderEngine.formatCompact(counts[i]);
-            if (lunar || tabs[i] == Filter.FAVORITES) widths[i] = font.width(labels[i]) + font.width(count) + (tabs[i] == Filter.FAVORITES ? 28 : 17);
+            if (lunar || (!classic && tabs[i] == Filter.FAVORITES)) widths[i] = font.width(labels[i]) + font.width(count) + (tabs[i] == Filter.FAVORITES ? 28 : 17);
             else {
                 labels[i] += " " + count;
                 widths[i] = font.width(labels[i]) + 12;
@@ -399,7 +425,7 @@ public final class PlanMaterialTable {
                 if (target == Filter.MISSING) toggleMissingFilter();
                 else setFilter(target);
             };
-            if (lunar || target == Filter.FAVORITES) {
+            if (lunar || (!classic && target == Filter.FAVORITES)) {
                 renderChip(g, r, target, label, counts[i], r.contains(mx, my));
                 chrome.registerHit(r, select, null);
             } else chrome.segmentedTab(g, r, label, filter == target, mx, my, select);
@@ -409,7 +435,7 @@ public final class PlanMaterialTable {
                             model.missing().isEmpty() ? "rsi.plan.details.shortage_unknown_hint" : "rsi.plan.tooltip.filter_draft_gap");
                 } else if (w < widths[i]) {
                     // Compact tabs can omit a count or shorten the filter name.
-                    String full = labels[i] + (lunar || target == Filter.FAVORITES ? " " + counts[i] : "");
+                    String full = labels[i] + (lunar || (!classic && target == Filter.FAVORITES) ? " " + counts[i] : "");
                     hoveredToolbarTip = List.of(Component.literal(full));
                 }
             }
@@ -550,17 +576,20 @@ public final class PlanMaterialTable {
         boolean hover = vis.contains(mx, my), selected = cursor == index || selectedNode != null && selectedNode == cell.node();
         boolean lunar = PlanUiConfig.renderingMoonlight();
         int fill = Color.SURFACE.value(), border = Color.BORDER.value();
+        boolean classic = CraftingUiTheme.current() == CraftingUiTheme.CLASSIC;
         boolean gap = cell.kind() == Kind.MISSING;
         if (gap || cell.blocked() || cell.missingChild()) {
             int tone = (incomplete && gap ? Color.WARNING : Color.ERROR).value();
-            fill = PlanUiDraw.blend(fill, tone, gap ? (lunar ? .09f : .13f) : .07f);
+            if (!classic) fill = PlanUiDraw.blend(fill, tone, gap ? (lunar ? .09f : .13f) : .07f);
             border = PlanUiDraw.blend(border, tone, lunar ? .32f : (gap ? .5f : .29f));
         }
         if (selected) { fill = Color.SELECTED.value(); border = Color.ACCENT.value(); }
         else if (hover) { fill = Color.HOVER.value(); border = Color.ACTIVE_BORDER.value(); }
         PlanSurface.card(g, cx, cy, cellW, cellH, fill, border, selected);
         int iconX = cx + 8;
-        FluidTokenRenderer.render(g, cell.stack(), iconX, cy + (cellH - 16) / 2);
+        int iconY = cy + (cellH - 16) / 2;
+        if (CraftingUiTheme.current() == CraftingUiTheme.CLASSIC) PlanUiDraw.slot(g, iconX - 1, iconY - 1, 18, 18);
+        FluidTokenRenderer.render(g, cell.stack(), iconX, iconY);
         int textX = iconX + 20, right = cx + cellW - 3;
         int top = cy + (cellH <= 34 ? 2 : 4);
         int line1 = PlanUiDraw.textCenterY(font, top, 14), line2 = PlanUiDraw.textCenterY(font, top + 15, 14);
@@ -573,6 +602,7 @@ public final class PlanMaterialTable {
             });
             if (active) hoveredToolbarTip = PlanTooltips.action("rsi.plan.details.locate_short", "rsi.plan.tooltip.locate_step");
             int ink = (active ? Color.ACCENT : Color.MUTED).value();
+            if (classic) ink = active ? 0xFFFFFFA0 : 0xFFFFFFFF;
             if (lunar) PlanControlIcon.LOCATE.paint(g, locateBox.x() + 7, top + 7, 10, ink);
             else drawCrosshair(g, locateBox, ink);
             badgeRight -= 15;
@@ -586,6 +616,7 @@ public final class PlanMaterialTable {
                     ? PlanTooltips.body("rsi.plan.tooltip.bookmark_item_body", plainQty(cell.stack(), cell.missing()))
                     : PlanTooltips.bodyText(cell.name()));
             int ink = (active || saved ? Color.WARNING : Color.MUTED).value();
+            if (classic) ink = saved ? 0xFFFFD641 : active ? 0xFFFFFFA0 : 0xFFFFFFFF;
             (saved ? PlanControlIcon.STAR_FILLED : PlanControlIcon.STAR).paint(g, starBox.x() + 7, top + 7, 10, ink);
             badgeRight -= 15;
         }
@@ -615,6 +646,11 @@ public final class PlanMaterialTable {
         Rect visible = clip(r, clipT, clipB);
         if (visible.height() == 0) return false;
         chrome.registerHit(visible, callback, null);
+        if (CraftingUiTheme.current() == CraftingUiTheme.CLASSIC) {
+            boolean hovered = visible.contains(mx, my);
+            PlanSurface.nativeButton(g, r.x(), r.y(), r.width(), r.height(), hovered, true);
+            return hovered;
+        }
         if (!visible.contains(mx, my)) return false;
         if (PlanUiConfig.renderingMoonlight()) {
             PlanSurface.button(g, r.x(), r.y(), r.width(), r.height(), Color.SELECTED.value(), 0);
@@ -676,6 +712,12 @@ public final class PlanMaterialTable {
         Rect r = new Rect(right - width, y, width, 14);
         boolean hover = action(g, r, clipT, clipB, mx, my, callback);
         if (hover) hoveredToolbarTip = PlanTooltips.of(PlanTooltips.titleText(ChatFormatting.AQUA, label), PlanTooltips.body(tip));
+        if (CraftingUiTheme.current() == CraftingUiTheme.CLASSIC) {
+            String visible = chrome.fit(label, width - 6);
+            g.drawString(font, visible, r.x() + (width - font.width(visible)) / 2,
+                    PlanUiDraw.textCenterY(font, y, r.height()), 0xFFFFFFFF, true);
+            return r.x() - 2;
+        }
         int accent = Color.ACCENT.value();
         if (lunar) {
             PlanSurface.button(g, r.x(), r.y(), r.width(), r.height(),
@@ -786,6 +828,15 @@ public final class PlanMaterialTable {
     public boolean click(double x, double y, int button) {
         if (!bounds.contains(x, y)) return false;
         cursor = -1;
+        if (button == 0 && rail.contains(x, y) && scroller.canScroll()) {
+            double offset = y - thumbTop();
+            if (offset >= 0 && offset < THUMB_HEIGHT) grabOffset = offset;
+            else {
+                grabOffset = THUMB_HEIGHT / 2.0;
+                dragScrollbar(x, y, button);
+            }
+            return true;
+        }
         if (chrome.click(x, y, button)) return true;
         for (CellHit hit : hits) {
             if (!hit.bounds().contains(x, y)) continue;
@@ -795,6 +846,23 @@ public final class PlanMaterialTable {
             return true;
         }
         return true;
+    }
+
+    private int thumbTop() {
+        return rail.y() + (int) Math.round((rail.height() - THUMB_HEIGHT) * (double) scroller.offset()
+                / Math.max(1, scroller.maxOffset()));
+    }
+
+    boolean dragScrollbar(double mx, double my, int button) {
+        if (button != 0 || grabOffset < 0 || rail == EMPTY || !scroller.canScroll()) return false;
+        double progress = (my - rail.y() - grabOffset) / (rail.height() - THUMB_HEIGHT);
+        scroller.setOffset((int) Math.round(Math.max(0, Math.min(1, progress)) * scroller.maxOffset()));
+        cursor = -1;
+        return true;
+    }
+
+    void releaseScrollbar() {
+        grabOffset = -1;
     }
 
     public void scroll(double delta) {
@@ -930,7 +998,8 @@ public final class PlanMaterialTable {
             PlanSurface.strong(g, font, label, 0, 0, color);
             g.pose().popPose();
         } else {
-            g.fill(tagX, lineY - 1, rightEdge, lineY + 9, PlanUiDraw.withAlpha(color, 0x26));
+            if (CraftingUiTheme.current() != CraftingUiTheme.CLASSIC)
+                g.fill(tagX, lineY - 1, rightEdge, lineY + 9, PlanUiDraw.withAlpha(color, 0x26));
             g.drawString(font, label, tagX + 3, lineY, color, false);
         }
         return tagX - 3;

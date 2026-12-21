@@ -48,10 +48,28 @@ public final class PlanSurface {
     // Sample the active resource pack at vanilla 1.20.1 coordinates. Keep the corners
     // at one GUI pixel per texel and submit the nine quads through the current batch.
     private static final class NativeTextures {
+        static final ResourceLocation TABS = ResourceLocation.fromNamespaceAndPath(
+                "minecraft", "textures/gui/container/creative_inventory/tabs.png");
+        static final RenderType CREATIVE = RenderType.text(TABS);
         static final RenderType BUTTONS = RenderType.text(ResourceLocation.fromNamespaceAndPath(
                 "minecraft", "textures/gui/widgets.png"));
         static final RenderType CHEST = RenderType.text(ResourceLocation.fromNamespaceAndPath(
                 "minecraft", "textures/gui/container/generic_54.png"));
+    }
+
+    /** Keep the creative thumb in the same ordered GUI batch as its recessed track. */
+    public static void creativeThumb(GuiGraphics g, int x, int y, boolean enabled) {
+        int u = enabled ? 232 : 244;
+        if (!(g instanceof PlanGraphics)) {
+            g.blit(NativeTextures.TABS, x, y, u, 0, 12, 15);
+            return;
+        }
+        VertexConsumer v = g.bufferSource().getBuffer(NativeTextures.CREATIVE);
+        Matrix4f m = g.pose().last().pose();
+        vertex(v, m, x, y, u / 256f, 0, -1);
+        vertex(v, m, x, y + 15, u / 256f, 15 / 256f, -1);
+        vertex(v, m, x + 12, y + 15, (u + 12) / 256f, 15 / 256f, -1);
+        vertex(v, m, x + 12, y, (u + 12) / 256f, 0, -1);
     }
 
     public static void nativeButton(GuiGraphics g, int x, int y, int w, int h, boolean hover, boolean enabled) {

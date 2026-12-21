@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.client.config;
 
 import com.huanghuang.rsintegration.client.widget.WidgetHighlight;
+import com.huanghuang.rsintegration.crafting.ui.ClassicCheckbox;
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.crafting.ui.PlanControlIcon;
 import com.huanghuang.rsintegration.config.PlanUiConfig;
@@ -65,6 +66,11 @@ final class ConfigTheme {
         @Override
         protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
             boolean on = enabled.getAsBoolean();
+            if (CraftingUiTheme.current() == CraftingUiTheme.CLASSIC) {
+                ClassicCheckbox.draw(g, getX() + getWidth() / 2, getY() + getHeight() / 2, on, active,
+                        WidgetHighlight.visible(this));
+                return;
+            }
             int x = getX() + getWidth() - 26, y = getY() + 3;
             PlanSurface.button(g, x, y, 26, 13, on ? active ? Color.ACCENT.value() : Color.ACTIVE_BORDER.value() : Color.BACKGROUND.value(),
                     active && WidgetHighlight.visible(this) ? Color.TEXT.value() : on ? 0 : Color.NODE_BORDER.value());

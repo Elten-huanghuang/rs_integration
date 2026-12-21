@@ -133,7 +133,7 @@ public final class ControlCenterChrome {
     }
 
     /** Automatic banners keep the underlying theme card unless the theme supplies artwork. */
-    private static boolean hasBannerArt() {
+    public static boolean hasBannerArt() {
         return CraftingUiTheme.current() == CraftingUiTheme.MOONLIGHT
                 || TargetBanner.forTarget(UiBackgroundTarget.CONTROL_CENTER).saved().mode() != TargetBanner.Mode.AUTO;
     }

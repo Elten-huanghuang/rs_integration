@@ -63,19 +63,20 @@ public final class PlanWorkspaceChrome {
 
         if (g instanceof PlanGraphics && !windowImage) {
             PlanSurface.frame(g, frame.x(), frame.y(), frame.width(), frame.height(), Color.PANEL.value(), Color.BORDER.value());
+            // Keep the continuous chest rim and the title and controls on one plate.
+            if (theme == CraftingUiTheme.CLASSIC) return;
             Rect bar = layout.sourcesBar();
             int end = bar.height() == 0 ? bar.y() - 4 : bar.y();
-            if (!PlanUiConfig.renderingMoonlight() || PlanUiConfig.reduceEffects()) g.fill(theme == CraftingUiTheme.CLASSIC ? Math.max(frame.x() + 3, bar.x()) : bar.x(),
+            if (!PlanUiConfig.renderingMoonlight() || PlanUiConfig.reduceEffects()) g.fill(bar.x(),
                     inspector.y(), bar.right(), end, Color.BACKGROUND.value());
             else PlanMoonArt.canvas(g, bar.x(), inspector.y(), bar.width(), end - inspector.y());
             int divider = Color.BORDER.value();
-            int rim = theme == CraftingUiTheme.CLASSIC ? 2 : 0;
-            PlanSurface.line(g, header.x() + rim, header.bottom(), header.right() - rim, header.bottom(), divider);
+            PlanSurface.line(g, header.x(), header.bottom(), header.right(), header.bottom(), divider);
             PlanSurface.line(g, inspector.x(), inspector.y(), inspector.x(), footer.y(), divider);
-            PlanSurface.line(g, inspector.x(), footer.y(), footer.right() - rim, footer.y(), divider);
+            PlanSurface.line(g, inspector.x(), footer.y(), footer.right(), footer.y(), divider);
             if (bar.height() > 0) {
-                PlanSurface.line(g, bar.x() + rim, bar.y(), bar.right(), bar.y(), divider);
-                PlanSurface.line(g, inspector.x(), footer.y(), inspector.x(), bar.bottom() - rim, divider);
+                PlanSurface.line(g, bar.x(), bar.y(), bar.right(), bar.y(), divider);
+                PlanSurface.line(g, inspector.x(), footer.y(), inspector.x(), bar.bottom(), divider);
             }
             return;
         }
@@ -209,9 +210,28 @@ public final class PlanWorkspaceChrome {
         actions.add(new Action(bounds, callback, null));
     }
 
+    public void classicTab(GuiGraphics g, Rect r, String label, boolean active, boolean hover) {
+        int left = r.x(), top = r.y() + (active ? 0 : 2), right = r.right() - 1, bottom = r.bottom();
+        int face = active ? 0xFFC6C6C6 : hover ? 0xFFBBBBBB : 0xFF999999;
+        g.fill(left + 1, top, right - 1, bottom, 0xFF000000);
+        g.fill(left, top + 1, right, bottom, 0xFF000000);
+        g.fill(left + 1, top + 1, right - 1, bottom, 0xFFFFFFFF);
+        g.fill(left + 2, top + 2, right - 1, bottom, 0xFF555555);
+        g.fill(left + 2, top + 2, right - 2, bottom, face);
+        if (!active) g.fill(left, bottom - 1, right, bottom, 0xFF373737);
+        String display = fit(label, r.width() - 7);
+        g.drawString(font, display, left + (right - left - font.width(display)) / 2,
+                PlanUiDraw.textCenterY(font, top, bottom - top) + 1, active || hover ? 0xFF202020 : 0xFF303030, false);
+    }
+
     public void segmentedTab(GuiGraphics g, Rect bounds, String label, boolean selected,
                              int mouseX, int mouseY, Runnable callback) {
         boolean hover = bounds.contains(mouseX, mouseY);
+        if (CraftingUiTheme.current() == CraftingUiTheme.CLASSIC) {
+            classicTab(g, bounds, label, selected, hover);
+            actions.add(new Action(bounds, callback, null));
+            return;
+        }
         if (g instanceof PlanGraphics) {
             if (selected || hover) PlanSurface.button(g, bounds.x() + 2, bounds.y() + 2, bounds.width() - 4, bounds.height() - 4,
                     selected ? Color.SELECTED.value() : Color.HOVER.value(), selected ? Color.ACTIVE_BORDER.value() : 0);

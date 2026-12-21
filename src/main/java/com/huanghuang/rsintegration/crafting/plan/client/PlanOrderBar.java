@@ -99,7 +99,8 @@ final class PlanOrderBar {
         EditBox box = c.repeatCountBox();
         boolean editing = box.isFocused();
         boolean highlight = editing || input.contains(mx, my);
-        if (g instanceof PlanGraphics && CraftingUiTheme.current() != CraftingUiTheme.CLASSIC) {
+        boolean classic = CraftingUiTheme.current() == CraftingUiTheme.CLASSIC;
+        if (g instanceof PlanGraphics && !classic) {
             int border = editing ? Color.ACCENT.value() : highlight ? Color.ACTIVE_BORDER.value() : Color.BORDER.value();
             PlanSurface.button(g, minus.x(), y, controlsW, h, Color.BACKGROUND.value(), border);
             stepButton(g, minus, PlanControlIcon.MINUS, dec, c.decQty(), mx, my);
@@ -110,7 +111,12 @@ final class PlanOrderBar {
         } else {
             chrome.button(g, minus, "−", false, dec, mx, my, c.decQty());
             chrome.button(g, plus, "+", false, inc, mx, my, c.incQty());
-            PlanUiDraw.framed(g, input.x(), y, input.width(), h, 0, Color.BACKGROUND.value(),
+            if (classic) {
+                // Recessed anvil name field. Keep the number dark, including the editing caret.
+                PlanUiDraw.slot(g, input.x(), y, input.width(), h);
+                g.fill(input.x() + 1, y + 1, input.right() - 1, y + h - 1,
+                        editing ? 0xFFE5D9BA : highlight ? 0xFFCCBF9F : 0xFFB9AA89);
+            } else PlanUiDraw.framed(g, input.x(), y, input.width(), h, 0, Color.BACKGROUND.value(),
                     (highlight ? Color.ACTIVE_BORDER : Color.BORDER).value());
         }
         if (minus.contains(mx, my)) tip = PlanTooltips.action("rsi.plan.tooltip.qty_dec_title",
@@ -123,9 +129,9 @@ final class PlanOrderBar {
         box.setPosition(input.x() + indent, PlanUiDraw.textCenterY(font, y, h));
         box.setWidth(input.width() - indent - 2);
         if (g instanceof PlanGraphics && !editing) {
-            drawCount(g, box.getValue(), valueWidth);
+            drawCount(g, box.getValue(), valueWidth, classic);
         } else {
-            box.setTextColor((editing ? Color.TEXT : Color.ACCENT).value());
+            box.setTextColor(classic ? 0xFF151515 : (editing ? Color.TEXT : Color.ACCENT).value());
             box.render(g, mx, my, pt);
         }
         if (input.contains(mx, my)) tip = PlanTooltips.action("rsi.plan.workspace.quantity", "rsi.plan.workspace.qty_tooltip");
@@ -136,7 +142,7 @@ final class PlanOrderBar {
             Rect cell = new Rect(x, area.bottom() - h, i == 3 ? area.right() - x : chipWidth, h);
             Runnable left = i == 3 ? c.applyMax() : () -> c.applyOffset().accept(OFFSETS[i]);
             Runnable right = i == 1 || i == 2 ? () -> c.applyOffset().accept(-OFFSETS[i]) : null;
-            chrome.button(g, cell, CHIPS[i], i == 0 && !dec, i != 3 || max, mx, my, left, right);
+            chrome.button(g, cell, CHIPS[i], !classic && i == 0 && !dec, i != 3 || max, mx, my, left, right);
             if (cell.contains(mx, my)) {
                 String key = "rsi.plan.tooltip.qty_" + KEYS[i];
                 tip = i == 3 ? maxTip(c) : PlanTooltips.of(PlanTooltips.title(ChatFormatting.AQUA, key + "_title"),
@@ -154,13 +160,14 @@ final class PlanOrderBar {
     }
 
     /** Keep every digit visible at rest. EditBox owns the selection, horizontal scrolling and caret while typing. */
-    private void drawCount(GuiGraphics g, String value, int width) {
-        float scale = Math.min(1.12f, (input.width() - 4f) / Math.max(1, width));
+    private void drawCount(GuiGraphics g, String value, int width, boolean classic) {
+        float scale = Math.min(classic ? 1f : 1.12f, (input.width() - 4f) / Math.max(1, width));
         g.pose().pushPose();
         g.pose().translate(input.x() + (input.width() - width * scale) * .5f,
                 input.y() + (input.height() - font.lineHeight * scale) * .5f, 0);
         g.pose().scale(scale, scale, 1);
-        PlanSurface.strong(g, font, value, 0, 0, Color.TEXT.value());
+        if (classic) g.drawString(font, value, 0, 0, 0xFF151515, false);
+        else PlanSurface.strong(g, font, value, 0, 0, Color.TEXT.value());
         g.pose().popPose();
     }
 
@@ -231,17 +238,26 @@ final class PlanOrderBar {
         x = sourcesAnchor.right() + 3;
         int gap = g instanceof PlanGraphics ? 4 : 2;
         int cell = Math.min(64, (right - x - 2 * gap) / 3);
+        boolean classic = CraftingUiTheme.current() == CraftingUiTheme.CLASSIC;
         for (Source source : Source.values()) {
             Rect b = new Rect(x, y, cell, h);
             String key = "rsi.plan.sources." + source.name().toLowerCase(Locale.ROOT);
             String name = I18n.get(key);
-            if (font.width(name) > cell - 7) name = I18n.get("rsi.plan.workspace.short_" + source.name().toLowerCase(Locale.ROOT));
+            if (font.width(name) > cell - (classic ? 17 : 7)) name = I18n.get("rsi.plan.workspace.short_" + source.name().toLowerCase(Locale.ROOT));
             PlanControlIcon icon = switch (source) {
                 case INVENTORY -> PlanControlIcon.PLAYER;
                 case STORAGE_NETWORK -> PlanControlIcon.STORAGE;
                 case BACKPACKS -> PlanControlIcon.BAG;
             };
-            chrome.iconChip(g, b, icon, name, enabled.includes(source), true, mx, my, () -> toggle.accept(source), c.toggleSources());
+            if (classic) {
+                boolean hover = b.contains(mx, my);
+                int top = y + (h - 12) / 2;
+                g.fill(x, top, x + 12, top + 12, hover ? 0xFFFFFFFF : 0xFF666666);
+                g.fill(x + 1, top + 1, x + 11, top + 11, 0xFF202020);
+                if (enabled.includes(source)) PlanControlIcon.CHECK.paint(g, x + 6, top + 6, 9, 0xFFFFFFFF);
+                chrome.label(g, name, x + 15, PlanUiDraw.textCenterY(font, y, h), cell - 15, Color.TEXT);
+                chrome.registerHit(b, () -> toggle.accept(source), c.toggleSources());
+            } else chrome.iconChip(g, b, icon, name, enabled.includes(source), true, mx, my, () -> toggle.accept(source), c.toggleSources());
             if (b.contains(mx, my)) tip = PlanTooltips.action(key, "rsi.plan.sources.tooltip");
             x += cell + gap;
         }

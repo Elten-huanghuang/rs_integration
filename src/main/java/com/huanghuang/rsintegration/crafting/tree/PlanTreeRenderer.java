@@ -271,13 +271,26 @@ public final class PlanTreeRenderer {
         int width = PlanUiConfig.connectorWidth();
         stroke = PlanUiConfig.renderingMoonlight() && gfx instanceof PlanGraphics pg
                 ? new Stroke(pg.pixelScale() * (float) zoom, width) : null;
+        boolean classic = CraftingUiTheme.current() == CraftingUiTheme.CLASSIC;
         int pad = stroke == null ? 0 : Stroke.TURN + 2;
         boolean filter = onlyMissing && missingChainNodes != null && !missingChainNodes.isEmpty();
         boolean focus = !filter && activePathNodes != null && !activePathNodes.isEmpty();
         int wire = path.isDirty() ? Color.CONNECTOR_PENDING.value() : Color.CONNECTOR.value();
         int idle = filter ? PlanUiDraw.withAlpha(Color.BORDER.value(), 0x48)
+                : classic && !path.isDirty() ? 0xFFE6E6E6
                 : stroke != null ? wire : PlanUiDraw.blend(wire, Color.BORDER.value(), 0.42f);
 
+        // Draw the complete silhouette first so branching corners share one dark outline.
+        // Keep the original centre runs for missing, selected and pending routes.
+        if (classic) {
+            int outline = filter ? 0x48202020 : 0xFF262626;
+            int outer = width + 2;
+            gfx.drawManaged(() -> layout.forEachVisibleStyledConnector(viewportLeft - pad, viewportTop - pad,
+                    viewportRight + pad, viewportBottom + pad, outer, sc -> {
+                var edge = sc.geometry();
+                gfx.fill(edge.left(outer), edge.top(outer), edge.right(outer), edge.bottom(outer), outline);
+            }));
+        }
         gfx.drawManaged(() -> layout.forEachVisibleStyledConnector(viewportLeft - pad, viewportTop - pad,
                 viewportRight + pad, viewportBottom + pad, width, sc -> {
             PlanTreeLayout.Connector g = sc.geometry();
@@ -423,7 +436,21 @@ public final class PlanTreeRenderer {
                     : marketRecipe && !hovered && !isSelected ? Color.READY.value()
                     : borderColor(node, hovered, isSelected, missingBranch);
             int fill = fillTopColor(node, inspected, hovered, missingBranch, lightTheme);
-            if (labeled && gfx instanceof PlanGraphics) {
+            boolean classic = labeled && CraftingUiTheme.current() == CraftingUiTheme.CLASSIC;
+            if (classic) {
+                boolean marked = inspected || hovered || isSelected || missingBranch || directMissing
+                        || marketRecipe || !node.warnings.isEmpty();
+                int rim = marked ? border : 0xFF373737;
+                // Stepped container edges and inventory slot share the connector colour batch.
+                gfx.fill(x + 1, y, x + w - 1, y + h, rim);
+                gfx.fill(x, y + 1, x + w, y + h - 1, rim);
+                gfx.fill(x + 1, y + 1, x + w - 1, y + h - 1, 0xFF555555);
+                gfx.fill(x + 1, y + 1, x + w - 2, y + h - 2, 0xFFFFFFFF);
+                gfx.fill(x + 2, y + 2, x + w - 2, y + h - 2, marked ? fill : 0xFFC6C6C6);
+                int slotX = box.itemCenterX() - PlanTreeLayout.ITEM_ICON_SIZE / 2 - 1;
+                int slotY = y + (h - PlanTreeLayout.ITEM_ICON_SIZE) / 2 - 1;
+                PlanUiDraw.slot(gfx, slotX, slotY, 18, 18);
+            } else if (labeled && gfx instanceof PlanGraphics) {
                 PlanSurface.card(gfx, x, y, w, h, fill, border, hovered || inspected || node.depth == 0);
             } else if (!labeled || CraftingUiTheme.current().usesVanillaEdges() || (fill >>> 24) < 255) {
                 PlanUiDraw.card(gfx, x, y, w, h, fill, border, 0);
@@ -433,7 +460,7 @@ public final class PlanTreeRenderer {
                 int inset = inspected ? 2 : 1;
                 PlanUiDraw.rounded(gfx, x + inset, y + inset, w - 2 * inset, h - 2 * inset, 4 - inset, fill);
             }
-            if (labeled && node.depth > 0) {
+            if (labeled && !classic && node.depth > 0) {
                 int cx = box.connectorX();
                 if (stroke != null) {
                     int pin = missingBranch ? Color.ERROR.value()
@@ -643,7 +670,11 @@ public final class PlanTreeRenderer {
                 gfx.fill(sx + 1, sy + 1, sx + 2, sy + size - 1, ring);
                 gfx.fill(sx + size - 2, sy + 1, sx + size - 1, sy + size - 1, ring);
             }
-            PlanUiDraw.slot(gfx, sx + 7, sy + 3, 20, 20);
+            if (CraftingUiTheme.current() == CraftingUiTheme.CLASSIC) {
+                PlanUiDraw.slot(gfx, sx + 8, sy + 4, 18, 18);
+            } else {
+                PlanUiDraw.slot(gfx, sx + 7, sy + 3, 20, 20);
+            }
         });
         boolean largeIcon = stroke != null;
         int iconX = sx + 9;
@@ -755,22 +786,25 @@ public final class PlanTreeRenderer {
         int accent = issue ? Color.ERROR.value()
                 : button.action() == Shortcut.LOCATE ? Color.REFERENCE.value() : Color.ACCENT.value();
         int x = button.x(), y = button.y();
+        boolean classic = CraftingUiTheme.current() == CraftingUiTheme.CLASSIC;
+        int ink = classic ? (issue ? 0xFFFFB2A8 : 0xFFFFFFFF) : accent;
         int fill = PlanUiDraw.blend(Color.SURFACE.value(), accent, hovered ? 0.24f : 0.12f);
         int edge = PlanUiDraw.blend(Color.NODE_BORDER.value(), accent, hovered ? 0.82f : 0.36f);
         gfx.drawManaged(() -> {
             int cx = x + 7, cy = y + 7;
-            if (gfx instanceof PlanGraphics) PlanSurface.button(gfx, x, y, button.width(), NodeButton.HEIGHT, fill, edge);
+            if (classic) PlanSurface.nativeButton(gfx, x, y, button.width(), NodeButton.HEIGHT, hovered, true);
+            else if (gfx instanceof PlanGraphics) PlanSurface.button(gfx, x, y, button.width(), NodeButton.HEIGHT, fill, edge);
             else PlanUiDraw.framed(gfx, x, y, button.width(), NodeButton.HEIGHT, 1, fill, edge);
             PlanControlIcon icon = switch (button.action()) {
                 case LOCATE -> PlanControlIcon.LOCATE;
                 case MACHINE -> stroke == null ? PlanControlIcon.MACHINE : PlanControlIcon.CHEVRON;
                 default -> PlanControlIcon.SWAP;
             };
-            icon.paint(gfx, cx, cy, 9, accent);
+            icon.paint(gfx, cx, cy, 9, ink);
         });
         if (!button.text().isEmpty()) {
             gfx.drawString(font, button.text(), x + 14,
-                    PlanUiDraw.textCenterY(font, y, NodeButton.HEIGHT), accent, false);
+                    PlanUiDraw.textCenterY(font, y, NodeButton.HEIGHT), ink, classic);
         }
     }
 

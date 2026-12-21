@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.feature.goety.client;
 
+import com.huanghuang.rsintegration.client.ui.UiDraw;
 import com.huanghuang.rsintegration.client.widget.WidgetHighlight;
 import com.huanghuang.rsintegration.feature.goety.brewing.BrewCatalog;
 import com.huanghuang.rsintegration.feature.goety.menu.BrewNotebookMenu;
@@ -351,6 +352,12 @@ public class BrewNotebookScreen<M extends BrewNotebookMenu> extends AbstractCont
     private void scroll(GuiGraphics g,int x,int y,int h,int count,int first,int visible){
         if(count<=visible)return;
         int thumb=Math.max(6,h*visible/count);
+        if (CraftingUiTheme.current() == CraftingUiTheme.CLASSIC) {
+            int top = topPos + y;
+            UiDraw.scrollRail(g, leftPos + x, top, 2, h, top + (h - thumb) * first / (count - visible),
+                    thumb, Color.BORDER.value(), Color.ACCENT.value());
+            return;
+        }
         rect(g,x,y,2,h,Color.BORDER.value());
         rect(g,x,y+(h-thumb)*first/(count-visible),2,thumb,Color.ACCENT.value());
     }

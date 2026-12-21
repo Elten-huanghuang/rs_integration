@@ -5,6 +5,7 @@ import com.huanghuang.rsintegration.crafting.ui.PlanControlIcon;
 import com.huanghuang.rsintegration.client.ui.UiDraw;
 import com.huanghuang.rsintegration.client.ui.UiHitLayer;
 import com.huanghuang.rsintegration.client.ui.UiScroll;
+import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.config.PlanUiConfig;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.MachineSelectionMode;
@@ -699,7 +700,51 @@ public final class PlanDetailsPanel {
         }
     }
 
+    // Only one inspector pane is visible. Keep the drag bound to its original list.
+    private UiScroll visibleRail, grabbedRail;
+    private int railLeft, railTop, railHeight, gripHeight;
+    private double gripOffset;
+
+    private final PlanInspectorSummary.RailPainter railPainter = this::drawRail;
+
+    private void drawRail(GuiGraphics g, UiScroll scroll, int x, int top, int height) {
+        if (CraftingUiTheme.current() != CraftingUiTheme.CLASSIC) {
+            UiDraw.scrollbar(g, scroll, x, top, height, 2, 10, Color.SURFACE.value(), Color.ACCENT.value());
+            return;
+        }
+        if (!scroll.canScroll() || height < 4) return;
+        visibleRail = scroll;
+        railLeft = x - 1;
+        railTop = top;
+        railHeight = height;
+        gripHeight = Math.min(height - 1, scroll.thumbHeight(height, Math.min(10, height / 2)));
+        UiDraw.scrollRail(g, railLeft, top, 4, height, scroll.thumbY(top, height, gripHeight),
+                gripHeight, Color.SURFACE.value(), Color.ACCENT.value());
+    }
+
+    private boolean grabScrollbar(double x, double y) {
+        if (visibleRail == null || x < railLeft || y < railTop || y >= railTop + railHeight) return false;
+        grabbedRail = visibleRail;
+        gripOffset = y - grabbedRail.thumbY(railTop, railHeight, gripHeight);
+        if (gripOffset < 0 || gripOffset >= gripHeight) {
+            gripOffset = gripHeight / 2.0;
+            dragScrollbar(y, 0);
+        }
+        return true;
+    }
+
+    boolean dragScrollbar(double y, int button) {
+        if (button != 0 || grabbedRail == null || visibleRail != grabbedRail) return false;
+        double fraction = (y - railTop - gripOffset) / (railHeight - gripHeight);
+        grabbedRail.setOffset((int) Math.round(Math.max(0, Math.min(1, fraction)) * grabbedRail.maxOffset()));
+        if (grabbedRail == variantScroll) keepVariantCursorVisible();
+        return true;
+    }
+
+    void releaseScrollbar() { grabbedRail = null; }
+
     public void render(GuiGraphics g, int mx, int my) {
+        visibleRail = null;
         if (bounds == null) return;
         hoveredStack = ItemStack.EMPTY;
         hitLayer.clear();
@@ -712,8 +757,9 @@ public final class PlanDetailsPanel {
         if (conditions) renderConditions(g, x, y, w, h, mx, my);
         else if (mode == Mode.DETAIL && node != null && (variants || recipePage)) renderDetailSubpage(g, x, y, w, h, mx, my);
         else if (mode == Mode.DETAIL && node != null) renderNodeDetail(g, x, y, w, h, mx, my);
-        else summary.render(g, PlanInspectorLayout.of(x, y, w, h), plan, root, stepNodes, blockedSteps, shortageCount(),
+        else summary.render(g, railPainter, PlanInspectorLayout.of(x, y, w, h), plan, root, stepNodes, blockedSteps, shortageCount(),
                 hasErrorCondition(), waiting.getAsBoolean(), mx, my);
+        if (grabbedRail != visibleRail) releaseScrollbar();
     }
 
     public void renderTooltip(GuiGraphics g, int mx, int my) {
@@ -738,7 +784,7 @@ public final class PlanDetailsPanel {
             g.disableScissor();
         }
         conditionScroll.setExtent(cy - start, viewport);
-        UiDraw.scrollbar(g, conditionScroll, x + w - 4, top, viewport, 2, 10, Color.SURFACE.value(), Color.ACCENT.value());
+        drawRail(g, conditionScroll, x + w - 4, top, viewport);
     }
 
     /** Close, recheck and bookmark remain reachable even at the end of a long diagnostics list. */
@@ -1051,7 +1097,7 @@ public final class PlanDetailsPanel {
             }
         } finally { g.disableScissor(); }
         mainScroll.setExtent(cy - startY + 6, vpH);
-        UiDraw.scrollbar(g, mainScroll, x + w - 4, ct + 2, vpH - 4, 2, 10, Color.SURFACE.value(), Color.ACCENT.value());
+        drawRail(g, mainScroll, x + w - 4, ct + 2, vpH - 4);
     }
 
     private int renderNodeHeaderCard(GuiGraphics g, boolean isCraft, int ix, int cy, int iw, int ct, int cb, int mx, int my) {
@@ -1394,7 +1440,7 @@ public final class PlanDetailsPanel {
                     else hitLayer.addClippedTip(ix, ry, iw - 4, rh, lt, lb, PlanTooltips.action("rsi.plan.tooltip.auto_material_title", "rsi.plan.details.material_scope"));
                 }
             } finally { g.disableScissor(); }
-            UiDraw.scrollbar(g, variantScroll, x + w - 4, lt, Math.max(1, lb - lt), 2, 10, Color.SURFACE.value(), Color.ACCENT.value());
+            drawRail(g, variantScroll, x + w - 4, lt, Math.max(1, lb - lt));
         } else if (node.containsCycle()) {
             int ly = top + 4;
             for (String l : UiDraw.wrap(font, text("cycle").getString(), iw)) {
@@ -1414,6 +1460,7 @@ public final class PlanDetailsPanel {
     public boolean mouseClicked(double x, double y, int button) {
         if (!contains(x, y)) { releaseFocus(); return false; }
         keyboardFocus = true;
+        if (button == 0 && grabScrollbar(x, y)) return true;
         if (search.visible && button == 0 && ((variantSearchBounds != null && variantSearchBounds.contains(x, y)) || search.mouseClicked(x, y, button))) {
             search.setFocused(true); search.mouseClicked(x, y, button); recipes.searchBox().setFocused(false); return true;
         }
@@ -1430,11 +1477,15 @@ public final class PlanDetailsPanel {
         if (recipeVisible && recipes.contains(x, y)) return recipes.mouseScrolled(x, y, delta);
         if (variants) {
             variantScroll.wheel(delta, VARIANT_STRIDE);
-            int first = variantScroll.firstVisibleRow(VARIANT_STRIDE);
-            int last = variantScroll.lastVisibleRow(VARIANT_STRIDE, variantViewport, matchingVariants.size()) - 1;
-            variantIndex = Math.max(first, Math.min(variantIndex, last));
+            keepVariantCursorVisible();
         } else mainScroll.wheel(delta, 28);
         return true;
+    }
+
+    private void keepVariantCursorVisible() {
+        int first = variantScroll.firstVisibleRow(VARIANT_STRIDE);
+        int last = variantScroll.lastVisibleRow(VARIANT_STRIDE, variantViewport, matchingVariants.size()) - 1;
+        variantIndex = Math.max(first, Math.min(variantIndex, last));
     }
 
     public boolean keyPressed(int key, int scan, int mods) {

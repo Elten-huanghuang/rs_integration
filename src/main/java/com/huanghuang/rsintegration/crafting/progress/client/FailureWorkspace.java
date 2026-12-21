@@ -11,7 +11,6 @@ import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnap
 import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot.NodeProgress;
 import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot.NodeState;
 import com.huanghuang.rsintegration.crafting.ui.PlanControlIcon;
-import com.huanghuang.rsintegration.crafting.ui.PlanMoonArt;
 import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
 import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
 import com.huanghuang.rsintegration.machine.client.MachineDisplayNameResolver;
@@ -145,10 +144,10 @@ final class FailureWorkspace {
         PlanSurface.strong(g, font, fitText(font, s, max), x, y, color);
     }
 
-    private void metric(GuiGraphics g, int i, int x, int mid, int width, int mx, int my) {
-        if (i > 0) PlanSurface.line(g, x - 9, mid - 11, x - 9, mid + 11, 0x46e1d9ff);
-        g.drawString(font, fitText(font, metricLabels[i], width), x, mid - 11, 0xffcbc5e1, false);
-        strong(g, metrics[i], x, mid + 2, width, 0xFFFFFFFF);
+    private void metric(GuiGraphics g, int i, int x, int mid, int width, int mx, int my, boolean art) {
+        if (i > 0) PlanSurface.line(g, x - 9, mid - 11, x - 9, mid + 11, art ? 0x46e1d9ff : Color.BORDER.value());
+        g.drawString(font, fitText(font, metricLabels[i], width), x, mid - 11, art ? 0xffcbc5e1 : Color.MUTED.value(), false);
+        strong(g, metrics[i], x, mid + 2, width, art ? 0xFFFFFFFF : Color.TEXT.value());
         if (mx >= x && mx < x + width && Math.abs(my - mid) < 15) {
             tooltip = metricLabels[i] + " · " + (metrics[i].equals("—") ? ui("unavailable") : metrics[i]);
         }
@@ -169,25 +168,27 @@ final class FailureWorkspace {
         g.pose().popPose();
         PlanSurface.button(g, f.right() - 208, mid - 12, 162, 24, Color.BACKGROUND.value(), Color.BORDER.value());
         PlanSurface.line(g, f.right() - 38, mid - 6, f.right() - 38, mid + 6, Color.BORDER.value());
-        if (!PlanUiConfig.reduceEffects()) PlanMoonArt.banner(g, hero.x(), hero.y(), hero.w(), hero.h(),
-                com.huanghuang.rsintegration.client.gui.style.UiBackgroundTarget.CONTROL_CENTER);
-        PlanSurface.card(g, hero.x(), hero.y(), hero.w(), hero.h(), PlanUiConfig.reduceEffects() ? 0xff27223d : 0x441c1938, 0xff574f78, false);
+        boolean art = !PlanUiConfig.reduceEffects() && ControlCenterChrome.hasBannerArt();
+        if (art) ControlCenterChrome.drawCenterBanner(g, hero.x(), hero.y(), hero.w(), hero.h());
+        PlanSurface.card(g, hero.x(), hero.y(), hero.w(), hero.h(),
+                art ? 0x441c1938 : Color.SURFACE.value(), art ? 0xff574f78 : Color.BORDER.value(), false);
         mid = hero.y() + hero.h() / 2;
         int x = hero.x() + 12;
-        PlanSurface.card(g, x, mid - 16, 32, 32, 0xcc18182b, 0xff554e73, false);
+        if (art) PlanSurface.card(g, x, mid - 16, 32, 32, 0xcc18182b, 0xff554e73, false);
+        else PlanUiDraw.slot(g, x, mid - 16, 32, 32);
         if (!cause.target().isEmpty()) FluidTokenRenderer.render(g, cause.target(), x + 4, mid - 12, 24);
-        else PlanControlIcon.BOX.paint(g, x + 16, mid, 16, 0xFFE4E0F3);
+        else PlanControlIcon.BOX.paint(g, x + 16, mid, 16, art ? 0xFFE4E0F3 : Color.TEXT.value());
         int column = Math.min(78, (hero.w() - 230) / 3);
         int start = hero.x() + Math.min(252, hero.w() - column * 3 - 30);
         int nameX = x + 41, room = start - nameX - 12;
-        strong(g, targetName, nameX, mid - 11, room, 0xFFFFFFFF);
-        PlanControlIcon.STORAGE.paint(g, nameX + 4, mid + 7, 8, 0xffc6c2db);
-        g.drawString(font, fitText(font, subtitle, room - 12), nameX + 12, mid + 3, 0xffc6c2db, false);
+        strong(g, targetName, nameX, mid - 11, room, art ? 0xFFFFFFFF : Color.TEXT.value());
+        PlanControlIcon.STORAGE.paint(g, nameX + 4, mid + 7, 8, art ? 0xffc6c2db : Color.MUTED.value());
+        g.drawString(font, fitText(font, subtitle, room - 12), nameX + 12, mid + 3, art ? 0xffc6c2db : Color.MUTED.value(), false);
         if (hero.contains(mx, my) && mx < start) {
             if (mx >= nameX && my >= mid && font.width(subtitle) > room - 12) tooltip = subtitle;
             else hovered = cause.target();
         }
-        for (int i = 0; i < metrics.length; i++) metric(g, i, start + i * column, mid, column - 16, mx, my);
+        for (int i = 0; i < metrics.length; i++) metric(g, i, start + i * column, mid, column - 16, mx, my, art);
 
         PlanSurface.line(g, f.x() + 1, layout.rail().y(), f.right() - 1, layout.rail().y(), Color.BORDER.value());
         if (technical) renderConsole(g);
@@ -217,10 +218,10 @@ final class FailureWorkspace {
     private void renderConsole(GuiGraphics g) {
         UiRect box = layout.console(), inner = consoleBody();
         strong(g, ui("full"), box.x(), box.y() - 19, box.w() - 110, Color.TEXT.value());
-        PlanSurface.button(g, box.x(), box.y(), box.w(), box.h(), 0xff10121f, Color.BORDER.value());
+        PlanSurface.button(g, box.x(), box.y(), box.w(), box.h(), Color.BACKGROUND.value(), Color.BORDER.value());
         g.enableScissor(inner.x(), inner.y(), inner.right(), inner.bottom());
         for (int i = scroll / LINE; i < text.size() && i * LINE < scroll + inner.h(); i++) {
-            g.drawString(font, text.get(i), inner.x(), inner.y() + i * LINE - scroll, 0xffd3d8ef, false);
+            g.drawString(font, text.get(i), inner.x(), inner.y() + i * LINE - scroll, Color.TEXT.value(), false);
         }
         g.disableScissor();
     }

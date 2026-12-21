@@ -12,6 +12,8 @@ import com.huanghuang.rsintegration.client.recipe.screen.JeiCraftingPlanContext;
 import com.huanghuang.rsintegration.client.ui.UiRect;
 import com.huanghuang.rsintegration.client.ui.UiScroll;
 import com.huanghuang.rsintegration.config.ClientSyncedConfig;
+import com.huanghuang.rsintegration.client.gui.style.UiBackgroundRenderer;
+import com.huanghuang.rsintegration.client.gui.style.UiBackgroundTarget;
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.config.PlanUiConfig;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
@@ -1160,7 +1162,11 @@ public final class CraftingPlanScreen extends Screen {
 
     private void iconButton(GuiGraphics g, Rect b, PlanControlIcon icon, boolean enabled, Runnable action, String hint) {
         boolean hover = b.contains(mouseX, mouseY);
-        icon.draw(g, b, enabled, hover);
+        if (CraftingUiTheme.current() == CraftingUiTheme.CLASSIC && g instanceof PlanGraphics) {
+            PlanSurface.nativeButton(g, b.x(), b.y(), b.width(), b.height(), enabled && hover, enabled);
+            icon.paint(g, b.x() + b.width() / 2, b.y() + b.height() / 2, 10,
+                    enabled ? 0xFFFFFFFF : 0xFFA0A0A0);
+        } else icon.draw(g, b, enabled, hover);
         if (enabled) chrome.registerHit(b, action, null);
         if (hover) setTip(List.of(workspaceText(hint)));
     }
@@ -1175,7 +1181,8 @@ public final class CraftingPlanScreen extends Screen {
         int preferred = r.width() >= 425 ? 63 : 50;
         int undoW = h * 2 + gap;
         int tabW = Math.min(preferred, (r.width() - undoW - gap * (tabs + 1) - (wrap ? 0 : 161)) / tabs);
-        if (g instanceof PlanGraphics) PlanSurface.button(g, x, r.y(), tabW * tabs + (tabs - 1) * gap, h, Color.PANEL.value(), Color.BORDER.value());
+        boolean classic = CraftingUiTheme.current() == CraftingUiTheme.CLASSIC;
+        if (g instanceof PlanGraphics && !classic) PlanSurface.button(g, x, r.y(), tabW * tabs + (tabs - 1) * gap, h, Color.PANEL.value(), Color.BORDER.value());
         String[] labels = {"tree", "materials_tab", "embers"};
         for (int i = 0; i < tabs; i++) {
             int index = i;
@@ -1183,9 +1190,11 @@ public final class CraftingPlanScreen extends Screen {
             boolean selected = i == 2 ? embersDetailsOpen : !embersDetailsOpen && (i == 1) == materialView;
             String label = workspaceText(labels[i]).getString();
             if (font.width(label) > b.width() - 6) label = workspaceText(labels[i] + "_short").getString();
-            chrome.segmentedTab(g, b, label, selected, mouseX, mouseY, () -> {
+            Runnable switchTab = () -> {
                 if (index == 2) switchView(false, true); else selectMainView(index == 1);
-            });
+            };
+            if (classic) chrome.button(g, b, label, selected, true, mouseX, mouseY, switchTab);
+            else chrome.segmentedTab(g, b, label, selected, mouseX, mouseY, switchTab);
             x += tabW + gap;
         }
         if (wrap) x = r.right() - undoW;
@@ -1225,7 +1234,11 @@ public final class CraftingPlanScreen extends Screen {
         boolean filled = !workspaceSearch.getValue().isEmpty();
         int clearW = filled ? 14 : 0;
         workspaceSearchBounds = new Rect(box.x(), y, box.width() - clearW, h);
-        PlanUiDraw.framed(g, box.x(), y, searchW, h, 3, Color.BACKGROUND.value(),
+        if (classic) {
+            PlanUiDraw.slot(g, box.x(), y, searchW, h);
+            g.fill(box.x() + 1, y + 1, box.right() - 1, y + h - 1,
+                    workspaceSearch.isFocused() ? 0xFFE0E0E0 : 0xFFB4B4B4);
+        } else PlanUiDraw.framed(g, box.x(), y, searchW, h, 3, Color.BACKGROUND.value(),
                 (workspaceSearch.isFocused() ? Color.ACTIVE_BORDER : Color.BORDER).value());
         int pad = searchW > 84 ? 16 : 4;
         if (pad > 4) PlanControlIcon.SEARCH.draw(g, new Rect(box.x() + 1, y, 14, h), true, false);
@@ -1235,7 +1248,7 @@ public final class CraftingPlanScreen extends Screen {
         Component prompt = workspaceText(materialView ? "search_materials" : "search_tree");
         workspaceSearch.setHint(prompt);
         workspaceSearch.render(g, mouseX, mouseY, pt);
-        if (g instanceof PlanGraphics && !filled && !workspaceSearch.isFocused()
+        if (!classic && g instanceof PlanGraphics && !filled && !workspaceSearch.isFocused()
                 && font.width(prompt) + pad + 23 <= box.width()) {
             int cy = y + h / 2;
             PlanSurface.button(g, box.right() - 16, cy - 6, 12, 12, Color.PANEL.value(), Color.BORDER.value());
@@ -1259,6 +1272,20 @@ public final class CraftingPlanScreen extends Screen {
         String label = workspaceText(full).getString();
         int room = b.width() - badge - 9;
         if (font.width(label) > room) label = workspaceText(brief).getString();
+        if (CraftingUiTheme.current() == CraftingUiTheme.CLASSIC) {
+            boolean hover = b.contains(mouseX, mouseY);
+            PlanSurface.nativeButton(g, b.x(), b.y(), b.width(), b.height(), hover, true);
+            if (active) g.fill(b.x() + 2, b.y() + 2, b.right() - 2, b.bottom() - 2, 0x65000000);
+            String text = chrome.fit(label, room);
+            int tw = font.width(text);
+            int x = b.x() + (b.width() - tw - 4 - font.width(count)) / 2;
+            int y = PlanUiDraw.textCenterY(font, b.y(), b.height());
+            int ink = n == 0 ? 0xFFFFFFFF : full.equals("issues") ? 0xFFFFFF55 : 0xFFFF9999;
+            g.drawString(font, text, x, y, 0xFFFFFFFF, true);
+            g.drawString(font, count, x + tw + 4, y, ink, true);
+            chrome.registerHit(b, action, null);
+            return;
+        }
         int fill = active ? Color.SELECTED.value() : b.contains(mouseX, mouseY) ? Color.HOVER.value() : Color.BUTTON.value();
         Color fg = n > 0 ? state : active ? Color.ACCENT : Color.TEXT;
         PlanUiDraw.framed(g, b.x(), b.y(), b.width(), b.height(), 3, fill,
@@ -1644,6 +1671,10 @@ public final class CraftingPlanScreen extends Screen {
         Rect bar = new Rect(left, bottom - cameraHeight(), cw, cameraHeight());
         bottom = bar.y();
         int gridBottom = bottom;
+        if (g instanceof PlanGraphics && CraftingUiTheme.current() == CraftingUiTheme.CLASSIC
+                && !UiBackgroundRenderer.hasWindowBackground(UiBackgroundTarget.PLAN)) {
+            PlanUiDraw.slot(g, left - 1, top - 1, cw + 2, bottom - top + 2);
+        }
         if (!(g instanceof PlanGraphics)) {
             PlanUiDraw.framed(g, left, top, cw, bottom - top, 2, Color.BACKGROUND.value(), Color.BORDER.value());
             g.drawManaged(() -> CraftingThemeDecoration.sigil(g, left, top, cw, gridBottom - top, CraftingUiTheme.current(CraftingUiTheme.Scope.TREE)));
@@ -1732,7 +1763,7 @@ public final class CraftingPlanScreen extends Screen {
         int h = Math.min(19, r.height() - 2), y = r.y() + (r.height() - h) / 2;
         int x = r.x() + 2;
         Rect minus = new Rect(x, y, h, h);
-        boolean lunar = g instanceof PlanGraphics;
+        boolean lunar = g instanceof PlanGraphics && CraftingUiTheme.current() != CraftingUiTheme.CLASSIC;
         if (lunar) {
             PlanSurface.button(g, r.x(), y - 1, 5 * h + 51, h + 2, Color.PANEL.value(), Color.BORDER.value());
             iconButton(g, minus, PlanControlIcon.MINUS, treeZoom > .25, () -> zoomTree(1 / 1.15), "fit");
@@ -1792,7 +1823,7 @@ public final class CraftingPlanScreen extends Screen {
                 if (left - w - 10 < help.right()) break;
                 chrome.label(g, s, left - w, PlanUiDraw.textCenterY(font, y, h), w, Color.MUTED);
                 left -= w + 9;
-                if (lunar) {
+                if (g instanceof PlanGraphics) {
                     PlanControlIcon icon = state == Color.ERROR ? PlanControlIcon.ALERT
                             : state == Color.ACCENT ? PlanControlIcon.CRAFT : PlanControlIcon.CHECK;
                     icon.paint(g, left + 2, y + h / 2, 9, state.value());
@@ -2152,6 +2183,8 @@ public final class CraftingPlanScreen extends Screen {
     @Override public boolean mouseDragged(double mx, double my, int btn, double dx, double dy) {
         mx = pointer(mx, true); my = pointer(my, false); dx = pointer(dx, true); dy = pointer(dy, false);
         if (themeButton != null && themeButton.isWheelOpen()) return themeButton.wheelMouseDragged(mx, my, btn);
+        if (detailsPanel != null && detailsPanel.dragScrollbar(my, btn)) return true;
+        if (materialView && !embersDetailsOpen && materialTable.dragScrollbar(mx, my, btn)) return true;
         if (!materialView && !embersDetailsOpen && miniMap.drag(mx, my, this::centerMiniMap)) return true;
         if (draggingCanvas && btn == 0) {
             treePanX += mx - canvasX; treePanY += my - canvasY;
@@ -2222,6 +2255,8 @@ public final class CraftingPlanScreen extends Screen {
 
     @Override public boolean mouseReleased(double mx, double my, int btn) {
         mx = pointer(mx, true); my = pointer(my, false);
+        if (detailsPanel != null && btn == 0) detailsPanel.releaseScrollbar();
+        if (materialTable != null && btn == 0) materialTable.releaseScrollbar();
         if (themeButton != null && themeButton.isWheelOpen()) return themeButton.wheelMouseReleased(btn);
         draggingCanvas = false;
         miniMap.release();
