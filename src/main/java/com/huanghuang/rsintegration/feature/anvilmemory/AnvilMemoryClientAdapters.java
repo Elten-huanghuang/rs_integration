@@ -53,15 +53,10 @@ public final class AnvilMemoryClientAdapters {
         return sidebar(screen.width, screen.height, screen.getGuiLeft(), screen.getGuiTop(), screen.getXSize());
     }
 
-    // Reserve the right edge for effect icons even between effects, so a click never changes target.
     static AnvilMemoryClientAdapter.Bounds sidebar(int screenWidth, int screenHeight, int left, int top, int hostWidth) {
-        int gap = 4;
-        int right = left + hostWidth;
-        int leftSpace = left - gap, rightSpace = screenWidth - right - gap;
-        boolean onLeft = leftSpace >= 22 || leftSpace >= rightSpace;
-        int width = (onLeft ? leftSpace : rightSpace) >= 48 ? 48 : 22;
+        int x = left + hostWidth + 4;
+        int width = screenWidth - x >= 52 ? 48 : 22;
         int height = (width == 48 ? 8 : 2) + 20 * AnvilMemoryData.LIMIT;
-        int x = onLeft ? left - gap - width : right + gap;
         return new AnvilMemoryClientAdapter.Bounds(Math.max(0, Math.min(x, screenWidth - width)),
                 Math.max(0, Math.min(top, screenHeight - height)), width, height);
     }

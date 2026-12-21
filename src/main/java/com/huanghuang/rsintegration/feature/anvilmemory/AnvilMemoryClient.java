@@ -18,6 +18,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.client.event.ScreenEvent;
+import net.minecraftforge.client.event.RenderTooltipEvent;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -78,7 +79,7 @@ public final class AnvilMemoryClient {
         if (!(event.getScreen() instanceof AbstractContainerScreen<?> screen)) return;
         AnvilMemoryClientAdapter adapter = AnvilMemoryClientAdapters.find(screen);
         if (adapter == null || !adapter.id().equals(activeAdapter)) return;
-        var panel = visiblePanel(adapter.memoryPanel(screen));
+        var panel = visiblePanel(adapter.memoryPanel(screen), memories.size());
         double mx = event.getMouseX(), my = event.getMouseY();
         if (panel.contains(mx, my)) {
             // 点击面板不能被判定为在容器外丢弃物品。
@@ -118,11 +119,11 @@ public final class AnvilMemoryClient {
     }
 
     // JEI reserves the full column, but only populated rows can capture clicks.
-    private static AnvilMemoryClientAdapter.Bounds visiblePanel(AnvilMemoryClientAdapter.Bounds p) {
-        if (memories.isEmpty()) return new AnvilMemoryClientAdapter.Bounds(p.x(), p.y(), 0, 0);
+    static AnvilMemoryClientAdapter.Bounds visiblePanel(AnvilMemoryClientAdapter.Bounds p, int count) {
+        if (count == 0) return new AnvilMemoryClientAdapter.Bounds(p.x(), p.y(), 0, 0);
         int pad = expanded(p) ? 5 : 2;
         return new AnvilMemoryClientAdapter.Bounds(p.x(), p.y(), Math.min(48, p.width()),
-                Math.min(p.height(), 2 * pad + 20 * memories.size() - 2));
+                Math.min(p.height(), 2 * pad + 20 * count - 2));
     }
 
     private static boolean expanded(AnvilMemoryClientAdapter.Bounds p) {
@@ -133,6 +134,21 @@ public final class AnvilMemoryClient {
         int pad = expanded(p) ? 5 : 2;
         return new AnvilMemoryClientAdapter.Bounds(p.x() + pad, p.y() + pad + 20 * i, expanded(p) ? 38 : 18, 18);
     }
+
+    // Depth alone cannot hide a host tooltip extending beyond the memory panel.
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onTooltip(RenderTooltipEvent.Pre event) {
+        if (activeAdapter == null || memories.isEmpty() || event.getGraphics() == canvas) return;
+        Minecraft mc = Minecraft.getInstance();
+        if (!(mc.screen instanceof AbstractContainerScreen<?> screen)) return;
+        var adapter = AnvilMemoryClientAdapters.find(screen);
+        if (adapter == null || !activeAdapter.equals(adapter.id())) return;
+        var window = mc.getWindow();
+        double mx = mc.mouseHandler.xpos() * screen.width / window.getScreenWidth();
+        double my = mc.mouseHandler.ypos() * screen.height / window.getScreenHeight();
+        if (visiblePanel(adapter.memoryPanel(screen), memories.size()).contains(mx, my)) event.setCanceled(true);
+    }
+
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onRender(ScreenEvent.Render.Post event) {
         if (!(event.getScreen() instanceof AbstractContainerScreen<?> screen)) return;
@@ -143,7 +159,16 @@ public final class AnvilMemoryClient {
             canvas = new PlanGraphics(graphics, 1, screen.width, screen.height);
         canvas.draw(graphics, g -> {
             renderSwap(g, adapter.swapButton(screen), event.getMouseX(), event.getMouseY());
-            renderMemories(g, visiblePanel(adapter.memoryPanel(screen)), event.getMouseX(), event.getMouseY());
+            if (!memories.isEmpty()) {
+                g.pose().pushPose();
+                try {
+                    g.pose().translate(0, 0, UiDepth.PROGRESS);
+                    renderMemories(g, visiblePanel(adapter.memoryPanel(screen), memories.size()),
+                            event.getMouseX(), event.getMouseY());
+                } finally {
+                    g.pose().popPose();
+                }
+            }
         });
         renderResult(graphics, screen);
     }
@@ -275,6 +300,10 @@ public final class AnvilMemoryClient {
         boolean wide = expanded(panel);
         if (memories.isEmpty()) return;
         updateAmounts(mc);
+        if (Color.PANEL.value() >>> 24 != 255) {
+            g.fill(panel.x() + 1, panel.y() + 1, panel.x() + panel.width() - 1,
+                    panel.y() + panel.height() - 1, Color.PANEL.value() | 0xFF000000);
+        }
         HostSkin.frame(g, panel.x(), panel.y(), panel.width(), panel.height());
         int hovered = -1;
         for (int i = 0; i < memories.size(); i++) {
