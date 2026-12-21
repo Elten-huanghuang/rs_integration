@@ -816,10 +816,10 @@ public final class CraftingPlanScreen extends Screen {
                 plan.baseItem(), target, reqId, outputDestination())
                 .withMachineSelectionMode(machineSelectionMode).withMaterialLocks(materialLocks)
                 .withPlanningPreferences(requestPreferences()).withStorageReference(storageReference);
-        if (!preview && !partialPreparation && !selectedPath.isDirty()) {
+        if (!preview && (partialPreparation || !selectedPath.isDirty())) {
             long pid = responseRequests.activeRequestId();
             pkt.withConfirmedPreview(pid);
-            PlanBackgroundClient.expectRequote(reqId, pid);
+            if (!partialPreparation) PlanBackgroundClient.expectRequote(reqId, pid);
             if (minecraft.screen instanceof PlanScreenHost h) h.rsi$planSubmitted(pid);
         }
         if (preview) PlanningProgressTracker.start(reqId, rid);

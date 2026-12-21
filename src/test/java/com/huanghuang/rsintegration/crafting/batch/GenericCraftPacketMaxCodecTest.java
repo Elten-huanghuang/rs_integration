@@ -103,13 +103,16 @@ class GenericCraftPacketMaxCodecTest {
     @Test
     void dedicatedPreparationPacketForcesExplicitModeAfterRoundTrip() {
         PrepareIntermediateMaterialsPacket preparation =
-                new PrepareIntermediateMaterialsPacket(new GenericCraftPacket(id()));
+                new PrepareIntermediateMaterialsPacket(new GenericCraftPacket(id()).withConfirmedPreview(42L));
         FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
         preparation.encode(buffer);
 
         PrepareIntermediateMaterialsPacket decoded =
                 PrepareIntermediateMaterialsPacket.decode(buffer);
         assertFalse(decoded.request().isPartialPreparation());
+        FriendlyByteBuf forwarded = new FriendlyByteBuf(Unpooled.buffer());
+        decoded.encode(forwarded);
+        assertEquals(42L, GenericCraftPacketCodec.read(forwarded).confirmedPreviewRequestId());
     }
 
     @Test

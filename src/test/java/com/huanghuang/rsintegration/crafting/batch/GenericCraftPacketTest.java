@@ -75,7 +75,9 @@ import com.huanghuang.rsintegration.crafting.service.CraftPlanDecisionRules.Froz
 import com.huanghuang.rsintegration.crafting.service.CraftPlanResultDispatcher;
 import com.huanghuang.rsintegration.crafting.service.CraftPlanStorageService;
 import com.huanghuang.rsintegration.crafting.service.CraftPlanningApplicationService;
+import com.huanghuang.rsintegration.crafting.service.CraftPlanningGraphSupport;
 import com.huanghuang.rsintegration.crafting.service.CraftPlanningRuntime;
+import com.huanghuang.rsintegration.crafting.service.CraftPrerequisiteChecks;
 import com.huanghuang.rsintegration.crafting.service.CraftPreparationPlans;
 import com.huanghuang.rsintegration.crafting.service.CraftPureExecutionPlanner;
 import com.huanghuang.rsintegration.crafting.service.CraftRecipeResolver;
@@ -108,6 +110,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.NonNullList;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -249,6 +252,34 @@ class GenericCraftPacketTest extends BootstrapTest {
     }
 
     @Test
+    void blockedRootKeepsItsExplanationInPreviewButCannotExecuteOrSupplyDependencies() {
+        var env = RsiTestKit.mockEnv();
+        var recipe = mock(Recipe.class);
+        var rootId = id("blocked_root");
+        var dependencyId = id("blocked_dependency");
+        String type = "test_blocked_preview_root";
+        var root = new RecipeNode(rootId, matOf(Items.DIAMOND), 1,
+                List.of(ing(1, matOf(Items.IRON_INGOT))), type, rootId);
+        var dependency = new RecipeNode(dependencyId, matOf(Items.IRON_INGOT), 1,
+                List.of(ing(1, matOf(Items.COAL))), type, dependencyId);
+        CraftPrerequisiteChecks.SERVER.registerPreview((binding, steps) ->
+                CraftPrerequisiteChecks.Preview.of(List.of(Component.literal("等级不足")), true), false, type);
+        try (var recipes = mockStatic(CraftRecipeResolver.class);
+             var bindings = mockStatic(CraftMachineBindingSupport.class);
+             var policy = mockStatic(CraftExecutionPolicy.class)) {
+            recipes.when(() -> CraftRecipeResolver.resolve(env.level(), rootId)).thenReturn(recipe);
+            recipes.when(() -> CraftRecipeResolver.resolve(env.level(), dependencyId)).thenReturn(recipe);
+            var preview = CraftPlanningGraphSupport.bindingAwareGraph(
+                    env.player(), graph(root, dependency), rootId, true);
+            assertTrue(preview.graph().recipesById().containsKey(rootId));
+            assertFalse(preview.graph().recipesById().containsKey(dependencyId));
+            var execution = CraftPlanningGraphSupport.bindingAwareGraph(
+                    env.player(), graph(root, dependency), rootId, false);
+            assertTrue(execution.graph().recipesById().isEmpty());
+        }
+    }
+
+    @Test
     void claimedHandlerTypeOverridesLegacyRecipeClassification() {
         assertEquals(ModType.EXTERNAL_INTEGRATION, CraftPlanningApplicationService.modTypeForCachedExecution(
                 ModType.EXTERNAL_INTEGRATION, ModType.byId("vanilla_furnace")));
@@ -305,6 +336,60 @@ class GenericCraftPacketTest extends BootstrapTest {
                 List.of(new UnresolvedDemand(inputId, Ingredient.of(Items.STICK), 1, new ItemStack(Items.STICK))),
                 List.of(nodeId));
         assertFalse(CraftPreparationPlans.isExecutable(blocked));
+    }
+
+    @Test
+    void unprojectableMaterialDoesNotBlockIndependentPreparation() {
+        var prefix = new RecipeNode(id("plank_prefix"), matOf(Items.OAK_PLANKS), 4,
+                List.of(ing(1, matOf(Items.OAK_LOG))));
+        var level = mock(Level.class);
+        var needs = List.of(new ScaledIngredientSpec(Ingredient.of(Items.IRON_SWORD), 1, InputConsumption.durability(1)),
+                new ScaledIngredientSpec(Ingredient.of(Items.OAK_PLANKS), 4, InputConsumption.consumed()));
+        var stock = Map.of(new StackKey(Items.OAK_LOG, null), 1L);
+        try (var projector = mockStatic(ImmutableRecipeGraphProjector.class, CALLS_REAL_METHODS)) {
+            projector.when(() -> ImmutableRecipeGraphProjector.capture(level)).thenReturn(graph(prefix));
+            var plan = FrozenMaterialPlanning.plan(needs, stock, level, null, 10_000, Map.of(), Map.of(),
+                    PlanningPreferences.empty(), RegisteredMaterialSources.StockSnapshot.EMPTY, id("blade"), null);
+            assertEquals(1, plan.graph().rootDemands().get(0).unresolvedQuantity());
+            var shipping = CraftPreparationPlans.pruneBlocked(plan.graph());
+            assertNotNull(shipping);
+            assertEquals(List.of(prefix.recipeId()), shipping.nodes().stream().map(CraftNode::recipeId).toList());
+            assertThrows(FrozenMaterialPlanning.UnsupportedInput.class, () -> FrozenMaterialPlanning.plan(
+                    needs, stock, level, null, 10_000, Map.of(), Map.of(), PlanningPreferences.empty(),
+                    RegisteredMaterialSources.StockSnapshot.EMPTY));
+        }
+    }
+
+    @Test
+    void partialPreparationKeepsFrozenToolVariantWhenAnotherMaterialIsMissing() {
+        var prefix = new RecipeNode(id("frozen_tool_planks"), matOf(Items.OAK_PLANKS), 4,
+                List.of(ing(1, matOf(Items.OAK_LOG))));
+        var level = mock(Level.class);
+        var tool = new ItemStack(Items.IRON_SWORD);
+        tool.setDamageValue(17);
+        var toolKey = StackKey.of(tool, true);
+        var needs = List.of(new ScaledIngredientSpec(Ingredient.of(Items.IRON_SWORD), 1, InputConsumption.durability(1)),
+                new ScaledIngredientSpec(Ingredient.of(Items.OAK_PLANKS), 4, InputConsumption.consumed()),
+                new ScaledIngredientSpec(Ingredient.of(Items.DIAMOND), 1, InputConsumption.consumed()));
+        var ports = List.of(new IngredientRef(List.of(ImmutableRecipeGraphProjector.material(tool, true)),
+                        1, NbtMatchMode.EXACT),
+                ing(4, matOf(Items.OAK_PLANKS)), ing(1, matOf(Items.DIAMOND)));
+        var stock = Map.of(toolKey, 1L, new StackKey(Items.IRON_SWORD, null), 1L,
+                new StackKey(Items.OAK_LOG, null), 1L);
+        try (var projector = mockStatic(ImmutableRecipeGraphProjector.class, CALLS_REAL_METHODS)) {
+            projector.when(() -> ImmutableRecipeGraphProjector.capture(level)).thenReturn(graph(prefix));
+            var plan = FrozenMaterialPlanning.plan(needs, stock, level, null, 10_000, Map.of(), Map.of(),
+                    PlanningPreferences.empty(), RegisteredMaterialSources.StockSnapshot.EMPTY, id("blade"), ports);
+            CraftPlanValidator.validate(plan.graph());
+            var reservedTool = plan.graph().rootDemands().get(0);
+            assertEquals(0L, reservedTool.unresolvedQuantity());
+            assertEquals(MaterialKey.of(tool), reservedTool.allocations().get(0).material());
+            assertEquals(1L, plan.graph().rootDemands().get(2).unresolvedQuantity());
+            var shipping = CraftPreparationPlans.pruneBlocked(plan.graph());
+            assertTrue(CraftPreparationPlans.isExecutable(shipping));
+            assertEquals(List.of(prefix.recipeId()), shipping.nodes().stream().map(CraftNode::recipeId).toList());
+            assertEquals(Items.OAK_PLANKS, shipping.rootDemands().get(0).displayHint().getItem());
+        }
     }
 
     @Test

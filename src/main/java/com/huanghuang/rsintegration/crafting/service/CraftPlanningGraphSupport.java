@@ -166,8 +166,14 @@ public final class CraftPlanningGraphSupport {
             if (restrictIntermediates && !node.recipeId().equals(rootId)
                     && !ModType.GENERIC.id().equals(node.modTypeId())) return false;
             Recipe<?> recipe = resolve.apply(node.recipeId());
-            return recipe == null
-                    || CraftMachineBindingSupport.isRecipeAvailableForPlanning(player, recipe);
+            if (recipe == null || CraftMachineBindingSupport.isRecipeAvailableForPlanning(player, recipe)) {
+                return true;
+            }
+            // 仅在预览所选目标时保留能解释阻塞原因的配方；依赖搜索和执行仍须通过准入。
+            if (!preview || !node.recipeId().equals(rootId)) return false;
+            var check = CraftPrerequisiteChecks.SERVER.preview(node.modTypeId(),
+                    new CraftPrerequisiteChecks.Binding(player, recipe, null, null, null), List.of());
+            return check.blocked() && !check.warnings().isEmpty();
         }, node -> {
             if (skipRootResolution && node.recipeId().equals(rootId)) return true;
             ModType type = ModType.byId(node.modTypeId());

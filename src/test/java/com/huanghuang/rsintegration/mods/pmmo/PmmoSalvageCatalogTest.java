@@ -4,6 +4,7 @@ import com.huanghuang.rsintegration.mods.pmmo.client.PmmoSalvageAccess;
 import com.huanghuang.rsintegration.mods.pmmo.client.PmmoSalvageRecipe;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Method;
@@ -12,9 +13,24 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PmmoSalvageCatalogTest extends BootstrapTest {
+    @Test
+    void salvageLevelBlocksPreviewWithRequiredAndActualLevels() {
+        var target = new PmmoSalvageDefinition.Output(ResourceLocation.parse("minecraft:iron_ingot"),
+                1, 1, 1, Map.of(), Map.of("smithing", 20), Map.of());
+        var low = PmmoRSModule.salvagePreview(PmmoSalvageRuntime.evaluate(target, Map.of("smithing", 19)));
+        assertTrue(low.blocked());
+        var warning = assertInstanceOf(TranslatableContents.class, low.warnings().get(0).getContents());
+        assertEquals("rsi.pmmo.warn.level_required", warning.getKey());
+        var ready = PmmoRSModule.salvagePreview(PmmoSalvageRuntime.evaluate(target, Map.of("smithing", 20)));
+        assertFalse(ready.blocked());
+        assertTrue(ready.warnings().isEmpty());
+    }
+
     public static final class EntryWithNullOutput {
         private final Map<ResourceLocation, Object> salvage;
 

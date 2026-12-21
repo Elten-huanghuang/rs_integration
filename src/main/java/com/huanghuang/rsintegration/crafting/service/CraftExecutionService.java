@@ -135,28 +135,11 @@ public final class CraftExecutionService {
     /**
      * 提交材料准备图。准备任务与普通执行使用相同的链构造和推进逻辑，只替换通知文案。
      */
-    public static AsyncCraftChain launchPreparation(
-            ServerPlayer player,
-            CraftPlanGraph graph,
-            ResourceLocation recipeId,
-            CraftStorageEndpoint storageEndpoint,
-            @Nullable ResourceLocation dimension,
-            @Nullable BlockPos position,
-            MachineSelectionMode machineSelectionMode,
-            Component products,
-            Component stillMissing,
-            Map<String, ItemStack> materialLocks,
-            @Nullable Map<ResourceLocation, ResourceLocation> forcedOverrides
-    ) {
-        return launchPreparation(player, graph, recipeId, storageEndpoint, dimension, position,
-                machineSelectionMode, products, stillMissing, materialLocks, forcedOverrides, null);
-    }
-
     public static AsyncCraftChain launchPreparation(ServerPlayer player, CraftPlanGraph graph, ResourceLocation recipeId,
             CraftStorageEndpoint storageEndpoint, @Nullable ResourceLocation dimension, @Nullable BlockPos position,
             MachineSelectionMode machineSelectionMode, Component products, Component stillMissing,
             Map<String, ItemStack> materialLocks, @Nullable Map<ResourceLocation, ResourceLocation> forcedOverrides,
-            @Nullable RegisteredMaterialSources.StockSnapshot quote) {
+            RegisteredMaterialSources.StockSnapshot quote, long previewRequestId) {
         Objects.requireNonNull(products, "products");
         Objects.requireNonNull(stillMissing, "stillMissing");
         Map<String, String> forcedRecipes = new HashMap<>();
@@ -168,9 +151,9 @@ public final class CraftExecutionService {
         return launchGraph(
                 player, storageEndpoint, graph, recipeId, null, null,
                 OutputDestination.RS_NETWORK, machineSelectionMode, dimension, position,
-                forcedRecipes, materialLocks, 0L,
+                forcedRecipes, materialLocks, previewRequestId,
                 chain -> {
-                    if (quote != null) chain.useInitialSourceQuote(quote);
+                    chain.useInitialSourceQuote(quote);
                     chain.onDone(() -> {
                         ServerPlayer online = server == null
                                 ? null : server.getPlayerList().getPlayer(player.getUUID());
