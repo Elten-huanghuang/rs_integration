@@ -18,6 +18,8 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraftforge.client.event.ScreenEvent;
+import net.minecraftforge.common.MinecraftForge;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Mutable;
@@ -197,7 +199,12 @@ public abstract class CraftingMonitorScreenMixin extends BaseScreen<CraftingMoni
 
     @Override
     public void renderBackground(GuiGraphics graphics) {
-        if (rsi$controller.shouldRenderDefaultBackground()) super.renderBackground(graphics);
+        if (rsi$controller.renderBackdrop(graphics)) {
+            // 与原版保持一致：全屏背景完成后、容器窗口绘制前，给 JEI 等叠层一次绘制机会。
+            MinecraftForge.EVENT_BUS.post(new ScreenEvent.BackgroundRendered(this, graphics));
+        } else {
+            super.renderBackground(graphics);
+        }
     }
 
     @Override

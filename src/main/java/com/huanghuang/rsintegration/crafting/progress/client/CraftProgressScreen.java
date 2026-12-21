@@ -236,7 +236,8 @@ public final class CraftProgressScreen extends ControlCenterScreen {
         boolean wheel = panel != null && (panel.wheelOpen() || panel.showingMaterial());
         int mx = wheel ? -10000 : mouseX, my = wheel ? -10000 : mouseY;
         if (panel != null) {
-            panel.renderBackground(graphics, mx, my, grid.offset(), partialTick, (g, x, y, fluid) -> {});
+            panel.renderBackdrop(graphics, partialTick);
+            panel.renderWindow(graphics, mx, my, grid.offset(), (g, x, y, fluid) -> {});
         }
         super.renderWidgets(graphics, mx, my, partialTick);
         if (panel != null) {

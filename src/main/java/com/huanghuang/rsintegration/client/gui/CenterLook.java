@@ -21,11 +21,14 @@ import net.minecraft.network.chat.contents.TranslatableContents;
 final class CenterLook {
     private CenterLook() {}
 
-    static void frame(GuiGraphics g, int sw, int sh, int x, int y, int w, int h,
-                      int header, int footer, UiBackgroundTarget target) {
-        boolean custom = UiBackgroundRenderer.hasWindowBackground(target);
+    static void backdrop(GuiGraphics g, int sw, int sh, UiBackgroundTarget target) {
         g.fill(0, 0, sw, sh, 0x6c000000);
         UiBackgroundRenderer.renderFullscreen(g, target, sw, sh);
+    }
+
+    static void frame(GuiGraphics g, int x, int y, int w, int h,
+                      int header, int footer, UiBackgroundTarget target) {
+        boolean custom = UiBackgroundRenderer.hasWindowBackground(target);
         PlanSurface.frame(g, x, y, w, h, custom ? PlanUiDraw.withAlpha(Color.HEADER.value(), 0x9a) : Color.HEADER.value(), 0);
         int inset = !custom && CraftingUiTheme.current() == CraftingUiTheme.CLASSIC ? 3 : 1;
         int top = y + header, bottom = y + h - footer;

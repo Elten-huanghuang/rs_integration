@@ -511,11 +511,15 @@ public final class MonitorPanel {
                 PlanTooltips.hint("rsi.planning.tasks.hud_toggle_hint")));
     }
 
-    public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, int offset,
-                                 float partialTick, MonitorIcon.FluidDrawer fluids) {
-        ControlCenterChrome.renderFrame(graphics, viewportWidth, viewportHeight,
-                x, y, layout.width(), layout.height(), layout.headerHeight(), FOOTER_HEIGHT,
-                partialTick, UiBackgroundTarget.CONTROL_CENTER);
+    public void renderBackdrop(GuiGraphics graphics, float partialTick) {
+        ControlCenterChrome.renderBackdrop(graphics, viewportWidth, viewportHeight, partialTick,
+                UiBackgroundTarget.CONTROL_CENTER);
+    }
+
+    public void renderWindow(GuiGraphics graphics, int mouseX, int mouseY, int offset,
+                             MonitorIcon.FluidDrawer fluids) {
+        ControlCenterChrome.renderWindow(graphics, x, y, layout.width(), layout.height(),
+                layout.headerHeight(), FOOTER_HEIGHT, UiBackgroundTarget.CONTROL_CENTER);
 
         ControlCenterChrome.drawHubIcon(graphics, x + 10, y + 9, 18, 2);
         ControlCenterChrome.drawHeaderNav(graphics, nav, y, callbacks.returnToTerminal() != null);

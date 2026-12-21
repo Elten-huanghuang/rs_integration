@@ -177,14 +177,20 @@ public final class ControlCenterChrome {
                                    int x, int y, int w, int h,
                                    int headerH, int footerH, float partialTick,
                                    UiBackgroundTarget backgroundTarget) {
+        renderBackdrop(g, screenW, screenH, partialTick, backgroundTarget);
+        renderWindow(g, x, y, w, h, headerH, footerH, backgroundTarget);
+    }
+
+    /** 容器界面需要在全屏背景与窗口之间通知 Forge 绘制叠层。 */
+    public static void renderBackdrop(GuiGraphics g, int screenW, int screenH, float partialTick,
+                                      UiBackgroundTarget backgroundTarget) {
         if (g instanceof PlanGraphics) {
-            CenterLook.frame(g, screenW, screenH, x, y, w, h, headerH, footerH, backgroundTarget);
+            CenterLook.backdrop(g, screenW, screenH, backgroundTarget);
             return;
         }
         CraftingUiTheme theme = CraftingUiTheme.current();
         CraftingGlassBackground.render(g, theme, partialTick);
         boolean fullscreenImage = UiBackgroundRenderer.hasFullscreenBackground(backgroundTarget);
-        boolean windowImage = UiBackgroundRenderer.hasWindowBackground(backgroundTarget);
 
         if (!fullscreenImage) {
             int scrim = theme.isGlass() ? 0x16000000
@@ -192,7 +198,16 @@ public final class ControlCenterChrome {
             g.fill(0, 0, screenW, screenH, scrim);
         }
         UiBackgroundRenderer.renderFullscreen(g, backgroundTarget, screenW, screenH);
+    }
 
+    public static void renderWindow(GuiGraphics g, int x, int y, int w, int h,
+                                    int headerH, int footerH, UiBackgroundTarget backgroundTarget) {
+        if (g instanceof PlanGraphics) {
+            CenterLook.frame(g, x, y, w, h, headerH, footerH, backgroundTarget);
+            return;
+        }
+        CraftingUiTheme theme = CraftingUiTheme.current();
+        boolean windowImage = UiBackgroundRenderer.hasWindowBackground(backgroundTarget);
         int frameColor = windowImage && !theme.isGlass()
                 ? PlanUiDraw.withAlpha(Color.FRAME.value(), 0x58)
                 : Color.FRAME.value();

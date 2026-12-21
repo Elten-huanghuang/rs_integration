@@ -7,7 +7,6 @@ import java.util.function.Consumer;
 
 /** 目录 warm-up 与执行请求的有界队列，不包含规划或执行业务。 */
 public final class CraftRequestQueues {
-    public static final long CATALOG_TIMEOUT_NANOS = 30_000_000_000L;
     private static final int MAX_WARM_UP_REQUESTS = 128;
     private static final int MAX_EXECUTION_REQUESTS = 64;
 
@@ -38,12 +37,12 @@ public final class CraftRequestQueues {
 
     public static DeferredCraftRequestQueue.Entry<Consumer<ServerPlayer>> pollExpiredWarmUp(
             long nowNanos) {
-        return WARM_UP.pollExpired(nowNanos, CATALOG_TIMEOUT_NANOS);
+        return WARM_UP.pollExpired(nowNanos);
     }
 
     public static DeferredCraftRequestQueue.Entry<Consumer<ServerPlayer>> pollExpiredExecution(
             long nowNanos) {
-        return EXECUTION.pollExpired(nowNanos, CATALOG_TIMEOUT_NANOS);
+        return EXECUTION.pollExpired(nowNanos);
     }
 
     public static int warmUpSize() {

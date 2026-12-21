@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.mods.rs.monitor.client;
 
-import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.config.PlanUiConfig;
 import com.huanghuang.rsintegration.client.gui.CenterConfirmation;
 import com.huanghuang.rsintegration.crafting.ui.PlanGraphics;
@@ -225,8 +224,7 @@ public final class CraftingMonitorScreenController {
     public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY,
                                  ScrollbarWidget scrollbar, IElementDrawers drawers) {
         if (panel != null) {
-            panel.renderBackground(graphics, mouseX, mouseY, scrollbar.getOffset(),
-                    partialTick, drawers.getFluidDrawer()::draw);
+            panel.renderWindow(graphics, mouseX, mouseY, scrollbar.getOffset(), drawers.getFluidDrawer()::draw);
         }
     }
 
@@ -325,8 +323,10 @@ public final class CraftingMonitorScreenController {
         if (panel != null) panel.renderWheel(graphics, font, width, height, mouseX, mouseY);
     }
 
-    public boolean shouldRenderDefaultBackground() {
-        return panel == null && !CraftingUiTheme.current().isGlass();
+    public boolean renderBackdrop(GuiGraphics graphics) {
+        if (panel == null) return false;
+        panel.renderBackdrop(graphics, partialTick);
+        return true;
     }
 
     public boolean keyPressed(int key, int scan, int modifiers) {

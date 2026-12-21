@@ -14,6 +14,7 @@ import com.huanghuang.rsintegration.crafting.plan.PlanOutcome;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.server.PlanResponsePublisher;
 import com.huanghuang.rsintegration.crafting.planning.PlanCache;
+import com.huanghuang.rsintegration.crafting.planning.PlanningProgressServer;
 import com.huanghuang.rsintegration.crafting.planning.PlanningSnapshotFactory;
 import com.huanghuang.rsintegration.crafting.planning.TypedPreviewAdmissionQueue;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
@@ -46,6 +47,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 import java.util.*;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 import static com.huanghuang.rsintegration.testutil.RsiTestKit.id;
@@ -180,6 +182,30 @@ class CraftingBatchConsolidatedTest1 {
             } finally { CraftRequestCoordinator.onPlayerLogout(pid); CraftRequestCoordinator.onPlayerLogout(opid); }
         }
 
+        @Test void longColdStartReleasesPreviewOnceWhenCatalogBecomesReady() {
+            UUID pid = UUID.randomUUID();
+            ServerPlayer player = mock(ServerPlayer.class);
+            when(player.getUUID()).thenReturn(pid);
+            MinecraftServer server = mock(MinecraftServer.class);
+            PlayerList players = mock(PlayerList.class);
+            ServerLevel level = mock(ServerLevel.class);
+            when(server.getPlayerList()).thenReturn(players);
+            when(players.getPlayer(pid)).thenReturn(player);
+            when(server.overworld()).thenReturn(level);
+            var admitted = new ArrayList<ServerPlayer>();
+            try (var index = mockStatic(RecipeIndex.class); var progress = mockStatic(PlanningProgressServer.class)) {
+                long generation = CraftRequestCoordinator.beginPreview(player, 1L, id("cold_start"));
+                assertTrue(CraftRequestQueues.offerWarmUp(new DeferredCraftRequestQueue.Entry<>(
+                        pid, true, generation, admitted::add, System.nanoTime() - TimeUnit.SECONDS.toNanos(141))));
+                CraftRequestCoordinator.tickWarmUpRequests(server);
+                assertTrue(admitted.isEmpty());
+                index.when(() -> RecipeIndex.isReady(level)).thenReturn(true);
+                CraftRequestCoordinator.tickWarmUpRequests(server);
+                CraftRequestCoordinator.tickWarmUpRequests(server);
+                assertEquals(List.of(player), admitted);
+            } finally { CraftRequestCoordinator.onPlayerLogout(pid); }
+        }
+
         @Test void timedOutPreviewDropsLateResultsAndReleasesOnlyItsQueueEntries() {
             ServerPlayer p = mock(ServerPlayer.class); UUID pid = UUID.randomUUID();
             when(p.getUUID()).thenReturn(pid); when(p.hasDisconnected()).thenReturn(true);
@@ -190,7 +216,7 @@ class CraftingBatchConsolidatedTest1 {
             long old = CraftRequestCoordinator.beginPreview(p, 1L, rid), cur = CraftRequestCoordinator.beginPreview(p, 2L, rid);
             var late = CraftPlanResultDispatcher.networkSink(p, 1L, old);
             try (var r = mockStatic(RecipeIndex.class); var pub = mockStatic(PlanResponsePublisher.class)) {
-                assertTrue(CraftRequestQueues.offerWarmUp(new DeferredCraftRequestQueue.Entry<>(pid, true, old, act, System.nanoTime() - CraftRequestQueues.CATALOG_TIMEOUT_NANOS)));
+                assertTrue(CraftRequestQueues.offerWarmUp(new DeferredCraftRequestQueue.Entry<>(pid, true, old, act, System.nanoTime() - TimeUnit.MINUTES.toNanos(3))));
                 var ret = new DeferredCraftRequestQueue.Entry<>(pid, true, cur, act); assertTrue(CraftRequestQueues.offerWarmUp(ret));
                 enqueueTyped(tq, pid, old, adm); enqueueTyped(tq, pid, cur, adm);
                 CraftRequestCoordinator.tickWarmUpRequests(srv); late.success(mock(PlanResponse.class), null); late.cancelled(Component.empty());
@@ -268,9 +294,16 @@ class CraftingBatchConsolidatedTest1 {
             var q = new DeferredCraftRequestQueue<Runnable>(2); UUID p = UUID.randomUUID();
             Runnable no = () -> { throw new AssertionError("到期请求不应执行"); };
             q.offer(new DeferredCraftRequestQueue.Entry<>(p, true, 1L, no, 100L)); q.offer(new DeferredCraftRequestQueue.Entry<>(p, false, 0L, no, 110L));
-            assertNull(q.pollExpired(129L, 30L)); assertTrue(q.pollExpired(130L, 30L).preview());
-            assertFalse(q.pollExpired(140L, 30L).preview()); assertNull(q.poll());
-            assertTrue(q.offer(new DeferredCraftRequestQueue.Entry<>(p, false, 0L, no, 141L))); assertEquals(1, q.size());
+            long executionDeadline = 110L + TimeUnit.SECONDS.toNanos(30);
+            assertNull(q.pollExpired(executionDeadline - 1));
+            assertFalse(q.pollExpired(executionDeadline).preview());
+            assertNull(q.pollExpired(100L + TimeUnit.SECONDS.toNanos(73)));
+            long previewDeadline = 100L + TimeUnit.MINUTES.toNanos(3);
+            assertNull(q.pollExpired(previewDeadline - 1));
+            assertTrue(q.pollExpired(previewDeadline).preview());
+            assertNull(q.poll());
+            assertTrue(q.offer(new DeferredCraftRequestQueue.Entry<>(p, false, 0L, no, previewDeadline + 1)));
+            assertEquals(1, q.size());
         }
         @Test void separatePreviewsDoNotReplaceEachOther() {
             var q = new DeferredCraftRequestQueue<String>(3); UUID p = UUID.randomUUID();

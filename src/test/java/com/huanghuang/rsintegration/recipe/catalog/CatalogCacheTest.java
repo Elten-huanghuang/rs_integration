@@ -35,6 +35,32 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class CatalogCacheTest extends BootstrapTest {
     @Test
+    void onlyOwnClientSettingsAreExcludedFromConfigFingerprint(@TempDir Path config) throws Exception {
+        Path own = Files.createDirectories(config.resolve("rs_integration"));
+        var before = CatalogCacheFile.digest();
+        CatalogCacheFile.hashConfig(before, config);
+        byte[] original = before.digest();
+        Files.writeString(own.resolve("client.toml"), "theme = 'CLASSIC'");
+        Files.writeString(own.resolve("plan_ui.toml"), "reducePreviewEffects = true");
+        var themed = CatalogCacheFile.digest();
+        CatalogCacheFile.hashConfig(themed, config);
+        assertArrayEquals(original, themed.digest());
+
+        var server = CatalogCacheFile.digest();
+        CatalogCacheFile.hashFiles(server, config);
+        assertFalse(Arrays.equals(original, server.digest()), "存档和脚本目录中的同名文件仍要校验");
+        Path other = Files.createDirectories(config.resolve("other"));
+        for (Path file : List.of(own.resolve("common.toml"), own.resolve("server.toml"), other.resolve("client.toml"))) {
+            Files.writeString(file, "enabled = true");
+            var changed = CatalogCacheFile.digest();
+            CatalogCacheFile.hashConfig(changed, config);
+            byte[] next = changed.digest();
+            assertFalse(Arrays.equals(original, next), file.toString());
+            original = next;
+        }
+    }
+
+    @Test
     void fingerprintsLargeInputsAndDetectsChangesWithIdenticalMetadata(@TempDir Path folder) throws Exception {
         Path file = folder.resolve("large-cache.bin");
         long size = 128L * 1024 * 1024 + 1;
