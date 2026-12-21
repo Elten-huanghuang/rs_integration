@@ -36,6 +36,8 @@ public final class RegisteredMaterialSources {
     record Pool(ResourceLocation source, ResourceLocation id) {}
     record Stock(ResourceLocation source, StackKey key, Pool pool, BigInteger cost, long limit) {}
     public record Share(ResourceLocation source, StackKey key, long count) {}
+    /** 确认时只需保留实际用到的变体和计价条件，无需缓存玩家的全部可用物品。 */
+    public record QuotedVariant(ResourceLocation source, StackKey key, ResourceLocation pool, BigInteger unitCost) {}
 
     /** 只为扩展来源保留有序历史；回调可以长期持有以前的快照。 */
     static final class ReservationHistory {
@@ -183,6 +185,32 @@ public final class RegisteredMaterialSources {
         public Set<StackKey> variants() { return offers.keySet(); }
         public List<StackKey> variants(Item item) { return variantsByItem.getOrDefault(item, List.of()); }
         public Budget budget() { return new Budget(this); }
+
+        private Stock offerFor(ResourceLocation source, StackKey key) {
+            for (Stock offer : offers.getOrDefault(key, List.of())) {
+                if (offer.source().equals(source)) return offer;
+            }
+            throw new IllegalArgumentException("Missing material quote: " + source + " / " + key);
+        }
+
+        public QuotedVariant quotedVariant(ResourceLocation source, StackKey key) {
+            var offer = offerFor(source, key);
+            return new QuotedVariant(source, key, offer.pool().id(), offer.cost());
+        }
+
+        /** 只保留已分配的报价和对应额度池，避免确认期间持有全部可兑换物品。 */
+        public StockSnapshot forQuotedVariants(Set<QuotedVariant> used) {
+            if (used.isEmpty()) return EMPTY;
+            var selected = new LinkedHashMap<StackKey, List<Stock>>();
+            var pools = new HashMap<Pool, BigInteger>();
+            for (var variant : used) {
+                var offer = offerFor(variant.source(), variant.key());
+                selected.computeIfAbsent(variant.key(), ignored -> new ArrayList<>()).add(offer);
+                var balance = balances.get(offer.pool());
+                if (balance != null) pools.put(offer.pool(), balance);
+            }
+            return new StockSnapshot(pools, selected);
+        }
 
         public StockSnapshot withoutVariant(StackKey key) {
             if (!offers.containsKey(key)) return this;

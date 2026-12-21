@@ -1,11 +1,11 @@
 package com.huanghuang.rsintegration.crafting.service;
 
+import com.huanghuang.rsintegration.api.RSICraftingMaterialSources;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.CraftingPlanningLimitException;
 import com.huanghuang.rsintegration.crafting.CraftingPlanningTimeoutException;
 import com.huanghuang.rsintegration.crafting.MachineSelectionMode;
 import com.huanghuang.rsintegration.crafting.MaterialLocks;
-import com.huanghuang.rsintegration.crafting.MaterialSources;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.availability.RevalidationStock;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
@@ -56,12 +56,14 @@ public final class CraftPreparationPlans {
                         @Nullable BlockPos position, Map<String, ItemStack> locks,
                         PlanningPreferences preferences, int timeout) {
         var id = recipe.getId();
-        var stock = MaterialSources.readAllAvailable(player, endpoint, true);
+        var supply = RevalidationStock.readForPlanning(player, endpoint, preferences, id,
+                RSICraftingMaterialSources.Phase.REVALIDATE);
+        var stock = supply.physical();
         if (!stock.snapshotSuccessful()) {
             CraftChatNotifier.sendError(player, "rsi.plan.failure.material_stock_unavailable");
             return;
         }
-        var quote = RevalidationStock.captureRevalidationStock(player, endpoint, preferences, id);
+        var quote = supply.quote();
         try {
             var narrowed = MaterialLocks.narrowScaledSpecs(id, specs, locks).stream()
                     .filter(input -> !input.isEmpty()).toList();

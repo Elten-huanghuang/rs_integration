@@ -1,14 +1,15 @@
 package com.huanghuang.rsintegration.feature.ftbquests;
+import com.huanghuang.rsintegration.api.RSICraftingMaterialSources;
+import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
+import com.huanghuang.rsintegration.crafting.MaterialSourceSelection;
+import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources;
+import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources.QuotedVariant;
 import com.huanghuang.rsintegration.crafting.plan.QuestSubmissionTargetIds;
 
 import com.huanghuang.rsintegration.crafting.support.CraftingText;
-import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
-import java.util.Map;
-import java.util.Set;
 
 import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.crafting.graph.ExecutionEquivalence;
 import com.huanghuang.rsintegration.crafting.CraftingPlanningTimeoutException;
 import com.huanghuang.rsintegration.crafting.runtime.AsyncCraftChain;
 import com.huanghuang.rsintegration.crafting.runtime.AsyncCraftManager;
@@ -22,10 +23,28 @@ import net.minecraft.server.TickTask;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 
-import java.util.ArrayList;
+import javax.annotation.Nullable;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.WeakHashMap;
 
 public final class FtbQuestSubmissionService {
+
+    // 每人仅保存最近一次可用预览的报价和零步分配，确认时取走。值不持有玩家、网络或配方图。
+    private static final Map<ServerPlayer, Quote> PREVIEWS = new WeakHashMap<>();
+
+    private record Quote(long questId, int repeats, MaterialSourceSelection sources,
+                         Map<QuotedVariant, Long> amounts, @Nullable QuestSubmissionPlan.Direct direct) {
+        boolean matches(long id, int remaining) {
+            return questId == id && remaining <= repeats && sources.equals(MaterialSourceSelection.current());
+        }
+
+        boolean covers(long id, int remaining, Map<QuotedVariant, Long> requested) {
+            return matches(id, remaining) && requested.entrySet().stream()
+                    .allMatch(entry -> entry.getValue() <= amounts.getOrDefault(entry.getKey(), 0L));
+        }
+    }
 
     private FtbQuestSubmissionService() {}
 
@@ -34,6 +53,7 @@ public final class FtbQuestSubmissionService {
     }
 
     public static void preview(ServerPlayer player, long questId, int repeatCount) {
+        PREVIEWS.remove(player);
         QuestSubmissionSnapshot snapshot = FtbQuestSubmissionScanner.findServer(player, questId);
         if (snapshot == null || !snapshot.eligible()) {
             RsiCore.LOGGER.warn("[RSI-FTBQuests] Preview rejected player={} quest={} reason={}",
@@ -44,18 +64,27 @@ public final class FtbQuestSubmissionService {
             return;
         }
         CraftStorageEndpoint endpoint = StorageRestockSupport.resolve(player).orElse(null);
-        QuestSubmissionPlan questPlan;
+        QuestSubmissionPlan.Prepared prepared;
         try {
-            questPlan = FtbQuestSubmissionPlanner.plan(player, snapshot, endpoint);
+            prepared = FtbQuestSubmissionPlanner.prepare(player, snapshot, endpoint, RSICraftingMaterialSources.Phase.PLAN);
         } catch (CraftingPlanningTimeoutException timeout) {
             sendPreviewFailure(player, questId, repeatCount, snapshot,
                     Component.translatable("rsi.plan.failure.planning_timeout"));
             return;
         }
+        sendPreview(player, prepared, repeatCount, prepared.feasible() ? prepared.quotedAmounts() : Map.of());
+    }
+
+    private static void sendPreview(ServerPlayer player, QuestSubmissionPlan.Prepared prepared, int repeatCount,
+                                    Map<QuotedVariant, Long> amounts) {
+        var questPlan = prepared.preview();
+        var snapshot = questPlan.snapshot();
+        long questId = snapshot.questId();
+        boolean feasible = questPlan.feasible();
         ItemStack target = snapshot.icon().isEmpty()
                 ? snapshot.requirements().get(0).displayStack().copyWithCount(1)
                 : snapshot.icon().copyWithCount(1);
-        PlanResponse plan = new PlanResponse(questPlan.feasible(), snapshot.title(), target,
+        PlanResponse plan = new PlanResponse(feasible, snapshot.title(), target,
                 List.of(), questPlan.materials(), questPlan.missing(),
                 QuestSubmissionTargetIds.of(questId).toString(),
                 "ftb_quest_submission", null, 0, 0, 0,
@@ -65,8 +94,14 @@ public final class FtbQuestSubmissionService {
         RsiCore.LOGGER.info(
                 "[RSI-FTBQuests] Preview ready player={} quest={} feasible={} steps={} missing={}",
                 player.getGameProfile().getName(), Long.toHexString(questId),
-                questPlan.feasible(), plan.steps().size(), questPlan.missing().size());
-        PlanResponsePublisher.send(player, plan, 0L);
+                feasible, plan.steps().size(), questPlan.missing().size());
+        if (feasible) {
+            var direct = questPlan.graph().nodes().isEmpty() ? prepared.direct(amounts) : null;
+            if (direct != null || !amounts.isEmpty()) {
+                PREVIEWS.put(player, new Quote(questId, plan.repeatCount(), MaterialSourceSelection.current(), amounts, direct));
+            }
+        }
+        PlanResponsePublisher.send(player, plan, 0L, 0L, MaterialSourceSelection.current());
     }
 
     public static void execute(ServerPlayer player, long questId) {
@@ -74,26 +109,33 @@ public final class FtbQuestSubmissionService {
     }
 
     public static void execute(ServerPlayer player, long questId, int repeatCount) {
-        QuestSubmissionSnapshot snapshot = FtbQuestSubmissionScanner.findServer(player, questId);
-        if (snapshot == null || !snapshot.eligible()) {
-            RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.QUEST, "rsi.ftb_quest.error.not_eligible");
-            return;
-        }
+        Quote confirmed = PREVIEWS.remove(player);
         CraftStorageEndpoint endpoint = StorageRestockSupport.resolve(player).orElse(null);
-        int executions = snapshot.repeatable() ? RSIntegrationConfig.clampServerRepeatCount(repeatCount) : 1;
-        executeIteration(player, questId, endpoint, executions);
+        executeIteration(player, questId, endpoint, RSIntegrationConfig.clampServerRepeatCount(repeatCount), confirmed);
     }
 
     private static void executeIteration(ServerPlayer player, long questId,
-                                         CraftStorageEndpoint endpoint, int remaining) {
+                                         CraftStorageEndpoint endpoint, int requested, @Nullable Quote confirmed) {
+        // 零步计划直接在任务锁内核对需求并预留，跳过全量库存、扩展报价和递归求解。
+        if (confirmed != null && confirmed.matches(questId, requested) && confirmed.direct() != null
+                && CraftPlanningRevision.isCurrent(confirmed.direct().revision())) {
+            var direct = confirmed.direct();
+            var result = FtbQuestSubmissionExecutor.submit(player, questId, endpoint, direct, true);
+            if (result == FtbQuestSubmissionExecutor.Result.COMPLETED && direct.snapshot().repeatable()) {
+                continueIfNeeded(player, questId, endpoint, requested, confirmed);
+            }
+            if (result != FtbQuestSubmissionExecutor.Result.REPLAN) return;
+        }
+
         QuestSubmissionSnapshot snapshot = FtbQuestSubmissionScanner.findServer(player, questId);
         if (snapshot == null || !snapshot.eligible()) {
             RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.QUEST, "rsi.ftb_quest.error.not_eligible");
             return;
         }
-        QuestSubmissionPlan plan;
+        int remaining = snapshot.repeatable() ? requested : 1;
+        QuestSubmissionPlan.Prepared plan;
         try {
-            plan = FtbQuestSubmissionPlanner.plan(player, snapshot, endpoint);
+            plan = FtbQuestSubmissionPlanner.prepare(player, snapshot, endpoint, RSICraftingMaterialSources.Phase.REVALIDATE);
         } catch (CraftingPlanningTimeoutException timeout) {
             RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.QUEST, "rsi.plan.failure.planning_timeout");
             return;
@@ -104,22 +146,34 @@ public final class FtbQuestSubmissionService {
             return;
         }
 
-        List<ResolutionStep> steps = projectSteps(plan);
-        if (steps.isEmpty()) {
-            if (FtbQuestSubmissionExecutor.submit(player, questId, endpoint)) {
-                continueIfNeeded(player, questId, endpoint, remaining);
+        // 实物减少、来源切换或价格变化都不能静默增加已确认的开销。
+        var amounts = plan.quotedAmounts();
+        if (!amounts.isEmpty() && (confirmed == null || !confirmed.covers(questId, remaining, amounts))) {
+            RsiChatNotifier.sendWarn(player, RsiChatNotifier.Channel.QUEST, RegisteredMaterialSources.QUOTE_CHANGED);
+            sendPreview(player, plan, remaining, amounts);
+            return;
+        }
+        if (plan.graph().nodes().isEmpty()) {
+            if (FtbQuestSubmissionExecutor.submit(player, questId, endpoint, plan.direct(amounts), false)
+                    == FtbQuestSubmissionExecutor.Result.COMPLETED) {
+                continueIfNeeded(player, questId, endpoint, remaining, confirmed);
             }
             return;
         }
 
+        var sources = MaterialSourceSelection.current();
         AsyncCraftChain chain = new AsyncCraftChain(
                 player.getUUID(), player.getServer(), endpoint, plan.graph());
+        // 有合成步骤时整张图的初始材料已由合成链取得，完成后只提交实物。
+        if (!amounts.isEmpty()) chain.useInitialSourceQuote(plan.sourceQuote().forQuotedVariants(amounts.keySet()));
         chain.onDone(() -> {
             ServerPlayer current = player.getServer().getPlayerList().getPlayer(player.getUUID());
             if (current == null) return;
             if (chain.state() == AsyncCraftChain.State.COMPLETED) {
-                if (FtbQuestSubmissionExecutor.submit(current, questId, endpoint)) {
-                    continueIfNeeded(current, questId, endpoint, remaining);
+                try (var ignored = sources.enter()) {
+                    if (FtbQuestSubmissionExecutor.submit(current, questId, endpoint)) {
+                        continueIfNeeded(current, questId, endpoint, remaining, confirmed);
+                    }
                 }
             } else {
                 RsiChatNotifier.sendError(current, RsiChatNotifier.Channel.QUEST,
@@ -130,32 +184,24 @@ public final class FtbQuestSubmissionService {
                 .submitAndAdvance(chain, player.getServer());
         if (!completed) {
             RsiChatNotifier.sendInfo(player, RsiChatNotifier.Channel.QUEST,
-                    "rsi.ftb_quest.info.crafting_started", steps.size());
+                    "rsi.ftb_quest.info.crafting_started", plan.graph().nodes().size());
         }
     }
 
     private static void continueIfNeeded(ServerPlayer player, long questId,
-                                         CraftStorageEndpoint endpoint, int remaining) {
+                                         CraftStorageEndpoint endpoint, int remaining, @Nullable Quote confirmed) {
         if (remaining > 1) {
             // 下一轮另行调度，既避免堆积调用栈，也让 FTB 先重置任务状态。
             var server = player.getServer();
             var playerId = player.getUUID();
+            var sources = MaterialSourceSelection.current();
             server.tell(new TickTask(server.getTickCount(), () -> {
                 ServerPlayer current = server.getPlayerList().getPlayer(playerId);
-                if (current != null) executeIteration(current, questId, endpoint, remaining - 1);
+                try (var ignored = sources.enter()) {
+                    if (current != null) executeIteration(current, questId, endpoint, remaining - 1, confirmed);
+                }
             }));
         }
-    }
-
-    private static List<ResolutionStep> projectSteps(QuestSubmissionPlan plan) {
-        List<ResolutionStep> steps = new ArrayList<>();
-        var nodes = plan.graph().nodesById();
-        for (var nodeId : plan.graph().topologicalOrder()) {
-            var node = nodes.get(nodeId);
-            if (node == null) continue;
-            steps.add(ExecutionEquivalence.projectStep(node));
-        }
-        return steps;
     }
 
     /** 所有预览分支都必须返回结果，不能只发聊天消息后结束请求。 */
