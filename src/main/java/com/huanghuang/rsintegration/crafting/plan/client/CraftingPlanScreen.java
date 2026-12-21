@@ -715,7 +715,8 @@ public final class CraftingPlanScreen extends Screen {
         String recipeId = plan.recipeId();
         ResourceLocation tid = ResourceLocation.tryParse(recipeId);
         if (QuestSubmissionTargetIds.isQuestSubmission(tid)) {
-            NetworkHandler.CHANNEL.sendToServer(new QuestSubmissionRequestPacket(QuestSubmissionTargetIds.questId(tid), false, currentRepeat));
+            NetworkHandler.CHANNEL.sendToServer(new QuestSubmissionRequestPacket(
+                    QuestSubmissionTargetIds.questId(tid), false, currentRepeat, materialSources));
             onClose(); return;
         }
         var vt = VirtualPlanTargetHooks.get(tid);
@@ -762,7 +763,8 @@ public final class CraftingPlanScreen extends Screen {
         if (externalRequest != null) { externalRequest.request(preview, reqId, forced, Map.copyOf(materialLocks), requestPreferences()); return; }
         if (preview && QuestSubmissionTargetIds.isQuestSubmission(rid)) {
             PlanningProgressTracker.responseReceived(reqId);
-            NetworkHandler.CHANNEL.sendToServer(new QuestSubmissionRequestPacket(QuestSubmissionTargetIds.questId(rid), true, repeatCount));
+            NetworkHandler.CHANNEL.sendToServer(new QuestSubmissionRequestPacket(
+                    QuestSubmissionTargetIds.questId(rid), true, repeatCount, materialSources));
             return;
         }
         ResourceLocation execDim = plan.executionDim() != null && !plan.executionDim().isEmpty() ? ResourceLocation.tryParse(plan.executionDim()) : null;

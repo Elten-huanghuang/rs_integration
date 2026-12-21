@@ -200,7 +200,7 @@ public record PlanResponse(
         return recipeId != null && QuestSubmissionTargetIds.isQuestSubmission(ResourceLocation.tryParse(recipeId));
     }
 
-    /** FTB 材料表按任务过滤器合并变体，不能按固定物品键同步库存；提交时由服务端重新核对。 */
+    /** FTB 提交还需检查任务进度、过滤器和钱包，固定物品库存同步无法覆盖，提交时由服务端重新核对。 */
     public boolean supportsLiveInventory() {
         return graph != null && recipeId != null && !recipeId.isEmpty()
                 && !outcome.incomplete() && !isQuestSubmission();

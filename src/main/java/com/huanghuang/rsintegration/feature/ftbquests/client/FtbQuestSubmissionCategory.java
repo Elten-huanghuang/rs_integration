@@ -1,17 +1,16 @@
 package com.huanghuang.rsintegration.feature.ftbquests.client;
 import com.huanghuang.rsintegration.client.recipe.RecipeBrowserJeiAdapter;
 
-import com.huanghuang.rsintegration.feature.ftbquests.QuestSubmissionRequestPacket;
 import java.util.ArrayList;
 
 import com.huanghuang.rsintegration.feature.ftbquests.QuestItemRequirement;
-import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.feature.ftbquests.QuestSubmissionSnapshot;
 import mezz.jei.api.gui.builder.IRecipeLayoutBuilder;
 import mezz.jei.api.gui.drawable.IDrawable;
 import mezz.jei.api.gui.ingredient.IRecipeSlotsView;
 import mezz.jei.api.helpers.IGuiHelper;
 import mezz.jei.api.recipe.IFocusGroup;
+import mezz.jei.api.recipe.RecipeIngredientRole;
 import mezz.jei.api.recipe.RecipeType;
 import mezz.jei.api.recipe.category.IRecipeCategory;
 import net.minecraft.client.Minecraft;
@@ -85,11 +84,9 @@ public final class FtbQuestSubmissionCategory implements IRecipeCategory<QuestSu
                         .forEach(focusStacks::add);
             }
         }
-        // FTB Quests opens JEI with showRecipes(item), i.e. an OUTPUT focus.
-        // The visible slots remain inputs because the items are consumed by the
-        // quest, while this invisible output link makes the virtual submission
-        // category discoverable directly from the quest task's item button.
-        builder.addInvisibleIngredients(mezz.jei.api.recipe.RecipeIngredientRole.OUTPUT)
+        // FTB 从任务物品按钮以产物焦点打开 JEI；添加隐藏产物关联，使其能找到提交配方。
+        // 可见槽位仍标为输入，表示提交任务会消耗这些物品。
+        builder.addInvisibleIngredients(RecipeIngredientRole.OUTPUT)
                 .addItemStacks(focusStacks);
 
         int rewardSlots = Math.min(snapshot.itemRewards().size(), 4);
@@ -119,9 +116,7 @@ public final class FtbQuestSubmissionCategory implements IRecipeCategory<QuestSu
         if (mouseY < 0 || mouseY > HEIGHT || input.getValue() != 0) return false;
         var runtime = RecipeBrowserJeiAdapter.runtime();
         if (runtime == null) return false;
-        NetworkHandler.CHANNEL.sendToServer(
-                new QuestSubmissionRequestPacket(
-                        snapshot.questId()));
+        QuestSubmissionClient.preview(snapshot.questId());
         return true;
     }
 
