@@ -165,6 +165,9 @@ public final class PlanSurface {
         if (h < 14 || w < 14) col = 3;
         if (fill >>> 24 != 0) slice(g, x, y, w, h, col, 0, fill);
         if (stroke >>> 24 != 0) slice(g, x, y, w, h, col, focus ? 3 : 1, stroke);
+        // 按纹理合批时，控件文字可能与更早的标题一起画在底色下方。
+        // 在绘制前景前提交底板，保留物品等固定缓冲区和连续文字的合批。
+        if (fill >>> 24 != 0) g.bufferSource().endLastBatch();
     }
 
     /** Same one-display-pixel separators regardless of Minecraft's GUI scale. */

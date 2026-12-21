@@ -1,7 +1,9 @@
 package com.huanghuang.rsintegration.crafting.plan.client;
 
 import com.huanghuang.rsintegration.client.ui.UiDepth;
+import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.crafting.ui.PlanGraphics;
+import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
 import com.huanghuang.rsintegration.crafting.ui.PlanUiButton;
 import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceLayout;
 import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceLayout.Rect;
@@ -9,19 +11,54 @@ import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.huanghuang.rsintegration.testutil.RsiTestKit;
 import com.mojang.blaze3d.platform.Window;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.MouseHandler;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.network.chat.Component;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 /** Framebuffer pixels, the game's rounded GUI coordinates and preview coordinates can all differ. */
 class PlanGraphicsLayoutTest extends BootstrapTest {
+    @Test
+    void buttonCaptionSurvivesTextureBatchingAfterTheTitle() {
+        var graphics = mock(PlanGraphics.class);
+        var buffers = mock(MultiBufferSource.BufferSource.class);
+        var vertices = mock(VertexConsumer.class, RETURNS_SELF);
+        when(graphics.pose()).thenReturn(new PoseStack());
+        when(graphics.bufferSource()).thenReturn(buffers);
+        // 模拟按纹理首次出现的顺序合批：标题与按钮文字复用同一张字形图。
+        var pending = new LinkedHashSet<RenderType>();
+        var drawn = new ArrayList<RenderType>();
+        when(buffers.getBuffer(any())).thenAnswer(call -> {
+            pending.add(call.getArgument(0));
+            return vertices;
+        });
+        doAnswer(call -> {
+            drawn.addAll(pending);
+            pending.clear();
+            return null;
+        }).when(buffers).endLastBatch();
+        var glyphs = mock(RenderType.class);
+        buffers.getBuffer(glyphs);
+        CraftingUiTheme.VANILLA.preview(() ->
+                PlanSurface.button(graphics, 10, 10, 60, 20, 0xFFEEEEEE, 0xFF444444));
+        buffers.getBuffer(glyphs);
+        buffers.endLastBatch();
+        assertTrue(drawn.stream().anyMatch(layer -> layer != glyphs));
+        assertSame(glyphs, drawn.get(drawn.size() - 1), "按钮底色不能覆盖文字");
+    }
+
     @Test
     void overlappingExecutionPreviewCannotCoverSettings() {
         assertTrue(UiDepth.PROGRESS_SETTINGS > UiDepth.PROGRESS + 200);
