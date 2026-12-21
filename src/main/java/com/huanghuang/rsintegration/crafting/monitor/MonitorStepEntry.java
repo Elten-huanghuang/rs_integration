@@ -25,7 +25,7 @@ public record MonitorStepEntry(String key, int elementIndex, ItemStack item, Flu
         return forRsi(snapshot, null, List.of());
     }
 
-    /** Most progress packets change just one node. Never reuse an entry when its snapshot index moved. */
+    /** 快照索引变化时必须重建条目，其余节点可在进度更新时复用。 */
     static List<MonitorStepEntry> forRsi(CraftProgressSnapshot snapshot, CraftProgressSnapshot previous,
                                          List<MonitorStepEntry> previousEntries) {
         int size = snapshot.nodes().size();

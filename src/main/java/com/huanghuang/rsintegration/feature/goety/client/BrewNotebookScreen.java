@@ -2,12 +2,12 @@ package com.huanghuang.rsintegration.feature.goety.client;
 
 import com.huanghuang.rsintegration.client.ui.UiDraw;
 import com.huanghuang.rsintegration.client.widget.WidgetHighlight;
+import com.huanghuang.rsintegration.crafting.ui.PlanFlatEditBox;
 import com.huanghuang.rsintegration.feature.goety.brewing.BrewCatalog;
 import com.huanghuang.rsintegration.feature.goety.menu.BrewNotebookMenu;
 import com.huanghuang.rsintegration.feature.goety.network.BrewNetwork;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
@@ -24,7 +24,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.item.Items;
 import java.util.*;
 
-/** A three-page brewing notebook. All actions remain server-authoritative. */
+/** 三页酿造手册，操作结果以服务端为准。 */
 public class BrewNotebookScreen<M extends BrewNotebookMenu> extends AbstractContainerScreen<M> {
     private static final int ROWS = 6, TOP = 89, STEP = 31;
     private final ItemStack book = new ItemStack(Items.ENCHANTED_BOOK);
@@ -51,7 +51,7 @@ public class BrewNotebookScreen<M extends BrewNotebookMenu> extends AbstractCont
     private final Map<BrewCatalog.Group, BrewSearchIndex> searchIndex = new HashMap<>();
     private int page, offset, needsOffset, accepted = -1, levelOffset;
     private BrewCatalog.Group focus;
-    private EditBox search;
+    private PlanFlatEditBox search;
     private Button back, next, brew, water, bottle, clear, remove;
     private final List<Button> levels = new ArrayList<>();
     private float scale = 1;
@@ -90,7 +90,7 @@ public class BrewNotebookScreen<M extends BrewNotebookMenu> extends AbstractCont
         double gui = minecraft.getWindow().getGuiScale();
         scale = (float)Math.min(Math.min(width / 590.0, height / 324.0), (1.74 + .4 * (gui - 1)) / gui);
         super.init();
-        // JEI reads Screen.width/height in native GUI units, not our notebook's logical units.
+        // JEI 按原版 GUI 单位读取界面宽高，不能改成手册的逻辑尺寸。
         viewWidth = (int)Math.floor(width/scale);
         viewHeight = (int)Math.floor(height/scale);
         leftPos=(viewWidth-imageWidth)/2;
@@ -103,8 +103,7 @@ public class BrewNotebookScreen<M extends BrewNotebookMenu> extends AbstractCont
             tab.setMessage(Component.literal((i+1)+"   "+label.substring(label.lastIndexOf('·')+1).trim()));
             tabs.add(tab);
         }
-        search = new EditBox(font, leftPos+138, topPos+67, 170, 12, tr("notebook.search"));
-        search.setBordered(false);
+        search = new PlanFlatEditBox(font, leftPos+138, topPos+67, 170, 12, tr("notebook.search"));
         search.setMaxLength(64); search.setValue(query);
         search.setResponder(s -> { query = s; offset = 0; filter(); });
         addRenderableWidget(search);

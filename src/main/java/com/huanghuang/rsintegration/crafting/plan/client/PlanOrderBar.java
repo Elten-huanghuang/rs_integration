@@ -25,7 +25,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
 
-/** The inspector may scroll or change pages without moving the order controls. */
+/** 订单控件固定显示，不随详情栏滚动或翻页。 */
 final class PlanOrderBar {
     private static final String[] KEYS = {"one", "plus10", "plus64", "max"};
     private static final String[] CHIPS = {"×1", "+10", "+64", "MAX"};
@@ -112,7 +112,7 @@ final class PlanOrderBar {
             chrome.button(g, minus, "−", false, dec, mx, my, c.decQty());
             chrome.button(g, plus, "+", false, inc, mx, my, c.incQty());
             if (classic) {
-                // Recessed anvil name field. Keep the number dark, including the editing caret.
+                // 铁砧式凹槽输入框使用深色数字和光标。
                 PlanUiDraw.slot(g, input.x(), y, input.width(), h);
                 g.fill(input.x() + 1, y + 1, input.right() - 1, y + h - 1,
                         editing ? 0xFFE5D9BA : highlight ? 0xFFCCBF9F : 0xFFB9AA89);
@@ -159,7 +159,7 @@ final class PlanOrderBar {
         if (enabled) chrome.registerHit(b, change, null);
     }
 
-    /** Keep every digit visible at rest. EditBox owns the selection, horizontal scrolling and caret while typing. */
+    /** 未编辑时显示所有数字，编辑时由输入框管理选区、横向滚动和光标。 */
     private void drawCount(GuiGraphics g, String value, int width, boolean classic) {
         float scale = Math.min(classic ? 1f : 1.12f, (input.width() - 4f) / Math.max(1, width));
         g.pose().pushPose();

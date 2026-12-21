@@ -280,7 +280,7 @@ public final class JeiMarqueeSelector {
         var pose = gfx.pose();
         pose.pushPose();
         try {
-            // Keep the marquee above JEI items and counts, below the tooltip.
+            // 框选区域高于 JEI 物品和数量，低于提示框。
             pose.translate(0, 0, 300);
             RenderSystem.enableBlend();
             for (UiRect area : selectedSlotAreas) drawSelectionRect(gfx, area, HIGHLIGHT_COLOR);

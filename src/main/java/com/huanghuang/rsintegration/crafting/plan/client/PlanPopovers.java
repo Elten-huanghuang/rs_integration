@@ -48,7 +48,7 @@ public final class PlanPopovers {
     private static final int MACHINE_ROW_HEIGHT = 34, MACHINE_ROW_PITCH = MACHINE_ROW_HEIGHT + 3;
     private static final MachineSelectionMode[] MODES = MachineSelectionMode.values();
     private static final Source[] SOURCES = Source.values();
-    // Keyboard order in the machine panel: open the target, mode tabs, then candidates.
+    // 机器面板的键盘顺序为打开目标、模式页签、候选机器。
     private static final int FIRST_MACHINE = 1 + MODES.length;
     private enum MachinePart { CARD, PREFER, ONLY, OPEN }
     private static final MachinePart[] PARTS = MachinePart.values();
@@ -93,7 +93,7 @@ public final class PlanPopovers {
         close(); return true;
     }
 
-    /** A popup owns the confirmation keys. They must never submit the order behind it. */
+    /** 确认键由弹窗处理，不能触发下层订单提交。 */
     boolean keyPressed(int key, View view) {
         if (!isOpen()) return false;
         if (keyPressed(key)) return true;
@@ -377,7 +377,7 @@ public final class PlanPopovers {
         if (anchor.y() - 4 - h >= top) return new Rect(x, anchor.y() - 4 - h, w, h);
         int y = Math.max(top, Math.min(bottom - h, anchor.y() + (anchor.height() - h) / 2));
         if (anchor.x() - 4 - w >= left) return new Rect(anchor.x() - 4 - w, y, w, h);
-        // At the largest GUI scale a tall list can only fit over the trigger itself.
+        // GUI 缩放最大时，长列表可能需要覆盖触发按钮。
         return new Rect(x, y, w, h);
     }
 

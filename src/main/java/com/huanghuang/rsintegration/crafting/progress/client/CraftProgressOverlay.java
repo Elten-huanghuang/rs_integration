@@ -12,6 +12,7 @@ import com.huanghuang.rsintegration.crafting.ui.PlanningHudLayout;
 import com.huanghuang.rsintegration.crafting.ui.PlanningProgressOverlay;
 import com.huanghuang.rsintegration.crafting.ui.PlanningProgressTracker;
 import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
+import com.mojang.blaze3d.systems.RenderSystem;
 
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
@@ -42,8 +43,8 @@ public final class CraftProgressOverlay {
     private static final int ROW_GAP = 4;
     private static final int BAR_HEIGHT = 3;
 
-    // taskCount() de-duplicates the planning queues, and snapshots()/target() make defensive
-    // copies. Refresh that ancillary data at tick cadence, but render new progress immediately.
+    // 任务计数需要去重，快照和目标还会创建防御性副本。
+    // 这些辅助信息每刻更新，进度变化则即时绘制。
     private static long refreshAt;
     private static boolean countingPlans;
     private static long countedRequest;
@@ -109,13 +110,13 @@ public final class CraftProgressOverlay {
                 plans, execution, target, running);
     }
 
-    /** The world and the JEI overlay share one read-only summary and a single configured anchor. */
+    /** 世界和 JEI 浮层共用只读摘要及定位设置。 */
     public static void renderSummary(GuiGraphics graphics, @Nullable PlanningProgressSnapshot planning,
                                      long elapsedMillis, int plans, @Nullable CraftProgressSnapshot execution,
                                      ItemStack target, int running) {
         if (planning == null && plans == 0 && execution == null) return;
         Minecraft minecraft = Minecraft.getInstance();
-        if (graphics.bufferSource() != null && com.mojang.blaze3d.systems.RenderSystem.isOnRenderThread()) {
+        if (graphics.bufferSource() != null && RenderSystem.isOnRenderThread()) {
             PlanUiConfig.withCenterColors(() -> CraftProgressHud.draw(graphics, planning, elapsedMillis,
                     plans, execution, target, running));
             return;

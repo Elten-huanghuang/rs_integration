@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.crafting.ui;
 
-/** Coordinates are Minecraft GUI units, never framebuffer pixels. */
+/** 布局坐标使用游戏 GUI 单位，与帧缓冲像素区分。 */
 public record PlanWorkspaceLayout(
         Rect frame, Rect header, Rect extensionBar, Rect toolbar, Rect content, Rect sourcesBar,
         Rect inspector, Rect inspectorBody, Rect footer, Rect quantity,

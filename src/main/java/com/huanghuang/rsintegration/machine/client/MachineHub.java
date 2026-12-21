@@ -3,7 +3,7 @@ package com.huanghuang.rsintegration.machine.client;
 
 import com.huanghuang.rsintegration.client.ui.UiRect;
 import com.huanghuang.rsintegration.client.ui.UiScroll;
-import com.huanghuang.rsintegration.util.PinyinUtil;
+import com.huanghuang.rsintegration.client.ui.UiTextMatch;
 import com.huanghuang.rsintegration.config.ClientSyncedConfig;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.machine.client.data.BindingCache;
@@ -20,7 +20,6 @@ import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.fml.ModList;
 import java.util.Arrays;
 import java.util.HashSet;
-import java.util.Locale;
 import java.util.Set;
 
 import java.util.ArrayList;
@@ -266,35 +265,17 @@ public final class MachineHub {
         if (filterText.isEmpty()) {
             filteredMachines.addAll(machines);
         } else {
-            String lower = filterText.toLowerCase(Locale.ROOT);
-            for (var m : machines) {
-                String localized = MachineDisplayNameResolver.displayText(m)
-                        .toLowerCase(Locale.ROOT);
-                if (localized.contains(lower)
-                        || (m.dim() != null && m.dim().toString().toLowerCase(Locale.ROOT).contains(lower))
-                        || m.pos().toShortString().contains(lower)
-                        || m.displayName().toLowerCase(Locale.ROOT).contains(lower)) {
-                    filteredMachines.add(m);
-                    continue;
-                }
-                // Pinyin search (same as side panel DisplayListManager)
-                if (matchesPinyin(localized, lower)) {
-                    filteredMachines.add(m);
+            var terms = UiTextMatch.splitTerms(filterText);
+            for (var machine : machines) {
+                if (UiTextMatch.matchesAllTerms(terms, MachineDisplayNameResolver.displayText(machine),
+                        machine.dim() == null ? null : machine.dim().toString(),
+                        machine.pos().toShortString(), machine.displayName())) {
+                    filteredMachines.add(machine);
                 }
             }
         }
         // 收藏和绑定同步只刷新数据；主动更换搜索条件或切页才回到列表开头。
         updateMatches(resetScroll);
-    }
-
-    private static boolean matchesPinyin(String text, String lowerQuery) {
-        try {
-            if (PinyinUtil.toPinyin(text).contains(lowerQuery)) return true;
-            if (PinyinUtil.toPinyinInitials(text).contains(lowerQuery)) return true;
-            return false;
-        } catch (Exception e) {
-            return false;
-        }
     }
 
     // ── State transitions ─────────────────────────────────────────

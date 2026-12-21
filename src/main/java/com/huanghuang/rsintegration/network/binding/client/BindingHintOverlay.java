@@ -22,7 +22,7 @@ import net.minecraftforge.client.gui.overlay.VanillaGuiOverlay;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.registries.ForgeRegistries;
 
-/** Contextual interaction hint for a held network terminal. */
+/** 手持网络终端时的交互提示。 */
 @OnlyIn(Dist.CLIENT)
 public final class BindingHintOverlay {
 

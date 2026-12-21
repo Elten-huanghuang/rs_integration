@@ -32,7 +32,7 @@ import java.util.function.Consumer;
 
 import static com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceChrome.fitText;
 
-/** Read-only presentation of a captured failure. Never queries live inventory or recalculates a plan. */
+/** 展示失败时的快照，不查询实时库存或重算计划。 */
 final class FailureWorkspace {
     private static final String PREFIX = "rsi.diagnostic.";
     private static final int LINE = 13;
@@ -273,7 +273,7 @@ final class FailureWorkspace {
         ControlCenterChrome.drawScrollbar(g, list.right() - 3, list.y(), list.h(), railScroll, railLimit());
     }
 
-    // Build a bounded list of pre-wrapped blocks on selection/resize, never in the frame loop.
+    // 仅在选择或尺寸变化时预先折行并限制文本块数量。
     private void buildDetails() {
         blocks.clear();
         Step step = steps.isEmpty() ? null : steps.get(selected);

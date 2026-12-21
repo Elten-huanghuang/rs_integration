@@ -1,10 +1,6 @@
 package com.huanghuang.rsintegration.client.ui;
 
-/**
- * Relative offsets from the current screen pose. Minecraft draws item models at
- * +150 and their decorations at +200. Leave room above both without clearing
- * the host screen's depth buffer or splitting the batch for every item.
- */
+/** 相对当前界面的深度偏移。物品模型位于 +150，数量等装饰位于 +200，浮层应高于两者，避免清空宿主深度缓冲。 */
 public final class UiDepth {
     private UiDepth() {}
 
@@ -12,6 +8,6 @@ public final class UiDepth {
     public static final int DIALOG = 350;
     public static final int PROGRESS = 500;
     public static final int PROGRESS_SETTINGS = PROGRESS + ABOVE_ITEMS;
-    // The preview's search results and transient messages use +1500 and +1600.
+    // 预览搜索结果和临时消息的深度分别为 +1500 和 +1600。
     public static final int THEME = 1900;
 }

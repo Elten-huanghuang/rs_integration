@@ -6,7 +6,7 @@ import net.minecraft.resources.ResourceLocation;
 
 /** 侧边栏布局与贴图常量叶节点，供渲染器、输入命中与客户端状态共同引用。 */
 public final class SidePanelLayout {
-    /** Keep the shortcut inside its own slot, above the quantity in the bottom right. */
+    /** 快捷入口放在槽内，避开右下角的数量。 */
     static UiRect machineIcon(int slotX, int slotY) {
         return new UiRect(slotX + SLOT_SIZE - 8, slotY, 8, 8);
     }

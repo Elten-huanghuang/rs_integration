@@ -7,6 +7,8 @@ import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
 import com.huanghuang.rsintegration.crafting.ui.PlanGraphics;
 import com.huanghuang.rsintegration.client.ui.UiScroll;
 import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.feature.autoeat.client.AutoEatScreen;
+import com.huanghuang.rsintegration.feature.autoeat.client.ClientState;
 import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderEntry;
 import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderListPacket;
 import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderSnapshot;
@@ -33,9 +35,11 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Food-order terminal screen backed by UiRect / UiScroll. */
 @OnlyIn(Dist.CLIENT)
@@ -43,7 +47,7 @@ public final class FoodOrderScreen extends Screen {
     private static final int PANEL_W = 710, PANEL_H = 398, HEADER_H = 28, SLOT = 18, GAP = 4;
     private static final long TIMEOUT_MS = 8_000L;
 
-    private final java.util.Set<Item> submitted = new java.util.HashSet<>();
+    private final Set<Item> submitted = new HashSet<>();
     private final List<FoodOrderEntry> entries = new ArrayList<>();
     private final List<FoodOrderEntry> shown = new ArrayList<>();
     private final Map<Item, FoodOrderSearchIndex> searchIndex = new IdentityHashMap<>();
@@ -124,8 +128,8 @@ public final class FoodOrderScreen extends Screen {
         }
         addRenderableWidget(new FoodOrderButton(panel.right() - 148, panel.y() + (HEADER_H - control) / 2, 66, control,
                 Component.translatable("rsi.autoeat.title"),
-                b -> minecraft.setScreen(new com.huanghuang.rsintegration.feature.autoeat.client.AutoEatScreen(
-                        com.huanghuang.rsintegration.feature.autoeat.client.ClientState.currentMode, this))));
+                b -> minecraft.setScreen(new AutoEatScreen(
+                        ClientState.currentMode, this))));
         addRenderableWidget(new FoodOrderButton(panel.right() - 78, panel.y() + (HEADER_H - control) / 2, 46, control, SharedText.REFRESH.text(),
                 b -> requestRefresh()));
         addRenderableWidget(new FoodOrderButton(panel.right() - 28, panel.y() + (HEADER_H - control) / 2, 20, control,
@@ -248,7 +252,7 @@ public final class FoodOrderScreen extends Screen {
     private void renderContent(GuiGraphics g, int mx, int my, float pt) {
         FoodOrderTheme.panel(g, panel.x(), panel.y(), panel.w(), panel.h());
         FoodOrderTheme.header(g, font, title, panel.x(), panel.y(), panel.w(), HEADER_H);
-        // Keep stale results usable during refresh. Do not paint status over selectable food icons.
+        // 刷新期间仍可选择原有结果，状态提示不得遮住食物图标。
         boolean refreshing = loading && !shown.isEmpty();
         boolean timedOut = loading && System.currentTimeMillis() - receivedAt > TIMEOUT_MS;
         String src = refreshing ? Component.translatable(timedOut ? "rsi.food_order.timeout" : "rsi.food_order.loading").getString()

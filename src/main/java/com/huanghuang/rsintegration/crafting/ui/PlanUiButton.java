@@ -74,7 +74,7 @@ public final class PlanUiButton extends Button {
             int start = x + (width - font.width(label)) / 2;
             int top = PlanUiDraw.textCenterY(font, y, height);
             if (ready && start >= x + 12) {
-                com.huanghuang.rsintegration.crafting.ui.PlanControlIcon.PLAY.paint(
+                PlanControlIcon.PLAY.paint(
                         graphics, start - 6, y + height / 2, 10, textColor);
                 start += 7;
             }

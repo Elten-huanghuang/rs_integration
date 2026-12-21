@@ -13,17 +13,20 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 
+import java.util.Arrays;
+import java.util.Comparator;
+
 /** 主题卡围成一圈；中央显示名称与翻页，不用大色块遮住整个界面。 */
 public final class CraftingThemeWheel {
-    private static final CraftingUiTheme[] THEMES = java.util.Arrays.stream(CraftingUiTheme.values())
+    private static final CraftingUiTheme[] THEMES = Arrays.stream(CraftingUiTheme.values())
             .filter(theme -> theme != CraftingUiTheme.MOONLIGHT && theme != CraftingUiTheme.CUSTOM)
-            .sorted(java.util.Comparator.comparingInt(theme -> theme == CraftingUiTheme.CLASSIC ? 0 : 1))
+            .sorted(Comparator.comparingInt(theme -> theme == CraftingUiTheme.CLASSIC ? 0 : 1))
             .toArray(CraftingUiTheme[]::new);
     public static int themeCount() { return THEMES.length; }
     static CraftingUiTheme theme(int index) { return THEMES[index]; }
     static int indexOf(CraftingUiTheme theme) {
         for (int i = 0; i < THEMES.length; i++) if (THEMES[i] == theme) return i;
-        return 0; // Moonlight is a separate button outside the page grid.
+        return 0; // 月夜主题有独立按钮，不占分页网格。
     }
     public static final int PAGE_SIZE = 8;
     public static final int PAGE_COUNT = (THEMES.length + PAGE_SIZE - 1) / PAGE_SIZE;
@@ -85,7 +88,7 @@ public final class CraftingThemeWheel {
             return new Card(left, moon.y, (2 * x - moon.x - left - 4) / 2, moon.height);
         }
 
-        /** Additional palette below the existing pages of shared themes. */
+        /** 在主题分页下方追加调色板。 */
         public Card moonlightButton(int width, int height) {
             int groupW = Math.min(324, panelWidth(width) - 20);
             int btnY = Math.min(height - 32, y + radiusY + cardHeight / 2 + 7);

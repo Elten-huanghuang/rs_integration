@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.config;
 
-/** Visible only on the rendering thread during an explicit preview callback. */
+/** 仅在渲染线程执行预览回调时生效。 */
 final class PalettePreview {
     private static final ThreadLocal<PalettePreview> CURRENT = new ThreadLocal<>();
     private final int[] colors;

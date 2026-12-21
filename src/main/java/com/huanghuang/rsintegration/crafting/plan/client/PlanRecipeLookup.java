@@ -7,7 +7,7 @@ import net.minecraft.world.item.ItemStack;
 
 import javax.annotation.Nullable;
 
-/** Use the actual selected stack, including NBT, for virtual recipes and locked tag inputs. */
+/** 虚拟配方和锁定的标签输入都要使用实际选中的物品及其 NBT。 */
 final class PlanRecipeLookup {
     private PlanRecipeLookup() {}
 

@@ -26,7 +26,7 @@ import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
 import com.huanghuang.rsintegration.crafting.ui.PlanGraphics;
 import com.huanghuang.rsintegration.crafting.ui.PlanControlIcon;
 
-/** Docked, draggable terminal. Only visible cards resolve item models. */
+/** 可拖动的停靠终端，仅为可见卡片解析物品模型。 */
 public final class MachineHubRenderer {
     private static final int PADDING = 7, CELL_SIZE = MachineHub.ROW_HEIGHT,
             SLOT_SIZE = CELL_SIZE - MachineHub.ROW_GAP, FILTER_H = 16;
@@ -101,7 +101,6 @@ public final class MachineHubRenderer {
         int closeColor = closeHovered ? Color.ERROR.value() : Color.TEXT.value();
         PlanControlIcon.CLOSE.paint(g, closeX + 8, closeY + 8, 10, closeColor);
 
-        // ── Filter bar ──────────────────────────────
         int filterX = x + PADDING;
         int filterY = headerBottom;
         int filterW = totalW - PADDING * 2;
@@ -149,7 +148,7 @@ public final class MachineHubRenderer {
         MachineHub.setFavoriteHoveredIndex(-1);
 
         List<Component> tooltip = filterHover < 0 ? null : List.of(Component.translatable(FILTER_LABELS[filterHover]));
-        // A wheel step is shorter than a row. Clip only when there are partial rows.
+        // 单次滚动小于一行，仅在出现不完整行时裁剪。
         if (machines.isEmpty()) g.drawString(font, Component.translatable("rsi.hub.no_machines"),
                 filterX + 4, gridY_ + 10, Color.MUTED.value(), false);
         boolean clip = scrollOffset % CELL_SIZE != 0;
@@ -209,7 +208,6 @@ public final class MachineHubRenderer {
                     PlanControlIcon.GRID.paint(g, sx + 14, sy + 27, 8, Color.ACCENT.value());
                 }
 
-                // Tooltip
                 if (isHovered) {
                     var tip = new ArrayList<Component>();
                     Component displayName = MachineDisplayNameResolver.displayName(info);

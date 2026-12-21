@@ -33,7 +33,7 @@ public final class MachinePreferenceClient {
         return favorites;
     }
 
-    /** Immutable snapshot, replaced on both optimistic edits and authoritative updates. */
+    /** 本地预先修改和服务端同步都会替换整个不可变快照。 */
     public static List<MachineFavoriteKey> blockedSnapshot() {
         return blocked;
     }

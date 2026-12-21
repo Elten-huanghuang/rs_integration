@@ -6,7 +6,7 @@ import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.MenuType;
 import java.util.List;
 
-/** Shared client snapshot and slot layout, independent of the optional native cauldron classes. */
+/** 共用客户端快照和槽位布局，避免依赖可选模组的坩埚类。 */
 public abstract class BrewNotebookMenu extends AbstractContainerMenu {
     public static final int WIDTH = 580, HEIGHT = 314;
     public static final int BAG_X = 401, BAG_Y = 197;

@@ -2,7 +2,7 @@ package com.huanghuang.rsintegration.crafting.progress.client;
 
 import com.huanghuang.rsintegration.client.ui.UiRect;
 
-/** Shared logical bounds for painting, clipping, scrolling and hit tests. */
+/** 绘制、裁剪、滚动和点击共用逻辑边界。 */
 record FailureLayout(UiRect frame, int header, int footer, UiRect banner, UiRect rail,
                      UiRect list, UiRect detail, UiRect console, int stride) {
     static FailureLayout fit(int width, int height) {

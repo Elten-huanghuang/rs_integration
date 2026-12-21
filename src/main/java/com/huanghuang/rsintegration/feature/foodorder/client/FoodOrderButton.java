@@ -4,12 +4,15 @@ import com.huanghuang.rsintegration.client.widget.WidgetHighlight;
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.config.PlanUiConfig;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
+import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.network.chat.Component;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
+
+import java.util.function.BooleanSupplier;
 
 /** 点单终端操作按钮。 */
 @OnlyIn(Dist.CLIENT)
@@ -20,8 +23,8 @@ public final class FoodOrderButton extends Button {
         super(x, y, width, height, message, onPress, DEFAULT_NARRATION);
     }
 
-    private java.util.function.BooleanSupplier selected;
-    FoodOrderButton selected(java.util.function.BooleanSupplier condition) {
+    private BooleanSupplier selected;
+    FoodOrderButton selected(BooleanSupplier condition) {
         selected = condition;
         return this;
     }
@@ -35,7 +38,7 @@ public final class FoodOrderButton extends Button {
     @Override
     protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         if (CraftingUiTheme.current() == CraftingUiTheme.CLASSIC && (selected == null || !selected.getAsBoolean())) {
-            com.huanghuang.rsintegration.crafting.ui.PlanSurface.nativeButton(graphics, getX(), getY(),
+            PlanSurface.nativeButton(graphics, getX(), getY(),
                     getWidth(), getHeight(), WidgetHighlight.visible(this), active);
             var font = Minecraft.getInstance().font;
             String label = font.plainSubstrByWidth(getMessage().getString(), getWidth() - 6);
@@ -46,7 +49,7 @@ public final class FoodOrderButton extends Button {
         if (primary && active) {
             var font = Minecraft.getInstance().font;
             int border = WidgetHighlight.visible(this) ? Color.TEXT.value() : Color.PRIMARY_BORDER.value();
-            com.huanghuang.rsintegration.crafting.ui.PlanSurface.button(graphics, getX(), getY(),
+            PlanSurface.button(graphics, getX(), getY(),
                     getWidth(), getHeight(), Color.PRIMARY.value(), border);
             String name = font.plainSubstrByWidth(getMessage().getString(), getWidth() - 6);
             graphics.drawString(font, name, getX() + (getWidth() - font.width(name)) / 2,

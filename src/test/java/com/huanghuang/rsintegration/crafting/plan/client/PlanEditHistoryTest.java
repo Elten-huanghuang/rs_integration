@@ -51,7 +51,7 @@ class PlanEditHistoryTest extends BootstrapTest {
         edits.quantity(4, 5, false);
         edits.replay(false, action -> {
             assertEquals(new Quantity(4), action);
-            edits.quantity(5, 4, false); // the screen's normal setter
+            edits.quantity(5, 4, false); // 模拟界面正常赋值。
         });
         assertEquals(new Quantity(3), replay(false));
         assertEquals(new Quantity(64), replay(false));
@@ -94,7 +94,7 @@ class PlanEditHistoryTest extends BootstrapTest {
         assertFalse(edits.canUndo());
         edits.accepted();
 
-        // A second screen has updated a different recipe, a source, the destination and a material.
+        // 另一个界面已修改其他配方、来源、目标和材料。
         String other = "minecraft:diamond";
         var current = new Snapshot(OutputDestination.PLAYER_INVENTORY,
                 Map.of(iron, new RecipeChoice.Normal(SECOND), other, RecipeChoice.NoRecipe.INSTANCE),

@@ -217,7 +217,7 @@ class PlanMaterialGridTest extends BootstrapTest {
         Rect bounds = new Rect(10, 35, 155, 100);
         Runnable render = () -> table.render(graphics, bounds, null, 0, 0, 0, new PlanExtensionViewState());
         render.run();
-        // Compact bar 18, padding 4, section 16. Cell extends from x=14 to x=158.
+        // 紧凑栏高 18，留白 4，分组高 16，单元格横向范围为 14 到 158。
         int x = bounds.x() + 16, y = bounds.y() + 18 + 4 + 16 + 9;
         assertTrue(table.click(x, y, 1));
         assertTrue(table.click(x, y, 2));

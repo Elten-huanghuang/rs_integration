@@ -99,7 +99,7 @@ class PlanPopoversTest {
         Rect menu = popovers.bounds(view);
         int y = menu.y() + 77;
         assertTrue(popovers.scroll(view, menu.x() + 45, y, -2));
-        // The gutters and gap between the first and second visible row cannot pick a machine.
+        // 列间留白及前两条可见行之间的空隙均不可选中机器。
         assertTrue(popovers.click(view, font, menu.x() + 7, y, 0));
         assertTrue(popovers.click(view, font, menu.x() + 44, menu.y() + 89, 0));
         assertTrue(choices.isEmpty());

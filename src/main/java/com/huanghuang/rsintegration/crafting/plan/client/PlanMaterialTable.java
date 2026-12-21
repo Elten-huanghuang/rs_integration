@@ -50,7 +50,7 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-/** Server bill with independently collapsible groups, pinned filters and virtualized item cards. */
+/** 服务端材料清单，支持分组折叠、固定筛选和按需绘制卡片。 */
 public final class PlanMaterialTable {
     public enum Filter { ALL, MISSING, CRAFT, STOCK, RETURN, FAVORITES }
 
@@ -131,13 +131,13 @@ public final class PlanMaterialTable {
 
     public void setBookmarkMatches(Consumer<List<ItemStack>> fn) { bookmarkMatches = fn; }
 
-    /** Shared by the material and tree views. Confirmed additions stay visible without polling the browser. */
+    /** 材料页与合成树共用已确认的收藏，避免轮询配方浏览器。 */
     Set<IngredientKey> favoriteKeys() {
         if (!favoritesLoaded) refreshFavorites();
         return favoriteView;
     }
 
-    /** Only confirmed additions are reflected, never assume the optional browser accepted the item. */
+    /** 仅记录浏览器已确认的收藏结果。 */
     public void rememberBookmark(ItemStack stack) {
         if (stack.isEmpty()) return;
         IngredientKey key = IngredientKey.of(stack);
@@ -201,7 +201,7 @@ public final class PlanMaterialTable {
         List<Alternative> choices = model.ownsTree(root) ? picker : List.of();
         if (model.updateInventory(plan, root, changedKeys)) {
             syncModelState();
-            // Inventory updates do not invalidate recipe locks or change their owning nodes.
+            // 库存更新不会改变配方锁定或其所属节点。
             if (!choices.isEmpty()) picker = choices;
         }
     }
@@ -239,7 +239,7 @@ public final class PlanMaterialTable {
         filtered.put(Kind.RETURN, filterList(model.returns()));
         favoriteGroups.clear();
         if (!favorites.isEmpty()) {
-            // A material can be supplied partly by storage and partly by crafting.
+            // 同一材料可同时来自库存和合成。
             Set<IngredientKey> seen = new HashSet<>();
             filtered.forEach((kind, cells) -> {
                 for (Cell cell : cells) if (favorites.contains(cell.key()) && seen.add(cell.key())) {
@@ -310,7 +310,7 @@ public final class PlanMaterialTable {
         return n;
     }
 
-    /** Search lives in the shared workspace bar; keep the former signature for hosted screens. */
+    /** 搜索已移入工作区工具栏，保留旧签名供嵌入页调用。 */
     public Rect render(GuiGraphics g, Rect bounds, EditBox searchBox, int mx, int my, float pt, PlanExtensionViewState ext) {
         this.bounds = bounds;
         hits.clear(); hoveredCell = null; hoveredNotes = List.of(); hoveredToolbarTip = List.of();
@@ -335,7 +335,7 @@ public final class PlanMaterialTable {
         if (body.height() < 3) return EMPTY;
         PlanSurface.line(g, body.x(), body.y(), body.right(), body.y(), Color.BORDER.value());
         if (CraftingUiTheme.current() == CraftingUiTheme.CLASSIC && body.height() > THUMB_HEIGHT + 6 && body.width() > 48) {
-            // Preserve the bookmark and locate hit targets in single-column layouts.
+            // 单列布局也要保留收藏和定位的点击区。
             if (body.width() < 180) {
                 rail = new Rect(body.right() - 5, body.y() + 3, 4, body.height() - 6);
             } else {
@@ -434,7 +434,7 @@ public final class PlanMaterialTable {
                     hoveredToolbarTip = PlanTooltips.action("rsi.plan.workspace.sec_draft_missing",
                             model.missing().isEmpty() ? "rsi.plan.details.shortage_unknown_hint" : "rsi.plan.tooltip.filter_draft_gap");
                 } else if (w < widths[i]) {
-                    // Compact tabs can omit a count or shorten the filter name.
+                    // 紧凑页签可省略计数或缩短筛选名。
                     String full = labels[i] + (lunar || (!classic && target == Filter.FAVORITES) ? " " + counts[i] : "");
                     hoveredToolbarTip = List.of(Component.literal(full));
                 }
@@ -890,7 +890,7 @@ public final class PlanMaterialTable {
             } else return false;
             return true;
         }
-        // A retained filter alone must not steal Enter from the order confirmation.
+        // 仅保留筛选条件时，回车仍应交给订单确认处理。
         boolean searchResult = searchFocused && !query.isEmpty();
         if (grid == null || grid.count == 0) return enter && searchResult;
         if (enter) {
@@ -921,7 +921,7 @@ public final class PlanMaterialTable {
         else chooseRecipe.accept(option.node());
     }
 
-    /** The same stack can feed multiple lock keys. Ask which consumer to change without leaving the bill. */
+    /** 同一物品可能对应多个锁定键，在清单内选择要修改的使用方。 */
     private void renderPicker(GuiGraphics g, int mx, int my) {
         int x = bounds.x(), y = bounds.y(), w = bounds.width(), h = bounds.height();
         boolean lunar = PlanUiConfig.renderingMoonlight();
@@ -976,7 +976,7 @@ public final class PlanMaterialTable {
                 else g.drawString(font, p.text(), curX, y, p.color(), false);
                 curX += w;
             } else {
-                // A bold glyph can be wider than the plain text used to measure truncation.
+                // 加粗字形可能比截断时测量的普通字形更宽。
                 if (rem >= font.width("…")) g.drawString(font, chrome.fit(p.text(), rem), curX, y, p.color(), false);
                 break;
             }
@@ -984,7 +984,7 @@ public final class PlanMaterialTable {
     }
 
     private int drawMicroTag(GuiGraphics g, String label, int color, int minLeft, int lineY, int rightEdge) {
-        // Keep the two independent "target" and "waiting" statuses smaller than the title.
+        // 目标和等待是两个独立状态，字号均小于标题。
         float scale = PlanUiConfig.renderingMoonlight() ? .75f : 1f;
         int tagW = (int) Math.ceil(font.width(label) * scale) + (scale < 1 ? 5 : 6);
         if (rightEdge - tagW - minLeft < 28) return rightEdge;

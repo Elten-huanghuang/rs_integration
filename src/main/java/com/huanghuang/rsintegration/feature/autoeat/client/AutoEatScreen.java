@@ -16,10 +16,12 @@ import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.ui.PlanFlatEditBox;
 import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
 import com.huanghuang.rsintegration.feature.autoeat.model.AutoEatMode;
+import com.huanghuang.rsintegration.feature.autoeat.network.UpdateAutoEatPreferencesPacket;
 import com.huanghuang.rsintegration.feature.autoeat.network.UpdateBlacklistPacket;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.util.SharedText;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.effect.MobEffect;
@@ -30,9 +32,11 @@ import net.minecraftforge.api.distmarker.OnlyIn;
 import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /** 自动进食食物选择与黑名单管理弹窗，使用独立主题与控制中心控件。 */
@@ -43,11 +47,11 @@ public final class AutoEatScreen extends ThemedPopupScreen {
 
     private enum Tab { FOOD, EFFECT }
 
-    private final net.minecraft.client.gui.screens.Screen parent;
+    private final Screen parent;
     private AutoEatMode mode;
     private UiRect sidebar = UiRect.EMPTY;
     private boolean onlyMarked;
-    private final java.util.Map<ResourceLocation, ItemStack> icons = new java.util.HashMap<>();
+    private final Map<ResourceLocation, ItemStack> icons = new HashMap<>();
     private final Set<ResourceLocation> itemBlacklist, originalItemBlacklist, effectBlacklist, originalEffectBlacklist;
     private final Set<Integer> toggledThisDrag = new HashSet<>();
 
@@ -68,7 +72,7 @@ public final class AutoEatScreen extends ThemedPopupScreen {
         this(mode, null);
     }
 
-    public AutoEatScreen(AutoEatMode mode, net.minecraft.client.gui.screens.Screen parent) {
+    public AutoEatScreen(AutoEatMode mode, Screen parent) {
         super(Component.translatable("rsi.autoeat.btn.blacklist"), UiBackgroundTarget.AUTO_EAT, 550, 314);
         this.mode = mode;
         this.parent = parent;
@@ -193,7 +197,7 @@ public final class AutoEatScreen extends ThemedPopupScreen {
         saveBlacklist();
         ClientState.currentMode = choice;
         NetworkHandler.CHANNEL.sendToServer(
-                new com.huanghuang.rsintegration.feature.autoeat.network.UpdateAutoEatPreferencesPacket(choice, ClientState.selectedItems));
+                new UpdateAutoEatPreferencesPacket(choice, ClientState.selectedItems));
         mode = choice;
         tab = Tab.FOOD;
         onlyMarked = false;
@@ -213,8 +217,8 @@ public final class AutoEatScreen extends ThemedPopupScreen {
 
     @Override
     public boolean mouseScrolled(double mx, double my, double delta) {
-        // A compact popup can reach the window edge. Only page over its content and footer,
-        // never over the title bar, the frame or the independent mode controls.
+        // 紧凑弹窗可能贴近窗口边缘，仅在内容区和页脚响应翻页。
+        // 标题栏、边框和独立模式控件不参与翻页。
         if (themeButton.isWheelOpen() || !panel.contains(mx, my) || my < panel.y() + HEADER_H
                 || sidebar.contains(mx, my) || delta == 0) {
             return super.mouseScrolled(mx, my, delta);
@@ -516,7 +520,7 @@ public final class AutoEatScreen extends ThemedPopupScreen {
     }
 
     private UiRect cellAt(int local) {
-        // Share the integer remainder between cells so both edges line up with the search field.
+        // 将取整余量分摊到各格，使两端与搜索框对齐。
         int col = local % columns, row = local / columns;
         int w = grid.w() + gap, h = grid.h() + gap;
         int x = col * w / columns, y = row * h / rows;

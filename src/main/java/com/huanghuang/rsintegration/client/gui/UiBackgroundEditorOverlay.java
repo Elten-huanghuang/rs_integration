@@ -17,7 +17,6 @@ import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
 import org.slf4j.Logger;
@@ -103,7 +102,7 @@ public final class UiBackgroundEditorOverlay {
     private boolean open, draftEnabled, dirty, renaming, statusError;
     private UiBackgroundTarget target = UiBackgroundTarget.PLAN;
     private UiBackgroundTemplate draft = UiBackgroundTemplate.createDefault("", "默认模板");
-    @Nullable private EditBox renameBox;
+    @Nullable private PlanFlatEditBox renameBox;
     @Nullable private SliderId activeSlider;
     private String statusMessage = "";
     private UiRect panel = UiRect.EMPTY;
@@ -238,7 +237,7 @@ public final class UiBackgroundEditorOverlay {
             renameBox.setWidth(Math.max(12, nameBox.w() - 4));
             PlanUiDraw.well(g, nameBox.x(), nameBox.y(), nameBox.w(), nameBox.h());
             g.renderOutline(nameBox.x(), nameBox.y(), nameBox.w(), nameBox.h(), Color.ACCENT.value());
-            if (renameBox instanceof PlanFlatEditBox) renameBox.setTextColor(Color.TEXT.value());
+            renameBox.setTextColor(Color.TEXT.value());
             renameBox.render(g, mouseX, mouseY, 0);
         } else {
             String label = !hasTpl ? bg(all.isEmpty() ? "none" : "unselected") : draft.name() + (dirty ? "*" : "");
@@ -557,10 +556,7 @@ public final class UiBackgroundEditorOverlay {
         if (renaming) { finishRename(true); return; }
         renaming = true;
         Font font = Minecraft.getInstance().font;
-        renameBox = CraftingUiTheme.current() == CraftingUiTheme.CLASSIC
-                ? new PlanFlatEditBox(font, 0, 0, 100, 12, Component.empty())
-                : new EditBox(font, 0, 0, 100, 12, Component.empty());
-        renameBox.setBordered(false);
+        renameBox = new PlanFlatEditBox(font, 0, 0, 100, 12, Component.empty());
         renameBox.setMaxLength(32);
         renameBox.setValue(draft.name());
         renameBox.setFocused(true);

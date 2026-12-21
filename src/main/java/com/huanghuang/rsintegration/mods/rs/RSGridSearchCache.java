@@ -428,7 +428,7 @@ public final class RSGridSearchCache {
         Map<UUID, String> bindings = new HashMap<>();
         int fallbackUuids = 0;
         for (IGridStack stack : view.getAllStacks()) {
-            // RS also constructs display-only stacks without a network identity.
+            // RS 也会创建没有网络标识的展示物品。
             if (stack == null || stack.getId() == null) continue;
             PRESENT_STACKS.put(stack.getId(), stack);
             String stableKey = stableStackKey(stack);

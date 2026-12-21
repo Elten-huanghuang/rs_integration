@@ -522,7 +522,7 @@ final class PlanMaterialTableModel {
             indexedChoices.clear();
         }
 
-        // A repeated use of the same input lock or recipe preference changes all of its references.
+        // 同一材料锁或配方偏好的变更会影响所有引用。
         private void addChoice(IngredientKey input, Alternative option) {
             ChoiceKey key = option.material() ? new ChoiceKey(input, option.node().materialLockKey, null)
                     : new ChoiceKey(input, null, option.node().key);
@@ -537,7 +537,7 @@ final class PlanMaterialTableModel {
                 addChoice(node.key, new Alternative(node, parent, true));
             }
             if (parent != null && node.step == null && !node.recipeOptions.isEmpty() && !node.containsCycle()) {
-                // A stock-only leaf can still expose a real alternative without a synthetic PlanStep.
+                // 纯库存叶节点也可能有可替换项，无需构造虚拟步骤。
                 addChoice(node.key, new Alternative(node, null, false));
             }
             if (parent != null && node.step == null && parent.hasRecipeChoices()) {

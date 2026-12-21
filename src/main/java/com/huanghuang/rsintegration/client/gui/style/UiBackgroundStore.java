@@ -399,7 +399,7 @@ public final class UiBackgroundStore {
         return next.location == null ? null : new LoadedTexture(next.location, next.width, next.height);
     }
 
-    // Renderers may retain a handle until a cached texture is released or replaced.
+    // 缓存纹理释放或替换前，渲染器可能仍持有它的句柄。
     private volatile long textureRevision;
 
     long textureRevision() {

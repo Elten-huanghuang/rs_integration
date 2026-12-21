@@ -28,7 +28,7 @@ public final class PlanTreeMiniMap {
     private boolean folded;
     @Nullable private Grab grab;
 
-    /** Keep pointer mapping in the same GUI coordinate system as the projected tree. */
+    /** 鼠标映射与缩略图投影共用 GUI 坐标系。 */
     record Projection(Rect panel, Rect canvas, Rect toggle, Rect window, double scale,
                       double originX, double originY, int treeWidth, int treeHeight,
                       double cameraX, double cameraY, double spanX, double spanY) {
@@ -51,7 +51,7 @@ public final class PlanTreeMiniMap {
             startX = x;
             startY = y;
             inside = view.window.contains(x, y);
-            // The visible marker can be pinned to an edge even when the camera is far outside.
+            // 视口远离树时，指示框可能固定在边缘。
             offsetX = inside ? Math.max(0, Math.min(view.treeWidth, view.cameraX)) - view.treeX(x) : 0;
             offsetY = inside ? Math.max(0, Math.min(view.treeHeight, view.cameraY)) - view.treeY(y) : 0;
             this.move = move;
@@ -70,7 +70,7 @@ public final class PlanTreeMiniMap {
             cancel();
             return null;
         }
-        // Allow a pixel for rounding, and keep the drag target alive until mouse-up.
+        // 预留一个像素的舍入误差，松开鼠标前保留拖动目标。
         if (grab == null && panX >= viewport.x() - 1 && panY >= viewport.y() - 1
                 && panX + treeWidth * zoom <= viewport.right() + 1
                 && panY + treeHeight * zoom <= viewport.bottom() + 1) {
@@ -91,7 +91,7 @@ public final class PlanTreeMiniMap {
         double originY = canvas.y() + (canvas.height() - treeHeight * scale) / 2;
         double startX = (viewport.x() - panX) / zoom, startY = (viewport.y() - panY) / zoom;
         double spanX = viewport.width() / zoom, spanY = viewport.height() / zoom;
-        // A viewport panned past the tree still has a small, draggable marker on the nearest edge.
+        // 视口移出树后，在最近的边缘保留可拖动的指示框。
         int left = windowStart(originX, treeWidth * scale, startX * scale);
         int top = windowStart(originY, treeHeight * scale, startY * scale);
         int right = windowEnd(originX, treeWidth * scale, (startX + spanX) * scale, left);
@@ -191,7 +191,7 @@ public final class PlanTreeMiniMap {
                 paint(readyPixels, proj);
             }
         }
-        // Shared bus segments are painted once, even if only one child is missing.
+        // 即使只有一个子节点缺料，共享横线也只绘制一次。
         for (int y = 0; y < edgePixels.length; y++) edgePixels[y].andNot(missingPixels[y]);
         connectors = merge(edgePixels);
         readyNodes = merge(readyPixels);
@@ -200,7 +200,7 @@ public final class PlanTreeMiniMap {
         missingNodes = merge(missingPixels);
     }
 
-    /** Inventory deltas may change a folded descendant without changing any visible box. */
+    /** 库存变化可能只影响折叠的后代节点，可见节点的位置仍然不变。 */
     void invalidateStatus() { cachedRevision = -1; }
 
     private Rect projectedNode(PlanTreeLayout.Box box) {

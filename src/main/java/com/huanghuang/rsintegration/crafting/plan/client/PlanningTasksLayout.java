@@ -3,7 +3,7 @@ package com.huanghuang.rsintegration.crafting.plan.client;
 import com.huanghuang.rsintegration.client.gui.ControlCenterChrome;
 import com.huanghuang.rsintegration.client.ui.UiRect;
 
-/** Logical coordinates shared by painting, hit testing and scroll extents of the plan list. */
+/** 计划列表的绘制、点击和滚动范围共用逻辑坐标。 */
 record PlanningTasksLayout(UiRect list, UiRect side, UiRect search, UiRect chips,
                            int chipWidth, int rowHeight, int pad) {
     static final int GAP = 4;

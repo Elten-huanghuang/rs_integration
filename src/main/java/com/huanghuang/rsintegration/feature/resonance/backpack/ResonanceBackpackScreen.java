@@ -33,7 +33,7 @@ public class ResonanceBackpackScreen extends AbstractContainerScreen<ResonanceBa
         renderBackground(gfx);
         var canvas = view.graphics(gfx);
         canvas.draw(gfx, g -> super.render(g, canvas.hover(mouseX, true), canvas.hover(mouseY, false), partialTick));
-        // Tooltips use vanilla coordinates, including overlays from other mods.
+        // 提示框沿用原版坐标，包括其他模组的浮层。
         renderTooltip(gfx, mouseX, mouseY);
     }
 

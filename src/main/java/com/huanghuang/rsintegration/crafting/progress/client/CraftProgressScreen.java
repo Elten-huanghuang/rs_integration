@@ -77,7 +77,7 @@ public final class CraftProgressScreen extends ControlCenterScreen {
     @Override
     protected void initCenter() {
         clearWidgets();
-        // Rebuild localized material names when the screen is reinitialized.
+        // 界面重新初始化时刷新本地化材料名。
         if (!cells.isEmpty()) cells = new MonitorMaterialCell.Rows(materials, List.of());
         layout = centerMoon() ? MonitorLayout.forCenter(centerWidth(), centerHeight())
                 : MonitorLayout.forViewport(canvasWidth(), canvasHeight());

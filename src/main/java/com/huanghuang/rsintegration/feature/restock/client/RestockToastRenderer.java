@@ -57,11 +57,11 @@ public final class RestockToastRenderer {
                 ? host.getXSize() : Math.min(240, screen.width - 10);
         int x = screen instanceof AbstractContainerScreen<?> host
                 ? host.getGuiLeft() : (screen.width - width) / 2;
-        // Legacy translations embed bright colours that become unreadable on light frames.
+        // 旧译文内嵌的亮色在浅色边框上不易辨认。
         int padding = 8;
         int textWidth = Math.max(1, width - 2 * padding - iconArea);
         String plain = ChatFormatting.stripFormatting(message.getString());
-        // Prefer a clause break so the count and its unit stay together on compact menus.
+        // 优先在分句处换行，紧凑菜单也尽量让数量和单位保持在同一行。
         if (mc.font.width(plain) > textWidth) {
             for (int i = 1; i < plain.length() - 1; i++) {
                 if ("，；,;".indexOf(plain.charAt(i)) < 0) continue;

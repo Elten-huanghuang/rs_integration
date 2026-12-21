@@ -31,7 +31,7 @@ import java.util.List;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
-/** Right-hand quick navigation. Share the bill's authoritative projection and incremental updates. */
+/** 右侧快捷导航复用材料清单的投影和增量更新。 */
 final class PlanInspectorSummary {
     private enum Tab {
         MATERIALS("materials"), STEPS("steps"), RETURNS("returns");
@@ -72,7 +72,7 @@ final class PlanInspectorSummary {
     List<Cell> missingItems() { return model == null ? List.of() : model.missing(); }
     ItemStack hoveredStack() { return hoveredStack; }
 
-    // Alternatives may require walking the entire tree to exclude cycles. Check once per new plan.
+    // 排除循环可能需要遍历整棵树，每份新计划只检查一次。
     void bindRoot(PlanTreeNode root) {
         routeAvailable = root.hasRecipeChoices();
         if (root.displayStack.isEmpty()) {
@@ -164,7 +164,7 @@ final class PlanInspectorSummary {
                     box.width() - 6, showAlerts ? Color.ERROR : Color.MUTED);
             return;
         }
-        // Only create hit targets, render stacks, or format quantities for visible rows.
+        // 只为可见行创建点击区、绘制物品并格式化数量。
         g.enableScissor(box.x(), box.y(), box.right(), box.bottom());
         try {
             int first = scroll.firstVisibleRow(rowHeight), end = scroll.lastVisibleRow(rowHeight, box.height(), size);
@@ -262,7 +262,7 @@ final class PlanInspectorSummary {
         int pad = large ? 8 : 5, size = large ? 24 : 16;
         int labelX;
         if (classic) {
-            // Workbench output slot keeps a native-size stack, even in the taller layout.
+            // 即使布局增高，工作台输出槽仍按原版尺寸绘制物品。
             int side = h >= 26 ? 26 : 18;
             int slotY = mid - side / 2;
             PlanUiDraw.slot(g, x, slotY, side, side);
@@ -327,7 +327,7 @@ final class PlanInspectorSummary {
             int nw = font.width(number);
             String text = chrome.fit(title.getString(), r.width() - 6);
             int tw = font.width(text);
-            // Keep both label and count centered in the actual hit area. Prefer the label on narrow layouts.
+            // 标签和数量在点击区内居中，宽度不足时优先显示标签。
             int gap = r.width() >= 60 ? 5 : 3;
             int countWidth = tw + gap + nw + 6 <= r.width() ? gap + nw : 0;
             int start = r.x() + (r.width() - tw - countWidth) / 2;
@@ -436,8 +436,7 @@ final class PlanInspectorSummary {
         }
         FluidTokenRenderer.render(g, stack, box.x() + (compact ? 0 : 2), y + (rowHeight - 16) / 2);
         int right = box.right() - 3;
-        // The target already reports success. Mark exceptions next to the quantity instead of
-        // reserving an empty status column, and keep a non-color cue for shortages.
+        // 目标处已显示成功状态，异常标在数量旁，缺料时另加文字或图标提示。
         boolean warning = moon && selected == Tab.MATERIALS && color == Color.ERROR;
         int max = box.width() * 3 / 5, nameX = box.x() + (compact ? 18 : 21);
         int valX;
@@ -466,7 +465,7 @@ final class PlanInspectorSummary {
         if (hovered) hits.addClippedTip(box.x(), y, box.width(), rowHeight, box.y(), box.bottom(), tooltip);
     }
 
-    /** Keep ordinary stock columns aligned. Give long names room before falling back to ellipses. */
+    /** 常规库存列保持对齐，长名称优先利用剩余空间再截断。 */
     private int drawAmounts(GuiGraphics g, int right, int ty, int room, int max, String need, String stock, Color color) {
         int nw = font.width(need), sw = font.width(stock), slash = font.width("/");
         int slot = Math.max(18, sw), pad = 3;

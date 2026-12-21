@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.client.config;
 
+import com.huanghuang.rsintegration.client.gui.ControlCenterChrome.FlatButton;
 import com.huanghuang.rsintegration.client.widget.WidgetHighlight;
 import com.huanghuang.rsintegration.client.ui.CloseToGame;
 import com.huanghuang.rsintegration.client.ui.UiDraw;
@@ -9,6 +10,7 @@ import com.huanghuang.rsintegration.config.ConfigEditorModel.ConfigFile;
 import com.huanghuang.rsintegration.config.ConfigEditorModel.Option;
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.crafting.ui.PlanFlatEditBox;
 import com.huanghuang.rsintegration.util.SharedText;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -36,12 +38,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-import static com.huanghuang.rsintegration.client.config.ConfigTheme.*;
-
 public final class RSIntegrationConfigScreen extends ConfigCanvas {
     private final Screen parent;
     private final ConfigEditorModel model = new ConfigEditorModel(ConfigEditorModel.defaultFiles());
-    private final List<ConfigButton> tabs = new ArrayList<>();
+    private final List<FlatButton> tabs = new ArrayList<>();
     private ConfigFile selectedFile = model.files().get(0);
     private String selectedCategory = "", query = "";
     private Component status = Component.empty();
@@ -51,7 +51,7 @@ public final class RSIntegrationConfigScreen extends ConfigCanvas {
     private ConfigList configList;
     private CategoryList categoryList;
     private EditBox search;
-    private ConfigButton apply, defaults, changed;
+    private FlatButton apply, defaults, changed;
     private boolean changedOnly, swallowSlash;
     private int pending;
     private String groupTitle;
@@ -74,7 +74,7 @@ public final class RSIntegrationConfigScreen extends ConfigCanvas {
 
     private static String summary(Option entry) {
         String desc = entry.description().replace('\n', ' ').strip();
-        return desc.isEmpty() ? "路径：" + entry.path() : desc;
+        return desc.isEmpty() ? tr("path", entry.path()).getString() : desc;
     }
 
     private static void drawWindowFrame(GuiGraphics g, UiRect rect) {
@@ -90,11 +90,11 @@ public final class RSIntegrationConfigScreen extends ConfigCanvas {
         tabs.clear();
         int tabW = Math.min(83, (panel.w() - 130) / 4);
         PlanControlIcon[] icons = {PlanControlIcon.MONITOR, PlanControlIcon.BOX, PlanControlIcon.STORAGE, PlanControlIcon.DISC};
-        ConfigButton close = addRenderableWidget(new ConfigButton(panel.right()-28, panel.y()+4, 20, 20,
+        FlatButton close = addRenderableWidget(new FlatButton(panel.right()-28, panel.y()+4, 20, 20,
                 Component.translatable("rsi.control_center.close.title"), b -> leave(true)));
-        close.icon = PlanControlIcon.CLOSE;
-        ConfigButton palette = addRenderableWidget(new ConfigButton(panel.right()-116, panel.y()+4, 20, 20,
-                Component.literal("全局主题"), b -> {
+        close.tool(PlanControlIcon.CLOSE);
+        FlatButton palette = addRenderableWidget(new FlatButton(panel.right()-116, panel.y()+4, 20, 20,
+                tr("global_theme"), b -> {
             if (saving) return;
             changedOnly = false;
             selectFile(model.files().get(0));
@@ -102,38 +102,37 @@ public final class RSIntegrationConfigScreen extends ConfigCanvas {
             setFocused(search);
             search.setHighlightPos(0);
         }));
-        palette.icon = PlanControlIcon.PALETTE;
-        palette.setTooltip(Tooltip.create(Component.literal("全局主题 · craftingUi.theme")));
+        palette.tool(PlanControlIcon.PALETTE);
+        palette.setTooltip(Tooltip.create(tr("global_theme_hint", "craftingUi.theme")));
         for (int i = 0; i < model.files().size(); i++) {
             ConfigFile file = model.files().get(i);
-            ConfigButton tab = addRenderableWidget(new ConfigButton(
+            FlatButton tab = addRenderableWidget(new FlatButton(
                     panel.x() + 8 + i * tabW, panel.y() + 31, tabW - 3, 20, tr("file." + file.id()),
                     button -> selectFile(file)));
-            if (i < icons.length && tabW >= 70) tab.icon = icons[i];
+            if (i < icons.length && tabW >= 70) tab.icon(icons[i]);
             tab.setTooltip(Tooltip.create(Component.literal(file.fileName())));
             tabs.add(tab);
         }
         int sx = panel.x() + 4 * tabW + 28;
-        search = addRenderableWidget(new EditBox(font, sx, panel.y() + 37,
+        search = addRenderableWidget(new PlanFlatEditBox(font, sx, panel.y() + 37,
                 panel.right() - 16 - sx, 12, tr("search")));
-        changed = addRenderableWidget(new ConfigButton(panel.right()-74, panel.y()+59, 62, 18,
-                Component.literal("只看修改"), b -> { changedOnly = !changedOnly; refreshEntries(); }));
-        search.setBordered(false);
+        changed = addRenderableWidget(new FlatButton(panel.right()-74, panel.y()+59, 62, 18,
+                tr("changed_only"), b -> { changedOnly = !changedOnly; refreshEntries(); }));
         search.setMaxLength(128);
         search.setValue(query);
         search.setResponder(v -> { query = v; refreshEntries(); });
         categoryList = addRenderableWidget(new CategoryList());
         configList = addRenderableWidget(new ConfigList());
         int btnY = panel.bottom() - 30;
-        defaults = addRenderableWidget(new ConfigButton(panel.x() + 12, btnY, 94, 20, tr("defaults"), button -> {
+        defaults = addRenderableWidget(new FlatButton(panel.x() + 12, btnY, 94, 20, tr("defaults"), button -> {
             visibleEntries().forEach(Option::resetDefault);
             refreshEntries();
             status = Component.empty();
         }));
-        apply = addRenderableWidget(new ConfigButton(panel.right() - 151, btnY, 66, 20, tr("apply"), button -> save()));
-        addRenderableWidget(new ConfigButton(panel.right() - 77, btnY, 65, 20,
+        apply = addRenderableWidget(new FlatButton(panel.right() - 151, btnY, 66, 20, tr("apply"), button -> save()));
+        addRenderableWidget(new FlatButton(panel.right() - 77, btnY, 65, 20,
                 Component.translatable("gui.done"), button -> onClose()));
-        apply.primary = true;
+        apply.style(FlatButton.Style.PRIMARY);
         refreshCategories();
         refreshEntries();
         categoryList.setScrollAmount(lastCategoryScroll);
@@ -212,8 +211,10 @@ public final class RSIntegrationConfigScreen extends ConfigCanvas {
         if (pending > 0 && !saving && !failed) status = Component.empty();
         apply.active = !saving && pending > 0 && model.isValid();
         changed.active = !saving;
-        changed.selected = changedOnly;
-        for (int i = 0; i < tabs.size(); i++) tabs.get(i).selected = model.files().get(i).equals(selectedFile);
+        changed.style(changedOnly ? FlatButton.Style.SELECTED : FlatButton.Style.NORMAL);
+        for (int i = 0; i < tabs.size(); i++) {
+            tabs.get(i).style(model.files().get(i).equals(selectedFile) ? FlatButton.Style.SELECTED : FlatButton.Style.NORMAL);
+        }
         defaults.active = !saving && ConfigScreenSave.isEditable(selectedFile) && !configList.children().isEmpty();
         tabs.forEach(tab -> tab.active = !saving);
         search.setEditable(!saving);
@@ -247,7 +248,8 @@ public final class RSIntegrationConfigScreen extends ConfigCanvas {
         int x = panel.x(), y = panel.y(), right = panel.right(), split = x + sidebarWidth + 4;
         PlanControlIcon.SLIDERS.paint(g, x + 16, y + 14, 13, Color.ACCENT.value());
         PlanSurface.strong(g, font, title.getString(), x + 28, y + 10, Color.TEXT.value());
-        String env = minecraft.hasSingleplayerServer() ? "单人世界" : minecraft.getConnection() == null ? "主菜单" : "多人服务器";
+        String env = tr(minecraft.hasSingleplayerServer() ? "singleplayer"
+                : minecraft.getConnection() == null ? "main_menu" : "multiplayer").getString();
         g.drawString(font, env, right - 36 - font.width(env), y + 10, Color.MUTED.value(), false);
         int inset = CraftingUiTheme.current() == CraftingUiTheme.CLASSIC ? 3 : 1;
         g.fill(split, y + 54, right - inset, panel.bottom() - 51, Color.BACKGROUND.value());
@@ -308,10 +310,10 @@ public final class RSIntegrationConfigScreen extends ConfigCanvas {
         }
         @Override void layout() {
             box = UiRect.centered(logicalWidth, logicalHeight, Math.min(300, logicalWidth-12), 98);
-            addRenderableWidget(new ConfigButton(box.x()+14, box.bottom()-34, box.w()/2-18, 20,
+            addRenderableWidget(new FlatButton(box.x()+14, box.bottom()-34, box.w()/2-18, 20,
                     Component.translatable("gui.cancel"), b -> onClose()));
-            addRenderableWidget(new ConfigButton(box.x()+box.w()/2+4, box.bottom()-34, box.w()/2-18, 20,
-                    tr("discard.confirm"), b -> exit.run())).primary = true;
+            addRenderableWidget(new FlatButton(box.x()+box.w()/2+4, box.bottom()-34, box.w()/2-18, 20,
+                    tr("discard.confirm"), b -> exit.run())).style(FlatButton.Style.PRIMARY);
         }
         @Override void paint(GuiGraphics g,int x,int y,float tick) {
             drawWindowFrame(g, box);
@@ -423,10 +425,10 @@ public final class RSIntegrationConfigScreen extends ConfigCanvas {
             visible = Math.min(lines.size(),(logicalHeight-104)/12);
             top = Math.max(0,Math.min(top,lines.size()-visible));
             box = UiRect.centered(logicalWidth,logicalHeight,w,visible*12+80);
-            addRenderableWidget(new ConfigButton(box.x()+12,box.bottom()-32,86,20,
-                    Component.literal("复制路径"),b -> minecraft.keyboardHandler.setClipboard(entry.path())));
-            addRenderableWidget(new ConfigButton(box.right()-88,box.bottom()-32,76,20,
-                    Component.translatable("gui.done"),b -> onClose())).primary = true;
+            addRenderableWidget(new FlatButton(box.x()+12,box.bottom()-32,86,20,
+                    tr("copy_path"),b -> minecraft.keyboardHandler.setClipboard(entry.path())));
+            addRenderableWidget(new FlatButton(box.right()-88,box.bottom()-32,76,20,
+                    Component.translatable("gui.done"),b -> onClose())).style(FlatButton.Style.PRIMARY);
         }
         @Override public boolean mouseScrolled(double mx,double my,double amount) {
             top = Math.max(0,Math.min(lines.size()-visible,top-(int)Math.signum(amount)*3));
@@ -448,11 +450,11 @@ public final class RSIntegrationConfigScreen extends ConfigCanvas {
     private final class ConfigRow extends ContainerObjectSelectionList.Entry<ConfigRow> {
         private final Option entry;
         private final AbstractWidget editor;
-        private final ConfigButton reset;
+        private final FlatButton reset;
         private final String heading, detail;
         private final List<AbstractWidget> controls;
         private final AbstractWidget extra;
-        private final ConfigButton info;
+        private final FlatButton info;
         private List<FormattedCharSequence> tooltip;
 
         private ConfigRow(Option entry) {
@@ -461,44 +463,43 @@ public final class RSIntegrationConfigScreen extends ConfigCanvas {
             heading = UiDraw.ellipsize(font,entry.displayName(),available);
             detail = UiDraw.ellipsize(font,summary(entry),available);
             if (entry.isBoolean()) {
-                editor = new ToggleButton(0, 0, 32, 18, editorLabel(), () -> Boolean.TRUE.equals(entry.parsed()), button -> {
+                editor = new FlatButton(0, 0, 32, 18, editorLabel(), button -> {
                     entry.setText(String.valueOf(!Boolean.TRUE.equals(entry.parsed())));
                     button.setMessage(editorLabel());
                     updateControls();
                 });
             } else if (entry.parsed() instanceof CraftingUiTheme) {
-                editor = new ConfigButton(0, 0, 99, 18, editorLabel(), button -> {
+                editor = new FlatButton(0, 0, 99, 18, editorLabel(), button -> {
                     CraftingUiTheme theme = (CraftingUiTheme)entry.parsed();
                     entry.setText((hasShiftDown() ? theme.previous() : theme.next()).name());
                     button.setMessage(editorLabel());
                     updateControls();
                 });
             } else if (entry.isList()) {
-                editor = new ConfigButton(0, 0, 99, 18, editorLabel(),
+                editor = new FlatButton(0, 0, 99, 18, editorLabel(),
                         button -> minecraft.setScreen(new ListEditorScreen(entry)));
             } else {
-                EditBox input = new EditBox(font, 0, 0, 89, 11, name(entry));
+                EditBox input = new PlanFlatEditBox(font, 0, 0, 89, 11, name(entry));
                 input.setMaxLength(1024);
-                input.setBordered(false);
                 input.setValue(entry.text());
                 input.setResponder(v -> { entry.setText(v); updateControls(); });
                 editor = input;
             }
             extra = auxiliary();
-            reset = new ConfigButton(0, 0, 18, 18, Component.literal("↺"), button -> {
+            reset = new FlatButton(0, 0, 18, 18, Component.literal("↺"), button -> {
                 entry.resetDefault();
                 if (editor instanceof EditBox input) input.setValue(entry.text());
                 else editor.setMessage(editorLabel());
                 updateControls();
             });
-            info = new ConfigButton(0,0,available+8,34,name(entry),
+            info = new FlatButton(0,0,available+8,34,name(entry),
                     b -> minecraft.setScreen(new DetailsScreen(entry))) {
                 @Override public void renderWidget(GuiGraphics g,int mx,int my,float tick) {
                     if (isFocused()) PlanSurface.line(g,getX(),getY()+32,getX()+getWidth(),getY()+32,Color.ACCENT.value());
                 }
             };
             controls = extra == null ? List.of(info,editor,reset) : List.of(info,editor,extra,reset);
-            reset.icon = PlanControlIcon.UNDO;
+            reset.tool(PlanControlIcon.UNDO);
             reset.setTooltip(Tooltip.create(Component.translatable("controls.reset").append(" · ")
                     .append(tr("default_value", entry.defaultText()))));
         }
@@ -506,7 +507,7 @@ public final class RSIntegrationConfigScreen extends ConfigCanvas {
         private AbstractWidget auxiliary() {
             if (!(editor instanceof EditBox input)) return null;
             if (entry.defaultText().startsWith("#") && entry.defaultText().matches("#([a-fA-F0-9]{6}|[a-fA-F0-9]{8})")) {
-                return new ConfigButton(0,0,18,18,name(entry), b -> minecraft.setScreen(new TintScreen(entry))) {
+                return new FlatButton(0,0,18,18,name(entry), b -> minecraft.setScreen(new TintScreen(entry))) {
                     @Override public void renderWidget(GuiGraphics g, int mx, int my, float tick) {
                         int color = entry.isValid() ? tint(entry.text()) : Color.ERROR.value();
                         PlanSurface.button(g, getX(), getY(), 18, 18, color, WidgetHighlight.visible(this) ? Color.TEXT.value() : Color.NODE_BORDER.value());
@@ -533,7 +534,7 @@ public final class RSIntegrationConfigScreen extends ConfigCanvas {
                     }
                 };
             } catch (NumberFormatException ignored) {
-                // Open-ended and non-numeric Forge ranges retain their text field.
+                // 无界范围和非数值配置仍使用文本框。
                 return null;
             }
         }
@@ -585,6 +586,9 @@ public final class RSIntegrationConfigScreen extends ConfigCanvas {
             } else {
                 editor.setX(editorX);
                 editor.setY(controlY);
+                if (entry.isBoolean() && editor instanceof FlatButton toggle) {
+                    toggle.toggle(Boolean.TRUE.equals(entry.parsed()));
+                }
                 editor.render(g, mouseX, mouseY, partialTick);
             }
             reset.render(g, mouseX, mouseY, partialTick);
@@ -639,13 +643,13 @@ public final class RSIntegrationConfigScreen extends ConfigCanvas {
                     }
                 });
             }
-            addRenderableWidget(new ConfigButton(box.x()+93,box.bottom()-32,76,20,
+            addRenderableWidget(new FlatButton(box.x()+93,box.bottom()-32,76,20,
                     Component.translatable("gui.cancel"),b -> onClose()));
-            addRenderableWidget(new ConfigButton(box.x()+178,box.bottom()-32,76,20,
+            addRenderableWidget(new FlatButton(box.x()+178,box.bottom()-32,76,20,
                     Component.translatable("gui.done"),b -> {
                 entry.setText(prefix+String.format(Locale.ROOT,"%06X",rgb & 0xFFFFFF));
                 onClose();
-            })).primary = true;
+            })).style(FlatButton.Style.PRIMARY);
         }
         @Override void paint(GuiGraphics g,int mx,int my,float tick) {
             drawWindowFrame(g,box);
@@ -660,7 +664,7 @@ public final class RSIntegrationConfigScreen extends ConfigCanvas {
         private final Option entry;
         private UiRect box = UiRect.EMPTY;
         private MultiLineEditBox input;
-        private ConfigButton done;
+        private FlatButton done;
         private String draft;
 
         private ListEditorScreen(Option entry) {
@@ -678,14 +682,14 @@ public final class RSIntegrationConfigScreen extends ConfigCanvas {
             input.setCharacterLimit(262144);
             input.setValue(draft);
             input.setValueListener(v -> { draft = v; validateDraft(); });
-            done = addRenderableWidget(new ConfigButton(box.right() - 150, box.bottom() - 30,
+            done = addRenderableWidget(new FlatButton(box.right() - 150, box.bottom() - 30,
                     64, 20, Component.translatable("gui.done"), button -> {
                         entry.setText(ConfigEditorModel.listInputToJson(draft));
                         minecraft.setScreen(RSIntegrationConfigScreen.this);
                     }));
-            addRenderableWidget(new ConfigButton(box.right() - 78, box.bottom() - 30,
+            addRenderableWidget(new FlatButton(box.right() - 78, box.bottom() - 30,
                     64, 20, Component.translatable("gui.cancel"), button -> onClose()));
-            done.primary = true;
+            done.style(FlatButton.Style.PRIMARY);
             validateDraft();
             setInitialFocus(input);
         }
@@ -717,8 +721,7 @@ public final class RSIntegrationConfigScreen extends ConfigCanvas {
 
         @Override
         protected void renderBackground(GuiGraphics g) {
-            // Vanilla MultiLineEditBox hard-codes white glyphs and caret. Use the darker side
-            // of the active palette for its writing surface, including in light themes.
+            // 原版多行编辑框的文字和光标固定为白色，浅色主题也要选用调色板中较暗的底色。
             int base = Color.BACKGROUND.value();
             if ((base >> 8 & 255) > 115) base = CraftingUiTheme.blend(Color.TEXT.value(), base, 12);
             UiDraw.box(g, new UiRect(getX(), getY(), getWidth(), getHeight()), base, isFocused() ? Color.ACCENT.value() : Color.NODE_BORDER.value());

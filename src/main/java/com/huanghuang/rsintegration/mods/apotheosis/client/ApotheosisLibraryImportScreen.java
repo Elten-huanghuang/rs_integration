@@ -1,11 +1,14 @@
 package com.huanghuang.rsintegration.mods.apotheosis.client;
 
 
-import com.huanghuang.rsintegration.client.widget.WidgetHighlight;
-import com.huanghuang.rsintegration.config.CraftingUiTheme;
-import com.huanghuang.rsintegration.config.PlanUiConfig;
+import com.huanghuang.rsintegration.client.gui.ControlCenterChrome.FlatButton;
+import com.huanghuang.rsintegration.client.ui.UiDepth;
+import com.huanghuang.rsintegration.client.ui.UiDraw;
+import com.huanghuang.rsintegration.client.ui.UiRect;
+import com.huanghuang.rsintegration.client.ui.UiScroll;
+import com.huanghuang.rsintegration.client.ui.UiTextMatch;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
-import com.huanghuang.rsintegration.util.PinyinUtil;
+import com.huanghuang.rsintegration.crafting.ui.PlanFlatEditBox;
 import com.huanghuang.rsintegration.mods.apotheosis.model.ApotheosisLibraryModels.EnchantmentInfo;
 import com.huanghuang.rsintegration.mods.apotheosis.model.ApotheosisLibraryModels.Entry;
 import com.huanghuang.rsintegration.mods.apotheosis.model.ApotheosisLibraryModels.EntryStatus;
@@ -16,18 +19,22 @@ import com.huanghuang.rsintegration.mods.apotheosis.network.ApotheosisLibrarySca
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.crafting.ui.PlanGraphics;
 import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
+import com.huanghuang.rsintegration.util.SharedText;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraftforge.client.event.ScreenEvent;
+
+import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -47,44 +54,38 @@ public final class ApotheosisLibraryImportScreen {
     private final List<Button> buttons = new ArrayList<>();
     private PlanGraphics canvas;
     private boolean validOnly;
-    private int availableCount, selectedCount, summaryOffset;
+    private int availableCount, selectedCount;
     private PanelButton readyButton, allButton;
-    private final net.minecraft.world.item.ItemStack shelf =
-            new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.BOOKSHELF);
+    private final ItemStack shelf =
+            new ItemStack(Items.BOOKSHELF);
 
     private final AbstractContainerScreen<?> owner;
     private final AtomicBoolean pending = new AtomicBoolean(false);
     private final List<Entry> allEntries = new ArrayList<>();
     private final List<Entry> displayEntries = new ArrayList<>();
     private final Set<Integer> selectedIds = new HashSet<>();
-    private EditBox search;
+    private PlanFlatEditBox search;
     private Button importFiltered;
     private Button importAll;
     private int panelLeft;
     private int panelTop;
-    private int scrollOffset;
+    private final UiScroll entriesScroll = new UiScroll();
+    private final UiScroll summaryScroll = new UiScroll();
     private boolean open;
-    // Forge also registers each input listener as a host widget. Paint it only in our Post layer.
+    // Forge 会把输入监听器也注册为宿主控件，统一留到后置阶段绘制。
     private boolean paintingPanel;
 
-    private final class PanelButton extends Button {
+    private final class PanelButton extends FlatButton {
         PanelButton(int x, int width, Component text, OnPress press) {
-            super(x, panelTop + panelHeight - 26, width, 20, text, press, DEFAULT_NARRATION);
+            super(x, panelTop + panelHeight - 26, width, 20, text, press);
             buttons.add(this);
         }
 
         @Override public void renderWidget(GuiGraphics g, int mx, int my, float pt) {
             if (!paintingPanel) return;
-            boolean prime = this == importFiltered && active;
-            boolean tab = this == (validOnly ? readyButton : allButton);
-            int fill = prime ? Color.PRIMARY.value() : tab ? Color.SELECTED.value() : WidgetHighlight.visible(this) && active ? Color.HOVER.value() : Color.BUTTON.value();
-            boolean vanilla = !tab && CraftingUiTheme.current() == CraftingUiTheme.CLASSIC;
-            if (vanilla) PlanSurface.nativeButton(g, getX(), getY(), width, height, WidgetHighlight.visible(this), active);
-            else PlanSurface.button(g, getX(), getY(), width, height, fill, prime ? Color.PRIMARY_BORDER.value() : tab ? Color.ACTIVE_BORDER.value() : Color.BORDER.value());
-            var font = Minecraft.getInstance().font;
-            String label = ellipsize(font, getMessage().getString(), width - 6);
-            g.drawString(font, label, getX() + (width - font.width(label)) / 2, getY() + 6,
-                    vanilla ? (active ? 0xFFFFFFFF : 0xFFA0A0A0) : !active ? Color.DISABLED.value() : prime ? PlanUiConfig.primaryText() : tab ? Color.ACCENT.value() : Color.TEXT.value(), vanilla);
+            style(this == importFiltered ? Style.PRIMARY
+                    : this == (validOnly ? readyButton : allButton) ? Style.SELECTED : Style.NORMAL);
+            super.renderWidget(g, mx, my, pt);
         }
     }
 
@@ -107,11 +108,11 @@ public final class ApotheosisLibraryImportScreen {
 
     public void init(ScreenEvent.Init.Post event) {
         String query = search == null ? "" : search.getValue();
-        int row = scrollOffset;
+        int row = entriesScroll.offset();
         buttons.clear();
         buildWidgets();
         search.setValue(query);
-        scrollOffset = Math.min(row, Math.max(0, displayEntries.size() - visibleRows));
+        entriesScroll.setOffset(row);
         event.addListener(search);
         buttons.forEach(event::addListener);
     }
@@ -119,21 +120,15 @@ public final class ApotheosisLibraryImportScreen {
     private void buildWidgets() {
         updateBounds();
         Font font = Minecraft.getInstance().font;
-        search = new EditBox(font, panelLeft + 12, panelTop + 33, listWidth - 132, 12,
+        search = new PlanFlatEditBox(font, panelLeft + 12, panelTop + 33, listWidth - 132, 12,
                 Component.translatable("rsi.apotheosis.library.search")) {
             @Override public void renderWidget(GuiGraphics g, int mx, int my, float pt) {
                 if (!paintingPanel) return;
                 setTextColor(Color.TEXT.value());
-                if (getValue().isEmpty() && !isFocused()) {
-                    Font labelFont = Minecraft.getInstance().font;
-                    g.drawString(labelFont, ellipsize(labelFont, getMessage().getString(), getWidth()),
-                            getX(), getY(), Color.MUTED.value(), false);
-                } else {
-                    super.renderWidget(g, mx, my, pt);
-                }
+                super.renderWidget(g, mx, my, pt);
             }
         };
-        search.setBordered(false);
+        search.setHint(search.getMessage());
         search.setMaxLength(64);
         search.setResponder(ignored -> refreshDisplay());
         allButton = new PanelButton(panelLeft + listWidth - 112, 43, Component.translatable("rsi.common.all"),
@@ -149,7 +144,7 @@ public final class ApotheosisLibraryImportScreen {
         var close = new PanelButton(panelLeft + panelWidth - 26, 18, Component.literal("×"), b -> close());
         close.setY(panelTop + 4);
         new PanelButton(panelLeft + panelWidth - 88, 58,
-                com.huanghuang.rsintegration.util.SharedText.REFRESH.text(), b -> requestScan()).setY(panelTop + 4);
+                SharedText.REFRESH.text(), b -> requestScan()).setY(panelTop + 4);
         importFiltered = new PanelButton(panelLeft + panelWidth - 100, 92,
                 Component.translatable("rsi.apotheosis.library.import_selected"),
                 button -> doImport(selectedIdsFor(displayEntries)));
@@ -169,17 +164,17 @@ public final class ApotheosisLibraryImportScreen {
     boolean keyPressed(int key, int scan, int modifiers) {
         if (!open) return false;
         focusShortcut = false;
-        if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) {
+        if (key == GLFW.GLFW_KEY_ESCAPE) {
             close();
             return true;
         }
-        if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_SLASH && !search.isFocused()) {
+        if (key == GLFW.GLFW_KEY_SLASH && !search.isFocused()) {
             owner.setFocused(search);
             search.setFocused(true);
             focusShortcut = true;
             return true;
         }
-        if (search.isFocused() && key != org.lwjgl.glfw.GLFW.GLFW_KEY_TAB) {
+        if (search.isFocused() && key != GLFW.GLFW_KEY_TAB) {
             search.keyPressed(key, scan, modifiers);
             return true;
         }
@@ -285,7 +280,7 @@ public final class ApotheosisLibraryImportScreen {
                 Math.min(bottom - 30, listTop + visibleRows * ROW_H));
         try {
             for (int row = 0; row < visibleRows; row++) {
-                int index = scrollOffset + row;
+                int index = entriesScroll.offset() + row;
                 if (index >= displayEntries.size()) break;
                 drawEntry(graphics, displayEntries.get(index), panelLeft + 8, listTop + row * ROW_H);
             }
@@ -298,7 +293,7 @@ public final class ApotheosisLibraryImportScreen {
         if (listWidth < panelWidth) renderSummary(graphics, font);
         if (displayEntries.size() > visibleRows) {
             int h = visibleRows * ROW_H - 3, thumb = Math.max(10, h * visibleRows / displayEntries.size());
-            int y = listTop + (h - thumb) * scrollOffset / (displayEntries.size() - visibleRows);
+            int y = entriesScroll.thumbY(listTop, h, thumb);
             graphics.fill(panelLeft + listWidth - 4, y, panelLeft + listWidth - 2, y + thumb, Color.ACCENT.value());
         }
         renderEntryTooltip(graphics, mouseX, mouseY, listTop);
@@ -313,14 +308,14 @@ public final class ApotheosisLibraryImportScreen {
         PlanSurface.button(g, x, y, w, 28, Color.SELECTED.value(), Color.ACTIVE_BORDER.value());
         g.renderItem(shelf, x + 5, y + 6);
         String text = Component.translatable("rsi.apotheosis.library.import_selected").getString() + " · " + selectedCount;
-        g.drawString(font, ellipsize(font, text, w - 30), x + 25, y + 10, Color.TEXT.value(), false);
-        for (int i = 0; i < summaryRows() && i + summaryOffset < chosen.size(); i++) {
-            Entry e = chosen.get(i + summaryOffset);
+        g.drawString(font, UiDraw.ellipsize(font, text, w - 30), x + 25, y + 10, Color.TEXT.value(), false);
+        for (int i = 0; i < summaryRows() && i + summaryScroll.offset() < chosen.size(); i++) {
+            Entry e = chosen.get(i + summaryScroll.offset());
             int ry = panelTop + 60 + i * 21;
             g.renderItem(e.stack(), x + 1, ry + 1);
             String count = "×" + e.count() + "  ×";
             int right = x + w - 3 - font.width(count);
-            g.drawString(font, ellipsize(font, entryTitle(e).getString(), right - x - 22),
+            g.drawString(font, UiDraw.ellipsize(font, entryTitle(e).getString(), right - x - 22),
                     x + 19, ry + 5, Color.TEXT.value(), false);
             g.drawString(font, count, right, ry + 5, Color.ACCENT.value(), false);
         }
@@ -342,7 +337,7 @@ public final class ApotheosisLibraryImportScreen {
         int countWidth = font.width(count);
         int textX = x + 25;
         int available = Math.max(20, right - textX - countWidth - 6);
-        String name = ellipsize(font, title.getString(), available);
+        String name = UiDraw.ellipsize(font, title.getString(), available);
         graphics.drawString(font, name, textX, y + 3,
                 entry.status() == EntryStatus.IMPORTABLE ? Color.TEXT.value() : Color.MUTED.value(), false);
         graphics.drawString(font, count, right - countWidth - 3, y + 3, Color.ACCENT.value(), false);
@@ -351,14 +346,14 @@ public final class ApotheosisLibraryImportScreen {
                 ? Component.translatable("rsi.apotheosis.library.entry.ready")
                 : Component.translatable("rsi.apotheosis.library.status."
                 + entry.status().name().toLowerCase(Locale.ROOT));
-        graphics.drawString(font, ellipsize(font, detail.getString(), right - textX - 4),
+        graphics.drawString(font, UiDraw.ellipsize(font, detail.getString(), right - textX - 4),
                 textX, y + 14, entry.status() == EntryStatus.IMPORTABLE ? Color.READY.value() : Color.WARNING.value(), false);
     }
 
     private void renderEntryTooltip(GuiGraphics graphics, int mouseX, int mouseY, int listTop) {
         if (mouseX < panelLeft + 8 || mouseX >= panelLeft + listWidth - 8
                 || mouseY < listTop || mouseY >= listTop + visibleRows * ROW_H || (mouseY - listTop) % ROW_H >= ROW_H - 3) return;
-        int index = scrollOffset + (mouseY - listTop) / ROW_H;
+        int index = entriesScroll.offset() + (mouseY - listTop) / ROW_H;
         if (index < 0 || index >= displayEntries.size()) return;
         Entry entry = displayEntries.get(index);
         List<Component> tooltip = new ArrayList<>();
@@ -369,16 +364,14 @@ public final class ApotheosisLibraryImportScreen {
             tooltip.add(Component.translatable("rsi.apotheosis.library.status."
                     + entry.status().name().toLowerCase(Locale.ROOT)).withStyle(ChatFormatting.YELLOW));
         }
-        PlanGraphics.renderLayer(graphics, com.huanghuang.rsintegration.client.ui.UiDepth.ABOVE_ITEMS,
+        PlanGraphics.renderLayer(graphics, UiDepth.ABOVE_ITEMS,
                 () -> graphics.renderTooltip(Minecraft.getInstance().font, tooltip, Optional.empty(), mouseX, mouseY));
     }
 
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (!open || mouseX < panelLeft || mouseX >= panelLeft + panelWidth ||
-                mouseY < panelTop || mouseY >= panelTop + panelHeight) return false;
+        if (!open || !new UiRect(panelLeft, panelTop, panelWidth, panelHeight).contains(mouseX, mouseY)) return false;
         if (button != 0) return true;
-        if (mouseX >= panelLeft + 8 && mouseX < panelLeft + listWidth - 116 &&
-                mouseY >= panelTop + 27 && mouseY < panelTop + 47) {
+        if (new UiRect(panelLeft + 8, panelTop + 27, listWidth - 124, 20).contains(mouseX, mouseY)) {
             owner.setFocused(search);
             search.setFocused(true);
             search.onClick(mouseX, mouseY);
@@ -388,7 +381,7 @@ public final class ApotheosisLibraryImportScreen {
         for (var b : buttons) if (b.mouseClicked(mouseX, mouseY, button)) return true;
         if (mouseX >= panelLeft + listWidth) {
             int ry = (int) mouseY - panelTop - 60;
-            int index = summaryOffset + ry / 21;
+            int index = summaryScroll.offset() + ry / 21;
             if (ry >= 0 && ry / 21 < summaryRows() && index < chosen.size()) {
                 selectedIds.remove(chosen.get(index).id());
                 updateWidgetState();
@@ -399,7 +392,7 @@ public final class ApotheosisLibraryImportScreen {
         if (mouseX < panelLeft + 8 || mouseX >= panelLeft + listWidth - 8
                 || mouseY < listTop || mouseY >= listTop + visibleRows * ROW_H
                 || (mouseY - listTop) % ROW_H >= ROW_H - 3) return true;
-        int index = scrollOffset + (int) ((mouseY - listTop) / ROW_H);
+        int index = entriesScroll.offset() + (int) ((mouseY - listTop) / ROW_H);
         if (index < 0 || index >= displayEntries.size()) return true;
         Entry entry = displayEntries.get(index);
         if (entry.status() == EntryStatus.IMPORTABLE) {
@@ -409,14 +402,12 @@ public final class ApotheosisLibraryImportScreen {
         return true;
     }
     public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
-        if (!open || mouseX < panelLeft || mouseX >= panelLeft + panelWidth
-                || mouseY < panelTop || mouseY >= panelTop + panelHeight) return false;
+        if (!open || !new UiRect(panelLeft, panelTop, panelWidth, panelHeight).contains(mouseX, mouseY)) return false;
         if (mouseX >= panelLeft + listWidth) {
-            summaryOffset = Math.max(0, Math.min(chosen.size() - summaryRows(), summaryOffset - (int) Math.signum(delta)));
-            return true;
+            summaryScroll.wheel(Math.signum(delta), 1);
+        } else {
+            entriesScroll.wheel(Math.signum(delta), 1);
         }
-        int max = Math.max(0, displayEntries.size() - visibleRows);
-        scrollOffset = Math.max(0, Math.min(max, scrollOffset - (int) Math.signum(delta)));
         return true;
     }
 
@@ -447,13 +438,14 @@ public final class ApotheosisLibraryImportScreen {
 
     private void refreshDisplay() {
         if (search == null) return;
-        String query = search.getValue().trim().toLowerCase(Locale.ROOT);
+        var terms = UiTextMatch.splitTerms(search.getValue());
         displayEntries.clear();
         for (Entry entry : allEntries) {
             if (validOnly && entry.status() != EntryStatus.IMPORTABLE) continue;
-            if (query.isEmpty() || searchableText(entry).contains(query)) displayEntries.add(entry);
+            if (terms.isEmpty() || UiTextMatch.matchesAllTerms(terms, searchableText(entry))) displayEntries.add(entry);
         }
-        scrollOffset = 0;
+        entriesScroll.setExtent(displayEntries.size(), visibleRows);
+        entriesScroll.reset();
         updateWidgetState();
     }
 
@@ -462,8 +454,6 @@ public final class ApotheosisLibraryImportScreen {
         for (EnchantmentInfo info : entry.enchantments()) {
             String localized = Component.translatable(info.translationKey()).getString().toLowerCase(Locale.ROOT);
             text.append(' ').append(localized)
-                    .append(' ').append(PinyinUtil.toPinyin(localized))
-                    .append(' ').append(PinyinUtil.toPinyinInitials(localized))
                     .append(' ').append(info.id())
                     .append(' ').append(info.id().getPath())
                     .append(' ').append(info.translationKey())
@@ -502,12 +492,6 @@ public final class ApotheosisLibraryImportScreen {
         };
     }
 
-    private static String ellipsize(Font font, String text, int width) {
-        if (font.width(text) <= width) return text;
-        String suffix = "...";
-        return font.plainSubstrByWidth(text, Math.max(0, width - font.width(suffix))) + suffix;
-    }
-
     private void updateWidgetState() {
         if (search == null) return;
         search.visible = open;
@@ -525,7 +509,7 @@ public final class ApotheosisLibraryImportScreen {
             selectedCount += entry.count();
             chosen.add(entry);
         }
-        summaryOffset = Math.max(0, Math.min(chosen.size() - summaryRows(), summaryOffset));
+        summaryScroll.setExtent(chosen.size(), summaryRows());
         boolean ready = open && !pending.get() && scanContext != null && scanContext.snapshotId() > 0;
         importFiltered.active = ready && selectedCount > 0;
         importAll.active = ready && availableCount > 0;

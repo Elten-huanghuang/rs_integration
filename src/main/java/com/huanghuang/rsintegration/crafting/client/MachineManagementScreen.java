@@ -278,8 +278,7 @@ public final class MachineManagementScreen extends ControlCenterScreen {
 
     private void refreshMachines() {
         List<BindingInfo> current = MachineTabHandler.getAllBoundMachinesForManagement();
-        // All three lists are immutable and replaced independently. A change in any one
-        // can affect the filtered rows even when no bindings were added or removed.
+        // 三份不可变列表分别更新，即使绑定数量没变，筛选结果也可能变化。
         List<?> nextFavorites = MachinePreferenceClient.favorites();
         List<?> nextBlocked = MachinePreferenceClient.blockedSnapshot();
         if (current == snapshot && nextFavorites == favorites && nextBlocked == blockedSnapshot) return;
@@ -294,8 +293,7 @@ public final class MachineManagementScreen extends ControlCenterScreen {
         machines.sort(Comparator.comparing(this::displayName, String.CASE_INSENSITIVE_ORDER)
                 .thenComparing(i -> i.dim().toString()).thenComparing(i -> i.pos().asLong()));
         refilter();
-        // A rename can move the card between pages. Wait for an authoritative
-        // binding refresh before following its stable endpoint in the new order.
+        // 重命名可能使卡片换页，等服务端刷新后再按稳定的端点标识定位。
         if (pendingRename != null && pendingRename.before() != current) {
             BindingInfo old = pendingRename.machine();
             pendingRename = null;

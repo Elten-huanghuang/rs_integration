@@ -25,7 +25,7 @@ public interface MonitorMaterialCell {
     List<Component> tooltip();
     void draw(GuiGraphics graphics, int x, int y, int width, int height);
 
-    /** Build icons and exact tooltips only for rows that enter the viewport. */
+    /** 仅为可见行生成图标和精确提示。 */
     final class Rows extends AbstractList<MonitorMaterialCell> {
         private final CraftMaterialView view;
         private final MonitorMaterialCell[] cache;
@@ -124,7 +124,7 @@ public interface MonitorMaterialCell {
             int slotX = iconX - iconInset;
             int slotY = y + (height - slotSize) / 2;
             if (!(graphics instanceof PlanGraphics)) {
-                // The legacy renderer shares the card background. Keep only a subtle edge.
+                // 旧版渲染器共用卡片背景，这里只补边线。
                 int edge = PlanUiDraw.withAlpha(Color.BORDER.value(), 0x30);
                 graphics.fill(slotX, slotY, slotX + slotSize, slotY + 1, edge);
                 graphics.fill(slotX + 1, slotY + slotSize - 1, slotX + slotSize, slotY + slotSize, edge);

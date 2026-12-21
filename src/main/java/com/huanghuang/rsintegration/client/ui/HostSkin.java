@@ -5,7 +5,7 @@ import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
 import net.minecraft.client.gui.GuiGraphics;
 
-/** Additions outside a container use its pixel grid without drawing over the host. */
+/** 容器外的附加控件沿用宿主的像素网格，避开容器内容。 */
 public final class HostSkin {
     private HostSkin() {}
 

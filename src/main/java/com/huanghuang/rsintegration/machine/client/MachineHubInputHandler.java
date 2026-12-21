@@ -61,11 +61,9 @@ public final class MachineHubInputHandler {
         int favoriteIndex = MachineHub.getFavoriteHoveredIndex();
         if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT
                 && favoriteIndex >= 0 && favoriteIndex < MachineHub.getMachines().size()) {
-            // Favorites are currently an RS Grid/side-panel feature. Do not
-            // load that client class on BD-only installations: it has a hard
-            // GridScreen reference and would crash with NoClassDefFoundError.
+            // RS 通过偏好服务同步收藏，单独安装 BD 时仍使用本地收藏。
             if (ModList.get().isLoaded("refinedstorage")) {
-                MachineFavoritesClient.requestToggle(
+                MachinePreferenceClient.requestFavoriteToggle(
                         MachineHub.getMachines().get(favoriteIndex));
             } else {
                 MachineHub.toggleLocalFavorite(MachineHub.getMachines().get(favoriteIndex));

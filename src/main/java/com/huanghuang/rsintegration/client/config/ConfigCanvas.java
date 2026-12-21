@@ -5,7 +5,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
-/** Keep widget bounds, scroll clipping and input in the same coordinate space. */
+/** 控件、滚动裁剪和鼠标输入共用同一坐标系。 */
 abstract class ConfigCanvas extends Screen {
     private float ratio;
     private PlanGraphics layer;

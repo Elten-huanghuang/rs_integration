@@ -10,7 +10,7 @@ import net.minecraft.util.FormattedCharSequence;
 import javax.annotation.Nullable;
 import java.util.function.Consumer;
 
-/** One isolated GUI coordinate space for the preview, including the monitor's embedded screen. */
+/** 合成预览使用独立的 GUI 坐标系，包括嵌入监控的预览页。 */
 public final class PlanGraphics extends GuiGraphics {
     private final float scale;
     private final float pixels;
@@ -19,14 +19,13 @@ public final class PlanGraphics extends GuiGraphics {
     private boolean batching;
 
     public static float scaleFor(int width, int height, double guiScale) {
-        // Respect the game's scale while keeping enough workspace to read a 4-level recipe.
-        // One GUI unit is close to 2 CSS pixels on the reference design.
+        // 跟随游戏缩放，同时为四层配方保留可读空间。
         double target = guiScale <= 1 ? 1.55 : 1.96 + (guiScale - 2) * .39;
         double limit = Math.min(width / 540.0, height / 340.0);
         return (float) Math.max(1.0 / guiScale, Math.min(limit, target / guiScale));
     }
 
-    /** MouseHandler uses the rounded GUI width but the orthographic projection is fractional. */
+    /** 鼠标使用取整后的 GUI 宽度，正交投影则保留小数。 */
     public static double mapMouse(double position, int physical, int logical, double guiScale, float ratio) {
         if (physical <= 0 || logical <= 0 || guiScale <= 0 || ratio <= 0) return position;
         return position * physical / (logical * guiScale * ratio);
@@ -44,7 +43,7 @@ public final class PlanGraphics extends GuiGraphics {
         var w = mc.getWindow();
         double raw = horizontal ? mc.mouseHandler.xpos() * w.getGuiScaledWidth() / w.getScreenWidth()
                 : mc.mouseHandler.ypos() * w.getGuiScaledHeight() / w.getScreenHeight();
-        // Honor coordinates supplied by an embedding screen and hidden-cursor sentinels.
+        // 保留宿主传入的坐标和隐藏鼠标时的特殊值。
         double actual = pos >= 0 && (int) Math.floor(raw) == pos ? raw : pos;
         return (int) Math.floor(pointer(actual, horizontal));
     }
@@ -84,7 +83,7 @@ public final class PlanGraphics extends GuiGraphics {
         }
     }
 
-    /** Finish the underlying item batch and keep the whole overlay, including widgets, above its depth. */
+    /** 先提交底层物品，再将浮层及控件整体抬到物品上方。 */
     public static void renderLayer(GuiGraphics g, int depth, Runnable draw) {
         g.flush();
         g.pose().pushPose();
@@ -97,8 +96,7 @@ public final class PlanGraphics extends GuiGraphics {
         }
     }
 
-    // Vanilla's managed flag isn't re-entrant. Keep the outer batch until a scissor, blit
-    // or an item renderer needs to drain it. Smaller helpers may safely request nested batches.
+    // 原版批处理标记不支持重入，嵌套绘制沿用外层批次，裁剪、贴图或绘制物品时再提交。
     @Override public void drawManaged(Runnable draw) {
         if (batching) draw.run();
         else super.drawManaged(draw);
@@ -114,8 +112,7 @@ public final class PlanGraphics extends GuiGraphics {
                 Math.round(endX * scale), Math.round(endY * scale));
     }
 
-    // EditBox requests a shadow even on dark ink. Keep it for bright overlays
-    // (including item counts) without doubling the strokes of dark letters.
+    // 仅为浅色文字和物品数量保留阴影，避免深色输入文字出现重影。
     static boolean textShadow(int ink, boolean requested) {
         return requested && CraftingUiTheme.isLightColor(ink);
     }

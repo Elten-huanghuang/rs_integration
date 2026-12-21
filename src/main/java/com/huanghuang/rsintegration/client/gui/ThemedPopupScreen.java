@@ -67,7 +67,7 @@ public abstract class ThemedPopupScreen extends Screen {
     @Override
     public final void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         PlanUiConfig.withScopedColors(CraftingThemeButton.scopeFor(target), () -> {
-            // Native widget coordinates stay in GUI units. Reuse one managed batch per popup.
+            // 控件使用原版 GUI 坐标，同一弹窗共用一个绘制批次。
             if (popupGraphics == null || !popupGraphics.matches(graphics, 1, width, height)) {
                 popupGraphics = new PlanGraphics(graphics, 1, width, height);
             }

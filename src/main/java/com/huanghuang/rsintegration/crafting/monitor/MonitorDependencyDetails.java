@@ -35,7 +35,7 @@ public final class MonitorDependencyDetails {
 
     public NodeProgress node(int id) { return nodes.get(id); }
 
-    /** Only follow an actual output or a server-reported waiting input, never guess from recipe IDs. */
+    /** 仅追踪实际产物和服务端报告的待用输入，不能通过配方 ID 推断。 */
     int stepForMaterial(ItemStack stack) {
         if (stack.isEmpty()) return -1;
         var key = MaterialKey.of(stack);

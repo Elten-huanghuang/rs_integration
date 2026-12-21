@@ -7,7 +7,6 @@ import com.huanghuang.rsintegration.client.gui.style.ListScrollState;
 import com.huanghuang.rsintegration.client.gui.style.ScrollBarStyle;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.ui.PlanControlIcon;
-import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
 import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
 import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceChrome;
 import net.minecraft.client.Minecraft;

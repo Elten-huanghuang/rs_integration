@@ -210,7 +210,7 @@ public final class CraftFailureScreen extends ControlCenterScreen {
         clampScroll();
     }
 
-    // This page also runs inside the RS monitor. Keep confirmation within its menu.
+    // 该页面也会嵌入 RS 监控，确认时保留宿主菜单。
     public boolean isConfirming() { return confirming; }
 
     private void confirm(boolean open) {
@@ -328,7 +328,7 @@ public final class CraftFailureScreen extends ControlCenterScreen {
 
     @Override
     public void tick() {
-        // The monitor ticks embedded pages even though they are not Minecraft.screen.
+        // 嵌入页即使不是当前顶层界面，也由监控逐刻更新。
         if (refreshExport) rebuildWidgets();
     }
 

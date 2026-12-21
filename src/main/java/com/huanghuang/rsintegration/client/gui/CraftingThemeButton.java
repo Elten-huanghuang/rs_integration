@@ -5,7 +5,10 @@ import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.config.PlanUiConfig;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
+import com.huanghuang.rsintegration.crafting.ui.PlanControlIcon;
+import com.huanghuang.rsintegration.crafting.ui.PlanGraphics;
 import com.huanghuang.rsintegration.crafting.ui.PlanScreenHost;
+import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
 import com.huanghuang.rsintegration.crafting.ui.PlanTooltips;
 import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
 import com.huanghuang.rsintegration.client.gui.style.UiBackgroundTarget;
@@ -111,7 +114,7 @@ public final class CraftingThemeButton extends Button {
         updateState();
     }
 
-    /** Kept for callers built against the previous monitor integration. */
+    /** 兼容旧版监控界面的调用。 */
     public void enableCenterPalette() {
         updateState();
     }
@@ -365,11 +368,11 @@ public final class CraftingThemeButton extends Button {
     @Override
     protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         updateState();
-        if (graphics instanceof com.huanghuang.rsintegration.crafting.ui.PlanGraphics) {
+        if (graphics instanceof PlanGraphics) {
             boolean classic = scope == CraftingUiTheme.Scope.TREE && CraftingUiTheme.current() == CraftingUiTheme.CLASSIC;
-            if (classic) com.huanghuang.rsintegration.crafting.ui.PlanSurface.nativeButton(
+            if (classic) PlanSurface.nativeButton(
                     graphics, getX(), getY(), width, height, open || WidgetHighlight.visible(this), active);
-            com.huanghuang.rsintegration.crafting.ui.PlanControlIcon.PALETTE.paint(
+            PlanControlIcon.PALETTE.paint(
                     graphics, getX() + width / 2, getY() + height / 2, 11,
                     classic ? 0xFFFFFFFF : (open || WidgetHighlight.visible(this) ? Color.ACCENT : Color.MUTED).value());
             return;

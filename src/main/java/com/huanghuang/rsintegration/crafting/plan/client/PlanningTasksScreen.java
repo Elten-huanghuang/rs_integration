@@ -126,7 +126,7 @@ public final class PlanningTasksScreen extends ControlCenterScreen {
         for (CraftProgressSnapshot s : CraftProgressTracker.taskSnapshots()) {
             if (layout != null && network != null && !network.equals(CraftProgressTracker.network(s.craftId()))) continue;
             boolean failed = s.result() == CraftProgressSnapshot.Result.FAILED;
-            // The Moonlight monitor lists completed tasks too, until they expire.
+            // 月夜监控保留已完成的任务，直到任务过期。
             if (layout != null || !s.isTerminal() || failed) monitorCount++;
             monitorFailed |= failed;
         }
@@ -188,7 +188,7 @@ public final class PlanningTasksScreen extends ControlCenterScreen {
         cachedRows.keySet().retainAll(completed.keySet());
         completed.forEach((id, plan) -> {
             if (plan == null || (network != null && !network.equals(plan.storageReference()))) return;
-            // Completed snapshots can carry very large trees. Recalculate issues only on a new revision.
+            // 完成快照可能包含大型合成树，仅在版本变化时重算异常。
             CachedRow old = cachedRows.get(id);
             if (old != null && old.plan() == plan) {
                 result.put(id, old.row());

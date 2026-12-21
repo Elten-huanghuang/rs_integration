@@ -135,7 +135,7 @@ public final class PlanTreeNode {
         return step != null && productionAmount > 0L ? productionAmount : amount;
     }
 
-    /** Display candidates from both graph and older flat plans without changing SelectedPath defaults. */
+    /** 同时展示图计划和旧版平面计划的候选项，保留 SelectedPath 的默认选择。 */
     boolean listsRecipeChoices() {
         return !referenceOnly && (recipeOptions.size() > 1
                 || step != null && (step.hasOrSiblings() || !step.alternatives().isEmpty()));

@@ -25,6 +25,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraftforge.client.event.ScreenEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.registries.ForgeRegistries;
 import com.huanghuang.rsintegration.config.ClientSyncedConfig;
@@ -91,7 +92,7 @@ public final class ApotheosisLibraryClientEvents {
         }
     }
 
-    @SubscribeEvent(priority = net.minecraftforge.eventbus.api.EventPriority.HIGHEST)
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onKeyPressed(ScreenEvent.KeyPressed.Pre event) {
         if (panel != null && event.getScreen() instanceof AbstractContainerScreen<?> screen
                 && panel.owns(screen) && panel.keyPressed(event.getKeyCode(), event.getScanCode(), event.getModifiers())) {
@@ -99,7 +100,7 @@ public final class ApotheosisLibraryClientEvents {
         }
     }
 
-    @SubscribeEvent(priority = net.minecraftforge.eventbus.api.EventPriority.HIGHEST)
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onType(ScreenEvent.CharacterTyped.Pre event) {
         if (panel != null && event.getScreen() instanceof AbstractContainerScreen<?> screen
                 && panel.owns(screen) && panel.type(event.getCodePoint(), event.getModifiers())) {
@@ -107,7 +108,7 @@ public final class ApotheosisLibraryClientEvents {
         }
     }
 
-    @SubscribeEvent(priority = net.minecraftforge.eventbus.api.EventPriority.HIGHEST)
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onMousePressed(ScreenEvent.MouseButtonPressed.Pre event) {
         if (panel != null && event.getScreen() instanceof AbstractContainerScreen<?> screen
                 && panel.owns(screen) && panel.mouseClicked(event.getMouseX(), event.getMouseY(), event.getButton())) {

@@ -64,7 +64,7 @@ public class ResonanceBackpackContainer extends AbstractContainerMenu implements
     static final int GRID_TOP = 66;
 
     private void layoutSlots(Inventory playerInv, boolean serverSide) {
-        // Keep wire indices unchanged: disk 0..35, inventory 36..62, hotbar 63..71.
+        // 保留协议槽位编号：磁盘 0～35，背包 36～62，快捷栏 63～71。
         for (int side = 0; side < 2; side++) {
             for (int i = 0; i < DISK_SLOTS; i++) {
                 int x = classicGrid ? 8 + side * CLASSIC_COLUMN + (i % 9) * 18 : GRID_LEFT + side * COLUMN_WIDTH + (i % 9) * 22;

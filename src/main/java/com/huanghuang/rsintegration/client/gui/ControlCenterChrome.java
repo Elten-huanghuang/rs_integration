@@ -1,4 +1,5 @@
 package com.huanghuang.rsintegration.client.gui;
+import com.huanghuang.rsintegration.client.ui.UiTextMatch;
 import com.huanghuang.rsintegration.client.widget.WidgetHighlight;
 import com.huanghuang.rsintegration.client.ui.UiDraw;
 import com.huanghuang.rsintegration.client.gui.style.CraftingGlassBackground;
@@ -6,6 +7,7 @@ import com.huanghuang.rsintegration.client.gui.style.CraftingThemeDecoration;
 
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
+import com.huanghuang.rsintegration.config.PlanUiConfig;
 import com.huanghuang.rsintegration.crafting.plan.client.CraftingPlanScreen;
 import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
 import com.huanghuang.rsintegration.crafting.ui.PlanMoonArt;
@@ -16,8 +18,8 @@ import com.huanghuang.rsintegration.client.gui.style.UiBackgroundRenderer;
 import com.huanghuang.rsintegration.client.gui.style.TargetBanner;
 import com.huanghuang.rsintegration.client.gui.style.UiBackgroundTarget;
 import com.huanghuang.rsintegration.util.ModIds;
-import com.huanghuang.rsintegration.util.PinyinUtil;
 import net.minecraft.ChatFormatting;
+import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -31,7 +33,6 @@ import net.minecraftforge.fml.ModList;
 
 import javax.annotation.Nullable;
 import java.util.List;
-import java.util.Locale;
 import java.util.function.IntSupplier;
 import java.util.function.BooleanSupplier;
 
@@ -113,7 +114,7 @@ public final class ControlCenterChrome {
                 stacked ? returnX - 6 : wellX, returnX, returnWidth, themeX, closeX);
     }
 
-    /** Only the workspace owns the help and expand controls. Native container tabs keep their offsets. */
+    /** 帮助和展开按钮仅用于工作区，原版容器页签保留原偏移。 */
     public static NavLayout centerHeader(int x, int y, int w) {
         int close = x + w - 27, theme = close - 42;
         int backWidth = w < 608 ? 20 : 44;
@@ -132,7 +133,7 @@ public final class ControlCenterChrome {
         g.fill(toolsX, panelY + 10, toolsX + 1, panelY + 26, divider);
     }
 
-    /** Automatic banners keep the underlying theme card unless the theme supplies artwork. */
+    /** 自动横幅在主题未提供插图时沿用主题卡片。 */
     public static boolean hasBannerArt() {
         return CraftingUiTheme.current() == CraftingUiTheme.MOONLIGHT
                 || TargetBanner.forTarget(UiBackgroundTarget.CONTROL_CENTER).saved().mode() != TargetBanner.Mode.AUTO;
@@ -145,7 +146,7 @@ public final class ControlCenterChrome {
         if (hasBannerArt()) PlanMoonArt.banner(g, x, y, width, height, UiBackgroundTarget.CONTROL_CENTER);
     }
 
-    /** Page counts and status belong to the active tab, list and its tooltip. */
+    /** 页数和状态由当前页签、列表和提示框展示。 */
     public static void drawCenterTitle(GuiGraphics g, Font font, int x, int y, int right) {
         if (g instanceof PlanGraphics) {
             CenterLook.title(g, font, x, y, right);
@@ -341,31 +342,7 @@ public final class ControlCenterChrome {
 
     /** 多词中文 + 全拼 + 拼音首字母匹配（所有控制中心搜索框共用）。 */
     public static boolean matchesPinyinQuery(String rawQuery, String... fields) {
-        String normalized = rawQuery == null ? "" : rawQuery.trim().toLowerCase(Locale.ROOT);
-        if (normalized.isEmpty()) return true;
-        StringBuilder joined = new StringBuilder();
-        for (String f : fields) {
-            if (f != null && !f.isEmpty()) {
-                if (!joined.isEmpty()) joined.append(' ');
-                joined.append(f);
-            }
-        }
-        String lower = joined.toString().toLowerCase(Locale.ROOT);
-        String pinyin = null;
-        String initials = null;
-        for (String term : normalized.split("\\s+")) {
-            if (term.isEmpty() || lower.contains(term)) continue;
-            if (pinyin == null) {
-                try {
-                    pinyin = PinyinUtil.toPinyin(lower);
-                    initials = PinyinUtil.toPinyinInitials(lower);
-                } catch (RuntimeException ignored) {
-                    return false;
-                }
-            }
-            if (!pinyin.contains(term) && !initials.contains(term)) return false;
-        }
-        return true;
+        return UiTextMatch.matchesQuery(rawQuery, fields);
     }
 
     /** 统一绘制控制中心按钮的 2~3 行规范悬浮提示（同时兼容独立屏与 RS 监控托管屏，禁用的按钮也会展示说明）。 */
@@ -438,8 +415,8 @@ public final class ControlCenterChrome {
             Font font = Minecraft.getInstance().font;
             boolean hover = active && WidgetHighlight.visible(this);
             if (g instanceof PlanGraphics) {
-                // Some providers enumerate binding books or task snapshots. Coalesce those reads per tab.
-                long now = net.minecraft.Util.getMillis();
+                // 部分页签会遍历绑定簿或任务快照，同一页签的读取合并处理。
+                long now = Util.getMillis();
                 if (now >= nextCountRefresh) {
                     cachedCount = countSupplier == null ? -1 : countSupplier.getAsInt();
                     cachedAlert = alertSupplier != null && alertSupplier.getAsBoolean();
@@ -485,8 +462,8 @@ public final class ControlCenterChrome {
     }
 
     /** 统一扁平工业斜角按钮（支持常规 / 强调 / 危险 / 成功 / 状态点），供底栏、筛选条与弹窗使用。 */
-    public static final class FlatButton extends Button {
-        public enum Style { NORMAL, SELECTED, DANGER, SUCCESS }
+    public static class FlatButton extends Button {
+        public enum Style { NORMAL, SELECTED, DANGER, SUCCESS, PRIMARY }
 
         private Style style = Style.NORMAL;
         private int dot;
@@ -551,6 +528,10 @@ public final class ControlCenterChrome {
                 fill = Color.SURFACE.value();
                 border = Color.BORDER.value();
                 textColor = Color.DISABLED.value();
+            } else if (style == Style.PRIMARY) {
+                fill = Color.PRIMARY.value();
+                border = hover ? Color.TEXT.value() : Color.PRIMARY_BORDER.value();
+                textColor = PlanUiConfig.primaryText();
             } else if (style == Style.SELECTED) {
                 fill = Color.SELECTED.value();
                 border = Color.ACTIVE_BORDER.value();

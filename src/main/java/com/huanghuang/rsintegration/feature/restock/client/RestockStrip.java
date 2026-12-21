@@ -13,7 +13,9 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.trading.MerchantOffer;
 import net.minecraftforge.client.event.ScreenEvent;
 
-/** Occupies only free space above the host. Keep native slots, offer list and JEI input intact. */
+import java.util.ArrayList;
+
+/** 仅占用宿主上方的空白区，避开原版槽位、交易列表和 JEI 输入区。 */
 public final class RestockStrip {
     private static final Component CLEAR = Component.translatable("rsi.restock.clear");
     private static final Component REFILL = Component.translatable("rsi.restock.refill");
@@ -36,7 +38,7 @@ public final class RestockStrip {
     }
 
     private static Box box(AbstractContainerScreen<?> host) {
-        // Match vanilla's GUI units exactly, shrinking only for short modded hosts.
+        // 沿用原版 GUI 单位，仅在宿主高度不足时收缩。
         float scale = Math.min(1, (host.getGuiTop() - 6f) / HEIGHT);
         if (scale <= 0 || scale * Minecraft.getInstance().getWindow().getGuiScale() < .96) return null;
         int x = Math.round(host.getGuiLeft() / scale);
@@ -81,7 +83,7 @@ public final class RestockStrip {
         canvas.draw(source, g -> {
             var font = Minecraft.getInstance().font;
             int x = box.x, y = box.y, end = x + box.w, row = y + 5;
-            // Outside the menu: leave 200 units for item decorations below vanilla tooltips (+400).
+            // 容器外的物品装饰需预留 200 层，同时低于原版提示框（+400）。
             g.pose().translate(0, 0, 70);
             HostSkin.frame(g, x, y, box.w, HEIGHT);
             boolean trade = slot == 0;
@@ -92,7 +94,7 @@ public final class RestockStrip {
             if (offer != null) {
                 int pos = ingredient(g, x + 6, row, material);
                 ItemStack other = offer.getCostB();
-                // Fixed slot pitch keeps symbols centred even when a discount changes digit count.
+                // 使用固定槽距，折扣导致位数变化时符号仍然居中。
                 if (!other.isEmpty()) {
                     g.fill(pos + 6, row + 9, pos + 14, row + 11, muted);
                     g.fill(pos + 9, row + 6, pos + 11, row + 14, muted);
@@ -123,7 +125,7 @@ public final class RestockStrip {
             centered(g, REFILL.getString(), end - 45, row, 40, HostSkin.buttonText(ready));
         });
         if (hover >= 0 && host.getMenu().getCarried().isEmpty()) {
-            var tip = new java.util.ArrayList<Component>(4);
+            var tip = new ArrayList<Component>(4);
             if (slot == 0 && offer == null) {
                 tip.add(TRADE);
             } else {

@@ -2,7 +2,7 @@ package com.huanghuang.rsintegration.client.ui;
 
 import net.minecraft.client.Minecraft;
 
-/** Exit the whole workspace. Screen removal (including hosted pages) handles cleanup. */
+/** 退出整个工作区，清理由各页面的移除回调负责。 */
 public final class CloseToGame {
     private CloseToGame() {}
 
@@ -10,7 +10,7 @@ public final class CloseToGame {
         if (mc == null) return;
         var player = mc.player;
         if (player != null && player.containerMenu != player.inventoryMenu) {
-            // A non-container screen may still be sitting on top of a live server menu.
+            // 非容器界面下方仍可能有打开的服务端菜单。
             player.closeContainer();
         } else {
             mc.setScreen(null);

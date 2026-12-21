@@ -17,7 +17,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 
-/** Moonlight chrome shared by the standalone and hosted workspace pages. */
+/** 独立页和嵌入页共用的月夜主题外框。 */
 final class CenterLook {
     private CenterLook() {}
 
@@ -158,7 +158,8 @@ final class CenterLook {
         int bw = chip ? Math.max(11, f.width(number) + 5) + 4 : 0;
         if (bw > 0 && bw + 12 > width) bw = 0;
         if (reserve + bw + 12 > width && !toggle) reserve = 0;
-        String label = PlanWorkspaceChrome.fitText(f, text, Math.max(0, width - 5 - reserve - bw));
+        String label = toggle && width <= 32 ? ""
+                : PlanWorkspaceChrome.fitText(f, text, Math.max(0, width - 5 - reserve - bw));
         int start = x + Math.max(1, (width - f.width(label) - reserve - bw) / 2);
         if (toggle && CraftingUiTheme.current() == CraftingUiTheme.CLASSIC) {
             ClassicCheckbox.draw(g, start + 9, mid, toggleValue, button.active, hover);

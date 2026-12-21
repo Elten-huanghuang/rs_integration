@@ -1,4 +1,5 @@
 package com.huanghuang.rsintegration.mods.jei;
+import com.huanghuang.rsintegration.feature.anvilmemory.AnvilMemoryClient;
 import com.huanghuang.rsintegration.mods.jei.support.TetraWorkbenchJeiFilterRefreshRegistry;
 import com.huanghuang.rsintegration.mods.jei.support.TetraJeiItemBridge;
 import com.huanghuang.rsintegration.mods.tetra.client.TetraJeiSortExclusion;
@@ -320,7 +321,7 @@ public final class RSJeiPlugin implements IModPlugin {
                 new IGuiContainerHandler<AbstractContainerScreen<?>>() {
                     @Override
                     public List<Rect2i> getGuiExtraAreas(AbstractContainerScreen<?> screen) {
-                        Rect2i area = com.huanghuang.rsintegration.feature.anvilmemory.AnvilMemoryClient.extraArea(screen);
+                        Rect2i area = AnvilMemoryClient.extraArea(screen);
                         return area == null ? List.of() : List.of(area);
                     }
                 });

@@ -4,7 +4,7 @@ import com.huanghuang.rsintegration.crafting.ui.PlanGraphics;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 
-/** Keep the container slot grid and all mouse gestures in the same coordinate space. */
+/** 容器槽位和鼠标手势共用同一坐标系。 */
 public final class ResonanceCanvas {
     private float scale = 1;
     private int width, height;

@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.monitor;
 
+import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftMaterialView;
 import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftOutputProgress;
 import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot;
@@ -79,7 +80,7 @@ class MonitorCenterTest extends BootstrapTest {
     }
 
     @Test void materialTotalsCountOnlyGuaranteedOutputAndExcludeHeldAndProcessingInputs() {
-        var key = com.huanghuang.rsintegration.crafting.model.MaterialKey.of(new ItemStack(Items.IRON_INGOT));
+        var key = MaterialKey.of(new ItemStack(Items.IRON_INGOT));
         var row = new CraftMaterialView.Row(key, 100, 9, 1, 4, 80, 11, false);
         assertEquals("11 / 16", MonitorMoonlight.Tile.output(row, true, ""));
         assertFalse(MonitorMoonlight.Tile.output(row, false, "").contains("/"));

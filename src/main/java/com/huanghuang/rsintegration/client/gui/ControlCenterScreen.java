@@ -21,7 +21,7 @@ import org.lwjgl.glfw.GLFW;
 
 import javax.annotation.Nullable;
 
-/** Shared display transform for the workspace and its related dialogs. Screen.width/height stay in vanilla GUI units. */
+/** 工作区和弹窗共用显示变换，Screen 的宽高仍按原版 GUI 单位计算。 */
 public abstract class ControlCenterScreen extends Screen implements CraftingPanelBounds {
     protected final CenterConfirmation confirmation = new CenterConfirmation();
     private static boolean expanded;
@@ -40,7 +40,7 @@ public abstract class ControlCenterScreen extends Screen implements CraftingPane
     protected final int centerHeight() { return moon ? panelHeight : ControlCenterChrome.panelHeight(height); }
 
     protected abstract void initCenter();
-    /** Draw previews in the underlying game's coordinates, before scaling dialog controls. */
+    /** 在缩放弹窗控件之前，按游戏原始坐标绘制预览。 */
     protected void renderUnderlay(GuiGraphics graphics) {}
 
     protected abstract void renderCenter(GuiGraphics graphics, int mouseX, int mouseY, float partialTick);
@@ -55,7 +55,7 @@ public abstract class ControlCenterScreen extends Screen implements CraftingPane
     static int frameWidth(int width, float scale, boolean wide, boolean jei) {
         if (wide) return width;
         int inset = Math.min(36, Math.max(6, Math.round(width * .03f)));
-        // Keep the two recipe browser columns accessible. The expand control reclaims the space.
+        // 默认给两侧配方浏览器留出空间，展开时收回。
         if (jei) inset = Math.max(inset, Math.round(100 / scale));
         return Math.min(width, Math.max(510, width - 2 * inset));
     }

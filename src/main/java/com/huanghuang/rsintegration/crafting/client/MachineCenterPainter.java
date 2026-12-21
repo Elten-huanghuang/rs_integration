@@ -21,7 +21,7 @@ import net.minecraft.world.item.ItemStack;
 
 import java.util.IdentityHashMap;
 
-/** Per-screen cache. Resolve icons and fit localized card labels only as rows enter the viewport. */
+/** 按界面缓存图标和本地化标签，仅在对应行进入可视区时计算。 */
 final class MachineCenterPainter {
     private static final float SECONDARY = .84f;
     private final MachineCenterLayout layout;

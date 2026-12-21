@@ -12,6 +12,7 @@ import com.huanghuang.rsintegration.feature.experience.ExperienceWandNetwork.Sta
 import com.huanghuang.rsintegration.feature.experience.ExperienceWandSettings;
 import com.huanghuang.rsintegration.feature.experience.ExperienceWandSettings.Mode;
 import com.huanghuang.rsintegration.feature.experience.ResonantExperienceWandItem;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Checkbox;
@@ -39,7 +40,7 @@ import java.util.function.Consumer;
 public final class ExperienceWandScreen extends Screen {
     private static final int PANEL_WIDTH = 502, PANEL_HEIGHT = 268;
     private final ResonanceCanvas view = new ResonanceCanvas();
-    // Header uses the same first frame as the HTML mockup, without ticking a 3D item renderer.
+    // 标题使用静态首帧，避免每刻更新三维物品模型。
     private static final ResourceLocation WAND = ResourceLocation.fromNamespaceAndPath(
             "rs_integration", "textures/item/resonant_experience_wand.png");
     private String xp = "";
@@ -240,7 +241,7 @@ public final class ExperienceWandScreen extends Screen {
         network = state.networkMb() < 0 ? "--" : format(state.networkMb());
         buffer = format(state.bufferedMb());
         level = format(state.playerLevel());
-        var player = net.minecraft.client.Minecraft.getInstance().player;
+        var player = Minecraft.getInstance().player;
         progress = player == null ? 0 : Math.max(0, Math.min(1, player.experienceProgress));
         long required = ExperiencePoints.toNextLevel(state.playerLevel());
         xp = (long) (progress * (double) required) + " / " + required + " XP";

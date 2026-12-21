@@ -20,7 +20,9 @@ import net.minecraft.util.FormattedCharSink;
 import net.minecraft.util.StringDecomposer;
 import org.joml.Matrix4f;
 
+import java.awt.AWTError;
 import java.awt.AlphaComposite;
+import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.font.GlyphVector;
@@ -30,16 +32,12 @@ import java.util.BitSet;
 import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 
-/**
- * Client-only text for the crafting preview. Keep the vanilla advance of each glyph so that
- * EditBox selection, clipping, hit areas and carets keep using the same coordinates as drawing.
- * Unsupported styles and special fonts are delegated as a whole before emitting any vertices.
- */
+/** 预览字形沿用原版字宽，使选区、裁剪、点击和光标位置与文字一致。遇到不支持的样式或字体时，整段交给游戏绘制。 */
 public final class PlanSmoothText {
     private static final int SIDE = 1024, CELL = 40, COLUMNS = SIDE / CELL;
     private static final int CAPACITY = COLUMNS * COLUMNS;
     private static final int MIP_LEVELS = 2;
-    // Reserve half a texel even at the smallest mip. Adjacent letters must not bleed into one another.
+    // 最小纹理层也要预留半个纹素，避免相邻字形串色。
     private static final int PAD = 1 << (MIP_LEVELS - 1), INNER = CELL - 2 * PAD;
     private static final ResourceLocation LOCATION = ResourceLocation.tryParse("rs_integration:dynamic/preview_glyphs");
     private static volatile CompletableFuture<Raster> startup;
@@ -49,10 +47,7 @@ public final class PlanSmoothText {
 
     private PlanSmoothText() {}
 
-    /**
-     * Run once during client setup. A single worker owns the CPU rasterizer until publication.
-     * The render thread never joins a font scan or calls an AWT method while it is running.
-     */
+    /** 客户端初始化时异步准备字形，渲染线程无需等待字体扫描。 */
     public static synchronized void warmUp() {
         if (started) return;
         started = true;
@@ -94,7 +89,7 @@ public final class PlanSmoothText {
             page = atlas;
             if (!page.prepare(g, font.getSplitter(), raw, shaped, color, bold)) return false;
         } catch (RuntimeException | LinkageError ex) {
-            // Headless VMs without installed fonts and stripped-down game runtimes can use vanilla text.
+            // 缺少系统字体或桌面组件时回退到游戏字体。
             unavailable = true;
             LogUtils.getLogger().warn("Crafting preview is using Minecraft's font renderer", ex);
             return false;
@@ -103,7 +98,7 @@ public final class PlanSmoothText {
         return true;
     }
 
-    /** Call from the render thread when disposing the preview's shared resources. */
+    /** 释放预览共用的字形资源，实际清理在渲染线程执行。 */
     public static void release() {
         if (atlas == null) return;
         if (!RenderSystem.isOnRenderThread()) {
@@ -118,7 +113,7 @@ public final class PlanSmoothText {
 
     private record Glyph(int slot, float advance, float boldAdvance, int ink, float shift, float u, float v) {}
 
-    /** One LRU page. A prepared string is shorter than the page, so none of its glyphs can be evicted. */
+    /** 单页缓存按最近使用顺序淘汰，容量大于单次绘制的最大字符数，当前文本的字形不会被换出。 */
     private static final class Atlas extends DynamicTexture implements FormattedCharSink {
         final TextureManager manager;
         private final RenderType type = RenderType.text(LOCATION);
@@ -154,7 +149,7 @@ public final class PlanSmoothText {
             super.close();
         }
 
-        // RenderType.text normally switches to nearest-neighbour. Our page contains coverage mipmaps.
+        // 默认文字使用最近邻采样，此图集需保留多级纹理过滤。
         @Override public void setFilter(boolean blur, boolean mipmap) {
             if (!this.blur || !this.mipmap) super.setFilter(true, true);
         }
@@ -209,7 +204,7 @@ public final class PlanSmoothText {
             if (width <= 0) return null;
             int slot;
             if (cache.size() == CAPACITY) {
-                // In-flight quads must still see the old cell until they are submitted.
+                // 先提交仍引用旧字形的顶点，再复用槽位。
                 graphics.flush();
                 slot = cache.removeFirst().slot;
             } else slot = cache.size();
@@ -249,7 +244,7 @@ public final class PlanSmoothText {
         }
     }
 
-    /** AWT is touched only on the first use and on cache misses. No desktop window is required. */
+    /** 仅初始化和缓存未命中时使用 AWT，无需桌面窗口。 */
     private static final class Raster {
         private final BufferedImage tile = new BufferedImage(CELL, CELL, BufferedImage.TYPE_INT_ARGB_PRE);
         private final int[] samples = ((DataBufferInt) tile.getRaster().getDataBuffer()).getData();
@@ -258,11 +253,11 @@ public final class PlanSmoothText {
         private int ink;
         private float shift;
 
-        // Keep even the AWT exception type inside the lazily linked client rasterizer.
+        // AWT 异常类型也限制在延迟加载的客户端字形生成器内。
         static Raster create() {
             try {
                 return new Raster();
-            } catch (java.awt.AWTError ex) {
+            } catch (AWTError ex) {
                 throw new IllegalStateException("System font library unavailable", ex);
             }
         }
@@ -270,8 +265,8 @@ public final class PlanSmoothText {
         private Raster() {
             pen.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
             pen.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
-            pen.setBackground(new java.awt.Color(0, true));
-            pen.setColor(java.awt.Color.WHITE);
+            pen.setBackground(new Color(0, true));
+            pen.setColor(Color.WHITE);
             pen.setComposite(AlphaComposite.Src);
             latin = faces('H', 35, "Segoe UI", "Inter", "Helvetica Neue", "Noto Sans", "DejaVu Sans");
             cjk = faces('中', 35, "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC",
@@ -326,7 +321,7 @@ public final class PlanSmoothText {
             return true;
         }
 
-        /** Upload just this cell. Smaller GUI scales sample prefiltered coverage, not isolated strokes. */
+        /** 只上传当前字形，缩小时采样预先过滤的笔画覆盖率。 */
         void upload(NativeImage[] levels, int x, int y) {
             int size = CELL;
             for (int i = 0; i < samples.length; i++) samples[i] >>>= 24;

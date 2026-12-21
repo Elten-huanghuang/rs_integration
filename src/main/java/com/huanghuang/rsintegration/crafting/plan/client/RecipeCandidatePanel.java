@@ -148,8 +148,8 @@ public final class RecipeCandidatePanel {
         revealAfterLayout = true;
     }
 
-    // The context used by open() can carry a historical step on stock-only nodes.
-    // Use the actual live tree for all comparison quantities and current-state badges.
+    // 纯库存节点的打开参数可能含有历史步骤。
+    // 比较用量和当前状态必须读取最新合成树。
     void setComparisonContext(PlanTreeNode root, PlanTreeNode selected) {
         selectedNode = selected;
         demand = RecipeCandidateBatch.demand(root, selected);
@@ -698,8 +698,8 @@ public final class RecipeCandidatePanel {
             comparisons.clear();
             cardHits.clear();
         }
-        // JEI drawables can arrive after the screen opens. Retry unresolved sizes at most
-        // once per second, while ordinary mouse movement and scrolling reuse the grid.
+        // JEI 图标可能延迟加载，未解析的尺寸每秒最多重试一次。
+        // 普通鼠标移动和滚动复用已有网格。
         if (!cardHits.isEmpty() && (retryLayoutAt == 0 || System.nanoTime() < retryLayoutAt)) {
             if (revealAfterLayout) revealCursorCard();
             revealAfterLayout = false;

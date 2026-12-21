@@ -32,7 +32,7 @@ public final class ResonantMagicBindingHintOverlay {
         ResonantMagicStorage entity = mc.level.getBlockEntity(hit.getBlockPos())
                 instanceof ResonantMagicStorage magic ? magic : null;
 
-        // Bound storage renders the keycap in its stock card.
+        // 绑定存储的按键提示由库存卡片绘制。
         if (entity != null && entity.isBound()) return;
         ItemStack held = terminal(mc);
         if (held.isEmpty()) return;

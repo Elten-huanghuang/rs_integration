@@ -9,6 +9,7 @@ import com.huanghuang.rsintegration.config.ConfigEditorModel.Option;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -81,7 +82,7 @@ class CraftingUiThemeTest extends BootstrapTest {
         CraftingUiTheme saved = CraftingUiTheme.current();
         CraftingUiTheme.VANILLA.preview(() -> {
             assertEquals(CraftingUiTheme.VANILLA, CraftingUiTheme.current());
-            org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () ->
+            Assertions.assertThrows(IllegalStateException.class, () ->
                     CraftingUiTheme.CLASSIC.preview(() -> {
                         assertEquals(CraftingUiTheme.CLASSIC, CraftingUiTheme.current());
                         throw new IllegalStateException();

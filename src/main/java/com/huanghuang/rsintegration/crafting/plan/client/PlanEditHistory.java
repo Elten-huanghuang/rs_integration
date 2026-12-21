@@ -24,10 +24,7 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 
-/**
- * One screen's editable inputs. Never retains a plan, inventory quote, widget or execution request.
- * Recipe and ingredient changes follow the preview's commit/rollback boundary, including on replay.
- */
+/** 仅记录本次预览的可编辑输入，不持有计划、库存快照、控件或执行请求。重放时也按预览结果提交或回滚修改。 */
 final class PlanEditHistory {
     private static final int LIMIT = 40;
     private static final long TYPING_WINDOW_MS = 650;
@@ -44,7 +41,7 @@ final class PlanEditHistory {
         }
     }
 
-    // Candidate indexes are local to one response. Resolve the old position in the current list.
+    // 候选索引仅在单次响应内有效，恢复时要在当前列表重新定位。
     record Machine(MachineSelectionMode mode, @Nullable String dimension, int x, int y, int z) implements Edit {
         static Machine of(MachineSelectionMode mode, @Nullable MachineCandidateView at) {
             return at == null ? new Machine(mode, null, 0, 0, 0)
@@ -61,7 +58,7 @@ final class PlanEditHistory {
         }
     }
 
-    /** Patch only the preferences touched by this edit. Other screens can share the same preferences file. */
+    /** 多个界面共用偏好文件，仅更新本次编辑涉及的条目。 */
     record Branch(ResourceLocation root, IngredientKey key, BranchSnapshot selection,
                   Map<String, RecipeChoice> put, Set<String> forget, Set<String> exclude, Set<String> allow)
             implements Edit {
@@ -93,7 +90,7 @@ final class PlanEditHistory {
         }
     }
 
-    /** A saved soft preference need not have been an explicit lock in this session. */
+    /** 已保存的偏好不一定是本次会话中的显式锁定。 */
     record Material(ResourceLocation root, String key, @Nullable IngredientKey preference,
                     @Nullable IngredientKey lock) implements Edit {
         private static IngredientKey item(@Nullable ItemStack stack) {
@@ -105,7 +102,7 @@ final class PlanEditHistory {
         }
 
         PendingMaterialChoice apply(Map<String, ItemStack> locks) {
-            // PendingMaterialChoice still owns persistence and remembers the actual old lock for rollback.
+            // 持久化和回滚所需的原始锁定仍由 PendingMaterialChoice 管理。
             var pending = new PendingMaterialChoice(locks, key, preferred());
             if (lock == null) locks.remove(key);
             else locks.put(key, lock.stack(1));
@@ -221,7 +218,7 @@ final class PlanEditHistory {
         var from = forward ? redo : undo;
         var to = forward ? undo : redo;
         var change = from.removeLast();
-        // A replay interrupts a run of typed edits.
+        // 重放会中断连续输入的合并。
         to.addLast(new Change(change.before, change.after));
     }
 
@@ -236,8 +233,8 @@ final class PlanEditHistory {
                 append(undo, staged);
             } else transfer(pending == Pending.REDO);
         }
-        // A quantity/source click can supersede the in-flight request while keeping the same route.
-        // Such edits belong after it, and remain undoable even if the route itself was rejected.
+        // 调整数量或来源可能在保留路线的同时替换尚未完成的请求。
+        // 这些修改排在路线变更之后，即使路线被拒绝也应允许撤销。
         staged = null;
         pending = Pending.NEW;
         if (!duringPreview.isEmpty()) {

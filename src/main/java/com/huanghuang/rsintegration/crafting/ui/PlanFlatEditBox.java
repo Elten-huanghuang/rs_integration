@@ -18,7 +18,7 @@ import javax.annotation.Nullable;
  * 在浅色/深色主题下都保持清晰锐利的字形与细竖线光标。
  */
 @OnlyIn(Dist.CLIENT)
-public final class PlanFlatEditBox extends EditBox {
+public class PlanFlatEditBox extends EditBox {
     private final Font flatFont;
     private int flatTextColor = 0xFFE0E0E0;
     private int flatUneditableColor = 0xFF707070;

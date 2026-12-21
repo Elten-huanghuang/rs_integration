@@ -17,8 +17,8 @@ import net.minecraftforge.fml.common.Mod;
 public final class ThemeOverlayInputGuard {
     private ThemeOverlayInputGuard() {}
 
-    // The overlay is drawn in screen coordinates, including embedded RS plan pages.
-    // Intercept before the page's own canvas scaling so a click maps exactly once.
+    // 浮层始终使用屏幕坐标，嵌入 RS 的计划页也一样。
+    // 在页面缩放前拦截输入，避免重复换算点击位置。
     private static PlanGraphics overlay;
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)

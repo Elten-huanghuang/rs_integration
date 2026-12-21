@@ -20,6 +20,7 @@ import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceChrome;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressTracker;
 import com.huanghuang.rsintegration.client.gui.style.UiBackgroundTarget;
 import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -29,7 +30,9 @@ import net.minecraft.network.chat.Component;
 import javax.annotation.Nullable;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
@@ -174,7 +177,7 @@ public final class MonitorPanel {
         trackAndRegister.accept(theme);
 
         trackAndRegister.accept(new FlatButton(nav.closeX(), y + 9, 18, 18, Component.literal("×"),
-                b -> CloseToGame.close(net.minecraft.client.Minecraft.getInstance())));
+                b -> CloseToGame.close(Minecraft.getInstance())));
 
         // ── 左栏：运行任务列表（内嵌于统一主窗体） ────────────────────────────
         int filterHeight = callbacks.cancelAllNative() == null ? 0 : 20;
@@ -327,7 +330,7 @@ public final class MonitorPanel {
         selectedTask = current;
         plansTab.active = callbacks.canOpenPlans().getAsBoolean();
         updatePlansTabTooltip();
-        // Native tabs precede appended RSI jobs in the host's merged list.
+        // 宿主合并列表时，原生页签排在附加的 RSI 任务之前。
         int nativeCount = sources.length == 0 ? 0 : Math.min(taskCount, callbacks.nativeTaskCount().getAsInt());
         if (allTasks != activeViews || split != nativeCount) railSource = -1;
         allTasks = activeViews;
@@ -384,7 +387,7 @@ public final class MonitorPanel {
             } else if (execution != selectedExecution) {
                 if (selectedExecution == null || execution.snapshot() != selectedExecution.snapshot())
                     overview = MonitorMoonlight.Overview.from(selectedTask, execution);
-                if (!java.util.Objects.equals(selected, lastSelectionId)) materialDetails = null;
+                if (!Objects.equals(selected, lastSelectionId)) materialDetails = null;
             }
         }
         boolean refreshPopup = materialDetails != null && execution != selectedExecution;
@@ -714,7 +717,7 @@ public final class MonitorPanel {
             return;
         }
         if (tileOffset != offset) {
-            java.util.Arrays.fill(tiles, null);
+            Arrays.fill(tiles, null);
             tileOffset = offset;
         }
         var rows = selectedExecution.materials().rows();
@@ -884,7 +887,7 @@ public final class MonitorPanel {
                 if (layout.detailsWidth() == 0 && !compactDetails) toggleDetails();
                 details.inspectMaterial(pop.stack);
                 materialDetails = null;
-            } else if (button == 1 || !pop.inside(mx, my) || pop.close(mx, my) || my >= pop.bottom - 30) {
+            } else if (button == 1 || !pop.bounds().contains(mx, my) || pop.close(mx, my) || my >= pop.bottom - 30) {
                 materialDetails = null;
             }
             return true;

@@ -85,7 +85,7 @@ class MonitorDetailsPanelTest extends BootstrapTest {
             assertTrue(pane.mouseClicked(20, reason.getY() + reason.getHeight() + 8, 0));
             assertEquals(101, pane.viewState().nodeId());
             assertEquals(1, pane.selectedMaterial());
-            // The first two rows carry the step and its operation counts.
+            // 前两行分别展示步骤及其操作次数。
             assertTrue(pane.mouseClicked(18, 20 + 24 + 2 * (height < 185 ? 39 : 44) + 2, 0));
             assertEquals(29, pane.viewState().nodeId());
             assertEquals(0, pane.selectedMaterial());

@@ -23,7 +23,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
 
-/** Draft stays local until explicit save. Reuses the parent screen's input guard. */
+/** 横幅草稿仅在保存时提交，输入由父界面统一拦截。 */
 final class BannerEditor {
     private static final Mode[] MODES = Mode.values();
     private final UiHitLayer hits = new UiHitLayer();

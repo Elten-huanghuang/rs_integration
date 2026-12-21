@@ -29,7 +29,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/** The selected plan is projected on demand. Only visible step rows touch graph-backed PlanSteps. */
+/** 按需生成所选计划的视图，只有可见步骤行才访问合成图。 */
 final class PlanningTasksView {
     interface Row {
         long id();

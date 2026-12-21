@@ -28,7 +28,7 @@ import java.util.LinkedHashSet;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-/** Framebuffer pixels, the game's rounded GUI coordinates and preview coordinates can all differ. */
+/** 帧缓冲像素、取整后的 GUI 坐标和预览坐标可能各不相同。 */
 class PlanGraphicsLayoutTest extends BootstrapTest {
     @Test
     void buttonCaptionSurvivesTextureBatchingAfterTheTitle() {
@@ -92,7 +92,7 @@ class PlanGraphicsLayoutTest extends BootstrapTest {
             "2560,1440", "3440,1440", "3839,2159", "3840,2160"
     })
     void previewFitsAndControlsMatchTheirDrawnBounds(int pixelWidth, int pixelHeight) {
-        // Include forced scales, even when vanilla would cap the GUI scale on a small monitor.
+        // 覆盖强制缩放，包括在小屏幕上超过原版限制的比例。
         for (int gui = 1; gui <= 8; gui++) {
             int guiWidth = (pixelWidth + gui - 1) / gui;
             int guiHeight = (pixelHeight + gui - 1) / gui;
@@ -169,7 +169,7 @@ class PlanGraphicsLayoutTest extends BootstrapTest {
         double right = r.right() * unit, bottom = r.bottom() * unit;
         assertTrue(right <= pixelWidth && bottom <= pixelHeight, context);
 
-        // Sample half a physical pixel on either side, using the GUI coordinates passed to Screen.
+        // 用传给界面的 GUI 坐标，在边界两侧各取半个物理像素处的点。
         double x = map(left + .5, pixelWidth, guiWidth, gui, ratio);
         double y = map(top + .5, pixelHeight, guiHeight, gui, ratio);
         assertTrue(button.isMouseOver(x, y), context);
@@ -201,7 +201,7 @@ class PlanGraphicsLayoutTest extends BootstrapTest {
             int width = Math.round(480 / ratio), height = Math.round(270 / ratio);
             var graphics = new PlanGraphics(mock(GuiGraphics.class), ratio, width, height);
             Rect button = PlanWorkspaceLayout.arrange(width, height, 270, 0, false, false, true).confirm();
-            // Two samples can have identical integer render coordinates but different click targets.
+            // 两个采样点的整数绘制坐标可能相同，实际点击目标却不同。
             for (double offset : new double[]{-.5, .5}) {
                 double x = button.right() * (double) ratio + offset / 8;
                 double y = (button.y() + button.height() / 2.0) * ratio;

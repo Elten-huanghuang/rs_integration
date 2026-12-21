@@ -10,7 +10,7 @@ import net.minecraft.client.renderer.RenderType;
 import net.minecraft.resources.ResourceLocation;
 import org.joml.Matrix4f;
 
-/** Pre-filtered nine-slice masks. Position, size and tint are the only per-control inputs. */
+/** 九宫格遮罩预先采样，绘制时只指定位置、尺寸和颜色。 */
 public final class PlanSurface {
     private PlanSurface() {}
 
@@ -36,7 +36,7 @@ public final class PlanSurface {
         paint(g, x, y, w, h, fill, stroke, 1, glow);
     }
 
-    /** Reserve the entire outer bevel before painting child fills and separators. */
+    /** 绘制内部填充和分隔线前留出完整斜边。 */
     public static int frameInset() {
         return CraftingUiTheme.current() == CraftingUiTheme.CLASSIC ? 3 : 1;
     }
@@ -45,8 +45,7 @@ public final class PlanSurface {
         paint(g, x, y, w, h, fill, stroke, 2, false);
     }
 
-    // Sample the active resource pack at vanilla 1.20.1 coordinates. Keep the corners
-    // at one GUI pixel per texel and submit the nine quads through the current batch.
+    // 按原版 1.20.1 坐标读取当前资源包，四角保持一纹素对应一个 GUI 像素。
     private static final class NativeTextures {
         static final ResourceLocation TABS = ResourceLocation.fromNamespaceAndPath(
                 "minecraft", "textures/gui/container/creative_inventory/tabs.png");
@@ -57,7 +56,7 @@ public final class PlanSurface {
                 "minecraft", "textures/gui/container/generic_54.png"));
     }
 
-    /** Keep the creative thumb in the same ordered GUI batch as its recessed track. */
+    /** 创造栏滑块和凹槽轨道按顺序绘制。 */
     public static void creativeThumb(GuiGraphics g, int x, int y, boolean enabled) {
         int u = enabled ? 232 : 244;
         if (!(g instanceof PlanGraphics)) {
@@ -97,7 +96,7 @@ public final class PlanSurface {
             for (int j = 0; j < 3; j++) {
                 int bottom = y + (j == 0 ? e : j == 1 ? h - e : h);
                 int start = j == 0 ? 0 : j == 1 ? e : srcH - e;
-                // Only stretch the blank header of the chest, never its inventory slots.
+                // 只拉伸箱子顶部的空白区，避开物品槽。
                 int end = j == 0 ? e : j == 1 ? (srcH == 222 ? 14 : srcH - e) : srcH;
                 float v0 = (srcY + start) / 256f, v1 = (srcY + end) / 256f;
                 vertex(v, m, left, top, u0, v0, -1);
@@ -117,7 +116,7 @@ public final class PlanSurface {
             return;
         }
         int r = x + w, b = y + h;
-        // Stepped corners and a two-pixel bevel, all in the existing GUI batch.
+        // 阶梯角和两像素斜边沿用当前绘制批次。
         g.fill(x + 2, y, r - 2, b, 0xFF000000);
         g.fill(x, y + 2, r, b - 2, 0xFF000000);
         g.fill(x + 1, y + 1, r - 1, b - 1, 0xFF000000);
@@ -170,7 +169,7 @@ public final class PlanSurface {
         if (fill >>> 24 != 0) g.bufferSource().endLastBatch();
     }
 
-    /** Same one-display-pixel separators regardless of Minecraft's GUI scale. */
+    /** 分隔线在不同 GUI 缩放下始终约为一个物理像素。 */
     public static void line(GuiGraphics g, int x, int y, int endX, int endY, int color) {
         if (g instanceof PlanGraphics pg) {
             float t = Math.max(.45f, 1.05f / pg.pixelScale());
@@ -186,8 +185,8 @@ public final class PlanSurface {
         } else g.fill(x, y, Math.max(x + 1, endX), Math.max(y + 1, endY), color);
     }
 
-    // Each 128px tile has 24px of padding and a 40px corner. Shrink the ends
-    // symmetrically on tiny chips instead of allowing the slices to cross.
+    // 每个 128 像素图块包含 24 像素留白和 40 像素圆角。
+    // 小尺寸控件两端对称收缩，避免切片交叉。
     private static void slice(GuiGraphics g, int x, int y, int w, int h, int column, int row, int tint) {
         VertexConsumer v = g.bufferSource().getBuffer(Texture.TYPE);
         Matrix4f m = g.pose().last().pose();

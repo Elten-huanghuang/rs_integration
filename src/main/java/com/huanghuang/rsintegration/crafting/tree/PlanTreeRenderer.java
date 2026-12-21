@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.tree;
 
+import com.huanghuang.rsintegration.client.ui.UiRect;
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.config.PlanUiConfig;
@@ -42,15 +43,11 @@ public final class PlanTreeRenderer {
     private record NodeButton(Shortcut action, String text, int x, int y, int width) {
         private static final int HEIGHT = 14;
         boolean contains(int px, int py) {
-            return px >= x && px < x + width && py >= y && py < y + HEIGHT;
+            return new UiRect(x, y, width, HEIGHT).contains(px, py);
         }
     }
 
-    /**
-     * The rounded strokes use the same GUI vertex format and buffer as regular GuiGraphics.fill().
-     * Four precomputed quadrants serve elbows, pins and fold controls. Only the outer physical
-     * pixel fades to transparent, independently of GUI scale and camera zoom.
-     */
+    /** 圆角线条与原版填充共用缓冲区。弯头、连接点和折叠按钮复用四个象限的数据，缩放后仍只淡化最外侧一个物理像素。 */
     private static final class Stroke {
         private static final int TURN = 5;
         private static final int QUARTER = 6;
@@ -78,7 +75,7 @@ public final class PlanTreeRenderer {
             var children = sc.parent().children;
             if (!stem && trim && (sc.child() == children.get(0) || sc.child() == children.get(children.size() - 1))) {
                 boolean left = x < sc.parentConnectorX();
-                // Outer child taps own their elbow; the horizontal stroke stops at its tangent.
+                // 两端的弯头由子分支绘制，横线止于切点。
                 curve(g, x + (left ? TURN : -TURN), y + TURN, left ? 2 : 3, 1, TURN, width, color);
                 y += TURN;
             }
@@ -107,8 +104,7 @@ public final class PlanTreeRenderer {
             float inner = Math.max(0, radius - edge - aa / 2);
             for (int i = 0; i < 4 * QUARTER; i++) {
                 float nx = COS[i], ny = SIN[i], mx = COS[i + 1], my = SIN[i + 1];
-                // Increasing angle has an inward left normal in screen coordinates. Reverse
-                // the endpoints here to keep the winding of our bands consistent.
+                // 屏幕坐标下角度递增时左法线朝内，交换端点以保持顶点绕序一致。
                 if (inner > 0) band(buf, matrix, x, y, x, y, mx, my, nx, ny, 0, inner, fill, fill);
                 float mid = Math.min(radius - aa / 2, inner + aa);
                 band(buf, matrix, x, y, x, y, mx, my, nx, ny, inner, mid, fill, stroke);
@@ -162,7 +158,7 @@ public final class PlanTreeRenderer {
     public void setMachineShortcut(boolean enabled) { machineShortcut = enabled; }
     public void setFavorites(Set<IngredientKey> keys) { favorites = keys; }
 
-    /** Same inverse-transformed coordinates used by PlanTreeLayout.hitTest. */
+    /** 与布局点击检测使用相同的逆变换坐标。 */
     public Shortcut shortcutAt(PlanTreeLayout layout, @Nullable PlanTreeNode node, int logicalX, int logicalY) {
         if (node == null || layout.isIconLod()) return Shortcut.NONE;
         PlanTreeLayout.Box box = layout.boxFor(node);
@@ -183,7 +179,7 @@ public final class PlanTreeRenderer {
 
         String text = Component.translatable(action.label).getString();
         int width = font.width(text) + 17;
-        // Keep the icon clickable when a translation or fluid quantity needs more room.
+        // 译文或流体数量过长时，至少保留图标的点击区。
         int room = box.w() - 40 - font.width(quantity);
         if (width > room) {
             width = 17;
@@ -192,7 +188,7 @@ public final class PlanTreeRenderer {
         return new NodeButton(action, text, box.x() + box.w() - width - 4, box.bottom() - 19, width);
     }
 
-    /** A missing input changes the branch color, never the meaning of a production step. */
+    /** 缺料只改变分支颜色，不改变生产步骤的含义。 */
     @Nullable
     static PlanControlIcon statusIcon(PlanTreeNode node) {
         if (node.missingCount > 0 || node.prerequisiteBlocked) return PlanControlIcon.ALERT;
@@ -217,7 +213,7 @@ public final class PlanTreeRenderer {
         return font.width(quantity) + 13 <= box.x() + box.w() - 5 - textX;
     }
 
-    /** Only the badge gets the short status tip. The rest of the card keeps its recipe preview. */
+    /** 仅悬停状态徽标时显示简短提示，其余区域仍显示配方预览。 */
     public boolean overHammer(PlanTreeLayout layout, PlanTreeNode node, int x, int y) {
         if (layout.isIconLod() || !PlanTreeLayout.showsLabel(node) || statusIcon(node) != PlanControlIcon.CRAFT) return false;
         var box = layout.boxFor(node);
@@ -232,7 +228,7 @@ public final class PlanTreeRenderer {
     }
 
     private static String cardQuantity(PlanTreeNode node) {
-        // A shared batch may supply many consumers. Each branch shows its own amount.
+        // 共享批次可供多个节点使用，各分支只显示自身用量。
         return FluidTokenRenderer.compactQuantity(node.displayStack, node.amount > 0 ? node.amount : node.displayAmount());
     }
 
@@ -280,8 +276,8 @@ public final class PlanTreeRenderer {
                 : classic && !path.isDirty() ? 0xFFE6E6E6
                 : stroke != null ? wire : PlanUiDraw.blend(wire, Color.BORDER.value(), 0.42f);
 
-        // Draw the complete silhouette first so branching corners share one dark outline.
-        // Keep the original centre runs for missing, selected and pending routes.
+        // 先绘制完整轮廓，让分叉处共用深色边线。
+        // 再按缺料、选中和等待状态绘制内部线段。
         if (classic) {
             int outline = filter ? 0x48202020 : 0xFF262626;
             int outer = width + 2;
@@ -304,8 +300,7 @@ public final class PlanTreeRenderer {
                     : isOnMissingChain(sc.child());
             boolean active = activeParent && (stem ? hasActiveChild(sc.parent()) : activePathNodes.contains(sc.child()));
             int color = missing ? Color.ERROR.value() : active ? Color.ACCENT.value() : idle;
-            // The bus owns the entire junction. Stop every vertical at its edge so neither
-            // a neutral tap nor a highlighted tap can overwrite a path crossing above it.
+            // 交点由横线绘制，竖线止于边缘，避免覆盖横向路径的颜色。
             boolean trim = sc.parent().children.size() > 1;
             if (stroke != null) {
                 stroke.branch(gfx, sc, stem, trim, color);
@@ -322,11 +317,7 @@ public final class PlanTreeRenderer {
         });
     }
 
-    /**
-     * Each child uses the interval from the parent stem to its own connector. On either side
-     * the highlighted intervals are nested, so their union needs only two end points. Paint
-     * the resulting disjoint runs once, including routes to children outside the viewport.
-     */
+    /** 子节点的高亮区间都从父节点主干延伸到各自连接点，同侧区间相互包含。只需两端即可合并，视口外的分支也要计入。 */
     private void drawBus(GuiGraphics gfx, PlanTreeLayout.StyledConnector bus, int width, int idle,
                          boolean active, int viewportLeft, int viewportRight) {
         int p = bus.parentConnectorX();
@@ -351,7 +342,7 @@ public final class PlanTreeRenderer {
             fillRun(gfx, l, r, y, width, idle);
             return;
         }
-        // Expand both ends to the full stroke, even for a child directly under the stem.
+        // 两端都要覆盖完整线宽，包括子节点恰好位于主干正下方的情况。
         float start = stroke == null ? width / 2 : stroke.width / 2;
         float end = stroke == null ? width - width / 2 : start;
         left -= start;
@@ -441,7 +432,7 @@ public final class PlanTreeRenderer {
                 boolean marked = inspected || hovered || isSelected || missingBranch || directMissing
                         || marketRecipe || !node.warnings.isEmpty();
                 int rim = marked ? border : 0xFF373737;
-                // Stepped container edges and inventory slot share the connector colour batch.
+                // 阶梯边框和物品槽与连接线合批绘制。
                 gfx.fill(x + 1, y, x + w - 1, y + h, rim);
                 gfx.fill(x, y + 1, x + w, y + h - 1, rim);
                 gfx.fill(x + 1, y + 1, x + w - 1, y + h - 1, 0xFF555555);
@@ -513,7 +504,7 @@ public final class PlanTreeRenderer {
             drawMaterialLock(gfx, iconX + PlanTreeLayout.ITEM_ICON_SIZE - 5, iconY - 1);
         }
 
-        // A full card already carries an explicit locate shortcut for a shared output.
+        // 完整卡片已有定位共享产物的快捷入口。
         if (node.referenceOnly && !labeled) drawReferenceBadge(gfx, x + 2, y + 2);
         if (node.limited) gfx.fill(x + w - 5, y + 3, x + w - 2, y + 6, Color.WARNING.value());
         if (node.viewTruncated) gfx.fill(x + w - 5, y + h - 6, x + w - 2, y + h - 3, Color.WARNING.value());
@@ -613,7 +604,7 @@ public final class PlanTreeRenderer {
                 gfx.drawString(font, fit, px + 3, PlanUiDraw.textCenterY(font, cy, pillH), pillColor, false);
                 cy += pillH + 1;
             } else {
-                // Reserve the bottom edge for the fold button, including in no-name mode.
+                // 即使隐藏名称，也要为底部折叠按钮留出空间。
                 String fit = ellipsize(pillText, w - 6);
                 int numberX = x + w - 3 - font.width(fit);
                 gfx.drawString(font, fit, numberX, y + 24, pillColor, false);
@@ -704,7 +695,7 @@ public final class PlanTreeRenderer {
         if (stroke != null) {
             PlanControlIcon state = hasAlternatives && !directMissing ? PlanControlIcon.SWAP : statusIcon(node);
             if (state != null) {
-                // Place the signal in the corner, clear of the count and any material lock.
+                // 状态图标放在角落，避开数量和材料锁。
                 var pose = gfx.pose();
                 pose.pushPose();
                 try {

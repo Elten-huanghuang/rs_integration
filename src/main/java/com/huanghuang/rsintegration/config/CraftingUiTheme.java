@@ -147,7 +147,7 @@ public enum CraftingUiTheme {
                 .defineEnum("theme", CLASSIC);
     }
 
-    /** A single config read per render pass, including any embedded child screen. */
+    /** 每轮绘制只读取一次配置，嵌入的子界面沿用同一主题。 */
     public static void withScope(@Nullable Scope scope, Runnable action) {
         if (RENDER_THEME.get() != null) {
             action.run();
@@ -161,7 +161,7 @@ public enum CraftingUiTheme {
         }
     }
 
-    /** Render a sample without touching the saved selection or other scopes. */
+    /** 临时预览主题，保留已保存的选择和外层作用域。 */
     public void preview(Runnable draw) {
         CraftingUiTheme previous = RENDER_THEME.get();
         RENDER_THEME.set(this);
@@ -239,7 +239,7 @@ public enum CraftingUiTheme {
     public int swatch() { return palette == null ? 0xFFE7C88E : palette.surface | 0xFF000000; }
     public int swatchAccent() { return palette == null ? 0xFF8861BA : palette.accent; }
 
-    /** Opaque palette strip for the wheel, independent of the active theme. */
+    /** 主题轮盘中的不透明色带，与当前主题无关。 */
     public int swatch(int band) {
         if (palette == null) return switch (band) {
             case 0 -> 0xFF101320;

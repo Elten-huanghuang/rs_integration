@@ -49,11 +49,13 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 /** RS 合成监控界面状态同步、面板布局、子页管理与交互协作者。 */
 @OnlyIn(Dist.CLIENT)
@@ -101,11 +103,11 @@ public final class CraftingMonitorScreenController {
     public MonitorLayout prepareLayout(int width, int height) {
         layout = MonitorLayout.forViewport(width, height);
         if (layout.width() < 480 && width >= 400) {
-            // In compact mode trade some JEI columns for readable task names and cancellation actions.
+            // 紧凑模式下少显示几列 JEI 物品，为任务名和取消按钮腾出空间。
             layout = MonitorLayout.forViewport(Math.max(layout.width() + 42, width - 70), height, false);
         }
         if (layout.width() >= 480 && layout.height() >= 298) {
-            // Reclaim the room above the vanilla 580px cap, keeping JEI and RS side buttons outside.
+            // 允许高度超过原版的 580 像素上限，仍给 JEI 和 RS 侧边按钮留出空间。
             int nativeWidth = Math.max(layout.width(), Math.min(1020, width - 242));
             int nativeHeight = Math.max(layout.height(), Math.min(610, height - 40));
             layout = MonitorLayout.forCenter(nativeWidth, nativeHeight);
@@ -245,7 +247,7 @@ public final class CraftingMonitorScreenController {
                 : Component.translatable("rsi.progress.cancel.confirm.detail",
                         RsMonitorViewAdapter.task(current, host.drawers().get()).title());
         var originalTasks = all ? nativeTasks.stream().map(RsMonitorViewAdapter::id)
-                .collect(java.util.stream.Collectors.toSet()) : java.util.Set.<UUID>of();
+                .collect(Collectors.toSet()) : Set.<UUID>of();
         confirmation.show(label, description, label, () -> {
             if (!host.craftingMonitor().get().isActiveOnClient()) return;
             if (all) {
@@ -263,7 +265,7 @@ public final class CraftingMonitorScreenController {
             render.accept(graphics);
             return;
         }
-        // The RS container owns its native hit boxes, so use the shared canvas at unit scale.
+        // RS 容器自行管理原版点击区，共用画布保持原始比例。
         if (canvas == null || !canvas.matches(graphics, 1, width, height)) {
             canvas = new PlanGraphics(graphics, 1, width, height);
         }

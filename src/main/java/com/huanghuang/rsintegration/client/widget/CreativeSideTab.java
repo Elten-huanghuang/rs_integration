@@ -5,7 +5,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 
-/** Right-hand creative inventory tabs shared by RS workstations and machine shortcuts. */
+/** RS 工作站和机器快捷入口共用的右侧创造栏页签。 */
 public final class CreativeSideTab {
     private CreativeSideTab() {}
 
@@ -16,8 +16,8 @@ public final class CreativeSideTab {
 
     public static void draw(GuiGraphics graphics, int x, int y,
                                        ItemStack icon, boolean selected, boolean hovered) {
-        // Turn the top creative tab onto the right edge. Only the active tab bridges
-        // the three-pixel container rim. Keep the icon upright and within the JEI exclusion.
+        // 将顶部页签转到右侧，只有选中项跨过容器的三像素边框。
+        // 图标保持正向，且不能超出 JEI 排除区域。
         int depth = selected ? BUTTON_SIZE + 1 : BUTTON_SIZE - 2;
         graphics.pose().pushPose();
         try {

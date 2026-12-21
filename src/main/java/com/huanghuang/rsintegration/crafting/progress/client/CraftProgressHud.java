@@ -29,7 +29,7 @@ import net.minecraft.world.item.ItemStack;
 import javax.annotation.Nullable;
 import java.lang.ref.WeakReference;
 
-/** A single display-only overlay. World input and JEI retain ownership of every mouse event. */
+/** 仅展示进度，所有鼠标事件仍交给世界和 JEI 处理。 */
 final class CraftProgressHud {
     static final int WIDTH = 172, MARGIN = 6;
     private static final int INSET = 9, PLANNING = 40, EXECUTION = 60, DETAIL = 14, FOOTER = 21;
@@ -40,8 +40,7 @@ final class CraftProgressHud {
 
     private CraftProgressHud() {}
 
-    // Limit the whole card against the physical screen, independent of its current state.
-    // Starting a second task must not resize the first one or push the hint off screen.
+    // 按屏幕实际尺寸限制整张卡片，避免新增任务时挤压已有任务或把提示挤出屏幕。
     static float ratio(int width, int height, double guiScale, double adjustment) {
         double size = Math.max(.75, Math.min(1.5, adjustment));
         double preferred = PlanGraphics.scaleFor(width, height, guiScale) * size;
@@ -61,7 +60,7 @@ final class CraftProgressHud {
                 CraftProgressPresentation.horizontalPosition(), CraftProgressPresentation.verticalPosition(), adjustment);
     }
 
-    /** Preview unsaved preferences without mutating global settings or task state. */
+    /** 预览未保存的偏好，保持全局设置和任务状态不变。 */
     static void preview(GuiGraphics source, double xFraction, double yFraction, double adjustment,
                         boolean plan, boolean execute) {
         var planning = plan ? PlanningProgressTracker.current() : null;
@@ -132,7 +131,7 @@ final class CraftProgressHud {
                 if (!PlanUiConfig.reduceEffects()) {
                     pose.mulPose(Axis.ZP.rotationDegrees((Util.getMillis() % 1300) * (360f / 1300f)));
                 }
-                // The atlas holds a quarter arc. All four segments share the same draw batch.
+                // 图集中只有四分之一圆弧，四段合批绘制。
                 for (int i = 0; i < 4; i++) {
                     icon.paint(g, 0, 0, 9, i < 2 ? tone : (tone & 0xFFFFFF) | 0x48000000);
                     pose.last().pose().rotateZ((float) (Math.PI / 2));
@@ -151,7 +150,7 @@ final class CraftProgressHud {
     }
 
     static String planningDetail(PlanningProgressSnapshot task) {
-        // Terminal packets retain the previous, still active-sounding phase.
+        // 结束包可能仍携带上一个执行阶段的名称。
         if (task.terminal()) {
             String reason = task.detail().getString().strip();
             if (!reason.isEmpty()) return reason;
@@ -169,8 +168,8 @@ final class CraftProgressHud {
                 ? CraftProgressPresentation.detailedProgressPercent(s) : CraftProgressPresentation.hudProgressPercent(s);
     }
 
-    // The immutable snapshot can contain thousands of graph nodes. Inspect it only on publication,
-    // and don't pin its graph in memory once the client tracker has expired the task.
+    // 快照可能包含数千个节点，仅在发布时读取。
+    // 客户端任务过期后，不再持有合成图。
     private static Job describe(CraftProgressSnapshot s, ItemStack target) {
         if (s == last.get() && language == Language.getInstance() && ItemStack.matches(job.item, target)) return job;
         int percent = percentage(s);

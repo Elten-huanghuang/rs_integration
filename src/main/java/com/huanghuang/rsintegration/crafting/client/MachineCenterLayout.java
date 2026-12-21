@@ -2,7 +2,7 @@ package com.huanghuang.rsintegration.crafting.client;
 
 import com.huanghuang.rsintegration.client.ui.UiRect;
 
-/** The card grid uses a single set of coordinates for drawing, clicking and marquee selection. */
+/** 卡片绘制、点击和框选共用同一套网格坐标。 */
 record MachineCenterLayout(UiRect toolbar, UiRect search, UiRect grid, UiRect mode, UiRect enable, UiRect back,
                            int chipWidth, int columns, int tileWidth, int tileHeight, int gap) {
 

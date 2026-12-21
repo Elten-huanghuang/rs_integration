@@ -10,7 +10,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
 
-/** Detail header favorite toggle. */
+/** 详情标题栏的收藏开关。 */
 @OnlyIn(Dist.CLIENT)
 public final class FoodOrderBookmarkButton extends Button {
     private boolean favorite;

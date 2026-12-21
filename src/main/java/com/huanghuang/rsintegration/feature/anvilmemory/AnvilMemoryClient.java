@@ -29,9 +29,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 public final class AnvilMemoryClient {
-    private static final Component TITLE = Component.translatableWithFallback("rsi.anvil_memory.title", "材料记忆");
-    private static final Component COMPACT = Component.translatableWithFallback("rsi.anvil_memory.compact", "记忆");
-    private static final Component FIRST = Component.translatableWithFallback("rsi.anvil_memory.first", "补充首项");
+    private static final Component TITLE = Component.translatable("rsi.anvil_memory.title");
+    private static final Component COMPACT = Component.translatable("rsi.anvil_memory.compact");
+    private static final Component FIRST = Component.translatable("rsi.anvil_memory.first");
     private static final String[] names = new String[AnvilMemoryData.LIMIT];
     private static final String[] amounts = new String[AnvilMemoryData.LIMIT];
     private static PlanGraphics canvas;
@@ -85,7 +85,7 @@ public final class AnvilMemoryClient {
         var panel = adapter.memoryPanel(screen);
         double mx = event.getMouseX(), my = event.getMouseY();
         if (panel.contains(mx, my)) {
-            // A panel click is never an outside-container item drop.
+            // 点击面板不能被判定为在容器外丢弃物品。
             event.setCanceled(true);
             if (event.getButton() > 1) return;
             for (int i = 0; i < memories.size(); i++) {
@@ -114,7 +114,7 @@ public final class AnvilMemoryClient {
         }
     }
 
-    /** The same rectangle is reserved by the recipe viewers before the sync reply arrives. */
+    /** 同步响应到达前，配方浏览器也要预留相同区域。 */
     public static Rect2i extraArea(Screen screen) {
         if (!(screen instanceof AbstractContainerScreen<?> container)) return null;
         var adapter = AnvilMemoryClientAdapters.find(container);
@@ -123,7 +123,7 @@ public final class AnvilMemoryClient {
         return new Rect2i(r.x(), r.y(), r.width(), r.height());
     }
 
-    // Legacy third-party adapters may still provide the original icon-only strip.
+    // 旧版第三方适配器可能只提供图标栏。
     private static boolean expanded(AnvilMemoryClientAdapter.Bounds p) {
         return p.width() >= 58 && p.height() >= 46 + 20 * AnvilMemoryData.LIMIT;
     }
@@ -233,7 +233,7 @@ public final class AnvilMemoryClient {
                 Component.translatable("rsi.anvil_memory.swap"), (int) mouseX, (int) mouseY);
     }
 
-    // Ten-pixel silhouettes, independent of the active font and its Unicode fallback.
+    // 十像素图标独立绘制，不受字体和缺字回退影响。
     private static final int[] SWAP = {
             0b0000000100, 0b0000000010, 0b1111111111, 0b0000000010, 0b0000000100,
             0b0010000000, 0b0100000000, 0b1111111111, 0b0100000000, 0b0010000000
@@ -266,6 +266,7 @@ public final class AnvilMemoryClient {
         for (int i = 0; i < memories.size(); i++) {
             var stack = memories.get(i);
             names[i] = PlanWorkspaceChrome.fitText(mc.font, stack.getHoverName().getString(), nameWidth);
+            // 与服务端实际取料范围一致，只统计主背包和快捷栏。
             int owned = 0;
             for (var item : mc.player.getInventory().items)
                 if (ItemStack.isSameItemSameTags(item, stack)) owned += item.getCount();
@@ -319,7 +320,7 @@ public final class AnvilMemoryClient {
             var stack = memories.get(hovered);
             var tooltip = new ArrayList<Component>();
             tooltip.add(stack.getHoverName());
-            tooltip.add(Component.translatableWithFallback("rsi.anvil_memory.stock", "物品栏 / 存储网络  %s", amounts[hovered]));
+            tooltip.add(Component.translatable("rsi.anvil_memory.stock", amounts[hovered]));
             tooltip.add(Component.translatable("rsi.anvil_memory.restock"));
             tooltip.add(Component.translatable(lockedMemories.get(hovered)
                     ? "rsi.anvil_memory.unlock" : "rsi.anvil_memory.lock"));

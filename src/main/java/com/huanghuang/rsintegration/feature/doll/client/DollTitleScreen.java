@@ -30,7 +30,7 @@ import java.util.function.Supplier;
 
 import static com.huanghuang.rsintegration.feature.doll.DollTitle.KEY;
 
-/** A GUI layer, not a new server menu. Only an unlocked title click sends a selection. */
+/** 此页只在客户端展示，只有点击已解锁称号时才发送选择。 */
 final class DollTitleScreen extends Screen {
     private static final ResourceLocation BANNER = ResourceLocation.fromNamespaceAndPath(
             RsiCore.MOD_ID, "textures/gui/doll_title.png");
@@ -148,7 +148,7 @@ final class DollTitleScreen extends Screen {
         PlanSurface.line(g, x + rim, y + 27, x + W - rim, y + 27, Color.BORDER.value());
         PlanSurface.card(g, x + 8, y + 34, W - 16, 50, Color.PANEL.value(), Color.BORDER.value(), false);
         g.flush();
-        // Extend the dark sky behind chat while preserving the pixel aspect of the landscape and doll.
+        // 向聊天区延伸夜空背景，保持风景和玩偶的像素比例。
         int panorama = 216 * 48 / 40;
         int sky = W - 18 - panorama;
         g.blit(BANNER, x + 9, y + 35, sky, 48, 0, 0, 72, 40, 288, 40);
@@ -194,7 +194,7 @@ final class DollTitleScreen extends Screen {
         g.drawString(font, c, end - font.width(c), y, color, false);
     }
 
-    // Title glyphs have their own fixed artwork, independent of the GUI palette.
+    // 称号使用专属图案，不随界面配色变化。
     private static boolean lightSurface() {
         int color = Color.SURFACE.value();
         return ((color >> 16 & 255) * 3 + (color >> 8 & 255) * 6 + (color & 255)) > 1400;

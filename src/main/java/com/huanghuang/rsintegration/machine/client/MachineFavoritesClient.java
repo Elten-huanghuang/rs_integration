@@ -29,7 +29,7 @@ import java.util.List;
 public final class MachineFavoritesClient {
     private static final int BUTTON_SIZE = CreativeSideTab.BUTTON_SIZE;
     private static final int GAP = CreativeSideTab.BUTTON_GAP;
-    // The RS menu width (227) includes the filter wing, not just the 176px inventory.
+    // RS 菜单宽度 227 包含侧边筛选区，物品栏本身宽 176。
     private static final int INVENTORY_WIDTH = 176;
     private static final int GRID_WIDTH = 192;
     private static final int SCREEN_MARGIN = 4;
@@ -60,10 +60,6 @@ public final class MachineFavoritesClient {
     public static List<BindingInfo> getFavoriteMachines() {
         return MachinePreferenceClient.resolveFavorites(
                 MachineTabHandler.getAllMachines());
-    }
-
-    public static void requestToggle(BindingInfo info) {
-        MachinePreferenceClient.requestFavoriteToggle(info);
     }
 
     public static UiRect hubBounds(GridScreen screen) {
@@ -102,7 +98,7 @@ public final class MachineFavoritesClient {
                 boolean isHovered = slot.contains(event.getMouseX(), event.getMouseY());
                 ItemStack icon = MachineTabRenderer.resolveIcon(slot.info());
                 if (icon.isEmpty()) icon = new ItemStack(Items.BARRIER);
-                // A detached column needs its own inner border where no host rim exists.
+                // 独立列没有宿主边框，需要补画内侧边线。
                 if (slot.x() > layout.x() || layout.x() >= screen.getGuiLeft() + GRID_WIDTH) {
                     graphics.fill(slot.x() + 1, slot.y(), slot.x() + 2, slot.y() + BUTTON_SIZE, 0xFF000000);
                 }
@@ -146,9 +142,9 @@ public final class MachineFavoritesClient {
         if (bindings.isEmpty()) return DockLayout.EMPTY;
 
         int gridBottom = screen.getTopHeight() + screen.getVisibleRows() * 18;
-        // Crafting and pattern grids still have controls between the grid and inventory.
+        // 合成终端和样板终端在网格与背包之间还有控件。
         boolean plain = screen.getYPlayerInventory() == gridBottom + 16;
-        // Unselected tabs have two transparent pixels at the inner edge.
+        // 未选中页签内侧有两个透明像素。
         int x = screen.getGuiLeft() + (plain ? INVENTORY_WIDTH - 2 : GRID_WIDTH + 2);
         int y = screen.getGuiTop() + gridBottom + 6;
         int availableWidth = screen.width - x - SCREEN_MARGIN;

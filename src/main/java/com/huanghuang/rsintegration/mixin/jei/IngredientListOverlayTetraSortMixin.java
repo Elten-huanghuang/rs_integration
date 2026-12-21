@@ -122,7 +122,7 @@ public abstract class IngredientListOverlayTetraSortMixin implements IUserInputH
         var pose = graphics.pose();
         pose.pushPose();
         try {
-            // Expanded panel overlaps ingredient slots and their vanilla tooltips.
+            // 展开的面板会覆盖原料槽及其原版提示框。
             pose.translate(0, 0, 500);
             ImmutableRect2i panelArea = rsi$getPanelArea();
             int panelX = panelArea.getX();

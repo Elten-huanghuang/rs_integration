@@ -9,16 +9,19 @@ import com.huanghuang.rsintegration.client.gui.style.UiBackgroundRenderer;
 import com.huanghuang.rsintegration.client.gui.style.UiBackgroundTarget;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.resources.language.I18n;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /** 固定双栏工业终端外框与按钮，全部使用原版批次绘制并保留明确的命中区域。 */
 public final class PlanWorkspaceChrome {
     private record Action(Rect bounds, Runnable callback, Runnable rightClick) {}
     private final Font font;
     private final List<Action> actions = new ArrayList<>();
-    private final java.util.Map<Rect, Float> fade = new java.util.HashMap<>();
+    private final Map<Rect, Float> fade = new HashMap<>();
     private long lastFrame;
     private float change;
 
@@ -63,7 +66,7 @@ public final class PlanWorkspaceChrome {
 
         if (g instanceof PlanGraphics && !windowImage) {
             PlanSurface.frame(g, frame.x(), frame.y(), frame.width(), frame.height(), Color.PANEL.value(), Color.BORDER.value());
-            // Keep the continuous chest rim and the title and controls on one plate.
+            // 保持箱子边框连续，标题和控件共用底板。
             if (theme == CraftingUiTheme.CLASSIC) return;
             Rect bar = layout.sourcesBar();
             int end = bar.height() == 0 ? bar.y() - 4 : bar.y();
@@ -210,7 +213,7 @@ public final class PlanWorkspaceChrome {
         actions.add(new Action(bounds, callback, null));
     }
 
-    /** Inventory-style tab shared by the preview and control center. Returns the content center. */
+    /** 预览和控制中心共用物品栏样式的页签，返回内容中心位置。 */
     public static int classicTabFace(GuiGraphics g, int x, int y, int width, int height,
                                      boolean active, boolean hover) {
         int left = x, top = y + (active ? 0 : 2), right = x + width - 1, bottom = y + height;
@@ -246,8 +249,8 @@ public final class PlanWorkspaceChrome {
             int ink = (selected ? Color.ACCENT : hover ? Color.TEXT : Color.MUTED).value();
             int left = bounds.x() + (bounds.width() - font.width(visible)) / 2;
             if (bounds.width() >= 61 && bounds.width() >= font.width(visible) + 25) {
-                PlanControlIcon icon = label.equals(net.minecraft.client.resources.language.I18n.get("rsi.plan.workspace.tree"))
-                        ? PlanControlIcon.TREE : label.equals(net.minecraft.client.resources.language.I18n.get("rsi.plan.workspace.embers"))
+                PlanControlIcon icon = label.equals(I18n.get("rsi.plan.workspace.tree"))
+                        ? PlanControlIcon.TREE : label.equals(I18n.get("rsi.plan.workspace.embers"))
                         ? PlanControlIcon.FIRE : PlanControlIcon.LIST;
                 left -= 7;
                 icon.paint(g, left + 5, bounds.y() + bounds.height() / 2, 10, ink);

@@ -16,7 +16,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 
-/** The list owns the original variants. Filters never reconstruct a stack from its display name. */
+/** 筛选保留原始物品变体，避免按显示名重建时丢失数据。 */
 final class RecipeTargetChoices {
     record Choice(String label, ItemStack icon) {}
 
@@ -41,7 +41,7 @@ final class RecipeTargetChoices {
                 return new Trim(material.description().getString(), pattern.description().getString(),
                         material.ingredient().value().getDefaultInstance(), pattern.templateItem().value().getDefaultInstance());
             }
-            // With no active level the data-pack registry isn't available. Keep the NBT identity intact.
+            // 未进入世界时无法读取数据包注册表，仍需保留 NBT 差异。
             var tag = output.getTagElement("Trim");
             var material = ResourceLocation.tryParse(tag.getString("material"));
             var pattern = ResourceLocation.tryParse(tag.getString("pattern"));

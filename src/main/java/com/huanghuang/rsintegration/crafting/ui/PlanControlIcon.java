@@ -9,7 +9,7 @@ import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.resources.ResourceLocation;
 
-/** Order matches the size bands of controls.png, followed by center_controls.png. */
+/** 枚举顺序对应 controls.png 和 center_controls.png 中的图标排列。 */
 public enum PlanControlIcon {
     UNDO(0x040,0x080,0x1fc,0x082,0x041,0x001,0x001,0x002,0x07c),
     REDO(0x004,0x002,0x07f,0x082,0x104,0x100,0x100,0x080,0x07c),
@@ -29,7 +29,7 @@ public enum PlanControlIcon {
     private final int[] rows;
     PlanControlIcon(int... rows) { this.rows = rows; }
 
-    /** Pre-filtered at common physical pixel sizes. No live SVG, per-frame scaling pass or filter changes. */
+    /** 常用物理尺寸已预先采样，绘制时无需缩放图集或切换过滤方式。 */
     private static final class Atlas {
         private record Band(int size, int columns, int top, int centerTop) {}
         private static final int WIDTH = 512, CENTER_WIDTH = 1008;
@@ -61,7 +61,7 @@ public enum PlanControlIcon {
         }
     }
 
-    /** Draw one tinted quad in the current GUI batch, in local GUI coordinates. */
+    /** 按局部 GUI 坐标向当前批次添加着色图标。 */
     public void paint(GuiGraphics g, int centerX, int centerY, int size, int argb) {
         if (size <= 0 || argb >>> 24 == 0 || g.bufferSource() == null) return;
         var matrix = g.pose().last().pose();

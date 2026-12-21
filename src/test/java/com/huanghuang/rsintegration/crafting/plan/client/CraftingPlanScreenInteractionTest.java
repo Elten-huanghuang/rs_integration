@@ -51,7 +51,7 @@ import static com.huanghuang.rsintegration.testutil.RsiTestKit.getField;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-/** Exercise the actual screen and hit tests in scaled GUI coordinates, without a GL context. */
+/** 在无图形上下文时验证缩放后界面的实际点击区域。 */
 class CraftingPlanScreenInteractionTest extends BootstrapTest {
     private static final String WORKSPACE = "rsi.plan.workspace.";
     @TempDir Path directory;
@@ -71,8 +71,8 @@ class CraftingPlanScreenInteractionTest extends BootstrapTest {
         var game = mock(Minecraft.class);
         var font = mock(Font.class);
         when(font.width(anyString())).thenAnswer(c -> c.<String>getArgument(0).length() * 6);
-        // Without a running client, mod translations resolve to keys. Give toolbar labels
-        // the width of two CJK characters, while still hit-testing the actual rendered text.
+        // 测试环境中翻译会返回语言键，工具栏标签按两个汉字的宽度测量。
+        // 点击判断仍以实际绘制的文字为准。
         when(font.width(startsWith(WORKSPACE))).thenReturn(18);
         when(font.width(any(Component.class))).thenAnswer(c -> c.<Component>getArgument(0).getString().length() * 6);
         when(font.plainSubstrByWidth(anyString(), anyInt())).thenAnswer(c ->
@@ -225,7 +225,7 @@ class CraftingPlanScreenInteractionTest extends BootstrapTest {
             clickLabel(screen, labels, WORKSPACE + "issues", 0);
             assertFalse(details.showingConditions());
 
-            // The two shared edges belong to different controls. The stepper must never steal text focus.
+            // 两个交界处各归一个控件，步进按钮不能抢走文字输入焦点。
             PlanOrderBar bar = getField(screen, "orderBar");
             Rect input = bar.input();
             assertNotNull(input);
@@ -273,7 +273,7 @@ class CraftingPlanScreenInteractionTest extends BootstrapTest {
             assertTrue(screen.mouseScrolled(cx, cy, -1));
             assertEquals(6, screen.buildOrderControls().currentRepeat());
 
-            // Minecraft reinitializes the same screen when GUI scale changes.
+            // GUI 缩放变化时，游戏会重新初始化同一个界面实例。
             screen.resize(game, width == 320 ? 960 : 320, width == 320 ? 540 : 240);
             assertEquals("6", screen.buildOrderControls().repeatCountBox().getValue());
             Rect resized = render(screen, g);

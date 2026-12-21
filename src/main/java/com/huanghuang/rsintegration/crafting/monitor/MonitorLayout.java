@@ -36,7 +36,7 @@ public record MonitorLayout(int width, int height, int railWidth, int materialWi
     private static final int MOON_CELL_GAP = 5;
     private static final int MOON_SCROLL_WIDTH = 5;
 
-    /** The center uses virtual pixels. Keep the external RS container on its native slot geometry. */
+    /** 监控中心使用逻辑像素，外部 RS 容器沿用原版槽位坐标。 */
     public static MonitorLayout forCenter(int width, int height) {
         int inner = width - PAD_X * 2;
         int rail = Math.max(96, Math.min(182, inner / 5 - 4));

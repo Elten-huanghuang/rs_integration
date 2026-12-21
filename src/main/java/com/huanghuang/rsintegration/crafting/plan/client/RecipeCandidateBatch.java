@@ -19,12 +19,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Read-only comparison. Only the server-selected route has an actual material allocation. */
+/** 候选路线仅供比较，只有服务端选定的路线有实际材料分配。 */
 record RecipeCandidateBatch(long batches, long output, long surplus, boolean estimate, List<Input> inputs) {
     record Input(ItemStack stack, long quantity, DemandRole role, int variants) {}
     private record Port(IngredientKey key, DemandRole role) {}
 
-    /** Include other consumers of the same producer, but never add stock edges to its workload. */
+    /** 计入同一生产者的其他使用方，库存供应不增加生产量。 */
     static long demand(PlanTreeNode root, PlanTreeNode selected) {
         if (selected.step == null) return Math.max(0, selected.missingCount);
         if (selected.depth == 0) return selected.amount;
@@ -67,10 +67,7 @@ record RecipeCandidateBatch(long batches, long output, long surplus, boolean est
         return new RecipeCandidateBatch(step.batches(), output, Math.max(0L, output - demand), false, List.copyOf(inputs));
     }
 
-    /**
-     * Root switches keep the repeat count. Intermediate switches round up to meet the requested
-     * quantity. Nonstandard recipes may have catalysts, fuel, or by-products unknown to this client.
-     */
+    /** 根节点切换时保留制作次数，中间步骤向上取整以满足需求。特殊配方的催化剂、燃料或副产物可能无法在本地推算。 */
     static boolean supports(Recipe<?> recipe) {
         return recipe.getClass() == ShapedRecipe.class || recipe.getClass() == ShapelessRecipe.class
                 || recipe.getClass() == StonecutterRecipe.class;

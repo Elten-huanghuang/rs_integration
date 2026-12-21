@@ -9,7 +9,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.resources.ResourceLocation;
 
-/** V4's seeded pixel scenery and dot field baked once as ordinary resource-pack textures. */
+/** 像素风景和点阵背景已预制为资源包纹理。 */
 public final class PlanMoonArt {
     private static final ResourceLocation CANVAS = texture("canvas");
     private static final ResourceLocation BANNER = texture("banner");
@@ -52,7 +52,7 @@ public final class PlanMoonArt {
             banner.draw(g, x, y, w, h, banner.saved());
             return;
         }
-        // The title veil absorbs changes in sidebar width. The moon and pines retain their aspect.
+        // 标题遮罩随侧栏宽度变化，月亮和松树保持原比例。
         int right = Math.min(w, 2 * h);
         int left = w - right;
         g.flush();

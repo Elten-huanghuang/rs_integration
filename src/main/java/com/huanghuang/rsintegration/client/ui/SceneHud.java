@@ -14,7 +14,7 @@ import net.minecraft.world.level.block.Block;
 
 import java.util.function.Consumer;
 
-/** The two lanes keep an interaction prompt clear of machine status and the hotbar. */
+/** 两行分开显示交互提示与机器状态，避开快捷栏。 */
 public final class SceneHud {
     private static final int W = 204, INNER = W - 20;
     private static final String ANVIL = "rsi.aetherworks.hud.", ALTAR = "rsi.distant_worlds.hud.";
@@ -22,7 +22,7 @@ public final class SceneHud {
     private static Block lastBlock;
     private static ItemStack lastIcon = ItemStack.EMPTY;
 
-    /** Render-only icon. Keep no references to a world, player or block entity. */
+    /** 图标仅用于显示，不能持有世界、玩家或方块实体的引用。 */
     public static ItemStack icon(Block block) {
         if (block != lastBlock) {
             lastIcon = block.asItem().getDefaultInstance();
@@ -72,7 +72,7 @@ public final class SceneHud {
             g.drawString(font, value, x + dx, y + dy, color, false);
             return;
         }
-        // Keep ordinary long names (such as amethyst shards) legible in the pedestal grid.
+        // 为基座网格中的长物品名预留空间。
         float scale = Math.max(.82f, width / (float) length);
         g.pose().pushPose();
         try {

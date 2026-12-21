@@ -9,6 +9,7 @@ import com.huanghuang.rsintegration.client.recipe.FluidContainerClientCatalog;
 import com.huanghuang.rsintegration.crafting.progress.client.CraftProgressClientEvents;
 import com.huanghuang.rsintegration.crafting.progress.client.CraftProgressKeybind;
 import com.huanghuang.rsintegration.crafting.progress.client.CraftProgressOverlay;
+import com.huanghuang.rsintegration.crafting.ui.PlanSmoothText;
 import com.huanghuang.rsintegration.crafting.wiring.CraftPacketClientHandlers;
 import com.huanghuang.rsintegration.crafting.network.CraftClientPacketBridge;
 import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
@@ -140,7 +141,7 @@ public final class ClientEventBootstrap {
         RsiCore.modBus().addListener(AetherworksClientSetup::onRegisterOverlays);
         RsiCore.modBus().addListener(DistantWorldsClientSetup::onRegisterOverlays);
         CraftProgressKeybind.register();
-        com.huanghuang.rsintegration.crafting.ui.PlanSmoothText.warmUp();
+        PlanSmoothText.warmUp();
         com.huanghuang.rsintegration.crafting.plan.client.CraftingPlanScreen.registerNavigation();
         com.huanghuang.rsintegration.crafting.plan.client.PlanningTasksScreen.registerNavigation();
         com.huanghuang.rsintegration.crafting.client.MachineManagementScreen.registerNavigation();

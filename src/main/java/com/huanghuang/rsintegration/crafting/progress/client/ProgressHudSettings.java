@@ -20,7 +20,7 @@ import net.minecraft.network.chat.Component;
 
 import java.util.function.DoubleConsumer;
 
-/** Preview in normal HUD coordinates. Only commit the draft when Done is pressed. */
+/** 在实际 HUD 坐标中预览，点击完成后才保存草稿。 */
 public final class ProgressHudSettings extends ControlCenterScreen {
     private static final int W = 204, H = 211;
     private int left, top;
@@ -102,7 +102,7 @@ public final class ProgressHudSettings extends ControlCenterScreen {
             g.pose().translate(0, 0, UiDepth.PROGRESS_SETTINGS);
             if (CraftingUiTheme.current() == CraftingUiTheme.CLASSIC) {
                 PlanSurface.frame(g, left, top, W, H, Color.PANEL.value(), Color.BORDER.value());
-                // Vanilla sliders blit immediately, before the managed panel batch would flush.
+                // 原版滑块立即绘制，需先提交面板背景。
                 g.flush();
             } else PlanSurface.card(g, left, top, W, H, Color.PANEL.value(), Color.ACTIVE_BORDER.value(), false);
             PlanSurface.strong(g, font, title.getString(), left + 12, top + 10, Color.TEXT.value());

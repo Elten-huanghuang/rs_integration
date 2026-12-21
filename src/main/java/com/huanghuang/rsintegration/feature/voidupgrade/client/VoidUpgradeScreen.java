@@ -5,6 +5,7 @@ import com.huanghuang.rsintegration.client.ui.CloseToGame;
 import com.huanghuang.rsintegration.client.ui.UiDraw;
 import com.huanghuang.rsintegration.config.PlanUiConfig;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
+import com.huanghuang.rsintegration.crafting.ui.PlanFlatEditBox;
 import com.huanghuang.rsintegration.crafting.ui.PlanGraphics;
 import com.huanghuang.rsintegration.crafting.ui.PlanControlIcon;
 import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
@@ -16,6 +17,7 @@ import com.huanghuang.rsintegration.feature.voidupgrade.VoidUpgradeConfig;
 import com.huanghuang.rsintegration.feature.voidupgrade.VoidUpgradeRule;
 import com.huanghuang.rsintegration.feature.voidupgrade.network.SaveVoidUpgradeConfigPacket;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
+import com.huanghuang.rsintegration.storage.transfer.PlayerUtils;
 import com.huanghuang.rsintegration.util.PinyinUtil;
 import com.huanghuang.rsintegration.util.SharedText;
 import net.minecraft.ChatFormatting;
@@ -23,7 +25,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Checkbox;
-import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.renderer.Rect2i;
@@ -86,7 +87,7 @@ public final class VoidUpgradeScreen extends Screen {
     private List<Component> hoveredTooltip = List.of();
     private VoidUpgradeRule.Type selectedType = VoidUpgradeRule.Type.ITEM;
     private boolean matchNbt, matchDamage, matchEnchantments, configSaved;
-    private EditBox search;
+    private PlanFlatEditBox search;
     private Button nameAddButton;
     private UiRect panel = UiRect.EMPTY;
 
@@ -123,7 +124,7 @@ public final class VoidUpgradeScreen extends Screen {
         rack.clear();
         var player = Minecraft.getInstance().player;
         if (player != null) {
-            for (var stack : player.getInventory().items) {
+            for (var stack : PlayerUtils.allCarriedStacks(player)) {
                 if (stack.isEmpty() || stack.is(logo.getItem())) continue;
                 rack.add(stack.copyWithCount(1));
                 if (rack.size() >= Math.min(6, (split - panel.x() - 92) / 20)) break;
@@ -134,8 +135,7 @@ public final class VoidUpgradeScreen extends Screen {
         typeButtons.clear();
 
         String query = search == null ? "" : search.getValue();
-        search = new EditBox(font, panel.x() + 16, panel.y() + 63, split - panel.x() - 40, 10, text("search"));
-        search.setBordered(false);
+        search = new PlanFlatEditBox(font, panel.x() + 16, panel.y() + 63, split - panel.x() - 40, 10, text("search"));
         search.setTextColor(Color.TEXT.value());
         search.setMaxLength(128);
         search.setValue(query);
@@ -212,10 +212,7 @@ public final class VoidUpgradeScreen extends Screen {
     private void buildItemCatalog() {
         Set<String> seen = new HashSet<>();
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player != null) {
-            for (ItemStack stack : mc.player.getInventory().items) addItemCandidate(stack, seen);
-            addItemCandidate(mc.player.getOffhandItem(), seen);
-        }
+        for (ItemStack stack : PlayerUtils.allCarriedStacks(mc.player)) addItemCandidate(stack, seen);
         BuiltInRegistries.ITEM.stream()
                 .filter(item -> item != Items.AIR)
                 .sorted(Comparator.comparing(item -> {

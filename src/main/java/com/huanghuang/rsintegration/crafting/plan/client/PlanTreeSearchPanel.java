@@ -29,7 +29,7 @@ import java.util.function.Function;
 
 /** 树搜索的候选浮层；只在树或查询变化时筛选，折叠节点也参与搜索。 */
 public final class PlanTreeSearchPanel {
-    // Above the minimap (300). Keep tooltips and toasts above search result items (+150).
+    // 搜索结果高于缩略图（300），提示框和消息还需高于结果中的物品（额外 +150）。
     static final int DEPTH = 400;
     private record Entry(PlanTreeNode node, ItemStack stack, String name, MaterialSearchMatcher.SearchText search,
                          String parent, int position) {}
@@ -65,7 +65,7 @@ public final class PlanTreeSearchPanel {
         close(); // 新计划不能继续点击上一棵树的旧命中区。
     }
 
-    // Never resolve workstation names for an unused search box.
+    // 未搜索时无需解析工作站名称。
     private void indexTree() {
         if (root == null || !entries.isEmpty()) return;
         Map<ResourceLocation, String> stations = new HashMap<>();
@@ -114,7 +114,7 @@ public final class PlanTreeSearchPanel {
     boolean isOpen() { return open; }
     boolean contains(double x, double y) { return open && layout != null && layout.bounds().contains(x, y); }
 
-    /** Drawing and input share one set of logical GUI coordinates, including after a GUI scale change. */
+    /** GUI 缩放变化后，绘制和输入仍共用逻辑坐标。 */
     record Layout(Rect bounds, int header, int rowHeight, int rows, int footer) {
         Rect row(int index) {
             return new Rect(bounds.x() + 4, bounds.y() + header + index * rowHeight + 1,
@@ -155,7 +155,7 @@ public final class PlanTreeSearchPanel {
         revealSelection();
         Rect bounds = layout.bounds();
         int x = bounds.x(), y = bounds.y(), width = bounds.width();
-        // A stationary pointer must not override an arrow-key selection or a fresh search.
+        // 鼠标静止时不能覆盖方向键选择或新搜索结果。
         if (lastMouseX != Integer.MIN_VALUE && (lastMouseX != mouseX || lastMouseY != mouseY)) {
             selectAt(mouseX, mouseY);
         }

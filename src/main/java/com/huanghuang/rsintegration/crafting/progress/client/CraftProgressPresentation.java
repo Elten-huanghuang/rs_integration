@@ -16,7 +16,7 @@ import net.minecraft.world.item.ItemStack;
 import javax.annotation.Nullable;
 import java.util.Locale;
 
-/** Shared status, quantity and position rules for both HUD renderers. */
+/** 两种 HUD 共用的状态、数量和位置规则。 */
 final class CraftProgressPresentation {
     private CraftProgressPresentation() {}
 

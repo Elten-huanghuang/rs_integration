@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** All offsets below are relative to the scrollable body. Never create hit boxes for hidden rows. */
+/** 偏移量相对于滚动区，隐藏行不创建点击区。 */
 final class PlanMaterialGrid {
     record Section(Kind kind, List<Cell> items, int top, int start, int rows) {
         int size() { return rows == 0 ? 0 : items.size(); }
@@ -28,7 +28,7 @@ final class PlanMaterialGrid {
         padding = compact ? 4 : 6;
         header = compact ? 16 : 18;
         cellHeight = (compact ? 34 : 38) + (notes ? 11 : 0);
-        // Leave the scrollbar its own strip, even when one more item appears after a stock update.
+        // 单独预留滚动条空间，防止库存新增一项时网格跳动。
         int width = Math.max(1, body.width() - padding * 2 - 3);
         columns = Math.max(1, (width + gap) / ((compact ? 125 : 145) + gap));
         cellWidth = Math.max(1, (width - (columns - 1) * gap) / columns);
@@ -64,7 +64,7 @@ final class PlanMaterialGrid {
         return group.items().get(index - group.start());
     }
 
-    /** Crossing a final partial row should not skip the first row of the next section. */
+    /** 跨过末尾不满的一行时，不能跳过下一组的首行。 */
     int vertical(int index, int direction) {
         if (count == 0) return -1;
         if (index < 0 || index >= count) return direction > 0 ? 0 : count - 1;

@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.client.gui;
 
 import com.huanghuang.rsintegration.client.ui.UiDepth;
+import com.huanghuang.rsintegration.client.ui.UiRect;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.ui.PlanGraphics;
 import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
@@ -13,7 +14,7 @@ import org.lwjgl.glfw.GLFW;
 
 import java.util.List;
 
-/** Local modal: never replace a live RS menu or reinitialize its underlying widgets. */
+/** 确认弹窗保留当前 RS 菜单和底层控件状态。 */
 public final class CenterConfirmation {
     private Component title, message, action;
     private Runnable accepted;
@@ -55,14 +56,14 @@ public final class CenterConfirmation {
     private int start(boolean yes) { return left + (yes ? width / 2 + 3 : 12); }
     private int span() { return width / 2 - 15; }
     private int bottomRow() { return top + height - 32; }
-    private boolean hit(double x, double y, boolean yes) {
-        return x >= start(yes) && x < start(yes) + span() && y >= bottomRow() && y < bottomRow() + 21;
+    private UiRect buttonBounds(boolean yes) {
+        return new UiRect(start(yes), bottomRow(), span(), 21);
     }
 
     public boolean click(double x, double y, int button) {
         if (!open()) return false;
-        if (button == 1 || x < left || y < top || x >= left + width || y >= top + height) dismiss();
-        else if (button == 0 && wrap != 0 && (hit(x, y, true) || hit(x, y, false))) resolve(hit(x, y, true));
+        if (button == 1 || !new UiRect(left, top, width, height).contains(x, y)) dismiss();
+        else if (button == 0 && wrap != 0 && (buttonBounds(true).contains(x, y) || buttonBounds(false).contains(x, y))) resolve(buttonBounds(true).contains(x, y));
         return true;
     }
 
@@ -95,9 +96,9 @@ public final class CenterConfirmation {
     }
 
     private void button(GuiGraphics g, Font font, boolean yes, int mx, int my) {
-        boolean hover = hit(mx, my, yes);
+        boolean hover = buttonBounds(yes).contains(mx, my);
         int ink = yes ? Color.ERROR.value() : Color.TEXT.value();
-        int border = hover || (danger == yes && !hit(mx, my, !yes)) ? ink : Color.BORDER.value();
+        int border = hover || (danger == yes && !buttonBounds(!yes).contains(mx, my)) ? ink : Color.BORDER.value();
         PlanSurface.button(g, start(yes), bottomRow(), span(), 21,
                 yes ? Color.ERROR_SURFACE.value() : Color.BUTTON.value(), border);
         String label = PlanWorkspaceChrome.fitText(font,

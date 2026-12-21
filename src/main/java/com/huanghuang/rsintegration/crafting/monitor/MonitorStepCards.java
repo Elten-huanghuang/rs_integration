@@ -16,7 +16,7 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 
-/** Paint the visible slice of the standalone monitor only. The panel owns all selection and scrolling. */
+/** 仅绘制独立监控的可见步骤，选择和滚动状态由面板维护。 */
 final class MonitorStepCards {
     private MonitorStepCards() {}
 
@@ -135,7 +135,7 @@ final class MonitorStepCards {
         String machine = fit(font, name.getString(),
                 right - left - font.width(state) - font.width(cycle) - 4) + cycle;
         g.drawString(font, machine, right - font.width(machine), sy, muted, false);
-        // The tooltip describes this bar as completed operations. Single-cycle timing has its own detail bar.
+        // 此进度条表示已完成的操作次数，单次耗时在详情中单独显示。
         if (node.runningOperations() > 0 && entry.completedFraction() >= 0) {
             progress(g, x + 7, y + h - 5, w - 14, entry.completedFraction());
         }

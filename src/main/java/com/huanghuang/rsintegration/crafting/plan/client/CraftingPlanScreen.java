@@ -95,6 +95,8 @@ import javax.annotation.Nullable;
 import java.nio.file.Path;
 import java.util.*;
 
+import static com.huanghuang.rsintegration.crafting.plan.client.PlanToolbar.workspaceText;
+
 @OnlyIn(Dist.CLIENT)
 public final class CraftingPlanScreen extends Screen {
     public interface RequestHandler {
@@ -180,6 +182,7 @@ public final class CraftingPlanScreen extends Screen {
     private CraftingThemeButton themeButton;
     private PlanMaterialTable materialTable;
     private PlanTreeSearchPanel treeSearch;
+    private PlanToolbar toolbar;
     private Rect workspaceSearchBounds;
     @Nullable private PendingCandidateSwitch pendingCandidateSwitch;
     @Nullable private PendingMaterialChoice pendingMaterialChoice;
@@ -469,6 +472,9 @@ public final class CraftingPlanScreen extends Screen {
         });
         workspaceSearch.setValue(oldSearch);
         addWidget(workspaceSearch);
+        toolbar = new PlanToolbar(font, chrome, detailsPanel, workspaceSearch, new PlanToolbar.Actions(
+                () -> selectMainView(false), () -> selectMainView(true), () -> switchView(false, true),
+                this::toggleShortage, this::focusSearch, this::historyButton, this::setTip));
 
         confirmButton = addRenderableWidget(new PlanUiButton(0, 0, 150, 22, Component.empty(), b -> onConfirm()).primary());
         cancelButton = addRenderableWidget(new PlanUiButton(0, 0, 48, 22, Component.translatable("rsi.plan.cancel"), b -> cancelPlan()));
@@ -981,7 +987,8 @@ public final class CraftingPlanScreen extends Screen {
         chrome.begin(g, workspace);
         var order = buildOrderControls();
         renderWorkspaceHeader(g, order);
-        renderToolbar(g, pt);
+        workspaceSearchBounds = toolbar.render(g, workspace, mouseX, mouseY, pt, embersPedestalH > 0,
+                embersDetailsOpen, materialView, materialView ? materialTable.isOnlyMissing() : onlyMissingTree);
         renderExtensionSummary(g);
 
         int bgMx = popovers.isOpen() ? Integer.MIN_VALUE : mx, bgMy = popovers.isOpen() ? Integer.MIN_VALUE : my;
@@ -1010,7 +1017,7 @@ public final class CraftingPlanScreen extends Screen {
             if (treeSearch.contains(mx, my)) clearHover();
         } else if (treeSearch != null) treeSearch.close();
 
-        // A tooltip anchored just outside the search results may extend across their item slots.
+        // 搜索结果外侧的提示框也可能覆盖结果中的物品槽。
         boolean aboveSearch = treeSearch != null && treeSearch.isOpen();
         if (aboveSearch) {
             g.pose().pushPose();
@@ -1145,7 +1152,7 @@ public final class CraftingPlanScreen extends Screen {
         else if (selectedPath.isDirty()) { stText = workspaceText("status_custom").getString(); stCol = Color.ACCENT; stDetail = I18n.get("rsi.plan.status_custom"); }
         else { stText = workspaceText("status_ready").getString(); stCol = Color.READY; stDetail = previewFeedback != null ? previewFeedback.getString() : I18n.get("rsi.plan.status_ok"); }
 
-        // Keep stable counts in the inspector. Only transient changes need a second status here.
+        // 固定统计放在详情栏，这里仅补充临时状态。
         int lx = slotR.right() + 5, availW = Math.max(0, cursor - lx - 2);
         String title = plan.isQuestSubmission() ? I18n.get("rsi.ftb_quest.submit") : workspaceText("heading").getString();
         float scale = g instanceof PlanGraphics && font.width(title) * 1.22f <= availW ? 1.22f : 1;
@@ -1172,6 +1179,11 @@ public final class CraftingPlanScreen extends Screen {
         return storageNetworks.isEmpty() ? SharedText.STORAGE_NETWORK.text().getString() : storageTargetLabel(storageNetworks.get(0)).getString();
     }
 
+    private void historyButton(GuiGraphics g, Rect bounds, boolean redo) {
+        iconButton(g, bounds, redo ? PlanControlIcon.REDO : PlanControlIcon.UNDO,
+                historyReady(redo), () -> replayEdit(redo), redo ? "redo" : "undo");
+    }
+
     private void iconButton(GuiGraphics g, Rect b, PlanControlIcon icon, boolean enabled, Runnable action, String hint) {
         boolean hover = b.contains(mouseX, mouseY);
         if (CraftingUiTheme.current() == CraftingUiTheme.CLASSIC && g instanceof PlanGraphics) {
@@ -1181,137 +1193,6 @@ public final class CraftingPlanScreen extends Screen {
         } else icon.draw(g, b, enabled, hover);
         if (enabled) chrome.registerHit(b, action, null);
         if (hover) setTip(List.of(workspaceText(hint)));
-    }
-
-    private void renderToolbar(GuiGraphics g, float pt) {
-        Rect r = workspace.toolbar();
-        boolean wrap = workspace.wrappedTools();
-        int h = wrap ? 17 : r.height(), gap = workspace.compact() ? 2 : 4;
-        int x = r.x(), y = wrap ? r.bottom() - h : r.y();
-        boolean hasEmbers = embersPedestalH > 0;
-        int tabs = hasEmbers ? 3 : 2;
-        int preferred = r.width() >= 425 ? 63 : 50;
-        int undoW = h * 2 + gap;
-        int tabW = Math.min(preferred, (r.width() - undoW - gap * (tabs + 1) - (wrap ? 0 : 161)) / tabs);
-        boolean classic = CraftingUiTheme.current() == CraftingUiTheme.CLASSIC;
-        if (g instanceof PlanGraphics && !classic) PlanSurface.button(g, x, r.y(), tabW * tabs + (tabs - 1) * gap, h, Color.PANEL.value(), Color.BORDER.value());
-        String[] labels = {"tree", "materials_tab", "embers"};
-        for (int i = 0; i < tabs; i++) {
-            int index = i;
-            Rect b = new Rect(x, r.y(), tabW, h);
-            boolean selected = i == 2 ? embersDetailsOpen : !embersDetailsOpen && (i == 1) == materialView;
-            String label = workspaceText(labels[i]).getString();
-            if (font.width(label) > b.width() - 6) label = workspaceText(labels[i] + "_short").getString();
-            Runnable switchTab = () -> {
-                if (index == 2) switchView(false, true); else selectMainView(index == 1);
-            };
-            if (classic) chrome.button(g, b, label, selected, true, mouseX, mouseY, switchTab);
-            else chrome.segmentedTab(g, b, label, selected, mouseX, mouseY, switchTab);
-            x += tabW + gap;
-        }
-        if (wrap) x = r.right() - undoW;
-        iconButton(g, new Rect(x, r.y(), h, h), PlanControlIcon.UNDO, historyReady(false), () -> replayEdit(false), "undo");
-        iconButton(g, new Rect(x + h + gap, r.y(), h, h), PlanControlIcon.REDO, historyReady(true), () -> replayEdit(true), "redo");
-        x = wrap ? r.x() : x + undoW + gap;
-        int remaining = r.right() - x;
-        int size = Math.min(87, Math.max(42, (remaining - (remaining < 200 ? 56 : 92)) / 2));
-        int searchW = Math.min(152, remaining - 2 * size - 2 * gap);
-        x = r.right() - searchW - 2 * size - 2 * gap;
-        int missing = detailsPanel.shortageCount(), warnings = detailsPanel.actionableConditionCount();
-        boolean filtering = !embersDetailsOpen && (materialView ? materialTable.isOnlyMissing() : onlyMissingTree);
-        Rect lack = new Rect(x, y, size, h);
-        Rect issues = new Rect(lack.right() + gap, y, size, h);
-        statusButton(g, lack, "only_missing", "short_missing", missing, filtering, missing > 0 ? Color.ERROR : Color.MUTED, this::toggleShortage);
-        Color color = detailsPanel.hasErrorCondition() ? Color.ERROR : detailsPanel.hasWarningCondition() ? Color.WARNING : Color.MUTED;
-        statusButton(g, issues, "issues", "short_issues", warnings, detailsPanel.showingConditions(), color, detailsPanel::toggleConditions);
-        if (lack.contains(mouseX, mouseY)) {
-            setTip(PlanTooltips.of(PlanTooltips.title(missing > 0 ? ChatFormatting.RED : ChatFormatting.GREEN, "rsi.plan.workspace.shortage_status", missing),
-                    PlanTooltips.body(!materialView && !embersDetailsOpen ? "rsi.plan.tooltip.pill_missing_desc_tree" : "rsi.plan.tooltip.pill_missing_desc_overview"),
-                    PlanTooltips.hint(embersDetailsOpen ? "rsi.plan.tooltip.pill_missing_from_embers" : materialView ? "rsi.plan.tooltip.pill_missing_overview"
-                            : onlyMissingTree ? "rsi.plan.tooltip.pill_missing_tree_off" : "rsi.plan.tooltip.pill_missing_tree_on")));
-        }
-        if (issues.contains(mouseX, mouseY)) {
-            int e = detailsPanel.errorConditionCount(), w = detailsPanel.warningConditionCount();
-            Component body = e > 0 ? PlanTooltips.body(ChatFormatting.RED, "rsi.plan.tooltip.pill_tips_errors", e)
-                    : w > 0 ? PlanTooltips.body(ChatFormatting.GOLD, "rsi.plan.tooltip.pill_tips_warnings", w)
-                    : detailsPanel.conditionCount() > 0 ? PlanTooltips.body("rsi.plan.tooltip.pill_tips_info", detailsPanel.conditionCount())
-                    : PlanTooltips.body("rsi.plan.workspace.no_conditions");
-            setTip(PlanTooltips.of(PlanTooltips.title(e > 0 ? ChatFormatting.RED : w > 0 ? ChatFormatting.GOLD : ChatFormatting.AQUA,
-                    "rsi.plan.tooltip.pill_tips_title"), body, PlanTooltips.hint("rsi.plan.tooltip.pill_tips")));
-        }
-        Rect box = new Rect(r.right() - searchW, y, searchW, h);
-        workspaceSearchBounds = null;
-        workspaceSearch.visible = !embersDetailsOpen;
-        if (embersDetailsOpen) return;
-        boolean filled = !workspaceSearch.getValue().isEmpty();
-        int clearW = filled ? 14 : 0;
-        workspaceSearchBounds = new Rect(box.x(), y, box.width() - clearW, h);
-        if (classic) {
-            PlanUiDraw.slot(g, box.x(), y, searchW, h);
-            g.fill(box.x() + 1, y + 1, box.right() - 1, y + h - 1,
-                    workspaceSearch.isFocused() ? 0xFFE0E0E0 : 0xFFB4B4B4);
-        } else PlanUiDraw.framed(g, box.x(), y, searchW, h, 3, Color.BACKGROUND.value(),
-                (workspaceSearch.isFocused() ? Color.ACTIVE_BORDER : Color.BORDER).value());
-        int pad = searchW > 84 ? 16 : 4;
-        if (pad > 4) PlanControlIcon.SEARCH.draw(g, new Rect(box.x() + 1, y, 14, h), true, false);
-        workspaceSearch.setPosition(box.x() + pad, PlanUiDraw.textCenterY(font, y, h));
-        workspaceSearch.setWidth(Math.max(10, workspaceSearchBounds.width() - pad - 4));
-        workspaceSearch.setTextColor(Color.TEXT.value());
-        Component prompt = workspaceText(materialView ? "search_materials" : "search_tree");
-        workspaceSearch.setHint(prompt);
-        workspaceSearch.render(g, mouseX, mouseY, pt);
-        if (!classic && g instanceof PlanGraphics && !filled && !workspaceSearch.isFocused()
-                && font.width(prompt) + pad + 23 <= box.width()) {
-            int cy = y + h / 2;
-            PlanSurface.button(g, box.right() - 16, cy - 6, 12, 12, Color.PANEL.value(), Color.BORDER.value());
-            g.drawString(font, "/", box.right() - 10 - font.width("/") / 2, cy - 4, Color.MUTED.value(), false);
-        }
-        if (filled) {
-            Rect clear = new Rect(box.right() - 14, y, 14, h);
-            if (g instanceof PlanGraphics) PlanControlIcon.CLOSE.draw(g, clear, true, clear.contains(mouseX, mouseY));
-            else chrome.label(g, "×", clear.x() + 4, PlanUiDraw.textCenterY(font, y, h), 10, Color.MUTED);
-            chrome.registerHit(clear, () -> { workspaceSearch.setValue(""); focusSearch(); }, null);
-        }
-        if (workspaceSearchBounds.contains(mouseX, mouseY) && !workspaceSearch.isFocused())
-            setTip(PlanTooltips.action(materialView ? "rsi.plan.workspace.search_materials" : "rsi.plan.workspace.search_tree",
-                    materialView ? "rsi.plan.workspace.search_materials_help" : "rsi.plan.workspace.search_tree_help",
-                    "rsi.plan.workspace.find_hint"));
-    }
-
-    private void statusButton(GuiGraphics g, Rect b, String full, String brief, int n, boolean active, Color state, Runnable action) {
-        String count = n > 99 ? "99+" : Integer.toString(n);
-        int badge = font.width(count) + 6;
-        String label = workspaceText(full).getString();
-        int room = b.width() - badge - 9;
-        if (font.width(label) > room) label = workspaceText(brief).getString();
-        if (CraftingUiTheme.current() == CraftingUiTheme.CLASSIC) {
-            boolean hover = b.contains(mouseX, mouseY);
-            PlanSurface.nativeButton(g, b.x(), b.y(), b.width(), b.height(), hover, true);
-            if (active) g.fill(b.x() + 2, b.y() + 2, b.right() - 2, b.bottom() - 2, 0x65000000);
-            String text = chrome.fit(label, room);
-            int tw = font.width(text);
-            int x = b.x() + (b.width() - tw - 4 - font.width(count)) / 2;
-            int y = PlanUiDraw.textCenterY(font, b.y(), b.height());
-            int ink = n == 0 ? 0xFFFFFFFF : full.equals("issues") ? 0xFFFFFF55 : 0xFFFF9999;
-            g.drawString(font, text, x, y, 0xFFFFFFFF, true);
-            g.drawString(font, count, x + tw + 4, y, ink, true);
-            chrome.registerHit(b, action, null);
-            return;
-        }
-        int fill = active ? Color.SELECTED.value() : b.contains(mouseX, mouseY) ? Color.HOVER.value() : Color.BUTTON.value();
-        Color fg = n > 0 ? state : active ? Color.ACCENT : Color.TEXT;
-        PlanUiDraw.framed(g, b.x(), b.y(), b.width(), b.height(), 3, fill,
-                (active ? Color.ACCENT : n > 0 ? state : Color.BORDER).value());
-        int ty = PlanUiDraw.textCenterY(font, b.y(), b.height());
-        int iconSpace = g instanceof PlanGraphics && room >= font.width(label) + 14 ? 13 : 0;
-        if (iconSpace > 0) (full.equals("issues") ? PlanControlIcon.ALERT : PlanControlIcon.FILTER)
-                .paint(g, b.x() + 9, b.y() + b.height() / 2, 9, fg.value());
-        chrome.label(g, label, b.x() + 4 + iconSpace, ty, room - iconSpace, fg);
-        int bx = b.right() - badge - 3;
-        PlanUiDraw.rounded(g, bx, b.y() + 3, badge, b.height() - 6, 2,
-                PlanUiDraw.blend(fill, fg.value(), n > 0 ? .22f : .08f));
-        chrome.label(g, count, bx + 3, ty, badge - 4, fg);
-        chrome.registerHit(b, action, null);
     }
 
     private void focusSearch() {
@@ -1624,8 +1505,8 @@ public final class CraftingPlanScreen extends Screen {
     }
 
     private double iconThreshold() {
-        // High GUI scales can keep a full label legible past the original zoom cutoff.
-        // The threshold is shared by layout, zoom anchoring, the renderer and pointer tests.
+        // 高 GUI 缩放下，即使树缩得更小也可能看清完整标签。
+        // 布局、缩放锚点、绘制和点击判断共用同一阈值。
         return graphics == null ? PlanTreeRenderer.ICON_LOD_THRESHOLD
                 : Math.min(PlanTreeRenderer.ICON_LOD_THRESHOLD, Math.max(.50, 1.22 / graphics.pixelScale()));
     }
@@ -1892,7 +1773,7 @@ public final class CraftingPlanScreen extends Screen {
 
     private void centerOnKey(IngredientKey key) { PlanTreeNode n = treeModel.findByKey(key); if (n != null) navigateToNode(n, false); }
 
-    /** The plans sidebar passes the exact variant, and the producing recipe for step rows. */
+    /** 计划侧栏传入具体物品变体，步骤行还会传入产出配方。 */
     void inspectFromControlCenter(ItemStack target, @Nullable ResourceLocation recipeId) {
         if (target.isEmpty() || treeModel == null) return;
         var key = IngredientKey.of(target);
@@ -2085,7 +1966,7 @@ public final class CraftingPlanScreen extends Screen {
         if (onlyMissingTree || !inTreeViewport(sx, sy) || sy < treeContentTop) return null;
         int lx = (int) Math.round((sx - treePanX) / treeZoom), ly = (int) Math.round((sy - treePanY) / treeZoom);
         boolean lod = treeZoom < iconThreshold();
-        // The entire toggle target projects into the bottom 13 units of its own box.
+        // 折叠按钮的点击区完全落在节点底部 13 个逻辑像素内。
         PlanTreeLayout.Box b = treeLayout.hitTest(lx, ly - 8);
         if (b == null || b.node().isLeaf() || b.node().depth == 0 || b.node().children.isEmpty()) return null;
         int cy = lod ? b.y() + (b.h() + PlanTreeLayout.ICON_LOD_SIZE) / 2 + 1 : b.bottom() + 1;
@@ -2339,6 +2220,5 @@ public final class CraftingPlanScreen extends Screen {
     }
     private static int repeatCountLimit() { return ClientSyncedConfig.repeatCountMax(); }
     private static int clampRepeatCount(long req) { return (int) Math.max(1L, Math.min(req, repeatCountLimit())); }
-    private static Component workspaceText(String key, Object... args) { return Component.translatable("rsi.plan.workspace." + key, args); }
     @Override public boolean isPauseScreen() { return false; }
 }

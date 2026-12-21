@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.monitor;
 
+import com.huanghuang.rsintegration.client.ui.UiRect;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
@@ -19,10 +20,11 @@ import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.List;
+import java.util.function.Predicate;
 
 import static com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceChrome.fitText;
 
-/** Drawing primitives for the standalone monitor. Material counts always come from the server. */
+/** 独立监控界面的绘制工具，材料数量以服务端数据为准。 */
 final class MonitorMoonlight {
     private MonitorMoonlight() {}
 
@@ -83,7 +85,7 @@ final class MonitorMoonlight {
         return task.progress().getString();
     }
 
-    /** Stable during a snapshot, even when only the viewport's material counts change. */
+    /** 同一快照内，仅更新可视区材料数量时仍可复用。 */
     record Overview(String title, String network, String quantity, String percent, String time, String idle,
                     String status, Color statusColor, PlanControlIcon statusIcon) {
         static Overview from(MonitorTaskView task, MonitorExecution execution) {
@@ -167,7 +169,7 @@ final class MonitorMoonlight {
     }
 
 
-    /** Prepared only for visible slots and reused until the next material packet. */
+    /** 只为可见槽位准备数据，收到新材料包后再更新。 */
     record Tile(String name, String amount, Color color, String second) {
         static Tile from(CraftMaterialView.Row row, MonitorMaterialCell cell, boolean complete, Font font, int width) {
             String name = cell.tooltip().get(0).getString();
@@ -191,7 +193,7 @@ final class MonitorMoonlight {
         }
 
         static String output(CraftMaterialView.Row row, boolean complete, String suffix) {
-            // Only crafting and scheduled represent unpublished output. Processing is input held by machines.
+            // 只有合成中和已调度的数量属于待交付产物，处理中的是机器占用的输入。
             long total = SaturatingLongMath.add(row.produced(), SaturatingLongMath.add(row.crafting(), row.scheduled()));
             if (complete && !row.uncertain() && total > 0) {
                 return CompactQuantityFormat.format(row.produced()) + " / " + CompactQuantityFormat.format(total) + suffix;
@@ -213,7 +215,7 @@ final class MonitorMoonlight {
         }
     }
 
-    /** The expanded card follows material identity across reordered packets. */
+    /** 材料包重新排序后，展开的卡片仍跟随原材料。 */
     static final class MaterialDetails {
         private static final int W = 220;
         final int x, y, bottom;
@@ -230,22 +232,22 @@ final class MonitorMoonlight {
             this.bottom = y + 204;
         }
 
-        boolean refresh(MonitorExecution execution, java.util.function.Predicate<ItemStack> hasMaterialStep) {
+        boolean refresh(MonitorExecution execution, Predicate<ItemStack> hasMaterialStep) {
             index = execution.materialIndex(stack);
             related = index >= 0 && hasMaterialStep.test(stack);
             return index >= 0;
         }
 
-        boolean inside(double mx, double my) {
-            return mx >= x && mx < x + W && my >= y && my < bottom;
+        UiRect bounds() {
+            return new UiRect(x, y, W, bottom - y);
         }
 
         boolean link(double mx, double my) {
-            return related && mx >= x + 10 && mx < x + W - 10 && my >= bottom - 29 && my < bottom - 8;
+            return related && new UiRect(x + 10, bottom - 29, W - 20, 21).contains(mx, my);
         }
 
         boolean close(double mx, double my) {
-            return mx >= x + W - 25 && mx < x + W - 5 && my >= y + 4 && my < y + 24;
+            return new UiRect(x + W - 25, y + 4, 20, 20).contains(mx, my);
         }
 
         void render(GuiGraphics g, Font font, int vw, int vh, List<MonitorMaterialCell> cells, int mx, int my) {

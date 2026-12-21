@@ -339,7 +339,7 @@ public final class RecipeTargetScreen extends ControlCenterScreen {
             RecipeTargetFilter active = menu;
             menu = null;
             if (button == 0) active.click(x, y);
-            // A click on the other filter switches menus, but never leaks through to an item.
+            // 点击另一个筛选器时只切换菜单，避免选中底层物品。
             if (active.isMouseOver(x, y)) return true;
             for (var child : children()) {
                 if (child instanceof RecipeTargetFilter f && f != active && f.isMouseOver(x, y)) {

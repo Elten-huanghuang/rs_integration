@@ -19,7 +19,7 @@ import org.lwjgl.glfw.GLFW;
 import java.util.List;
 import java.util.function.IntConsumer;
 
-/** The popup lives in the same virtual coordinates as its anchor and consumes all outside clicks. */
+/** 弹窗与锚点共用逻辑坐标，并拦截弹窗外的点击。 */
 final class RecipeTargetFilter extends Button {
     private static final int ROW = 20;
     private final Font font;
@@ -73,7 +73,7 @@ final class RecipeTargetFilter extends Button {
         if (index >= 0) select(index);
     }
 
-    /** True closes the popup. */
+    /** 返回 true 时关闭弹窗。 */
     boolean menuKey(int key) {
         switch (key) {
             case GLFW.GLFW_KEY_HOME -> cursor = 0;

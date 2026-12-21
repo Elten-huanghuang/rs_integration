@@ -20,7 +20,7 @@ import java.nio.file.StandardCopyOption;
 import java.util.EnumMap;
 import java.util.Locale;
 
-/** Independent client-side banner preferences. Resolve images on first use, never in the steady frame path. */
+/** 横幅偏好仅保存在客户端，首次使用时解析图片。 */
 public final class TargetBanner {
     public enum Mode { AUTO, PLAIN, GRADIENT, PICTURE }
     public record Style(Mode mode, int art, String custom, int shade, int crop) {
@@ -115,7 +115,7 @@ public final class TargetBanner {
                 if (art == null) art = BUILTIN[0];
                 drawImage(g, x, y, w, h, art, style.crop);
                 if (style.mode == Mode.PICTURE) {
-                    // Horizontal veil keeps the white title readable even on a bright imported photo.
+                    // 横向遮罩保证亮色照片上的白色标题仍可读。
                     int alpha = 255 * style.shade / 100;
                     int tint = CraftingUiTheme.blend(tone(.08f), 0xFF000000, 80) & 0xFFFFFF;
                     g.pose().pushPose();
@@ -128,7 +128,7 @@ public final class TargetBanner {
         }
     }
 
-    // The title is white even with light palettes. Limit the luminance, retaining the hue.
+    // 浅色主题的标题也是白色，限制背景亮度时保留色相。
     private static int tone(float amount) {
         int rgb = CraftingUiTheme.blend(Color.PANEL.value(), Color.ACCENT.value(), Math.round(amount * 100));
         int light = ((rgb >> 16 & 255) * 3 + (rgb >> 8 & 255) * 6 + (rgb & 255)) / 10;

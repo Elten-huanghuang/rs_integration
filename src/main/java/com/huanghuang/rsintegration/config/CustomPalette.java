@@ -1,9 +1,11 @@
 package com.huanghuang.rsintegration.config;
 
 import net.minecraftforge.common.ForgeConfigSpec;
+import com.mojang.logging.LogUtils;
+
 import java.util.Locale;
 
-/** Edits a detached copy of both palettes. No config writes during dragging or preview. */
+/** 编辑两套调色板的副本，拖动和预览期间不写配置。 */
 public final class CustomPalette {
     private static final CraftingUiColors[] SHARED = CraftingUiColors.values();
     private static final PlanUiConfig.Color[] PLAN = PlanUiConfig.Color.values();
@@ -69,7 +71,7 @@ public final class CustomPalette {
             } catch (RuntimeException rollback) {
                 failure.addSuppressed(rollback);
             }
-            com.mojang.logging.LogUtils.getLogger().error("Cannot save custom palette", failure);
+            LogUtils.getLogger().error("Cannot save custom palette", failure);
             return false;
         }
     }

@@ -6,6 +6,7 @@ import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.List;
+import java.util.function.Consumer;
 
 public final class VoidUpgradeGhostIngredientHandler
         implements IGhostIngredientHandler<VoidUpgradeScreen> {
@@ -19,7 +20,7 @@ public final class VoidUpgradeGhostIngredientHandler
                 target(screen.getProbeArea(), screen::testStack), target(screen.getRuleArea(), screen::addStack));
     }
 
-    private static <I> Target<I> target(Rect2i area, java.util.function.Consumer<ItemStack> action) {
+    private static <I> Target<I> target(Rect2i area, Consumer<ItemStack> action) {
         return new Target<>() {
             @Override public Rect2i getArea() { return area; }
             @Override public void accept(I value) {

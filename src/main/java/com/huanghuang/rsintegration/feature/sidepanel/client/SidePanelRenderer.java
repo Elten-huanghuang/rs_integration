@@ -333,7 +333,7 @@ public final class SidePanelRenderer {
         var pose = g.pose();
         pose.pushPose();
         try {
-            // Theme-aware backdrop keeps labels readable on light and dark item models.
+            // 标签底色随主题调整，兼顾深浅不同的物品模型。
             int textW = font.width(label);
             float preferred = Minecraft.getInstance().getWindow().getGuiScale() >= 2 ? 0.8F : 1F;
             float scale = Math.min(preferred, 15F / Math.max(1, textW));

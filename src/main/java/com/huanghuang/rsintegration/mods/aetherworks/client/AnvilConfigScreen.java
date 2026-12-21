@@ -10,6 +10,7 @@ import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceChrome;
 import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.util.FastColor;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.network.chat.Component;
 import net.minecraftforge.api.distmarker.Dist;
@@ -173,14 +174,14 @@ public final class AnvilConfigScreen extends ThemedPopupScreen {
         int rangeColor = valid ? Color.READY.value() : Color.ERROR.value();
         center(g, PlanWorkspaceChrome.fitText(font, label, w - 8), x, top + h - 16, rangeColor);
         if (radius < 20) return;
-        // All arc segments use the same GUI batch. Only the interval and heat change.
+        // 圆弧各段共用绘制批次，只改变区间和热度。
         int filled = live ? segment(heat) : 0;
         int start = valid ? segment(minValue) : 0, end = valid ? segment(maxValue) : 0;
         var v = g.bufferSource().getBuffer(RenderType.gui());
         var matrix = g.pose().last().pose();
         int track = Color.BACKGROUND.value(), accent = Color.ACCENT.value(), hot = Color.WARNING.value();
         for (int i = 0; i < SEGMENTS; i++) {
-            int color = i < filled ? net.minecraft.util.FastColor.ARGB32.lerp((float) i / SEGMENTS, accent, hot) : track;
+            int color = i < filled ? FastColor.ARGB32.lerp((float) i / SEGMENTS, accent, hot) : track;
             int inner = radius - 5;
             v.vertex(matrix, x + CX[i] * inner, y + CY[i] * inner, 0).color(color).endVertex();
             v.vertex(matrix, x + CX[i+1] * inner, y + CY[i+1] * inner, 0).color(color).endVertex();

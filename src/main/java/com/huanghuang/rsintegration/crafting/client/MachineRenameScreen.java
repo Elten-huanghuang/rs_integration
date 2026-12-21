@@ -223,8 +223,7 @@ final class MachineRenameScreen extends ControlCenterScreen {
 
     @Override
     public boolean centerMouseClicked(double x, double y, int button) {
-        // Dispatch directly so vanilla's post-click focus assignment doesn't take
-        // keyboard focus away from the input after restoring the default name.
+        // 直接分发点击，防止原版在恢复默认名称后把焦点从输入框移走。
         if (button == 0 && resetButton != null && resetButton.mouseClicked(x, y, button)) return true;
         if (button == 0 && nameBox != null
                 && x >= inputX && x < inputX + inputW && y >= inputY && y < inputY + 20) {

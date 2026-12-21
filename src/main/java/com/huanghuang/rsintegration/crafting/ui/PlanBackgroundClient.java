@@ -209,7 +209,7 @@ public final class PlanBackgroundClient {
         return stack == null ? ItemStack.EMPTY : stack.copyWithCount(1);
     }
 
-    /** Only expose the presentation data while waiting for the server to resolve a plan. */
+    /** 等待服务端解析计划时只暴露展示数据。 */
     public record PendingDisplay(ItemStack output, @Nullable StorageReference network) {}
 
     @Nullable

@@ -3,7 +3,7 @@ package com.huanghuang.rsintegration.crafting.plan.client;
 import com.huanghuang.rsintegration.config.PlanUiConfig;
 import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceLayout.Rect;
 
-/** Inspector geometry in logical GUI pixels. Tabs and target never move with the list. */
+/** 详情栏使用逻辑像素，页签和目标不随列表滚动。 */
 record PlanInspectorLayout(Rect status, Rect target, Rect tabs, Rect columns, Rect rows, int rowHeight) {
     static PlanInspectorLayout of(int x, int y, int w, int h) {
         if (PlanUiConfig.renderingMoonlight()) return moonlight(x, y, w, h);
@@ -20,7 +20,7 @@ record PlanInspectorLayout(Rect status, Rect target, Rect tabs, Rect columns, Re
     }
 
     private static PlanInspectorLayout moonlight(int x, int y, int w, int h) {
-        // Keep both the item and its status visible when the GUI scale leaves room for one line above the tabs.
+        // 页签上方只够一行时，同时显示物品和状态。
         boolean narrow = w < 175, shortView = h < 145;
         int pad = narrow ? 6 : Math.min(14, w / 18);
         int left = x + pad, width = Math.max(1, w - pad * 2);

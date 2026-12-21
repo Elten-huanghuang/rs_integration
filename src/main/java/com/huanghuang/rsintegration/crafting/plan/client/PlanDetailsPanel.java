@@ -61,7 +61,7 @@ import java.util.function.Function;
 import java.util.function.IntConsumer;
 import java.util.function.Supplier;
 
-/** Right inspector for an order, its conditions, and nested step or material details. */
+/** 右侧详情栏展示订单、条件和步骤或材料详情。 */
 public final class PlanDetailsPanel {
     private enum Mode { SUMMARY, DETAIL }
     private enum Severity { ERROR, WARNING, INFO }
@@ -232,7 +232,7 @@ public final class PlanDetailsPanel {
     public boolean isShowingDetail() { return !conditions && mode == Mode.DETAIL && node != null; }
     @Nullable public PlanTreeNode selectedNode() { return isShowingDetail() ? node : null; }
     public boolean contains(double x, double y) { return bounds != null && bounds.contains(x, y); }
-    // Order controls have moved to the fixed toolbar. Old callers can still query an absent anchor.
+    // 订单控件已移到固定工具栏，旧调用方可能查不到锚点。
     @Nullable public Rect qtyControlArea() { return null; }
     @Nullable public Rect repeatInputArea() { return null; }
     @Nullable public Rect qtyPopoverAnchor() { return null; }
@@ -482,7 +482,7 @@ public final class PlanDetailsPanel {
             for (int id : step.producerNodeIds) graphProducers.putIfAbsent(id, step);
             if (step.producerNodeIds.isEmpty()) traceProducers.putIfAbsent(step.step, step);
         }
-        // Use the server's production order, resolving merged graph nodes once.
+        // 按服务端生产顺序展示，合并的图节点只解析一次。
         Set<PlanTreeNode> ordered = new LinkedHashSet<>();
         if (plan.graph() != null) {
             for (int id : plan.graph().topologicalOrder()) {
@@ -576,7 +576,7 @@ public final class PlanDetailsPanel {
     private void collectTree(PlanTreeNode cur, List<PlanTreeNode> out) {
         out.add(cur);
         if (cur.step != null && !cur.children.isEmpty()) {
-            // Group repeated ingredient slots once per consumer, including shared batch references.
+            // 按使用方合并重复输入槽，包括共享批次的引用。
             Map<IngredientKey, Long> totals = new HashMap<>();
             for (PlanTreeNode child : cur.children) totals.merge(child.key, child.amount, SaturatingLongMath::add);
             String machine = resolveWorkstationName(cur.step);
@@ -634,7 +634,7 @@ public final class PlanDetailsPanel {
                 shortageItemCount = missingMaterialKeys.size() + unitemizedCount;
             } else {
                 var entries = MissingMaterialBookmarkList.textEntries(plan);
-                // Some integrations report item or text failures without allocating a bill row.
+                // 部分集成只报告物品或错误文本，没有对应的清单行。
                 unlisted = entries.stream().filter(entry -> !entry.bookmarkable()
                         || !missingMaterialKeys.contains(IngredientKey.of(entry.bookmark()))).toList();
                 hasBookmarkableShortage = entries.stream().anyMatch(MissingMaterialBookmarkList.TextEntry::bookmarkable);
@@ -700,7 +700,7 @@ public final class PlanDetailsPanel {
         }
     }
 
-    // Only one inspector pane is visible. Keep the drag bound to its original list.
+    // 切换详情页时，拖动仍应绑定到开始拖动的列表。
     private UiScroll visibleRail, grabbedRail;
     private int railLeft, railTop, railHeight, gripHeight;
     private double gripOffset;
@@ -768,7 +768,7 @@ public final class PlanDetailsPanel {
         hitLayer.renderTooltip(g, font, mx, my);
     }
 
-    // The independent alert sheet overlays the inspector and preserves its scroll position.
+    // 独立告警页覆盖详情栏，保留原滚动位置。
     private void renderConditions(GuiGraphics g, int x, int y, int w, int h, int mx, int my) {
         int pad = compact ? 6 : 8, ix = x + pad, iw = Math.max(1, w - pad * 2);
         int top = y + 5, bottom = y + h - 3;
@@ -787,7 +787,7 @@ public final class PlanDetailsPanel {
         drawRail(g, conditionScroll, x + w - 4, top, viewport);
     }
 
-    /** Close, recheck and bookmark remain reachable even at the end of a long diagnostics list. */
+    /** 长诊断列表滚到底部后仍可关闭、复查和收藏。 */
     private int renderLunarAlertBar(GuiGraphics g, int x, int y, int width, int mx, int my) {
         int h = 17, right = x + width;
         int rw = width >= 164 ? 17 + font.width(text("recheck_short").getString()) : h;
@@ -866,7 +866,7 @@ public final class PlanDetailsPanel {
         summary.showMaterials();
     }
 
-    /** The heading opens the full bill. Individual rows jump straight to the affected ingredient. */
+    /** 点击标题打开完整清单，点击行定位到对应原料。 */
     private int renderShortagePreview(GuiGraphics g, int x, int y, int w, int top, int bottom, int mx, int my) {
         var missing = summary.missingItems();
         int count = Math.min(bounds.height() < 180 ? 1 : 3, missing.size());
@@ -1385,7 +1385,7 @@ public final class PlanDetailsPanel {
             hitLayer.addClippedTip(ix, top, iw, 18, y, y + h, backTip);
         }
         top += 22;
-        // Keep the alternatives reachable even when a rollback reports a long dependency chain.
+        // 回滚信息包含长依赖链时也要保留候选项入口。
         if (!previewFailure.isEmpty() && y + h - top >= 72) {
             drawBtn(g, "! " + cleanMessage(previewFailure.get(0)), ix, top, iw, 16, false, true, mx, my,
                     this::showOrderConfigAndExpandTips, null, y, y + h);
@@ -1497,7 +1497,7 @@ public final class PlanDetailsPanel {
             return true;
         }
         boolean enter = key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER;
-        // Enter inside a picker always belongs to it, even after clicking its background.
+        // 在选择器内点击空白处后，回车仍由选择器处理。
         if (conditions) return enter;
         if (!keyboardFocus) return enter && (variants || recipePage);
         if (variants && search.isFocused()) {

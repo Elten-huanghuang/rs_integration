@@ -3,7 +3,7 @@ package com.huanghuang.rsintegration.crafting.plan.client;
 import com.huanghuang.rsintegration.client.ui.UiRect;
 import com.huanghuang.rsintegration.crafting.plan.client.RecipeCandidatePickerModel.Bounds;
 
-/** Shared render and hit regions, measured in scaled GUI pixels. */
+/** 绘制和点击共用缩放后的 GUI 坐标。 */
 record RecipeCandidateLayout(UiRect search, UiRect single, UiRect batch, UiRect stock, int cardsTop) {
     static RecipeCandidateLayout embedded(Bounds bounds, boolean canStock, int count) {
         int top = bounds.y() + 1;

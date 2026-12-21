@@ -2,7 +2,7 @@ package com.huanghuang.rsintegration.client.widget;
 
 import net.minecraft.client.gui.GuiGraphics;
 
-/** Monochrome glyphs in the 16px content area of an RS SideButton. */
+/** RS 侧边按钮 16 像素内容区内的单色图标。 */
 public enum RsSideIcon {
     BACKPACK, MACHINES, MONITOR, ALL, ITEMS, FLUID;
 

@@ -5,6 +5,8 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
 
+import com.huanghuang.rsintegration.client.gui.style.ScrollBarStyle;
+
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
@@ -48,10 +50,10 @@ public final class UiDraw {
         scrollRail(g, trackX, trackTop, trackWidth, trackHeight, thumbY, thumbH, trackColor, thumbColor);
     }
 
-    /** Keep the one-pixel track centered within the visible grip, independent of the hit area. */
+    /** 单像素轨道按滑块的可见宽度居中，与点击范围无关。 */
     public static void scrollRail(GuiGraphics g, int x, int top, int width, int height,
                                   int thumbY, int thumbH, int trackColor, int thumbColor) {
-        com.huanghuang.rsintegration.client.gui.style.ScrollBarStyle.scrollRail(
+        ScrollBarStyle.scrollRail(
                 g, x, top, width, height, thumbY, thumbH, trackColor, thumbColor);
     }
 

@@ -38,7 +38,7 @@ public final class PlanExtensionViewState {
     private long generation;
     private long decorationRevision;
 
-    /** Changes only when published data may have changed, not on every render or search. */
+    /** 仅在已发布数据可能发生变化时更新，避免每帧或每次搜索都重算。 */
     long decorationRevision() { return decorationRevision; }
 
     void invalidate() {

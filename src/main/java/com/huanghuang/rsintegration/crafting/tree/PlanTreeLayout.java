@@ -49,7 +49,7 @@ public final class PlanTreeLayout {
     }
 
     record Connector(int x1, int y1, int x2, int y2) {
-        // The bus owns both end caps, including when only the outermost pixel is visible.
+        // 横线包含两端的端帽，即使视口内只剩最外侧一个像素。
         int left(int width) { return x1 - width / 2; }
         int right(int width) { return x2 - width / 2 + width; }
         int top(int width) { return x1 == x2 ? y1 : y1 - width / 2; }
@@ -353,10 +353,7 @@ public final class PlanTreeLayout {
         return showsLabel(node) ? width / 2 : itemCenterOffset(node);
     }
 
-    /**
-     * Extents at one depth relative to the first node's connector. The next level has its own
-     * origin so re-centering a parent never shifts all its descendants individually.
-     */
+    /** 每层轮廓相对该层首个节点的连接点记录。各层原点独立，父节点重新居中时无需逐个移动后代。 */
     private static final class Contour {
         private final int left;
         private int right, nextOffset;
@@ -367,7 +364,7 @@ public final class PlanTreeLayout {
             this.right = right;
         }
 
-        /** Place a sibling to the right. Reuse the taller contour's tail for unmatched levels. */
+        /** 将兄弟节点排到右侧，多出的层级复用较高轮廓的尾部。 */
         int append(Contour other, int gap) {
             int distance = 0, delta = 0;
             for (Contour a = this, b = other; a != null && b != null; a = a.next, b = b.next) {
@@ -399,7 +396,7 @@ public final class PlanTreeLayout {
             else last = row.next.append(contour, siblingGap());
             childOffsets.put(child, last);
         }
-        // Keeping the stem between its first and last child also keeps adjacent buses disjoint.
+        // 主干落在首尾子节点之间，避免相邻分支的横线相交。
         row.nextOffset = -(last / 2);
         for (PlanTreeNode child : visible) {
             childOffsets.put(child, childOffsets.get(child) + row.nextOffset);
