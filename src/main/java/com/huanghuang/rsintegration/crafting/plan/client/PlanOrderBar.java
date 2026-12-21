@@ -115,7 +115,7 @@ final class PlanOrderBar {
                 // 铁砧式凹槽输入框使用深色数字和光标。
                 PlanUiDraw.slot(g, input.x(), y, input.width(), h);
                 g.fill(input.x() + 1, y + 1, input.right() - 1, y + h - 1,
-                        editing ? 0xFFE5D9BA : highlight ? 0xFFCCBF9F : 0xFFB9AA89);
+                        editing ? 0xFFF4F4F4 : highlight ? 0xFFE3E3E3 : 0xFFD4D4D4);
             } else PlanUiDraw.framed(g, input.x(), y, input.width(), h, 0, Color.BACKGROUND.value(),
                     (highlight ? Color.ACTIVE_BORDER : Color.BORDER).value());
         }
@@ -137,9 +137,11 @@ final class PlanOrderBar {
         if (input.contains(mx, my)) tip = PlanTooltips.action("rsi.plan.workspace.quantity", "rsi.plan.workspace.qty_tooltip");
 
         int sx = stacked ? area.x() : plus.right() + space;
+        int span = area.right() - sx + space;
         for (int j = 0; j < CHIPS.length; j++) {
-            int i = j, x = sx + i * (chipWidth + space);
-            Rect cell = new Rect(x, area.bottom() - h, i == 3 ? area.right() - x : chipWidth, h);
+            int i = j, x = sx + i * span / CHIPS.length;
+            int rightEdge = sx + (i + 1) * span / CHIPS.length - space;
+            Rect cell = new Rect(x, area.bottom() - h, rightEdge - x, h);
             Runnable left = i == 3 ? c.applyMax() : () -> c.applyOffset().accept(OFFSETS[i]);
             Runnable right = i == 1 || i == 2 ? () -> c.applyOffset().accept(-OFFSETS[i]) : null;
             chrome.button(g, cell, CHIPS[i], !classic && i == 0 && !dec, i != 3 || max, mx, my, left, right);

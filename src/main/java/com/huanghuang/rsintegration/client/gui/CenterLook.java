@@ -66,32 +66,49 @@ final class CenterLook {
         return PlanControlIcon.PLANS;
     }
 
-    private static void classicTab(GuiGraphics g, Font f, AbstractWidget tab, PlanControlIcon icon,
-                                   boolean selected, boolean hover, int count, int countColor, int marker) {
-        int x = tab.getX(), w = tab.getWidth();
-        int mid = PlanWorkspaceChrome.classicTabFace(g, x, tab.getY(), w, tab.getHeight(), selected, hover);
-        int ink = !tab.active ? 0xFF626262 : selected || hover ? 0xFF202020 : 0xFF303030;
+    private static void classicControl(GuiGraphics g, Font f, AbstractWidget tab, PlanControlIcon icon,
+                                       boolean selected, boolean hover, int count, int countColor, int marker,
+                                       boolean navigation) {
+        int x = tab.getX(), y = tab.getY(), w = tab.getWidth(), h = tab.getHeight();
+        int mid = y + h / 2;
+        // Standalone controls have no page edge to join. Keep both rows on a fixed baseline.
+        boolean dark = navigation && selected;
+        if (dark) {
+            PlanSurface.nativeButton(g, x, y, w, h, hover, tab.active);
+        } else if (selected) {
+            PlanSurface.button(g, x, y, w, h, 0xFFDADADA, 0xFF494949);
+        } else if (hover) {
+            g.fill(x, y, x + w, y + h, 0x55FFFFFF);
+        }
+        int ink = dark ? 0xFFFFFFFF : !tab.active ? 0xFF535353 : selected || hover ? 0xFF151515 : 0xFF303030;
         String full = tab.getMessage().getString();
         String number = count < 0 ? "" : Integer.toString(count);
-        int reserve = number.isEmpty() ? 0 : f.width(number) + 4;
-        int room = w - 7 - (marker == 0 ? 0 : 5);
+        int room = Math.max(0, w - 6);
+        int reserve = number.isEmpty() ? 0 : f.width(number) + 5;
         if (reserve + 10 > room) reserve = 0;
-        int glyph = icon != null && f.width(full) + reserve + 14 <= room ? 14 : 0;
-        String label = PlanWorkspaceChrome.fitText(f, full, Math.max(0, room - reserve - glyph));
-        int start = x + 3 + Math.max(0, (room - f.width(label) - reserve - glyph) / 2);
+        int mark = marker != 0 && reserve + 17 <= room ? 7 : 0;
+        int glyph = icon != null && f.width(full) + reserve + mark + 14 <= room ? 14 : 0;
+        String label = PlanWorkspaceChrome.fitText(f, full, Math.max(0, room - reserve - glyph - mark));
+        int labelWidth = f.width(label);
+        int start = x + Math.max(0, (w - labelWidth - reserve - glyph - mark) / 2);
         if (glyph > 0) icon.paint(g, start + 5, mid, 10, ink);
-        int ty = mid - f.lineHeight / 2 + 1;
-        g.drawString(f, label, start + glyph, ty, ink, false);
-        if (reserve > 0) g.drawString(f, number, start + glyph + f.width(label) + 4, ty,
-                countColor == 0 ? ink : countColor, false);
-        if (marker != 0) g.fill(x + w - 7, mid - 3, x + w - 4, mid, marker);
+        int ty = mid - f.lineHeight / 2;
+        g.drawString(f, label, start + glyph, ty, ink, dark);
+        int end = start + glyph + labelWidth + reserve;
+        if (reserve > 0) g.drawString(f, number, end - f.width(number), ty,
+                countColor == 0 ? ink : countColor, dark);
+        if (mark > 0) {
+            int signal = !dark ? marker : marker == Color.ERROR.value() ? 0xFFFF9999 : 0xFFFFE580;
+            g.fill(end + 4, mid - 4, end + 6, mid + 1, signal);
+            g.fill(end + 4, mid + 2, end + 6, mid + 4, signal);
+        }
     }
 
     static void tab(GuiGraphics g, Font f, AbstractWidget tab, PlanControlIcon glyph,
                     boolean selected, boolean hover, int count, boolean attention) {
         if (CraftingUiTheme.current() == CraftingUiTheme.CLASSIC) {
             int marker = attention ? (glyph == PlanControlIcon.MONITOR ? Color.ERROR : Color.WARNING).value() : 0;
-            classicTab(g, f, tab, glyph, selected, hover, count, 0, marker);
+            classicControl(g, f, tab, glyph, selected, hover, count, 0, marker, true);
             return;
         }
         int x = tab.getX(), y = tab.getY(), w = tab.getWidth(), h = tab.getHeight();
@@ -142,7 +159,7 @@ final class CenterLook {
         boolean chip = count >= 0;
         boolean toggle = toggleValue != null;
         if (chip && !toggle && CraftingUiTheme.current() == CraftingUiTheme.CLASSIC) {
-            classicTab(g, f, button, icon, selected, hover, count, countColor, dot);
+            classicControl(g, f, button, icon, selected, hover, count, countColor, dot, false);
             return;
         }
         boolean vanilla = !toggle && !chip && !selected && CraftingUiTheme.current() == CraftingUiTheme.CLASSIC;

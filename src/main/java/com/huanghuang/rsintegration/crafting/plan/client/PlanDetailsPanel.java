@@ -766,7 +766,7 @@ public final class PlanDetailsPanel {
         if (conditions) renderConditions(g, x, y, w, h, mx, my);
         else if (mode == Mode.DETAIL && node != null && (variants || recipePage)) renderDetailSubpage(g, x, y, w, h, mx, my);
         else if (mode == Mode.DETAIL && node != null) renderNodeDetail(g, x, y, w, h, mx, my);
-        else summary.render(g, railPainter, PlanInspectorLayout.of(x, y, w, h), plan, root, stepNodes, blockedSteps, shortageCount(),
+        else summary.render(g, railPainter, PlanInspectorLayout.of(x, y, w, h, compact), plan, root, stepNodes, blockedSteps, shortageCount(),
                 hasErrorCondition(), waiting.getAsBoolean(), mx, my);
         if (grabbedRail != visibleRail) releaseScrollbar();
     }

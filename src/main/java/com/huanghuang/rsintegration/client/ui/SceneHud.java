@@ -2,6 +2,8 @@ package com.huanghuang.rsintegration.client.ui;
 
 import com.huanghuang.rsintegration.config.PlanUiConfig;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
+import com.huanghuang.rsintegration.crafting.ui.PlanControlIcon;
+import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
 import com.huanghuang.rsintegration.crafting.ui.PlanGraphics;
 import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
 import com.huanghuang.rsintegration.util.SharedText;
@@ -127,21 +129,30 @@ public final class SceneHud {
         String state = split < 0 ? "" : message.substring(0, split).trim();
         String action = split < 0 ? message : message.substring(split + 2).trim();
         panel(graphics, 60, Position.BINDING, h -> {
-            int status = Math.min(95, h.font.width(state) + 12);
+            int status = state.isEmpty() ? 0 : Math.min(99, Math.max(56, h.font.width(state) + 25));
             if (!block.isEmpty()) h.g.renderItem(block, h.x, h.y + 2);
             int dx = block.isEmpty() ? 0 : 20;
             int room = INNER - status - dx - 4;
             h.text(block.getHoverName().getString(), dx, 0, room, Color.TEXT.value());
             h.text(held.getHoverName().getString(), dx, 11, room, Color.TEXT.value());
+            int panel = Color.PANEL.value() | 0xFF000000;
+            boolean light = PlanUiDraw.isLight(panel);
             if (!state.isEmpty()) {
-                PlanSurface.button(h.g, h.x + INNER - status, h.y + 1, status, 18,
-                        bound ? 0xFF14613D : 0xFFFFCF61, 0);
-                h.text(state, INNER - status + 6, 6, status - 12, bound ? 0xFFFFFFFF : 0xFF302000);
+                int ink = bound ? (light ? 0xFF13442F : 0xFFA3F3C8) : (light ? 0xFF583500 : 0xFFFFDD99);
+                int tint = bound ? (light ? 0xFFC4E6CE : 0xFF18392E) : (light ? 0xFFE9D8B6 : 0xFF40311E);
+                int fill = PlanUiDraw.blend(tint, panel, .18f);
+                int left = h.x + INNER - status;
+                PlanSurface.button(h.g, left, h.y + 1, status, 18, fill, PlanUiDraw.blend(fill, ink, .46f));
+                int start = Math.max(4, (status - 13 - h.font.width(state)) / 2);
+                (bound ? PlanControlIcon.CIRCLE_CHECK : PlanControlIcon.ALERT)
+                        .paint(h.g, left + start + 5, h.y + 10, 10, ink);
+                h.text(state, INNER - status + start + 13, 6, status - start - 17, ink);
             }
             h.y += 24;
-            PlanSurface.button(h.g, h.x, h.y, INNER, 20, 0xFF20242A, 0);
+            int strip = PlanUiDraw.blend(panel, light ? 0xFF000000 : 0xFFFFFFFF, light ? .12f : .08f);
+            PlanSurface.button(h.g, h.x, h.y, INNER, 20, strip, Color.BORDER.value());
             int width = Math.min(INNER - 8, h.font.width(action));
-            h.text(action, (INNER - width) / 2, 6, INNER - 8, 0xFFFFFFFF);
+            h.text(action, (INNER - width) / 2, 6, INNER - 8, PlanUiDraw.isLight(strip) ? 0xFF151515 : 0xFFFFFFFF);
         });
     }
 

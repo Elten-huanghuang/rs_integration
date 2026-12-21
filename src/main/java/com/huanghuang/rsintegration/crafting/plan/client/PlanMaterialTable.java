@@ -57,6 +57,9 @@ public final class PlanMaterialTable {
     private record CellHit(Rect bounds, Cell cell) {}
     private record RichPart(String text, int color, boolean bold) {}
     private static final Rect EMPTY = new Rect(0, 0, 0, 0);
+    private static final int ACTION_SIZE = 14;
+    private static final int ACTION_STEP = ACTION_SIZE + 1;
+    private static final int ACTION_PAIR = ACTION_STEP + ACTION_SIZE;
     private static final int FAVORITE_SNAPSHOT_LIMIT = 4096;
 
     private final Font font;
@@ -594,8 +597,9 @@ public final class PlanMaterialTable {
         int top = cy + (cellH <= 34 ? 2 : 4);
         int line1 = PlanUiDraw.textCenterY(font, top, 14), line2 = PlanUiDraw.textCenterY(font, top + 15, 14);
         int badgeRight = right;
+        boolean bookmarkable = !cell.isRoot() && !incomplete && !cell.stack().isEmpty();
         if (cell.node() != null) {
-            Rect locateBox = new Rect(badgeRight - 14, top, 14, 14);
+            Rect locateBox = new Rect(badgeRight - ACTION_SIZE, top, ACTION_SIZE, ACTION_SIZE);
             boolean active = action(g, locateBox, clipT, clipB, mx, my, () -> {
                 if (locateNode != null) locateNode.accept(cell.node());
                 else locate.accept(cell.key());
@@ -605,11 +609,11 @@ public final class PlanMaterialTable {
             if (classic) ink = active ? 0xFFFFFFA0 : 0xFFFFFFFF;
             if (lunar) PlanControlIcon.LOCATE.paint(g, locateBox.x() + 7, top + 7, 10, ink);
             else drawCrosshair(g, locateBox, ink);
-            badgeRight -= 15;
+            badgeRight -= ACTION_STEP;
         }
-        if (!cell.isRoot() && !incomplete && !cell.stack().isEmpty()) {
+        if (bookmarkable) {
             boolean saved = favorites.contains(cell.key());
-            Rect starBox = new Rect(badgeRight - 14, top, 14, 14);
+            Rect starBox = new Rect(badgeRight - ACTION_SIZE, top, ACTION_SIZE, ACTION_SIZE);
             boolean active = action(g, starBox, clipT, clipB, mx, my, () -> addBookmark(cell));
             if (active) hoveredToolbarTip = PlanTooltips.of(PlanTooltips.title(ChatFormatting.GREEN, "rsi.plan.tooltip.bookmark_item_title"),
                     saved ? PlanTooltips.body("rsi.plan.workspace.bill_bookmarked") : gap
@@ -618,7 +622,7 @@ public final class PlanMaterialTable {
             int ink = (active || saved ? Color.WARNING : Color.MUTED).value();
             if (classic) ink = saved ? 0xFFFFD641 : active ? 0xFFFFFFA0 : 0xFFFFFFFF;
             (saved ? PlanControlIcon.STAR_FILLED : PlanControlIcon.STAR).paint(g, starBox.x() + 7, top + 7, 10, ink);
-            badgeRight -= 15;
+            badgeRight -= ACTION_STEP;
         }
         if (cell.isRoot()) badgeRight = drawMicroTag(g, text("tag_final"), Color.READY.value(), textX, line1, badgeRight);
         String tag = cell.blocked() ? text("tag_unbound") : cell.missingChild() ? text("bill_waiting")
@@ -631,7 +635,8 @@ public final class PlanMaterialTable {
         if (lunar) PlanSurface.strong(g, font, chrome.fit(cell.name(), nameW), textX, line1, Color.TEXT.value());
         else chrome.label(g, cell.name(), textX, line1, nameW, Color.TEXT);
 
-        int detailRight = renderQuick(g, cell, textX, right, top + 15, clipT, clipB, mx, my);
+        boolean paired = bookmarkable && cell.node() != null;
+        int detailRight = renderQuick(g, cell, textX, right, top + ACTION_STEP, clipT, clipB, mx, my, paired);
         renderLine2(g, cell, textX, line2, detailRight - textX - 1);
         List<MaterialNote> notes = ext.notes(cell.stack());
         for (MaterialNote n : notes) if (!n.note().isBlank()) {
@@ -671,7 +676,7 @@ public final class PlanMaterialTable {
         g.fill(x + 3, y, x + 6, y + 1, color);
     }
 
-    private int renderQuick(GuiGraphics g, Cell cell, int left, int right, int y, int clipT, int clipB, int mx, int my) {
+    private int renderQuick(GuiGraphics g, Cell cell, int left, int right, int y, int clipT, int clipB, int mx, int my, boolean paired) {
         Runnable callback;
         String label, tip;
         PlanControlIcon symbol;
@@ -705,17 +710,24 @@ public final class PlanMaterialTable {
         } else return right;
         boolean lunar = PlanUiConfig.renderingMoonlight();
         int room = Math.max(0, right - left - 42);
-        boolean icon = lunar && room >= font.width(label) + 18;
+        // Keep the lower action flush with both upper buttons, even for short labels.
+        int labelWidth = font.width(label);
+        boolean icon = lunar && (paired ? ACTION_PAIR : room) >= labelWidth + 18;
         boolean dropdown = icon && symbol == PlanControlIcon.CHEVRON;
-        int width = Math.min(room, font.width(label) + (icon ? 18 : 9));
-        if (width < 15) return right;
-        Rect r = new Rect(right - width, y, width, 14);
+        int width = paired ? ACTION_PAIR : Math.min(room, labelWidth + (icon ? 18 : 9));
+        if (width < 15 || width > right - left) return right;
+        Rect r = new Rect(right - width, y, width, ACTION_SIZE);
         boolean hover = action(g, r, clipT, clipB, mx, my, callback);
         if (hover) hoveredToolbarTip = PlanTooltips.of(PlanTooltips.titleText(ChatFormatting.AQUA, label), PlanTooltips.body(tip));
-        if (CraftingUiTheme.current() == CraftingUiTheme.CLASSIC) {
-            String visible = chrome.fit(label, width - 6);
-            g.drawString(font, visible, r.x() + (width - font.width(visible)) / 2,
-                    PlanUiDraw.textCenterY(font, y, r.height()), 0xFFFFFFFF, true);
+        boolean classic = CraftingUiTheme.current() == CraftingUiTheme.CLASSIC;
+        boolean symbolOnly = paired && labelWidth > width - 7;
+        if (classic) {
+            if (symbolOnly) symbol.paint(g, r.x() + width / 2, y + 7, 10, 0xFFFFFFFF);
+            else {
+                String visible = chrome.fit(label, width - 6);
+                g.drawString(font, visible, r.x() + (width - font.width(visible)) / 2,
+                        PlanUiDraw.textCenterY(font, y, r.height()), 0xFFFFFFFF, true);
+            }
             return r.x() - 2;
         }
         int accent = Color.ACCENT.value();
@@ -728,7 +740,11 @@ public final class PlanMaterialTable {
             PlanUiDraw.framed(g, r.x(), r.y(), r.width(), r.height(), 2, PlanUiDraw.withAlpha(accent, hover ? 0x35 : 0x14),
                     PlanUiDraw.withAlpha(accent, hover ? 0xBB : 0x50));
         }
-        int inset = icon && !dropdown ? 14 : 4;
+        if (symbolOnly) {
+            symbol.paint(g, r.x() + width / 2, y + 7, 10, accent);
+            return r.x() - 2;
+        }
+        int inset = paired && !icon ? (width - labelWidth) / 2 : icon && !dropdown ? 14 : 4;
         chrome.label(g, label, r.x() + inset, PlanUiDraw.textCenterY(font, y, r.height()), width - (icon ? 17 : 7), Color.ACCENT);
         return r.x() - 2;
     }

@@ -44,7 +44,13 @@ class PlanInspectorTest extends BootstrapTest {
                     for (boolean hosted : List.of(false, true)) {
                         var workspace = PlanWorkspaceLayout.arrange(width, height, 260, 22, maximized, hosted);
                         var body = workspace.inspectorBody();
-                        var layout = PlanInspectorLayout.of(body.x(), body.y(), body.width(), body.height());
+                        var layout = PlanInspectorLayout.of(body.x(), body.y(), body.width(), body.height(), workspace.compact());
+                        for (Rect area : List.of(layout.target(), layout.tabs(), layout.columns(), layout.rows())) {
+                            assertEquals(workspace.quantity().x(), area.x());
+                            assertEquals(workspace.quantity().right(), area.right());
+                        }
+                        assertEquals(layout.tabFace(0).width(), layout.tabFace(1).width());
+                        assertEquals(layout.tabFace(1).width(), layout.tabFace(2).width());
                         assertTrue(body.contains(layout.target().x(), layout.target().y()));
                         assertTrue(layout.target().bottom() <= layout.tabs().y());
                         for (int i = 0; i < 3; i++) {

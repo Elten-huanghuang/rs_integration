@@ -313,6 +313,23 @@ class CraftingUiThemeTest extends BootstrapTest {
         }
     }
 
+    @Test
+    void presetTextStaysReadableAcrossCardStates() {
+        for (CraftingUiTheme theme : CraftingUiTheme.values()) {
+            if (theme == CraftingUiTheme.CUSTOM) continue;
+            for (Color background : List.of(Color.FRAME, Color.BACKGROUND, Color.PANEL, Color.SURFACE,
+                    Color.HOVER, Color.SELECTED, Color.ROOT, Color.STEP, Color.LEAF,
+                    Color.ERROR_SURFACE, Color.WARNING_SURFACE)) {
+                for (Color ink : List.of(Color.TEXT, Color.ACCENT, Color.MUTED, Color.READY,
+                        Color.WARNING, Color.ERROR, Color.REFERENCE, Color.DISABLED)) {
+                    double ratio = contrast(ink.value(theme), background.value(theme));
+                    assertTrue(ratio >= (ink == Color.DISABLED ? 3.0 : 4.5),
+                            () -> theme + " " + ink + " over " + background + " = " + ratio);
+                }
+            }
+        }
+    }
+
     private static double contrast(int fgArgb, int bgArgb) {
         double l1 = relativeLuminance(fgArgb);
         double l2 = relativeLuminance(bgArgb);

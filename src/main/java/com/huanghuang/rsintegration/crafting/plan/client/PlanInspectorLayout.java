@@ -6,8 +6,12 @@ import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceLayout.Rect;
 /** 详情栏使用逻辑像素，页签和目标不随列表滚动。 */
 record PlanInspectorLayout(Rect status, Rect target, Rect tabs, Rect columns, Rect rows, int rowHeight) {
     static PlanInspectorLayout of(int x, int y, int w, int h) {
-        if (PlanUiConfig.renderingMoonlight()) return moonlight(x, y, w, h);
-        int pad = w < 190 || h < 150 ? 5 : 8;
+        return of(x, y, w, h, w < 215);
+    }
+
+    static PlanInspectorLayout of(int x, int y, int w, int h, boolean compact) {
+        int pad = compact ? 5 : 9;
+        if (PlanUiConfig.renderingMoonlight()) return moonlight(x, y, w, h, pad);
         int left = x + pad, width = Math.max(1, w - pad * 2);
         int top = y + (h < 150 ? 3 : 6);
         Rect status = new Rect(left, top, width, h < 145 ? 0 : 15);
@@ -19,10 +23,9 @@ record PlanInspectorLayout(Rect status, Rect target, Rect tabs, Rect columns, Re
         return new PlanInspectorLayout(status, target, tabs, columns, rows, h < 145 ? 19 : h < 240 ? 21 : 24);
     }
 
-    private static PlanInspectorLayout moonlight(int x, int y, int w, int h) {
+    private static PlanInspectorLayout moonlight(int x, int y, int w, int h, int pad) {
         // 页签上方只够一行时，同时显示物品和状态。
-        boolean narrow = w < 175, shortView = h < 145;
-        int pad = narrow ? 6 : Math.min(14, w / 18);
+        boolean shortView = h < 145;
         int left = x + pad, width = Math.max(1, w - pad * 2);
         int top = y + (shortView ? 4 : h < 220 ? 6 : 9);
         Rect status = new Rect(left, top, width, shortView ? 0 : 14);
@@ -33,6 +36,13 @@ record PlanInspectorLayout(Rect status, Rect target, Rect tabs, Rect columns, Re
         Rect columns = new Rect(left, tabs.bottom() + (shortView ? 1 : 3), width, h < 90 ? 0 : shortView ? 13 : 17);
         Rect rows = new Rect(left, columns.bottom(), width, Math.max(1, y + h - 3 - columns.bottom()));
         return new PlanInspectorLayout(status, target, tabs, columns, rows, shortView ? 19 : h < 220 ? 20 : h < 300 ? 22 : 24);
+    }
+
+    // Keep all three faces equally wide. The hit areas below include leftover pixels.
+    Rect tabFace(int index) {
+        int width = tabs.width() / 3;
+        int offset = index * (tabs.width() - width) / 2;
+        return new Rect(tabs.x() + offset, tabs.y(), width, tabs.height());
     }
 
     Rect tab(int index) {

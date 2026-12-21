@@ -73,6 +73,11 @@ public final class PlanWorkspaceChrome {
             if (!PlanUiConfig.renderingMoonlight() || PlanUiConfig.reduceEffects()) g.fill(bar.x(),
                     inspector.y(), bar.right(), end, Color.BACKGROUND.value());
             else PlanMoonArt.canvas(g, bar.x(), inspector.y(), bar.width(), end - inspector.y());
+            // Match the canvas backing under small counts, without obscuring the glass frame.
+            if (theme.isGlass()) {
+                g.fill(inspector.x(), inspector.y(), inspector.right(), footer.bottom() - 2,
+                        PlanUiDraw.withAlpha(Color.PANEL.value(), 0x90));
+            }
             int divider = Color.BORDER.value();
             PlanSurface.line(g, header.x(), header.bottom(), header.right(), header.bottom(), divider);
             PlanSurface.line(g, inspector.x(), inspector.y(), inspector.x(), footer.y(), divider);

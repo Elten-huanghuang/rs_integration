@@ -315,8 +315,8 @@ final class PlanInspectorSummary {
     }
 
     private void tab(GuiGraphics g, PlanInspectorLayout layout, Tab tab, int count, int mx, int my) {
-        Rect r = layout.tab(tab.ordinal());
-        boolean active = selected == tab, hover = r.contains(mx, my);
+        Rect hit = layout.tab(tab.ordinal()), r = layout.tabFace(tab.ordinal());
+        boolean active = selected == tab, hover = hit.contains(mx, my);
         Component title = label(tab.key);
         String full = title.getString() + " " + count;
         int ty = PlanUiDraw.textCenterY(font, r.y(), r.height());
@@ -341,7 +341,7 @@ final class PlanInspectorSummary {
             else g.drawString(font, text, start, ty, (hover ? Color.TEXT : Color.MUTED).value(), false);
             if (countWidth > 0) {
                 g.drawString(font, number, start + tw + gap, ty,
-                        (active ? Color.ACCENT : hover ? Color.MUTED : Color.DISABLED).value(), false);
+                        (active ? Color.ACCENT : hover ? Color.TEXT : Color.MUTED).value(), false);
             }
         } else {
             if (hover) PlanUiDraw.rounded(g, r.x(), r.y(), r.width(), r.height(), 3, Color.HOVER.value());
@@ -350,8 +350,8 @@ final class PlanInspectorSummary {
             g.drawString(font, display, r.x() + (r.width() - font.width(display)) / 2, ty,
                     (hover || active ? Color.ACCENT : Color.MUTED).value(), false);
         }
-        hits.addClick(r.x(), r.y(), r.width(), r.height(), () -> selected = tab);
-        if (hover) hits.addClippedTip(r.x(), r.y(), r.width(), r.height(), r.y(), r.bottom(), List.of(Component.literal(full)));
+        hits.addClick(hit.x(), hit.y(), hit.width(), hit.height(), () -> selected = tab);
+        if (hover) hits.addClippedTip(hit.x(), hit.y(), hit.width(), hit.height(), hit.y(), hit.bottom(), List.of(Component.literal(full)));
     }
 
     private void renderColumns(GuiGraphics g, Rect r, PlanResponse plan) {
@@ -365,11 +365,10 @@ final class PlanInspectorSummary {
             case STEPS -> label("batches").getString();
             case RETURNS -> label("returned").getString();
         };
-        int reserved = PlanUiConfig.renderingMoonlight() ? 1 : 0;
         String right = chrome.fit(value, r.width() * 3 / 5);
         int ty = PlanUiDraw.textCenterY(font, r.y(), r.height());
-        chrome.label(g, type, r.x() + 2, ty, r.width() - font.width(right) - 8 - reserved, Color.MUTED);
-        g.drawString(font, right, r.right() - 2 - reserved - font.width(right), ty, Color.MUTED.value(), false);
+        chrome.label(g, type, r.x() + 2, ty, r.width() - font.width(right) - 9, Color.MUTED);
+        g.drawString(font, right, r.right() - 3 - font.width(right), ty, Color.MUTED.value(), false);
     }
 
     private void input(GuiGraphics g, Rect box, int y, Cell c, boolean draft, int mx, int my) {
@@ -427,29 +426,28 @@ final class PlanInspectorSummary {
         if (hovered) hoveredStack = stack;
         boolean classic = CraftingUiTheme.current() == CraftingUiTheme.CLASSIC;
         if (classic) {
-            int x = box.x(), right = box.right(), bottom = y + rowHeight;
-            g.fill(x, y, right, bottom, 0xFF707070);
-            g.fill(x, y, right - 1, bottom - 1, 0xFFFFFFFF);
-            g.fill(x + 1, y + 1, right - 1, bottom - 1, hovered ? 0xFFE4E4E4 : 0xFFC6C6C6);
+            if (hovered) g.fill(box.x(), y, box.right(), y + rowHeight, Color.HOVER.value());
+            else if (color == Color.ERROR) g.fill(box.x(), y, box.right(), y + rowHeight,
+                    PlanUiDraw.withAlpha(color.value(), 0x14));
         } else if (hovered && (node != null || mark != null)) {
             if (moon) PlanSurface.button(g, box.x(), y, box.width(), rowHeight, Color.HOVER.value(), 0);
             else PlanUiDraw.rounded(g, box.x(), y, box.width(), rowHeight, 3, Color.HOVER.value());
         }
         int ty = PlanUiDraw.textCenterY(font, y, rowHeight);
         boolean compact = moon && box.width() < 160;
-        if (classic && rowHeight >= 20) {
+        if (classic) {
             PlanUiDraw.slot(g, box.x() + 1, y + (rowHeight - 18) / 2, 18, 18);
         }
         FluidTokenRenderer.render(g, stack, box.x() + (compact ? 0 : 2), y + (rowHeight - 16) / 2);
         int right = box.right() - 3;
         // 目标处已显示成功状态，异常标在数量旁，缺料时另加文字或图标提示。
-        boolean warning = moon && selected == Tab.MATERIALS && color == Color.ERROR;
+        boolean warning = selected == Tab.MATERIALS && color == Color.ERROR;
         int max = box.width() * 3 / 5, nameX = box.x() + (compact ? 18 : 21);
         int valX;
-        if (classic && stock != null && font.width(amount) + font.width(" / ") + Math.max(18, font.width(stock)) <= max) {
+        if (!moon && stock != null && font.width(amount) + font.width(" / ") + Math.max(18, font.width(stock)) <= max) {
             int divider = right - Math.max(18, font.width(stock)) - font.width(" / ");
             valX = divider - font.width(amount);
-            g.drawString(font, amount, valX, ty, color.value(), false);
+            g.drawString(font, amount, valX, ty, Color.TEXT.value(), false);
             g.drawString(font, " / ", divider, ty, Color.MUTED.value(), false);
             g.drawString(font, stock, right - font.width(stock), ty, color.value(), false);
         } else if (moon && stock != null) {
@@ -461,7 +459,7 @@ final class PlanInspectorSummary {
             if (moon) PlanSurface.strong(g, font, value, valX, ty, color.value());
             else g.drawString(font, value, valX, ty, color.value(), false);
         }
-        if (warning) {
+        if (warning && valX - nameX >= 25) {
             PlanControlIcon.ALERT.paint(g, valX - 7, y + rowHeight / 2, 10, Color.ERROR.value());
             valX -= 12;
         }
@@ -496,7 +494,7 @@ final class PlanInspectorSummary {
             x = y = 0;
         }
         PlanSurface.strong(g, font, need, x - width, y, color.value());
-        g.drawString(font, "/", x - slot - slash - pad, y, Color.DISABLED.value(), false);
+        g.drawString(font, "/", x - slot - slash - pad, y, Color.MUTED.value(), false);
         int stockColor = color == Color.ERROR ? color.value() : stock.startsWith("—") ? Color.MUTED.value() : 0xFFA7D9CD;
         g.drawString(font, stock, x - sw, y, stockColor, false);
         if (displayed < width) g.pose().popPose();
