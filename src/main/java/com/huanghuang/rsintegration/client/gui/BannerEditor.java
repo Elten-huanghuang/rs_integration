@@ -45,7 +45,13 @@ final class BannerEditor {
         generation++;
     }
 
-    void close() { draft = null; generation++; hits.clear(); }
+    /** The close icon, Escape, and parent-screen close all apply the current draft. */
+    void close() { if (open()) save(); }
+
+    /** Explicit cancel discards the draft without changing the saved banner. */
+    void cancel() { dismiss(); }
+
+    private void dismiss() { draft = null; generation++; hits.clear(); }
 
     private static String tr(String key) {
         return Component.translatable("rsi.bg.banner." + key).getString();
@@ -54,7 +60,7 @@ final class BannerEditor {
     private void save() {
         try {
             store.save(draft);
-            close();
+            dismiss();
         } catch (IOException e) {
             error = true;
         }
@@ -135,8 +141,8 @@ final class BannerEditor {
             slider(g, font, y + row, row, 2, "crop", draft.crop(), 100);
             y = top + h - row;
             if (error) g.drawString(font, UiDraw.ellipsize(font, tr("error"), w - 93), x, y + 5, Color.ERROR.value(), false);
-            else button(g, font, new UiRect(x, y, 74, row), Component.translatable("rsi.bg.undo").getString(),
-                    false, () -> draft = store.saved());
+            else button(g, font, new UiRect(x, y, 74, row), Component.translatable("gui.cancel").getString(),
+                    false, this::cancel);
             button(g, font, new UiRect(x + w - 84, y, 84, row), tr("save"), true, this::save);
         } finally {
             g.pose().popPose();

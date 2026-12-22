@@ -60,6 +60,32 @@ final class CraftProgressHud {
                 CraftProgressPresentation.horizontalPosition(), CraftProgressPresentation.verticalPosition(), adjustment);
     }
 
+    static double displayScale(int width, int height, double guiScale, double adjustment) {
+        float base = PlanGraphics.scaleFor(width, height, guiScale);
+        return ratio(width, height, guiScale, adjustment) / base;
+    }
+
+    static PlanningHudLayout previewLayout(int screenWidth, int screenHeight, double guiScale, double adjustment,
+                                           boolean planEnabled, boolean executionEnabled, double xFraction, double yFraction) {
+        var planning = planEnabled ? PlanningProgressTracker.current() : null;
+        var execution = executionEnabled ? CraftProgressTracker.first() : null;
+        int plans = planEnabled ? PlanBackgroundClient.taskCount() : 0;
+        Job current = execution == null ? null : describe(execution, CraftProgressTracker.target(execution.craftId()));
+        if (planning == null && plans == 0 && current == null)
+            return new PlanningHudLayout(0, 0, 0, 0, false);
+        float ratio = ratio(screenWidth, screenHeight, guiScale, adjustment);
+        int width = Math.round(screenWidth / ratio), height = Math.round(screenHeight / ratio);
+        return PlanningHudLayout.place(width, height, WIDTH, WIDTH,
+                height(planning != null, current != null, current != null && !current.detail.isBlank()),
+                MARGIN, xFraction, yFraction);
+    }
+
+    static double draggedAnchor(double pointer, double offset, int available, int content, int margin, double fallback) {
+        int travel = Math.max(0, available - margin * 2 - content);
+        return travel == 0 ? fallback
+                : Math.max(0.0, Math.min(1.0, (pointer - offset - margin) / travel));
+    }
+
     /** 预览未保存的偏好，保持全局设置和任务状态不变。 */
     static void preview(GuiGraphics source, double xFraction, double yFraction, double adjustment,
                         boolean plan, boolean execute) {

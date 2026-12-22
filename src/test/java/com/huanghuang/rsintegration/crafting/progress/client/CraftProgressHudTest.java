@@ -50,6 +50,13 @@ class CraftProgressHudTest extends BootstrapTest {
         }
     }
 
+    @Test void draggingHudKeepsGrabOffsetAndClampsToAvailableTravel() {
+        assertEquals(0.5, CraftProgressHud.draggedAnchor(100, 20, 300, 140, 10, 0), 1e-9);
+        assertEquals(0, CraftProgressHud.draggedAnchor(-100, 20, 300, 140, 10, 0.5));
+        assertEquals(1, CraftProgressHud.draggedAnchor(400, 0, 300, 140, 10, 0.5));
+        assertEquals(0.37, CraftProgressHud.draggedAnchor(90, 20, 100, 140, 10, 0.37));
+    }
+
     @Test void combinedCardHasJustOneShortcutRowAndNoOrphanDetail() {
         int hint = CraftProgressHud.height(false, false, false);
         int planning = CraftProgressHud.height(true, false, false);

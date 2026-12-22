@@ -10,7 +10,9 @@ import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressTracker;
 import com.huanghuang.rsintegration.crafting.ui.PlanControlIcon;
+import com.huanghuang.rsintegration.crafting.ui.PlanGraphics;
 import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
+import com.huanghuang.rsintegration.crafting.ui.PlanningHudLayout;
 import com.huanghuang.rsintegration.crafting.ui.PlanningProgressOverlay;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -30,6 +32,8 @@ public final class ProgressHudSettings extends ControlCenterScreen {
     private boolean plan = PlanningProgressOverlay.isVisible();
     private boolean execution = CraftProgressTracker.isVisible();
     private boolean right = px < .5;
+    private boolean draggingPreview;
+    private double previewGrabX, previewGrabY;
 
     private ProgressHudSettings() {
         super(Component.translatable("rsi.hud.position"));
@@ -84,11 +88,68 @@ public final class ProgressHudSettings extends ControlCenterScreen {
     @Override protected Rect2i centerBounds() { return new Rect2i(left, top, W, H); }
 
     @Override protected boolean centerMouseClicked(double x, double y, int button) {
-        if (button == 0 && (x < left || x >= left + W || y < top || y >= top + H)) {
-            onClose();
-            return true;
+        if (button == 0) {
+            var preview = previewBounds();
+            if (preview != null && contains(preview, x, y, previewScale())) {
+                double scale = previewScale();
+                draggingPreview = true;
+                previewGrabX = x / scale - preview.x();
+                previewGrabY = y / scale - preview.y();
+                return true;
+            }
+            if (x < left || x >= left + W || y < top || y >= top + H) {
+                onClose();
+                return true;
+            }
         }
         return super.centerMouseClicked(x, y, button);
+    }
+
+    @Override protected boolean centerMouseDragged(double x, double y, int button, double dx, double dy) {
+        if (button == 0 && draggingPreview) {
+            double scale = previewScale();
+            double hudX = x / scale, hudY = y / scale;
+            int screenW = (int) Math.round(canvasWidth() / scale);
+            int screenH = (int) Math.round(canvasHeight() / scale);
+            var bounds = previewBounds();
+            if (bounds != null && bounds.visible()) {
+                px = CraftProgressHud.draggedAnchor(hudX, previewGrabX, screenW, bounds.width(),
+                        CraftProgressHud.MARGIN, px);
+                py = CraftProgressHud.draggedAnchor(hudY, previewGrabY, screenH, bounds.height(),
+                        CraftProgressHud.MARGIN, py);
+            }
+            return true;
+        }
+        return super.centerMouseDragged(x, y, button, dx, dy);
+    }
+
+    @Override protected boolean centerMouseReleased(double x, double y, int button) {
+        if (button == 0 && draggingPreview) {
+            draggingPreview = false;
+            return true;
+        }
+        return super.centerMouseReleased(x, y, button);
+    }
+
+    private double previewScale() {
+        var window = minecraft.getWindow();
+        double centerScale = centerMoon()
+                ? PlanGraphics.scaleFor(window.getGuiScaledWidth(), window.getGuiScaledHeight(), window.getGuiScale())
+                : 1;
+        return CraftProgressHud.ratio(window.getGuiScaledWidth(), window.getGuiScaledHeight(),
+                window.getGuiScale(), zoom) / centerScale;
+    }
+
+    private PlanningHudLayout previewBounds() {
+        if (!plan && !execution) return null;
+        var window = minecraft.getWindow();
+        return CraftProgressHud.previewLayout(window.getGuiScaledWidth(), window.getGuiScaledHeight(),
+                window.getGuiScale(), zoom, plan, execution, px, py);
+    }
+
+    private static boolean contains(PlanningHudLayout b, double x, double y, double scale) {
+        return b.visible() && x >= b.x() * scale && x < (b.x() + b.width()) * scale
+                && y >= b.y() * scale && y < (b.y() + b.height()) * scale;
     }
 
     @Override protected void renderUnderlay(GuiGraphics g) {

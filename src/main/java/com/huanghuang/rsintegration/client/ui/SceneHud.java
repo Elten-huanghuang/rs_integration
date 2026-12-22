@@ -1,9 +1,7 @@
 package com.huanghuang.rsintegration.client.ui;
 
-import com.huanghuang.rsintegration.config.PlanUiConfig;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.ui.PlanControlIcon;
-import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
 import com.huanghuang.rsintegration.crafting.ui.PlanGraphics;
 import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
 import com.huanghuang.rsintegration.util.SharedText;
@@ -20,7 +18,7 @@ import java.util.function.Consumer;
 public final class SceneHud {
     private static final int W = 204, INNER = W - 20;
     private static final String ANVIL = "rsi.aetherworks.hud.", ALTAR = "rsi.distant_worlds.hud.";
-    private enum Position { SIDE, PROMPT, BINDING }
+    private enum Position { SIDE, PROMPT }
     private static PlanGraphics batch;
     private static Block lastBlock;
     private static ItemStack lastIcon = ItemStack.EMPTY;
@@ -38,35 +36,35 @@ public final class SceneHud {
     private final int x;
     private int y;
 
-    private SceneHud(GuiGraphics graphics, int height, Position position, float scale) {
+    private SceneHud(GuiGraphics graphics, int height, Position position) {
         g = graphics;
         font = Minecraft.getInstance().font;
         int edge = Math.min(40, Math.max(9, g.guiWidth() / 45));
         int left = g.guiWidth() - edge - W;
         int top = Math.max(6, (g.guiHeight() - height) / 2);
-        if (position == Position.BINDING) {
+        if (position == Position.PROMPT) {
             left = (g.guiWidth() - W) / 2;
-            // The hotbar and health rows use vanilla GUI units, unlike this scaled panel.
-            top = Math.max(g.guiHeight() / 2 + 6, g.guiHeight() - height - (int) Math.ceil(60 / scale));
-        } else if (position == Position.PROMPT) {
-            int bottom = g.guiHeight() - 53;
-            if (bottom - height > g.guiHeight() / 2 + 102) top = bottom - height;
-            else left = edge;
+            top = promptTop(g.guiHeight(), height);
         }
         PlanSurface.frame(g, left, top, W, height, Color.PANEL.value(), Color.BORDER.value());
         x = left + 10;
         y = top + 8;
     }
 
+    // 所有终端提示与原版快捷栏共用 GUI 坐标，不受独立场景浮窗的缩放影响。
+    static int promptTop(int guiHeight, int height) {
+        return Math.max(6, guiHeight - height - 60);
+    }
+
     private static void panel(GuiGraphics source, int height, Position position, Consumer<SceneHud> renderer) {
         int w = source.guiWidth(), h = source.guiHeight();
         double gui = Minecraft.getInstance().getWindow().getGuiScale();
-        float ratio = (float) Math.min(Math.min(w / 458.0, h / 262.0),
+        float ratio = position == Position.PROMPT ? 1f : (float) Math.min(Math.min(w / 458.0, h / 262.0),
                 gui <= 1 ? 1.5 : (1.9 + (gui - 2) * .32) / gui);
         int width = (int) (w / ratio), logicalHeight = (int) (h / ratio);
         if (batch == null || !batch.matches(source, ratio, width, logicalHeight))
             batch = new PlanGraphics(source, ratio, width, logicalHeight);
-        batch.draw(source, layer -> renderer.accept(new SceneHud(layer, height, position, ratio)));
+        batch.draw(source, layer -> renderer.accept(new SceneHud(layer, height, position)));
     }
 
     private static String tr(String key, Object... args) {
@@ -121,66 +119,54 @@ public final class SceneHud {
         y += 10;
     }
 
-    /** Opaque state labels remain legible on translucent and custom palettes. */
     public static void bindingHint(GuiGraphics graphics, ItemStack block, ItemStack held, boolean bound, boolean alternate) {
         String key = bound ? "gui.rs_integration.binding_hint.unbind" : "gui.rs_integration.binding_hint.bind";
         String message = tr(alternate ? key + "_alt" : key);
-        int split = message.indexOf("§7");
-        String state = split < 0 ? "" : message.substring(0, split).trim();
-        String action = split < 0 ? message : message.substring(split + 2).trim();
-        panel(graphics, 60, Position.BINDING, h -> {
-            int status = state.isEmpty() ? 0 : Math.min(99, Math.max(56, h.font.width(state) + 25));
-            if (!block.isEmpty()) h.g.renderItem(block, h.x, h.y + 2);
-            int dx = block.isEmpty() ? 0 : 20;
-            int room = INNER - status - dx - 4;
-            h.text(block.getHoverName().getString(), dx, 0, room, Color.TEXT.value());
-            h.text(held.getHoverName().getString(), dx, 11, room, Color.TEXT.value());
-            int panel = Color.PANEL.value() | 0xFF000000;
-            boolean light = PlanUiDraw.isLight(panel);
-            if (!state.isEmpty()) {
-                int ink = bound ? (light ? 0xFF13442F : 0xFFA3F3C8) : (light ? 0xFF583500 : 0xFFFFDD99);
-                int tint = bound ? (light ? 0xFFC4E6CE : 0xFF18392E) : (light ? 0xFFE9D8B6 : 0xFF40311E);
-                int fill = PlanUiDraw.blend(tint, panel, .18f);
-                int left = h.x + INNER - status;
-                PlanSurface.button(h.g, left, h.y + 1, status, 18, fill, PlanUiDraw.blend(fill, ink, .46f));
-                int start = Math.max(4, (status - 13 - h.font.width(state)) / 2);
-                (bound ? PlanControlIcon.CIRCLE_CHECK : PlanControlIcon.ALERT)
-                        .paint(h.g, left + start + 5, h.y + 10, 10, ink);
-                h.text(state, INNER - status + start + 13, 6, status - start - 17, ink);
-            }
-            h.y += 24;
-            int strip = PlanUiDraw.blend(panel, light ? 0xFF000000 : 0xFFFFFFFF, light ? .12f : .08f);
-            PlanSurface.button(h.g, h.x, h.y, INNER, 20, strip, Color.BORDER.value());
-            int width = Math.min(INNER - 8, h.font.width(action));
-            h.text(action, (INNER - width) / 2, 6, INNER - 8, PlanUiDraw.isLight(strip) ? 0xFF151515 : 0xFFFFFFFF);
-        });
+        terminalPrompt(graphics, block, held, message, bound ? Color.READY.value() : Color.WARNING.value(),
+                bound ? PlanControlIcon.CIRCLE_CHECK : PlanControlIcon.ALERT);
     }
 
     public static void hint(GuiGraphics graphics, ItemStack block, ItemStack held, Component action, int color) {
-        String message = action.getString();
-        int separator = message.indexOf("§7");
-        panel(graphics, 75, Position.PROMPT, h -> {
-            h.title(block, block.getHoverName().getString(), separator < 0 ? "" : message.substring(0, separator).trim(), color);
-            h.text(held.getHoverName().getString(), 0, 1, INNER, Color.MUTED.value());
-            h.y += 16;
-            h.keycap(separator < 0 ? message : message.substring(separator + 2).trim());
-        });
+        terminalPrompt(graphics, block, held, action.getString(), color, null);
     }
 
-    private void keycap(String action) {
-        PlanSurface.button(g, x, y, INNER, 22, Color.PRIMARY.value(), Color.PRIMARY_BORDER.value());
-        String keys = UiDraw.ellipsize(font, action, INNER - 8);
-        text(keys, (INNER - font.width(keys)) / 2, 7, INNER, PlanUiConfig.primaryText());
+    /** 状态在首行，机器和终端名称保留，操作提示降为次要文字。 */
+    private static void terminalPrompt(GuiGraphics graphics, ItemStack block, ItemStack held, String message,
+                                       int color, PlanControlIcon symbol) {
+        int split = message.indexOf("§7");
+        String state = split < 0 ? message : message.substring(0, split).trim();
+        String action = split < 0 ? "" : message.substring(split + 2).trim();
+        panel(graphics, 39, Position.PROMPT, h -> {
+            if (!block.isEmpty()) h.g.renderItem(block, h.x, h.y + 3);
+            int inset = block.isEmpty() ? 0 : 21;
+            int start = inset;
+            if (symbol != null) {
+                symbol.paint(h.g, h.x + start + 5, h.y + 5, 10, color);
+                start += 13;
+            }
+            h.text(state, start, 0, INNER - start, color);
+            int itemX = start + h.font.width(state) + 8;
+            if (symbol != null && !block.isEmpty() && itemX + 16 <= INNER) {
+                h.text(block.getHoverName().getString(), itemX, 0, INNER - itemX, Color.TEXT.value());
+            }
+            if (!action.isEmpty()) h.text(action, inset, 13, INNER - inset, Color.MUTED.value());
+            int room = INNER - inset - h.font.width(action) - 8;
+            if (!held.isEmpty() && room >= 18) {
+                String name = held.getHoverName().getString();
+                int width = h.font.width(name);
+                if (width > 0 && width <= room) h.text(name, INNER - width, 13, width, Color.MUTED.value());
+            }
+        });
     }
 
     public static void magic(GuiGraphics graphics, ItemStack item, String amount, long value, long max,
                              boolean reachable, String action) {
-        panel(graphics, action.isEmpty() ? 60 : 85, Position.SIDE, h -> {
+        panel(graphics, action.isEmpty() ? 60 : 73, action.isEmpty() ? Position.SIDE : Position.PROMPT, h -> {
             int color = reachable ? Color.READY.value() : Color.ERROR.value();
             h.title(item, item.getHoverName().getString(), tr(reachable ? "experience.rs_integration.connected"
                     : "block.rs_integration.resonant_magic.unreachable"), color);
             h.meter(amount, value, max, color);
-            if (!action.isEmpty()) h.keycap(action.replace("§7", ""));
+            if (!action.isEmpty()) h.text(action.replace("§7", ""), 0, 0, INNER, Color.READY.value());
         });
     }
 
