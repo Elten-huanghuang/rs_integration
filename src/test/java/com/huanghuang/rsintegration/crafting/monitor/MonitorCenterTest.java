@@ -32,12 +32,13 @@ import static org.mockito.Mockito.*;
 class MonitorCenterTest extends BootstrapTest {
     @ParameterizedTest
     @CsvSource({"640,360", "854,480", "960,540", "1280,720"})
-    void nativeMonitorCanExpandWithoutCoveringSideButtons(int width, int height) {
+    void nativeMonitorRetainsNativeViewportAndSideButtonClearance(int width, int height) {
         var standard = MonitorLayout.forNativeMonitor(width, height, false);
         var wide = MonitorLayout.forNativeMonitor(width, height, true);
-        assertTrue(standard.moon());
-        assertTrue(wide.width() > standard.width());
-        assertTrue(wide.height() > standard.height());
+        assertFalse(standard.moon());
+        assertFalse(wide.moon());
+        assertEquals(standard.width(), wide.width());
+        assertEquals(standard.height(), wide.height());
         for (var layout : List.of(standard, wide)) {
             assertTrue(layout.nativeSideButtonX(width) + 18 <= width);
             assertTrue(layout.cellWidth() >= 80);

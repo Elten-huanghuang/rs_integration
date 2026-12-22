@@ -274,8 +274,10 @@ public final class CraftingMonitorScreenController {
     }
 
     public void renderScreen(GuiGraphics graphics, int width, int height, Consumer<GuiGraphics> render) {
-        if (layout == null || graphics.bufferSource() == null) {
-            render.accept(graphics);
+        // Native RS keeps its own pixel-grid renderer. The shared PlanGraphics
+        // canvas is only for the standalone control-center monitor page.
+        if (layout == null || !layout.moon() || graphics.bufferSource() == null) {
+            PlanUiConfig.withCenterColors(() -> render.accept(graphics));
             return;
         }
         // RS 容器自行管理原版点击区，共用画布保持原始比例。
