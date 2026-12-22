@@ -33,8 +33,7 @@ public final class RSSidePanelClientPacketHandler {
         if (!RSSidePanelFeatureFlag.isEnabled()) return;
         if (Minecraft.getInstance().player == null) return;
         for (RSSidePanelDeltaPacket.Entry entry : packet.entries) {
-            RSSidePanelClient.onDeltaReceived(
-                    entry.stackId, entry.stack, entry.timestamp, entry.craftable);
+            RSSidePanelClient.onDeltaReceived(entry);
         }
     }
 

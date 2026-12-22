@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.feature.villager.client;
 
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
+import com.huanghuang.rsintegration.feature.villager.VillagerRestockResultPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.ClickType;
@@ -28,6 +29,75 @@ class VillagerRestockClientTest extends BootstrapTest {
         var offers = new MerchantOffers();
         offers.addAll(List.of(trades));
         return offers;
+    }
+
+    @Test
+    void autoTradeRequestsStorageOnlyWhenPaymentIsMissingAndNoRequestIsOutstanding() {
+        var refill = new VillagerRestockClient.Refill();
+        assertEquals(RESTOCK, refill.next(false, false));
+        assertEquals(WAIT, refill.next(false, false));
+        assertEquals(WAIT, refill.next(true, true));
+        assertTrue(refill.accept(new VillagerRestockResultPacket(
+                VillagerRestockResultPacket.Status.PARTIAL, 0, 15, List.of())));
+        assertEquals(WAIT, refill.next(false, false));
+        assertEquals(MOVE, refill.next(true, true));
+        refill.reset();
+        assertEquals(RESTOCK, refill.next(false, false));
+        assertFalse(refill.accept(new VillagerRestockResultPacket(
+                VillagerRestockResultPacket.Status.PARTIAL, 0, 0, List.of())));
+    }
+
+    @Test
+    void refillNeverRetriesAfterTimeoutOrUnusablePayment() {
+        var refill = new VillagerRestockClient.Refill();
+        assertEquals(RESTOCK, refill.next(false, false));
+        for (int i = 1; i < 100; i++) assertEquals(WAIT, refill.next(false, false));
+        assertEquals(STOP, refill.next(false, false));
+        refill.reset();
+        assertEquals(RESTOCK, refill.next(false, false));
+        assertTrue(refill.accept(new VillagerRestockResultPacket(
+                VillagerRestockResultPacket.Status.PARTIAL, 0, 1, List.of())));
+        for (int i = 1; i < 10; i++) assertEquals(WAIT, refill.next(false, false));
+        assertEquals(STOP, refill.next(false, false));
+        refill.reset();
+        assertEquals(WAIT, refill.next(false, true));
+        assertEquals(MOVE, refill.next(true, true));
+    }
+
+    @Test
+    void refillRequestTimesOutOnceAndPartialRefillCanStillTrade() {
+        var refill = new VillagerRestockClient.Refill();
+        assertEquals(RESTOCK, refill.next(false, false));
+        for (int i = 1; i < 100; i++) assertEquals(WAIT, refill.next(false, false));
+        assertEquals(STOP, refill.next(false, false));
+        refill.reset();
+        assertEquals(RESTOCK, refill.next(false, false));
+        assertTrue(refill.accept(new VillagerRestockResultPacket(
+                VillagerRestockResultPacket.Status.PARTIAL, 1, 0, List.of())));
+        assertEquals(MOVE, refill.next(true, true));
+    }
+
+    @Test
+    void autoTradeRecognizesEitherPaymentOrderWithoutChangingSlots() {
+        var selected = new MerchantOffer(new ItemStack(Items.EMERALD, 2), new ItemStack(Items.BOOK),
+                new ItemStack(Items.BREAD, 3), 8, 1, 0.05f);
+        var book = new ItemStack(Items.BOOK);
+        var emeralds = new ItemStack(Items.EMERALD, 2);
+        assertTrue(VillagerRestockClient.paymentReady(selected, book, emeralds));
+        assertTrue(VillagerRestockClient.paymentReady(selected, emeralds, book));
+        assertFalse(VillagerRestockClient.paymentReady(selected, book, new ItemStack(Items.DIAMOND)));
+        assertFalse(VillagerRestockClient.paymentReady(offer(), ItemStack.EMPTY, ItemStack.EMPTY));
+        assertEquals(1, book.getCount());
+        assertEquals(2, emeralds.getCount());
+    }
+
+    @Test
+    void autoTradeRequiresOutputSpaceBeforeWithdrawingPaymentFromStorage() {
+        var bread = new ItemStack(Items.BREAD, 3);
+        assertTrue(VillagerRestockClient.canAcceptOneResult(List.of(ItemStack.EMPTY), bread));
+        assertTrue(VillagerRestockClient.canAcceptOneResult(List.of(new ItemStack(Items.BREAD, 61)), bread));
+        assertFalse(VillagerRestockClient.canAcceptOneResult(List.of(new ItemStack(Items.BREAD, 63)), bread));
+        assertFalse(VillagerRestockClient.canAcceptOneResult(List.of(new ItemStack(Items.STONE, 64)), bread));
     }
 
     @Test

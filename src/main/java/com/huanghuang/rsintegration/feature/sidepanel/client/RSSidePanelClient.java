@@ -313,8 +313,9 @@ public final class RSSidePanelClient {
         SyncHandler.onSyncReceived(packet);
     }
 
-    public static void onDeltaReceived(UUID id, ItemStack stack, long timestamp, boolean craftable) {
-        SyncHandler.onDeltaReceived(id, stack, timestamp, craftable);
+
+    public static void onDeltaReceived(com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelDeltaPacket.Entry entry) {
+        SyncHandler.onDeltaReceived(entry);
     }
 
     public static void onOperationResult(RSSidePanelOperationResultPacket packet) {
