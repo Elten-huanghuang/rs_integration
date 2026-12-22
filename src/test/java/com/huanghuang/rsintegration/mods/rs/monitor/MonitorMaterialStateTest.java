@@ -88,6 +88,39 @@ class MonitorMaterialStateTest extends BootstrapTest {
         assertEquals(250, view.build().rows().get(2).available());
     }
 
+    @Test void toolPlanAndProcessingStackStayDistinctAcrossFullSyncAndRemoval() {
+        var view = new CraftMaterialView.Builder();
+        view.add(MaterialKey.plain(Items.IRON_SWORD), 0, 0, 0, 0, 1, 0, false);
+        view.processing(List.of(new ItemStack(Items.IRON_SWORD)));
+        var full = view.build();
+        assertEquals(2, full.rows().size());
+
+        var server = new MonitorMaterialState();
+        var client = new MonitorMaterialState();
+        UUID session = UUID.randomUUID(), craft = UUID.randomUUID();
+        var buffer = new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            server.update(4, session, craft, full).encode(buffer);
+            assertTrue(client.accept(RsMonitorMaterialsPacket.decode(buffer)));
+            assertEquals(full, client.view(craft));
+            assertFalse(buffer.isReadable());
+
+            buffer.clear();
+            new MonitorMaterialsResponse(1, craft, 1, full).encode(buffer);
+            assertEquals(full, MonitorMaterialsResponse.decode(buffer).materials());
+            assertFalse(buffer.isReadable());
+
+            buffer.clear();
+            var next = new CraftMaterialView.Builder();
+            next.processing(List.of(new ItemStack(Items.IRON_SWORD), new ItemStack(Items.IRON_SWORD)));
+            var processing = next.build();
+            server.update(4, session, craft, processing).encode(buffer);
+            assertTrue(client.accept(RsMonitorMaterialsPacket.decode(buffer)));
+            assertEquals(processing, client.view(craft));
+            assertFalse(buffer.isReadable());
+        } finally { buffer.release(); }
+    }
+
     @Test void malformedCountsAndDuplicateKeysCannotCreateAmbiguousUpdates() {
         UUID session = UUID.randomUUID(), craft = UUID.randomUUID();
         var row = row(new ItemStack(Items.DIAMOND), 1);
