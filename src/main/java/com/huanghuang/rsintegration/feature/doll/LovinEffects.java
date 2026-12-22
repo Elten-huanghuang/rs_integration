@@ -5,7 +5,6 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
-import net.minecraftforge.event.entity.living.LivingAttackEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.living.LivingExperienceDropEvent;
 import net.minecraftforge.event.entity.living.LootingLevelEvent;
@@ -23,15 +22,6 @@ public final class LovinEffects {
     private static final Map<ServerPlayer, Integer> LAST_DEATH = new WeakHashMap<>();
 
     private LovinEffects() {}
-
-    @SubscribeEvent(priority = EventPriority.HIGHEST)
-    public static void attack(LivingAttackEvent event) {
-        if (!(event.getEntity() instanceof ServerPlayer player) || !LovinGate.active()) return;
-        var type = event.getSource().typeHolder().unwrapKey();
-        if (type.isPresent() && LovinConfig.immune(type.get().location()) && LovinService.wearing(player)) {
-            event.setCanceled(true);
-        }
-    }
 
     @SubscribeEvent(priority = EventPriority.LOW)
     public static void looting(LootingLevelEvent event) {

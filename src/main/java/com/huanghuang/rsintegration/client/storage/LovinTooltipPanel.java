@@ -109,7 +109,6 @@ public final class LovinTooltipPanel implements TooltipComponent, ClientTooltipC
         int result = Math.round(width * (alt ? .60F : .68F));
         int limit = Math.round(width * (alt ? .70F : .79F));
         // 在不盖住人物的范围内，让只差几个字就能放下的提示或进度保持一行。
-        // 整段免疫列表等长文本仍然换行，不让它们挤占插画。
         for (Component paragraph : paragraphs) {
             int actual = font.width(paragraph);
             if (actual > result && actual <= limit) result = actual;
@@ -151,7 +150,7 @@ public final class LovinTooltipPanel implements TooltipComponent, ClientTooltipC
             boolean heading = key.endsWith(".title");
             boolean lore = key.startsWith(KEY + "lore.") && !heading;
             if (!compact && (heading || lore || previousLore)) y += 4;
-            List<FormattedCharSequence> wrapped = lore || key.equals(KEY + "ability.immune")
+            List<FormattedCharSequence> wrapped = lore || key.equals(KEY + "ability.jump_hint")
                     ? wrapParagraph(font, paragraph, wrapWidth) : font.split(paragraph, wrapWidth);
             for (FormattedCharSequence line : wrapped) {
                 result.add(new Row(ClientTooltipComponent.create(line), y));
@@ -170,7 +169,7 @@ public final class LovinTooltipPanel implements TooltipComponent, ClientTooltipC
         if (text.codePoints().noneMatch(cp -> Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN)) {
             return font.split(paragraph, width);
         }
-        // 原版优先回退到空格，会在 “Lovin ” 后浪费整行，也会把免疫列表的缩进拆成空白行。
+        // 原版优先回退到空格，会在 “Lovin ” 后浪费整行，也会把段首缩进拆成空白行。
         BreakIterator breaks = BreakIterator.getLineInstance(Locale.CHINESE);
         breaks.setText(text);
         String continuation = text.startsWith("  ") ? "  " : "";

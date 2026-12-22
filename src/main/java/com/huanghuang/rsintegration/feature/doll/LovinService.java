@@ -29,13 +29,14 @@ public final class LovinService {
     private static final Map<ServerPlayer, Session> SESSIONS = new IdentityHashMap<>();
     private static final PlayerRateLimiter BOOKS = new PlayerRateLimiter();
     private static final PlayerRateLimiter SELECTIONS = new PlayerRateLimiter();
+    private static final PlayerRateLimiter JUMPS = new PlayerRateLimiter();
     private static final String MESSAGE = "message.rs_integration.lovin.";
 
     private LovinService() {}
 
     private static final class Session {
         final LovinProgress progress;
-        int foods, available;
+        int foods, available, usedAirJumps;
         boolean firstVisible, gifted;
         LovinState state = LovinState.OFF;
 
@@ -75,6 +76,17 @@ public final class LovinService {
         return true;
     }
 
+    static void airJump(ServerPlayer player) {
+        Session s = SESSIONS.get(player);
+        if (s == null || s.usedAirJumps >= s.state.airJumps()
+                || JUMPS.isDuplicateTimestamp(player.getUUID(), player.tickCount)
+                || !LovinJump.canJump(player) || !wearing(player)) return;
+        s.usedAirJumps++;
+        double speed = LovinConfig.airJumpPower() + player.getJumpBoostPower();
+        LovinJump.apply(player, speed);
+        PacketRegistrar.sendToPlayer(player, new LovinJump.Granted(speed));
+    }
+
     static void select(ServerPlayer player, int choice) {
         if (!player.isAlive() || !wearing(player)) return;
         Session s = session(player);
@@ -102,7 +114,7 @@ public final class LovinService {
         s.progress.death(boss);
         sync(player, s, false);
         if ((s.progress.titles() & LovinProgress.REFLECTION) != 0 && LovinConfig.talkEnabled()
-                && player.getRandom().nextInt(6) == 0) {
+                && player.getRandom().nextDouble() < LovinConfig.reflectionChance()) {
             s.progress.reflect();
         }
     }
@@ -160,6 +172,7 @@ public final class LovinService {
         if (!LovinGate.active() || player instanceof FakePlayer) return;
         Session s = SESSIONS.get(player);
         if (s == null) return;
+        if (player.onGround()) s.usedAirJumps = 0;
         if (scan) {
             boolean worn = player.isAlive() && wearing(player);
             boolean first = worn && DollCurioItem.lovinFirst(player);
@@ -190,7 +203,7 @@ public final class LovinService {
         LovinState next = new LovinState(true, worn, p.fed(), s.foods, p.titles(), s.available | p.titles(),
                 p.choice(), p.ticks(), LovinConfig.hours(), LovinConfig.books(), LovinConfig.deaths(),
                 LovinConfig.looting(awake), LovinConfig.luck(awake), LovinConfig.experienceBonus(),
-                LovinConfig.immunities(), LovinConfig.wingEnabled());
+                LovinConfig.jumpsPerFood(), LovinConfig.maxAirJumps(), LovinConfig.wingEnabled());
         boolean nameChanged = force || first != s.firstVisible || previous.wearing() != worn
                 || previous.shown() != next.shown() || previous.choice() != next.choice();
         s.state = next;
@@ -283,6 +296,7 @@ public final class LovinService {
     private static Session removeSession(ServerPlayer player) {
         BOOKS.remove(player.getUUID());
         SELECTIONS.remove(player.getUUID());
+        JUMPS.remove(player.getUUID());
         return SESSIONS.remove(player);
     }
 
@@ -303,5 +317,6 @@ public final class LovinService {
         SESSIONS.clear();
         BOOKS.clear();
         SELECTIONS.clear();
+        JUMPS.clear();
     }
 }

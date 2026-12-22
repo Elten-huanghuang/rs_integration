@@ -1,11 +1,7 @@
 package com.huanghuang.rsintegration.feature.doll;
 
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraftforge.common.ForgeConfigSpec;
-
-import java.util.List;
-import java.util.Objects;
 
 import static com.huanghuang.rsintegration.config.RSIntegrationConfig.LOVIN;
 
@@ -32,15 +28,10 @@ public final class LovinConfig {
         return read(LOVIN.experience) ? read(LOVIN.experienceBonus) : 0;
     }
 
-    public static boolean immune(ResourceLocation type) {
-        return read(LOVIN.immunity) && read(LOVIN.immuneTypes).contains(type.toString());
-    }
-
-    static List<ResourceLocation> immunities() {
-        if (!read(LOVIN.immunity)) return List.of();
-        return read(LOVIN.immuneTypes).stream().filter(id -> id.indexOf(':') > 0)
-                .map(ResourceLocation::tryParse).filter(Objects::nonNull).distinct().toList();
-    }
+    static int jumpsPerFood() { return read(LOVIN.airJump) ? read(LOVIN.jumpsPerFood) : 0; }
+    static int maxAirJumps() { return read(LOVIN.maxAirJumps); }
+    static double airJumpPower() { return read(LOVIN.airJumpPower); }
+    static double reflectionChance() { return read(LOVIN.reflectionChance); }
 
     public static int hours() { return read(LOVIN.hours); }
     public static int books() { return read(LOVIN.books); }

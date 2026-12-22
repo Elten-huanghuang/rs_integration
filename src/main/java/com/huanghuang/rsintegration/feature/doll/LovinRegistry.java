@@ -16,12 +16,13 @@ import net.minecraftforge.fml.event.config.ModConfigEvent;
 import net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.minecraftforge.server.ServerLifecycleHooks;
 
-/** 两类客户端请求均不携带进度数据。 */
+/** 客户端请求不携带进度或跳跃力度。 */
 public final class LovinRegistry {
     private LovinRegistry() {}
 
     public record Select(int choice) {}
     public record OpenBook() {}
+    public record AirJump() {}
 
     static void register(IEventBus bus) {
         LovinCopyRecipe.register(bus);
@@ -47,6 +48,10 @@ public final class LovinRegistry {
                 (player, p) -> LovinService.select(player, p.choice()));
         PacketRegistrar.registerC2S(NetworkPacketIds.LOVIN_OPEN_BOOK, OpenBook.class,
                 (p, b) -> {}, b -> new OpenBook(), (player, p) -> LovinService.openBook(player));
+        PacketRegistrar.registerC2S(NetworkPacketIds.LOVIN_AIR_JUMP, AirJump.class,
+                (p, b) -> {}, b -> new AirJump(), (player, p) -> LovinService.airJump(player));
+        PacketRegistrar.registerS2C(NetworkPacketIds.LOVIN_JUMP_GRANTED, LovinJump.Granted.class,
+                (p, b) -> b.writeDouble(p.speed()), b -> new LovinJump.Granted(b.readDouble()));
     }
 
     private static void reload(ModConfigEvent.Reloading event) {
