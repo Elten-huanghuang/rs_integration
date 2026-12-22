@@ -48,6 +48,7 @@ public final class ModItems {
     public static final RegistryObject<Item> INFINITY_LAVA_DISK = RsiItems.INFINITY_LAVA_DISK;
     public static final RegistryObject<Item> HUANG_LOVE_DOLL = RsiItems.HUANG_LOVE_DOLL;
     public static final RegistryObject<Item> KK_DOLL = RsiItems.KK_DOLL;
+    public static final RegistryObject<Item> LOVIN_DOLL = RsiItems.LOVIN_DOLL;
     public static final RegistryObject<MenuType<?>> RESONANCE_BACKPACK = RsiItems.RESONANCE_BACKPACK;
 
     public static final RegistryObject<CreativeModeTab> RSI_TAB = TABS.register("main",
@@ -116,6 +117,7 @@ public final class ModItems {
                 () -> infiniteLavaDiskFactory.get(),
                 () -> new DollBlockItem(DollRegistry.HUANG_LOVE_DOLL.get(), new Item.Properties()),
                 () -> new BlockItem(DollRegistry.KK_DOLL.get(), new Item.Properties()),
+                () -> new BlockItem(DollRegistry.LOVIN_DOLL.get(), new Item.Properties()),
                 () -> IForgeMenuType.create(ResonanceBackpackContainer::new),
                 RSI_TAB
         );

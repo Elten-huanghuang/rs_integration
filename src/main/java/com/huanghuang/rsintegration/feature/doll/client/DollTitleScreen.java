@@ -274,7 +274,8 @@ final class DollTitleScreen extends Screen {
                         if ((state.styles() & (1 << i)) == 0) { style = i; break; }
                     }
                 }
-            } else if (choice != state.choice()) {
+            } else if (choice != state.choice()
+                    || (LovinClient.state().wearing() && DollTitle.TIERS.contains(choice))) {
                 PacketRegistrar.sendToServer(new Select(choice));
             }
         }

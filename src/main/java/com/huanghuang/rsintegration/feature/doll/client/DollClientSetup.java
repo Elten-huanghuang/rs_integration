@@ -28,6 +28,8 @@ public final class DollClientSetup {
     public static void register(IEventBus modBus) {
         modBus.addListener(DollClientSetup::onRegisterRenderers);
         modBus.addListener(DollClientSetup::onClientSetup);
+        modBus.addListener(DollTooltipClient::registerFactory);
+        LovinClient.register();
         MinecraftForge.EVENT_BUS.register(DollTooltipClient.class);
         MinecraftForge.EVENT_BUS.register(DollFlightClient.class);
         MinecraftForge.EVENT_BUS.register(DollVisionClient.class);

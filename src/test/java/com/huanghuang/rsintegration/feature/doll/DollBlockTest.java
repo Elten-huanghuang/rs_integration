@@ -102,6 +102,7 @@ class DollBlockTest extends BootstrapTest {
     private static DollBlockItem dollItem;
     private static DecorativeDollBlock kkBlock;
     private static BlockItem kkItem;
+    private static BlockItem lovinItem;
 
     @BeforeAll static void createDollInstances() {
         var blocks = (ForgeRegistry<Block>) ForgeRegistries.BLOCKS;
@@ -121,12 +122,19 @@ class DollBlockTest extends BootstrapTest {
             if (!blocks.containsKey(kkId)) blocks.register(kkId, kkBlock);
             kkItem = items.containsKey(kkId) ? (BlockItem) items.getValue(kkId) : new BlockItem(kkBlock, new Item.Properties());
             if (!items.containsKey(kkId)) items.register(kkId, kkItem);
+            ResourceLocation lovinId = ModItems.LOVIN_DOLL.getId();
+            if (!blocks.containsKey(lovinId)) blocks.register(lovinId,
+                    new LovinDollBlock(BlockBehaviour.Properties.copy(Blocks.WHITE_WOOL).noOcclusion()));
+            if (!items.containsKey(lovinId)) items.register(lovinId,
+                    new BlockItem(blocks.getValue(lovinId), new Item.Properties()));
+            lovinItem = (BlockItem) items.getValue(lovinId);
         } finally {
             BuiltInRegistries.ITEM.freeze(); BuiltInRegistries.BLOCK.freeze();
             if (iLock) items.freeze(); if (bLock) blocks.freeze();
         }
         RsiTestKit.call(ModItems.HUANG_LOVE_DOLL, "updateReference", items);
         RsiTestKit.call(ModItems.KK_DOLL, "updateReference", items);
+        RsiTestKit.call(ModItems.LOVIN_DOLL, "updateReference", items);
     }
 
     @Test void dollBlockSupportsHorizontalRotationMirrorShapesAndRenderMode() {
@@ -382,6 +390,72 @@ class DollBlockTest extends BootstrapTest {
             assertFalse(bc.contains("net/minecraft/client/"), c.getSimpleName()); assertFalse(bc.contains("top/theillusivec4/curios/"), c.getSimpleName());
         }
         assertFalse(readBytecodeConstants(DollClientSetup.class).contains("top/theillusivec4/curios/"));
+    }
+
+    @Test void lovinSeparatesVisibilityFromFunctionalHeadSlotAndReload() {
+        var player = mock(ServerPlayer.class);
+        var inventory = mock(ICuriosItemHandler.class);
+        var lovin = new ItemStack(lovinItem).setHoverName(Component.literal("Mini"));
+        var head = curiosSlots(List.of(lovin, ItemStack.EMPTY), List.of(ItemStack.EMPTY, ItemStack.EMPTY));
+        var renders = NonNullList.withSize(2, true);
+        when(head.getRenders()).thenReturn(renders);
+        when(inventory.getCurios()).thenReturn(Map.of("head", head));
+        var first = new SlotContext("head", player, 0, false, true);
+        var second = new SlotContext("head", player, 1, false, true);
+        var curio = new DollCurioItem();
+        UUID id = UUID.randomUUID();
+        try (var api = mockStatic(CuriosApi.class); var gate = mockStatic(LovinGate.class)) {
+            api.when(() -> CuriosApi.getCuriosInventory(player)).thenReturn(LazyOptional.of(() -> inventory));
+            api.when(() -> CuriosApi.getSlotUuid(first)).thenReturn(id);
+            assertTrue(DollCurioItem.wearingLovin(player));
+            assertFalse(DollCurioItem.isWearingDoll(player));
+            assertFalse(curio.canEquip(first, lovin));
+            DollCurioItem.refreshLovinSlot(player);
+            verify(head).removeModifier(id);
+            gate.when(LovinGate::active).thenReturn(true);
+            gate.when(() -> LovinGate.active(player)).thenReturn(true);
+            DollCurioItem.refreshLovinSlot(player);
+            verify(head).addTransientModifier(argThat(m -> id.equals(m.getId()) && m.getAmount() == 1.0));
+            assertTrue(curio.canEquip(first, lovin));
+            assertFalse(curio.canEquip(second, new ItemStack(lovinItem)));
+            curio.curioTick(first, lovin);
+            verify(player, never()).getEffect(MobEffects.SATURATION);
+            when(head.getStacks().getStackInSlot(1)).thenReturn(new ItemStack(dollItem));
+            assertTrue(DollCurioItem.lovinFirst(player));
+            assertFalse(DollCurioRenderer.shouldRender(second));
+            renders.set(0, false);
+            assertFalse(DollCurioItem.lovinFirst(player));
+            assertTrue(DollCurioItem.wearingLovin(player));
+            assertTrue(DollCurioRenderer.shouldRender(second));
+            when(head.getStacks().getStackInSlot(0)).thenReturn(ItemStack.EMPTY);
+            when(head.getCosmeticStacks().getStackInSlot(0)).thenReturn(lovin);
+            assertFalse(DollCurioItem.wearingLovin(player));
+            assertTrue(DollCurioItem.lovinFirst(player));
+            assertFalse(DollCurioRenderer.shouldRender(second));
+        }
+    }
+
+    @Test void lovinModelsAndLootUseTheSameNamedDoll() throws IOException {
+        String assets = "assets/rs_integration/";
+        String model = "rs_integration:block/lovin_doll";
+        assertEquals(model, readJson(assets + "models/item/lovin_doll.json").get("parent").getAsString());
+        var block = readJson(assets + "models/block/lovin_doll.json");
+        assertEquals("rs_integration:block/huang_love_doll", block.get("parent").getAsString());
+        assertEquals(model, block.getAsJsonObject("textures").get("skin").getAsString());
+        var facing = readJson(assets + "blockstates/lovin_doll.json").getAsJsonArray("multipart");
+        assertEquals(4, facing.size());
+        for (var part : facing) assertEquals(model,
+                part.getAsJsonObject().getAsJsonObject("apply").get("model").getAsString());
+        var loot = readJson("data/rs_integration/loot_tables/blocks/lovin_doll.json")
+                .getAsJsonArray("pools").get(0).getAsJsonObject().getAsJsonArray("entries").get(0).getAsJsonObject();
+        assertEquals("rs_integration:lovin_doll", loot.get("name").getAsString());
+        assertEquals("minecraft:copy_name", loot.getAsJsonArray("functions").get(0).getAsJsonObject()
+                .get("function").getAsString());
+        try (var skin = resource(assets + "textures/block/lovin_doll.png");
+             var wing = resource(assets + "textures/block/lovin_doll_wing.png")) {
+            assertEquals(64, ImageIO.read(skin).getWidth());
+            assertEquals(16, ImageIO.read(wing).getWidth());
+        }
     }
 
     @Nested class KkDoll {

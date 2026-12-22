@@ -27,8 +27,9 @@ public final class DollPlayerSync {
         if (event.phase != TickEvent.Phase.END || !(event.player instanceof ServerPlayer player)) {
             return;
         }
-        if (player.tickCount % SCAN_INTERVAL_TICKS != 0 && DollFlight.syncFlyingPhase(player)) return;
-        refreshBoth(player, false);
+        boolean scan = player.tickCount % SCAN_INTERVAL_TICKS == 0 || !DollFlight.syncFlyingPhase(player);
+        if (scan) refreshBoth(player, false);
+        LovinService.tick(player, scan);
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)

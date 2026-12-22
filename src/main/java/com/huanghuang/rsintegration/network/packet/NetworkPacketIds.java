@@ -166,4 +166,8 @@ public final class NetworkPacketIds {
     public static final int WORLD_PICK = 184;
     public static final int WORLD_PICK_RESULT = 185;
     public static final int RS_GRID_SWIPE = 186;
+    public static final int LOVIN_STATE = 187;
+    public static final int LOVIN_SELECT = 188;
+    public static final int LOVIN_WING = 189;
+    public static final int LOVIN_OPEN_BOOK = 190;
 }

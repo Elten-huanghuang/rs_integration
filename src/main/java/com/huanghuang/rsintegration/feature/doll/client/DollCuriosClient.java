@@ -18,6 +18,7 @@ public final class DollCuriosClient {
     public static void register() {
         CuriosRendererRegistry.register(RsiItems.HUANG_LOVE_DOLL.get(), DollCurioRenderer::new);
         CuriosRendererRegistry.register(RsiItems.KK_DOLL.get(), DollCurioRenderer::new);
+        CuriosRendererRegistry.register(RsiItems.LOVIN_DOLL.get(), DollCurioRenderer::new);
         MinecraftForge.EVENT_BUS.addListener(DollCuriosClient::onRightClick);
     }
 
@@ -25,9 +26,13 @@ public final class DollCuriosClient {
         if (event.getButton() != 1 || !(event.getScreen() instanceof AbstractContainerScreen<?> screen)
                 || !screen.getMenu().getCarried().isEmpty()
                 || !(screen.getSlotUnderMouse() instanceof CurioSlot slot)
-                || slot.isCosmetic() || !"head".equals(slot.getIdentifier())
-                || !slot.getItem().is(RsiItems.HUANG_LOVE_DOLL.get())) return;
-        event.setCanceled(true);
-        DollTitleClient.openScreen();
+                || slot.isCosmetic() || !"head".equals(slot.getIdentifier())) return;
+        if (slot.getItem().is(RsiItems.HUANG_LOVE_DOLL.get())) {
+            event.setCanceled(true);
+            DollTitleClient.openScreen();
+        } else if (slot.getItem().is(RsiItems.LOVIN_DOLL.get()) && LovinClient.active()) {
+            event.setCanceled(true);
+            LovinTitleScreen.open();
+        }
     }
 }

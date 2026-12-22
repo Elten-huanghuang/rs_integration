@@ -107,13 +107,13 @@ public enum DollTitle {
 
     public Component prefix(Component name, String username) {
         if (bit == 0 || displayedIn(name) != HIDDEN) return name;
-        Component styled = tintName(name, username);
+        Component styled = tintName(name, username, accent);
         if (styled == name) styled = name.copy().withStyle(s -> s.withColor(accent));
         return Component.empty().append(label()).append(" ").append(styled);
     }
 
     // 只给名字本身做渐变，保留队伍前后缀、点击、悬停以及原字体。
-    private Component tintName(Component part, String username) {
+    static Component tintName(Component part, String username, int accent) {
         if (part.getContents() instanceof LiteralContents text && text.text().equals(username)
                 && !username.isEmpty()) {
             MutableComponent result = Component.empty().setStyle(part.getStyle());
@@ -130,7 +130,7 @@ public enum DollTitle {
         }
         for (int i = 0; i < part.getSiblings().size(); i++) {
             Component child = part.getSiblings().get(i);
-            Component tinted = tintName(child, username);
+            Component tinted = tintName(child, username, accent);
             if (tinted != child) {
                 MutableComponent copy = part.copy();
                 copy.getSiblings().set(i, tinted);
@@ -141,6 +141,10 @@ public enum DollTitle {
     }
 
     public MutableComponent chatName(Component sender) {
+        return chatName(sender, accent);
+    }
+
+    static MutableComponent chatName(Component sender, int accent) {
         return Component.empty().append(Component.literal("<").withStyle(s -> s.withColor(accent)))
                 .append(sender).append(Component.literal(">").withStyle(s -> s.withColor(accent)));
     }

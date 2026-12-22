@@ -32,8 +32,11 @@ import com.huanghuang.rsintegration.mods.ironsspellbooks.IronSpellBooksRecipe;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.IronSpellBooksRecipeCatalog;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.client.AlchemistCauldronRecipeCategory;
 import com.huanghuang.rsintegration.storage.disk.UnifiedDiskVisibility;
+import mezz.jei.api.constants.RecipeTypes;
 import mezz.jei.api.constants.VanillaTypes;
+import mezz.jei.api.ingredients.subtypes.UidContext;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.CraftingRecipe;
 import com.huanghuang.rsintegration.config.ClientSyncedConfig;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mods.jei.client.JeiCheatShortcuts;
@@ -115,9 +118,21 @@ public final class RSJeiPlugin implements IModPlugin {
             fluidContainerRuntime.start(jeiRuntime.getRecipeManager());
             MinecraftForge.EVENT_BUS.register(fluidContainerRuntime);
         }
-        jeiRuntime.getIngredientManager().removeIngredientsAtRuntime(VanillaTypes.ITEM_STACK,
-                List.of(new ItemStack(RsiItems.ALCHEMIST_INK_FLUID.get()),
-                        new ItemStack(RsiItems.HUANG_LOVE_DOLL.get())));
+        // JEI may already exclude stacks that are absent from creative tabs.
+        var ingredients = jeiRuntime.getIngredientManager();
+        var helper = ingredients.getIngredientHelper(VanillaTypes.ITEM_STACK);
+        var hidden = new ArrayList<ItemStack>();
+        for (var item : List.of(RsiItems.ALCHEMIST_INK_FLUID.get(), RsiItems.HUANG_LOVE_DOLL.get(),
+                RsiItems.LOVIN_DOLL.get())) {
+            var uid = helper.getUniqueId(new ItemStack(item), UidContext.Ingredient);
+            ingredients.getIngredientByUid(VanillaTypes.ITEM_STACK, uid).ifPresent(hidden::add);
+        }
+        if (!hidden.isEmpty()) ingredients.removeIngredientsAtRuntime(VanillaTypes.ITEM_STACK, hidden);
+        var level = Minecraft.getInstance().level;
+        if (level != null && level.getRecipeManager().byKey(RsiItems.LOVIN_DOLL.getId()).orElse(null)
+                instanceof CraftingRecipe copy) {
+            jeiRuntime.getRecipeManager().hideRecipes(RecipeTypes.CRAFTING, List.of(copy));
+        }
         unifiedDiskRemoved = false;
         refreshUnifiedDiskVisibility();
         if (ModList.get().isLoaded(ModIds.TETRA)) TetraWorkbenchMaterialState.refreshForJei();
