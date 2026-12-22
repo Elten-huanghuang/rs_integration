@@ -118,7 +118,7 @@ public final class RSJeiPlugin implements IModPlugin {
             fluidContainerRuntime.start(jeiRuntime.getRecipeManager());
             MinecraftForge.EVENT_BUS.register(fluidContainerRuntime);
         }
-        // JEI may already exclude stacks that are absent from creative tabs.
+        // JEI 可能已排除未加入创造模式物品栏的物品。
         var ingredients = jeiRuntime.getIngredientManager();
         var helper = ingredients.getIngredientHelper(VanillaTypes.ITEM_STACK);
         var hidden = new ArrayList<ItemStack>();

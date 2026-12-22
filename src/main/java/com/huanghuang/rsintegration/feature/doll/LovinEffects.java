@@ -17,7 +17,7 @@ import net.minecraftforge.registries.ForgeRegistries;
 import java.util.Map;
 import java.util.WeakHashMap;
 
-/** Server-side effects and challenge attribution. All equipment checks use the functional head slot. */
+/** 服务端结算效果和挑战进度，只检查功能头饰槽。 */
 @Mod.EventBusSubscriber(modid = RsiCore.MOD_ID)
 public final class LovinEffects {
     private static final Map<ServerPlayer, Integer> LAST_DEATH = new WeakHashMap<>();
@@ -61,7 +61,7 @@ public final class LovinEffects {
         if (!LovinGate.active() || event.getEntity().level().isClientSide) return;
         Entity killer = event.getSource().getEntity();
         if (event.getEntity() instanceof ServerPlayer player) {
-            // At this point health is already zero but Curios has not dropped the equipment yet.
+            // 此时生命值已归零，但 Curios 尚未掉落装备。
             if (!LovinService.wearing(player)) return;
             Integer previous = LAST_DEATH.put(player, player.tickCount);
             if (previous == null || previous != player.tickCount) {

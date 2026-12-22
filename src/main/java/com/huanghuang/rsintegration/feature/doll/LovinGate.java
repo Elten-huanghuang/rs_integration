@@ -69,7 +69,7 @@ public final class LovinGate {
 
     public static boolean boss() { return ForgeRegistries.ENTITY_TYPES.containsKey(BOSS); }
 
-    /** Check installed files without loading either client class on a dedicated server. */
+    /** 只检查安装文件，避免专用服务器加载客户端类。 */
     public static boolean quests() { return QuestHook.AVAILABLE; }
 
     private static final class QuestHook {
@@ -100,7 +100,7 @@ public final class LovinGate {
 
     static void stop() { enabled = false; }
 
-    /** Disable effects before the asynchronous reload. Enabling waits for the new data. */
+    /** 异步重载前先停用效果，等新数据就绪后再启用。 */
     static boolean modeChanged() {
         boolean newMode = LovinConfig.enabled();
         if (configured == newMode) return false;

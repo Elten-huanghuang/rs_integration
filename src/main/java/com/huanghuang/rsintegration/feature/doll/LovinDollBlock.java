@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.feature.doll;
 
+import com.huanghuang.rsintegration.util.RsiChatNotifier;
+import com.huanghuang.rsintegration.util.RsiChatNotifier.Channel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
@@ -94,13 +96,13 @@ public final class LovinDollBlock extends DecorativeDollBlock {
 
     private static void report(ServerPlayer player, int fed, int available) {
         String status = (fed & COSMIC) != 0 ? "yes" : (available & COSMIC) == 0 ? "absent" : "no";
-        player.sendSystemMessage(Component.translatable(KEY + "progress",
+        RsiChatNotifier.sendInfo(player, Channel.LOVIN, KEY + "progress",
                 Integer.bitCount(fed & available & ORDINARY), Integer.bitCount(available & ORDINARY),
-                Component.translatable(KEY + status)));
+                Component.translatable(KEY + status));
         int missing = available & ~fed & (ORDINARY | COSMIC);
         int absent = ~available & (ORDINARY | COSMIC);
-        if (missing != 0) player.sendSystemMessage(Component.translatable(KEY + "missing", names(missing)));
-        if (absent != 0) player.sendSystemMessage(Component.translatable(KEY + "unavailable", names(absent)));
+        if (missing != 0) RsiChatNotifier.sendInfo(player, Channel.LOVIN, KEY + "missing", names(missing));
+        if (absent != 0) RsiChatNotifier.sendWarn(player, Channel.LOVIN, KEY + "unavailable", names(absent));
     }
 
     private static Component names(int mask) {

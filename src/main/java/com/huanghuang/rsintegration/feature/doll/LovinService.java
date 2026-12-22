@@ -6,7 +6,9 @@ import com.huanghuang.rsintegration.core.RsiItems;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.network.packet.PacketRegistrar;
 import com.huanghuang.rsintegration.util.CuriosAccess;
-import net.minecraft.network.chat.Component;
+import com.huanghuang.rsintegration.util.PlayerRateLimiter;
+import com.huanghuang.rsintegration.util.RsiChatNotifier;
+import com.huanghuang.rsintegration.util.RsiChatNotifier.Channel;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -22,9 +24,11 @@ import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.function.Predicate;
 
-/** Server-only authority for gifts, personal progress, titles and tracking. */
+/** 服务端负责赠礼、个人进度、头衔与追踪同步。 */
 public final class LovinService {
     private static final Map<ServerPlayer, Session> SESSIONS = new IdentityHashMap<>();
+    private static final PlayerRateLimiter BOOKS = new PlayerRateLimiter();
+    private static final PlayerRateLimiter SELECTIONS = new PlayerRateLimiter();
     private static final String MESSAGE = "message.rs_integration.lovin.";
 
     private LovinService() {}
@@ -33,7 +37,6 @@ public final class LovinService {
         final LovinProgress progress;
         int foods, available;
         boolean firstVisible, gifted;
-        int nextBook, nextChoice;
         LovinState state = LovinState.OFF;
 
         Session(ServerPlayer player) {
@@ -75,8 +78,9 @@ public final class LovinService {
     static void select(ServerPlayer player, int choice) {
         if (!player.isAlive() || !wearing(player)) return;
         Session s = session(player);
-        if (player.tickCount < s.nextChoice || !s.progress.select(choice)) return;
-        s.nextChoice = player.tickCount + 1;
+        if (!LovinState.selectable(choice, s.progress.titles())
+                || SELECTIONS.isDuplicateTimestamp(player.getUUID(), player.tickCount)) return;
+        s.progress.select(choice);
         boolean reselected = choice >= 0 && choice == s.state.choice();
         sync(player, s, false);
         if (reselected) refreshName(player);
@@ -85,9 +89,9 @@ public final class LovinService {
     static void openBook(ServerPlayer player) {
         if (!player.isAlive() || !wearing(player) || !LovinGate.quests()) return;
         Session s = session(player);
-        if (player.tickCount < s.nextBook || (s.progress.titles() & LovinProgress.QUEST) != 0) return;
-        // FTB 1.20.1 opens a client screen. Never trust a client-supplied count or wearer.
-        s.nextBook = player.tickCount + 5;
+        if ((s.progress.titles() & LovinProgress.QUEST) != 0
+                || BOOKS.isRateLimited(player.getUUID(), player.tickCount, 5)) return;
+        // FTB 任务书在客户端打开，佩戴状态和打开次数由服务端判定。
         s.progress.openBook();
         sync(player, s, false);
     }
@@ -132,7 +136,7 @@ public final class LovinService {
         if (s.progress.gifted() && (s.progress.titles() & LovinProgress.STAR_CRAFT) != 0) return;
         if (!recordProducts(s.progress, event.producedItems(), LovinGate::valid)) return;
         if (s.progress.pending() && !deliver(player, s.progress)) {
-            player.sendSystemMessage(Component.translatable(MESSAGE + "pending"));
+            RsiChatNotifier.sendWarn(player, Channel.LOVIN, MESSAGE + "pending");
         }
         sync(player, s, false);
     }
@@ -141,17 +145,17 @@ public final class LovinService {
         if (!progress.pending() || !player.isAlive() || player.isSpectator()) return false;
         Inventory inventory = player.getInventory();
         ItemStack gift = new ItemStack(RsiItems.LOVIN_DOLL.get());
-        // placeItemBackInInventory would drop the item when full. Leave it pending instead.
+        // 背包满时直接放回会掉落物品，改为保留待领取状态。
         if (inventory.getFreeSlot() == -1 && inventory.getSlotWithRemainingSpace(gift) == -1) return false;
         if (!inventory.add(gift) || !gift.isEmpty()) return false;
         progress.delivered();
         if (LovinConfig.talkEnabled()) {
-            for (int i = 0; i < 4; i++) player.sendSystemMessage(Component.translatable(MESSAGE + "gift." + i));
+            for (int i = 0; i < 4; i++) RsiChatNotifier.sendInfo(player, Channel.LOVIN, MESSAGE + "gift." + i);
         }
         return true;
     }
 
-    /** Called from the shared doll tick. Equipment is checked at slot changes and the normal scan interval. */
+    /** 由玩偶共用的更新入口调用，只在装备变化和定期扫描时检查佩戴状态。 */
     static void tick(ServerPlayer player, boolean scan) {
         if (!LovinGate.active() || player instanceof FakePlayer) return;
         Session s = SESSIONS.get(player);
@@ -230,7 +234,7 @@ public final class LovinService {
         if (player instanceof FakePlayer) return;
         if (CuriosAccess.isPresent()) DollCurioItem.refreshLovinSlot(player);
         if (!LovinGate.active()) {
-            Session s = SESSIONS.remove(player);
+            Session s = removeSession(player);
             if (s != null) {
                 LovinLuck.refresh(player, false, false);
                 refreshName(player);
@@ -264,7 +268,7 @@ public final class LovinService {
         if (!LovinGate.active() || !(event.getEntity() instanceof ServerPlayer player) || player instanceof FakePlayer) return;
         initialize(player);
         if (session(player).progress.takeReflection() && LovinConfig.talkEnabled()) {
-            player.sendSystemMessage(Component.translatable(MESSAGE + "reflection"));
+            RsiChatNotifier.sendInfo(player, Channel.LOVIN, MESSAGE + "reflection");
         }
     }
 
@@ -276,18 +280,28 @@ public final class LovinService {
         }
     }
 
+    private static Session removeSession(ServerPlayer player) {
+        BOOKS.remove(player.getUUID());
+        SELECTIONS.remove(player.getUUID());
+        return SESSIONS.remove(player);
+    }
+
     @SubscribeEvent
     public static void clone(PlayerEvent.Clone event) {
-        if (event.getOriginal() instanceof ServerPlayer player) SESSIONS.remove(player);
+        if (event.getOriginal() instanceof ServerPlayer player) removeSession(player);
     }
 
     @SubscribeEvent
     public static void logout(PlayerEvent.PlayerLoggedOutEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player && SESSIONS.remove(player) != null) {
+        if (event.getEntity() instanceof ServerPlayer player && removeSession(player) != null) {
             LovinLuck.refresh(player, false, false);
         }
     }
 
     @SubscribeEvent
-    public static void stop(ServerStoppedEvent event) { SESSIONS.clear(); }
+    public static void stop(ServerStoppedEvent event) {
+        SESSIONS.clear();
+        BOOKS.clear();
+        SELECTIONS.clear();
+    }
 }

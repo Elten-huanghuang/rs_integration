@@ -6,7 +6,7 @@ import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.List;
 
-/** Persistent collection order. Keep the vanilla challenge separate from the configurable materials tag. */
+/** 收集顺序已写入存档，固定的食物挑战与可配置的材料标签分开处理。 */
 public final class LovinFood {
     public static final List<ResourceLocation> IDS = List.of(
             ResourceLocation.fromNamespaceAndPath("born_in_chaos_v1", "corpse_maggot"),

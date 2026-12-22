@@ -61,8 +61,8 @@ final class LovinCopyRecipe extends ShapedRecipe {
         return accepts(input) ? new ItemStack(doll, 2) : ItemStack.EMPTY;
     }
     @Override public ItemStack getResultItem(RegistryAccess registries) {
-        // The client receives only enabled recipes, before the first per-player state packet.
-        // Let its recipe index read the output now. matches and assemble still check live state.
+        // 客户端收到配方时可能尚未同步个人状态，索引可先读取已启用配方的产物。
+        // 匹配和合成时仍校验实时状态。
         return client || active() ? super.getResultItem(registries) : ItemStack.EMPTY;
     }
     @Override public boolean isSpecial() { return true; }

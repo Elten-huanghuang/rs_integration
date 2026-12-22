@@ -4,7 +4,7 @@ import net.minecraftforge.common.ForgeConfigSpec;
 
 import java.util.List;
 
-/** World-specific settings. The integration mode itself must be available before data packs load. */
+/** 按世界保存的设置。联动模式需要在数据包加载前确定。 */
 public final class LovinSettings {
     public final ForgeConfigSpec.BooleanValue looting, luck, immunity, experience, wing, talk;
     public final ForgeConfigSpec.IntValue baseLooting, awakenedLooting, hours, books, deaths, cooldown;

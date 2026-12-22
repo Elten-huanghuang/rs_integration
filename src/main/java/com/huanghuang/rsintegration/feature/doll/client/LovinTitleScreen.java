@@ -4,6 +4,7 @@ import com.huanghuang.rsintegration.client.gui.style.ListScrollBar;
 import com.huanghuang.rsintegration.client.gui.style.ListScrollState;
 import com.huanghuang.rsintegration.client.gui.style.ScrollBarStyle;
 import com.huanghuang.rsintegration.client.ui.UiDraw;
+import com.huanghuang.rsintegration.client.ui.UiRect;
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.core.RsiItems;
@@ -24,16 +25,18 @@ import org.lwjgl.glfw.GLFW;
 
 import java.util.function.BooleanSupplier;
 
-/** The Curios inventory stays open underneath this client-only layer. */
+/** 仅在客户端叠加头衔页，保留下层 Curios 物品栏。 */
 public final class LovinTitleScreen extends Screen {
     private static final int W = 556, H = 356, PAD = 11;
     private static final int LIST_Y = 123, LIST_W = 327, ROW_H = 31, STRIDE = 34;
     private static final int GALLERY_X = 347, GALLERY_Y = 105, GALLERY_W = W - PAD - GALLERY_X, GALLERY_H = 183;
+    private static final UiRect GALLERY = new UiRect(GALLERY_X, GALLERY_Y, GALLERY_W, GALLERY_H);
     private static final float INITIAL_YAW = 24f;
     private static final DollDisplayStyle[] STYLES = DollDisplayStyle.values();
     private final LovinTitleList list = new LovinTitleList();
     private final ListScrollState scroll = new ListScrollState();
     private final Row[] rows = new Row[6];
+    private final UiRect listBounds = new UiRect(PAD, LIST_Y, LIST_W, rows.length * STRIDE);
     private final Component[] labels = new Component[LovinState.COUNT];
     private final Component[] previews = new Component[LovinState.COUNT + 1];
     private final Component[] styles = new Component[STYLES.length];
@@ -77,7 +80,7 @@ public final class LovinTitleScreen extends Screen {
 
     @Override
     protected void init() {
-        // Keep all six rows on screen while following the player's GUI size preference.
+        // 跟随玩家的界面缩放设置，同时保证六行均可见。
         double guiScale = minecraft.getWindow().getGuiScale();
         double pixels = guiScale <= 1 ? 1.55 : 1.96 + (guiScale - 2) * .39;
         scale = Math.min((float) (pixels / guiScale),
@@ -153,7 +156,7 @@ public final class LovinTitleScreen extends Screen {
             sync(current);
             if (unlocked != list.unlocked(index)) return;
         }
-        // Re-selecting the same title can give Lovin priority over another doll.
+        // 重新选择同一头衔可以让 Lovin 优先于其他玩偶显示。
         list.choose(index, LovinClient::select);
     }
 
@@ -296,7 +299,7 @@ public final class LovinTitleScreen extends Screen {
         return pos * pixels / (units * w.getGuiScale() * scale);
     }
 
-    // Render receives whole GUI units. Recover subpixel mouse coordinates so hover and clicks agree.
+    // 绘制入口只提供整数坐标，恢复小数部分使悬停和点击位置一致。
     private int hover(int pos, boolean horizontal) {
         var w = minecraft.getWindow();
         double raw = horizontal ? minecraft.mouseHandler.xpos() * width / w.getScreenWidth()
@@ -308,8 +311,7 @@ public final class LovinTitleScreen extends Screen {
     public boolean mouseClicked(double x, double y, int button) {
         double mx = map(x, true), my = map(y, false);
         if (super.mouseClicked(mx, my, button)) return true;
-        rotating = button == 0 && mx >= left + GALLERY_X && mx < left + GALLERY_X + GALLERY_W
-                && my >= top + GALLERY_Y && my < top + GALLERY_Y + GALLERY_H;
+        rotating = button == 0 && GALLERY.contains(mx - left, my - top);
         return rotating;
     }
 
@@ -334,7 +336,7 @@ public final class LovinTitleScreen extends Screen {
     @Override
     public boolean mouseScrolled(double x, double y, double delta) {
         double mx = map(x, true) - left, my = map(y, false) - top;
-        if (mx >= PAD && mx < PAD + LIST_W && my >= LIST_Y && my < LIST_Y + rows.length * STRIDE) {
+        if (listBounds.contains(mx, my)) {
             scroll.scroll(-(int) Math.signum(delta));
             bindRows();
             return true;

@@ -7,7 +7,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 
 import java.util.UUID;
 
-/** Replace only Lovin's transient contribution when equipment, progression or config changes. */
+/** 装备、进度或配置变化时，只替换 Lovin 自身的临时属性加成。 */
 final class LovinLuck {
     private static final UUID LUCK_ID = UUID.fromString("c620ab85-8e65-43ec-875f-c0717c0bdd30");
 
