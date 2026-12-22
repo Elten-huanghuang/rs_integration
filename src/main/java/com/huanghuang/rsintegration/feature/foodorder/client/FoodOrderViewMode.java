@@ -7,8 +7,7 @@ public enum FoodOrderViewMode {
     ALL(SharedText.ALL.key()),
     ORDERABLE("rsi.food_order.filter.orderable"),
     FAVORITES("rsi.food_order.filter.favorites"),
-    NUTRITION("rsi.food_order.filter.nutrition"),
-    SUBMITTED("rsi.food_order.submitted");
+    NUTRITION("rsi.food_order.filter.nutrition");
 
     private final String key;
 

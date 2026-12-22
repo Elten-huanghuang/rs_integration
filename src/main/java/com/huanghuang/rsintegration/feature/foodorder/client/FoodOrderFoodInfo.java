@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.feature.foodorder.client;
 
-import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
@@ -41,14 +40,14 @@ public record FoodOrderFoodInfo(int nutrition, float saturation) implements Clie
     @Override
     public void renderImage(Font font, int x, int y, GuiGraphics graphics) {
         graphics.blit(HUD_ICONS, x, y, 52, 27, 9, 9);
-        graphics.drawString(font, nutritionLabel(), x + 14, y, Color.TEXT.value(), false);
+        graphics.drawString(font, nutritionLabel(), x + 14, y, FoodOrderTheme.TEXT, false);
         try {
             graphics.setColor(1.0F, 0.75F, 0.25F, 1.0F);
             graphics.blit(HUD_ICONS, x, y + 11, 52, 27, 9, 9);
         } finally {
             graphics.setColor(1.0F, 1.0F, 1.0F, 1.0F);
         }
-        graphics.drawString(font, saturationLabel(), x + 14, y + 11, Color.TEXT.value(), false);
+        graphics.drawString(font, saturationLabel(), x + 14, y + 11, FoodOrderTheme.TEXT, false);
     }
 
     private Component nutritionLabel() {

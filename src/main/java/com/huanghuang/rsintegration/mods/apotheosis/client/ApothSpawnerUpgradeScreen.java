@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.mods.apotheosis.client;
 
-import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.client.gui.ControlCenterChrome.FlatButton;
 import com.huanghuang.rsintegration.client.gui.ThemedPopupScreen;
 import com.huanghuang.rsintegration.client.gui.style.ListScrollBar;
@@ -10,9 +9,6 @@ import com.huanghuang.rsintegration.client.gui.style.UiBackgroundTarget;
 import com.huanghuang.rsintegration.client.ui.UiRect;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
-import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceChrome;
 import com.huanghuang.rsintegration.mods.apotheosis.model.ApothSpawnerModels.Entry;
 import com.huanghuang.rsintegration.mods.apotheosis.model.ApothSpawnerStatePacket;
@@ -35,11 +31,7 @@ import java.util.Map;
 /** 神化刷怪笼远程升级弹窗，使用独立主题与控制中心控件。 */
 @OnlyIn(Dist.CLIENT)
 public final class ApothSpawnerUpgradeScreen extends ThemedPopupScreen {
-    private int rowHeight = 26;
-    private int summaryWidth;
-    private int summaryOffset;
-    private FlatButton clear;
-    private final ItemStack cage = new ItemStack(Items.SPAWNER);
+    private static final int ROW_H = 26;
     private static final int ROW_GAP = 3;
 
     private enum View { UPGRADES, MATERIALS }
@@ -63,7 +55,7 @@ public final class ApothSpawnerUpgradeScreen extends ThemedPopupScreen {
     private FlatButton executeButton;
 
     private ApothSpawnerUpgradeScreen(ApothSpawnerStatePacket packet) {
-        super(Component.translatable("rsi.apotheosis.spawner.title"), UiBackgroundTarget.APOTH_SPAWNER, 620, 414);
+        super(Component.translatable("rsi.apotheosis.spawner.title"), UiBackgroundTarget.APOTH_SPAWNER, 376, 264);
         this.dimension = packet.dimension();
         this.pos = packet.pos();
         this.entries = packet.entries();
@@ -91,19 +83,16 @@ public final class ApothSpawnerUpgradeScreen extends ThemedPopupScreen {
 
     @Override
     protected void initPopup() {
-        rowHeight = panel.h() < 300 ? 26 : 31;
-        summaryWidth = panel.w() >= 446 ? panel.w() * 29 / 100 : 0;
         int listY = panel.y() + HEADER_H + 30;
-        int listHeight = Math.max(0, panel.bottom() - FOOTER_H - listY - 6);
-        visibleRows = (listHeight + ROW_GAP) / rowHeight;
-        list = new UiRect(panel.x() + 10, listY, panel.w() - 20 - summaryWidth, listHeight);
+        visibleRows = Math.max(0, (panel.bottom() - FOOTER_H - listY - 10) / ROW_H);
+        list = new UiRect(panel.x() + 10, listY, panel.w() - 20, visibleRows * ROW_H + 6);
         int barWidth = ScrollBarStyle.COMPACT_WIDTH;
-        scrollBar = addRenderableWidget(new ListScrollBar(list.right() - barWidth, list.y(),
-                barWidth, listHeight, scroll, () -> draggingSlider = null));
+        scrollBar = addRenderableWidget(new ListScrollBar(list.right() - 3 - barWidth, list.y() + 3,
+                barWidth, visibleRows * ROW_H, scroll, () -> draggingSlider = null));
         updateScrollRange();
         draggingSlider = null;
-        sliderW = Math.min(129, Math.max(36, list.w() / 3 - 12));
-        sliderX = scrollBar.getX() - ScrollBarStyle.CONTENT_GAP - 80 - sliderW;
+        sliderW = Math.min(96, Math.max(36, list.w() / 3));
+        sliderX = scrollBar.getX() - ScrollBarStyle.CONTENT_GAP - 65 - sliderW;
 
         int buttonW = (list.w() - 12) / 4;
         int toolbarY = panel.y() + HEADER_H + 6;
@@ -118,11 +107,6 @@ public final class ApothSpawnerUpgradeScreen extends ThemedPopupScreen {
                 NetworkHandler.CHANNEL.sendToServer(new ApothSpawnerRefreshPacket(dimension, pos))));
 
         int footerBtnY = panel.bottom() - FOOTER_H + 6;
-        clear = addRenderableWidget(new FlatButton(panel.right() - 132, footerBtnY, 52, 20,
-                Component.translatable("rsi.bg.btn.clear"), b -> {
-                    selected.clear();
-                    updateButtonStates();
-                }));
         executeButton = addRenderableWidget(new FlatButton(panel.right() - 76, footerBtnY, 66, 20,
                 Component.translatable("gui.done"), b -> execute()));
         updateButtonStates();
@@ -130,7 +114,7 @@ public final class ApothSpawnerUpgradeScreen extends ThemedPopupScreen {
 
     private void updateScrollRange() {
         scroll.range(entries.size(), visibleRows);
-        scrollBar.visible = visibleRows > 0 && scroll.maximum() > 0;
+        scrollBar.visible = visibleRows > 0;
         scrollBar.active = scroll.maximum() > 0 && scrollBar.visible;
     }
 
@@ -158,15 +142,7 @@ public final class ApothSpawnerUpgradeScreen extends ThemedPopupScreen {
         }
         if (executeButton != null) {
             boolean hasSelection = selected.values().stream().anyMatch(v -> v > 0);
-            if (hasSelection) {
-                boolean shortage = entries.stream().anyMatch(e -> selected.getOrDefault(e.recipeId(), 0) > e.available());
-                executeButton.setMessage(Component.translatable(shortage ?
-                        "rsi.apotheosis.spawner.replenish" : "rsi.apotheosis.spawner.apply"));
-            } else {
-                executeButton.setMessage(Component.translatable("gui.done"));
-            }
             executeButton.active = hasSelection;
-            clear.active = hasSelection;
             executeButton.style(hasSelection ? FlatButton.Style.SELECTED : FlatButton.Style.NORMAL);
         }
     }
@@ -182,71 +158,27 @@ public final class ApothSpawnerUpgradeScreen extends ThemedPopupScreen {
 
     @Override
     protected void renderPopup(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        renderHeader(graphics, title.getString(), summaryWidth == 0 ? pos.toShortString() : "");
-        if (summaryWidth > 0) renderSummary(graphics, mouseX, mouseY);
+        renderHeader(graphics, title.getString(), pos.toShortString());
+        PlanUiDraw.well(graphics, list.x(), list.y(), list.w(), list.h());
+        renderWidgets(graphics, mouseX, mouseY, partialTick);
 
         for (int i = 0; i < visibleRows && scroll.offset() + i < entries.size(); i++) {
             UiRect row = rowBounds(i);
             renderRow(graphics, entries.get(scroll.offset() + i), row, row.contains(mouseX, mouseY));
         }
 
-        if (message == null || message.isEmpty()) {
-            graphics.drawString(font, selected.size() + " / " + entries.size(), panel.x() + 13,
-                    PlanUiDraw.textCenterY(font, panel.bottom() - FOOTER_H, FOOTER_H), Color.ACCENT.value(), false);
-        } else {
+        if (message != null && !message.isEmpty()) {
             String key = message.contains(":") ? message.substring(0, message.indexOf(':')) : message;
             int footerTextY = PlanUiDraw.textCenterY(font, panel.bottom() - FOOTER_H, FOOTER_H);
-            String shown = PlanWorkspaceChrome.fitText(font, Component.translatable(key).getString(), panel.w() - 150);
+            String shown = PlanWorkspaceChrome.fitText(font, Component.translatable(key).getString(), panel.w() - 100);
             graphics.drawString(font, shown, panel.x() + 12, footerTextY, Color.WARNING.value(), false);
-        }
-        renderWidgets(graphics, mouseX, mouseY, partialTick);
-    }
-
-    private int summaryRows() {
-        return Math.max(0, (panel.bottom() - FOOTER_H - list.y() - 32) / 21);
-    }
-
-    private void renderSummary(GuiGraphics g, int mx, int my) {
-        int x = list.right() + 6, y = panel.y() + HEADER_H + 6, w = summaryWidth - 6;
-        PlanSurface.button(g, x, y + 38, w, panel.bottom() - FOOTER_H - y - 44,
-                Color.FRAME.value(), Color.BORDER.value());
-        PlanSurface.button(g, x, y, w, 34, Color.SELECTED.value(), Color.BORDER.value());
-        g.renderItem(cage, x + 6, y + 9);
-        g.drawString(font, PlanWorkspaceChrome.fitText(font, cage.getHoverName().getString(), w - 34),
-                x + 28, y + 6, Color.TEXT.value(), false);
-        g.drawString(font, PlanWorkspaceChrome.fitText(font, pos.toShortString(), w - 34),
-                x + 28, y + 19, Color.MUTED.value(), false);
-        g.drawString(font, PlanWorkspaceChrome.fitText(font, materialsTab.getMessage().getString(), w - 28),
-                x + 3, y + 42, Color.MUTED.value(), false);
-        String total = Integer.toString(selected.size());
-        g.drawString(font, total, x + w - font.width(total) - 3, y + 42, Color.ACCENT.value(), false);
-        int rows = summaryRows();
-        summaryOffset = Math.min(summaryOffset, Math.max(0, selected.size() - rows));
-        int index = 0;
-        for (Entry entry : entries) {
-            int amount = selected.getOrDefault(entry.recipeId(), 0);
-            if (amount <= 0 || index++ < summaryOffset) continue;
-            if (index - summaryOffset > rows) break;
-            int ry = y + 54 + (index - summaryOffset - 1) * 21;
-            if (my >= ry && my < ry + 21 && mx >= x && mx < x + w)
-                PlanSurface.button(g, x, ry, w, 21, Color.HOVER.value(), Color.BORDER.value());
-            g.renderItem(entry.material(), x + 2, ry + 2);
-            String stock = amount + " / " + entry.available();
-            int sx = x + w - 5 - font.width(stock);
-            if (sx > x + 32) g.drawString(font,
-                    PlanWorkspaceChrome.fitText(font, entry.material().getHoverName().getString(), sx - x - 25),
-                    x + 21, ry + 6, Color.TEXT.value(), false);
-            g.drawString(font, stock, sx, ry + 6, amount > entry.available() ? Color.ERROR.value() : Color.READY.value(), false);
         }
     }
 
     private UiRect rowBounds(int index) {
-        int x = list.x();
-        int right = scrollBar.visible ? scrollBar.getX() - ScrollBarStyle.CONTENT_GAP : list.right();
-        int span = list.h() + ROW_GAP;
-        int start = index * span / visibleRows;
-        int end = (index + 1) * span / visibleRows;
-        return new UiRect(x, list.y() + start, right - x, end - start - ROW_GAP);
+        int x = list.x() + 3;
+        int right = scrollBar.getX() - ScrollBarStyle.CONTENT_GAP;
+        return new UiRect(x, list.y() + 3 + index * ROW_H, right - x, ROW_H - ROW_GAP);
     }
 
     private void renderRow(GuiGraphics graphics, Entry entry, UiRect row, boolean hovered) {
@@ -273,14 +205,15 @@ public final class ApothSpawnerUpgradeScreen extends ThemedPopupScreen {
             fill = hovered ? Color.HOVER.value() : Color.SURFACE.value();
             border = hovered ? Color.ACTIVE_BORDER.value() : Color.BORDER.value();
         }
-        PlanSurface.button(graphics, x, y, rowW, rowH, fill, stripe == 0 ? border : stripe);
-        y += (rowH - 23) / 2;
-        rowH = 23;
+        PlanUiDraw.card(graphics, x, y, rowW, rowH, fill, border, stripe);
 
-        graphics.renderItem(entry.material(), x + 6, y + 3);
+        int slotX = x + 5;
+        int slotY = y + 2;
+        PlanUiDraw.slot(graphics, slotX, slotY, 18, 18);
+        graphics.renderItem(entry.material(), slotX + 1, slotY + 1);
 
         String name = Component.translatable("rsi.apotheosis.spawner.stat." + entry.statId()).getString();
-        int detailX = view == View.UPGRADES ? sliderX - 18 : x + Math.min(165, rowW / 2);
+        int detailX = view == View.UPGRADES ? sliderX : x + Math.min(165, rowW / 2);
         int nameMaxW = detailX - (x + 28) - 8;
         graphics.drawString(font, PlanWorkspaceChrome.fitText(font, name, nameMaxW),
                 x + 28, y + 3, Color.TEXT.value(), false);
@@ -291,13 +224,11 @@ public final class ApothSpawnerUpgradeScreen extends ThemedPopupScreen {
                     * (chosen / (double) entry.applications()));
             String value = entry.complete()
                     ? Component.translatable("rsi.apotheosis.spawner.complete").getString()
-                    : entry.currentValue() + " → " + previewTarget;
+                    : entry.currentValue() + " -> " + previewTarget;
             graphics.drawString(font, PlanWorkspaceChrome.fitText(font, value, nameMaxW), x + 28, y + 13,
                     entry.complete() ? Color.READY.value() : Color.MUTED.value(), false);
 
             if (selectable(entry)) {
-                stepButton(graphics, sliderX - 22, y + 3, false, chosen > 0);
-                stepButton(graphics, sliderX + sliderW + 6, y + 3, true, chosen < entry.applications());
                 int sy = y + 11;
                 int filled = (int) Math.round(sliderW * chosen / (double) entry.applications());
                 graphics.fill(sliderX, sy, sliderX + sliderW, sy + 2, Color.BORDER.value());
@@ -305,29 +236,19 @@ public final class ApothSpawnerUpgradeScreen extends ThemedPopupScreen {
                     graphics.fill(sliderX, sy, sliderX + filled, sy + 2, Color.ACCENT.value());
                 }
                 int knobX = sliderX + filled;
-                PlanSurface.button(graphics, knobX - 3, sy - 2, 6, 6, Color.ACCENT.value(), Color.TEXT.value());
+                graphics.fill(knobX - 2, sy - 3, knobX + 2, sy + 5, Color.TEXT.value());
+                graphics.renderOutline(knobX - 2, sy - 3, 4, 8, Color.ACCENT.value());
                 graphics.drawString(font, chosen + "/" + entry.applications(),
-                        sliderX + sliderW + 26, PlanUiDraw.textCenterY(font, y, rowH),
+                        sliderX + sliderW + 8, PlanUiDraw.textCenterY(font, y, rowH),
                         chosen > 0 ? Color.ACCENT.value() : Color.MUTED.value(), false);
             }
         } else {
-            graphics.drawString(font, PlanWorkspaceChrome.fitText(font, entry.material().getHoverName().getString(), nameMaxW),
-                    x + 28, y + 13, Color.MUTED.value(), false);
             Component stock = chosen == 0 ? Component.translatable("rsi.apotheosis.spawner.not_selected")
                     : Component.translatable("rsi.apotheosis.spawner.stock", entry.available(), chosen);
             Color stockColor = chosen == 0 ? Color.MUTED : chosen <= entry.available() ? Color.READY : Color.ERROR;
             graphics.drawString(font, PlanWorkspaceChrome.fitText(font, stock.getString(), row.right() - detailX - 4),
                     detailX, PlanUiDraw.textCenterY(font, y, rowH), stockColor.value(), false);
         }
-    }
-
-    private void stepButton(GuiGraphics g, int x, int y, boolean add, boolean enabled) {
-        boolean vanilla = CraftingUiTheme.current() == CraftingUiTheme.CLASSIC;
-        if (vanilla) PlanSurface.nativeButton(g, x, y, 16, 16, false, enabled);
-        else PlanSurface.button(g, x, y, 16, 16, Color.SURFACE.value(), Color.BORDER.value());
-        int ink = vanilla ? (enabled ? 0xFFFFFFFF : 0xFFA0A0A0) : enabled ? Color.TEXT.value() : Color.DISABLED.value();
-        g.fill(x + 5, y + 8, x + 12, y + 9, ink);
-        if (add) g.fill(x + 8, y + 5, x + 9, y + 12, ink);
     }
 
     @Override
@@ -337,39 +258,15 @@ public final class ApothSpawnerUpgradeScreen extends ThemedPopupScreen {
         }
         // 先让按钮控件消费点击，避免底部完成按钮被当作隐藏列表行拦截。
         if (super.mouseClicked(mouseX, mouseY, button)) return true;
-        if (button != 0) return false;
-        if (summaryWidth > 0 && mouseX >= list.right() + 6 && mouseX < panel.right() - 10) {
-            int y = (int) mouseY - panel.y() - HEADER_H - 60;
-            if (y < 0 || y >= summaryRows() * 21) return false;
-            int target = summaryOffset + y / 21;
-            for (Entry entry : entries) {
-                if (selected.containsKey(entry.recipeId()) && target-- == 0) {
-                    selected.remove(entry.recipeId());
-                    updateButtonStates();
-                    return true;
-                }
-            }
-            return false;
-        }
-        if (view != View.UPGRADES) return false;
-        int local = 0;
-        while (local < visibleRows && mouseY >= rowBounds(local).bottom()) local++;
+        if (view != View.UPGRADES || button != 0) return false;
+        int local = (int) ((mouseY - list.y() - 3) / ROW_H);
         if (local < 0 || local >= visibleRows || !rowBounds(local).contains(mouseX, mouseY)) return false;
         int index = scroll.offset() + local;
         if (index >= entries.size()) return false;
         Entry entry = entries.get(index);
         if (!selectable(entry)) return false;
 
-        int step = mouseX >= sliderX - 22 && mouseX < sliderX - 6 ? -1 :
-                mouseX >= sliderX + sliderW + 6 && mouseX < sliderX + sliderW + 22 ? 1 : 0;
-        if (step != 0) {
-            int amount = Math.min(entry.applications(), selected.getOrDefault(entry.recipeId(), 0) + step);
-            if (amount <= 0) selected.remove(entry.recipeId());
-            else selected.put(entry.recipeId(), amount);
-            updateButtonStates();
-            return true;
-        }
-        if (entry.applications() == 1 || mouseX < sliderX - 22) {
+        if (entry.applications() == 1) {
             if (selected.getOrDefault(entry.recipeId(), 0) > 0) selected.remove(entry.recipeId());
             else selected.put(entry.recipeId(), 1);
             updateButtonStates();
@@ -410,10 +307,6 @@ public final class ApothSpawnerUpgradeScreen extends ThemedPopupScreen {
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
         if (themeButton.isWheelOpen()) return super.mouseScrolled(mouseX, mouseY, delta);
-        if (summaryWidth > 0 && mouseX > list.right() && mouseX < panel.right() && mouseY >= list.y()) {
-            summaryOffset = Math.max(0, Math.min(selected.size() - summaryRows(), summaryOffset - (int) Math.signum(delta)));
-            return true;
-        }
         int previous = scroll.offset();
         scroll.scroll(-(int) Math.signum(delta));
         if (previous != scroll.offset()) draggingSlider = null;

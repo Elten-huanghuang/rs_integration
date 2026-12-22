@@ -1,9 +1,8 @@
 package com.huanghuang.rsintegration.feature.autoeat.client;
 
-import com.huanghuang.rsintegration.client.widget.WidgetHighlight;
-import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.util.SharedText;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.huanghuang.rsintegration.client.widget.WidgetHighlight;
 import com.huanghuang.rsintegration.feature.autoeat.model.AutoEatMode;
 import com.huanghuang.rsintegration.feature.autoeat.network.AutoEatPacket;
 import com.huanghuang.rsintegration.feature.autoeat.network.RequestBlacklistPacket;
@@ -49,6 +48,9 @@ public final class AutoEatClientEvents {
     private static final ResourceLocation BD_SLOT_HOVER =
             new ResourceLocation("beyonddimensions", "textures/gui/sprites/widget/slot_button_hovered.png");
     /** 0.8 没有 BD 槽位贴图，改用纯色底绘制按钮。 */
+    private static final int MODERN_SLOT = 0xFF1B2130;
+    private static final int MODERN_SLOT_HOVER = 0xFF2C3547;
+    private static final int MODERN_SLOT_BORDER = 0xFF46E0C8;
     /** 0.8 起终端与工作台界面合并后的屏幕类名。 */
     private static final String MODERN_BD_TERMINAL_SCREEN =
             "com.wintercogs.beyonddimensions.client.ui.storage.StorageScreen";
@@ -562,8 +564,8 @@ public final class AutoEatClientEvents {
             boolean hovered = WidgetHighlight.visible(this);
             if (menuStyle == MenuStyle.MODERN) {
                 graphics.fill(getX(), getY(), getX() + width, getY() + height,
-                        hovered ? Color.HOVER.value() : Color.SURFACE.value());
-                graphics.renderOutline(getX(), getY(), width, height, hovered ? Color.ACCENT.value() : Color.BORDER.value());
+                        hovered ? MODERN_SLOT_HOVER : MODERN_SLOT);
+                graphics.renderOutline(getX(), getY(), width, height, MODERN_SLOT_BORDER);
             } else if (menuStyle == MenuStyle.BEYOND_DIMENSIONS) {
                 ResourceLocation texture = hovered ? BD_SLOT_HOVER : BD_SLOT;
                 graphics.blit(texture, getX(), getY(), 0, 0,

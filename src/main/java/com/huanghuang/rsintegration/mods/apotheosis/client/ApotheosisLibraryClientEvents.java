@@ -1,9 +1,7 @@
 package com.huanghuang.rsintegration.mods.apotheosis.client;
 
 
-import com.huanghuang.rsintegration.client.widget.WidgetHighlight;
 import com.huanghuang.rsintegration.core.RsiCore;
-import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.plan.client.VirtualPlanTargetHooks;
 import com.huanghuang.rsintegration.mods.apotheosis.model.ApothSpawnerPlanTarget;
@@ -25,7 +23,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraftforge.client.event.ScreenEvent;
-import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.registries.ForgeRegistries;
 import com.huanghuang.rsintegration.config.ClientSyncedConfig;
@@ -75,7 +72,7 @@ public final class ApotheosisLibraryClientEvents {
                 || !apotheosisEnabled()) return;
 
         if (!isCurrentLibraryBound(screen)) return;
-        if (panel == null || !panel.owns(screen)) panel = new ApotheosisLibraryImportScreen(screen);
+        panel = new ApotheosisLibraryImportScreen(screen);
         panel.init(event);
         int importX = importButtonX(screen);
         int importY = Math.max(2, Math.min(screen.height - 20, screen.getGuiTop() + 4));
@@ -92,23 +89,7 @@ public final class ApotheosisLibraryClientEvents {
         }
     }
 
-    @SubscribeEvent(priority = EventPriority.HIGHEST)
-    public static void onKeyPressed(ScreenEvent.KeyPressed.Pre event) {
-        if (panel != null && event.getScreen() instanceof AbstractContainerScreen<?> screen
-                && panel.owns(screen) && panel.keyPressed(event.getKeyCode(), event.getScanCode(), event.getModifiers())) {
-            event.setCanceled(true);
-        }
-    }
-
-    @SubscribeEvent(priority = EventPriority.HIGHEST)
-    public static void onType(ScreenEvent.CharacterTyped.Pre event) {
-        if (panel != null && event.getScreen() instanceof AbstractContainerScreen<?> screen
-                && panel.owns(screen) && panel.type(event.getCodePoint(), event.getModifiers())) {
-            event.setCanceled(true);
-        }
-    }
-
-    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    @SubscribeEvent
     public static void onMousePressed(ScreenEvent.MouseButtonPressed.Pre event) {
         if (panel != null && event.getScreen() instanceof AbstractContainerScreen<?> screen
                 && panel.owns(screen) && panel.mouseClicked(event.getMouseX(), event.getMouseY(), event.getButton())) {
@@ -231,16 +212,16 @@ public final class ApotheosisLibraryClientEvents {
 
         @Override
         protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-            int border = WidgetHighlight.visible(this) ? Color.ACTIVE_BORDER.value() : Color.BORDER.value();
+            int border = isHoveredOrFocused() ? 0xFFE0B965 : 0xFF6D4327;
             graphics.fill(getX(), getY(), getX() + width, getY() + height, border);
             graphics.fill(getX() + 1, getY() + 1, getX() + width - 1, getY() + height - 1,
-                    active ? Color.BUTTON.value() : Color.PANEL.value());
+                    active ? 0xFF321A12 : 0xFF241F1D);
             if (icon) {
                 graphics.blit(ICON, getX() + 1, getY() + 1, 16, 16,
                         0, 0, 32, 32, 32, 32);
             } else {
                 graphics.drawCenteredString(Minecraft.getInstance().font, glyph,
-                        getX() + width / 2, getY(), active ? Color.TEXT.value() : Color.DISABLED.value());
+                        getX() + width / 2, getY(), active ? 0xFFE0B965 : 0xFF796B61);
             }
         }
 

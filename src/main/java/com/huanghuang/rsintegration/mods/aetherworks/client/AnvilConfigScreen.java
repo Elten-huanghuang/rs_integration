@@ -7,11 +7,7 @@ import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.ui.PlanFlatEditBox;
 import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
 import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceChrome;
-import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.renderer.RenderType;
-import net.minecraft.util.FastColor;
-import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.network.chat.Component;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
@@ -21,19 +17,6 @@ import org.lwjgl.glfw.GLFW;
 @OnlyIn(Dist.CLIENT)
 public final class AnvilConfigScreen extends ThemedPopupScreen {
 
-    private static final int SEGMENTS = 96;
-    private static final float[] CX = new float[SEGMENTS + 1], CY = new float[SEGMENTS + 1];
-    static {
-        for (int i = 0; i <= SEGMENTS; i++) {
-            double angle = i * Math.PI / SEGMENTS;
-            CX[i] = -(float) Math.cos(angle);
-            CY[i] = -(float) Math.sin(angle);
-        }
-    }
-    private BlockEntity forge;
-    private int nextProbe;
-    private double heat = Double.NaN;
-    private int settingsX;
     private int inputX;
     private int inputW;
     private int minRowY;
@@ -50,20 +33,18 @@ public final class AnvilConfigScreen extends ThemedPopupScreen {
     private boolean autoRefill;
 
     public AnvilConfigScreen() {
-        super(Component.translatable("rsi.aetherworks.config.title"), UiBackgroundTarget.AETHERWORKS_ANVIL, 482, 226);
+        super(Component.translatable("rsi.aetherworks.config.title"), UiBackgroundTarget.AETHERWORKS_ANVIL, 248, 172);
         this.leverControl = LeverBinder.isLeverControlEnabled();
         this.autoRefill = LeverBinder.isAutoRefillEnabled();
     }
 
     @Override
     protected void initPopup() {
-        settingsX = panel.x() + Math.max(96, panel.w() * 42 / 100);
-        int stride = Math.min(30, (panel.h() - HEADER_H - FOOTER_H - 22) / 4);
-        minRowY = panel.y() + HEADER_H + (panel.h() - HEADER_H - FOOTER_H - 4 * stride) / 2 + 12;
+        inputX = panel.x() + Math.min(108, panel.w() / 2);
+        inputW = panel.right() - inputX - 12;
+        int stride = Math.min(28, (panel.h() - HEADER_H - FOOTER_H - 32) / 2);
+        minRowY = panel.y() + HEADER_H + (panel.h() - HEADER_H - FOOTER_H - 2 * stride - 20) / 2;
         maxRowY = minRowY + stride;
-        inputX = settingsX + 81;
-        inputW = panel.right() - inputX - 40;
-        nextProbe = 0;
 
         String minDraft = tempMinField == null ? String.valueOf(LeverBinder.getTempMin()) : tempMinField.getValue();
         String maxDraft = tempMaxField == null ? String.valueOf(LeverBinder.getTempMax()) : tempMaxField.getValue();
@@ -78,16 +59,14 @@ public final class AnvilConfigScreen extends ThemedPopupScreen {
         tempMaxField.setValue(maxDraft);
         addRenderableWidget(tempMaxField);
 
-        addSteppers(minRowY, tempMinField);
-        addSteppers(maxRowY, tempMaxField);
         int toggleY = maxRowY + stride;
-        int toggleW = panel.right() - settingsX - 28;
-        leverControlButton = addRenderableWidget(new FlatButton(settingsX + 10, toggleY, toggleW, 20,
+        int toggleW = (panel.w() - 30) / 2;
+        leverControlButton = addRenderableWidget(new FlatButton(panel.x() + 12, toggleY, toggleW, 20,
                 toggleLabel("rsi.aetherworks.config.lever_control", leverControl), b -> {
                     leverControl = !leverControl;
                     updateToggleButtons();
                 }));
-        autoRefillButton = addRenderableWidget(new FlatButton(settingsX + 10, toggleY + stride, toggleW, 20,
+        autoRefillButton = addRenderableWidget(new FlatButton(panel.x() + 18 + toggleW, toggleY, toggleW, 20,
                 toggleLabel("rsi.aetherworks.config.auto_refill", autoRefill), b -> {
                     autoRefill = !autoRefill;
                     updateToggleButtons();
@@ -106,17 +85,6 @@ public final class AnvilConfigScreen extends ThemedPopupScreen {
         validateDraft();
     }
 
-    private void addSteppers(int y, PlanFlatEditBox field) {
-        for (int delta : new int[]{-10, 10}) {
-            int x = delta < 0 ? inputX - 22 : inputX + inputW + 2;
-            addRenderableWidget(new FlatButton(x, y, 20, 20, Component.literal(delta < 0 ? "-" : "+"), b -> {
-                Integer old = temperature(field);
-                long value = (old == null ? 0L : old.longValue()) + delta;
-                field.setValue(Long.toString(Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, value))));
-            }));
-        }
-    }
-
     private void updateToggleButtons() {
         leverControlButton.setMessage(toggleLabel("rsi.aetherworks.config.lever_control", leverControl));
         leverControlButton.style(leverControl ? FlatButton.Style.SELECTED : FlatButton.Style.NORMAL);
@@ -131,31 +99,13 @@ public final class AnvilConfigScreen extends ThemedPopupScreen {
 
     @Override
     public void tick() {
-        if (minecraft.level != null && --nextProbe <= 0) {
-            nextProbe = 20;
-            var anvil = AetherworksHelper.getTargetAnvil();
-            forge = anvil == null ? null : AetherworksHelper.findForge(minecraft.level, anvil.getBlockPos());
-        }
-        if (nextProbe % 5 == 0) {
-            heat = forge != null && !forge.isRemoved() ? AetherworksHelper.getForgeHeat(forge) : Double.NaN;
-        }
         if (tempMinField != null) tempMinField.tick();
         if (tempMaxField != null) tempMaxField.tick();
     }
 
     @Override
     protected void renderPopup(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        renderHeader(graphics, title.getString(), Component.translatable(LeverBinder.isBound()
-                ? "rsi.aetherworks.hud.lever_bound" : "rsi.aetherworks.hud.lever_unbound").getString());
-        int top = panel.y() + HEADER_H + 7;
-        int h = panel.h() - HEADER_H - FOOTER_H - 14;
-        int w = settingsX - panel.x() - 15;
-        PlanSurface.card(graphics, panel.x() + 8, top, w, h, Color.SURFACE.value(), Color.BORDER.value(), false);
-        PlanSurface.card(graphics, settingsX, top, panel.right() - settingsX - 8, h,
-                Color.SURFACE.value(), Color.BORDER.value(), false);
-        PlanSurface.strong(graphics, font, Component.translatableWithFallback("rsi.aetherworks.config.automation", "Automation").getString(),
-                settingsX + 10, top + 8, Color.TEXT.value());
-        renderGauge(graphics, panel.x() + 8 + w / 2, top, w, h);
+        renderHeader(graphics, title.getString(), "");
         leverControlButton.dot(leverControl ? Color.READY.value() : Color.DISABLED.value());
         autoRefillButton.dot(autoRefill ? Color.READY.value() : Color.DISABLED.value());
         renderTempInputRow(graphics, "rsi.aetherworks.config.min_temp_label", minRowY, tempMinField, minValue != null);
@@ -164,66 +114,10 @@ public final class AnvilConfigScreen extends ThemedPopupScreen {
         renderWidgets(graphics, mouseX, mouseY, partialTick);
     }
 
-    private void renderGauge(GuiGraphics g, int x, int top, int w, int h) {
-        int radius = Math.min(w / 2 - 12, h - 66);
-        int y = top + (h + radius) / 2 - 4;
-        boolean live = Double.isFinite(heat);
-        boolean valid = saveButton.active && minValue <= maxValue;
-        String label = valid ? minValue + "° – " + maxValue + "°"
-                : Component.translatableWithFallback("rsi.aetherworks.config.invalid", "Check limits").getString();
-        int rangeColor = valid ? Color.READY.value() : Color.ERROR.value();
-        center(g, PlanWorkspaceChrome.fitText(font, label, w - 8), x, top + h - 16, rangeColor);
-        if (radius < 20) return;
-        // 圆弧各段共用绘制批次，只改变区间和热度。
-        int filled = live ? segment(heat) : 0;
-        int start = valid ? segment(minValue) : 0, end = valid ? segment(maxValue) : 0;
-        var v = g.bufferSource().getBuffer(RenderType.gui());
-        var matrix = g.pose().last().pose();
-        int track = Color.BACKGROUND.value(), accent = Color.ACCENT.value(), hot = Color.WARNING.value();
-        for (int i = 0; i < SEGMENTS; i++) {
-            int color = i < filled ? FastColor.ARGB32.lerp((float) i / SEGMENTS, accent, hot) : track;
-            int inner = radius - 5;
-            v.vertex(matrix, x + CX[i] * inner, y + CY[i] * inner, 0).color(color).endVertex();
-            v.vertex(matrix, x + CX[i+1] * inner, y + CY[i+1] * inner, 0).color(color).endVertex();
-            v.vertex(matrix, x + CX[i+1] * radius, y + CY[i+1] * radius, 0).color(color).endVertex();
-            v.vertex(matrix, x + CX[i] * radius, y + CY[i] * radius, 0).color(color).endVertex();
-        }
-        if (valid) {
-            int r = radius - 7;
-            for (int i = Math.min(start, SEGMENTS - 1); i < Math.max(end, Math.min(start + 1, SEGMENTS)); i++) {
-                v.vertex(matrix, x + CX[i] * (r - 2), y + CY[i] * (r - 2), 0).color(rangeColor).endVertex();
-                v.vertex(matrix, x + CX[i+1] * (r - 2), y + CY[i+1] * (r - 2), 0).color(rangeColor).endVertex();
-                v.vertex(matrix, x + CX[i+1] * r, y + CY[i+1] * r, 0).color(rangeColor).endVertex();
-                v.vertex(matrix, x + CX[i] * r, y + CY[i] * r, 0).color(rangeColor).endVertex();
-            }
-        }
-        int muted = Color.MUTED.value();
-        g.drawString(font, "0°", x - radius, y + 4, muted, false);
-        g.drawString(font, "3000°", x + radius - font.width("3000°"), y + 4, muted, false);
-        String current = live ? Math.round(heat) + "°" : "—";
-        g.pose().pushPose();
-        g.pose().translate(x, y - 17, 0);
-        float scale = Math.min(1.9f, (radius * 1.4f) / Math.max(1, font.width(current)));
-        g.pose().scale(scale, scale, 1);
-        center(g, current, 0, 0, !live ? muted : !valid || heat < minValue || heat > maxValue
-                ? hot : Color.TEXT.value());
-        g.pose().popPose();
-        center(g, PlanWorkspaceChrome.fitText(font, Component.translatableWithFallback(
-                "rsi.aetherworks.config.heat", "Forge heat").getString(), w - 10), x, top + 9, muted);
-    }
-
-    private static int segment(double value) {
-        return (int) Math.round(Math.max(0, Math.min(1, value / 3000.0)) * SEGMENTS);
-    }
-
-    private void center(GuiGraphics g, String text, int x, int y, int color) {
-        g.drawString(font, text, x - font.width(text) / 2, y, color, false);
-    }
-
     private void renderTempInputRow(GuiGraphics graphics, String labelKey, int rowY, PlanFlatEditBox field, boolean valid) {
         graphics.drawString(font, PlanWorkspaceChrome.fitText(font,
-                        Component.translatable(labelKey).getString(), inputX - settingsX - 33),
-                settingsX + 10, PlanUiDraw.textCenterY(font, rowY, 20), Color.MUTED.value(), false);
+                        Component.translatable(labelKey).getString(), inputX - panel.x() - 18),
+                panel.x() + 12, PlanUiDraw.textCenterY(font, rowY, 20), Color.MUTED.value(), false);
         PlanUiDraw.well(graphics, inputX, rowY, inputW, 20);
         field.setTextColor(valid ? Color.TEXT.value() : Color.ERROR.value());
         if (!valid || field.isFocused()) {
