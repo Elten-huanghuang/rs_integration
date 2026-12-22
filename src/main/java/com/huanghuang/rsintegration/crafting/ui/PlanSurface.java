@@ -20,7 +20,8 @@ public final class PlanSurface {
     }
 
     public static void strong(GuiGraphics g, Font f, String s, int x, int y, int color) {
-        if (!(g instanceof PlanGraphics) || CraftingUiTheme.current() == CraftingUiTheme.CLASSIC || !PlanSmoothText.draw(g, f, s, x, y, color, true)) {
+        if (!(g instanceof PlanGraphics) || CraftingUiTheme.current() == CraftingUiTheme.CLASSIC
+                || !PlanUiConfig.smoothPreviewFont() || !PlanSmoothText.draw(g, f, s, x, y, color, true)) {
             g.drawString(f, s, x, y, color, false);
         }
     }

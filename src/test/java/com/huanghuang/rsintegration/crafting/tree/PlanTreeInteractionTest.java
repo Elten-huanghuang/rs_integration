@@ -80,6 +80,29 @@ class PlanTreeInteractionTest extends BootstrapTest {
     }
 
     @Test
+    void missingNodesExposeFavoriteShortcutAndRootDoesNotInventZeroStock() {
+        PlanTreeNode root = node(0, false, false);
+        root.available = 0;
+        root.amount = 1;
+        assertFalse(PlanTreeRenderer.showsAvailableCount(root));
+        PlanTreeNode missing = node(1, false, false);
+        missing.available = 0;
+        missing.missingCount = 1;
+        root.children.add(missing);
+        var layout = new PlanTreeLayout();
+        layout.ensureLayout(root);
+        var renderer = new PlanTreeRenderer(mock(Font.class));
+        var box = layout.boxFor(missing);
+        assertNotNull(box);
+        assertEquals(Shortcut.FAVORITE,
+                renderer.shortcutAt(layout, missing, box.x() + box.w() - 10, box.bottom() - 10));
+        missing.missingCount = 0;
+        assertEquals(Shortcut.NONE,
+                renderer.shortcutAt(layout, missing, box.x() + box.w() - 10, box.bottom() - 10));
+        assertTrue(PlanTreeRenderer.showsAvailableCount(missing));
+    }
+
+    @Test
     void productionStatusAndItsTooltipStayDistinctFromMissingInputsAndShortcuts() {
         var target = node(0, true, false);
         var processor = node(1, true, false);

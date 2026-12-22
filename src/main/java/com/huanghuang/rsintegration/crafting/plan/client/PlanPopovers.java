@@ -14,12 +14,14 @@ import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
 import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceChrome;
 import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceLayout;
 import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceLayout.Rect;
+import com.huanghuang.rsintegration.util.SharedText;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
 import org.lwjgl.glfw.GLFW;
@@ -54,6 +56,13 @@ public final class PlanPopovers {
     private enum MachinePart { CARD, PREFER, ONLY, OPEN }
     private static final MachinePart[] PARTS = MachinePart.values();
     private static final MachinePart[] ROW_ACTIONS = {MachinePart.PREFER, MachinePart.ONLY, MachinePart.OPEN};
+
+    /** Translate a serialized dimension id while retaining forward compatibility with unknown ids. */
+    static Component displayDimension(String raw) {
+        if (raw == null || raw.isBlank()) return Component.literal("");
+        ResourceLocation id = ResourceLocation.tryParse(raw);
+        return id == null ? Component.literal(raw) : SharedText.dimensionName(id);
+    }
 
     private final Actions actions;
     private final UiScroll machineScroll = new UiScroll();
@@ -601,7 +610,8 @@ public final class PlanPopovers {
         chrome.label(g, name, tx, card.y() + 3, statusX - tx - 4, Color.TEXT);
         chrome.label(g, status, statusX, card.y() + 3, statusW, state);
         chrome.label(g, coords, tx, card.y() + 13, locationW, Color.TEXT);
-        chrome.label(g, candidate.dimension(), tx, card.y() + 23, locationW, Color.MUTED);
+        Component dimension = displayDimension(candidate.dimension());
+        chrome.label(g, dimension.getString(), tx, card.y() + 23, locationW, Color.MUTED);
         if (hovered) {
             ChatFormatting color = switch (candidate.state()) {
                 case READY -> ChatFormatting.GREEN;
@@ -609,7 +619,8 @@ public final class PlanPopovers {
                 case INCOMPATIBLE -> ChatFormatting.RED;
             };
             tooltip = PlanTooltips.of(PlanTooltips.titleText(color, name),
-                    PlanTooltips.body("rsi.plan.tooltip.machine_card_body", coords + " (" + candidate.dimension() + ")", candidate.status()),
+                    PlanTooltips.body("rsi.plan.tooltip.machine_card_body",
+                            coords + " (" + dimension.getString() + ")", candidate.status()),
                     PlanTooltips.hint("rsi.plan.tooltip.machine_card_hint"));
         }
 

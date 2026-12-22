@@ -24,17 +24,24 @@ import java.util.Locale;
 public final class CustomPaletteEditor {
     private final UiScroll list = new UiScroll();
     private final CustomPalette palette = new CustomPalette();
+    private final CraftingUiTheme.Scope scope;
     private final int[] ids = new int[palette.size()];
     private final float[] hsv = new float[3];
     private int left, right, top, bottom, split, rows, rowH, squareH, count, group, selected;
     private int drag, mx, my;
     private boolean done, focus, replace, failed;
     private String hex, activeLabel;
-    private CraftingUiTheme preset = CraftingUiTheme.current();
+    private CraftingUiTheme preset;
     private String presetName;
     private int confirm;
 
     public CustomPaletteEditor() {
+        this(CraftingUiTheme.Scope.TREE);
+    }
+
+    public CustomPaletteEditor(CraftingUiTheme.Scope scope) {
+        this.scope = scope;
+        preset = CraftingUiTheme.current(scope);
         if (preset == CraftingUiTheme.CUSTOM) preset = CraftingUiTheme.VANILLA;
         presetName = CraftingThemeWheel.themeName(preset).getString();
         group(0);
@@ -221,7 +228,7 @@ public final class CustomPaletteEditor {
             return;
         }
         if(new UiRect(right-125, bottom-17, 52, 17).contains(x, y)){cancel();return;}
-        if(new UiRect(right-69, bottom-17, 69, 17).contains(x, y)){done=palette.save();failed=!done;return;}
+        if(new UiRect(right-69, bottom-17, 69, 17).contains(x, y)){done=palette.save(scope);failed=!done;return;}
         if(new UiRect(px, top+43, right-px-17, squareH).contains(x, y))drag=1;
         if(new UiRect(right-14, top+42, 16, squareH+2).contains(x, y))drag=2;
         if(new UiRect(px, bottom-49, right-px, 11).contains(x, y))drag=3;

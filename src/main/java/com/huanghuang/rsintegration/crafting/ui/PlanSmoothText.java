@@ -49,14 +49,17 @@ public final class PlanSmoothText {
 
     /** 客户端初始化时异步准备字形，渲染线程无需等待字体扫描。 */
     public static synchronized void warmUp() {
-        if (started) return;
+        if (started || !com.huanghuang.rsintegration.config.PlanUiConfig.smoothPreviewFont()) return;
         started = true;
         startup = CompletableFuture.supplyAsync(() -> Raster.create());
     }
 
     private static Raster takeRaster() {
         CompletableFuture<Raster> task = startup;
-        if (task == null) return Raster.create();
+        if (task == null) {
+            warmUp();
+            return null;
+        }
         if (!task.isDone()) return null;
         startup = null;
         return task.getNow(null);

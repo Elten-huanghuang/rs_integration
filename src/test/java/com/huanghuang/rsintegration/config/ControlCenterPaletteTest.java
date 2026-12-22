@@ -82,8 +82,14 @@ class ControlCenterPaletteTest extends BootstrapTest {
             page.onPress();
             assertTrue(page.wheelKeyPressed(GLFW.GLFW_KEY_M));
             assertFalse(page.isWheelOpen());
-            assertTrue(PlanUiConfig.usesCenterMoonlight());
-            assertTrue(PlanUiConfig.usesMoonlight());
+            var scope = switch (target) {
+                case PLAN -> CraftingUiTheme.Scope.TREE;
+                case CONTROL_CENTER -> CraftingUiTheme.Scope.MONITOR;
+                case APOTH_SPAWNER -> CraftingUiTheme.Scope.APOTH_SPAWNER;
+                case AETHERWORKS_ANVIL -> CraftingUiTheme.Scope.AETHERWORKS_ANVIL;
+                case AUTO_EAT -> CraftingUiTheme.Scope.AUTO_EAT;
+            };
+            assertTrue(PlanUiConfig.usesMoonlight(scope));
         }
         var button = new CraftingThemeButton(4, 4, UiBackgroundTarget.CONTROL_CENTER);
         for (int[] size : new int[][]{{320, 240}, {427, 240}, {640, 360}, {960, 540}, {1920, 1080}}) {

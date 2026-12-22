@@ -45,6 +45,17 @@ record PlanningTasksLayout(UiRect list, UiRect side, UiRect search, UiRect chips
         return i < count && card(i, scroll, scrollbar).contains(x, y) ? i : -1;
     }
 
+    static UiRect openButton(UiRect card, boolean cancellable) {
+        int width = 46;
+        int cancelX = card.right() - 24;
+        int x = cancellable ? cancelX - width - 4 : card.right() - width - 6;
+        return new UiRect(x, card.y() + (card.h() - 18) / 2, width, 18);
+    }
+
+    static UiRect cancelButton(UiRect card) {
+        return new UiRect(card.right() - 24, card.y() + (card.h() - 18) / 2, 18, 18);
+    }
+
     record Columns(int name, int status, int steps, int scope, int action) {
         static Columns of(UiRect card) {
             int name = card.x() + 37, action = card.right() - ACTION_W;

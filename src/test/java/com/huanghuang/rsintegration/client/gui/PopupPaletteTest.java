@@ -13,20 +13,19 @@ import static org.junit.jupiter.api.Assertions.*;
 class PopupPaletteTest extends BootstrapTest {
     @Test
     void nestedPopupsRestoreColorsEvenOnRenderFailure() {
-        PlanUiConfig.SPEC.setConfig(new TomlParser().parse(
-                "[layout]\nspawnerPalette='MOONLIGHT'\nautoEatPalette='SHARED'\n"));
-        RSIntegrationConfig.CLIENT_SPEC.setConfig(new TomlParser().parse("[craftingUi]\ntheme='MOONLIGHT'\n"));
+        PlanUiConfig.SPEC.setConfig(new TomlParser().parse("[layout]\n"));
+        RSIntegrationConfig.CLIENT_SPEC.setConfig(new TomlParser().parse("[craftingUi]\ntheme='CLASSIC'\napothSpawnerTheme='MOONLIGHT'\nautoEatTheme='OBSIDIAN'\n"));
         try {
             PlanUiConfig.withScopedColors(Scope.APOTH_SPAWNER, () -> {
-                assertTrue(PlanUiConfig.renderingMoonlight());
+                assertEquals(com.huanghuang.rsintegration.config.CraftingUiTheme.MOONLIGHT, com.huanghuang.rsintegration.config.CraftingUiTheme.current());
                 assertThrows(IllegalStateException.class, () ->
                         PlanUiConfig.withScopedColors(Scope.AUTO_EAT, () -> {
-                            assertTrue(PlanUiConfig.renderingMoonlight());
+                            assertEquals(com.huanghuang.rsintegration.config.CraftingUiTheme.OBSIDIAN, com.huanghuang.rsintegration.config.CraftingUiTheme.current());
                             throw new IllegalStateException("interrupted render");
                         }));
-                assertTrue(PlanUiConfig.renderingMoonlight());
+                assertEquals(com.huanghuang.rsintegration.config.CraftingUiTheme.MOONLIGHT, com.huanghuang.rsintegration.config.CraftingUiTheme.current());
             });
-            assertTrue(PlanUiConfig.renderingMoonlight());
+            assertEquals(com.huanghuang.rsintegration.config.CraftingUiTheme.CLASSIC, com.huanghuang.rsintegration.config.CraftingUiTheme.current());
         } finally {
             RSIntegrationConfig.CLIENT_SPEC.setConfig(null);
             PlanUiConfig.SPEC.setConfig(null);

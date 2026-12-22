@@ -150,6 +150,7 @@ public final class PlanUiConfig {
             }
             return cachedColor;
         }
+
     }
 
     public static final ForgeConfigSpec SPEC;
@@ -158,6 +159,7 @@ public final class PlanUiConfig {
     public static final ForgeConfigSpec.IntValue LIST_ROW_HEIGHT;
     public static final ForgeConfigSpec.IntValue CONNECTOR_WIDTH;
     private static final ForgeConfigSpec.BooleanValue REDUCE_EFFECTS;
+    private static final ForgeConfigSpec.BooleanValue SMOOTH_PREVIEW_FONT;
     public static final ForgeConfigSpec.BooleanValue SHOW_NODE_NAMES;
     public static final ForgeConfigSpec.BooleanValue SHOW_LEAF_NAMES;
     public static final ForgeConfigSpec.IntValue NODE_LABEL_WIDTH;
@@ -173,6 +175,8 @@ public final class PlanUiConfig {
                 .define("lastViewMaterials", false);
         REDUCE_EFFECTS = builder.comment("简化合成预览和控制中心的装饰背景、阴影和过渡，保留字体、图标和全部交互。")
                 .define("reducePreviewEffects", false);
+        SMOOTH_PREVIEW_FONT = builder.comment("可选平滑字体。默认使用游戏字体，原版像素主题始终使用游戏字体。")
+                .define("smoothPreviewFont", false);
         PANEL_WIDTH = builder.comment("右侧详情面板期望宽度；小屏幕自动收缩并为树保留空间。")
                 .defineInRange("panelWidth", 270, 180, 480);
         LIST_ROW_HEIGHT = builder.comment("材料候选、材料清单和步骤列表的行高。")
@@ -209,6 +213,10 @@ public final class PlanUiConfig {
         return SPEC.isLoaded() && REDUCE_EFFECTS.get();
     }
 
+    public static boolean smoothPreviewFont() {
+        return SPEC.isLoaded() && SMOOTH_PREVIEW_FONT.get();
+    }
+
     public static int primaryText() {
         return CraftingUiTheme.isLightColor(Color.PRIMARY.value()) ? 0xFF181628 : 0xFFFFFFFF;
     }
@@ -216,7 +224,7 @@ public final class PlanUiConfig {
     public static boolean renderingMoonlight() { return usesMoonlight(); }
     public static boolean usesMoonlight() { return CraftingUiTheme.current() == CraftingUiTheme.MOONLIGHT; }
     public static boolean usesCenterMoonlight() { return usesMoonlight(); }
-    public static boolean usesMoonlight(CraftingUiTheme.Scope scope) { return usesMoonlight(); }
+    public static boolean usesMoonlight(CraftingUiTheme.Scope scope) { return CraftingUiTheme.current(scope) == CraftingUiTheme.MOONLIGHT; }
 
     public static void withScopedColors(CraftingUiTheme.Scope scope, Runnable draw) {
         CraftingUiTheme.withScope(scope, draw);

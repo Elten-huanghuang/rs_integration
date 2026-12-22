@@ -123,6 +123,14 @@ public final class PlanningTasksScreen extends ControlCenterScreen {
     private List<Row> filteredRows = List.of();
     private Filter activeFilter = Filter.ALL;
     private String searchText = "";
+    private boolean listScrollbarDragging;
+    private int listScrollbarGrabY;
+    private boolean detailAreaDragging;
+    private boolean detailScrollbarDragging;
+    private int detailScrollbarGrabY;
+    private double detailPressY;
+    private int detailStartOffset;
+    private boolean detailPanMoved;
 
     private Component monitorNotice;
     private NavTabButton executionMonitorButton;
@@ -265,6 +273,10 @@ public final class PlanningTasksScreen extends ControlCenterScreen {
 
     @Override
     protected void initCenter() {
+        listScrollbarDragging = false;
+        detailAreaDragging = false;
+        detailScrollbarDragging = false;
+        detailPanMoved = false;
         clearWidgets();
         cachedRows.clear();
         int pw = centerWidth(), ph = centerHeight();
@@ -698,10 +710,26 @@ public final class PlanningTasksScreen extends ControlCenterScreen {
             searchText = ""; scroller.reset(); refilter(); return true;
         }
         if (button == 0 && searchRect.contains(x, y) && searchBox != null) {
-            setFocused(searchBox); searchBox.setFocused(true); return searchBox.mouseClicked(x, y, button);
+            setFocused(searchBox);
+            searchBox.setFocused(true);
+            searchBox.mouseClicked(x, y, button);
+            return true;
+        }
+        if (button == 0 && scroller.canScroll()) {
+            UiRect scrollTrack = layout == null ? listRect.inset(2, 5) : listRect;
+            if (scrollTrack.contains(x, y) && x >= scrollTrack.right() - 7 && x < scrollTrack.right()) {
+                int trackTop = scrollTrack.y(), trackHeight = scrollTrack.h();
+                int thumbHeight = scroller.thumbHeight(trackHeight, 14);
+                int thumbTop = scroller.thumbY(trackTop, trackHeight, thumbHeight);
+                listScrollbarDragging = true;
+                listScrollbarGrabY = y >= thumbTop && y < thumbTop + thumbHeight
+                        ? (int) y - thumbTop : thumbHeight / 2;
+                moveListScrollbar(y);
+                return true;
+            }
         }
         if (layout != null && button == 0) {
-            if (!searchRect.contains(x, y) && searchBox.isFocused()) setFocused(null);
+            if (searchBox != null && searchBox.isFocused()) setFocused(null);
             if (filteredRows.isEmpty() && !rows.isEmpty() && clearFilterArea().contains(x, y)) {
                 activeFilter = Filter.ALL;
                 LAST_SHORTAGE.snapshot.clear();
@@ -714,16 +742,27 @@ public final class PlanningTasksScreen extends ControlCenterScreen {
             if (hit >= 0) {
                 Row row = filteredRows.get(hit);
                 UiRect card = layout.card(hit, scroller.offset(), scroller.canScroll());
-                if (row.cancellable() && PlanningTasksLayout.cancel(card).contains(x, y)) return cancel(row);
+                if (row.cancellable() && PlanningTasksLayout.cancelButton(card).contains(x, y)) return cancel(row);
+                if (PlanningTasksLayout.openButton(card, row.cancellable()).contains(x, y)) return open(row, null);
                 view.select(row.id());
                 return open(row, null);
             }
             int i = selectedIndex();
             if (i >= 0) {
                 if (view.chooseTab(x, y)) return true;
-                if (view.overOpen(x, y)) return open(filteredRows.get(i), null);
-                var entry = view.clickedEntry(x, y);
-                if (entry != null) return open(filteredRows.get(i), entry);
+                if (view.overOpen(x, y)) return open(filteredRows.get(i), view.selectedEntry());
+                if (view.detailsContain(x, y)) {
+                    detailAreaDragging = true;
+                    detailPressY = y;
+                    detailStartOffset = view.detailOffsetValue();
+                    detailPanMoved = false;
+                    int railX = layout.side().right() - layout.pad() - 6;
+                    detailScrollbarDragging = view.detailMaxOffset() > 0 && x >= railX;
+                    detailScrollbarGrabY = detailScrollbarDragging
+                            ? Math.max(0, Math.min(view.detailThumbHeight() - 1, (int) y - view.detailThumbY())) : 0;
+                    return true;
+                }
+                if (layout.side().contains(x, y)) return true;
             }
             return super.centerMouseClicked(x, y, button);
         }
@@ -735,10 +774,12 @@ public final class PlanningTasksScreen extends ControlCenterScreen {
                 if (cy + CARD_H < listRect.y() || cy > listRect.bottom()) continue;
                 if (!new UiRect(cardX, cy, cardW, CARD_H).contains(x, y)) continue;
                 Row row = filteredRows.get(i);
-                if (row.cancellable() && new UiRect(cardX + cardW - 24, cy + (CARD_H - 18) / 2, 18, 18).contains(x, y)) {
+                UiRect legacyCard = new UiRect(cardX, cy, cardW, CARD_H);
+                if (row.cancellable() && PlanningTasksLayout.cancelButton(legacyCard).contains(x, y)) {
                     return cancel(row);
                 }
-                return open(row, null);
+                if (PlanningTasksLayout.openButton(legacyCard, row.cancellable()).contains(x, y)) return open(row, null);
+                return true;
             }
         }
         return super.centerMouseClicked(x, y, button);
@@ -793,11 +834,48 @@ public final class PlanningTasksScreen extends ControlCenterScreen {
         return super.centerMouseScrolled(mx, my, delta);
     }
 
+    private void moveListScrollbar(double y) {
+        UiRect track = layout == null ? listRect.inset(2, 5) : listRect;
+        int trackTop = track.y();
+        int trackHeight = track.h();
+        int thumbHeight = scroller.thumbHeight(trackHeight, 14);
+        int travel = Math.max(1, trackHeight - thumbHeight);
+        int top = (int) Math.round(Math.max(0, Math.min(travel, y - trackTop - listScrollbarGrabY)));
+        scroller.setOffset(top * scroller.maxOffset() / travel);
+    }
+
     @Override public boolean centerMouseDragged(double x, double y, int b, double dx, double dy) {
-        return themeButton != null && themeButton.isWheelOpen() ? themeButton.wheelMouseDragged(x, y, b) : super.centerMouseDragged(x, y, b, dx, dy);
+        if (themeButton != null && themeButton.isWheelOpen()) return themeButton.wheelMouseDragged(x, y, b);
+        if (listScrollbarDragging && b == 0) { moveListScrollbar(y); return true; }
+        if (detailAreaDragging && b == 0) {
+            if (view != null && Math.abs(y - detailPressY) >= 2) {
+                detailPanMoved = true;
+                if (detailScrollbarDragging) {
+                    int travel = Math.max(1, view.detailsBottom() - view.detailsTop() - view.detailThumbHeight());
+                    int top = (int) Math.max(0, Math.min(travel, y - view.detailsTop() - detailScrollbarGrabY));
+                    view.detailScrollTo(top * view.detailMaxOffset() / travel);
+                } else {
+                    view.detailScrollTo(detailStartOffset - (int) (y - detailPressY));
+                }
+            }
+            return true;
+        }
+        return super.centerMouseDragged(x, y, b, dx, dy);
     }
     @Override public boolean centerMouseReleased(double x, double y, int b) {
-        return themeButton != null && themeButton.isWheelOpen() ? themeButton.wheelMouseReleased(b) : super.centerMouseReleased(x, y, b);
+        if (themeButton != null && themeButton.isWheelOpen()) return themeButton.wheelMouseReleased(b);
+        if (listScrollbarDragging && b == 0) {
+            moveListScrollbar(y);
+            listScrollbarDragging = false;
+            return true;
+        }
+        if (detailAreaDragging && b == 0) {
+            if (!detailPanMoved && !detailScrollbarDragging && view != null) view.selectEntry(x, y);
+            detailAreaDragging = false;
+            detailScrollbarDragging = false;
+            return true;
+        }
+        return super.centerMouseReleased(x, y, b);
     }
 
     @Override
@@ -805,7 +883,8 @@ public final class PlanningTasksScreen extends ControlCenterScreen {
         if (themeButton != null && themeButton.wheelKeyPressed(key, scan, mods)) return true;
         if (searchBox != null && searchBox.isFocused()) {
             if (key == GLFW.GLFW_KEY_ESCAPE) { if (!searchText.isEmpty()) searchBox.setValue(""); else setFocused(null); return true; }
-            if (searchBox.keyPressed(key, scan, mods)) return true;
+            searchBox.keyPressed(key, scan, mods);
+            return true;
         }
         if (layout != null && mods == 0 && !searchBox.isFocused()) {
             if (key == GLFW.GLFW_KEY_SLASH) suppressSlash = true;
@@ -820,7 +899,7 @@ public final class PlanningTasksScreen extends ControlCenterScreen {
                 }
                 if ((key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) && current >= 0 && getFocused() == null) {
                     Row row = filteredRows.get(current);
-                    if (!open(row, null)) return false;
+                    if (!open(row, view.selectedEntry())) return false;
                     // 打开预览的同一次长按不能继续确认订单，独立窗口和监控内嵌页都适用。
                     CraftingPlanScreen preview = CraftingPlanScreen.current();
                     if (row.completed() && preview != null && preview.activeRequestId() == row.id()) {

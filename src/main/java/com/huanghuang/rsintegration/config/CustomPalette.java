@@ -48,6 +48,10 @@ public final class CustomPalette {
     }
 
     public boolean save() {
+        return save(CraftingUiTheme.Scope.TREE);
+    }
+
+    public boolean save(CraftingUiTheme.Scope scope) {
         if (!CraftingUiTheme.isClientLoaded() || !PlanUiConfig.SPEC.isLoaded()) return false;
         String[] prior = new String[size()];
         boolean planChanged = false;
@@ -59,8 +63,8 @@ public final class CustomPalette {
                 if (group(i) == 1) planChanged = true;
             }
             if (planChanged) PlanUiConfig.SPEC.save();
-            if (CraftingUiTheme.current() == CraftingUiTheme.CUSTOM) CraftingUiTheme.saveClientColors();
-            else if (!CraftingUiTheme.select(CraftingUiTheme.CUSTOM)) throw new IllegalStateException();
+            if (CraftingUiTheme.current(scope) == CraftingUiTheme.CUSTOM) CraftingUiTheme.saveClientColors();
+            else if (!CraftingUiTheme.select(scope, CraftingUiTheme.CUSTOM)) throw new IllegalStateException();
             System.arraycopy(colors, 0, original, 0, size());
             return true;
         } catch (RuntimeException failure) {

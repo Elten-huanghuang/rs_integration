@@ -44,7 +44,7 @@ public final class CraftingThemeButton extends Button {
     private boolean open;
 
     private void editPalette() {
-        editor = new CustomPaletteEditor();
+        editor = new CustomPaletteEditor(scope);
         open = false;
     }
 
@@ -312,8 +312,8 @@ public final class CraftingThemeButton extends Button {
             if (hovered >= 0) highlighted = hovered;
             lastMouseX = mouseX; lastMouseY = mouseY;
         }
-        wheel.render(graphics, font, width, height, scope, backgroundTarget,
-                highlighted, CraftingUiTheme.current(scope), saveFailed, mouseX, mouseY);
+        PlanUiConfig.withScopedColors(scope, () -> wheel.render(graphics, font, width, height, scope, backgroundTarget,
+                highlighted, CraftingUiTheme.current(scope), saveFailed, mouseX, mouseY));
     }
 
     private void updateState() {
@@ -328,10 +328,7 @@ public final class CraftingThemeButton extends Button {
         Component name = moonlight ? Component.translatable("rsi.theme.moonlight") : themeName(theme);
         setMessage(Component.translatable("rsi.theme.current", name));
         List<Component> lines = new ArrayList<>(4);
-        lines.add(PlanTooltips.keyValueTitle(
-                ChatFormatting.AQUA,
-                "rsi.theme.tree",
-                name));
+        lines.add(PlanTooltips.keyValueTitle(ChatFormatting.AQUA, "rsi.theme.tree", name));
         lines.add(PlanTooltips.body("rsi.theme.cycle"));
         lines.add(PlanTooltips.hint("rsi.plan.tooltip.theme_hint"));
         if (saveFailed) {

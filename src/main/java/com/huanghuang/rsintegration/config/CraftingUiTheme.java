@@ -5,6 +5,8 @@ import net.minecraftforge.common.ForgeConfigSpec;
 
 import javax.annotation.Nullable;
 import java.util.Locale;
+import java.util.EnumMap;
+import java.util.Map;
 import java.util.Objects;
 import java.util.function.BooleanSupplier;
 
@@ -18,7 +20,7 @@ public enum CraftingUiTheme {
     VANILLA(new Palette(
             0xFFD8D8D8, 0xFFB8B8B8, 0xFFC6C6C6, 0xFFD2D2D2, 0xFFDFDFDF, 0xFFF0F0F0, 0xFF555555,
             0xFF303030, 0xFF1F1F1F, 0xFF484848, 0xFF626262, 0xFF515151,
-            0xFF373737, 0xFF663E00, 0xFF8A1E24, 0xFF1D426E, 0xFF5A2F6E),
+            0xFF184523, 0xFF663E00, 0xFF8A1E24, 0xFF1D426E, 0xFF5A2F6E),
             true, false, false, Decoration.NONE),
     PARCHMENT(new Palette(
             0xFFFBF6EC, 0xFFE4D7BE, 0xFFF4ECDC, 0xFFE9DEC8, 0xFFDFD1B5, 0xFFD9C49F, 0xFF967F5E,
@@ -92,10 +94,21 @@ public enum CraftingUiTheme {
 
     private static ForgeConfigSpec.EnumValue<CraftingUiTheme> config;
     private static final ThreadLocal<CraftingUiTheme> RENDER_THEME = new ThreadLocal<>();
+    private static final Map<Scope, ForgeConfigSpec.EnumValue<CraftingUiTheme>> SCOPED_CONFIGS =
+            new EnumMap<>(Scope.class);
     private static volatile BooleanSupplier clientLoaded = () -> false;
     private static volatile Runnable clientSaver = () -> {};
 
-    public enum Scope { TREE, MONITOR, APOTH_SPAWNER, AETHERWORKS_ANVIL, AUTO_EAT }
+    public enum Scope {
+        TREE(null, null), MONITOR(null, null),
+        APOTH_SPAWNER("apothSpawnerTheme", "神化刷怪笼升级弹窗独立主题（默认 QUARTZ）"),
+        AETHERWORKS_ANVIL("aetherworksAnvilTheme", "天华砧配置弹窗独立主题（默认 QUARTZ）"),
+        AUTO_EAT("autoEatTheme", "自动进食黑名单弹窗独立主题（默认 QUARTZ）");
+        @Nullable private final String configKey;
+        @Nullable private final String comment;
+        Scope(@Nullable String configKey, @Nullable String comment) { this.configKey = configKey; this.comment = comment; }
+        boolean isDedicated() { return configKey != null; }
+    }
     public enum Decoration { NONE, RUNE_SIGIL, STARFIELD, BRASS_RIVETS }
 
     private final Palette palette;
@@ -135,30 +148,24 @@ public enum CraftingUiTheme {
     public boolean isLightTheme() { return lightTheme; }
 
     static void define(ForgeConfigSpec.Builder builder) {
-        config = builder.comment("全局界面主题（默认 CLASSIC：原版像素）",
-                        "所有 RSI 界面和附加面板使用同一主题，不改变宿主容器。",
+        config = builder.comment("核心界面主题（默认 CLASSIC：原版像素）",
+                        "合成预览、控制中心、监控器和通用附加面板使用此主题。独立弹窗可单独选择。",
                         "明亮与经典：QUARTZ（石英终端）、VANILLA（原版石板）、CLASSIC（原版像素·默认）、PARCHMENT（羊皮卷轴）、",
                         "  ARCTIC_BLUEPRINT（极地蓝图）、CELADON（青瓷工坊）、SAKURA_PORCELAIN（绯樱瓷韵）、",
                         "  FROSTED_GLASS（霜雾玻璃）、CUSTOM（自定义配色，使用下方颜色和 plan_ui.toml）。",
                         "深色与氛围：MOONLIGHT（星月紫）、OBSIDIAN（黑曜终端）、MIDNIGHT_CAD（深海蓝图）、EMERALD_PINE（幽林翠松）、",
                         "  BRASS_WORKS（机械黄铜）、FORGE_BASALT（熔炉玄武）、ARCANE_CODEX（星月秘典）、",
                         "  DEEP_COSMOS（沉星深空）、SMOKED_GLASS（熏黑玻璃）。",
-                        "预设模式下暂不使用自定义颜色；切回 CUSTOM 即可恢复，布局不受影响。")
+                        "独立弹窗可分别设置主题，预设模式下暂不使用自定义颜色；切回 CUSTOM 即可恢复。")
                 .defineEnum("theme", CLASSIC);
+        SCOPED_CONFIGS.clear();
+        for (Scope scope : Scope.values()) if (scope.isDedicated())
+            SCOPED_CONFIGS.put(scope, builder.comment(scope.comment).defineEnum(scope.configKey, QUARTZ));
     }
 
-    /** 每轮绘制只读取一次配置，嵌入的子界面沿用同一主题。 */
+    /** 每轮绘制只读取一次配置，弹窗关闭后恢复外层配色。 */
     public static void withScope(@Nullable Scope scope, Runnable action) {
-        if (RENDER_THEME.get() != null) {
-            action.run();
-            return;
-        }
-        RENDER_THEME.set(current());
-        try {
-            action.run();
-        } finally {
-            RENDER_THEME.remove();
-        }
+        current(scope).preview(action);
     }
 
     /** 临时预览主题，保留已保存的选择和外层作用域。 */
@@ -181,7 +188,11 @@ public enum CraftingUiTheme {
     }
 
     public static CraftingUiTheme current(Scope scope) {
-        return current();
+        if (scope != null && scope.isDedicated()) {
+            ForgeConfigSpec.EnumValue<CraftingUiTheme> scoped = SCOPED_CONFIGS.get(scope);
+            return scoped != null && isClientLoaded() ? scoped.get() : QUARTZ;
+        }
+        return config != null && isClientLoaded() ? config.get() : CLASSIC;
     }
 
     static boolean migrateLegacyTheme(CommentedConfig data) {
@@ -274,7 +285,7 @@ public enum CraftingUiTheme {
 
     public static boolean select(Scope scope, CraftingUiTheme theme) {
         Objects.requireNonNull(scope, "界面不能为空");
-        return select(theme);
+        return selectTarget(scope.isDedicated() ? SCOPED_CONFIGS.get(scope) : config, theme);
     }
 
     private static boolean selectTarget(@Nullable ForgeConfigSpec.EnumValue<CraftingUiTheme> target,

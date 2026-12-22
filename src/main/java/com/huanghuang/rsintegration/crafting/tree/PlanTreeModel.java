@@ -780,22 +780,29 @@ public final class PlanTreeModel {
 
     // ── State reconciliation helpers (camera state lives on the screen) ──
 
-    /** Stable collapse identity: DAG nodes use NodeId; legacy/raw nodes fall back to item identity. */
-    public record CollapseKey(@Nullable Integer graphNodeId, IngredientKey ingredientKey) {
-        private static CollapseKey of(PlanTreeNode node) {
-            return new CollapseKey(node.graphNodeId, node.key);
-        }
-    }
+    /** 图节点使用生产 ID，旧版树按同种材料的分支序号区分，避免重算时一起折叠。 */
+    public record CollapseKey(@Nullable Integer graphNodeId, IngredientKey ingredientKey, int occurrence) {}
 
     /** Snapshot the identities of every collapsed non-leaf node into {@code out}. */
     public static void collectCollapsedNodes(PlanTreeNode node, Set<CollapseKey> out) {
-        if (!node.expanded && !node.isLeaf()) out.add(CollapseKey.of(node));
-        for (PlanTreeNode child : node.children) collectCollapsedNodes(child, out);
+        reconcileFolds(node, out, new HashMap<>(), false);
     }
 
     /** Re-collapse nodes whose stable identity was collapsed before the rebuild. */
     public static void applyCollapsedNodes(PlanTreeNode node, Set<CollapseKey> collapsed) {
-        if (collapsed.contains(CollapseKey.of(node))) node.expanded = false;
-        for (PlanTreeNode child : node.children) applyCollapsedNodes(child, collapsed);
+        if (!collapsed.isEmpty()) reconcileFolds(node, collapsed, new HashMap<>(), true);
+    }
+
+    private static void reconcileFolds(PlanTreeNode node, Set<CollapseKey> folds,
+                                       Map<IngredientKey, Integer> occurrences, boolean restore) {
+        if (node.children.isEmpty()) return;
+        int occurrence = node.graphNodeId == null ? occurrences.merge(node.key, 1, Integer::sum) : 0;
+        if (restore || !node.expanded) {
+            var key = new CollapseKey(node.graphNodeId, node.key, occurrence);
+            if (restore) {
+                if (folds.contains(key)) node.expanded = false;
+            } else folds.add(key);
+        }
+        for (var child : node.children) reconcileFolds(child, folds, occurrences, restore);
     }
 }

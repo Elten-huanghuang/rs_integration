@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.crafting.ui;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
+import com.huanghuang.rsintegration.config.PlanUiConfig;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -19,10 +20,14 @@ public final class PlanGraphics extends GuiGraphics {
     private boolean batching;
 
     public static float scaleFor(int width, int height, double guiScale) {
-        // 跟随游戏缩放，同时为四层配方保留可读空间。
-        double target = guiScale <= 1 ? 1.55 : 1.96 + (guiScale - 2) * .39;
-        double limit = Math.min(width / 540.0, height / 340.0);
-        return (float) Math.max(1.0 / guiScale, Math.min(limit, target / guiScale));
+        if (width <= 0 || height <= 0 || guiScale <= 0) return 1;
+        // GUI height and width already include Minecraft's chosen scale. Keep vanilla's
+        // whole-pixel metrics whenever the design canvas fits and only compress when it cannot.
+        double fit = Math.min(width / 540.0, height / 340.0);
+        // Never render below one framebuffer pixel per logical pixel. If the native
+        // canvas cannot fit, use the smallest Minecraft GUI scale and let the layout adapt.
+        double pixelFloor = 1.0 / guiScale;
+        return (float) Math.min(1.0, Math.max(pixelFloor, fit));
     }
 
     /** 鼠标使用取整后的 GUI 宽度，正交投影则保留小数。 */
@@ -119,13 +124,17 @@ public final class PlanGraphics extends GuiGraphics {
     @Override public int drawString(Font font, @Nullable String s, float x, float y, int argb, boolean shadow) {
         if (s == null) return 0;
         shadow = textShadow(argb, shadow);
-        if (!shadow && CraftingUiTheme.current() != CraftingUiTheme.CLASSIC && PlanSmoothText.draw(this, font, s, x, y, argb, false)) return (int) x + font.width(s);
+        if (!shadow && PlanUiConfig.smoothPreviewFont()
+                && CraftingUiTheme.current() != CraftingUiTheme.CLASSIC
+                && PlanSmoothText.draw(this, font, s, x, y, argb, false)) return (int) x + font.width(s);
         return super.drawString(font, s, x, y, argb, shadow);
     }
 
     @Override public int drawString(Font font, FormattedCharSequence text, float x, float y, int argb, boolean shadow) {
         shadow = textShadow(argb, shadow);
-        if (!shadow && CraftingUiTheme.current() != CraftingUiTheme.CLASSIC && PlanSmoothText.draw(this, font, text, x, y, argb, false)) return (int) x + font.width(text);
+        if (!shadow && PlanUiConfig.smoothPreviewFont()
+                && CraftingUiTheme.current() != CraftingUiTheme.CLASSIC
+                && PlanSmoothText.draw(this, font, text, x, y, argb, false)) return (int) x + font.width(text);
         return super.drawString(font, text, x, y, argb, shadow);
     }
 }

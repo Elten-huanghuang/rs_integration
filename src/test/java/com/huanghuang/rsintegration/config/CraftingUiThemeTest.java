@@ -41,6 +41,7 @@ class CraftingUiThemeTest extends BootstrapTest {
         assertEquals(CraftingUiTheme.CLASSIC, CraftingUiTheme.current());
         assertEquals(0xFFC6C6C6, Color.FRAME.value());
         assertEquals(0xFFC6C6C6, Color.PANEL.value());
+        assertEquals(0xFF184523, Color.READY.value(CraftingUiTheme.VANILLA));
         assertEquals(0xFFC6C6C6, CraftingUiStyle.panel());
         assertEquals(0xFFF7F7FA, CraftingUiColors.BUTTON_TEXT.argb());
 
@@ -197,32 +198,53 @@ class CraftingUiThemeTest extends BootstrapTest {
     }
 
     @Test
-    void unifiedThemeAppliesToBothTreeAndMonitorScopesTogether() {
-        CommentedConfig values = new TomlParser().parse("[craftingUi]\ntheme = \"PARCHMENT\"\n");
+    void coreScopesShareThemeWhileDedicatedPopupsKeepIndependentThemes() {
+        CommentedConfig values = new TomlParser().parse("[craftingUi]\ntheme = \"PARCHMENT\"\n"
+                + "apothSpawnerTheme = 'OBSIDIAN'\naetherworksAnvilTheme = 'FROSTED_GLASS'\nautoEatTheme = 'QUARTZ'\n");
         RSIntegrationConfig.CLIENT_SPEC.setConfig(values);
-        assertEquals(CraftingUiTheme.PARCHMENT, CraftingUiTheme.current());
         assertEquals(CraftingUiTheme.PARCHMENT, CraftingUiTheme.current(CraftingUiTheme.Scope.TREE));
+        assertEquals(CraftingUiTheme.PARCHMENT, CraftingUiTheme.current(CraftingUiTheme.Scope.MONITOR));
+        assertEquals(CraftingUiTheme.OBSIDIAN, CraftingUiTheme.current(CraftingUiTheme.Scope.APOTH_SPAWNER));
+        assertEquals(CraftingUiTheme.FROSTED_GLASS, CraftingUiTheme.current(CraftingUiTheme.Scope.AETHERWORKS_ANVIL));
+        assertEquals(CraftingUiTheme.QUARTZ, CraftingUiTheme.current(CraftingUiTheme.Scope.AUTO_EAT));
+
         assertTrue(CraftingUiTheme.select(CraftingUiTheme.Scope.TREE, CraftingUiTheme.ARCANE_CODEX));
-        assertEquals(CraftingUiTheme.ARCANE_CODEX, CraftingUiTheme.current());
         assertEquals(CraftingUiTheme.ARCANE_CODEX, CraftingUiTheme.current(CraftingUiTheme.Scope.MONITOR));
-        assertEquals(Color.PANEL.value(), CraftingUiStyle.panel());
-        assertTrue(CraftingUiTheme.select(CraftingUiTheme.Scope.MONITOR, CraftingUiTheme.SMOKED_GLASS));
-        assertEquals(CraftingUiTheme.SMOKED_GLASS, CraftingUiTheme.current(CraftingUiTheme.Scope.TREE));
+        assertEquals(CraftingUiTheme.OBSIDIAN, CraftingUiTheme.current(CraftingUiTheme.Scope.APOTH_SPAWNER));
+        assertTrue(CraftingUiTheme.select(CraftingUiTheme.Scope.APOTH_SPAWNER, CraftingUiTheme.SMOKED_GLASS));
+        assertEquals(CraftingUiTheme.ARCANE_CODEX, CraftingUiTheme.current(CraftingUiTheme.Scope.TREE));
+        assertEquals(CraftingUiTheme.SMOKED_GLASS, CraftingUiTheme.current(CraftingUiTheme.Scope.APOTH_SPAWNER));
+
+        assertEquals(Color.FRAME.value(CraftingUiTheme.SMOKED_GLASS), scopedColor(CraftingUiTheme.Scope.APOTH_SPAWNER));
+        assertEquals(CraftingUiTheme.ARCANE_CODEX, currentDuringScope(CraftingUiTheme.Scope.TREE));
+        assertEquals(CraftingUiTheme.SMOKED_GLASS, currentDuringScope(CraftingUiTheme.Scope.APOTH_SPAWNER));
         RSIntegrationConfig.CLIENT_SPEC.setConfig(null);
-        RSIntegrationConfig.CLIENT_SPEC.setConfig(values);
-        assertEquals(CraftingUiTheme.SMOKED_GLASS, CraftingUiTheme.current(CraftingUiTheme.Scope.TREE));
-        assertEquals(CraftingUiTheme.SMOKED_GLASS, CraftingUiTheme.current(CraftingUiTheme.Scope.MONITOR));
+        assertEquals(CraftingUiTheme.QUARTZ, CraftingUiTheme.current(CraftingUiTheme.Scope.APOTH_SPAWNER));
+        assertEquals(CraftingUiTheme.CLASSIC, CraftingUiTheme.current(CraftingUiTheme.Scope.TREE));
+    }
+
+    private static int scopedColor(CraftingUiTheme.Scope scope) {
+        final int[] result = new int[1];
+        CraftingUiTheme.withScope(scope, () -> result[0] = Color.FRAME.value());
+        return result[0];
+    }
+
+    private static CraftingUiTheme currentDuringScope(CraftingUiTheme.Scope scope) {
+        final CraftingUiTheme[] result = new CraftingUiTheme[1];
+        CraftingUiTheme.withScope(scope, () -> result[0] = CraftingUiTheme.current());
+        return result[0];
     }
 
     @Test
-    void saveFailureRestoresUnifiedTheme() {
-        CommentedConfig values = new TomlParser().parse("[craftingUi]\ntheme = \"BRASS_WORKS\"\n");
+    void scopedSaveFailureRestoresOnlyDedicatedTheme() {
+        CommentedConfig values = new TomlParser().parse("[craftingUi]\ntheme = 'BRASS_WORKS'\napothSpawnerTheme = 'OBSIDIAN'\n");
         RSIntegrationConfig.CLIENT_SPEC.setConfig(values);
         try (var config = mockStatic(RSIntegrationConfig.class, CALLS_REAL_METHODS)) {
             config.when(RSIntegrationConfig::saveClientConfig).thenThrow(new IllegalStateException("模拟保存失败"));
-            assertThrows(IllegalStateException.class, () -> CraftingUiTheme.select(CraftingUiTheme.Scope.TREE, CraftingUiTheme.ARCANE_CODEX));
+            assertThrows(IllegalStateException.class,
+                    () -> CraftingUiTheme.select(CraftingUiTheme.Scope.APOTH_SPAWNER, CraftingUiTheme.ARCANE_CODEX));
             assertEquals(CraftingUiTheme.BRASS_WORKS, CraftingUiTheme.current());
-            assertEquals(CraftingUiTheme.BRASS_WORKS, CraftingUiTheme.current(CraftingUiTheme.Scope.TREE));
+            assertEquals(CraftingUiTheme.OBSIDIAN, CraftingUiTheme.current(CraftingUiTheme.Scope.APOTH_SPAWNER));
         }
     }
 
@@ -274,42 +296,6 @@ class CraftingUiThemeTest extends BootstrapTest {
             int panelAlpha = (Color.PANEL.value(glassTheme) >>> 24) & 0xFF;
             assertTrue(frameAlpha <= 0x70, glassTheme + " 外框透明度过高，失去玻璃感: " + frameAlpha);
             assertTrue(panelAlpha <= 0x80, glassTheme + " 面板透明度过高，失去玻璃感: " + panelAlpha);
-        }
-    }
-
-    @Test
-    void legacyPopupOverridesYieldToOnePersistedThemeAndFailedSavesRollBackEverywhere() {
-        CommentedConfig values = new TomlParser().parse("[craftingUi]\ntheme = 'PARCHMENT'\n"
-                + "apothSpawnerTheme = 'OBSIDIAN'\naetherworksAnvilTheme = 'FROSTED_GLASS'\nautoEatTheme = 'QUARTZ'\n");
-        RSIntegrationConfig.CLIENT_SPEC.setConfig(values);
-        assertSharedTheme(CraftingUiTheme.PARCHMENT);
-        assertTrue(CraftingUiTheme.select(CraftingUiTheme.Scope.APOTH_SPAWNER, CraftingUiTheme.OBSIDIAN));
-        assertSharedTheme(CraftingUiTheme.OBSIDIAN);
-        assertTrue(CraftingUiTheme.select(CraftingUiTheme.Scope.AETHERWORKS_ANVIL, CraftingUiTheme.FROSTED_GLASS));
-        assertSharedTheme(CraftingUiTheme.FROSTED_GLASS);
-        assertTrue(CraftingUiTheme.select(CraftingUiTheme.Scope.AUTO_EAT, CraftingUiTheme.SAKURA_PORCELAIN));
-        assertSharedTheme(CraftingUiTheme.SAKURA_PORCELAIN);
-        RSIntegrationConfig.CLIENT_SPEC.setConfig(null);
-        assertSharedTheme(CraftingUiTheme.CLASSIC);
-        RSIntegrationConfig.CLIENT_SPEC.setConfig(values);
-        assertSharedTheme(CraftingUiTheme.SAKURA_PORCELAIN);
-
-        try (var config = mockStatic(RSIntegrationConfig.class, CALLS_REAL_METHODS)) {
-            config.when(RSIntegrationConfig::saveClientConfig).thenThrow(new IllegalStateException("模拟保存失败"));
-            assertThrows(IllegalStateException.class,
-                    () -> CraftingUiTheme.select(CraftingUiTheme.Scope.AUTO_EAT, CraftingUiTheme.DEEP_COSMOS));
-            assertSharedTheme(CraftingUiTheme.SAKURA_PORCELAIN);
-        }
-    }
-
-    private static void assertSharedTheme(CraftingUiTheme expected) {
-        assertEquals(expected, CraftingUiTheme.current());
-        for (var scope : CraftingUiTheme.Scope.values()) {
-            assertEquals(expected, CraftingUiTheme.current(scope));
-            CraftingUiTheme.withScope(scope, () -> {
-                assertEquals(expected, CraftingUiTheme.current());
-                assertEquals(Color.FRAME.value(expected), Color.FRAME.value());
-            });
         }
     }
 

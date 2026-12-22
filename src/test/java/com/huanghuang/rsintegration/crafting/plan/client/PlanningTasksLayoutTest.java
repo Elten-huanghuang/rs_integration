@@ -50,6 +50,30 @@ class PlanningTasksLayoutTest extends BootstrapTest {
     }
 
     @Test
+    void selectingTaskBodyDoesNotActivateItsSeparateOpenButton() {
+        UiRect card = new UiRect(100, 80, 500, 44);
+        UiRect open = PlanningTasksLayout.openButton(card, true);
+        UiRect cancel = PlanningTasksLayout.cancelButton(card);
+        assertTrue(open.contains(open.x() + 2, open.y() + 2));
+        assertTrue(cancel.contains(cancel.x() + 2, cancel.y() + 2));
+        assertFalse(open.contains(card.x() + 140, card.y() + 20));
+        assertFalse(cancel.contains(card.x() + 140, card.y() + 20));
+    }
+
+    @Test
+    void rightInspectorHasASeparateExplicitOpenAction() {
+        UiRect panel = new UiRect(30, 40, 900, 500);
+        var layout = PlanningTasksLayout.of(panel);
+        UiRect detail = layout.side().inset(layout.pad(), 30, layout.pad(), 44);
+        UiRect item = new UiRect(detail.x() + 2, detail.y() + 28, detail.w() - 9, 21);
+        UiRect primary = layout.side().inset(layout.pad(), layout.side().h() - 70, layout.pad(), 36);
+        assertTrue(layout.side().contains(item.x() + 1, item.y() + 1));
+        assertFalse(primary.contains(item.x() + 1, item.y() + 1));
+        assertFalse(PlanningTasksLayout.openButton(layout.card(0, 0, false), true).contains(item.x() + 1, item.y() + 1));
+        assertFalse(PlanningTasksLayout.cancelButton(layout.card(0, 0, false)).contains(item.x() + 1, item.y() + 1));
+    }
+
+    @Test
     void selectedPlanShowsActualOutputNotOnlyRepeatCount() {
         var row = new PlanningTasksScreen.Row(21, "Iron", "test:iron", PlanningTasksScreen.Status.READY,
                 true, true, new ItemStack(Items.IRON_INGOT, 4), Integer.MAX_VALUE, 1, 0, "", "", "", 0);

@@ -66,6 +66,7 @@ final class PlanningTasksView {
     private long hoverTime;
     private int tab;
     private int pendingOffset;
+    private int selectedDetail = -1;
     private boolean ignoreInitialHover;
     private int hoverX, hoverY;
     private UiRect banner = UiRect.EMPTY, tabs = UiRect.EMPTY, details = UiRect.EMPTY, primary = UiRect.EMPTY;
@@ -207,6 +208,7 @@ final class PlanningTasksView {
     private void bind(@Nullable PlanResponse plan) {
         if (selected == plan) return;
         selected = plan;
+        selectedDetail = -1;
         visibleEntries.clear();
         detailScroll.reset();
         modName = "";
@@ -303,6 +305,7 @@ final class PlanningTasksView {
         g.enableScissor(x, details.y(), x + w, details.bottom());
         for (int i = first; i < end; i++) {
             UiRect b = new UiRect(x, details.y() + i * DETAIL_H - detailScroll.offset(), w - (detailScroll.canScroll() ? 6 : 0), DETAIL_H);
+            if (selectedDetail == i) PlanSurface.button(g, b.x(), b.y(), b.w(), b.h(), Color.SELECTED.value(), Color.BORDER.value());
             renderEntry(g, entry(i), b, details.contains(mx, my) && b.contains(mx, my));
         }
         g.disableScissor();
@@ -368,21 +371,37 @@ final class PlanningTasksView {
     }
 
     List<Component> tips() { return tips; }
-    boolean overOpen(double x, double y) { return primary.contains(x, y) || banner.contains(x, y); }
-    boolean wheel(double x, double y, double delta) { return details.contains(x, y) && detailScroll.wheel(delta, DETAIL_H); }
+    boolean overOpen(double x, double y) { return primary.contains(x, y); }
+    boolean wheel(double x, double y, double delta) {
+        if (!details.contains(x, y)) return false;
+        detailScroll.wheel(delta, DETAIL_H);
+        return true;
+    }
+    boolean detailsContain(double x, double y) { return details.contains(x, y); }
+    int detailThumbHeight() { return detailScroll.thumbHeight(details.h(), 14); }
+    int detailThumbY() { return detailScroll.thumbY(details.y(), details.h(), detailThumbHeight()); }
+    int detailsTop() { return details.y(); }
+    int detailsBottom() { return details.bottom(); }
+    int detailMaxOffset() { return detailScroll.maxOffset(); }
+    int detailOffsetValue() { return detailScroll.offset(); }
+    void detailScrollTo(int offset) { detailScroll.setOffset(offset); }
+    void selectEntry(double x, double y) {
+        if (selected == null || !details.contains(x, y)) return;
+        int row = ((int) y - details.y() + detailScroll.offset()) / DETAIL_H;
+        selectedDetail = row >= 0 && row < count(tab) ? row : -1;
+    }
+    @Nullable Entry selectedEntry() {
+        return selected != null && selectedDetail >= 0 && selectedDetail < count(tab) ? entry(selectedDetail) : null;
+    }
 
     boolean chooseTab(double x, double y) {
         if (!tabs.contains(x, y)) return false;
         for (int i = 0; i < 3; i++) if (tab != i && tabBounds(i).contains(x, y)) {
-            tab = i; detailScroll.reset(); details = UiRect.EMPTY;
+            tab = i; detailScroll.reset(); details = UiRect.EMPTY; selectedDetail = -1;
             visibleEntries.clear();
         }
         return true;
     }
 
-    @Nullable Entry clickedEntry(double x, double y) {
-        if (selected == null || !details.contains(x, y)) return null;
-        int row = ((int) y - details.y() + detailScroll.offset()) / DETAIL_H;
-        return row < count(tab) ? entry(row) : null;
-    }
+
 }

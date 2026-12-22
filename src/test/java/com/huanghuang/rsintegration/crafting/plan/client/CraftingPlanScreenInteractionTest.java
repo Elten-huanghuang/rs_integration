@@ -146,6 +146,59 @@ class CraftingPlanScreenInteractionTest extends BootstrapTest {
     }
 
     @Test
+    void repeatedTreeClicksStayOnNodeAndDraggingEmptySpaceRestoresSummary() {
+        withClient(game -> {
+            var screen = new CraftingPlanScreen(plan(false), 41, null, () -> fail("unexpected close"));
+            screen.init(game, 640, 360);
+            var labels = new HashMap<String, Rect>();
+            var g = graphics(labels);
+            render(screen, g);
+            clickLabel(screen, labels, WORKSPACE + "tree", 0);
+            render(screen, g);
+            PlanTreeModel model = getField(screen, "treeModel");
+            PlanTreeLayout tree = getField(screen, "treeLayout");
+            PlanDetailsPanel details = getField(screen, "detailsPanel");
+            var box = tree.boxFor(model.root);
+            double zoom = getField(screen, "treeZoom");
+            double panX = getField(screen, "treePanX");
+            double panY = getField(screen, "treePanY");
+            double x = panX + box.centerX() * zoom;
+            double y = panY + (box.y() + box.h() / 2.0) * zoom;
+            for (int i = 0; i < 2; i++) {
+                assertTrue(screen.mouseClicked(x, y, 0));
+                screen.mouseReleased(x, y, 0);
+                render(screen, g);
+                assertSame(model.root, details.selectedNode());
+            }
+            assertTrue(screen.mouseScrolled(x, y, 1));
+            double scaled = getField(screen, "treeZoom");
+            assertTrue(scaled > zoom);
+            double newX = getField(screen, "treePanX");
+            double newY = getField(screen, "treePanY");
+            assertEquals(x, newX + box.centerX() * scaled, 0.001);
+            assertEquals(y, newY + (box.y() + box.h() / 2.0) * scaled, 0.001);
+            screen.updatePlan(plan(true));
+            render(screen, g);
+            PlanTreeModel refreshed = getField(screen, "treeModel");
+            assertSame(refreshed.root, details.selectedNode());
+            assertEquals(scaled, (double) getField(screen, "treeZoom"), 0.001);
+            int blankX = (int) getField(screen, "treeViewLeft") + 8;
+            int blankY = (int) getField(screen, "treeContentTop") + 8;
+            assertTrue(screen.mouseClicked(blankX, blankY, 0));
+            assertNull(details.selectedNode());
+            assertTrue(screen.mouseDragged(blankX + 9, blankY + 6, 0, 9, 6));
+            screen.mouseReleased(blankX + 9, blankY + 6, 0);
+            assertEquals(newX + 9, (double) getField(screen, "treePanX"), 0.001);
+            assertEquals(newY + 6, (double) getField(screen, "treePanY"), 0.001);
+            for (int i = 0; i < 9; i++) screen.mouseScrolled(x + 9, y + 6, -1);
+            assertTrue(tree.isIconLod());
+            assertTrue(screen.mouseClicked(x + 9, y + 6, 0));
+            screen.mouseReleased(x + 9, y + 6, 0);
+            assertSame(refreshed.root, details.selectedNode());
+        });
+    }
+
+    @Test
     void leavingShortageFilterRestoresExplicitFitOnLargeTrees() {
         withClient(game -> {
             var screen = new CraftingPlanScreen(plan(false), 41, null, () -> fail());

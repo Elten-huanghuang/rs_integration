@@ -105,6 +105,17 @@ class PlanInspectorTest extends BootstrapTest {
     }
 
     @Test
+    void shortageHasVisibleFavoriteActionInInspectorSummary() {
+        var ui = new Fixture(PlanOutcome.MISSING_INPUTS);
+        var layout = PlanInspectorLayout.of(NARROW.x(), NARROW.y(), NARROW.width(), NARROW.height());
+        Rect row = layout.rows();
+        ui.render();
+        ui.panel.mouseClicked(row.right() - 10, row.y() + 9, 0);
+        assertEquals(5, ui.marked.get());
+        assertNull(ui.panel.selectedNode());
+    }
+
+    @Test
     void diagnosticOnlyShortagesOpenAlertsAndEscapeReturnsControlToScreen() {
         var ui = new Fixture(PlanOutcome.MISSING_INPUTS);
         var plan = new PlanResponse(false, "beacon", ui.root.displayStack, List.of(ui.root.step), Map.of(),

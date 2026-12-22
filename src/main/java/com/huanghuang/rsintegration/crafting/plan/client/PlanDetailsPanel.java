@@ -907,6 +907,19 @@ public final class PlanDetailsPanel {
             FluidTokenRenderer.render(g, cell.stack(), x + 5, ry + 3);
             String amount = "−" + plainQty(cell.stack(), cell.missing());
             int right = x + w - 7;
+            Runnable mark = plan.outcome().incomplete() || cell.stack().isEmpty() ? null
+                    : () -> onBookmark.accept(cell.stack(), cell.missing());
+            // Keep the shortage shortcut visible in the compact overview. It used to be
+            // available only as a secondary mouse action, which made missing materials
+            // look bookmarkable only after opening the materials page.
+            if (mark != null) {
+                int bx = x + w - 19;
+                drawBtn(g, "★", bx, ry + 3, 16, 16, false, true, mx, my, mark, null, top, bottom);
+                hitLayer.addClippedTip(bx, ry + 3, 16, 16, top, bottom,
+                        PlanTooltips.of(PlanTooltips.title(ChatFormatting.GREEN, "rsi.plan.tooltip.bookmark_item_title"),
+                                PlanTooltips.body("rsi.plan.workspace.tt_bookmark")));
+                right = bx - 4;
+            }
             if (cell.node() != null) {
                 PlanControlIcon.LOCATE.paint(g, right - 4, ry + 11, 10, (hover ? Color.ACCENT : Color.MUTED).value());
                 right -= 13;
@@ -914,10 +927,8 @@ public final class PlanDetailsPanel {
             int left = right - font.width(amount);
             chrome.label(g, cell.name(), x + 24, ry + 7, left - x - 28, Color.TEXT);
             PlanSurface.strong(g, font, amount, left, ry + 7, ink);
-            Runnable mark = plan.outcome().incomplete() || cell.stack().isEmpty() ? null
-                    : () -> onBookmark.accept(cell.stack(), cell.missing());
             hitLayer.addClippedAction(x, ry, w, rowH, top, bottom,
-                    cell.node() == null ? this::showShortages : () -> onLocateInTree.accept(cell.node()), mark);
+                    cell.node() == null ? this::showShortages : () -> onLocateInTree.accept(cell.node()), null);
             if (hover) {
                 List<Component> tip = new ArrayList<>();
                 tip.add(cell.stack().getHoverName());

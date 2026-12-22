@@ -846,7 +846,7 @@ public final class CraftingPlanScreen extends Screen {
     }
 
     private void bookmarkMissingMaterial(ItemStack stack) {
-        if (plan.outcome().incomplete()) return;
+        if (stack == null || stack.isEmpty()) return;
         var res = RecipeBrowserBridge.addFavorite(stack);
         if (res != RecipeBrowserBridge.FavoriteResult.UNAVAILABLE && materialTable != null) materialTable.rememberBookmark(stack);
         String key = switch (res) { case ADDED -> "rsi.plan.bookmark_added"; case EXISTS -> "rsi.plan.bookmark_exists"; case UNAVAILABLE -> "rsi.plan.bookmark_unavailable"; };
@@ -1327,7 +1327,7 @@ public final class CraftingPlanScreen extends Screen {
 
     private void inspectNode(PlanTreeNode n) {
         popovers.close();
-        if (detailsPanel.selectedNode() == n) { backToSelection(); return; }
+        if (detailsPanel.selectedNode() == n) return;
         rememberSelection();
         detailsPanel.open(n);
     }
@@ -1440,6 +1440,7 @@ public final class CraftingPlanScreen extends Screen {
 
     private void clickTreeNode(PlanTreeNode n, double x, double y) {
         switch (shortcut(n, x, y)) {
+            case FAVORITE -> bookmarkMissingMaterial(PlanRecipeLookup.displayedStack(n));
             case ROUTE -> inspectRecipe(n);
             case LOCATE -> detailsPanel.locateBatch(n);
             case MACHINE -> togglePopover(Kind.MACHINES);
@@ -1560,10 +1561,16 @@ public final class CraftingPlanScreen extends Screen {
             treeZoom = clamped; treePanX = ax - lx * treeZoom; treePanY = ay - ly * treeZoom; return;
         }
         treeLayout.ensureLayout(treeModel.root);
-        double rx = ((ax - treePanX) / treeZoom) / Math.max(1.0, treeLayout.totalWidth());
-        double ry = ((ay - treePanY) / treeZoom) / Math.max(1.0, treeLayout.totalHeight());
+        double lx = (ax - treePanX) / treeZoom, ly = (ay - treePanY) / treeZoom;
+        var anchor = treeLayout.hitTest((int) Math.round(lx), (int) Math.round(ly));
+        double rx = lx / Math.max(1.0, treeLayout.totalWidth());
+        double ry = ly / Math.max(1.0, treeLayout.totalHeight());
         treeLayout.setIconLod(newLod); treeLayout.ensureLayout(treeModel.root);
-        treeZoom = clamped; treePanX = ax - rx * treeLayout.totalWidth() * treeZoom; treePanY = ay - ry * treeLayout.totalHeight() * treeZoom;
+        // 切换图标布局会重新排列整棵树，优先跟随指针下的同一张卡片。
+        var next = anchor == null ? null : treeLayout.boxFor(anchor.node());
+        double x = next == null ? rx * treeLayout.totalWidth() : next.x() + (lx - anchor.x()) * next.w() / anchor.w();
+        double y = next == null ? ry * treeLayout.totalHeight() : next.y() + (ly - anchor.y()) * next.h() / anchor.h();
+        treeZoom = clamped; treePanX = ax - x * treeZoom; treePanY = ay - y * treeZoom;
     }
 
     private void centerMiniMap(double x, double y) {
@@ -1613,6 +1620,10 @@ public final class CraftingPlanScreen extends Screen {
 
         switch (shortcut(hovered, mx, my)) {
             case NONE -> captureHoveredNodeTip(hovered, mx, my);
+            case FAVORITE -> setTip(PlanTooltips.of(
+                    PlanTooltips.title(ChatFormatting.GREEN, "rsi.plan.tooltip.bookmark_item_title"),
+                    PlanTooltips.body("rsi.plan.tooltip.bookmark_item_body",
+                            FluidTokenRenderer.compactQuantity(PlanRecipeLookup.displayedStack(hovered), hovered.missingCount))));
             case ROUTE -> setTip(PlanTooltips.action("rsi.plan.details.recipes", "rsi.plan.tooltip.switch_recipe"));
             case MATERIAL -> setTip(PlanTooltips.action("rsi.plan.details.material_choices", "rsi.plan.tooltip.material_choices"));
             case MACHINE -> setTip(PlanTooltips.action("rsi.plan.workspace.machines", "rsi.plan.tooltip.machines_pool_desc"));
@@ -2000,13 +2011,14 @@ public final class CraftingPlanScreen extends Screen {
         return b.node();
     }
 
-    private void toggleCollapseSameKey(PlanTreeNode t) {
+    private void toggleCollapse(PlanTreeNode t) {
         if (t == treeModel.root || t.isLeaf()) return;
         PlanTreeLayout.Box before = treeLayout.boxFor(t);
-        treeNavigation.toggleSameKey(t);
+        treeNavigation.toggleNode(t);
         treeLayout.ensureLayout(treeModel.root);
         PlanTreeLayout.Box after = treeLayout.boxFor(t);
         if (before != null && after != null) {
+            autoFit = false;
             treePanX += (before.connectorX() - after.connectorX()) * treeZoom;
             treePanY += (before.bottom() - after.bottom()) * treeZoom;
         }
@@ -2101,14 +2113,18 @@ public final class CraftingPlanScreen extends Screen {
 
         if (!materialView && !embersDetailsOpen && treeModel != null) {
             PlanTreeNode fold = foldIndicatorAt(mx, my);
-            if (fold != null) { if (btn == 0) toggleCollapseSameKey(fold); return true; }
+            if (fold != null) { if (btn == 0) toggleCollapse(fold); return true; }
             if (inTreeViewport(mx, my)) {
                 if (treeMouseGesture.begin(mx, my, btn, nodeAt(mx, my))) return true;
                 if (btn == 0) {
                     PlanTreeNode n = nodeAt(mx, my);
                     setFocused(null);
                     if (n != null) clickTreeNode(n, mx, my);
-                    else { draggingCanvas = true; canvasX = mx; canvasY = my; }
+                    else {
+                        locations.clear();
+                        detailsPanel.showSummary();
+                        draggingCanvas = true; canvasX = mx; canvasY = my;
+                    }
                 }
                 return true;
             }
@@ -2129,8 +2145,13 @@ public final class CraftingPlanScreen extends Screen {
         miniMap.release();
         if (treeMouseGesture.captures(btn)) {
             PlanTreeNode sel = treeMouseGesture.release(mx, my, btn, detailsPanel != null && detailsPanel.contains(mx, my) ? null : nodeAt(mx, my));
-            if (sel != null && sel.step != null && !PlanRecipeLookup.open(sel, false))
-                openRecipeInJei(sel.step.recipeId());
+            if (btn == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
+                if (sel != null && !sel.referenceOnly && sel.missingCount > 0)
+                    bookmarkMissingMaterial(PlanRecipeLookup.displayedStack(sel));
+            } else if (sel != null && !PlanRecipeLookup.open(sel, false)) {
+                if (sel.step != null) openRecipeInJei(sel.step.recipeId());
+                else showToast(workspaceText("browser_unavailable"), Color.WARNING);
+            }
             return true;
         }
         return super.mouseReleased(mx, my, btn);
@@ -2233,6 +2254,7 @@ public final class CraftingPlanScreen extends Screen {
         } else if (av != null && av.missingCount() > 0) {
             lines.add(Component.translatable("rsi.plan.workspace.tt_missing", PlanRenderEngine.formatCompact(av.missingCount()) + unit,
                     PlanRenderEngine.formatCompact(hoveredTooltipAvail) + unit).withStyle(ChatFormatting.RED));
+            if (!hoveredTooltipReference) lines.add(PlanTooltips.hint("rsi.plan.tooltip.tree_bookmark"));
         } else {
             int col = (hoveredTooltipAvail >= hoveredTooltipNeeded ? Color.READY : hoveredTooltipAvail > 0 ? Color.WARNING : Color.ERROR).value();
             lines.add(Component.translatable("rsi.plan.tooltip.stock_vs_need", PlanRenderEngine.formatCompact(hoveredTooltipAvail) + unit,

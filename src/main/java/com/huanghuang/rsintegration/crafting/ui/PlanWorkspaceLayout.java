@@ -37,18 +37,19 @@ public record PlanWorkspaceLayout(
                                                boolean maximized, boolean external, boolean moonlight) {
         boolean compact = width < 720 || height < 360;
         boolean small = height < 300 || width < 440;
-        int margin = maximized ? 0 : small ? 3 : compact ? 6 : Math.min(28, Math.min(width, height) / 35);
+        // 详情栏已有边界，大屏无需再占用大块外边距。
+        int margin = maximized ? 0 : small ? 3 : compact ? 6 : Math.min(16, Math.min(width, height) / 45);
         boolean roomy = moonlight && width >= 530 && height >= 325;
         int mx = maximized || !roomy ? margin : Math.min(90, width / (compact ? 40 : 29));
         int my = maximized || !roomy ? margin : Math.min(64, height / (compact ? 29 : 19));
         Rect frame = new Rect(mx, my, Math.max(1, width - mx * 2), Math.max(1, height - my * 2));
         int inner = frame.width() - 2;
-        Rect header = new Rect(frame.x() + 1, frame.y() + 1, inner, small ? 24 : compact ? 27 : 33);
+        Rect header = new Rect(frame.x() + 1, frame.y() + 1, inner, small ? 24 : compact ? 26 : 29);
         int top = header.bottom() + 1;
         int bottom = frame.bottom() - 1;
         int side = Math.min(Math.max(142, inner - 180), compact
                 ? Math.max(144, Math.min(216, inner * 35 / 100))
-                : Math.min(Math.max(218, Math.min(preferredWidth, 300)), inner * 32 / 100));
+                : Math.min(Math.max(218, Math.min(preferredWidth, 286)), inner * 30 / 100));
         if (roomy) {
             int preferred = Math.max(200, Math.min(300, preferredWidth));
             side = Math.min(preferred, Math.max(158, Math.round(inner * (compact ? .305f : .28f))));
@@ -75,7 +76,7 @@ public record PlanWorkspaceLayout(
         Rect extension = new Rect(left, top + gap, workW, extH);
         int toolsH = workW < 325 ? 37 : compact ? 20 : 23;
         Rect toolbar = new Rect(left, extension.bottom() + (extH > 0 ? gap : 0), workW, toolsH);
-        int settingsH = external ? 0 : roomy ? (compact ? 31 : 42) : small ? 23 : compact ? 27 : 33;
+        int settingsH = external ? 0 : roomy ? (compact ? 29 : 36) : small ? 23 : compact ? 26 : 29;
         Rect sources = new Rect(header.x(), bottom - settingsH, inspector.x() - header.x() - 1, settingsH);
         int contentY = toolbar.bottom() + gap;
         Rect content = new Rect(left, contentY, workW, Math.max(1, sources.y() - gap - contentY));

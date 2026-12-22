@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting.plan.client;
 
 import com.huanghuang.rsintegration.client.ui.UiHitLayer;
+import com.huanghuang.rsintegration.client.ui.UiRect;
 import com.huanghuang.rsintegration.client.ui.UiScroll;
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.config.PlanUiConfig;
@@ -440,6 +441,18 @@ final class PlanInspectorSummary {
         }
         FluidTokenRenderer.render(g, stack, box.x() + (compact ? 0 : 2), y + (rowHeight - 16) / 2);
         int right = box.right() - 3;
+        int favoriteX = -1, favoriteY = -1;
+        if (mark != null) {
+            // Expose the same favorite action as the right-click shortcut so it can be
+            // discovered and used from the inspector without opening the full list.
+            favoriteX = right - 16;
+            favoriteY = y + (rowHeight - 16) / 2;
+            boolean starHover = mx >= favoriteX && mx < favoriteX + 16 && my >= favoriteY && my < favoriteY + 16;
+            if (starHover) PlanSurface.button(g, favoriteX, favoriteY, 16, 16, Color.HOVER.value(), 0);
+            PlanControlIcon.STAR.paint(g, favoriteX + 8, favoriteY + 8, 10,
+                    starHover ? Color.WARNING.value() : Color.MUTED.value());
+            right -= 20;
+        }
         // 目标处已显示成功状态，异常标在数量旁，缺料时另加文字或图标提示。
         boolean warning = selected == Tab.MATERIALS && color == Color.ERROR;
         int max = box.width() * 3 / 5, nameX = box.x() + (compact ? 18 : 21);
@@ -466,6 +479,13 @@ final class PlanInspectorSummary {
         chrome.label(g, name, nameX, ty, valX - nameX - (moon ? 6 : 3), Color.TEXT);
         hits.addClippedAction(box.x(), y, box.width(), rowHeight, box.y(), box.bottom(),
                 node == null ? null : () -> inspect.accept(node), mark);
+        // Register after the row so the visible star wins hit testing over its broad row action.
+        if (mark != null) {
+            UiRect star = new UiRect(favoriteX, favoriteY, 16, 16);
+            hits.addAction(star, mark, null);
+            if (mx >= favoriteX && mx < favoriteX + 16 && my >= favoriteY && my < favoriteY + 16)
+                hits.addTip(star, List.of(workspace("tt_bookmark").withStyle(ChatFormatting.GRAY)));
+        }
         if (hovered) hits.addClippedTip(box.x(), y, box.width(), rowHeight, box.y(), box.bottom(), tooltip);
     }
 

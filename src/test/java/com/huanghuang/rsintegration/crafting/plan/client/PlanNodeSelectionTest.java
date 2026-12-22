@@ -3,6 +3,7 @@ package com.huanghuang.rsintegration.crafting.plan.client;
 import com.huanghuang.rsintegration.crafting.plan.PlanStep;
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import com.huanghuang.rsintegration.crafting.tree.PlanTreeLayout;
+import com.huanghuang.rsintegration.crafting.tree.PlanTreeModel;
 import com.huanghuang.rsintegration.crafting.tree.PlanTreeNode;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.resources.ResourceLocation;
@@ -11,6 +12,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import org.junit.jupiter.api.Test;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -21,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PlanNodeSelectionTest extends BootstrapTest {
     @Test
-    void revealAndHighlightFollowOnlyTheSelectedOccurrence() {
+    void revealHighlightAndCollapseFollowOnlyTheSelectedOccurrence() {
         var root = node(Items.CRAFTING_TABLE, null);
         var first = node(Items.OAK_PLANKS, null);
         var second = node(Items.OAK_PLANKS, null);
@@ -40,10 +42,17 @@ class PlanNodeSelectionTest extends BootstrapTest {
         assertFalse(navigation.allExpanded());
         assertTrue(navigation.highlight(null).isEmpty());
 
-        navigation.toggleSameKey(first);
+        navigation.toggleNode(first);
         assertTrue(navigation.allExpanded());
-        navigation.toggleSameKey(second);
-        assertFalse(first.expanded);
+        navigation.toggleNode(second);
+        assertTrue(first.expanded);
+        assertFalse(second.expanded);
+
+        var folds = new HashSet<PlanTreeModel.CollapseKey>();
+        PlanTreeModel.collectCollapsedNodes(root, folds);
+        navigation.setAllExpanded(true);
+        PlanTreeModel.applyCollapsedNodes(root, folds);
+        assertTrue(first.expanded);
         assertFalse(second.expanded);
     }
 

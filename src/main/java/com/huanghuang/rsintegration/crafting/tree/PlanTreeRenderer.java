@@ -33,7 +33,7 @@ public final class PlanTreeRenderer {
     public static final double ICON_LOD_THRESHOLD = 0.65;
 
     public enum Shortcut {
-        NONE(""), ROUTE("rsi.plan.workspace.tree_route_tag"), LOCATE("rsi.plan.workspace.locate_short"),
+        NONE(""), FAVORITE(""), ROUTE("rsi.plan.workspace.tree_route_tag"), LOCATE("rsi.plan.workspace.locate_short"),
         MACHINE("rsi.plan.workspace.machines"), MATERIAL("rsi.plan.details.material_choices");
 
         private final String label;
@@ -172,11 +172,13 @@ public final class PlanTreeRenderer {
         PlanTreeNode node = box.node();
         Shortcut action;
         if (node.referenceOnly) action = Shortcut.LOCATE;
+        else if (node.missingCount > 0) action = Shortcut.FAVORITE;
         else if (alternatives) action = Shortcut.ROUTE;
         else if (machineShortcut && node.depth == 0) action = Shortcut.MACHINE;
         else if (node.materialLockKey != null && node.materialOptions.size() > 1) action = Shortcut.MATERIAL;
         else return null;
 
+        if (action == Shortcut.FAVORITE) return new NodeButton(action, "", box.x() + box.w() - 18, box.bottom() - 19, 14);
         String text = Component.translatable(action.label).getString();
         int width = font.width(text) + 17;
         // 译文或流体数量过长时，至少保留图标的点击区。
@@ -225,6 +227,10 @@ public final class PlanTreeRenderer {
     static String compactBadge(PlanTreeNode node, ItemStack stack) {
         if (node.missingCount > 0) return "-" + plainQty(stack, node.missingCount);
         return cardQuantity(node);
+    }
+
+    static boolean showsAvailableCount(PlanTreeNode node) {
+        return node.depth > 0 && node.step == null && node.available >= 0 && !node.pendingRoot;
     }
 
     private static String cardQuantity(PlanTreeNode node) {
@@ -528,7 +534,8 @@ public final class PlanTreeRenderer {
             } else if (!node.hints.isEmpty()) {
                 nameRight = drawInlineTag(gfx, "i", Color.REFERENCE.value(), textX, y + 6, right);
             }
-            if (!favorites.isEmpty() && favorites.contains(node.key)) {
+            boolean favorite = !favorites.isEmpty() && favorites.contains(node.key);
+            if (favorite && (button == null || button.action() != Shortcut.FAVORITE)) {
                 nameRight -= 11;
                 PlanControlIcon.STAR_FILLED.paint(gfx, nameRight + 6, y + (stroke == null ? 10 : 11),
                         9, Color.WARNING.value());
@@ -541,7 +548,7 @@ public final class PlanTreeRenderer {
             int rowEnd = button == null ? right : button.x() - 3;
             int rowY = y + 23;
             if (button != null) {
-                drawShortcut(gfx, button, hovered, directMissing);
+                drawShortcut(gfx, button, hovered, directMissing, favorite);
             } else if (directMissing) {
                 String missing = node.missingCount > 0
                         ? Component.translatable("rsi.plan.workspace.short_missing").getString() + " " + plainQty(stack, node.missingCount)
@@ -571,7 +578,7 @@ public final class PlanTreeRenderer {
             if (rowEnd - restX > 10 && !directMissing && !node.referenceOnly
                     && (stroke == null || hovered || inspected || productionDiffers)) {
                 String info = node.step == null
-                        ? (node.available < 0 ? "" : "/ " + plainQty(stack, node.available))
+                        ? (showsAvailableCount(node) ? "/ " + plainQty(stack, node.available) : "")
                         : productionDiffers
                         ? "→ " + plainQty(stack, node.productionAmount)
                         : resolveWorkstationName(node.step);
@@ -773,12 +780,14 @@ public final class PlanTreeRenderer {
                 : PlanMachineLabels.formatMachineLabel(step);
     }
 
-    private void drawShortcut(GuiGraphics gfx, NodeButton button, boolean hovered, boolean issue) {
-        int accent = issue ? Color.ERROR.value()
+    private void drawShortcut(GuiGraphics gfx, NodeButton button, boolean hovered, boolean issue, boolean favorite) {
+        boolean filled = button.action() == Shortcut.FAVORITE && favorite;
+        int accent = filled ? Color.WARNING.value()
+                : issue ? Color.ERROR.value()
                 : button.action() == Shortcut.LOCATE ? Color.REFERENCE.value() : Color.ACCENT.value();
         int x = button.x(), y = button.y();
         boolean classic = CraftingUiTheme.current() == CraftingUiTheme.CLASSIC;
-        int ink = classic ? (issue ? 0xFFFFB2A8 : 0xFFFFFFFF) : accent;
+        int ink = classic ? (filled ? 0xFFFFD565 : issue ? 0xFFFFB2A8 : 0xFFFFFFFF) : accent;
         int fill = PlanUiDraw.blend(Color.SURFACE.value(), accent, hovered ? 0.24f : 0.12f);
         int edge = PlanUiDraw.blend(Color.NODE_BORDER.value(), accent, hovered ? 0.82f : 0.36f);
         gfx.drawManaged(() -> {
@@ -788,6 +797,7 @@ public final class PlanTreeRenderer {
             else PlanUiDraw.framed(gfx, x, y, button.width(), NodeButton.HEIGHT, 1, fill, edge);
             PlanControlIcon icon = switch (button.action()) {
                 case LOCATE -> PlanControlIcon.LOCATE;
+                case FAVORITE -> filled ? PlanControlIcon.STAR_FILLED : PlanControlIcon.STAR;
                 case MACHINE -> stroke == null ? PlanControlIcon.MACHINE : PlanControlIcon.CHEVRON;
                 default -> PlanControlIcon.SWAP;
             };

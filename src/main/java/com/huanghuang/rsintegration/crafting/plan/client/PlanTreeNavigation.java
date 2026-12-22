@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.crafting.plan.client;
 
-import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import com.huanghuang.rsintegration.crafting.tree.PlanTreeLayout;
 import com.huanghuang.rsintegration.crafting.tree.PlanTreeNode;
 
@@ -74,20 +73,21 @@ final class PlanTreeNavigation {
         return true;
     }
 
-    void toggleSameKey(PlanTreeNode node) {
-        setExpanded(root, node.key, !node.expanded);
+    void toggleNode(PlanTreeNode node) {
+        if (node == root || node.isLeaf()) return;
+        node.expanded = !node.expanded;
         layout.markDirty();
     }
 
     void setAllExpanded(boolean expanded) {
-        setExpanded(root, null, expanded);
+        setExpanded(root, expanded);
         layout.markDirty();
     }
 
-    private void setExpanded(PlanTreeNode node, @Nullable IngredientKey key, boolean expanded) {
-        if (!node.isLeaf() && (node != root || expanded) && (key == null || node.key.equals(key))) {
+    private void setExpanded(PlanTreeNode node, boolean expanded) {
+        if (!node.isLeaf() && (node != root || expanded)) {
             node.expanded = expanded;
         }
-        for (var child : node.children) setExpanded(child, key, expanded);
+        for (var child : node.children) setExpanded(child, expanded);
     }
 }

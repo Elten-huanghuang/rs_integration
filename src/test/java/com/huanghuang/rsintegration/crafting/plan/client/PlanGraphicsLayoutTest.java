@@ -33,6 +33,21 @@ import static org.mockito.Mockito.*;
 /** 帧缓冲像素、取整后的 GUI 坐标和预览坐标可能各不相同。 */
 class PlanGraphicsLayoutTest extends BootstrapTest {
     @Test
+    void previewUsesNativeGuiPixelsWhenDesignedCanvasFits() {
+        for (int[] screen : new int[][]{{1280, 720}, {1920, 1080}, {2560, 1440}}) {
+            for (int gui = 1; gui <= 4; gui++) {
+                int width = (screen[0] + gui - 1) / gui;
+                int height = (screen[1] + gui - 1) / gui;
+                float expected = Math.min(1.0f, Math.min(width / 540.0f, height / 340.0f));
+                assertEquals(expected, PlanGraphics.scaleFor(width, height, gui),
+                        "GUI scale should follow Minecraft unless the canvas cannot fit");
+            }
+        }
+        assertTrue(PlanGraphics.scaleFor(320, 180, 6) < 1);
+        assertEquals(1.0f, PlanGraphics.scaleFor(0, 0, 3));
+    }
+
+    @Test
     void buttonCaptionSurvivesTextureBatchingAfterTheTitle() {
         var drawn = new ArrayList<RenderType>();
         var graphics = batchingGraphics(drawn);
