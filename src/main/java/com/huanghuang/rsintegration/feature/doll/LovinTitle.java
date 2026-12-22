@@ -13,7 +13,7 @@ import java.util.Map;
 public final class LovinTitle {
     public static final String FONT_PREFIX = "doll_title/lovin/";
     public static final int HIDDEN = -1;
-    /** Each bitmap column is 16 pixels wide at half scale, including transparent padding. */
+    /** 每列位图含透明留白共 16 像素，按一半尺寸显示。 */
     public static final float CELL_WIDTH = 8F;
 
     private record Art(String text, int accent, ResourceLocation font) {
@@ -66,14 +66,14 @@ public final class LovinTitle {
         return index >= 0 && index < TITLES.length;
     }
 
-    /** A source pixel is half a GUI pixel. Split the extra right margin over both ends. */
+    /** 源图一像素对应半个界面单位，将右侧多出的留白均分到两端。 */
     public static float advance(ResourceLocation font, int codepoint) {
         Integer index = BY_FONT.get(font);
         if (index == null) return -1;
         String text = TITLES[index].text();
         int column = text.indexOf(codepoint);
         if (column < 0) return -1;
-        // Only 发 and 片 have a blank leading column in the approved 16px character set.
+        // 定稿的 16 像素字形中，只有“发”和“片”的首列为空。
         if (text.charAt(1) != '发' && text.charAt(1) != '片') {
             if (column == 0) return CELL_WIDTH + .25F;
             if (column == text.length() - 2) return CELL_WIDTH - .25F;

@@ -5,7 +5,7 @@ import org.spongepowered.asm.mixin.Mutable;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.gen.Accessor;
 
-/** Used once, before a Lovin bitmap font is published to the text engine. */
+/** 仅在 Lovin 位图字体交给排版引擎前调整一次。 */
 @Pseudo
 @Mixin(targets = "icyllis.modernui.mc.text.BitmapFont$Glyph", remap = false)
 public interface LovinBitmapGlyphAccessor {

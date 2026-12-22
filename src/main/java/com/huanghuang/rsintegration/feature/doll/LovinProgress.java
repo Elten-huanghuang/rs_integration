@@ -3,7 +3,7 @@ package com.huanghuang.rsintegration.feature.doll;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 
-/** All permanent facts live under Forge's PlayerPersisted compound, independent of the placed doll. */
+/** 永久进度保存在玩家的 PlayerPersisted 中，与摆放的玩偶无关。 */
 final class LovinProgress {
     private static final String KEY = "rs_integration:lovin";
     private static final String GIFT = "Gift";
@@ -110,7 +110,7 @@ final class LovinProgress {
         return mask;
     }
 
-    // Missing optional branches affect the current goal, never past unlocks or the 13-food awakening.
+    // 缺少可选联动只影响当前目标，不撤销已解锁的头衔，也不改变十三种食物的觉醒条件。
     void reconcile(int available, int hours, int books, int deaths) {
         int foods = fed();
         int mask = titles() | (foods & LovinFood.ORDINARY);

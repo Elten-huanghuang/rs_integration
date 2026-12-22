@@ -14,7 +14,7 @@ import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 
-/** Lovin's lake banner and seated model occupy independent regions of the title screen. */
+/** 头衔页的湖景横幅和坐姿模型分别绘制在独立区域。 */
 final class LovinTitleArt {
     private static final ResourceLocation BANNER = ResourceLocation.fromNamespaceAndPath(
             RsiCore.MOD_ID, "textures/gui/lovin_doll_title.png");
@@ -34,14 +34,14 @@ final class LovinTitleArt {
     }
 
     static void banner(GuiGraphics g, int x, int y, int w, int h) {
-        // The panorama covers only the right side. A classic bevel would stop halfway across the sky.
+        // 全景图只覆盖右侧，原版斜边会在天空中间截断。
         PlanUiDraw.framed(g, x, y, w, h, 0, SKY, Color.BORDER.value());
         int inner = w - 2, height = h - 2;
         int image = Math.round(height * 288f / 40f);
         int right = x + w - 1;
         g.flush();
         g.blit(BANNER, right - image, y + 1, image, height, 0, 0, 288, 40, 288, 40);
-        // Rotate the vanilla vertical gradient to fade the lake into the extended night sky.
+        // 旋转原版纵向渐变，让湖景自然过渡到夜空。
         var pose = g.pose();
         pose.pushPose();
         try {
@@ -87,18 +87,18 @@ final class LovinTitleArt {
     }
 
     static void doll(GuiGraphics g, int cx, int cy, int height, float yaw, DollDisplayStyle style) {
-        // The renderer scales around the feet. Compensate about the seated centre to keep all four views in frame.
+        // 渲染器绕脚底缩放，按坐姿中心补偿偏移，保持四个视角都在画面内。
         float scale = style.scale();
         float factor = height * .8f * Math.min(1f, 1.16f / scale);
-        // Inverted dolls are flipped in model space. Reverse the camera to turn the entire view upside down.
+        // 倒置玩偶已在模型空间翻转，相机也要反向才能让整个视角倒置。
         float direction = style.isUpsideDown() ? -1f : 1f;
         var pose = g.pose();
         pose.pushPose();
         try {
             pose.translate(cx, cy, 110);
             pose.scale(factor, -factor, -factor);
-            // Reorient the GUI's two item lights as front and upper-left lights in this pose only.
-            // Replacing the scaled normal matrix also keeps shading independent of the GUI zoom.
+            // 仅在当前姿态下将两盏物品光源调整到正面和左上方。
+            // 替换缩放后的法线矩阵，使亮度不受界面缩放影响。
             pose.last().normal().rotationZYX(45f * Mth.DEG_TO_RAD, 135f * Mth.DEG_TO_RAD, 60f * Mth.DEG_TO_RAD);
             if (style.isUpsideDown()) pose.last().normal().rotateZ(Mth.PI);
             pose.mulPose(Axis.XN.rotationDegrees(direction * 10));

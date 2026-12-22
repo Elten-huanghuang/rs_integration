@@ -9,7 +9,7 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.util.ArrayList;
 
-/** Modern UI caches glyph arrays per layout and raster size, bypassing vanilla FontSet. */
+/** Modern UI 按布局和栅格尺寸缓存字形数组，绕过了原版 FontSet。 */
 public final class LovinModernText {
     public interface Atlas {
         ResourceLocation rsi$lovinFont();
@@ -25,8 +25,8 @@ public final class LovinModernText {
 
     private LovinModernText(Cell[] cells) { this.cells = cells; }
 
-    // Resolve the optional API only for layouts containing a bitmap. No Modern UI classes
-    // appear in signatures, so a vanilla client or server never has to resolve that mod.
+    // 只在布局包含位图时解析可选接口。
+    // 方法签名不引用 Modern UI 类型，避免未安装时加载相关类。
     private record Api(MethodHandle font, MethodHandle glyph) {
         static final Api INSTANCE = resolve();
 
@@ -77,7 +77,7 @@ public final class LovinModernText {
         try {
             for (Cell cell : cells) {
                 int cp = LovinTitle.glyph(cell.id, cell.original, now);
-                // Bitmap font lookups use the codepoint and ignore the outline font size.
+                // 位图字形按码点查找，不使用矢量字体的字号。
                 Object glyph = Api.INSTANCE.glyph.invoke(cell.font, 0, cp);
                 if (glyph != null) baked[cell.index] = glyph;
             }

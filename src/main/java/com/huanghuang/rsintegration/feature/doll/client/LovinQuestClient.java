@@ -13,7 +13,7 @@ import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
-/** FTB Quests opens from the inventory, a key binding or a book. Count the resulting screen only. */
+/** 无论从背包、按键还是书本打开 FTB 任务书，都只统计最终显示的页面。 */
 @Mod.EventBusSubscriber(modid = RsiCore.MOD_ID, value = Dist.CLIENT)
 public final class LovinQuestClient {
     private static boolean inBook;
@@ -40,8 +40,8 @@ public final class LovinQuestClient {
 
     @SubscribeEvent
     public static void tick(TickEvent.ClientTickEvent event) {
-        // Closing is also posted when a sync replaces the current QuestScreen with a new one.
-        // Wait for the final screen instead of counting that transition as a close/reopen.
+        // 同步替换任务界面也会触发关闭事件。
+        // 等界面稳定后再判断，避免把替换算作重新打开。
         if (inBook && event.phase == TickEvent.Phase.END && Minecraft.getInstance().screen == null) {
             inBook = false;
         }
@@ -52,14 +52,14 @@ public final class LovinQuestClient {
         inBook = false;
     }
 
-    /** Keep optional FTB descriptors out of the eagerly registered subscriber. */
+    /** 提前注册的监听器不直接引用可选的 FTB 类型。 */
     private static final class Ftb {
         static boolean isBook(Screen screen) {
             return screen instanceof ScreenWrapper wrapper && wrapper.getGui() instanceof QuestScreen;
         }
 
         static boolean hasBookParent(Screen screen) {
-            // FTB child pages can open their own wrapper and then return to the book.
+            // FTB 子页面可能先打开包装界面，再回到任务书。
             for (int depth = 0; depth < 16 && screen instanceof ScreenWrapper wrapper; depth++) {
                 Screen parent = wrapper.getGui().getPrevScreen();
                 if (parent == screen) return false;

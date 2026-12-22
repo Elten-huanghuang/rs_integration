@@ -141,7 +141,7 @@ class LovinTitleTest {
     }
 
     @Test void everyTitleStaysCenteredBetweenTheMirroredOrnaments() throws IOException {
-        // Source pixels at twice the logical font size. Center even the odd-width ink.
+        // 源图像素为界面字号的两倍，奇数宽的字形也要居中。
         int step = Math.round(2 * LovinTitle.CELL_WIDTH);
         assertEquals(16, step);
         for (int i = 0; i < NAMES.length; i++) {

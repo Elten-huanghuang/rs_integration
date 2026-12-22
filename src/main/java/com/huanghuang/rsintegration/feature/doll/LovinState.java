@@ -7,7 +7,7 @@ import net.minecraft.server.level.ServerPlayer;
 import java.util.List;
 import java.util.UUID;
 
-/** Owner-only view of progress and effective server settings. */
+/** 仅向本人同步进度和生效的服务端配置。 */
 public record LovinState(boolean active, boolean wearing, int fed, int availableFoods,
                          int unlocked, int availableTitles, int choice, long ticks,
                          int hoursRequired, int booksRequired, int deathsRequired,

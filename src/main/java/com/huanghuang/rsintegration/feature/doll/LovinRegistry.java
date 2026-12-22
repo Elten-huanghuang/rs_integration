@@ -16,7 +16,7 @@ import net.minecraftforge.fml.event.config.ModConfigEvent;
 import net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.minecraftforge.server.ServerLifecycleHooks;
 
-/** The two client requests carry no progression data. */
+/** 两类客户端请求均不携带进度数据。 */
 public final class LovinRegistry {
     private LovinRegistry() {}
 

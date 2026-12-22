@@ -6,7 +6,7 @@ import static com.huanghuang.rsintegration.feature.doll.LovinState.AUTO;
 import static com.huanghuang.rsintegration.feature.doll.LovinState.COUNT;
 import static com.huanghuang.rsintegration.feature.doll.LovinState.HIDDEN;
 
-/** A filtered view of server title IDs. Neither scrolling nor a locked preview changes the equipped title. */
+/** 按服务端头衔编号筛选，滚动和预览未解锁项均不改变佩戴状态。 */
 final class LovinTitleList {
     static final int ORDINARY = (1 << 12) - 1;
     private static final int ALL = (1 << COUNT) - 1;
@@ -72,7 +72,7 @@ final class LovinTitleList {
         return Integer.bitCount(visible());
     }
 
-    /** Returns the original title ID even when unavailable entries leave holes in the list. */
+    /** 筛选后编号可能不连续，仍返回服务端原始编号。 */
     int titleAt(int row) {
         int mask = visible();
         if (row < 0 || row >= Integer.bitCount(mask)) return -1;
