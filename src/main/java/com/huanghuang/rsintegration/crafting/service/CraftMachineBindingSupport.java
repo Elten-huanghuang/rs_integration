@@ -26,6 +26,7 @@ import net.minecraft.world.item.crafting.Recipe;
 import net.minecraftforge.registries.ForgeRegistries;
 
 import javax.annotation.Nullable;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -50,12 +51,12 @@ public final class CraftMachineBindingSupport {
             this(missing, gui, types, leased, List.of());
         }
 
-        // Reuse the recipe-filtered bindings from the lease check. Do not load chunks for a preview.
+        // 复用租约检查时按配方筛选的绑定，避免预览触发区块加载。
         List<MachineCandidateView> previewCandidates(ServerPlayer player, ModType type) {
             if (matchingMachines.isEmpty() || CraftPrerequisiteChecks.SERVER.checksCandidates(type.id()))
                 return List.of();
             var leases = AsyncCraftManager.getInstance().machineLeases();
-            var result = new java.util.ArrayList<MachineCandidateView>(matchingMachines.size());
+            var result = new ArrayList<MachineCandidateView>(matchingMachines.size());
             for (var machine : matchingMachines) {
                 var pos = machine.pos();
                 var level = player.serverLevel().getServer().getLevel(ResourceKey.create(Registries.DIMENSION, machine.dim()));

@@ -11,6 +11,7 @@ import com.huanghuang.rsintegration.config.PlanUiConfig;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.util.ModIds;
 import com.mojang.blaze3d.systems.RenderSystem;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
@@ -140,7 +141,7 @@ public abstract class ControlCenterScreen extends Screen implements CraftingPane
         }));
     }
 
-    public static void drawShortcuts(GuiGraphics g, net.minecraft.client.gui.Font font,
+    public static void drawShortcuts(GuiGraphics g, Font font,
                                      int viewportWidth, int viewportHeight, boolean monitorOnly) {
         int w = Math.min(232, viewportWidth - 24), h = monitorOnly ? 92 : 128;
         int x = (viewportWidth - w) / 2, y = (viewportHeight - h) / 2;
