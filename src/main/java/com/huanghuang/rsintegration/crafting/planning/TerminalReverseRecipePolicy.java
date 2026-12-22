@@ -9,7 +9,7 @@ import javax.annotation.Nullable;
 import java.util.List;
 import java.util.Set;
 
-/** 识别单根订单中主搜索已经拒绝的终端拆回：只能把终端等量换回它自己的原料。 */
+/** 识别终端和中间配方把产物等量换回自身原料的闭环。 */
 final class TerminalReverseRecipePolicy {
     private final MaterialRef input;
     private final MaterialRef terminal;
@@ -42,6 +42,12 @@ final class TerminalReverseRecipePolicy {
                     && conversionInput(forward, input, check) == recipe.outputCount()) return true;
         }
         return false;
+    }
+
+    static boolean reverses(RecipeNode recipe, RecipeNode consumer, Runnable check) {
+        if (!plain(recipe.output()) || !plain(consumer.output())) return false;
+        return conversionInput(recipe, consumer.output(), check) == consumer.outputCount()
+                && conversionInput(consumer, recipe.output(), check) == recipe.outputCount();
     }
 
     private static long conversionInput(RecipeNode recipe, MaterialRef input, Runnable check) {
