@@ -5,7 +5,6 @@ import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraftforge.client.event.ScreenEvent;
 import net.minecraftforge.client.settings.IKeyConflictContext;
@@ -61,10 +60,7 @@ public final class CuriosSlotSearch {
 
     @Nullable
     private static CurioSlot emptySlot(@Nullable Screen screen) {
-        if (screen instanceof AbstractContainerScreen<?> container
-                && container.getSlotUnderMouse() instanceof CurioSlot slot && !slot.hasItem()) {
-            return slot;
-        }
-        return null;
+        CurioSlot slot = CuriosHover.current(screen);
+        return slot != null && !slot.hasItem() ? slot : null;
     }
 }
