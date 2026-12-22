@@ -57,6 +57,15 @@ public final class RSIntegrationMixinPlugin implements IMixinConfigPlugin {
             contains(".tacz.", (t, m) -> isClassPresent(t) && isClassPresent("com.tacz.guns.api.item.IAmmo") && hasResonanceBackend()),
             contains(".aetherworks.", (t, m) -> isClassPresent(t)),
             contains(".obscuretooltips.", (t, m) -> hasMethod(t, "isIgnored", "(Lnet/minecraft/world/item/Item;)Z")),
+            contains(".modernui.LovinBitmap", (t, m) -> lovinBitmapFontPresent()),
+            ends(".modernui.LovinTextLayoutMixin", (t, m) -> lovinBitmapFontPresent()
+                    && hasField(t, "mGlyphs", "[I") && hasField(t, "mGlyphFlags", "[I")
+                    && hasMethods(t, "getFont:(I)Licyllis/modernui/graphics/text/Font;",
+                    "getGlyphs:(I)[Licyllis/modernui/mc/text/GLBakedGlyph;",
+                    "getGlyphsUniformScale:(F)[Licyllis/modernui/mc/text/GLBakedGlyph;")
+                    && hasMethods("icyllis.modernui.mc.text.GlyphManager",
+                    "getInstance:()Licyllis/modernui/mc/text/GlyphManager;",
+                    "lookupGlyph:(Licyllis/modernui/graphics/text/Font;II)Licyllis/modernui/mc/text/GLBakedGlyph;")),
             contains(".modernui.", (t, m) -> hasMethods(t, "onRenderTooltipH:(Lnet/minecraftforge/client/event/RenderTooltipEvent$Pre;)V",
                     "onRenderTooltipL:(Lnet/minecraftforge/client/event/RenderTooltipEvent$Pre;)V")),
             ends(".arsnouveau.AbstractSourceMachineLongTransferMixin", (t, m) -> isClassPresent(t)
@@ -247,6 +256,13 @@ public final class RSIntegrationMixinPlugin implements IMixinConfigPlugin {
     }
 
     private static boolean isModernBeyondDimensions() { return isClassPresent(MODERN_API_MARKER); }
+
+    private static boolean lovinBitmapFontPresent() {
+        String font = "icyllis.modernui.mc.text.BitmapFont";
+        return hasField(font, "mName", "Lnet/minecraft/resources/ResourceLocation;")
+                && hasField(font, "mGlyphs", "Lit/unimi/dsi/fastutil/ints/Int2ObjectOpenHashMap;")
+                && hasField(font + "$Glyph", "advance", "F");
+    }
 
     @Override public void onLoad(String mixinPackage) {}
     @Override public String getRefMapperConfig() { return null; }

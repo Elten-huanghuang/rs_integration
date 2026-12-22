@@ -1,0 +1,19 @@
+{
+  "parent": "rs_integration:doll/lovin/first_grub",
+  "conditions": [
+    { "type": "forge:mod_loaded", "modid": "yuusha" },
+    { "type": "rs_integration:lovin_active", "food": 12 }
+  ],
+  "display": {
+    "icon": { "item": "rs_integration:lovin_doll", "nbt": "{CustomModelData:71002}" },
+    "title": { "translate": "advancement.rs_integration.doll.lovin.star_craft.title" },
+    "description": { "translate": "advancement.rs_integration.doll.lovin.star_craft.description" },
+    "frame": "challenge",
+    "show_toast": true,
+    "announce_to_chat": false,
+    "hidden": true
+  },
+  "criteria": {
+    "unlocked": { "trigger": "minecraft:impossible" }
+  }
+}

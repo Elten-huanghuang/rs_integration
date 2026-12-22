@@ -51,6 +51,23 @@ public class DollBlockEntity extends BlockEntity implements Nameable {
     private long clientLaughStartTick = -1L;
     private int clientLaughDuration = LAUGH_DURATION_TICKS;
 
+    // 仅由客户端方块事件更新，动画结束后按时间自然回到静止，不持久化或单独 tick。
+    private int lovinReaction;
+    private long lovinStart = -1;
+
+    void startLovinReaction(int reaction, long tick) {
+        lovinReaction = reaction;
+        lovinStart = tick;
+    }
+
+    public int lovinReaction() {
+        return lovinReaction;
+    }
+
+    public float lovinElapsed(float partialTick) {
+        return level == null || lovinStart < 0 ? -1 : level.getGameTime() - lovinStart + partialTick;
+    }
+
     public DollBlockEntity(BlockPos pos, BlockState state) {
         this(DollBlockState.blockEntityType(), pos, state);
     }

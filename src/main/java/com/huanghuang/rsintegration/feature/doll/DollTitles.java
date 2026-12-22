@@ -75,7 +75,10 @@ public final class DollTitles {
         // 重新检查服务端进度，不能用客户端预览或过期状态越级选择。
         CompoundTag saved = DollTitle.saved(player);
         int mask = unlocked(player, DollFlight.hasElytra(player), saved.getInt(DollTitle.STYLES));
-        if (packet.choice().select(saved, mask)) refresh(player, false);
+        if (packet.choice().select(saved, mask)) {
+            refresh(player, false);
+            LovinService.huangSelected(player);
+        }
     }
 
     private static int unlocked(ServerPlayer player, boolean hasElytra, int styles) {
@@ -123,18 +126,24 @@ public final class DollTitles {
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onName(PlayerEvent.NameFormat event) {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
-        DollTitle title = ACTIVE.getOrDefault(player, OFF).shown();
-        if (title != DollTitle.HIDDEN) event.setDisplayname(title.prefix(event.getDisplayname(), player.getScoreboardName()));
+        State state = ACTIVE.getOrDefault(player, OFF);
+        DollTitle title = state.shown();
+        int lovin = LovinService.displayed(player, title != DollTitle.HIDDEN, state.choice() != DollTitle.AUTO);
+        if (lovin >= 0) event.setDisplayname(LovinTitle.prefix(lovin, event.getDisplayname(), player.getScoreboardName()));
+        else if (title != DollTitle.HIDDEN) event.setDisplayname(title.prefix(event.getDisplayname(), player.getScoreboardName()));
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onTab(PlayerEvent.TabListNameFormat event) {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
-        DollTitle title = ACTIVE.getOrDefault(player, OFF).shown();
-        if (title == DollTitle.HIDDEN) return;
+        State state = ACTIVE.getOrDefault(player, OFF);
+        DollTitle title = state.shown();
+        int lovin = LovinService.displayed(player, title != DollTitle.HIDDEN, state.choice() != DollTitle.AUTO);
+        if (title == DollTitle.HIDDEN && lovin < 0) return;
         Component base = event.getDisplayName();
         if (base == null) base = PlayerTeam.formatNameForTeam(player.getTeam(), player.getName());
-        event.setDisplayName(title.prefix(base, player.getScoreboardName()));
+        event.setDisplayName(lovin >= 0 ? LovinTitle.prefix(lovin, base, player.getScoreboardName())
+                : title.prefix(base, player.getScoreboardName()));
     }
 
     @SubscribeEvent

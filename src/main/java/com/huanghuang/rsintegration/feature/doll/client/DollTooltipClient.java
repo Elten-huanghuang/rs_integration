@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.feature.doll.client;
 
+import com.huanghuang.rsintegration.client.storage.LovinTooltipPanel;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.core.RsiItems;
 import com.huanghuang.rsintegration.feature.doll.DollBlockItem;
@@ -10,13 +11,14 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
+import net.minecraftforge.client.event.RegisterClientTooltipComponentFactoriesEvent;
 import net.minecraftforge.client.event.RenderTooltipEvent;
 import net.minecraftforge.event.entity.player.ItemTooltipEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 
 import java.util.List;
 
-/** 两款玩偶共用 Shift 故事和 Alt 能力交互，各自展示对应内容。 */
+/** 玩偶共用 Shift 故事和 Alt 能力交互，各自展示对应内容。 */
 @OnlyIn(Dist.CLIENT)
 public final class DollTooltipClient {
 
@@ -30,8 +32,17 @@ public final class DollTooltipClient {
 
     private DollTooltipClient() {}
 
+    public static void registerFactory(RegisterClientTooltipComponentFactoriesEvent event) {
+        event.register(LovinTooltipPanel.class, panel -> panel);
+    }
+
     @SubscribeEvent
     public static void onItemTooltip(ItemTooltipEvent event) {
+        if (RsiItems.LOVIN_DOLL.isPresent() && event.getItemStack().is(RsiItems.LOVIN_DOLL.get())) {
+            LovinTooltip.append(event.getToolTip(), LovinClient.state(), CuriosAccess.isPresent(),
+                    Screen.hasShiftDown(), Screen.hasAltDown(), showAbilities());
+            return;
+        }
         boolean kk = event.getItemStack().is(RsiItems.KK_DOLL.get());
         if (!kk && !(event.getItemStack().getItem() instanceof DollBlockItem)) return;
         List<Component> tooltip = event.getToolTip();

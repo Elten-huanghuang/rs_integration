@@ -1,0 +1,9 @@
+{
+  "parent": "rs_integration:block/huang_love_doll",
+  "gui_light": "front",
+  "render_type": "minecraft:cutout",
+  "textures": {
+    "skin": "rs_integration:block/lovin_doll",
+    "particle": "rs_integration:block/lovin_doll"
+  }
+}

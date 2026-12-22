@@ -3,6 +3,7 @@ package com.huanghuang.rsintegration.feature.doll.client;
 import com.huanghuang.rsintegration.feature.doll.DollTitle;
 import com.huanghuang.rsintegration.feature.doll.DollTitles.State;
 import com.huanghuang.rsintegration.feature.doll.DollTitles.Update;
+import com.huanghuang.rsintegration.feature.doll.LovinTitle;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.toasts.SystemToast;
 import net.minecraft.network.chat.Component;
@@ -49,8 +50,15 @@ public final class DollTitleClient {
         Object[] args = tr.getArgs();
         if (args.length != 2 || !(args[0] instanceof Component sender) || !(args[1] instanceof Component body)) return;
         DollTitle tier = DollTitle.displayedIn(sender);
-        if (tier == DollTitle.HIDDEN) return;
-        MutableComponent styled = tier.chatName(sender).setStyle(message.getStyle()).append(" ").append(body);
+        MutableComponent styled;
+        if (tier != DollTitle.HIDDEN) {
+            styled = tier.chatName(sender);
+        } else {
+            int index = LovinTitle.displayedIn(sender);
+            if (index == LovinTitle.HIDDEN) return;
+            styled = LovinTitle.chatName(index, sender);
+        }
+        styled.setStyle(message.getStyle()).append(" ").append(body);
         message.getSiblings().forEach(styled::append);
         event.setMessage(styled);
     }
@@ -66,6 +74,13 @@ public final class DollTitleClient {
         Component tab = info.getTabListDisplayName();
         if (tab == null) return;
         DollTitle tier = DollTitle.displayedIn(tab);
-        if (tier != DollTitle.HIDDEN) event.setContent(tier.prefix(event.getContent(), player.getScoreboardName()));
+        if (tier != DollTitle.HIDDEN) {
+            event.setContent(tier.prefix(event.getContent(), player.getScoreboardName()));
+        } else {
+            int index = LovinTitle.displayedIn(tab);
+            if (index != LovinTitle.HIDDEN) {
+                event.setContent(LovinTitle.prefix(index, event.getContent(), player.getScoreboardName()));
+            }
+        }
     }
 }

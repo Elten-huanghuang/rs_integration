@@ -79,6 +79,8 @@ public final class DiskTooltipBackground {
             texture("huang_love_doll_story"), 0, 0, 0xFFF2C14E, 0xFF3E6499, Artwork.FLUID_STORY);
     private static final Theme KK_DOLL = new Theme(
             texture("kk_doll_story"), 0, 0, 0xFFA9C8E7, 0xFFD6AD66, Artwork.FLUID_STORY);
+    private static final Theme LOVIN_DOLL = new Theme(
+            texture("lovin_doll_story"), 0, 0, 0xFFEAB878, 0xFF427E80, Artwork.LOVIN_STORY);
 
     private DiskTooltipBackground() {}
 
@@ -94,6 +96,10 @@ public final class DiskTooltipBackground {
     public static void onTooltipGatherComponents(RenderTooltipEvent.GatherComponents event) {
         Theme theme = themeFor(event.getItemStack());
         if (theme == null) return;
+        if (theme.artwork() == Artwork.LOVIN_STORY) {
+            LovinTooltipPanel.gather(event);
+            return;
+        }
         int frameSpace = switch (theme.artwork()) {
             case RESONANCE -> ResonanceTooltipArt.HORIZONTAL_SPACE;
             case GUIXU -> GuixuTooltipArt.HORIZONTAL_SPACE;
@@ -115,6 +121,8 @@ public final class DiskTooltipBackground {
             GuixuTooltipArt.reserveFrameSpace(event);
         } else if (theme != null && theme.artwork() == Artwork.FOOD) {
             OrderTerminalTooltipArt.reserveFrameSpace(event);
+        } else if (theme != null && theme.artwork() == Artwork.LOVIN_STORY) {
+            LovinTooltipPanel.reserveFrameSpace(event);
         }
     }
 
@@ -147,10 +155,16 @@ public final class DiskTooltipBackground {
             right += OrderTerminalTooltipArt.RIGHT_SPACE;
             top -= OrderTerminalTooltipArt.HEADER_SPACE;
             bottom += OrderTerminalTooltipArt.BOTTOM_SPACE;
+        } else if (theme.artwork() == Artwork.LOVIN_STORY) {
+            if (LovinTooltipPanel.find(event.getComponents()) == null) return;
+            left -= 3;
+            right += 3;
+            top -= 3;
+            bottom += 3;
         }
 
         renderBackground(event.getGraphics(), left, top, right, bottom, theme,
-                System.currentTimeMillis() / 1000.0);
+                System.currentTimeMillis() / 1000.0, event.getComponents());
 
         // 原版填充会覆盖自定义底板；透明颜色保留我们刚刚绘制的内容。
         event.setBackground(0x00000000);
@@ -178,6 +192,7 @@ public final class DiskTooltipBackground {
             case "infinity_lava_disk" -> INFINITE_LAVA;
             case "huang_love_doll" -> HUANG_LOVE_DOLL;
             case "kk_doll" -> KK_DOLL;
+            case "lovin_doll" -> LOVIN_DOLL;
             case "resonance_storage_disk" -> RESONANCE_DISK;
             case "resonance_network_generator" -> RESONANCE;
             case "unified_storage_disk" -> GUIXU;
@@ -226,9 +241,9 @@ public final class DiskTooltipBackground {
         return components.size() == 1 ? height - 2 : height;
     }
 
-    static void renderBackground(GuiGraphics graphics,
-                                 int left, int top, int right, int bottom,
-                                 Theme theme, double time) {
+    private static void renderBackground(GuiGraphics graphics,
+                                         int left, int top, int right, int bottom,
+                                         Theme theme, double time, List<ClientTooltipComponent> components) {
         int width = Math.max(1, right - left);
         int height = Math.max(1, bottom - top);
         double cycle = (time % LOOP_SECONDS + LOOP_SECONDS) % LOOP_SECONDS;
@@ -257,6 +272,8 @@ public final class DiskTooltipBackground {
                 ItemTooltipArt.draw(graphics, left, top, width, height, theme, phase);
             } else if (theme.artwork() == Artwork.FLUID_STORY) {
                 FluidDiskTooltipArt.draw(graphics, theme.background(), left, top, width, height);
+            } else if (theme.artwork() == Artwork.LOVIN_STORY) {
+                LovinTooltipArt.draw(graphics, theme.background(), left, top, width, height, components);
             } else {
                 EquipmentTooltipArt.draw(graphics, left, top, width, height, theme, phase);
             }
