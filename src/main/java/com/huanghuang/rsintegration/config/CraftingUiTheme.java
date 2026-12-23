@@ -4,10 +4,12 @@ import com.electronwill.nightconfig.core.CommentedConfig;
 import net.minecraftforge.common.ForgeConfigSpec;
 
 import javax.annotation.Nullable;
+import java.util.List;
 import java.util.Locale;
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BooleanSupplier;
 
 /** 合成计划、合成树与控制中心共用一套本地主题；默认使用原版像素，预设不改写玩家的自定义色值。 */
@@ -98,6 +100,7 @@ public enum CraftingUiTheme {
             new EnumMap<>(Scope.class);
     private static volatile BooleanSupplier clientLoaded = () -> false;
     private static volatile Runnable clientSaver = () -> {};
+    private static final List<Runnable> THEME_SAVED_LISTENERS = new CopyOnWriteArrayList<>();
 
     public enum Scope {
         TREE(null, null), MONITOR(null, null),
@@ -124,6 +127,14 @@ public enum CraftingUiTheme {
     }
 
     static void saveClientColors() { clientSaver.run(); }
+
+    public static void addThemeSavedListener(Runnable listener) {
+        if (listener != null) THEME_SAVED_LISTENERS.add(listener);
+    }
+
+    static void notifyThemeSaved() {
+        for (Runnable listener : THEME_SAVED_LISTENERS) listener.run();
+    }
 
     static boolean isClientLoaded() {
         return clientLoaded.getAsBoolean();
@@ -301,6 +312,7 @@ public enum CraftingUiTheme {
             target.set(previous);
             throw failure;
         }
+        notifyThemeSaved();
         return true;
     }
 

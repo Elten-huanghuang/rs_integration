@@ -78,6 +78,7 @@ public final class DollTitles {
         if (packet.choice().select(saved, mask)) {
             refresh(player, false);
             LovinService.huangSelected(player);
+            GooseService.otherDollTitleSelected(player);
         }
     }
 
@@ -128,9 +129,18 @@ public final class DollTitles {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
         State state = ACTIVE.getOrDefault(player, OFF);
         DollTitle title = state.shown();
+        boolean huangManual = title != DollTitle.HIDDEN && state.choice() != DollTitle.AUTO;
         int lovin = LovinService.displayed(player, title != DollTitle.HIDDEN, state.choice() != DollTitle.AUTO);
-        if (lovin >= 0) event.setDisplayname(LovinTitle.prefix(lovin, event.getDisplayname(), player.getScoreboardName()));
-        else if (title != DollTitle.HIDDEN) event.setDisplayname(title.prefix(event.getDisplayname(), player.getScoreboardName()));
+        int goose = GooseService.displayedTitle(player);
+        boolean otherShown = lovin >= 0 || title != DollTitle.HIDDEN;
+        boolean otherManual = huangManual || (lovin >= 0 && LovinService.manualChoice(player));
+        if (goose >= 0 && (!otherShown || GooseService.prefersGoose(player, otherManual))) {
+            event.setDisplayname(GooseTitle.prefix(goose, event.getDisplayname(), player.getScoreboardName()));
+        } else if (lovin >= 0) {
+            event.setDisplayname(LovinTitle.prefix(lovin, event.getDisplayname(), player.getScoreboardName()));
+        } else if (title != DollTitle.HIDDEN) {
+            event.setDisplayname(title.prefix(event.getDisplayname(), player.getScoreboardName()));
+        }
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
@@ -138,12 +148,21 @@ public final class DollTitles {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
         State state = ACTIVE.getOrDefault(player, OFF);
         DollTitle title = state.shown();
+        boolean huangManual = title != DollTitle.HIDDEN && state.choice() != DollTitle.AUTO;
         int lovin = LovinService.displayed(player, title != DollTitle.HIDDEN, state.choice() != DollTitle.AUTO);
-        if (title == DollTitle.HIDDEN && lovin < 0) return;
+        int goose = GooseService.displayedTitle(player);
+        if (title == DollTitle.HIDDEN && lovin < 0 && goose < 0) return;
         Component base = event.getDisplayName();
         if (base == null) base = PlayerTeam.formatNameForTeam(player.getTeam(), player.getName());
-        event.setDisplayName(lovin >= 0 ? LovinTitle.prefix(lovin, base, player.getScoreboardName())
-                : title.prefix(base, player.getScoreboardName()));
+        boolean otherShown = lovin >= 0 || title != DollTitle.HIDDEN;
+        boolean otherManual = huangManual || (lovin >= 0 && LovinService.manualChoice(player));
+        if (goose >= 0 && (!otherShown || GooseService.prefersGoose(player, otherManual))) {
+            event.setDisplayName(GooseTitle.prefix(goose, base, player.getScoreboardName()));
+        } else if (lovin >= 0) {
+            event.setDisplayName(LovinTitle.prefix(lovin, base, player.getScoreboardName()));
+        } else {
+            event.setDisplayName(title.prefix(base, player.getScoreboardName()));
+        }
     }
 
     @SubscribeEvent

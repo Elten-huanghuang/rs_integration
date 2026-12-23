@@ -30,6 +30,7 @@ public final class DollPlayerSync {
         boolean scan = player.tickCount % SCAN_INTERVAL_TICKS == 0 || !DollFlight.syncFlyingPhase(player);
         if (scan) refreshBoth(player, false);
         LovinService.tick(player, scan);
+        GooseService.tick(player, scan, player.tickCount % SCAN_INTERVAL_TICKS == 0 ? SCAN_INTERVAL_TICKS : 0);
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)

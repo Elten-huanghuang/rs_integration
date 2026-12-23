@@ -3,8 +3,10 @@ package com.huanghuang.rsintegration.feature.doll.client;
 import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.feature.doll.DollBlock;
 import com.huanghuang.rsintegration.feature.doll.DollBlockEntity;
+import com.huanghuang.rsintegration.feature.doll.GooseReaction;
 import com.huanghuang.rsintegration.feature.doll.DollDisplayStyle;
 import com.huanghuang.rsintegration.feature.doll.DollLaughAnimation;
+import com.huanghuang.rsintegration.feature.doll.DollRegistry;
 import com.huanghuang.rsintegration.core.RsiItems;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -13,6 +15,7 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
 import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
+import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
@@ -45,6 +48,10 @@ public final class DollBlockEntityRenderer implements BlockEntityRenderer<DollBl
     public void render(DollBlockEntity entity, float partialTick, PoseStack poseStack,
                        MultiBufferSource bufferSource, int packedLight, int packedOverlay) {
         BlockState state = entity.getBlockState();
+        if (state.is(DollRegistry.GOOSE_DOLL.get())) {
+            renderGoose(entity, partialTick, poseStack, bufferSource, packedLight);
+            return;
+        }
         boolean laughing = state.hasProperty(DollBlock.LAUGHING) && state.getValue(DollBlock.LAUGHING);
         DollDisplayStyle style = state.hasProperty(DollBlock.STYLE)
                 ? state.getValue(DollBlock.STYLE) : DollDisplayStyle.NORMAL;
@@ -74,6 +81,28 @@ public final class DollBlockEntityRenderer implements BlockEntityRenderer<DollBl
         poseStack.translate(-0.5F, 0.0F, -0.5F);
 
         renderDoll(poseStack, bufferSource, packedLight, packedOverlay, style, pose, spread, time, skin);
+        poseStack.popPose();
+    }
+
+    private static void renderGoose(DollBlockEntity entity, float partialTick, PoseStack poseStack,
+                                    MultiBufferSource bufferSource, int packedLight) {
+        BlockState state = entity.getBlockState();
+        DollDisplayStyle style = state.hasProperty(DollBlock.STYLE)
+                ? state.getValue(DollBlock.STYLE) : DollDisplayStyle.NORMAL;
+        float elapsed = entity.gooseElapsed(partialTick);
+        GooseRig rig = GooseRig.of(style);
+        GooseRig.Action action = entity.gooseReaction() == GooseReaction.PET
+                ? GooseRig.Action.PET : GooseRig.Action.FEED;
+        if (elapsed < 0 || elapsed >= rig.duration(action)) {
+            elapsed = -1;
+            action = GooseRig.Action.PET;
+        }
+        poseStack.pushPose();
+        poseStack.translate(.5F, 0, .5F);
+        poseStack.mulPose(Axis.YN.rotationDegrees(state.getValue(DollBlock.FACING).toYRot() + 180F));
+        poseStack.translate(-.5F, 0, -.5F);
+        GooseModelRenderer.draw(poseStack, bufferSource, packedLight, OverlayTexture.NO_OVERLAY, style,
+                action, elapsed, entity.gooseFedType(), -1);
         poseStack.popPose();
     }
 

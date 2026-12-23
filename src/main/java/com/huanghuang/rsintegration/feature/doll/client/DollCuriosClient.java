@@ -21,6 +21,7 @@ public final class DollCuriosClient {
         CuriosRendererRegistry.register(RsiItems.HUANG_LOVE_DOLL.get(), DollCurioRenderer::new);
         CuriosRendererRegistry.register(RsiItems.KK_DOLL.get(), DollCurioRenderer::new);
         CuriosRendererRegistry.register(RsiItems.LOVIN_DOLL.get(), DollCurioRenderer::new);
+        CuriosRendererRegistry.register(RsiItems.GOOSE_DOLL.get(), GooseCurioRenderer::new);
         MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGHEST, CuriosHover::onRenderTick);
         MinecraftForge.EVENT_BUS.addListener(DollCuriosClient::onRightClick);
     }
@@ -36,6 +37,10 @@ public final class DollCuriosClient {
         } else if (slot.getItem().is(RsiItems.LOVIN_DOLL.get()) && LovinClient.active()) {
             event.setCanceled(true);
             LovinTitleScreen.open();
+        } else if (slot.getItem().is(RsiItems.GOOSE_DOLL.get())
+                && GooseClient.state().active() && GooseClient.state().wearing()) {
+            event.setCanceled(true);
+            GooseTitleScreen.open();
         }
     }
 }

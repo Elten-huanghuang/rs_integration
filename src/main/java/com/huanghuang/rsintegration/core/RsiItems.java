@@ -32,6 +32,8 @@ public final class RsiItems {
     private static volatile Supplier<? extends Item> huangLoveDollFactory = missing("huang_love_doll");
     private static volatile Supplier<? extends Item> kkDollFactory = missing("kk_doll");
     private static volatile Supplier<? extends Item> lovinDollFactory = missing("lovin_doll");
+    private static volatile Supplier<? extends Item> gooseDollFactory = missing("goose_doll");
+    private static volatile Supplier<? extends Item> mobModelDollFactory = missing("mob_model_doll");
     private static volatile Supplier<? extends MenuType<?>> resonanceBackpackFactory = missing("resonance_backpack");
 
     public static RegistryObject<Item> RESONANCE_STORAGE_DISK;
@@ -62,6 +64,10 @@ public final class RsiItems {
             ITEMS.register("kk_doll", () -> kkDollFactory.get());
     public static final RegistryObject<Item> LOVIN_DOLL =
             ITEMS.register("lovin_doll", () -> lovinDollFactory.get());
+    public static final RegistryObject<Item> GOOSE_DOLL =
+            ITEMS.register("goose_doll", () -> gooseDollFactory.get());
+    public static final RegistryObject<Item> MOB_MODEL_DOLL =
+            ITEMS.register("mob_model_doll", () -> mobModelDollFactory.get());
     public static final RegistryObject<MenuType<?>> RESONANCE_BACKPACK =
             MENUS.register("resonance_backpack", () -> resonanceBackpackFactory.get());
 
@@ -85,6 +91,8 @@ public final class RsiItems {
             Supplier<? extends Item> huangLoveDoll,
             Supplier<? extends Item> kkDoll,
             Supplier<? extends Item> lovinDoll,
+            Supplier<? extends Item> gooseDoll,
+            Supplier<? extends Item> mobModelDoll,
             Supplier<? extends MenuType<?>> resonanceBackpack,
             RegistryObject<CreativeModeTab> rsiTab) {
         alchemistInkFactory = Objects.requireNonNull(alchemistInk);
@@ -96,6 +104,8 @@ public final class RsiItems {
         huangLoveDollFactory = Objects.requireNonNull(huangLoveDoll);
         kkDollFactory = Objects.requireNonNull(kkDoll);
         lovinDollFactory = Objects.requireNonNull(lovinDoll);
+        gooseDollFactory = Objects.requireNonNull(gooseDoll);
+        mobModelDollFactory = Objects.requireNonNull(mobModelDoll);
         resonanceBackpackFactory = Objects.requireNonNull(resonanceBackpack);
         RSI_TAB = Objects.requireNonNull(rsiTab);
     }

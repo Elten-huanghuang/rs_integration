@@ -3,6 +3,7 @@ package com.huanghuang.rsintegration.feature.doll.client;
 import com.huanghuang.rsintegration.feature.doll.DollTitle;
 import com.huanghuang.rsintegration.feature.doll.DollTitles.State;
 import com.huanghuang.rsintegration.feature.doll.DollTitles.Update;
+import com.huanghuang.rsintegration.feature.doll.GooseTitle;
 import com.huanghuang.rsintegration.feature.doll.LovinTitle;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.toasts.SystemToast;
@@ -54,9 +55,14 @@ public final class DollTitleClient {
         if (tier != DollTitle.HIDDEN) {
             styled = tier.chatName(sender);
         } else {
-            int index = LovinTitle.displayedIn(sender);
-            if (index == LovinTitle.HIDDEN) return;
-            styled = LovinTitle.chatName(index, sender);
+            int lovin = LovinTitle.displayedIn(sender);
+            if (lovin != LovinTitle.HIDDEN) {
+                styled = LovinTitle.chatName(lovin, sender);
+            } else {
+                int goose = GooseTitle.displayedIn(sender);
+                if (goose == GooseTitle.HIDDEN) return;
+                styled = GooseTitle.chatName(goose, sender);
+            }
         }
         styled.setStyle(message.getStyle()).append(" ").append(body);
         message.getSiblings().forEach(styled::append);
@@ -77,9 +83,14 @@ public final class DollTitleClient {
         if (tier != DollTitle.HIDDEN) {
             event.setContent(tier.prefix(event.getContent(), player.getScoreboardName()));
         } else {
-            int index = LovinTitle.displayedIn(tab);
-            if (index != LovinTitle.HIDDEN) {
-                event.setContent(LovinTitle.prefix(index, event.getContent(), player.getScoreboardName()));
+            int lovin = LovinTitle.displayedIn(tab);
+            if (lovin != LovinTitle.HIDDEN) {
+                event.setContent(LovinTitle.prefix(lovin, event.getContent(), player.getScoreboardName()));
+            } else {
+                int goose = GooseTitle.displayedIn(tab);
+                if (goose != GooseTitle.HIDDEN) {
+                    event.setContent(GooseTitle.prefix(goose, event.getContent(), player.getScoreboardName()));
+                }
             }
         }
     }

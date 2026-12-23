@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.feature.doll.client;
 
+import com.huanghuang.rsintegration.client.storage.GooseTooltipPanel;
 import com.huanghuang.rsintegration.client.storage.LovinTooltipPanel;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.core.RsiItems;
@@ -34,10 +35,16 @@ public final class DollTooltipClient {
 
     public static void registerFactory(RegisterClientTooltipComponentFactoriesEvent event) {
         event.register(LovinTooltipPanel.class, panel -> panel);
+        event.register(GooseTooltipPanel.class, panel -> panel);
     }
 
     @SubscribeEvent
     public static void onItemTooltip(ItemTooltipEvent event) {
+        if (RsiItems.GOOSE_DOLL.isPresent() && event.getItemStack().is(RsiItems.GOOSE_DOLL.get())) {
+            GooseTooltip.append(event.getToolTip(), GooseClient.state(), CuriosAccess.isPresent(),
+                    Screen.hasShiftDown(), Screen.hasAltDown(), showAbilities());
+            return;
+        }
         if (RsiItems.LOVIN_DOLL.isPresent() && event.getItemStack().is(RsiItems.LOVIN_DOLL.get())) {
             LovinTooltip.append(event.getToolTip(), LovinClient.state(), CuriosAccess.isPresent(),
                     Screen.hasShiftDown(), Screen.hasAltDown(), showAbilities());
@@ -62,7 +69,9 @@ public final class DollTooltipClient {
 
     @SubscribeEvent
     public static void onTooltipColor(RenderTooltipEvent.Color event) {
-        if ((event.getItemStack().getItem() instanceof DollBlockItem || event.getItemStack().is(RsiItems.KK_DOLL.get()))
+        if ((event.getItemStack().getItem() instanceof DollBlockItem
+                || event.getItemStack().is(RsiItems.KK_DOLL.get())
+                || (RsiItems.GOOSE_DOLL.isPresent() && event.getItemStack().is(RsiItems.GOOSE_DOLL.get())))
                 && showAbilities() && Screen.hasAltDown()) {
             event.setBackground(0xF017201C);
             event.setBorderStart(0xFFFFD181);

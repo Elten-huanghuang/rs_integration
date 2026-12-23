@@ -123,7 +123,7 @@ public final class RSJeiPlugin implements IModPlugin {
         var helper = ingredients.getIngredientHelper(VanillaTypes.ITEM_STACK);
         var hidden = new ArrayList<ItemStack>();
         for (var item : List.of(RsiItems.ALCHEMIST_INK_FLUID.get(), RsiItems.HUANG_LOVE_DOLL.get(),
-                RsiItems.LOVIN_DOLL.get())) {
+                RsiItems.LOVIN_DOLL.get(), RsiItems.MOB_MODEL_DOLL.get())) {
             var uid = helper.getUniqueId(new ItemStack(item), UidContext.Ingredient);
             ingredients.getIngredientByUid(VanillaTypes.ITEM_STACK, uid).ifPresent(hidden::add);
         }

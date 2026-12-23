@@ -5,6 +5,7 @@ import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.core.RsiItems;
 import com.huanghuang.rsintegration.feature.doll.DollBlockItem;
 import com.huanghuang.rsintegration.feature.doll.DollRegistry;
+import com.huanghuang.rsintegration.feature.doll.MobModelDollItem;
 import com.huanghuang.rsintegration.feature.foodorder.FoodOrderTerminalItem;
 import com.huanghuang.rsintegration.feature.experience.ResonantExperienceWandItem;
 import com.huanghuang.rsintegration.storage.disk.UnifiedDiskVisibility;
@@ -49,6 +50,8 @@ public final class ModItems {
     public static final RegistryObject<Item> HUANG_LOVE_DOLL = RsiItems.HUANG_LOVE_DOLL;
     public static final RegistryObject<Item> KK_DOLL = RsiItems.KK_DOLL;
     public static final RegistryObject<Item> LOVIN_DOLL = RsiItems.LOVIN_DOLL;
+    public static final RegistryObject<Item> GOOSE_DOLL = RsiItems.GOOSE_DOLL;
+    public static final RegistryObject<Item> MOB_MODEL_DOLL = RsiItems.MOB_MODEL_DOLL;
     public static final RegistryObject<MenuType<?>> RESONANCE_BACKPACK = RsiItems.RESONANCE_BACKPACK;
 
     public static final RegistryObject<CreativeModeTab> RSI_TAB = TABS.register("main",
@@ -60,6 +63,7 @@ public final class ModItems {
                         output.accept(ORDER_TERMINAL.get());
                         output.accept(RESONANT_EXPERIENCE_WAND.get());
                         output.accept(KK_DOLL.get());
+                        output.accept(GOOSE_DOLL.get());
                         if (RESONANCE_STORAGE_DISK != null) {
                             output.accept(RESONANCE_STORAGE_DISK.get());
                         }
@@ -118,6 +122,8 @@ public final class ModItems {
                 () -> new DollBlockItem(DollRegistry.HUANG_LOVE_DOLL.get(), new Item.Properties()),
                 () -> new BlockItem(DollRegistry.KK_DOLL.get(), new Item.Properties()),
                 () -> new BlockItem(DollRegistry.LOVIN_DOLL.get(), new Item.Properties()),
+                () -> new BlockItem(DollRegistry.GOOSE_DOLL.get(), new Item.Properties()),
+                () -> new MobModelDollItem(DollRegistry.MOB_MODEL_DOLL.get()),
                 () -> IForgeMenuType.create(ResonanceBackpackContainer::new),
                 RSI_TAB
         );

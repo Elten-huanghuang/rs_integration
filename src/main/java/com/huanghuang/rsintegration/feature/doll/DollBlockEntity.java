@@ -9,6 +9,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.Nameable;
@@ -50,6 +51,9 @@ public class DollBlockEntity extends BlockEntity implements Nameable {
 
     private long clientLaughStartTick = -1L;
     private int clientLaughDuration = LAUGH_DURATION_TICKS;
+    private int clientGooseReaction;
+    private long clientGooseStartTick = -1L;
+    @Nullable private ResourceLocation clientGooseFedType;
 
     // 仅由客户端方块事件更新，动画结束后按时间自然回到静止，不持久化或单独 tick。
     private int lovinReaction;
@@ -129,6 +133,22 @@ public class DollBlockEntity extends BlockEntity implements Nameable {
             return new AABB(worldPosition).inflate(1.0, 1.5, 1.0);
         }
         return super.getRenderBoundingBox();
+    }
+
+    /** 临时动作只保留在客户端，时长由各款对应的动作数据决定。 */
+    public void startGooseReaction(int reaction, @Nullable ResourceLocation fedType) {
+        if (level == null || !level.isClientSide) return;
+        clientGooseReaction = reaction;
+        clientGooseFedType = fedType;
+        clientGooseStartTick = level.getGameTime();
+    }
+
+    public int gooseReaction() { return clientGooseReaction; }
+    @Nullable public ResourceLocation gooseFedType() { return clientGooseFedType; }
+
+    public float gooseElapsed(float partialTick) {
+        return level == null || clientGooseStartTick < 0 ? -1F
+                : level.getGameTime() - clientGooseStartTick + partialTick;
     }
 
     /** 服务端由玩家直接触发一次完整的弯腰捧腹大笑周期，大笑期间拒绝重复叠加。 */

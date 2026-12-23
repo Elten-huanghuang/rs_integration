@@ -36,6 +36,7 @@ public final class DollCurioItem implements ICurioItem {
             CuriosApi.registerCurio(RsiItems.HUANG_LOVE_DOLL.get(), new DollCurioItem());
             CuriosApi.registerCurio(RsiItems.KK_DOLL.get(), new DollCurioItem());
             CuriosApi.registerCurio(RsiItems.LOVIN_DOLL.get(), new DollCurioItem());
+            CuriosApi.registerCurio(RsiItems.GOOSE_DOLL.get(), new DollCurioItem());
         });
     }
 
@@ -43,19 +44,26 @@ public final class DollCurioItem implements ICurioItem {
         return !wornDoll(entity).isEmpty();
     }
 
-    // Lovin 的 Alt 段已经使用本服的实际状态说明栏位和佩戴效果，关闭联动时也不应出现栏位引导。
+    // Lovin 和大鹅的 Alt 段已经使用本服的实际状态说明栏位和佩戴效果，隐藏 Curios 默认灰色槽位行以保持版面整洁（不影响佩戴）。
     @Override
     public List<Component> getSlotsTooltip(List<Component> tooltip, ItemStack stack) {
-        return stack.is(RsiItems.LOVIN_DOLL.get()) ? List.of() : ICurioItem.super.getSlotsTooltip(tooltip, stack);
+        return stack.is(RsiItems.LOVIN_DOLL.get()) || (RsiItems.GOOSE_DOLL.isPresent() && stack.is(RsiItems.GOOSE_DOLL.get()))
+                ? List.of() : ICurioItem.super.getSlotsTooltip(tooltip, stack);
     }
 
     @Override
     public List<Component> getAttributesTooltip(List<Component> tooltip, ItemStack stack) {
-        return stack.is(RsiItems.LOVIN_DOLL.get()) ? List.of() : ICurioItem.super.getAttributesTooltip(tooltip, stack);
+        return stack.is(RsiItems.LOVIN_DOLL.get()) || (RsiItems.GOOSE_DOLL.isPresent() && stack.is(RsiItems.GOOSE_DOLL.get()))
+                ? List.of() : ICurioItem.super.getAttributesTooltip(tooltip, stack);
     }
 
     static ItemStack wornDoll(LivingEntity entity) {
         return functionalHead(entity, RsiItems.HUANG_LOVE_DOLL.get());
+    }
+
+    public static boolean wearingGoose(LivingEntity entity) {
+        return RsiItems.GOOSE_DOLL.isPresent()
+                && !functionalHead(entity, RsiItems.GOOSE_DOLL.get()).isEmpty();
     }
 
     public static boolean wearingLovin(LivingEntity entity) {
@@ -91,7 +99,8 @@ public final class DollCurioItem implements ICurioItem {
         for (int i = 0; i < head.getStacks().getSlots(); i++) {
             ItemStack visible = visibleHead(head, i);
             if (visible.is(RsiItems.LOVIN_DOLL.get())) return true;
-            if (visible.is(RsiItems.HUANG_LOVE_DOLL.get())) return false;
+            if (visible.is(RsiItems.HUANG_LOVE_DOLL.get())
+                    || RsiItems.GOOSE_DOLL.isPresent() && visible.is(RsiItems.GOOSE_DOLL.get())) return false;
         }
         return false;
     }
