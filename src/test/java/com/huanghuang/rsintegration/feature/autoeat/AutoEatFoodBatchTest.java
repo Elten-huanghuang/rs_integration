@@ -212,7 +212,7 @@ class AutoEatFoodBatchTest extends BootstrapTest {
                 verify(storage).extract(player, fee, 2);
                 verify(storage, never()).returnStack(player, fee);
             } finally {
-                AutoEatEngine.stop(player);
+                AutoEatEngine.onPlayerLogout(player.getUUID());
             }
         }
     }

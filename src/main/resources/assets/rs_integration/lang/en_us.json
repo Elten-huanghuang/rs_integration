@@ -1414,7 +1414,6 @@
   "rsi.autoeat.btn.select": "Select Item",
   "rsi.autoeat.btn.eat": "Start Eat",
   "rsi.autoeat.btn.blacklist": "Blacklist",
-  "rsi.autoeat.btn.stop": "Stop",
   "rsi.autoeat.btn.prev_page": "<",
   "rsi.autoeat.btn.next_page": ">",
   "rsi.autoeat.result.diversity": "Ate %d new food(s)",

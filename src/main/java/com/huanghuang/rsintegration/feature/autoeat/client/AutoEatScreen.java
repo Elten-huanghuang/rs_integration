@@ -13,8 +13,6 @@ import com.huanghuang.rsintegration.crafting.ui.PlanFlatEditBox;
 import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
 import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
 import com.huanghuang.rsintegration.feature.autoeat.model.AutoEatMode;
-import com.huanghuang.rsintegration.feature.autoeat.network.AutoEatPacket;
-import com.huanghuang.rsintegration.feature.autoeat.network.AutoEatStopPacket;
 import com.huanghuang.rsintegration.feature.autoeat.network.UpdateAutoEatPreferencesPacket;
 import com.huanghuang.rsintegration.feature.autoeat.network.UpdateBlacklistPacket;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
@@ -165,14 +163,6 @@ public final class AutoEatScreen extends ThemedPopupScreen {
                         applyFilter();
                         rebuildWidgets();
                     }).style(onlyMarked ? FlatButton.Style.SELECTED : FlatButton.Style.NORMAL));
-            addRenderableWidget(new FlatButton(x, sidebar.bottom() - 25, w - 47, 18,
-                    Component.translatable("rsi.autoeat.btn.eat"), b -> {
-                saveBlacklist();
-                NetworkHandler.CHANNEL.sendToServer(new AutoEatPacket(mode, ClientState.selectedItems));
-            }).style(FlatButton.Style.SELECTED));
-            addRenderableWidget(new FlatButton(x + w - 43, sidebar.bottom() - 25, 43, 18,
-                    Component.translatable("rsi.autoeat.btn.stop"),
-                    b -> NetworkHandler.CHANNEL.sendToServer(new AutoEatStopPacket())));
         }
 
         int btnY = panel.bottom() - FOOTER_H + 6;

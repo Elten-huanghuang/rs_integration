@@ -1416,7 +1416,6 @@
   "rsi.autoeat.btn.select": "选择物品",
   "rsi.autoeat.btn.eat": "开始食用",
   "rsi.autoeat.btn.blacklist": "黑名单",
-  "rsi.autoeat.btn.stop": "停止",
   "rsi.autoeat.btn.prev_page": "<",
   "rsi.autoeat.btn.next_page": ">",
   "rsi.autoeat.result.diversity": "已食用 %d 种新食物",

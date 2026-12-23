@@ -72,7 +72,7 @@ public final class NetworkPacketIds {
 
     // ── Auto-eat (80-89) ─────────────────────────────────────────────
     public static final int AUTO_EAT_REQUEST = 80;
-    public static final int AUTO_EAT_STOP = 81;
+    // 81：已退役的 AUTO_EAT_STOP，不复用。
     public static final int AUTO_EAT_SYNC = 82;
     public static final int AUTO_EAT_BLACKLIST_UPDATE = 83;
     public static final int AUTO_EAT_BLACKLIST_REQUEST = 84;
