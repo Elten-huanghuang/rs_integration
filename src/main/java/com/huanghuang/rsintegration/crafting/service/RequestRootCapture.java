@@ -149,10 +149,7 @@ public final class RequestRootCapture {
     }
 
     private boolean advanceBindings(BooleanSupplier hasBudget) {
-        if (!bindings.advance(() -> {
-            budget.checkpointTraversal();
-            return hasBudget.getAsBoolean();
-        }, budget)) return false;
+        if (!bindings.advance(hasBudget, budget)) return false;
         var filtered = bindings.result();
         var captured = terminal ? terminalPrefix(filtered) : filtered;
         budget.checkpointTraversal();

@@ -46,6 +46,7 @@ public final class PreviewBindingCapture {
 
     public boolean advance(BooleanSupplier hasBudget, @Nullable CaptureBudget budget) {
         while (hasBudget.getAsBoolean()) {
+            if (budget != null) budget.checkpointTraversal();
             if (output == null) {
                 if (!outputs.hasNext()) return true;
                 output = outputs.next();
@@ -53,11 +54,9 @@ public final class PreviewBindingCapture {
             List<RecipeNode> candidates = output.getValue();
             if (nextCandidate < candidates.size()) {
                 RecipeNode candidate = candidates.get(nextCandidate++);
-                if (budget == null) checkCandidate(candidate);
-                else budget.runNative(() -> {
-                    checkCandidate(candidate);
-                    return null;
-                });
+                // 只读绑定检查完成后保留结果，下一轮按 tick 预算让步。
+                // 单次慢检查不应被当作动态配方搜索超限，导致整个预览作废。
+                checkCandidate(candidate);
             } else {
                 changed |= usable.size() != candidates.size();
                 if (!usable.isEmpty()) filtered.put(output.getKey(), List.copyOf(usable));
