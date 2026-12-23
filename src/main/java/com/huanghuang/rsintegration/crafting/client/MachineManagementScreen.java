@@ -170,8 +170,6 @@ public final class MachineManagementScreen extends ControlCenterScreen {
 
     private String summary = "";
 
-    private String hint = "";
-
     private boolean ignoreSlash;
 
     @Nullable private final Screen parent;
@@ -654,10 +652,6 @@ public final class MachineManagementScreen extends ControlCenterScreen {
 
             summary = Component.translatable("rsi.control_center.summary.count", filtered.size(), machines.size()).getString();
 
-            hint = Component.translatable(view == View.GUI_ONLY ? "rsi.control_center.hint.gui_footer"
-
-                    : "rsi.control_center.hint.selection_short").getString();
-
         }
 
         for (int i = 0; i < filterBtns.length; i++) {
@@ -782,17 +776,8 @@ public final class MachineManagementScreen extends ControlCenterScreen {
 
             int end = enableAllButton != null && enableAllButton.visible ? layout.enable().x() : layout.mode().x();
 
-            int start = gridX + font.width(summary) + 8;
-
-            g.drawString(font, summary, gridX, cy - 4, Color.MUTED.value(), false);
-
-            if (start + font.width(hint) + 15 < end) {
-
-                PlanSurface.line(g, start, cy - 6, start, cy + 6, Color.BORDER.value());
-
-                g.drawString(font, hint, start + 8, cy - 4, Color.MUTED.value(), false);
-
-            }
+            g.drawString(font, PlanWorkspaceChrome.fitText(font, summary, Math.max(0, end - gridX - 8)),
+                    gridX, cy - 4, Color.TEXT.value(), false);
 
             return;
 

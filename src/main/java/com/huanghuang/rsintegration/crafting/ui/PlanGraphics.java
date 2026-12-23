@@ -18,6 +18,12 @@ public final class PlanGraphics extends GuiGraphics {
     private final int width;
     private final int height;
     private boolean batching;
+    private boolean squareCorners;
+
+    /** 控制中心沿用直角控件，合成预览保留自己的美术样式。 */
+    public void useSquareCorners() { squareCorners = true; }
+
+    public boolean squareCorners() { return squareCorners; }
 
     public static float scaleFor(int width, int height, double guiScale) {
         if (width <= 0 || height <= 0 || guiScale <= 0) return 1;

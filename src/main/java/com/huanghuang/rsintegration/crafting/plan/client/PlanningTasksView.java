@@ -200,7 +200,7 @@ final class PlanningTasksView {
         label = PlanWorkspaceChrome.fitText(font, label, Math.max(1, maxW - 20));
         int w = font.width(label) + 20;
         if (right) x -= w;
-        PlanSurface.button(g, x, cy - 7, w, 14, PlanUiDraw.withAlpha(color, 0x1C), 0);
+        PlanSurface.button(g, x, cy - 7, w, 14, Color.BACKGROUND.value() | 0xFF000000, Color.BORDER.value());
         symbol.paint(g, x + 8, cy, 8, color);
         g.drawString(font, label, x + 15, cy - 4, color, false);
     }

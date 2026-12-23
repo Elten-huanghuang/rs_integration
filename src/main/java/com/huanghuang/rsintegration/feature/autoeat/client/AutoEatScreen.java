@@ -3,16 +3,24 @@ package com.huanghuang.rsintegration.feature.autoeat.client;
 import com.huanghuang.rsintegration.client.gui.ControlCenterChrome.FlatButton;
 import com.huanghuang.rsintegration.client.gui.ThemedPopupScreen;
 import com.huanghuang.rsintegration.client.gui.style.UiBackgroundTarget;
+import com.huanghuang.rsintegration.client.ui.CloseToGame;
+import com.huanghuang.rsintegration.client.ui.UiDepth;
 import com.huanghuang.rsintegration.client.ui.UiRect;
 import com.huanghuang.rsintegration.client.ui.UiTextMatch;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
+import com.huanghuang.rsintegration.crafting.ui.PlanControlIcon;
 import com.huanghuang.rsintegration.crafting.ui.PlanFlatEditBox;
+import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
 import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
 import com.huanghuang.rsintegration.feature.autoeat.model.AutoEatMode;
+import com.huanghuang.rsintegration.feature.autoeat.network.AutoEatPacket;
+import com.huanghuang.rsintegration.feature.autoeat.network.AutoEatStopPacket;
+import com.huanghuang.rsintegration.feature.autoeat.network.UpdateAutoEatPreferencesPacket;
 import com.huanghuang.rsintegration.feature.autoeat.network.UpdateBlacklistPacket;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.util.SharedText;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.effect.MobEffect;
@@ -21,11 +29,14 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
 import net.minecraftforge.registries.ForgeRegistries;
+import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /** 自动进食食物选择与黑名单管理弹窗，使用独立主题与控制中心控件。 */
@@ -36,7 +47,11 @@ public final class AutoEatScreen extends ThemedPopupScreen {
 
     private enum Tab { FOOD, EFFECT }
 
-    private final AutoEatMode mode;
+    private final Screen parent;
+    private AutoEatMode mode;
+    private UiRect sidebar = UiRect.EMPTY;
+    private boolean onlyMarked;
+    private final Map<ResourceLocation, ItemStack> icons = new HashMap<>();
     private final Set<ResourceLocation> itemBlacklist, originalItemBlacklist, effectBlacklist, originalEffectBlacklist;
     private final Set<Integer> toggledThisDrag = new HashSet<>();
 
@@ -45,8 +60,7 @@ public final class AutoEatScreen extends ThemedPopupScreen {
     private int page, totalPages = 1;
     private UiRect search = UiRect.EMPTY;
     private UiRect grid = UiRect.EMPTY;
-    private int columns, rows, cellWidth, cellHeight, gap;
-    private int leftPos, topPos;
+    private int columns, rows, gap;
     private PlanFlatEditBox searchBox;
     private FlatButton foodTabBtn, effectTabBtn, prevBtn, nextBtn;
     private String lastFilterText = "";
@@ -55,8 +69,13 @@ public final class AutoEatScreen extends ThemedPopupScreen {
     private static List<ResourceLocation> cachedFoods, cachedEffects;
 
     public AutoEatScreen(AutoEatMode mode) {
-        super(Component.translatable("rsi.autoeat.btn.blacklist"), UiBackgroundTarget.AUTO_EAT, 264, 232);
+        this(mode, null);
+    }
+
+    public AutoEatScreen(AutoEatMode mode, Screen parent) {
+        super(Component.translatable("rsi.autoeat.btn.blacklist"), UiBackgroundTarget.AUTO_EAT, 550, 314);
         this.mode = mode;
+        this.parent = parent;
         originalItemBlacklist = new HashSet<>(ClientState.blacklistedItems);
         itemBlacklist = new HashSet<>(originalItemBlacklist);
         originalEffectBlacklist = new HashSet<>(ClientState.blacklistedEffects);
@@ -92,12 +111,16 @@ public final class AutoEatScreen extends ThemedPopupScreen {
         boolean initial = searchBox == null;
         dragging = false;
         toggledThisDrag.clear();
+        boolean wide = panel.w() >= 406 && panel.h() >= 222;
+        sidebar = wide ? new UiRect(panel.right() - 154, panel.y() + HEADER_H + 6, 142,
+                panel.h() - HEADER_H - FOOTER_H - 12) : UiRect.EMPTY;
+        int contentWidth = panel.w() - (wide ? 152 : 0);
         int contentTop = panel.y() + HEADER_H + 6;
         if (mode != AutoEatMode.STACK) {
-            int tabW = (panel.w() - 28) / 2;
+            int tabW = (contentWidth - 28) / 2;
             foodTabBtn = addRenderableWidget(new FlatButton(panel.x() + 12, contentTop, tabW, 18,
                     Component.translatable("rsi.autoeat.tab.food"), b -> switchTab(Tab.FOOD)));
-            effectTabBtn = addRenderableWidget(new FlatButton(panel.right() - 12 - tabW, contentTop, tabW, 18,
+            effectTabBtn = addRenderableWidget(new FlatButton(panel.x() + contentWidth - 12 - tabW, contentTop, tabW, 18,
                     Component.translatable("rsi.autoeat.tab.effects"), b -> switchTab(Tab.EFFECT)));
             contentTop += 23;
         } else {
@@ -105,10 +128,11 @@ public final class AutoEatScreen extends ThemedPopupScreen {
             effectTabBtn = null;
         }
 
-        search = new UiRect(panel.x() + 12, contentTop, panel.w() - 24, 18);
+        search = new UiRect(panel.x() + 12, contentTop, contentWidth - 24, 18);
         int gridY = search.bottom() + 5;
-        grid = new UiRect(panel.x() + 10, gridY, panel.w() - 20, panel.bottom() - FOOTER_H - 6 - gridY);
+        grid = new UiRect(search.x(), gridY, search.w(), panel.bottom() - FOOTER_H - 6 - gridY);
         layoutGrid();
+        if (!wide && onlyMarked) { onlyMarked = false; initial = true; }
         if (initial) applyFilter();
         else paginate(first);
 
@@ -124,6 +148,32 @@ public final class AutoEatScreen extends ThemedPopupScreen {
             }
         });
         addRenderableWidget(searchBox);
+
+        if (wide) {
+            int x = sidebar.x() + 7;
+            int y = sidebar.y() + 22;
+            int w = sidebar.w() - 14;
+            for (AutoEatMode choice : AutoEatMode.values()) {
+                addRenderableWidget(new FlatButton(x, y, w, 17, choice.displayName(),
+                        b -> chooseMode(choice)).style(mode == choice ? FlatButton.Style.SELECTED : FlatButton.Style.NORMAL));
+                y += 20;
+            }
+            addRenderableWidget(new FlatButton(x, y + 3, w, 17, Component.translatable(
+                    onlyMarked ? "rsi.autoeat.show_all" : "rsi.autoeat.only_marked"),
+                    b -> {
+                        onlyMarked = !onlyMarked;
+                        applyFilter();
+                        rebuildWidgets();
+                    }).style(onlyMarked ? FlatButton.Style.SELECTED : FlatButton.Style.NORMAL));
+            addRenderableWidget(new FlatButton(x, sidebar.bottom() - 25, w - 47, 18,
+                    Component.translatable("rsi.autoeat.btn.eat"), b -> {
+                saveBlacklist();
+                NetworkHandler.CHANNEL.sendToServer(new AutoEatPacket(mode, ClientState.selectedItems));
+            }).style(FlatButton.Style.SELECTED));
+            addRenderableWidget(new FlatButton(x + w - 43, sidebar.bottom() - 25, 43, 18,
+                    Component.translatable("rsi.autoeat.btn.stop"),
+                    b -> NetworkHandler.CHANNEL.sendToServer(new AutoEatStopPacket())));
+        }
 
         int btnY = panel.bottom() - FOOTER_H + 6;
         int actionW = Math.min(50, (panel.w() - 140) / 2);
@@ -142,6 +192,20 @@ public final class AutoEatScreen extends ThemedPopupScreen {
         updateButtonStates();
     }
 
+    private void chooseMode(AutoEatMode choice) {
+        if (mode == choice) return;
+        saveBlacklist();
+        ClientState.currentMode = choice;
+        NetworkHandler.CHANNEL.sendToServer(
+                new UpdateAutoEatPreferencesPacket(choice, ClientState.selectedItems));
+        mode = choice;
+        tab = Tab.FOOD;
+        onlyMarked = false;
+        lastFilterText = "";
+        searchBox = null;
+        rebuildWidgets();
+    }
+
     private void turnPage(int step) {
         int next = page + step;
         if (next < 0 || next >= totalPages || next == page) return;
@@ -153,7 +217,10 @@ public final class AutoEatScreen extends ThemedPopupScreen {
 
     @Override
     public boolean mouseScrolled(double mx, double my, double delta) {
-        if (themeButton.isWheelOpen() || !panel.contains(mx, my) || delta == 0) {
+        // 紧凑弹窗可能贴近窗口边缘，仅在内容区和页脚响应翻页。
+        // 标题栏、边框和独立模式控件不参与翻页。
+        if (themeButton.isWheelOpen() || !panel.contains(mx, my) || my < panel.y() + HEADER_H
+                || sidebar.contains(mx, my) || delta == 0) {
             return super.mouseScrolled(mx, my, delta);
         }
         turnPage(delta > 0 ? -1 : 1);
@@ -163,10 +230,12 @@ public final class AutoEatScreen extends ThemedPopupScreen {
     private void switchTab(Tab next) {
         if (mode == AutoEatMode.STACK || tab == next) return;
         tab = next;
+        onlyMarked = false;
         layoutGrid();
         lastFilterText = "";
         searchBox.setValue("");
         applyFilter();
+        if (!sidebar.isEmpty()) rebuildWidgets();
     }
 
     private void updateButtonStates() {
@@ -184,12 +253,13 @@ public final class AutoEatScreen extends ThemedPopupScreen {
         String query = lastFilterText.trim().toLowerCase(Locale.ROOT);
         filteredEntries = new ArrayList<>();
         for (ResourceLocation k : allEntries(tab)) {
+            if (onlyMarked && !marks().contains(k)) continue;
             if (query.isEmpty() || UiTextMatch.matchesTerm(k.toString(), query)
                     || UiTextMatch.matchesTerm(displayName(k), query)) {
                 filteredEntries.add(k);
             }
         }
-        Set<ResourceLocation> bl = activeBlacklist();
+        Set<ResourceLocation> bl = marks();
         filteredEntries.sort((a, b) -> {
             int cmp = Boolean.compare(bl.contains(b), bl.contains(a));
             return cmp != 0 ? cmp : displayName(a).compareToIgnoreCase(displayName(b));
@@ -213,6 +283,10 @@ public final class AutoEatScreen extends ThemedPopupScreen {
         return effect == null ? key.toString() : effect.getDisplayName().getString();
     }
 
+    private Set<ResourceLocation> marks() {
+        return mode == AutoEatMode.STACK ? ClientState.selectedItems : activeBlacklist();
+    }
+
     private Set<ResourceLocation> activeBlacklist() {
         return tab == Tab.FOOD ? itemBlacklist : effectBlacklist;
     }
@@ -228,6 +302,7 @@ public final class AutoEatScreen extends ThemedPopupScreen {
             if (select) activeBlacklist().addAll(visible);
             else activeBlacklist().removeAll(visible);
         }
+        if (onlyMarked) applyFilter();
     }
 
     @Override
@@ -239,11 +314,23 @@ public final class AutoEatScreen extends ThemedPopupScreen {
     protected void renderPopup(GuiGraphics g, int mx, int my, float partialTick) {
         renderHeader(g, titleText(), (page + 1) + " / " + totalPages);
         searchBox.setTextColor(Color.TEXT.value());
-        PlanUiDraw.well(g, search.x(), search.y(), search.w(), search.h());
-        if (searchBox.isFocused()) {
-            g.renderOutline(search.x(), search.y(), search.w(), search.h(), Color.ACTIVE_BORDER.value());
+        PlanSurface.button(g, search.x(), search.y(), search.w(), search.h(), Color.SURFACE.value(),
+                searchBox.isFocused() ? Color.ACTIVE_BORDER.value() : Color.BORDER.value());
+        if (!sidebar.isEmpty()) {
+            PlanSurface.button(g, sidebar.x(), sidebar.y(), sidebar.w(), sidebar.h(),
+                    Color.SURFACE.value(), Color.BORDER.value());
+            PlanControlIcon.SLIDERS.paint(g, sidebar.x() + 12, sidebar.y() + 11, 11, Color.ACCENT.value());
+            g.drawString(font, Component.translatable("rsi.autoeat.btn.mode", mode.displayName()),
+                    sidebar.x() + 23, sidebar.y() + 7, Color.TEXT.value(), false);
+            if (sidebar.h() >= 150) {
+                String count = marks().size() + " / " + allEntries(tab).size();
+                g.drawString(font, count, sidebar.x() + 8, sidebar.y() + 109, Color.MUTED.value(), false);
+                int bar = (sidebar.w() - 16) * Math.min(marks().size(), allEntries(tab).size())
+                        / Math.max(1, allEntries(tab).size());
+                g.fill(sidebar.x() + 8, sidebar.y() + 121, sidebar.right() - 8, sidebar.y() + 123, Color.BORDER.value());
+                if (bar > 0) g.fill(sidebar.x() + 8, sidebar.y() + 121, sidebar.x() + 8 + bar, sidebar.y() + 123, Color.ACCENT.value());
+            }
         }
-        PlanUiDraw.well(g, grid.x(), grid.y(), grid.w(), grid.h());
         renderWidgets(g, mx, my, partialTick);
 
         int start = page * entriesPerPage();
@@ -260,20 +347,16 @@ public final class AutoEatScreen extends ThemedPopupScreen {
                 int rim = sel ? Color.ACCENT.value()
                         : bl ? Color.ERROR.value()
                         : hov ? Color.ACTIVE_BORDER.value() : 0;
-                PlanUiDraw.slot(g, sx, sy, ew, eh, rim);
-                if (sel) {
-                    g.fill(sx + 1, sy + 1, sx + ew - 1, sy + eh - 1,
-                            PlanUiDraw.withAlpha(Color.ACCENT.value(), hov ? 0x58 : 0x38));
-                } else if (bl) {
-                    g.fill(sx + 1, sy + 1, sx + ew - 1, sy + eh - 1,
-                            PlanUiDraw.withAlpha(Color.ERROR.value(), hov ? 0x64 : 0x44));
-                } else if (hov) {
-                    g.fill(sx + 1, sy + 1, sx + ew - 1, sy + eh - 1, Color.HOVER_OVERLAY.value());
-                }
-                Item item = ForgeRegistries.ITEMS.getValue(key);
-                if (item != null) g.renderItem(new ItemStack(item), sx + 1, sy + 1);
+                int fill = sel ? Color.ACTIVE_BORDER.value() : bl ? Color.ERROR_SURFACE.value()
+                        : hov ? Color.HOVER.value() : Color.SURFACE.value();
+                PlanSurface.button(g, sx, sy, ew, eh, fill, rim == 0 ? Color.BORDER.value() : rim);
+                ItemStack icon = icons.computeIfAbsent(key, k -> {
+                    Item item = ForgeRegistries.ITEMS.getValue(k);
+                    return item == null ? ItemStack.EMPTY : new ItemStack(item);
+                });
+                g.renderItem(icon, sx + (ew - 16) / 2, sy + (eh - 16) / 2);
                 if (bl && mode != AutoEatMode.STACK) {
-                    g.fill(sx + 1, sy + 1, sx + ew - 1, sy + eh - 1,
+                    g.fill(sx + 1, sy + 1, sx + ew - 1, sy + eh - 1, UiDepth.ABOVE_ITEMS,
                             PlanUiDraw.withAlpha(Color.ERROR.value(), 0x3A));
                 }
             } else {
@@ -281,8 +364,7 @@ public final class AutoEatScreen extends ThemedPopupScreen {
                         : hov ? Color.HOVER.value() : Color.SURFACE.value();
                 int border = bl ? Color.ERROR.value()
                         : hov ? Color.ACTIVE_BORDER.value() : Color.BORDER.value();
-                int stripe = bl ? Color.ERROR.value() : 0;
-                PlanUiDraw.card(g, sx, sy, ew, eh, fill, border, stripe);
+                PlanSurface.button(g, sx, sy, ew, eh, fill, border);
                 MobEffect e = ForgeRegistries.MOB_EFFECTS.getValue(key);
                 if (e != null) g.blit(sx + 4, sy + 2, 0, 17, 17, minecraft.getMobEffectTextures().get(e));
                 int textY = PlanUiDraw.textCenterY(font, sy, eh);
@@ -332,6 +414,7 @@ public final class AutoEatScreen extends ThemedPopupScreen {
         ResourceLocation key = filteredEntries.get(idx);
         if (mode == AutoEatMode.STACK) {
             ClientState.toggleSelectedItem(key);
+            if (onlyMarked) applyFilter();
         } else {
             Set<ResourceLocation> bl = activeBlacklist();
             dragAdd = !bl.remove(key);
@@ -363,13 +446,51 @@ public final class AutoEatScreen extends ThemedPopupScreen {
         if (button == 0 && dragging) {
             dragging = false;
             toggledThisDrag.clear();
+            if (onlyMarked) applyFilter();
             return true;
         }
         return super.mouseReleased(mx, my, button);
     }
 
     @Override
+    public boolean keyPressed(int key, int scan, int mods) {
+        if (!themeButton.isWheelOpen()) {
+            if (key == GLFW.GLFW_KEY_SLASH && !searchBox.isFocused()) {
+                setFocused(searchBox);
+                skipSlash = true;
+                return true;
+            }
+            if (key == GLFW.GLFW_KEY_ESCAPE && !searchBox.getValue().isEmpty()) {
+                searchBox.setValue("");
+                return true;
+            }
+        }
+        return super.keyPressed(key, scan, mods);
+    }
+
+    private boolean skipSlash;
+
+    @Override
+    public boolean charTyped(char chr, int modifiers) {
+        boolean skip = skipSlash;
+        skipSlash = false;
+        return skip && chr == '/' || super.charTyped(chr, modifiers);
+    }
+
+    @Override
+    protected void closeWindow() {
+        saveBlacklist();
+        CloseToGame.close(minecraft);
+    }
+
+    @Override
     public void onClose() {
+        saveBlacklist();
+        if (parent == null) super.onClose();
+        else minecraft.setScreen(parent);
+    }
+
+    private void saveBlacklist() {
         if (mode != AutoEatMode.STACK) {
             ClientState.blacklistedItems.clear();
             ClientState.blacklistedItems.addAll(itemBlacklist);
@@ -378,26 +499,33 @@ public final class AutoEatScreen extends ThemedPopupScreen {
             if (!itemBlacklist.equals(originalItemBlacklist)
                     || !effectBlacklist.equals(originalEffectBlacklist)) {
                 NetworkHandler.CHANNEL.sendToServer(new UpdateBlacklistPacket(itemBlacklist, effectBlacklist));
+                originalItemBlacklist.clear();
+                originalItemBlacklist.addAll(itemBlacklist);
+                originalEffectBlacklist.clear();
+                originalEffectBlacklist.addAll(effectBlacklist);
             }
         }
-        super.onClose();
     }
 
     private void layoutGrid() {
         boolean food = tab == Tab.FOOD;
-        gap = food ? 0 : EFFECT_GAP;
-        columns = food ? Math.max(1, Math.min(COLS, (grid.w() - 8) / SLOT_SIZE)) : EFFECT_COLS;
-        cellWidth = food ? SLOT_SIZE : Math.min(EFFECT_W, (grid.w() - 8 - gap) / columns);
-        cellHeight = food ? SLOT_SIZE : EFFECT_H;
-        int fits = (grid.h() - 8 + gap) / (cellHeight + gap);
-        rows = Math.max(0, Math.min(food ? ROWS : EFFECT_ROWS, fits));
-        leftPos = grid.x() + (grid.w() - columns * (cellWidth + gap) + gap) / 2;
-        topPos = grid.y() + (grid.h() - rows * (cellHeight + gap) + gap) / 2;
+        boolean spacious = grid.w() >= 240 && grid.h() >= 112;
+        gap = food ? (spacious ? 3 : 0) : EFFECT_GAP;
+        int pitch = food ? (spacious ? 27 : SLOT_SIZE) : 118;
+        columns = spacious ? Math.max(food ? 1 : 2, (grid.w() + gap) / pitch)
+                : food ? Math.max(1, Math.min(COLS, grid.w() / SLOT_SIZE)) : EFFECT_COLS;
+        int height = food ? (spacious ? Math.min(28, (grid.w() + gap) / columns - gap) : SLOT_SIZE) : EFFECT_H;
+        int fits = (grid.h() + gap) / (height + gap);
+        rows = Math.max(0, spacious ? fits : Math.min(food ? ROWS : EFFECT_ROWS, fits));
     }
 
     private UiRect cellAt(int local) {
-        return new UiRect(leftPos + (local % columns) * (cellWidth + gap),
-                topPos + (local / columns) * (cellHeight + gap), cellWidth, cellHeight);
+        // 将取整余量分摊到各格，使两端与搜索框对齐。
+        int col = local % columns, row = local / columns;
+        int w = grid.w() + gap, h = grid.h() + gap;
+        int x = col * w / columns, y = row * h / rows;
+        return new UiRect(grid.x() + x, grid.y() + y,
+                (col + 1) * w / columns - gap - x, (row + 1) * h / rows - gap - y);
     }
 
     private int slotAt(double mx, double my) {

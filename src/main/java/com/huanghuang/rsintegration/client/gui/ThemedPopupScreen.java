@@ -70,6 +70,7 @@ public abstract class ThemedPopupScreen extends Screen {
             // 控件使用原版 GUI 坐标，同一弹窗共用一个绘制批次。
             if (popupGraphics == null || !popupGraphics.matches(graphics, 1, width, height)) {
                 popupGraphics = new PlanGraphics(graphics, 1, width, height);
+                if (target == UiBackgroundTarget.AUTO_EAT) popupGraphics.useSquareCorners();
             }
             popupGraphics.draw(graphics, g -> renderPanel(g, mouseX, mouseY, partialTick));
         });

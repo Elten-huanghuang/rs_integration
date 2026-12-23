@@ -42,8 +42,6 @@ import java.util.IdentityHashMap;
 
 final class MachineCenterPainter {
 
-    private static final float SECONDARY = .84f;
-
     private final MachineCenterLayout layout;
 
     private final Font font;
@@ -55,8 +53,6 @@ final class MachineCenterPainter {
     private final String auto = label("tag.auto");
 
     private final String blocked = label("tag.blocked");
-
-    private final String open = label("tag.gui");
 
     private final String starred = label("saved");
 
@@ -144,25 +140,23 @@ final class MachineCenterPainter {
 
         String dim = dimLabel;
 
-        int limit = Math.max(20, Math.min(space / 2, space - scaledWidth(pos) - 5));
+        int limit = Math.max(20, Math.min(space / 2, space - font.width(pos) - 5));
 
         dim = fitSmall(dim, limit);
 
-        int offset = scaledWidth(dim) + 5;
+        int offset = font.width(dim) + 5;
 
         status = fitSmall(status, layout.tileWidth() - layout.textX(0) - (favorites ? 8 : 23));
 
         return new Tile(name, MachineTabRenderer.resolveIcon(info), dim, fitSmall(pos, space - offset),
 
-                offset, disabled, favorite, MachineEntryPolicy.isSelectable(info), canEdit, status, scaledWidth(status));
+                offset, disabled, favorite, MachineEntryPolicy.isSelectable(info), canEdit, status, font.width(status));
 
     }
 
-    private int scaledWidth(String value) { return (int) Math.ceil(font.width(value) * SECONDARY); }
-
     private String fitSmall(String value, int max) {
 
-        return PlanWorkspaceChrome.fitText(font, value, Math.max(1, (int) (max / SECONDARY)));
+        return PlanWorkspaceChrome.fitText(font, value, Math.max(1, max));
 
     }
 
@@ -244,11 +238,11 @@ final class MachineCenterPainter {
 
             boolean over = hover && overToggle(info, x, y, mx, my);
 
-            if (over) PlanSurface.button(g, tx - 2, sy - 7, tile.statusWidth + 19, 14, PlanUiDraw.withAlpha(tone, 0x1c), 0);
+            if (over) PlanSurface.button(g, tx - 2, sy - 7, tile.statusWidth + 19, 14, Color.BACKGROUND.value(), tone);
 
-            PlanControlIcon.SWITCH_TRACK.paint(g, tx + 7, sy, 14, PlanUiDraw.withAlpha(tone, over ? 0x80 : 0x49));
+            PlanSurface.button(g, tx, sy - 5, 11, 11, Color.BACKGROUND.value(), tone);
 
-            PlanControlIcon.DISC.paint(g, tx + (tile.blocked ? 4 : 10), sy, 5, tone);
+            if (!tile.blocked) PlanControlIcon.CHECK.paint(g, tx + 5, sy, 8, tone);
 
             small(g, tile.status, tx + 16, sy, tone);
 
@@ -260,13 +254,9 @@ final class MachineCenterPainter {
 
             PlanControlIcon.HUD.paint(g, guiX + 4, sy, 8, Color.ACCENT.value());
 
-            if (guiX + 11 + scaledWidth(open) <= x + w - 5) small(g, open, guiX + 11, sy, Color.ACCENT.value());
-
         }
 
         int line = layout.separator(y);
-
-        PlanSurface.line(g, x + 7, line, x + w - 7, line, Color.BORDER.value());
 
         int cy = (line + y + h) / 2;
 
@@ -290,15 +280,7 @@ final class MachineCenterPainter {
 
     private void small(GuiGraphics g, String text, int x, int cy, int color) {
 
-        g.pose().pushPose();
-
-        g.pose().translate(x, cy - 3.5f, 0);
-
-        g.pose().scale(SECONDARY, SECONDARY, 1f);
-
-        g.drawString(font, text, 0, 0, color, false);
-
-        g.pose().popPose();
+        g.drawString(font, text, x, cy - (font.lineHeight - 1) / 2, color, false);
 
     }
 

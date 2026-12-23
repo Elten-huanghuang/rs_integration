@@ -7,6 +7,7 @@ import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.config.PlanUiConfig;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.ui.PlanControlIcon;
+import com.huanghuang.rsintegration.crafting.ui.PlanGraphics;
 import com.huanghuang.rsintegration.crafting.ui.PlanMoonArt;
 import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
 import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
@@ -17,7 +18,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 
-/** 独立页和嵌入页共用的月夜主题外框。 */
+/** 独立页和嵌入页共用的主题外框。 */
 final class CenterLook {
     private CenterLook() {}
 
@@ -30,7 +31,8 @@ final class CenterLook {
                       int header, int footer, UiBackgroundTarget target) {
         boolean custom = UiBackgroundRenderer.hasWindowBackground(target);
         PlanSurface.frame(g, x, y, w, h, custom ? PlanUiDraw.withAlpha(Color.HEADER.value(), 0x9a) : Color.HEADER.value(), 0);
-        int inset = !custom && CraftingUiTheme.current() == CraftingUiTheme.CLASSIC ? 3 : 1;
+        int inset = !custom && CraftingUiTheme.current() == CraftingUiTheme.CLASSIC
+                && !(g instanceof PlanGraphics pg && pg.squareCorners()) ? 3 : 1;
         int top = y + header, bottom = y + h - footer;
         if (!custom && PlanUiConfig.renderingMoonlight() && !PlanUiConfig.reduceEffects()) {
             PlanMoonArt.canvas(g, x + 1, top, w - 2, bottom - top);
@@ -71,7 +73,7 @@ final class CenterLook {
                                        boolean navigation) {
         int x = tab.getX(), y = tab.getY(), w = tab.getWidth(), h = tab.getHeight();
         int mid = y + h / 2;
-        // Standalone controls have no page edge to join. Keep both rows on a fixed baseline.
+        // 独立控件没有可衔接的页面边缘，两排控件使用固定基线。
         boolean dark = navigation && selected;
         if (dark) {
             PlanSurface.nativeButton(g, x, y, w, h, hover, tab.active);
@@ -138,7 +140,8 @@ final class CenterLook {
     }
 
     private static void badge(GuiGraphics g, Font f, String text, int x, int mid, int w, int ink) {
-        PlanSurface.button(g, x, mid - 6, w, 12, PlanUiDraw.withAlpha(ink, 0x24), 0);
+        // 固定文字底板，避免状态色半透明叠在选中底色上后失去对比。
+        PlanSurface.button(g, x, mid - 6, w, 12, Color.BACKGROUND.value() | 0xFF000000, Color.BORDER.value());
         g.drawString(f, text, x + (w - f.width(text)) / 2, mid - 4, ink, false);
     }
 
@@ -180,6 +183,9 @@ final class CenterLook {
         int start = x + Math.max(1, (width - f.width(label) - reserve - bw) / 2);
         if (toggle && CraftingUiTheme.current() == CraftingUiTheme.CLASSIC) {
             ClassicCheckbox.draw(g, start + 9, mid, toggleValue, button.active, hover);
+        } else if (toggle && g instanceof PlanGraphics pg && pg.squareCorners()) {
+            PlanSurface.button(g, start + 3, mid - 6, 12, 12, Color.BACKGROUND.value(), ink);
+            if (toggleValue) PlanControlIcon.CHECK.paint(g, start + 9, mid, 10, ink);
         } else if (toggle) {
             PlanControlIcon.SWITCH_TRACK.paint(g, start + 9, mid, 18,
                     toggleValue ? Color.PRIMARY.value() : Color.DISABLED.value());

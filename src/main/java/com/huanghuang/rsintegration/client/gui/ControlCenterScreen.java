@@ -120,6 +120,7 @@ public abstract class ControlCenterScreen extends Screen implements CraftingPane
         }
         if (canvas == null || !canvas.matches(g, ratio, viewportWidth, viewportHeight)) {
             canvas = new PlanGraphics(g, ratio, viewportWidth, viewportHeight);
+            canvas.useSquareCorners();
         }
         int x = canvas.hover(mx, true), y = canvas.hover(my, false);
         PlanUiConfig.withCenterColors(() -> canvas.draw(g, scaled -> {

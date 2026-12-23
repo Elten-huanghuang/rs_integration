@@ -31,7 +31,8 @@ public final class PlanSurface {
     }
 
     public static void card(GuiGraphics g, int x, int y, int w, int h, int fill, int stroke, boolean glow) {
-        if (g instanceof PlanGraphics && !PlanUiConfig.reduceEffects() && !CraftingUiTheme.current().isLightTheme()) {
+        if (g instanceof PlanGraphics pg && !pg.squareCorners()
+                && !PlanUiConfig.reduceEffects() && !CraftingUiTheme.current().isLightTheme()) {
             slice(g, x, glow ? y : y + 2, w, h, 1, 2, glow ? (PlanUiConfig.Color.ACCENT.value() & 0xFFFFFF) | 0x30000000 : PlanUiConfig.Color.SHADOW.value());
         }
         paint(g, x, y, w, h, fill, stroke, 1, glow);
@@ -155,6 +156,12 @@ public final class PlanSurface {
 
     private static void paint(GuiGraphics g, int x, int y, int w, int h, int fill, int stroke, int col, boolean focus) {
         if (w <= 0 || h <= 0) return;
+        if (g instanceof PlanGraphics pg && pg.squareCorners()) {
+            if (fill >>> 24 != 0) g.fill(x, y, x + w, y + h, fill);
+            if (stroke >>> 24 != 0) g.renderOutline(x, y, w, h, stroke);
+            g.bufferSource().endLastBatch();
+            return;
+        }
         if (CraftingUiTheme.current() == CraftingUiTheme.CLASSIC) {
             pixelSurface(g, x, y, w, h, fill, stroke, col);
             return;

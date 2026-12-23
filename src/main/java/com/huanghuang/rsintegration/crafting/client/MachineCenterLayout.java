@@ -24,7 +24,7 @@ record MachineCenterLayout(UiRect toolbar, UiRect search, UiRect grid, UiRect mo
         int gridH = frame.bottom() - footer - gridY - (compact ? 5 : 9);
         int cols = Math.max(1, Math.min(4, (gridW + gap) / (137 + gap)));
         int tileW = (gridW - (cols - 1) * gap) / cols;
-        int cardHeight = Math.min(82, Math.max(60, (gridH - 2 * gap) / 3));
+        int cardHeight = Math.min(68, Math.max(60, (gridH - 2 * gap) / 3));
         int fy = frame.bottom() - footer + (footer - 20) / 2;
         UiRect back = new UiRect(frame.right() - pad - 54, fy, 54, 20);
         UiRect mode = new UiRect(back.x() - 82, fy, 77, 20);
