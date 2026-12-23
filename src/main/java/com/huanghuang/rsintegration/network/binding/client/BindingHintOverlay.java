@@ -56,7 +56,7 @@ public final class BindingHintOverlay {
         if (block instanceof ResonantMagicBlockMarker) return;
         if (CauldronAccess.isTarget(block)) {
             if (RSIntegrationConfig.isGoetyCauldronEnabled()) {
-                SceneHud.hint(event.getGuiGraphics(), SceneHud.icon(block), held, Component.translatable("gui.rs_integration.cauldron_hint.open"), Color.READY.value());
+                SceneHud.hint(event.getGuiGraphics(), SceneHud.icon(block), Component.translatable("gui.rs_integration.cauldron_hint.open"), Color.READY.value());
             }
             return;
         }
@@ -71,7 +71,7 @@ public final class BindingHintOverlay {
             Component text = Component.translatable(bdTerminal
                     ? "gui.rs_integration.spawner_hint.open_alt"
                     : "gui.rs_integration.spawner_hint.open");
-            SceneHud.hint(event.getGuiGraphics(), SceneHud.icon(block), held, text, Color.READY.value());
+            SceneHud.hint(event.getGuiGraphics(), SceneHud.icon(block), text, Color.READY.value());
             return;
         }
 
@@ -103,7 +103,13 @@ public final class BindingHintOverlay {
             lastIconTarget = target.immutable();
             lastIconBlock = root;
         }
-        SceneHud.bindingHint(event.getGuiGraphics(), targetEntry != null);
+        var itemId = ForgeRegistries.ITEMS.getKey(held.getItem());
+        boolean bdTerminal = itemId != null
+                && ModIds.BEYOND_DIMENSIONS.equals(itemId.getNamespace())
+                && ModIds.BEYOND_DIMENSIONS_TERMINAL_ITEM_PATH.equals(itemId.getPath());
+        Component gesture = bdTerminal ? Component.keybind("key.rsi.bind_machine")
+                : Component.translatable("gui.rs_integration.binding_hint.gesture");
+        SceneHud.bindingHint(event.getGuiGraphics(), displayIcon(root, block, targetEntry), targetEntry != null, gesture);
     }
 
     static ItemStack displayIcon(Block root, Block part, BindingStorage.BindingEntry entry) {

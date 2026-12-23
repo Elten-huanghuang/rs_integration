@@ -1,7 +1,6 @@
 package com.huanghuang.rsintegration.client.ui;
 
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
-import com.huanghuang.rsintegration.crafting.ui.PlanControlIcon;
 import com.huanghuang.rsintegration.crafting.ui.PlanGraphics;
 import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
 import com.huanghuang.rsintegration.util.SharedText;
@@ -123,48 +122,30 @@ public final class SceneHud {
         y += 10;
     }
 
-    public static void bindingHint(GuiGraphics graphics, boolean bound) {
+    public static void bindingHint(GuiGraphics graphics, ItemStack block, boolean bound, Component gesture) {
         String key = bound ? "gui.rs_integration.binding_hint.bound" : "gui.rs_integration.binding_hint.unbound";
         String state = tr(key);
-        int textWidth = Minecraft.getInstance().font.width(state);
         int color = bound ? Color.READY.value() : Color.WARNING.value();
-        panel(graphics, 25, Position.PROMPT, textWidth + 35, h -> {
-            (bound ? PlanControlIcon.CIRCLE_CHECK : PlanControlIcon.ALERT)
-                    .paint(h.g, h.x + 5, h.y + 4, 10, color);
-            h.text(state, 15, 0, textWidth, color);
-        });
+        String action = tr(bound ? "gui.rs_integration.binding_hint.unbind_action"
+                : "gui.rs_integration.binding_hint.bind_action", gesture);
+        terminalPrompt(graphics, block, state, action, color);
     }
 
-    public static void hint(GuiGraphics graphics, ItemStack block, ItemStack held, Component action, int color) {
-        terminalPrompt(graphics, block, held, action.getString(), color, null);
-    }
-
-    /** 状态在首行，机器和终端名称保留，操作提示降为次要文字。 */
-    private static void terminalPrompt(GuiGraphics graphics, ItemStack block, ItemStack held, String message,
-                                       int color, PlanControlIcon symbol) {
+    public static void hint(GuiGraphics graphics, ItemStack block, Component hint, int color) {
+        String message = hint.getString();
         int split = message.indexOf("§7");
         String state = split < 0 ? message : message.substring(0, split).trim();
         String action = split < 0 ? "" : message.substring(split + 2).trim();
+        terminalPrompt(graphics, block, state, action, color);
+    }
+
+    /** 方块图标配合两行提示，只保留当前状态和可执行操作。 */
+    private static void terminalPrompt(GuiGraphics graphics, ItemStack block, String state, String action, int color) {
         panel(graphics, 39, Position.PROMPT, h -> {
             if (!block.isEmpty()) h.g.renderItem(block, h.x, h.y + 3);
             int inset = block.isEmpty() ? 0 : 21;
-            int start = inset;
-            if (symbol != null) {
-                symbol.paint(h.g, h.x + start + 5, h.y + 5, 10, color);
-                start += 13;
-            }
-            h.text(state, start, 0, INNER - start, color);
-            int itemX = start + h.font.width(state) + 8;
-            if (symbol != null && !block.isEmpty() && itemX + 16 <= INNER) {
-                h.text(block.getHoverName().getString(), itemX, 0, INNER - itemX, Color.TEXT.value());
-            }
+            h.text(state, inset, 0, INNER - inset, color);
             if (!action.isEmpty()) h.text(action, inset, 13, INNER - inset, Color.MUTED.value());
-            int room = INNER - inset - h.font.width(action) - 8;
-            if (!held.isEmpty() && room >= 18) {
-                String name = held.getHoverName().getString();
-                int width = h.font.width(name);
-                if (width > 0 && width <= room) h.text(name, INNER - width, 13, width, Color.MUTED.value());
-            }
         });
     }
 
