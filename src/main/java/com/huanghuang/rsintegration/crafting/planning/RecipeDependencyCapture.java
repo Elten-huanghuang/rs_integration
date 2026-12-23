@@ -240,8 +240,9 @@ public final class RecipeDependencyCapture {
         } else if (outputNodes.hasNext()) {
             var node = outputNodes.next();
             if (frozenBuckets != null) {
-                addOutput(output, node);
-                selectedById.putIfAbsent(node.recipeId(), node);
+                var selected = replaceInputs(node);
+                addOutput(output, selected);
+                selectedById.putIfAbsent(node.recipeId(), selected);
             } else if (visitedRecipes.containsKey(node.recipeId())
                     && (dynamicRoot == null || !targetId.equals(node.recipeId()))) {
                 var selected = replaceInputs(node);
@@ -253,8 +254,9 @@ public final class RecipeDependencyCapture {
             outputNodes = graph.recipesByOutput().getOrDefault(output, List.of()).iterator();
         } else if (frozenBuckets == null) {
             if (dynamicRoot != null) {
-                addOutput(dynamicRoot.output(), dynamicRoot);
-                selectedById.put(targetId, dynamicRoot);
+                var root = replaceInputs(dynamicRoot);
+                addOutput(root.output(), root);
+                selectedById.put(targetId, root);
             }
             frozenBuckets = captured.entrySet().iterator();
         } else if (frozenBuckets.hasNext()) {

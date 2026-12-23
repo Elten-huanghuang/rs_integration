@@ -12,7 +12,10 @@ import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.recipe.ops.DirectMaterialAllocator;
 import com.huanghuang.rsintegration.crafting.planning.DynamicTargetRecipeProvider;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.NbtMatchMode;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.ResourceKind;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
 import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
@@ -21,6 +24,7 @@ import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.util.ModIds;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
@@ -98,37 +102,36 @@ public final class CraftPlanningGraphSupport {
         Set<ResourceLocation> unsupported = new HashSet<>();
         ImmutableRecipeGraph contextual =
                 ImmutableRecipeGraphProjector.captureContextualDependencies(
-                        graph, targetRecipeId, node -> {
-                            if (!hasContextualInputs(node)) return null;
-                            Recipe<?> recipe = CraftRecipeResolver.resolve(
-                                    player.serverLevel(), node.recipeId());
-                            if (recipe == null) return null;
-                            List<IngredientSpec> declared =
-                                    CraftIngredientPlanMath.extractSingleOperationRecursiveIngredientSpecs(recipe);
-                            if (declared == null || declared.isEmpty()) return null;
-                            List<IngredientSpec> current =
-                                    RecipeIngredients.applyPlanningIngredientContext(
-                                            recipe, player, declared,
-                                            inferMode && node.recipeId().equals(targetRecipeId));
-                            if (current == null || current.equals(declared)) return null;
-                            List<ImmutableRecipeGraph.IngredientRef> inputs = new ArrayList<>();
-                            for (IngredientSpec spec : current) {
-                                if (spec.isEmpty()) continue;
-                                ImmutableRecipeGraph.IngredientRef input =
-                                        ImmutableRecipeGraphProjector.projectIngredient(spec);
-                                if (input == null) {
-                                    unsupported.add(node.recipeId());
-                                    return null;
-                                }
-                                inputs.add(input);
-                            }
-                            return List.copyOf(inputs);
-                        });
+                        graph, targetRecipeId, node -> contextualInputs(player, node,
+                                inferMode && node.recipeId().equals(targetRecipeId), unsupported));
         BindingAwareGraph filtered = bindingAwareGraph(player, contextual, targetRecipeId, preview,
                 skipRootResolution);
         boolean requiresTyped = unsupported.stream()
                 .anyMatch(filtered.graph().recipesById()::containsKey);
         return filtered.withGraph(filtered.graph(), requiresTyped);
+    }
+
+    @Nullable
+    static List<IngredientRef> contextualInputs(ServerPlayer player, RecipeNode node,
+            boolean inferMode, Set<ResourceLocation> unsupported) {
+        if (!hasContextualInputs(node)) return null;
+        Recipe<?> recipe = CraftRecipeResolver.resolve(player.serverLevel(), node.recipeId());
+        if (recipe == null) return null;
+        var declared = CraftIngredientPlanMath.extractSingleOperationRecursiveIngredientSpecs(recipe);
+        if (declared == null || declared.isEmpty()) return null;
+        var current = RecipeIngredients.applyPlanningIngredientContext(recipe, player, declared, inferMode);
+        if (current == null || current.equals(declared)) return null;
+        List<IngredientRef> inputs = new ArrayList<>();
+        for (IngredientSpec spec : current) {
+            if (spec.isEmpty()) continue;
+            var input = ImmutableRecipeGraphProjector.projectIngredient(spec);
+            if (input == null) {
+                unsupported.add(node.recipeId());
+                return null;
+            }
+            inputs.add(input);
+        }
+        return List.copyOf(inputs);
     }
 
     public static BindingAwareGraph bindingAwareGraph(
@@ -277,66 +280,44 @@ public final class CraftPlanningGraphSupport {
         return graph;
     }
 
-    public static BindingAwareGraph captureSlotTarget(
-            ServerPlayer player, Recipe<?> recipe, List<ScaledIngredientSpec> specs, int repeatCount,
-            boolean inferMode, boolean allowDependencies, Map<String, ItemStack> locks,
-            @Nullable ItemStack selectedOutput, Map<StackKey, Long> available) {
-        return captureSlotTarget(player, recipe, specs, repeatCount, inferMode, allowDependencies,
-                locks, selectedOutput, available, false);
+    /** 只省略已满足的上游目录，根节点仍须通过机器绑定和正式规划。 */
+    static boolean coveredByPlainStock(RecipeNode root, int repeatCount, Map<StackKey, Long> available) {
+        if (repeatCount < 1 || root.inputs().isEmpty() || hasContextualInputs(root)
+                || root.hasInputTransitions() || root.outputNbtCopy() != null || root.hasFluidOutputs()
+                || !root.magicCosts().isEmpty() || root.guaranteedOutputs().size() != 1) return false;
+        Set<ResourceLocation> seen = new HashSet<>();
+        for (var input : root.inputs()) {
+            if (input.role() != DemandRole.CONSUMED || input.alternatives().size() != 1
+                    || input.modeAt(0) != NbtMatchMode.ANY) return false;
+            var material = input.alternatives().get(0);
+            if (material.kind() != ResourceKind.ITEM || !material.nbt().isEmpty()
+                    || material.runtimeNbt() || material.constrainedNbt()
+                    || material.itemId().equals(root.output().itemId()) || !seen.add(material.itemId())) return false;
+            var item = BuiltInRegistries.ITEM.getOptional(material.itemId()).orElse(null);
+            if (item == null || available.getOrDefault(StackKey.plain(item), 0L) / repeatCount < input.count()) {
+                return false;
+            }
+        }
+        return true;
     }
 
-    public static BindingAwareGraph captureSlotTarget(
-            ServerPlayer player, Recipe<?> recipe, List<ScaledIngredientSpec> specs, int repeatCount,
-            boolean inferMode, boolean allowDependencies, Map<String, ItemStack> locks,
-            @Nullable ItemStack selectedOutput, Map<StackKey, Long> available, boolean preview) {
-        var graph = ImmutableRecipeGraphProjector.capture(player.serverLevel());
-        var indexed = graph.recipesById().get(recipe.getId());
-        var handler = ModRecipeHandlers.claimFor(recipe).winner();
-        if (indexed == null || handler == null) return new BindingAwareGraph(
-                new ImmutableRecipeGraph(Map.of()), Set.of(), false);
-        var budget = new DynamicTargetRecipeProvider.CaptureBudget();
-        var lookup = allowDependencies ? stockDependencyLookup(player, available, budget, preview) : null;
-        if (handler.requiresFrozenPlanningRoot(recipe, selectedOutput)) {
-            if (selectedOutput != null && !selectedOutput.isEmpty()) {
-                var output = ImmutableRecipeGraphProjector.material(selectedOutput, true);
-                indexed = graph.recipesByOutput().getOrDefault(output, List.of()).stream()
-                        .filter(node -> node.recipeId().equals(recipe.getId())).findFirst()
-                        .orElseThrow(UnsupportedSlotInput::new);
-            }
-            if (!allowDependencies) graph = new ImmutableRecipeGraph(Map.of());
-            var selected = ImmutableRecipeGraphProjector.captureDynamicTarget(
-                    graph, indexed, List.of(), budget, lookup);
-            var scoped = scopedBindingAwareGraph(
-                    player, selected, recipe.getId(), inferMode, preview);
-            return scoped.withGraph(
-                    LockedRecipeProjection.freeze(player, scoped.graph(), recipe.getId(), false, locks),
-                    scoped.hasUnfrozenInputs());
-        }
-        var inputs = new ArrayList<ImmutableRecipeGraph.IngredientRef>();
+    @Nullable
+    static RecipeNode slotRoot(Recipe<?> recipe, ModRecipeHandler handler, RecipeNode indexed,
+            List<ScaledIngredientSpec> specs, int repeatCount, DynamicTargetRecipeProvider.CaptureBudget budget) {
+        var inputs = new ArrayList<IngredientRef>();
         for (var spec : specs) {
             budget.checkpoint();
             if (spec.isEmpty()) continue;
             int divisor = spec.role() == DemandRole.CATALYST ? 1 : Math.max(1, repeatCount);
-            if (spec.count() % divisor != 0L) {
-                return new BindingAwareGraph(
-                        new ImmutableRecipeGraph(Map.of()), Set.of(), false);
-            }
+            if (spec.count() % divisor != 0L) return null;
             var input = ImmutableRecipeGraphProjector.projectIngredient(
                     new ScaledIngredientSpec(spec.ingredient(), spec.count() / divisor, spec.consumption()));
-            if (input == null) return new BindingAwareGraph(
-                    new ImmutableRecipeGraph(Map.of()), Set.of(), false);
+            if (input == null) return null;
             inputs.add(input);
         }
-        if (inputs.size() != indexed.inputs().size()) return new BindingAwareGraph(
-                new ImmutableRecipeGraph(Map.of()), Set.of(), false);
-        RecipeNode root = indexed.withOutputAndInputs(indexed.output(), inputs)
+        if (inputs.size() != indexed.inputs().size()) return null;
+        return indexed.withOutputAndInputs(indexed.output(), inputs)
                 .withSlotBindings(handler.machineSlotBindings(recipe));
-        if (!allowDependencies) graph = new ImmutableRecipeGraph(Map.of());
-        graph = ImmutableRecipeGraphProjector.captureDynamicTarget(graph, root, List.of(), budget, lookup);
-        var scoped = scopedBindingAwareGraph(
-                player, graph, recipe.getId(), inferMode, preview);
-        budget.checkpointTraversal();
-        return withLockedDependencies(player, scoped, recipe.getId(), locks);
     }
 
     public static BindingAwareGraph withLockedDependencies(

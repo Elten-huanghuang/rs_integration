@@ -419,9 +419,17 @@ public final class ImmutableRecipeGraphProjector {
             ImmutableRecipeGraph graph, RecipeNode root, List<RecipeNode> variants,
             DynamicTargetRecipeProvider.CaptureBudget budget,
             @Nullable Function<ResourceLocation, List<RecipeNode>> captureProducers) {
+        return captureDynamicTarget(graph, root, variants, budget, captureProducers, null);
+    }
+
+    public static ImmutableRecipeGraph captureDynamicTarget(
+            ImmutableRecipeGraph graph, RecipeNode root, List<RecipeNode> variants,
+            DynamicTargetRecipeProvider.CaptureBudget budget,
+            @Nullable Function<ResourceLocation, List<RecipeNode>> captureProducers,
+            @Nullable Function<RecipeNode, List<IngredientRef>> captureInputs) {
         PlanningThreadContext.requireMainThread("动态目标投影");
         return PlanningLookupCache.run(() -> restrictToDependencies(
-                graph, root.recipeId(), null, root, variants, budget::checkpointTraversal, captureProducers));
+                graph, root.recipeId(), captureInputs, root, variants, budget::checkpointTraversal, captureProducers));
     }
 
     /** 只在遍历请求所需的材料时询问主线程目录；冻结节点可以继续引入自己的前驱。 */
@@ -445,9 +453,17 @@ public final class ImmutableRecipeGraphProjector {
             ImmutableRecipeGraph graph, RecipeNode root, List<RecipeNode> variants,
             DynamicTargetRecipeProvider.CaptureBudget budget,
             @Nullable Function<ResourceLocation, List<RecipeNode>> captureProducers) {
+        return startDynamicTargetCapture(graph, root, variants, budget, captureProducers, null);
+    }
+
+    public static RecipeDependencyCapture startDynamicTargetCapture(
+            ImmutableRecipeGraph graph, RecipeNode root, List<RecipeNode> variants,
+            DynamicTargetRecipeProvider.CaptureBudget budget,
+            @Nullable Function<ResourceLocation, List<RecipeNode>> captureProducers,
+            @Nullable Function<RecipeNode, List<IngredientRef>> captureInputs) {
         PlanningThreadContext.requireMainThread("动态目标投影");
         budget.allowSlicing();
-        return new RecipeDependencyCapture(graph, root.recipeId(), null, root, variants,
+        return new RecipeDependencyCapture(graph, root.recipeId(), captureInputs, root, variants,
                 budget::checkpointTraversal,
                 captureProducers == null ? null : id -> budget.runNative(() -> captureProducers.apply(id)), true);
     }

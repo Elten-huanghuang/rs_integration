@@ -27,13 +27,14 @@ import net.minecraft.world.item.crafting.Recipe;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
-/** 终端前缀和动态目标共享同一份依赖采集与绑定过滤。 */
+/** 终端前缀、动态目标和机器槽位目标共享同一份依赖采集与绑定过滤。 */
 public final class RequestRootCapture {
     private record Root(ImmutableRecipeGraph catalog, RecipeNode node, List<RecipeNode> variants,
                         @Nullable Function<ResourceLocation, List<RecipeNode>> stockLookup) {}
@@ -42,6 +43,9 @@ public final class RequestRootCapture {
     private final Recipe<?> recipe;
     private final boolean preview;
     private final boolean terminal;
+    private final boolean rootAlreadyLocked;
+    private final Set<ResourceLocation> unsupported = new HashSet<>();
+    @Nullable private final Function<RecipeNode, List<IngredientRef>> captureInputs;
     private final CaptureBudget budget;
     @Nullable private final Root root;
     private RecipeDependencyCapture dependencies;
@@ -55,9 +59,69 @@ public final class RequestRootCapture {
         this.recipe = recipe;
         this.preview = preview;
         this.terminal = terminal;
+        this.rootAlreadyLocked = true;
+        this.captureInputs = null;
         this.budget = budget;
         this.root = prepareRoot(target, modType, specs, frozenInputs, available);
         if (root == null) result = new BindingAwareGraph(new ImmutableRecipeGraph(Map.of()), Set.of(), true);
+    }
+
+    private RequestRootCapture(ServerPlayer player, Recipe<?> recipe, @Nullable Root slotRoot,
+                       boolean preview, boolean inferMode, boolean rootAlreadyLocked, CaptureBudget budget) {
+        this.player = player;
+        this.recipe = recipe;
+        this.preview = preview;
+        this.terminal = false;
+        this.rootAlreadyLocked = rootAlreadyLocked;
+        this.budget = budget;
+        this.root = slotRoot;
+        // 在查找生产者前解析上下文，避免在已经裁剪过的图上同步遍历第二遍。
+        this.captureInputs = node -> CraftPlanningGraphSupport.contextualInputs(player, node,
+                inferMode && node.recipeId().equals(recipe.getId()), unsupported);
+        if (root == null) result = new BindingAwareGraph(new ImmutableRecipeGraph(Map.of()), Set.of(), false);
+    }
+
+    enum SlotDependencies { NONE, IF_NEEDED, ALL }
+
+    static BindingAwareGraph captureSlotTarget(
+            ServerPlayer player, Recipe<?> recipe, List<ScaledIngredientSpec> specs, int repeatCount,
+            boolean inferMode, boolean allowDependencies, Map<String, ItemStack> locks,
+            @Nullable ItemStack selectedOutput, Map<StackKey, Long> available) {
+        var capture = slot(player, recipe, specs, repeatCount, inferMode,
+                allowDependencies ? SlotDependencies.ALL : SlotDependencies.NONE, selectedOutput, available, false);
+        capture.completeSynchronously();
+        return capture.lockedResult(locks);
+    }
+
+    static RequestRootCapture slot(ServerPlayer player, Recipe<?> recipe, List<ScaledIngredientSpec> specs,
+            int repeatCount, boolean inferMode, SlotDependencies dependencies, @Nullable ItemStack selectedOutput,
+            Map<StackKey, Long> available, boolean preview) {
+        var graph = ImmutableRecipeGraphProjector.capture(player.serverLevel());
+        var indexed = graph.recipesById().get(recipe.getId());
+        var handler = ModRecipeHandlers.claimFor(recipe).winner();
+        var budget = new CaptureBudget();
+        if (indexed == null || handler == null) {
+            return new RequestRootCapture(player, recipe, null, preview, inferMode, false, budget);
+        }
+        boolean frozen = handler.requiresFrozenPlanningRoot(recipe, selectedOutput);
+        if (!frozen) {
+            indexed = CraftPlanningGraphSupport.slotRoot(recipe, handler, indexed, specs, repeatCount, budget);
+        } else if (selectedOutput != null && !selectedOutput.isEmpty()) {
+            var output = ImmutableRecipeGraphProjector.material(selectedOutput, true);
+            indexed = graph.recipesByOutput().getOrDefault(output, List.of()).stream()
+                    .filter(node -> node.recipeId().equals(recipe.getId())).findFirst()
+                    .orElseThrow(CraftPlanningGraphSupport.UnsupportedSlotInput::new);
+        }
+        boolean allowDependencies = switch (dependencies) {
+            case NONE -> false;
+            case ALL -> true;
+            case IF_NEEDED -> frozen || indexed == null
+                    || !CraftPlanningGraphSupport.coveredByPlainStock(indexed, repeatCount, available);
+        };
+        var root = indexed == null ? null : new Root(
+                allowDependencies ? graph : new ImmutableRecipeGraph(Map.of()), indexed, List.of(),
+                allowDependencies ? CraftPlanningGraphSupport.stockDependencyLookup(player, available, budget, preview) : null);
+        return new RequestRootCapture(player, recipe, root, preview, inferMode, !frozen, budget);
     }
 
     public static RequestRootCapture dynamic(ServerPlayer player, Recipe<?> recipe, DynamicTargetRecipeProvider.Target target,
@@ -117,7 +181,7 @@ public final class RequestRootCapture {
     public BindingAwareGraph completeSynchronously() {
         if (result != null) return result;
         var graph = ImmutableRecipeGraphProjector.captureDynamicTarget(
-                root.catalog(), root.node(), root.variants(), budget, root.stockLookup());
+                root.catalog(), root.node(), root.variants(), budget, root.stockLookup(), captureInputs);
         startBindings(graph);
         advanceBindings(() -> true);
         return result();
@@ -126,7 +190,7 @@ public final class RequestRootCapture {
     public void startSliced() {
         if (root == null) return;
         dependencies = ImmutableRecipeGraphProjector.startDynamicTargetCapture(
-                root.catalog(), root.node(), root.variants(), budget, root.stockLookup());
+                root.catalog(), root.node(), root.variants(), budget, root.stockLookup(), captureInputs);
     }
 
     public boolean advance(BooleanSupplier hasBudget) {
@@ -144,6 +208,13 @@ public final class RequestRootCapture {
         return result;
     }
 
+    BindingAwareGraph lockedResult(Map<String, ItemStack> locks) {
+        var captured = result();
+        if (root == null || locks.isEmpty()) return captured;
+        var graph = LockedRecipeProjection.freeze(player, captured.graph(), recipe.getId(), rootAlreadyLocked, locks);
+        return captured.withGraph(graph, captured.hasUnfrozenInputs());
+    }
+
     private void startBindings(ImmutableRecipeGraph graph) {
         bindings = CraftPlanningGraphSupport.bindingCapture(player, graph, false, recipe.getId(), preview);
     }
@@ -151,6 +222,9 @@ public final class RequestRootCapture {
     private boolean advanceBindings(BooleanSupplier hasBudget) {
         if (!bindings.advance(hasBudget, budget)) return false;
         var filtered = bindings.result();
+        if (unsupported.stream().anyMatch(filtered.graph().recipesById()::containsKey)) {
+            filtered = filtered.withGraph(filtered.graph(), true);
+        }
         var captured = terminal ? terminalPrefix(filtered) : filtered;
         budget.checkpointTraversal();
         result = captured;

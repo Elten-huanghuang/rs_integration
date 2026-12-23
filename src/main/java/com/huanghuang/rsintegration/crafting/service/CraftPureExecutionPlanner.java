@@ -238,7 +238,7 @@ public final class CraftPureExecutionPlanner {
         }
         final BindingAwareGraph binding;
         try {
-            binding = CraftPlanningGraphSupport.captureSlotTarget(player, recipe, locked, repeatCount, inferMode, allowDependencies, locks,
+            binding = RequestRootCapture.captureSlotTarget(player, recipe, locked, repeatCount, inferMode, allowDependencies, locks,
                     targetOutput, physical.counts());
         } catch (ImmutableRecipeGraphProjector.RecipeGraphUnavailableException unavailable) {
             CraftChatNotifier.sendError(player, "rsi.plan.failure.planner_busy");

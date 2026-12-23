@@ -519,10 +519,9 @@ public final class CraftPlanningApplicationService {
                         PerformanceMonitor.recordPlanningSnapshot(System.nanoTime() - started);
                     }
                 }, () -> {
-                    var result = capture.result();
-                    var graph = LockedRecipeProjection.freeze(player, result.graph(), recipe.getId(), true, materialLocks);
-                    completed.accept(snapshot.withRecipeGraph(graph, result.blockedOutputIds(),
-                            result.hasUnfrozenInputs(), result.blockedMachines()));
+                    var result = capture.lockedResult(materialLocks);
+                    completed.accept(snapshot.withRecipeGraph(result.graph(), result.blockedOutputIds(),
+                            snapshot.mainThreadOnly() || result.hasUnfrozenInputs(), result.blockedMachines()));
                 }, sink, failure -> reportRootCaptureFailure(recipe, sink, failure));
     }
 
@@ -531,7 +530,8 @@ public final class CraftPlanningApplicationService {
         if (failure instanceof CancellationException) return true;
         if (failure instanceof DynamicTargetRecipeProvider.FreezeLimit limit) {
             RsiCore.LOGGER.warn("[RSI-plan] 请求依赖冻结超限 recipe={} detail={}", recipe.getId(), limit.getMessage());
-            sink.error(PlanOutcome.RUNTIME_UNAVAILABLE, IntegrationDiagnostic.error(IntegrationDiagnosticCode.COMPLEXITY_LIMIT));
+            sink.error(PlanOutcome.RUNTIME_UNAVAILABLE, IntegrationDiagnostic.error(limit.timedOut()
+                    ? IntegrationDiagnosticCode.PLANNING_TIMEOUT : IntegrationDiagnosticCode.COMPLEXITY_LIMIT));
         } else if (failure instanceof RequestRootCapture.UnresolvedPredicate unresolved) {
             RsiCore.LOGGER.warn("配方 {}：{}", recipe.getId(), unresolved.getMessage());
             sink.error(PlanOutcome.RUNTIME_UNAVAILABLE, IntegrationDiagnostic.unverifiedIngredient(
@@ -745,8 +745,8 @@ public final class CraftPlanningApplicationService {
                     : dynamicProvider == null ? null : dynamicProvider.freeze(recipe, clickedOutput, player.serverLevel(), baseItem);
         } catch (DynamicTargetRecipeProvider.FreezeLimit limit) {
             RsiCore.LOGGER.warn("[RSI-plan] 目标变体冻结超限 recipe={} detail={}", recipeId, limit.getMessage());
-            sink.error(PlanOutcome.RUNTIME_UNAVAILABLE,
-                    IntegrationDiagnostic.error(IntegrationDiagnosticCode.COMPLEXITY_LIMIT));
+            sink.error(PlanOutcome.RUNTIME_UNAVAILABLE, IntegrationDiagnostic.error(limit.timedOut()
+                    ? IntegrationDiagnosticCode.PLANNING_TIMEOUT : IntegrationDiagnosticCode.COMPLEXITY_LIMIT));
             return;
         }
         if (dynamicProvider != null && dynamicTarget == null) {
@@ -1008,12 +1008,19 @@ public final class CraftPlanningApplicationService {
                 String binding = PlanningStateValidator.bindingFingerprint(player, planDimKey, pos);
                 var rootCapture = pureTerminal ? RequestRootCapture.terminal(player, recipe, recipeModType,
                         CraftTerminalSteps.prefixInputs(recipeSpecs, repeatCount, available), repeatCount, machine, available, true)
-                        : dynamicTarget != null && !slotTarget ? RequestRootCapture.dynamic(
+                        : slotTarget ? RequestRootCapture.slot(
+                                player, recipe, recipeSpecs, repeatCount, inferMode,
+                                !maxCraftableProbe && dynamicTarget == null && effectiveOverrides.isEmpty()
+                                        && materialLocks.isEmpty() && safePreferences.equals(PlanningPreferences.empty())
+                                        ? RequestRootCapture.SlotDependencies.IF_NEEDED
+                                        : RequestRootCapture.SlotDependencies.ALL,
+                                targetOutput, available, true)
+                        : dynamicTarget != null ? RequestRootCapture.dynamic(
                                 player, recipe, dynamicTarget, recipeModType.id(), recipeSpecs, available, true) : null;
                 if (rootCapture != null && previewGeneration > 0L) {
                     var pending = PlanningSnapshotFactory.capture(player.getUUID(), previewGeneration, recipeId,
                             available, effectiveOverrides, new ImmutableRecipeGraph(Map.of()), network, binding, Set.of(),
-                            false, safePreferences).withBindingAnchor(planDimKey, pos)
+                            !projectable, safePreferences).withBindingAnchor(planDimKey, pos)
                             .withNetworkStockReadable(physical.snapshotSuccessful()).withFrozenTerminal(machine);
                     scheduleRootCapture(player, recipe, rootCapture, pending,
                             () -> player.serverLevel() == level && binding.equals(
@@ -1026,27 +1033,21 @@ public final class CraftPlanningApplicationService {
                             sink);
                     return;
                 }
-                var rootBinding = rootCapture == null ? null : rootCapture.completeSynchronously();
-                var dynamicBinding = pureTerminal ? null : rootBinding;
-                var terminalBinding = pureTerminal ? rootBinding : null;
-                var slotBinding = !pureTerminal && slotTarget ? CraftPlanningGraphSupport.captureSlotTarget(
-                        player, recipe, recipeSpecs, repeatCount, inferMode, true, materialLocks, targetOutput, available, true) : null;
-                ImmutableRecipeGraph graph = terminalBinding != null ? terminalBinding.graph()
-                        : slotBinding != null ? slotBinding.graph()
-                        : dynamicBinding != null ? dynamicBinding.graph() : projectable
+                if (rootCapture != null) rootCapture.completeSynchronously();
+                var rootBinding = rootCapture == null ? null : rootCapture.lockedResult(materialLocks);
+                ImmutableRecipeGraph graph = rootBinding != null ? rootBinding.graph() : projectable
                         ? ImmutableRecipeGraphProjector.capture(level) : new ImmutableRecipeGraph(Map.of());
                 if (projectable && RecipeAliasHooks.hasCompatibleAlias(recipe)) {
                     graph = CraftPlanningGraphSupport.selectMachineRoot(graph, recipeId, recipeModType.id());
                 }
-                if (projectable && terminalBinding == null && dynamicBinding == null && slotBinding == null) {
+                if (projectable && rootBinding == null) {
                     graph = captureStockDependencies(player, graph, recipeId, available, true);
                 }
-                ImmutableRecipeGraph scoped = projectable && terminalBinding == null && dynamicBinding == null && slotBinding == null
+                ImmutableRecipeGraph scoped = projectable && rootBinding == null
                         ? ImmutableRecipeGraphProjector.restrictToDependencies(graph, recipeId) : graph;
-                boolean contextual = scoped.recipesById().values().stream()
+                boolean contextual = rootBinding == null && scoped.recipesById().values().stream()
                         .anyMatch(CraftPlanningGraphSupport::hasContextualInputs);
-                if (materialLocks.isEmpty() && terminalBinding == null && dynamicBinding == null
-                        && slotBinding == null && previewGeneration > 0L && !contextual
+                if (materialLocks.isEmpty() && rootBinding == null && previewGeneration > 0L && !contextual
                         && scoped.recipesById().size() > IMMEDIATE_BINDING_SCAN_RECIPES) {
                     var captured = PlanningSnapshotFactory.capture(player.getUUID(), previewGeneration, recipeId,
                             available, effectiveOverrides, scoped, network, binding, Set.of(), false,
@@ -1062,17 +1063,14 @@ public final class CraftPlanningApplicationService {
                                     null, safePreferences, inferMode), sink);
                     return;
                 }
-                BindingAwareGraph bindingGraph = terminalBinding != null ? terminalBinding
-                        : slotBinding != null ? slotBinding
-                        : dynamicBinding != null ? dynamicBinding : contextual
+                BindingAwareGraph bindingGraph = rootBinding != null ? rootBinding : contextual
                         ? scopedBindingAwareGraph(player, graph, recipeId, inferMode, true)
                         : bindingAwareGraph(player, scoped, recipeId, true);
                 planningSnapshot = PlanningSnapshotFactory.capture(
                         player.getUUID(), previewGeneration, recipeId, available,
                         effectiveOverrides,
-                        slotBinding != null ? bindingGraph.graph()
-                                : LockedRecipeProjection.freeze(player, bindingGraph.graph(), recipeId,
-                                        terminalBinding != null || dynamicBinding != null, materialLocks),
+                        rootBinding != null ? bindingGraph.graph()
+                                : LockedRecipeProjection.freeze(player, bindingGraph.graph(), recipeId, false, materialLocks),
                         network, binding,
                         bindingGraph.blockedOutputIds(),
                         bindingGraph.hasUnfrozenInputs()
