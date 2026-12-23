@@ -92,6 +92,11 @@ class ModsMalumConsolidatedTest {
         }
 
         @Test
+        void spiritInfusionUsesTheFrozenTerminalPath() {
+            assertTrue(new MalumRecipeHandler().usesFrozenTerminalPrefix(new SpiritInfusionRecipe()));
+        }
+
+        @Test
         void durabilityBearingInputIsAPerOperationReplacement() {
             Ingredient input = Ingredient.of(Items.IRON_PICKAXE);
             InputConsumption consumption = MalumRecipeHandler.focusingInputConsumption(new FakeFocusingRecipe(60_000), input);
@@ -132,6 +137,7 @@ class ModsMalumConsolidatedTest {
                         new ItemStack(Items.AMETHYST_SHARD), NonNullList.create());
             }
         }
+
     }
 
     @Nested

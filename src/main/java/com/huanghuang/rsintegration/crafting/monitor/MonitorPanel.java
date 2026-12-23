@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.crafting.monitor;
 
-import com.huanghuang.rsintegration.client.ui.CloseToGame;
 import com.huanghuang.rsintegration.client.gui.ControlCenterChrome;
 import com.huanghuang.rsintegration.client.gui.ControlCenterChrome.FlatButton;
 import com.huanghuang.rsintegration.client.gui.ControlCenterChrome.NavTabButton;
@@ -10,17 +9,11 @@ import com.huanghuang.rsintegration.client.gui.style.ScrollBarStyle;
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.ui.PlanTooltips;
-import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
-import com.huanghuang.rsintegration.crafting.ui.PlanControlIcon;
-import com.huanghuang.rsintegration.crafting.ui.CraftWorkspaceNavigation;
-import org.lwjgl.glfw.GLFW;
-import com.huanghuang.rsintegration.crafting.ui.PlanGraphics;
 import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
 import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceChrome;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressTracker;
 import com.huanghuang.rsintegration.client.gui.style.UiBackgroundTarget;
 import net.minecraft.ChatFormatting;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -30,9 +23,7 @@ import net.minecraft.network.chat.Component;
 import javax.annotation.Nullable;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
-import java.util.Objects;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
@@ -53,7 +44,7 @@ public final class MonitorPanel {
     }
 
     public record ViewState(boolean compactDetails, MonitorTaskList.ViewState rail, String query,
-                            boolean onlyActive, MonitorDetailsPanel.ViewState details, int source) {}
+                            boolean onlyActive, MonitorDetailsPanel.ViewState details) {}
 
     public record Callbacks(
             Runnable openPlans,
@@ -86,25 +77,8 @@ public final class MonitorPanel {
     private final FlatButton diagnosticsButton;
     @Nullable private final FlatButton compactToggleButton;
     private final FlatButton backButton;
-    @Nullable private final FlatButton materialTab;
-    @Nullable private MonitorMoonlight.Overview overview;
-    @Nullable private MonitorMoonlight.MaterialDetails materialDetails;
-    private final MonitorMoonlight.Tile[] tiles;
-    private int tileOffset = -1;
-    private int gridOffset;
-    private int lastCellCount = -1, lastStepCount = -1;
-    @Nullable private Boolean lastHud;
-    private int tooltipState = -1;
-    @Nullable private Boolean planAvailable;
 
     private final MonitorTaskList tasks;
-    private final FlatButton[] sources;
-    private List<MonitorTaskView> allTasks = List.of();
-    private int source;
-    private List<MonitorTaskView> filteredRail = List.of();
-    private int railSource = -1;
-    private int split;
-    private int visibleNative = -1;
     private final MonitorDetailsPanel details;
     private MonitorTaskList.ViewState pendingRail;
     private boolean compactDetails;
@@ -123,7 +97,6 @@ public final class MonitorPanel {
                         Consumer<AbstractWidget> register, Consumer<UUID> select, IntConsumer revealRow,
                         @Nullable ViewState previous, boolean drawGridScrollbar, Callbacks callbacks) {
         this.layout = layout;
-        this.tiles = new MonitorMoonlight.Tile[layout.moon() ? layout.rows() * COLUMNS : 0];
         this.x = x;
         this.y = y;
         this.viewportWidth = viewportWidth;
@@ -133,7 +106,6 @@ public final class MonitorPanel {
         if (previous != null) {
             compactDetails = previous.compactDetails();
             pendingRail = previous.rail();
-            source = previous.source();
         }
 
         Consumer<AbstractWidget> trackAndRegister = widget -> {
@@ -141,8 +113,7 @@ public final class MonitorPanel {
             register.accept(widget);
         };
 
-        nav = layout.moon() ? ControlCenterChrome.centerHeader(x, y, layout.width())
-                : ControlCenterChrome.layoutHeaderNav(x, y, layout.width());
+        nav = ControlCenterChrome.layoutHeaderNav(x, y, layout.width());
         int tabW = nav.tabW();
 
         plansTab = new NavTabButton(nav.tabX(0), nav.tabY(), tabW, 20,
@@ -154,11 +125,19 @@ public final class MonitorPanel {
 
         trackAndRegister.accept(new NavTabButton(nav.tabX(1), nav.tabY(), tabW, 20,
                 Component.translatable("rsi.planning.tasks.executions"), true,
-                () -> taskCount, () -> attentionCount > 0, b -> {}));
+                () -> taskCount, () -> attentionCount > 0, b -> {})
+                .tip(PlanTooltips.action(
+                        "rsi.planning.tasks.executions",
+                        "rsi.control_center.nav.monitor.body",
+                        "rsi.control_center.nav.current_hint")));
 
         trackAndRegister.accept(new NavTabButton(nav.tabX(2), nav.tabY(), tabW, 20,
                 Component.translatable("rsi.control_center.machines"), false,
-                callbacks.machineCount(), callbacks.machinesHaveBlocked(), b -> callbacks.openMachines().run()));
+                callbacks.machineCount(), callbacks.machinesHaveBlocked(), b -> callbacks.openMachines().run())
+                .tip(PlanTooltips.action(
+                        "rsi.control_center.machines",
+                        "rsi.control_center.nav.machines.body",
+                        "rsi.control_center.nav.switch_hint")));
 
         if (callbacks.returnToTerminal() != null) {
             Component returnLabel = nav.returnWidth() >= 36
@@ -177,43 +156,25 @@ public final class MonitorPanel {
         trackAndRegister.accept(theme);
 
         trackAndRegister.accept(new FlatButton(nav.closeX(), y + 9, 18, 18, Component.literal("×"),
-                b -> CloseToGame.close(Minecraft.getInstance())));
+                b -> callbacks.close().run())
+                .tip(PlanTooltips.action(
+                        "rsi.control_center.close.title",
+                        "rsi.control_center.close.body",
+                        "rsi.control_center.close.hint")));
 
         // ── 左栏：运行任务列表（内嵌于统一主窗体） ────────────────────────────
-        int filterHeight = callbacks.cancelAllNative() == null ? 0 : 20;
-        sources = new FlatButton[filterHeight == 0 ? 0 : 3];
-        for (int index = 0; index < sources.length; index++) {
-            int option = index;
-            int left = layout.railWidth() * index / 3;
-            int span = layout.railWidth() * (index + 1) / 3 - left;
-            Component text = index == 0 ? Component.translatable("rsi.common.all")
-                    : Component.literal(index == 1 ? "RS" : "RSI");
-            sources[index] = new FlatButton(x + layout.railX() + left, y + layout.railY(), span - 1, 17,
-                    text, button -> chooseSource(option, select));
-            trackAndRegister.accept(sources[index]);
-        }
-        tasks = new MonitorTaskList(x + layout.railX(), y + layout.railY() + filterHeight,
-                layout.railWidth(), layout.railHeight() - filterHeight, select, trackAndRegister, layout.moon());
+        tasks = new MonitorTaskList(x + layout.railX(), y + layout.railY(),
+                layout.railWidth(), layout.railHeight(), select, trackAndRegister);
 
         // ── 右栏：步骤详情与诊断（宽视口三栏；窄视口在中栏内原地切换） ────────
         details = new MonitorDetailsPanel(x + layout.detailsX(), y + layout.detailsY(),
                 layout.detailsPanelWidth(), layout.detailsHeight(), trackAndRegister, index -> {
             revealRow.accept(index / COLUMNS);
             if (detailsReplaceGrid() && selectedExecution == null) toggleDetails();
-        }, previous == null ? "" : previous.query(), previous == null || previous.onlyActive(), layout.moon());
+        }, previous == null ? "" : previous.query(), previous == null || previous.onlyActive());
         if (previous != null) details.restoreViewState(previous.details());
 
-        if (layout.moon() && layout.detailsWidth() == 0) {
-            int tx = x + layout.gridX(), ty = y + layout.gridHeaderY() + 2;
-            int tabWidth = Math.min(90, (layout.gridWidth() - 4) / 2);
-            materialTab = new FlatButton(tx, ty, tabWidth, 20, Component.translatable("rsi.monitor.center.materials"),
-                    b -> { if (detailsReplaceGrid()) toggleDetails(); });
-            compactToggleButton = new FlatButton(tx + tabWidth + 4, ty, tabWidth, 20, Component.translatable("rsi.monitor.center.steps"),
-                    b -> { if (!detailsReplaceGrid()) toggleDetails(); });
-            trackAndRegister.accept(materialTab);
-            trackAndRegister.accept(compactToggleButton);
-        } else if (layout.detailsWidth() == 0) {
-            materialTab = null;
+        if (layout.detailsWidth() == 0) {
             int toggleW = 54;
             compactToggleButton = new FlatButton(
                     x + layout.centerX() + layout.materialWidth() - toggleW,
@@ -221,7 +182,6 @@ public final class MonitorPanel {
             trackAndRegister.accept(compactToggleButton);
             details.setHeaderRightReserve(toggleW + 4);
         } else {
-            materialTab = null;
             compactToggleButton = null;
         }
 
@@ -229,7 +189,7 @@ public final class MonitorPanel {
         int fy = y + layout.footerY();
         boolean compact = layout.detailsWidth() == 0;
         int gap = compact ? 3 : 5;
-        int backW = layout.moon() ? 40 : compact ? 42 : 64;
+        int backW = compact ? 42 : 64;
         int backX = x + layout.width() - PAD_X - backW;
         int leftAvail = backX - gap - (x + PAD_X);
 
@@ -245,16 +205,11 @@ public final class MonitorPanel {
         allW = (int) (allW * scale);
         diagW = (int) (diagW * scale);
         int cursorX = x + PAD_X;
-        if (layout.moon()) {
-            cancelW = diagW = 86;
-            cursorX = backX - gap - cancelW - (hasAll ? allW + gap : 0);
-        }
 
         cancelSelectedButton = new FlatButton(cursorX, fy, cancelW, 20,
-                Component.translatable(layout.moon() ? "rsi.monitor.center.cancel" : "rsi.monitor.cancel_selected_short"),
+                Component.translatable("rsi.monitor.cancel_selected_short"),
                 b -> callbacks.cancelSelected().run())
                 .style(FlatButton.Style.DANGER);
-        if (layout.moon()) cancelSelectedButton.icon(PlanControlIcon.STOP);
         cancelSelectedButton.active = false;
         trackAndRegister.accept(cancelSelectedButton);
         cursorX += cancelW + gap;
@@ -269,7 +224,6 @@ public final class MonitorPanel {
             cancelAllNativeButton = null;
         }
 
-        if (layout.moon()) cursorX = x + PAD_X;
         hudToggleButton = new FlatButton(cursorX, fy, hudW, 20, Component.empty(), b -> {
             CraftProgressTracker.toggleVisible();
             updateHudButton();
@@ -277,25 +231,23 @@ public final class MonitorPanel {
         trackAndRegister.accept(hudToggleButton);
         cursorX += hudW + gap;
 
-        if (layout.moon()) {
-            trackAndRegister.accept(new FlatButton(cursorX, fy, 20, 20, Component.translatable("rsi.hud.position"),
-                    b -> CraftWorkspaceNavigation.openHudPreferences()).tool(PlanControlIcon.SLIDERS));
-            cursorX = cancelSelectedButton.getX();
-        }
         diagnosticsButton = new FlatButton(cursorX, fy, diagW, 20,
-                Component.translatable(layout.moon() ? "rsi.monitor.center.report" : "rsi.diagnostic.open_short"),
+                Component.translatable("rsi.diagnostic.open_short"),
                 b -> callbacks.openDiagnostics().run())
                 .style(FlatButton.Style.DANGER)
                 .tip(PlanTooltips.of(
                         PlanTooltips.title(ChatFormatting.RED, "rsi.diagnostic.open_short"),
                         PlanTooltips.body("rsi.progress.diagnostic.body"),
                         PlanTooltips.hint("rsi.progress.diagnostic.hint")));
-        if (layout.moon()) diagnosticsButton.icon(PlanControlIcon.ALERT);
         diagnosticsButton.visible = false;
         trackAndRegister.accept(diagnosticsButton);
 
         backButton = new FlatButton(backX, fy, backW, 20,
-                Component.translatable("gui.back"), b -> callbacks.close().run());
+                Component.translatable("gui.back"), b -> callbacks.close().run())
+                .tip(PlanTooltips.action(
+                        "gui.back",
+                        "rsi.control_center.back.body",
+                        "rsi.control_center.close.hint"));
         trackAndRegister.accept(backButton);
 
         updateHudButton();
@@ -303,17 +255,14 @@ public final class MonitorPanel {
         updateVisibility();
     }
 
-    public void tick() {
-        details.tick();
-        updateHudButton();
-    }
+    public void tick() { details.tick(); }
 
     public Button cancelSelectedButton() { return cancelSelectedButton; }
     @Nullable public Button cancelAllNativeButton() { return cancelAllNativeButton; }
 
     public ViewState viewState() {
         return new ViewState(compactDetails, pendingRail != null ? pendingRail : tasks.viewState(),
-                details.query(), details.onlyActive(), details.viewState(), source);
+                details.query(), details.onlyActive(), details.viewState());
     }
 
     public void updateTasks(List<MonitorTaskView> views, @Nullable UUID selected, boolean online) {
@@ -330,96 +279,31 @@ public final class MonitorPanel {
         selectedTask = current;
         plansTab.active = callbacks.canOpenPlans().getAsBoolean();
         updatePlansTabTooltip();
-        // 宿主合并列表时，原生页签排在附加的 RSI 任务之前。
-        int nativeCount = sources.length == 0 ? 0 : Math.min(taskCount, callbacks.nativeTaskCount().getAsInt());
-        if (allTasks != activeViews || split != nativeCount) railSource = -1;
-        allTasks = activeViews;
-        split = nativeCount;
-        if ((source == 1 && split == 0) || (source == 2 && split == taskCount)) source = 0;
-        publishRail(selected);
+        tasks.update(activeViews, selected, pendingRail);
         if (selected != null) pendingRail = null;
         updateHudButton();
-    }
-
-    private List<MonitorTaskView> visibleTasks() {
-        if (railSource != source) {
-            filteredRail = switch (source) {
-                case 1 -> List.copyOf(allTasks.subList(0, split));
-                case 2 -> List.copyOf(allTasks.subList(split, taskCount));
-                default -> allTasks;
-            };
-            railSource = source;
-        }
-        return filteredRail;
-    }
-
-    private void chooseSource(int option, Consumer<UUID> select) {
-        source = option;
-        var selected = selectedTask == null ? null : selectedTask.id();
-        publishRail(selected);
-        var visible = visibleTasks();
-        if (!visible.isEmpty() && visible.stream().noneMatch(t -> t.id().equals(selected))) {
-            select.accept(visible.get(0).id());
-        }
-    }
-
-    private void publishRail(UUID selected) {
-        for (int i = 0; i < sources.length; i++) {
-            sources[i].active = i == 0 || (i == 1 ? split > 0 : taskCount > split);
-            sources[i].style(source == i ? FlatButton.Style.SELECTED : FlatButton.Style.NORMAL);
-        }
-        var visible = visibleTasks();
-        int alerts = source == 0 ? attentionCount : 0;
-        if (source != 0) for (var entry : visible) {
-            if (entry.diagnosis() == MonitorDiagnostics.Kind.ATTENTION) alerts++;
-        }
-        tasks.update(visible, selected, pendingRail, alerts);
     }
 
     public void updateSelection(Object task, @Nullable UUID selected, @Nullable MonitorExecution execution,
                                 Supplier<List<MonitorStepEntry>> nativeSteps, List<MonitorMaterialCell> cells,
                                 boolean canCancelSelected, boolean canCancelAllNative, boolean hasFailureReport) {
-        if (layout.moon()) {
-            if (this.cells != cells) tileOffset = -1;
-            if (execution == null || selectedTask == null) {
-                overview = null;
-                materialDetails = null;
-            } else if (execution != selectedExecution) {
-                if (selectedExecution == null || execution.snapshot() != selectedExecution.snapshot())
-                    overview = MonitorMoonlight.Overview.from(selectedTask, execution);
-                if (!Objects.equals(selected, lastSelectionId)) materialDetails = null;
-            }
-        }
-        boolean refreshPopup = materialDetails != null && execution != selectedExecution;
         this.selectedExecution = execution;
         this.cells = cells;
         this.lastSelectionTask = task;
         this.lastSelectionId = selected;
         this.lastNativeSteps = nativeSteps;
-        if (details.visible() || refreshPopup) {
+        if (details.visible()) {
             details.update(task, selected, execution, nativeSteps);
             detailsDirty = false;
         } else {
             detailsDirty = true;
         }
-        if (refreshPopup && !materialDetails.refresh(execution, details::hasMaterialStep)) materialDetails = null;
-        if (materialTab != null) {
-            int steps = execution == null ? cells.size() : execution.snapshot().totalNodes();
-            if (lastCellCount != cells.size()) materialTab.chip(lastCellCount = cells.size(), 0);
-            if (lastStepCount != steps) compactToggleButton.chip(lastStepCount = steps, 0);
-        }
         cancelSelectedButton.active = canCancelSelected;
-        if (layout.moon()) {
-            cancelSelectedButton.visible = !hasFailureReport && (execution == null ? task != null : !execution.snapshot().isTerminal());
-        }
         if (cancelAllNativeButton != null) {
             cancelAllNativeButton.active = canCancelAllNative;
             int nativeCount = callbacks.nativeTaskCount().getAsInt();
-            if (nativeCount != visibleNative) {
-                visibleNative = nativeCount;
-                String base = Component.translatable("rsi.monitor.cancel_all_rs_short").getString();
-                cancelAllNativeButton.setMessage(Component.literal(nativeCount > 0 ? base + " (" + nativeCount + ")" : base));
-            }
+            String base = Component.translatable("rsi.monitor.cancel_all_rs_short").getString();
+            cancelAllNativeButton.setMessage(Component.literal(nativeCount > 0 ? base + " (" + nativeCount + ")" : base));
         }
         updateCancelTooltips();
         diagnosticsButton.visible = hasFailureReport;
@@ -427,10 +311,11 @@ public final class MonitorPanel {
     }
 
     private void updatePlansTabTooltip() {
-        if (planAvailable != null && planAvailable == plansTab.active) return;
-        planAvailable = plansTab.active;
         if (plansTab.active) {
-            plansTab.tip(List.of());
+            plansTab.tip(PlanTooltips.action(
+                    "rsi.planning.tasks.open",
+                    "rsi.control_center.nav.plans.body",
+                    "rsi.control_center.nav.switch_hint"));
         } else {
             plansTab.tip(PlanTooltips.of(
                     PlanTooltips.title(ChatFormatting.GRAY, "rsi.planning.tasks.open"),
@@ -439,10 +324,6 @@ public final class MonitorPanel {
     }
 
     private void updateCancelTooltips() {
-        int state = (cancelSelectedButton.active ? 1 : 0) | (selectedTask == null ? 2 : 0)
-                | (cancelAllNativeButton != null && cancelAllNativeButton.active ? 4 : 0);
-        if (state == tooltipState) return;
-        tooltipState = state;
         if (cancelSelectedButton.active) {
             cancelSelectedButton.tip(PlanTooltips.of(
                     PlanTooltips.title(ChatFormatting.RED, "rsi.monitor.cancel_selected"),
@@ -482,30 +363,24 @@ public final class MonitorPanel {
 
     private void updateVisibility() {
         details.setVisible(layout.detailsWidth() > 0 || compactDetails);
-        if (materialTab != null) {
-            materialTab.style(detailsReplaceGrid() ? FlatButton.Style.NORMAL : FlatButton.Style.SELECTED);
-            compactToggleButton.style(detailsReplaceGrid() ? FlatButton.Style.SELECTED : FlatButton.Style.NORMAL);
-        } else if (compactToggleButton != null) {
+        if (compactToggleButton != null) {
             boolean showingSteps = detailsReplaceGrid();
             compactToggleButton.setY(showingSteps ? y + layout.detailsY() - 1 : y + layout.gridHeaderY() - 2);
             compactToggleButton.setMessage(Component.translatable(showingSteps
                     ? "rsi.monitor.toggle_to_materials" : "rsi.monitor.toggle_to_steps"));
             compactToggleButton.style(showingSteps ? FlatButton.Style.SELECTED : FlatButton.Style.NORMAL);
+            compactToggleButton.tip(PlanTooltips.action(
+                    "rsi.monitor.toggle_steps",
+                    "rsi.monitor.toggle_steps.body",
+                    showingSteps ? "rsi.monitor.toggle_to_materials.hint" : "rsi.monitor.toggle_to_steps.hint"));
         }
     }
 
     private void updateHudButton() {
         boolean visible = CraftProgressTracker.isVisible();
-        if (lastHud != null && lastHud == visible) return;
-        lastHud = visible;
-        if (layout.moon()) {
-            hudToggleButton.setMessage(Component.translatable("rsi.monitor.hud_label"));
-            hudToggleButton.toggle(visible);
-        } else {
-            hudToggleButton.setMessage(Component.translatable(visible
-                    ? "rsi.monitor.hud_on" : "rsi.monitor.hud_off"));
-            hudToggleButton.dot(visible ? Color.READY.value() : Color.MUTED.value());
-        }
+        hudToggleButton.setMessage(Component.translatable(visible
+                ? "rsi.monitor.hud_on" : "rsi.monitor.hud_off"));
+        hudToggleButton.dot(visible ? Color.READY.value() : Color.MUTED.value());
         hudToggleButton.tip(PlanTooltips.of(
                 PlanTooltips.keyValueTitle(visible ? ChatFormatting.GREEN : ChatFormatting.AQUA,
                         "rsi.monitor.hud_label",
@@ -514,22 +389,16 @@ public final class MonitorPanel {
                 PlanTooltips.hint("rsi.planning.tasks.hud_toggle_hint")));
     }
 
-    public void renderBackdrop(GuiGraphics graphics, float partialTick) {
-        ControlCenterChrome.renderBackdrop(graphics, viewportWidth, viewportHeight, partialTick,
-                UiBackgroundTarget.CONTROL_CENTER);
-    }
-
-    public void renderWindow(GuiGraphics graphics, int mouseX, int mouseY, int offset,
-                             MonitorIcon.FluidDrawer fluids) {
-        ControlCenterChrome.renderWindow(graphics, x, y, layout.width(), layout.height(),
-                layout.headerHeight(), FOOTER_HEIGHT, UiBackgroundTarget.CONTROL_CENTER);
+    public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, int offset,
+                                 float partialTick, MonitorIcon.FluidDrawer fluids) {
+        ControlCenterChrome.renderFrame(graphics, viewportWidth, viewportHeight,
+                x, y, layout.width(), layout.height(), layout.headerHeight(), FOOTER_HEIGHT,
+                partialTick, UiBackgroundTarget.CONTROL_CENTER);
 
         ControlCenterChrome.drawHubIcon(graphics, x + 10, y + 9, 18, 2);
         ControlCenterChrome.drawHeaderNav(graphics, nav, y, callbacks.returnToTerminal() != null);
 
-        if (layout.moon()) {
-            renderCenterBackground(graphics, mouseX, mouseY, offset);
-        } else if (!detailsReplaceGrid()) {
+        if (!detailsReplaceGrid()) {
             int ovX = x + layout.overviewX();
             int ovY = y + layout.overviewY();
             int ovW = layout.overviewWidth();
@@ -543,7 +412,7 @@ public final class MonitorPanel {
             int wellY = y + layout.gridWellY();
             int wellW = layout.gridWellWidth();
             int wellH = layout.gridWellHeight();
-            MonitorVisualStyle.well(graphics, wellX, wellY, wellW, wellH);
+            PlanUiDraw.well(graphics, wellX, wellY, wellW, wellH);
             graphics.drawManaged(() -> CraftingThemeDecoration.sigil(graphics,
                     x + layout.gridX(), y + layout.gridY(), layout.gridWidth(), layout.gridHeight(),
                     CraftingUiTheme.current()));
@@ -561,33 +430,6 @@ public final class MonitorPanel {
         details.render(graphics, mouseX, mouseY, fluids);
     }
 
-    private void renderCenterBackground(GuiGraphics g, int mx, int my, int offset) {
-        int top = y + layout.headerHeight(), bottom = y + layout.footerTop();
-        int railEnd = x + layout.railX() + layout.railWidth() + 7;
-        int inset = CraftingUiTheme.current() == CraftingUiTheme.CLASSIC ? 3 : 1;
-        g.fill(x + inset, top, railEnd, bottom, Color.PANEL.value());
-        PlanSurface.line(g, railEnd, top, railEnd, bottom, Color.BORDER.value());
-        if (layout.detailsWidth() > 0) {
-            int edge = x + layout.detailsX() - 8;
-            g.fill(edge, top, x + layout.width() - inset, bottom, Color.PANEL.value());
-            PlanSurface.line(g, edge, top, edge, bottom, Color.BORDER.value());
-        }
-        int left = x + layout.gridX();
-        MonitorMoonlight.banner(g, left, y + layout.overviewY(), layout.gridWidth(), layout.overviewHeight());
-        gridOffset = offset;
-        if (detailsReplaceGrid()) return;
-        if (drawGridScrollbar && layout.maxGridOffset(cells.size()) > 0) {
-            int bx = x + layout.gridScrollbarX(), by = y + layout.gridY(), bh = layout.gridScrollbarHeight();
-            ScrollBarStyle.render(g, bx, by, layout.scrollbarWidth(), bh, offset, layout.maxGridOffset(cells.size()),
-                    mx >= bx && mx < bx + GRID_BAR_WIDTH && my >= by && my < by + bh);
-        }
-        int highlight = detailsDirty ? -1 : details.selectedMaterial();
-        for (int i = 0, slot = offset * COLUMNS; i < tiles.length && slot < cells.size(); i++, slot++) {
-            MonitorMoonlight.card(g, x + layout.cellX(i), y + layout.cellY(i), layout.cellWidth(),
-                    layout.cellHeight(i), highlight == slot, overCell(i, mx - x, my - y));
-        }
-    }
-
     void renderMaterialGrid(GuiGraphics graphics, int mouseX, int mouseY, int offset) {
         for (int index = 0, slot = offset * COLUMNS; index < COLUMNS * layout.rows() && slot < cells.size();
              index++, slot++) {
@@ -602,12 +444,13 @@ public final class MonitorPanel {
         int mainX = x - originX;
         int mainY = y - originY;
 
-        ControlCenterChrome.drawCenterTitle(graphics, font, mainX + 34, mainY, nav.titleRight() - originX);
+        // 顶栏左侧标题与副标题（与计划列表、绑定机器严格对齐）
+        Component pageTitle = Component.translatable(drawGridScrollbar
+                ? "rsi.monitor.header.rs" : "rsi.planning.tasks.executions");
+        int subColor = !online || attentionCount > 0 ? Color.ERROR.value() : Color.MUTED.value();
+        ControlCenterChrome.drawHeaderTitle(graphics, font, mainX + 34, mainY, nav.titleRight() - originX,
+                pageTitle, buildSubtitle(), subColor);
 
-        if (layout.moon()) {
-            renderCenterContent(graphics, font, mainX, mainY, offset);
-            return;
-        }
         // 底栏右侧上下文提示（空间足够时显示）
         renderFooterHint(graphics, font, mainX, mainY);
 
@@ -664,84 +507,13 @@ public final class MonitorPanel {
         }
     }
 
-    private void renderCenterContent(GuiGraphics g, Font font, int left, int top, int offset) {
-        int l = left + layout.gridX(), w = layout.gridWidth();
-        int ovY = top + layout.overviewY(), ovH = layout.overviewHeight();
-        if (overview != null && selectedTask != null && selectedExecution != null) {
-            overview.draw(g, font, l, ovY, w, ovH, selectedTask, selectedExecution);
-            int end = (cancelAllNativeButton != null || diagnosticsButton.visible || cancelSelectedButton.visible
-                    ? cancelSelectedButton.getX() : backButton.getX()) - 9 - x + left;
-            int start = hudToggleButton.getX() + hudToggleButton.getWidth() + 32 - x + left;
-            String target = PlanWorkspaceChrome.fitText(font, overview.title(), end - start);
-            g.drawString(font, target, end - font.width(target), top + layout.footerY() + 6, Color.MUTED.value(), false);
-        } else {
-            renderOverviewContent(g, font, l, ovY, w, ovH);
-        }
-        if (detailsReplaceGrid()) return;
-        if (materialTab == null) {
-            int labelY = PlanUiDraw.textCenterY(font, top + layout.gridHeaderY(), layout.colHeaderHeight());
-            String label = MonitorMoonlight.text("materials");
-            PlanSurface.strong(g, font, label, l, labelY, Color.TEXT.value());
-            MonitorMoonlight.badge(g, font, l + font.width(label) + font.width(Integer.toString(cells.size())) + 12,
-                    labelY - 2, cells.size());
-            if (selectedExecution != null && !cells.isEmpty()) {
-                String note = !selectedExecution.materials().complete() ? MonitorMoonlight.text("partial")
-                        : selectedExecution.snapshot().isTerminal() ? MonitorMoonlight.text("settled") : "";
-                if (!note.isEmpty() && font.width(note) + font.width(label) + 40 < w) {
-                    g.drawString(font, note, l + w - font.width(note), labelY, Color.MUTED.value(), false);
-                }
-            }
-        }
-        if (selectedExecution == null && !cells.isEmpty()) {
-            for (int i = 0, slot = offset * COLUMNS; i < tiles.length && slot < cells.size(); i++, slot++) {
-                cells.get(slot).draw(g, left + layout.cellX(i), top + layout.cellY(i), layout.cellWidth(), layout.cellHeight(i));
-            }
-            return;
-        }
-        if (cells.isEmpty() || selectedExecution == null) {
-            int cy = top + layout.gridY() + layout.gridHeight() / 2;
-            String headingKey = !online ? "rsi.monitor.offline" : selectedTask != null
-                    ? "rsi.monitor.material.empty" : taskCount == 0 ? "rsi.monitor.empty" : "rsi.monitor.select_task";
-            String hintKey = !online ? "rsi.monitor.offline_hint" : selectedTask != null
-                    ? "rsi.monitor.material.empty_hint" : "rsi.monitor.empty_hint";
-            String heading = PlanWorkspaceChrome.fitText(font, Component.translatable(headingKey).getString(), w);
-            int cx = l + w / 2;
-            PlanControlIcon.BOX.paint(g, cx, cy - 21, 17, Color.MUTED.value());
-            PlanSurface.strong(g, font, heading, cx - font.width(heading) / 2, cy - 4, Color.TEXT.value());
-            int lineY = cy + 11;
-            for (var line : font.split(Component.translatable(hintKey), w - 18)) {
-                if (lineY + 9 >= top + layout.footerTop()) break;
-                g.drawString(font, line, cx - font.width(line) / 2, lineY, Color.MUTED.value(), false);
-                lineY += 11;
-            }
-            return;
-        }
-        if (tileOffset != offset) {
-            Arrays.fill(tiles, null);
-            tileOffset = offset;
-        }
-        var rows = selectedExecution.materials().rows();
-        for (int i = 0, slot = offset * COLUMNS; i < tiles.length && slot < cells.size(); i++, slot++) {
-            int cx = left + layout.cellX(i), cy = top + layout.cellY(i);
-            if (cells.get(slot) instanceof MonitorMaterialCell.TextCell cell && slot < rows.size()) {
-                if (tiles[i] == null) tiles[i] = MonitorMoonlight.Tile.from(rows.get(slot), cell,
-                        selectedExecution.materials().complete() && !selectedExecution.snapshot().isTerminal(),
-                        font, layout.cellWidth());
-                tiles[i].draw(g, font, cell.icon(), cx, cy, layout.cellWidth(), layout.cellHeight(i));
-            } else cells.get(slot).draw(g, cx, cy, layout.cellWidth(), layout.cellHeight(i));
-        }
-    }
-
     void renderOverviewContent(GuiGraphics g, Font font, int ox, int oy, int ow, int oh) {
-        boolean banner = g instanceof PlanGraphics;
-        int hint = banner ? ControlCenterChrome.bannerHint() : Color.MUTED.value();
-        int ink = banner ? ControlCenterChrome.bannerTitle() : Color.TEXT.value();
         if (selectedTask == null) {
             String empty = Component.translatable(!online ? "rsi.monitor.offline"
                     : taskCount == 0 ? "rsi.monitor.empty" : "rsi.monitor.select_task").getString();
             String fitted = PlanWorkspaceChrome.fitText(font, empty, ow - 16);
             g.drawString(font, fitted, ox + (ow - font.width(fitted)) / 2,
-                    PlanUiDraw.textCenterY(font, oy, oh), hint, false);
+                    PlanUiDraw.textCenterY(font, oy, oh), Color.MUTED.value(), false);
             return;
         }
         int left = ox + 7;
@@ -749,6 +521,7 @@ public final class MonitorPanel {
         int textX = left + 23;
         int iconY = oy + (oh - 18) / 2;
         int badgeY = oy + 3;
+        MonitorVisualStyle.iconSeat(g, left, iconY, 18);
         selectedTask.icon().draw(g, left + 1, iconY + 1);
 
         String source = Component.translatable(selectedExecution == null
@@ -774,8 +547,8 @@ public final class MonitorPanel {
         int titleSpace = titleRight - textX;
         Component visibleTitle = titleWidth <= titleSpace ? boldTitle
                 : Component.literal(PlanWorkspaceChrome.fitText(font, title, titleSpace));
-        g.drawString(font, visibleTitle, textX, PlanUiDraw.textCenterY(font, badgeY, 12), ink, false);
-        g.drawString(font, overviewDetails(font, right - textX), textX, oy + 18, hint, false);
+        g.drawString(font, visibleTitle, textX, PlanUiDraw.textCenterY(font, badgeY, 12), Color.TEXT.value(), false);
+        g.drawString(font, overviewDetails(font, right - textX), textX, oy + 18, Color.MUTED.value(), false);
     }
 
     private String overviewDetails(Font font, int width) {
@@ -818,18 +591,14 @@ public final class MonitorPanel {
 
     public void renderTooltip(GuiGraphics graphics, Font font, int mouseX, int mouseY,
                               int offset, int originX, int originY) {
-        if (wheelOpen() || materialDetails != null) return;
+        if (wheelOpen()) return;
         if (ControlCenterChrome.renderWidgetTooltips(graphics, font, ownedWidgets,
                 mouseX, mouseY, originX, originY, false)) {
             return;
         }
-        if (tasks.overHeading(mouseX, mouseY)) {
-            graphics.renderTooltip(font, buildSubtitle(), mouseX - originX, mouseY - originY);
-            return;
-        }
         if (tasks.renderTooltip(graphics, font, mouseX, mouseY, originX, originY)) return;
         if (details.tooltip(graphics, mouseX, mouseY, originX, originY, viewportWidth)) return;
-        if (layout.moon() || !detailsReplaceGrid()) {
+        if (!detailsReplaceGrid()) {
             // 选中任务概览条悬停提示
             int ox = x + layout.overviewX(), oy = y + layout.overviewY();
             if (selectedTask != null && mouseX >= ox && mouseX < ox + layout.overviewWidth()
@@ -837,7 +606,6 @@ public final class MonitorPanel {
                 selectedTask.tooltip().draw(font, graphics, mouseX - originX, mouseY - originY);
                 return;
             }
-            if (detailsReplaceGrid()) return;
             for (int index = 0, slot = offset * COLUMNS; index < COLUMNS * layout.rows() && slot < cells.size();
                  index++, slot++) {
                 if (overCell(index, mouseX - x, mouseY - y)) {
@@ -857,51 +625,15 @@ public final class MonitorPanel {
                 && localY >= cellY && localY < cellY + layout.cellHeight(index);
     }
 
-    public boolean showingMaterial() { return materialDetails != null; }
-
-    public void renderMaterialDetails(GuiGraphics g, Font font, int mx, int my) {
-        if (materialDetails != null) materialDetails.render(g, font, viewportWidth, viewportHeight, cells, mx, my);
-    }
-
-    private boolean inspectCell(double mx, double my) {
-        if (selectedExecution == null || detailsReplaceGrid() || !layout.overGrid(mx - x, my - y)) return false;
-        var rows = selectedExecution.materials().rows();
-        for (int i = 0, slot = gridOffset * COLUMNS; i < tiles.length && slot < rows.size() && slot < cells.size(); i++, slot++) {
-            if (!overCell(i, (int) mx - x, (int) my - y)) continue;
-            if (detailsDirty && lastNativeSteps != null) {
-                details.update(lastSelectionTask, lastSelectionId, selectedExecution, lastNativeSteps);
-                detailsDirty = false;
-            }
-            var item = rows.get(slot).material().toStack(1);
-            materialDetails = new MonitorMoonlight.MaterialDetails(x + layout.width() / 2,
-                    y + layout.height() / 2, item, slot, details.hasMaterialStep(item));
-            return true;
-        }
-        return false;
-    }
-
     public boolean mouseClicked(double mx, double my, int button) {
-        if (materialDetails != null) {
-            var pop = materialDetails;
-            if (button == 0 && pop.link(mx, my)) {
-                if (layout.detailsWidth() == 0 && !compactDetails) toggleDetails();
-                details.inspectMaterial(pop.stack);
-                materialDetails = null;
-            } else if (button == 1 || !pop.bounds().contains(mx, my) || pop.close(mx, my) || my >= pop.bottom - 30) {
-                materialDetails = null;
-            }
-            return true;
-        }
-        if (theme.mouseClicked(mx, my, button) || details.mouseClicked(mx, my, button)) return true;
-        return layout.moon() && button == 0 && inspectCell(mx, my);
+        return theme.mouseClicked(mx, my, button) || details.mouseClicked(mx, my, button);
     }
 
     public boolean mouseScrolled(double mx, double my, double delta) {
-        return materialDetails != null || theme.wheelScrolled(delta) || tasks.mouseScrolled(mx, my, delta) || details.mouseScrolled(mx, my, delta);
+        return theme.wheelScrolled(delta) || tasks.mouseScrolled(mx, my, delta) || details.mouseScrolled(mx, my, delta);
     }
 
     public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
-        if (materialDetails != null) return true;
         if (wheelOpen()) return theme.wheelMouseDragged(mx, my, button);
         return tasks.mouseDragged(mx, my, button, dx, dy) || details.mouseDragged(mx, my, button, dx, dy);
     }
@@ -917,32 +649,15 @@ public final class MonitorPanel {
     }
 
     public boolean keyPressed(int key, int scan, int modifiers) {
-        if (materialDetails != null) {
-            if (key == GLFW.GLFW_KEY_ESCAPE) materialDetails = null;
-            return true;
-        }
-        if (theme.wheelKeyPressed(key, scan, modifiers)) return true;
-        if (materialTab != null && key == GLFW.GLFW_KEY_SLASH && modifiers == 0 && !details.visible()) toggleDetails();
-        if (details.keyPressed(key, scan, modifiers)) return true;
-        if (layout.moon() && !details.searchFocused() && modifiers == 0
-                && key >= GLFW.GLFW_KEY_1 && key <= GLFW.GLFW_KEY_3) {
-            if (key == GLFW.GLFW_KEY_1 && plansTab.active) plansTab.onPress();
-            if (key == GLFW.GLFW_KEY_3) callbacks.openMachines().run();
-            return true;
-        }
-        if (materialTab != null && key == GLFW.GLFW_KEY_ESCAPE && detailsReplaceGrid()) {
-            toggleDetails();
-            return true;
-        }
-        return false;
+        return theme.wheelKeyPressed(key, scan, modifiers) || details.keyPressed(key, scan, modifiers);
     }
 
     public boolean charTyped(char character, int modifiers) {
-        return materialDetails != null || theme.wheelCharTyped(character, modifiers) || details.charTyped(character, modifiers);
+        return theme.wheelCharTyped(character, modifiers) || details.charTyped(character, modifiers);
     }
 
     public boolean onFilesDrop(List<Path> paths) {
-        return materialDetails != null || theme.wheelFilesDrop(paths);
+        return theme.wheelFilesDrop(paths);
     }
 
     public boolean wheelOpen() { return theme.isWheelOpen(); }

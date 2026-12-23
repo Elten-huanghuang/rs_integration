@@ -48,7 +48,9 @@ public final class MalumRecipeHandler extends AbstractRecipeHandler {
 
     @Override
     public boolean usesFrozenTerminalPrefix(Recipe<?> recipe) {
-        return isFocusingRecipe(recipe) || hasRuntimeDependentPrimaryNbt(recipe);
+        // 注魔祭坛和灵魂坩埚都是由机器直接执行的终端步骤。
+        // 先冻结祭坛输入，再从输入继续展开，避免把整张配方图当作普通索引配方反向遍历。
+        return isInfusionRecipe(recipe) || isFocusingRecipe(recipe) || hasRuntimeDependentPrimaryNbt(recipe);
     }
 
     @Override
@@ -63,6 +65,10 @@ public final class MalumRecipeHandler extends AbstractRecipeHandler {
 
     private static boolean isFocusingRecipe(Recipe<?> recipe) {
         return recipe.getClass().getSimpleName().equals("SpiritFocusingRecipe");
+    }
+
+    private static boolean isInfusionRecipe(Recipe<?> recipe) {
+        return recipe.getClass().getSimpleName().equals("SpiritInfusionRecipe");
     }
 
     @Override

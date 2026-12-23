@@ -4,7 +4,7 @@ import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftMaterialView
 import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 
-import com.huanghuang.rsintegration.client.gui.ControlCenterScreen;
+import com.huanghuang.rsintegration.client.gui.style.CraftingPanelBounds;
 import com.huanghuang.rsintegration.client.gui.style.ListScrollBar;
 import com.huanghuang.rsintegration.client.gui.style.ListScrollState;
 import com.huanghuang.rsintegration.crafting.service.CraftCancelPacket;
@@ -21,6 +21,7 @@ import com.huanghuang.rsintegration.machine.client.data.BindingCache;
 import com.huanghuang.rsintegration.storage.StorageReference;
 import net.minecraft.Util;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.MenuAccess;
 import net.minecraft.client.renderer.Rect2i;
@@ -33,14 +34,13 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
-/** 超越维度/通用实时合成监控页：与计划列表、绑定机器共享同一套控制中心 窗体与三栏监控面板。 */
-public final class CraftProgressScreen extends ControlCenterScreen {
+/** 超越维度/通用实时合成监控页：与计划列表、绑定机器共享同一套控制中心 5 层工业窗体与三栏监控面板。 */
+public final class CraftProgressScreen extends Screen implements CraftingPanelBounds {
     static {
         registerNavigation();
     }
 
     public static void registerNavigation() {
-        CraftWorkspaceNavigation.registerHudPreferences(ProgressHudSettings::open);
         CraftWorkspaceNavigation.registerMonitorScreen(
                 CraftProgressScreen::new, CraftProgressScreen.class::isInstance);
     }
@@ -75,14 +75,11 @@ public final class CraftProgressScreen extends ControlCenterScreen {
     }
 
     @Override
-    protected void initCenter() {
+    protected void init() {
         clearWidgets();
-        // 界面重新初始化时刷新本地化材料名。
-        if (!cells.isEmpty()) cells = new MonitorMaterialCell.Rows(materials, List.of());
-        layout = centerMoon() ? MonitorLayout.forCenter(centerWidth(), centerHeight())
-                : MonitorLayout.forViewport(canvasWidth(), canvasHeight());
-        left = layout.mainLeft(canvasWidth());
-        top = layout.mainTop(canvasHeight());
+        layout = MonitorLayout.forViewport(width, height);
+        left = layout.mainLeft(width);
+        top = layout.mainTop(height);
 
         MonitorPanel.Callbacks callbacks = new MonitorPanel.Callbacks(
                 this::openPlans,
@@ -99,12 +96,12 @@ public final class CraftProgressScreen extends ControlCenterScreen {
                 null,
                 () -> 0);
 
-        panel = new MonitorPanel(layout, left, top, canvasWidth(), canvasHeight(),
-                this::addRenderableWidget, this::select, centerMoon() ? grid::reveal : grid::offset,
+        panel = new MonitorPanel(layout, left, top, width, height,
+                this::addRenderableWidget, this::select, grid::offset,
                 panel == null ? null : panel.viewState(), false, callbacks);
         gridBar = addRenderableWidget(new ListScrollBar(
                 left + layout.gridScrollbarX(), top + layout.gridY(),
-                layout.scrollbarWidth(), layout.gridScrollbarHeight(), grid, () -> {}));
+                MonitorLayout.GRID_BAR_WIDTH, layout.gridScrollbarHeight(), grid, () -> {}));
 
         CraftProgressTracker.requestStatusSync();
         refresh();
@@ -182,7 +179,7 @@ public final class CraftProgressScreen extends ControlCenterScreen {
                 && CraftProgressTracker.hasFailure(selected);
         panel.updateTasks(taskViews, selected, true);
         panel.updateSelection(displayed, selected, displayed, List::of, cells, canCancel, false, hasFailure);
-        if (gridBar != null) gridBar.visible = !panel.detailsReplaceGrid() && (!layout.moon() || grid.maximum() > 0);
+        if (gridBar != null) gridBar.visible = !panel.detailsReplaceGrid();
     }
 
     private void select(UUID id) {
@@ -203,25 +200,25 @@ public final class CraftProgressScreen extends ControlCenterScreen {
     public void acceptMaterials(MonitorMaterialsResponse packet) {
         if (!materialSelection.accept(packet) || materials.equals(packet.materials())) return;
         materials = packet.materials();
-        cells = new MonitorMaterialCell.Rows(materials, cells);
+        cells = materials.rows().stream().map(row -> MonitorMaterialCell.from(row, materials.complete())).toList();
         refresh();
     }
 
     private void confirmCancel() {
         if (panel == null || !panel.cancelSelectedButton().active || displayed == null || minecraft == null) return;
         UUID craft = displayed.snapshot().craftId();
-        confirmation.show(Component.translatable("rsi.progress.cancel.confirm.title"),
-                Component.translatable("rsi.progress.cancel.confirm.detail", displayed.title()),
-                Component.translatable("rsi.monitor.center.cancel"), () -> {
+        minecraft.setScreen(new ConfirmScreen(confirmed -> {
+            minecraft.setScreen(this);
             var current = CraftProgressTracker.get(craft);
-            if (current != null && isCancellable(current.result())
+            if (confirmed && current != null && isCancellable(current.result())
                     && ExecutionMonitorClient.matchesNetwork(scope, CraftProgressTracker.network(craft))) {
                 NetworkHandler.CHANNEL.sendToServer(new CraftCancelPacket(craft));
                 cancelPending = craft;
                 cancelPendingUntil = Util.getMillis() + CANCEL_RETRY_MS;
                 publishView();
             }
-        });
+        }, Component.translatable("rsi.progress.cancel.confirm.title"),
+                Component.translatable("rsi.progress.cancel.confirm.detail", displayed.title())));
     }
 
     private void openDiagnostics() {
@@ -231,59 +228,56 @@ public final class CraftProgressScreen extends ControlCenterScreen {
     }
 
     @Override
-    public void renderCenter(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        if (gridBar != null && panel != null) gridBar.visible = !panel.detailsReplaceGrid() && (!layout.moon() || grid.maximum() > 0);
-        boolean wheel = panel != null && (panel.wheelOpen() || panel.showingMaterial());
+    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        if (gridBar != null && panel != null) gridBar.visible = !panel.detailsReplaceGrid();
+        boolean wheel = panel != null && panel.wheelOpen();
         int mx = wheel ? -10000 : mouseX, my = wheel ? -10000 : mouseY;
         if (panel != null) {
-            panel.renderBackdrop(graphics, partialTick);
-            panel.renderWindow(graphics, mx, my, grid.offset(), (g, x, y, fluid) -> {});
+            panel.renderBackground(graphics, mx, my, grid.offset(), partialTick, (g, x, y, fluid) -> {});
         }
-        super.renderWidgets(graphics, mx, my, partialTick);
+        super.render(graphics, mx, my, partialTick);
         if (panel != null) {
             panel.renderContent(graphics, font, grid.offset(), 0, 0);
             panel.renderTooltip(graphics, font, mx, my, grid.offset(), 0, 0);
-            panel.renderMaterialDetails(graphics, font, mouseX, mouseY);
-            panel.renderWheel(graphics, font, canvasWidth(), canvasHeight(), mouseX, mouseY);
+            panel.renderWheel(graphics, font, width, height, mouseX, mouseY);
         }
     }
 
     @Override
-    public boolean centerMouseClicked(double x, double y, int button) {
-        return panel != null && panel.mouseClicked(x, y, button) || super.centerMouseClicked(x, y, button);
+    public boolean mouseClicked(double x, double y, int button) {
+        return panel != null && panel.mouseClicked(x, y, button) || super.mouseClicked(x, y, button);
     }
 
     @Override
-    public boolean centerMouseScrolled(double x, double y, double delta) {
+    public boolean mouseScrolled(double x, double y, double delta) {
         if (panel != null && panel.mouseScrolled(x, y, delta)) return true;
         if (panel != null && layout != null && !panel.detailsReplaceGrid()
                 && layout.overGrid(x - left, y - top)) {
             grid.scroll(delta > 0 ? -1 : delta < 0 ? 1 : 0);
             return true;
         }
-        return super.centerMouseScrolled(x, y, delta);
+        return super.mouseScrolled(x, y, delta);
     }
 
     @Override
-    public boolean centerMouseDragged(double x, double y, int button, double dx, double dy) {
-        return panel != null && panel.mouseDragged(x, y, button, dx, dy) || super.centerMouseDragged(x, y, button, dx, dy);
+    public boolean mouseDragged(double x, double y, int button, double dx, double dy) {
+        return panel != null && panel.mouseDragged(x, y, button, dx, dy) || super.mouseDragged(x, y, button, dx, dy);
     }
 
     @Override
-    public boolean centerMouseReleased(double x, double y, int button) {
-        if (panel == null || !panel.mouseReleased(x, y, button)) return super.centerMouseReleased(x, y, button);
+    public boolean mouseReleased(double x, double y, int button) {
+        if (panel == null || !panel.mouseReleased(x, y, button)) return super.mouseReleased(x, y, button);
         setDragging(false);
         return true;
     }
 
     @Override
-    protected boolean centerKeyPressed(int key, int scan, int modifiers) {
-        return panel != null && panel.keyPressed(key, scan, modifiers) || super.centerKeyPressed(key, scan, modifiers);
+    public boolean keyPressed(int key, int scan, int modifiers) {
+        return panel != null && panel.keyPressed(key, scan, modifiers) || super.keyPressed(key, scan, modifiers);
     }
 
     @Override
     public boolean charTyped(char character, int modifiers) {
-        if (confirmation.open()) return true;
         return panel != null && panel.charTyped(character, modifiers) || super.charTyped(character, modifiers);
     }
 
@@ -294,7 +288,7 @@ public final class CraftProgressScreen extends ControlCenterScreen {
     }
 
     @Override
-    public Rect2i centerBounds() {
+    public Rect2i panelBounds() {
         if (layout == null) return new Rect2i(0, 0, 0, 0);
         return new Rect2i(left, top, layout.width(), layout.height());
     }

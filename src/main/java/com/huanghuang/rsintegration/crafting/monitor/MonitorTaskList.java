@@ -6,8 +6,7 @@ import com.huanghuang.rsintegration.client.gui.style.ListScrollBar;
 import com.huanghuang.rsintegration.client.gui.style.ListScrollState;
 import com.huanghuang.rsintegration.client.gui.style.ScrollBarStyle;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
-import com.huanghuang.rsintegration.crafting.ui.PlanControlIcon;
-import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
+import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
 import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceChrome;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -29,10 +28,6 @@ public final class MonitorTaskList extends AbstractWidget {
     private static final int ROW_HEIGHT = 30;
     private static final int ROW_STRIDE = ROW_HEIGHT + ROW_GAP;
 
-    private final boolean moon;
-    private final int rowHeight;
-    private final int rowStride;
-    private final int padding;
     private final int visibleRows;
     private final int wellTop;
     private final int wellHeight;
@@ -42,28 +37,18 @@ public final class MonitorTaskList extends AbstractWidget {
     private final Consumer<UUID> select;
     private List<MonitorTaskView> tasks = List.of();
     private UUID selected;
-    private int alerts;
 
     public MonitorTaskList(int x, int y, int width, int height, Consumer<UUID> select, Consumer<AbstractWidget> register) {
-        this(x, y, width, height, select, register, false);
-    }
-
-    MonitorTaskList(int x, int y, int width, int height, Consumer<UUID> select,
-                    Consumer<AbstractWidget> register, boolean moon) {
-        super(x, y, width, height, Component.translatable(moon ? "rsi.monitor.center.tasks" : "rsi.monitor.tasks"));
-        this.moon = moon;
-        this.rowHeight = moon ? Math.max(34, Math.min(45, (height - 24) / 5 - 5)) : ROW_HEIGHT;
-        this.rowStride = moon ? rowHeight + 5 : ROW_STRIDE;
-        this.padding = moon ? 0 : WELL_PAD;
+        super(x, y, width, height, Component.translatable("rsi.monitor.tasks"));
         this.select = select;
-        this.wellTop = y + (moon ? 23 : HEADER_H);
-        this.wellHeight = Math.max(rowHeight + padding * 2, height - (wellTop - y));
-        this.visibleRows = Math.max(1, (wellHeight - padding * 2 + rowStride - rowHeight) / rowStride);
-        int barWidth = moon ? 5 : width >= 40 ? ScrollBarStyle.WIDTH : ScrollBarStyle.COMPACT_WIDTH;
-        int barX = x + width - padding - barWidth;
-        this.contentWidth = Math.max(20, barX - ScrollBarStyle.CONTENT_GAP - (x + padding));
-        this.bar = new ListScrollBar(barX, wellTop + padding, barWidth,
-                Math.max(16, wellHeight - padding * 2), scroll, () -> {});
+        this.wellTop = y + HEADER_H;
+        this.wellHeight = Math.max(ROW_HEIGHT + WELL_PAD * 2, height - HEADER_H);
+        this.visibleRows = Math.max(1, (wellHeight - WELL_PAD * 2 + ROW_GAP) / ROW_STRIDE);
+        int barWidth = width >= 40 ? ScrollBarStyle.WIDTH : ScrollBarStyle.COMPACT_WIDTH;
+        int barX = x + width - WELL_PAD - barWidth;
+        this.contentWidth = Math.max(20, barX - ScrollBarStyle.CONTENT_GAP - (x + WELL_PAD));
+        this.bar = new ListScrollBar(barX, wellTop + WELL_PAD, barWidth,
+                Math.max(16, wellHeight - WELL_PAD * 2), scroll, () -> {});
         register.accept(this);
         register.accept(bar);
     }
@@ -73,16 +58,10 @@ public final class MonitorTaskList extends AbstractWidget {
     public ViewState viewState() { return new ViewState(selected, scroll.offset()); }
 
     public void update(List<MonitorTaskView> tasks, UUID selected, ViewState previous) {
-        update(tasks, selected, previous, 0);
-    }
-
-    void update(List<MonitorTaskView> tasks, UUID selected, ViewState previous, int alerts) {
-        this.alerts = alerts;
         boolean changedSelection = !Objects.equals(this.selected, selected);
         this.tasks = List.copyOf(tasks);
         this.selected = selected;
         scroll.range(tasks.size(), visibleRows);
-        if (moon) bar.visible = scroll.maximum() > 0;
         if (previous != null && Objects.equals(previous.selected(), selected)) {
             scroll.offset(previous.offset());
         } else if (changedSelection) {
@@ -105,10 +84,6 @@ public final class MonitorTaskList extends AbstractWidget {
 
     @Override public void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         var font = Minecraft.getInstance().font;
-        if (moon) {
-            renderCards(graphics, font, mouseX, mouseY);
-            return;
-        }
         // 栏标题 + 计数
         String heading = getMessage().getString();
         String countText = tasks.isEmpty() ? "" : String.valueOf(tasks.size());
@@ -121,7 +96,7 @@ public final class MonitorTaskList extends AbstractWidget {
         }
 
         // 内凹列表槽
-        MonitorVisualStyle.well(graphics, getX(), wellTop, width, wellHeight);
+        PlanUiDraw.well(graphics, getX(), wellTop, width, wellHeight);
         if (tasks.isEmpty()) {
             String empty = PlanWorkspaceChrome.fitText(font,
                     Component.translatable("rsi.monitor.subtitle.empty").getString(), contentWidth - 4);
@@ -155,6 +130,7 @@ public final class MonitorTaskList extends AbstractWidget {
             int slotX = showText ? listX + 5 : listX + (contentWidth - slotSize) / 2;
             int slotY = top + (ROW_HEIGHT - slotSize - (task.fraction() >= 0
                     ? MonitorVisualStyle.ROW_PROGRESS_HEIGHT + MonitorVisualStyle.PROGRESS_BOTTOM_PAD : 0)) / 2;
+            MonitorVisualStyle.iconSeat(graphics, slotX, slotY, slotSize);
             task.icon().draw(graphics, slotX + 2, slotY + 2);
 
             if (showText) {
@@ -171,58 +147,6 @@ public final class MonitorTaskList extends AbstractWidget {
                         Math.max(4, contentWidth - 8), MonitorVisualStyle.ROW_PROGRESS_HEIGHT, task.fraction(), stripe);
             }
         }
-    }
-
-    private int rowWidth() { return moon && scroll.maximum() == 0 ? width : contentWidth; }
-
-    private void renderCards(GuiGraphics g, Font font, int mx, int my) {
-        int x = getX(), w = rowWidth();
-        int right = x + width;
-        MonitorMoonlight.badge(g, font, right, getY() + 2, tasks.size());
-        right -= font.width(Integer.toString(tasks.size())) + 11;
-        if (alerts > 0) {
-            String n = Integer.toString(alerts);
-            int numberX = right - font.width(n);
-            PlanControlIcon.ALERT.paint(g, numberX - 8, getY() + 8, 10, Color.ERROR.value());
-            g.drawString(font, n, numberX, getY() + 4, Color.ERROR.value(), false);
-            right = numberX - 18;
-        }
-        PlanSurface.strong(g, font, PlanWorkspaceChrome.fitText(font, getMessage().getString(), right - x - 1),
-                x + 1, getY() + 4, Color.TEXT.value());
-        if (tasks.isEmpty()) {
-            String text = PlanWorkspaceChrome.fitText(font, Component.translatable("rsi.monitor.subtitle.empty").getString(), w);
-            g.drawString(font, text, x + (w - font.width(text)) / 2, wellTop + 10, Color.MUTED.value(), false);
-            return;
-        }
-        int over = indexAt(mx, my);
-        for (int row = 0; row < visibleRows && scroll.offset() + row < tasks.size(); row++) {
-            int index = scroll.offset() + row;
-            var task = tasks.get(index);
-            int top = wellTop + row * rowStride;
-            boolean picked = task.id().equals(selected);
-            MonitorMoonlight.card(g, x, top, w, rowHeight, picked, over == index);
-            boolean hasBar = task.fraction() >= 0 && !MonitorMoonlight.finished(task);
-            int cy = top + (rowHeight - (hasBar ? 6 : 0)) / 2;
-            int inset = w > 110 ? 7 : 4;
-            task.icon().draw(g, x + inset, cy - 8);
-            int textX = x + inset + 20, rowRight = x + w - inset, space = rowRight - textX;
-            PlanSurface.strong(g, font, PlanWorkspaceChrome.fitText(font, task.title().getString(), space),
-                    textX, cy - 10, Color.TEXT.value());
-            String status = MonitorMoonlight.status(task);
-            String progress = MonitorMoonlight.counter(task);
-            int counterWidth = font.width(progress);
-            if (counterWidth + 22 < space) {
-                g.drawString(font, progress, rowRight - counterWidth, cy + 2, Color.MUTED.value(), false);
-                space -= counterWidth + 3;
-            }
-            g.drawString(font, PlanWorkspaceChrome.fitText(font, status, space), textX, cy + 2,
-                    MonitorMoonlight.tone(task).value(), false);
-            if (hasBar) MonitorMoonlight.track(g, x + inset, top + rowHeight - 6, w - inset * 2, 2, task.fraction());
-        }
-    }
-
-    boolean overHeading(double x, double y) {
-        return x >= getX() && x < getX() + width && y >= getY() && y < wellTop;
     }
 
     public boolean renderTooltip(GuiGraphics graphics, Font font, int mouseX, int mouseY, int originX, int originY) {
@@ -262,13 +186,13 @@ public final class MonitorTaskList extends AbstractWidget {
     }
 
     private int indexAt(double mouseX, double mouseY) {
-        int listX = getX() + padding;
-        int listY = wellTop + padding;
-        if (mouseX < listX || mouseX >= listX + rowWidth()
-                || mouseY < listY || mouseY >= wellTop + wellHeight - padding) return -1;
+        int listX = getX() + WELL_PAD;
+        int listY = wellTop + WELL_PAD;
+        if (mouseX < listX || mouseX >= listX + contentWidth
+                || mouseY < listY || mouseY >= wellTop + wellHeight - WELL_PAD) return -1;
         int localY = (int) (mouseY - listY);
-        int row = localY / rowStride;
-        if (row >= visibleRows || localY % rowStride >= rowHeight) return -1;
+        int row = localY / ROW_STRIDE;
+        if (row >= visibleRows || localY % ROW_STRIDE >= ROW_HEIGHT) return -1;
         int index = scroll.offset() + row;
         return index < tasks.size() ? index : -1;
     }

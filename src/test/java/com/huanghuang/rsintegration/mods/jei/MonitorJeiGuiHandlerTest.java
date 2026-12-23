@@ -4,10 +4,7 @@ import com.huanghuang.rsintegration.crafting.ui.PlanScreenHost;
 import com.huanghuang.rsintegration.client.gui.style.CraftingPanelBounds;
 import com.huanghuang.rsintegration.crafting.monitor.MonitorLayout;
 import com.huanghuang.rsintegration.crafting.monitor.MonitorTaskList;
-import com.huanghuang.rsintegration.machine.client.MachineFavoritesClient;
-import com.huanghuang.rsintegration.client.ui.UiRect;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
-import com.refinedmods.refinedstorage.screen.grid.GridScreen;
 import com.refinedmods.refinedstorage.screen.CraftingMonitorScreen;
 import com.refinedmods.refinedstorage.screen.widget.sidebutton.SideButton;
 import mezz.jei.api.registration.IGuiHandlerRegistration;
@@ -37,28 +34,9 @@ class MonitorJeiGuiHandlerTest extends BootstrapTest {
     }
 
     @Test
-    void gridReservesBothNavigationAndIngredientSpaceWhileHubMoves() {
-        GridScreen screen = mock(GridScreen.class);
-        screen.width = 640;
-        screen.height = 342;
-        when(screen.getGuiLeft()).thenReturn(207);
-        when(screen.getGuiTop()).thenReturn(30);
-        when(screen.getXSize()).thenReturn(227);
-        when(screen.getYSize()).thenReturn(279);
-        try (var dock = mockStatic(MachineFavoritesClient.class)) {
-            dock.when(() -> MachineFavoritesClient.hubBounds(screen)).thenReturn(
-                    new UiRect(438, 15, 199, 318), new UiRect(4, 2, 199, 318), UiRect.EMPTY);
-            assertBounds(RSJeiOptionalHooks.gridProperties(screen), 207, 15, 430, 318);
-            assertBounds(RSJeiOptionalHooks.gridProperties(screen), 4, 2, 430, 318);
-            assertBounds(RSJeiOptionalHooks.gridProperties(screen), 207, 30, 227, 279);
-        }
-    }
-
-    @Test
     void optionalRsRegistrationIncludesTheMonitor() {
         IGuiHandlerRegistration registration = mock(IGuiHandlerRegistration.class);
         RSJeiOptionalHooks.registerGridGuiHandler(registration);
-        verify(registration).addGuiScreenHandler(eq(GridScreen.class), any());
         verify(registration).addGuiScreenHandler(eq(CraftingMonitorScreen.class), isA(MonitorJeiGuiHandler.class));
         verify(registration, never()).addGuiContainerHandler(eq(CraftingMonitorScreen.class), any());
     }

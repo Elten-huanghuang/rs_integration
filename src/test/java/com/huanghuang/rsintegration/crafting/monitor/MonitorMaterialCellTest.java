@@ -89,8 +89,8 @@ class MonitorMaterialCellTest extends BootstrapTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"21, 18", "26, 20"})
-    void cellsShowQuantitiesAndAFullSizeIconInARecessedSlot(int height, int slotSize)
+    @CsvSource({"21, 18, CLASSIC", "26, 20, CLASSIC", "21, 18, QUARTZ", "26, 20, OBSIDIAN"})
+    void cellsShowQuantitiesAndAFullSizeIconInARecessedSlot(int height, int slotSize, CraftingUiTheme theme)
             throws ReflectiveOperationException {
         var minecraft = mock(Minecraft.class);
         var fontField = Minecraft.class.getDeclaredField("font");
@@ -105,20 +105,28 @@ class MonitorMaterialCellTest extends BootstrapTest {
         var icon = mock(MonitorIcon.class);
         var cell = new MonitorMaterialCell.TextCell(MonitorCellStyle.STORED, icon,
                 List.of(Component.literal("64"), Component.literal("32")), List.of());
-        try (var games = mockStatic(Minecraft.class)) {
+        try (var games = mockStatic(Minecraft.class);
+             var themes = mockStatic(CraftingUiTheme.class, CALLS_REAL_METHODS)) {
             games.when(Minecraft::getInstance).thenReturn(minecraft);
+            themes.when(CraftingUiTheme::current).thenReturn(theme);
             cell.draw(graphics, x, y, width, height);
-        }
 
-        int slotX = x + width - 20 - (slotSize - 16) / 2;
-        int slotY = y + (height - slotSize) / 2;
-        var order = inOrder(graphics, icon);
-        order.verify(graphics).fill(eq(slotX), eq(slotY), eq(slotX + slotSize), eq(slotY + 1), anyInt());
-        order.verify(graphics).fill(eq(slotX + 1), eq(slotY + slotSize - 1),
-                eq(slotX + slotSize), eq(slotY + slotSize), anyInt());
-        order.verify(icon).draw(graphics, x + width - 20, y + (height - 16) / 2);
-        int textY = PlanUiDraw.textCenterY(minecraft.font, y, height - 10);
-        verify(graphics).drawString(minecraft.font, "64", x + 4, textY, Color.TEXT.value(), false);
-        verify(graphics).drawString(minecraft.font, "32", x + 4, textY + 10, Color.TEXT.value(), false);
+            int slotX = x + width - 20 - (slotSize - 16) / 2;
+            int slotY = y + (height - slotSize) / 2;
+            var order = inOrder(graphics, icon);
+            if (theme == CraftingUiTheme.CLASSIC) {
+                order.verify(graphics).fill(slotX, slotY, slotX + slotSize, slotY + slotSize, 0xFFFFFFFF);
+                order.verify(graphics).fill(slotX + 1, slotY + 1,
+                        slotX + slotSize - 1, slotY + slotSize - 1, 0xFF8B8B8B);
+            } else {
+                order.verify(graphics).fill(eq(slotX), eq(slotY), eq(slotX + slotSize), eq(slotY + 1), anyInt());
+                order.verify(graphics).fill(eq(slotX + 1), eq(slotY + slotSize - 1),
+                        eq(slotX + slotSize), eq(slotY + slotSize), anyInt());
+            }
+            order.verify(icon).draw(graphics, x + width - 20, y + (height - 16) / 2);
+            int textY = PlanUiDraw.textCenterY(minecraft.font, y, height - 10);
+            verify(graphics).drawString(minecraft.font, "64", x + 4, textY, Color.TEXT.value(), false);
+            verify(graphics).drawString(minecraft.font, "32", x + 4, textY + 10, Color.TEXT.value(), false);
+        }
     }
 }

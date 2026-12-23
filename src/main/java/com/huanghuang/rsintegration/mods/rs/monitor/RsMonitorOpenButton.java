@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.mods.rs.monitor;
 
-import com.huanghuang.rsintegration.client.widget.RsSideIcon;
 import com.refinedmods.refinedstorage.screen.BaseScreen;
 import com.refinedmods.refinedstorage.screen.grid.GridScreen;
 import net.minecraft.client.gui.GuiGraphics;
@@ -17,7 +16,10 @@ public final class RsMonitorOpenButton extends MonitorSideButton {
 
     @Override public void onPress() { RsMonitorNavigationClient.openMonitor(screen); }
     @Override protected void renderButtonIcon(GuiGraphics graphics, int x, int y) {
-        RsSideIcon.MONITOR.draw(graphics, x, y);
+        graphics.fill(x + 3, y + 3, x + 13, y + 13, 0xFFB6DFD3);
+        graphics.fill(x + 5, y + 5, x + 11, y + 6, 0xFF406C60);
+        graphics.fill(x + 5, y + 8, x + 9, y + 9, 0xFF406C60);
+        graphics.fill(x + 5, y + 11, x + 11, y + 12, 0xFF406C60);
     }
     @Override protected String getSideButtonTooltip() { return I18n.get("rsi.monitor.open_crafting_monitor"); }
 }
