@@ -347,6 +347,11 @@ public final class CraftingThemeButton extends Button {
     @Override
     protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         updateState();
+        if (backgroundTarget == UiBackgroundTarget.CONTROL_CENTER) {
+            CenterLook.headerTool(graphics, this, PlanControlIcon.PALETTE,
+                    open || WidgetHighlight.visible(this));
+            return;
+        }
         if (graphics instanceof PlanGraphics) {
             boolean classic = scope == CraftingUiTheme.Scope.TREE && CraftingUiTheme.current() == CraftingUiTheme.CLASSIC;
             if (classic) PlanSurface.nativeButton(

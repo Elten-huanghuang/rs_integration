@@ -2504,7 +2504,6 @@
   "rsi.monitor.steps.tooltip_hint": "Left-click to return to the step list",
   "rsi.monitor.timing_unknown_hint": "This task has not started timing yet or is offline; it will update automatically once active.",
   "rsi.monitor.details_limited.title": "Some Steps Collapsed",
-  "rsi.monitor.return_to_terminal.short": "← Grid",
   "rsi.monitor.return_to_terminal.body": "Return directly to the crafting terminal on this network",
   "rsi.monitor.return_to_terminal.hint": "Left-click to return to terminal",
   "rsi.monitor.materials_heading": "Materials",

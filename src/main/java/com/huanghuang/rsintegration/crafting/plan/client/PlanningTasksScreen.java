@@ -294,7 +294,8 @@ public final class PlanningTasksScreen extends ControlCenterScreen {
 
         themeButton = addRenderableWidget(new CraftingThemeButton(nav.themeX(), panel.y() + 9, UiBackgroundTarget.CONTROL_CENTER));
         themeButton.setWheelViewport(canvasWidth(), canvasHeight());
-        addRenderableWidget(new FlatButton(nav.closeX(), panel.y() + 9, 18, 18, Component.literal("×"), b -> CloseToGame.close(minecraft)));
+        addRenderableWidget(new FlatButton(nav.closeX(), panel.y() + 9, 18, 18, Component.literal("×"),
+                b -> CloseToGame.close(minecraft)).tool(PlanControlIcon.CLOSE));
 
         addRenderableWidget(new NavTabButton(nav.tabX(0), nav.tabY(), tabW, 20, Component.translatable("rsi.planning.tasks.open"), true,
                 () -> rows.size(), () -> countByFilter(Filter.ATTENTION) > 0, b -> {}));

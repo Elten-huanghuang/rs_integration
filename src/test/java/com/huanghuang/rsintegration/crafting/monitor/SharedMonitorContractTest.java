@@ -6,6 +6,7 @@ import com.huanghuang.rsintegration.config.CraftingUiColors;
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.ui.PlanGraphics;
+import com.huanghuang.rsintegration.crafting.ui.PlanControlIcon;
 import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
 import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftMaterialView;
 import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftOutputProgress;
@@ -152,6 +153,34 @@ class SharedMonitorContractTest extends BootstrapTest {
                 assertTrue((int) call.getArgument(1) >= y);
                 assertTrue((int) call.getArgument(2) <= right);
                 assertTrue((int) call.getArgument(3) <= y + 20);
+            }
+        }
+    }
+
+    @Test void headerToolIconsKeepTheirRenderingAndActionsAcrossThemesAndCanvases() {
+        for (CraftingUiTheme theme : List.of(CraftingUiTheme.CLASSIC, CraftingUiTheme.QUARTZ)) {
+            try (var themes = mockStatic(CraftingUiTheme.class, CALLS_REAL_METHODS)) {
+                themes.when(CraftingUiTheme::current).thenReturn(theme);
+                for (GuiGraphics graphics : List.of(mock(GuiGraphics.class), mock(PlanGraphics.class))) {
+                    var icon = mock(PlanControlIcon.class);
+                    var action = mock(Runnable.class);
+                    var button = new ControlCenterChrome.FlatButton(30, 20, 18, 18,
+                            Component.literal("Return"), pressed -> action.run()).tool(icon);
+
+                    button.render(graphics, -1, -1, 0);
+                    verify(icon).paint(graphics, 39, 29, 11, Color.MUTED.value());
+                    verifyNoInteractions(graphics);
+                    button.onPress();
+                    verify(action).run();
+
+                    button.render(graphics, 31, 21, 0);
+                    verify(icon).paint(graphics, 39, 29, 11, Color.ACCENT.value());
+                    verify(graphics).fill(30, 20, 48, 38, Color.HOVER.value());
+
+                    button.active = false;
+                    button.render(graphics, -1, -1, 0);
+                    verify(icon).paint(graphics, 39, 29, 11, Color.DISABLED.value());
+                }
             }
         }
     }

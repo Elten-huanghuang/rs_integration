@@ -103,10 +103,10 @@ public final class ControlCenterChrome {
     /** 三页统一预留「返回终端」的位置，切页时导航不跳动。 */
     public static NavLayout layoutHeaderNav(int panelX, int panelY, int panelWidth) {
         boolean stacked = headerHeight(panelWidth) != HEADER_HEIGHT;
-        int closeX = panelX + panelWidth - 26;
-        int themeX = closeX - CraftingThemeButton.SIZE - 4;
-        int returnWidth = stacked ? 20 : 44;
-        int returnX = themeX - returnWidth - 4;
+        int closeX = panelX + panelWidth - 27;
+        int themeX = closeX - 21;
+        int returnWidth = 18;
+        int returnX = themeX - 21;
         int tabW = Math.max(1, Math.min(NAV_TAB_WIDTH, (panelWidth - 28) / 3));
         int wellW = tabW * 3 + 8;
         int wellX = panelX + (panelWidth - wellW) / 2;
@@ -118,7 +118,7 @@ public final class ControlCenterChrome {
     public static NavLayout centerHeader(int x, int y, int w) {
         NavLayout nav = layoutHeaderNav(x, y, w);
         int close = x + w - 27, theme = close - 42;
-        int backWidth = w < 608 ? 20 : 44;
+        int backWidth = 18;
         int back = theme - 24 - backWidth;
         return new NavLayout(nav.wellX(), nav.wellY(), nav.wellW(), nav.tabW(),
                 nav.titleRight(), back, backWidth, theme, close);
@@ -510,8 +510,12 @@ public final class ControlCenterChrome {
 
         @Override
         protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-            Font font = Minecraft.getInstance().font;
             boolean hover = active && WidgetHighlight.visible(this);
+            if (tool && icon != null) {
+                CenterLook.headerTool(g, this, icon, hover);
+                return;
+            }
+            Font font = Minecraft.getInstance().font;
             boolean pressed = style == Style.SELECTED;
             int fill;
             int border;

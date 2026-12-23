@@ -2506,7 +2506,6 @@
   "rsi.monitor.steps.tooltip_hint": "左键返回步骤列表",
   "rsi.monitor.timing_unknown_hint": "当前任务尚未开始计时或已离线，恢复连接后会自动更新。",
   "rsi.monitor.details_limited.title": "部分步骤已折叠",
-  "rsi.monitor.return_to_terminal.short": "← 终端",
   "rsi.monitor.return_to_terminal.body": "直接切回同网络的合成终端界面，继续下单或管理物品",
   "rsi.monitor.return_to_terminal.hint": "左键返回合成终端",
   "rsi.monitor.materials_heading": "材料与中间产物",

@@ -298,7 +298,8 @@ public final class MachineManagementScreen extends ControlCenterScreen {
 
         themeButton.setWheelViewport(canvasWidth(), canvasHeight());
 
-        addRenderableWidget(new FlatButton(nav.closeX(), panel.y() + 9, 18, 18, Component.literal("×"), b -> { clearSelection(); CloseToGame.close(minecraft); }));
+        addRenderableWidget(new FlatButton(nav.closeX(), panel.y() + 9, 18, 18, Component.literal("×"),
+                b -> { clearSelection(); CloseToGame.close(minecraft); }).tool(PlanControlIcon.CLOSE));
 
         plansButton = addRenderableWidget(new NavTabButton(nav.tabX(0), nav.tabY(), tabW, 20, Component.translatable("rsi.planning.tasks.open"), false,
 

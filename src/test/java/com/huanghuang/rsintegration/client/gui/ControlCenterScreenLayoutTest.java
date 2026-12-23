@@ -33,6 +33,20 @@ class ControlCenterScreenLayoutTest {
         }
     }
 
+    @Test void headerToolsUseTheSameSizeSpacingAndRightEdge() {
+        for (int width : new int[]{278, 320, 480, 510, 580, 854, 1280}) {
+            var monitor = ControlCenterChrome.layoutHeaderNav(17, 9, width);
+            var workspace = ControlCenterChrome.centerHeader(17, 9, width);
+            assertEquals(monitor.closeX(), workspace.closeX());
+            assertEquals(18, monitor.returnWidth());
+            assertEquals(monitor.returnWidth(), workspace.returnWidth());
+            assertEquals(21, monitor.closeX() - monitor.themeX());
+            assertEquals(21, monitor.themeX() - monitor.returnX());
+            assertEquals(21, workspace.closeX() - (workspace.themeX() + 21));
+            assertEquals(3, workspace.themeX() - 21 - workspace.returnX() - workspace.returnWidth());
+        }
+    }
+
     @Test void scalingKeepsMinimumPanelAndReservesRecipeBrowserSpaceWhenAvailable() {
         int[][] sizes = {{540, 340}, {854, 480}, {1280, 960}, {1366, 768}, {1920, 1080}, {3840, 2160}};
         for (int[] size : sizes) {

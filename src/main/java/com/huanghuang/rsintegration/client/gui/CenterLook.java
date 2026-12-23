@@ -95,6 +95,19 @@ final class CenterLook {
         g.drawString(f, text, x + (w - f.width(text)) / 2, mid - 4, ink, false);
     }
 
+    /** 顶栏操作在原生容器和缩放工作区使用相同的图标与直角悬停底色。 */
+    static void headerTool(GuiGraphics g, AbstractWidget button, PlanControlIcon icon, boolean highlighted) {
+        boolean close = icon == PlanControlIcon.CLOSE;
+        if (button.active && highlighted) {
+            g.fill(button.getX(), button.getY(), button.getX() + button.getWidth(), button.getY() + button.getHeight(),
+                    close ? PlanUiDraw.withAlpha(Color.ERROR.value(), 0x24) : Color.HOVER.value());
+        }
+        int color = (!button.active ? Color.DISABLED : !highlighted ? Color.MUTED
+                : close ? Color.ERROR : Color.ACCENT).value();
+        icon.paint(g, button.getX() + button.getWidth() / 2, button.getY() + button.getHeight() / 2,
+                close ? 10 : 11, color);
+    }
+
     static void button(GuiGraphics g, Font f, AbstractWidget button, PlanControlIcon glyph,
                        boolean tool, Boolean toggleValue, int count, int countColor, int dot,
                        int fill, int border, int ink, boolean hover, boolean selected) {
@@ -104,9 +117,7 @@ final class CenterLook {
         boolean back = "←".equals(text);
         PlanControlIcon icon = close ? PlanControlIcon.CLOSE : back ? PlanControlIcon.BACK : glyph;
         if (tool || close || back) {
-            if (hover) PlanSurface.button(g, x, y, width, h, close ? PlanUiDraw.withAlpha(Color.ERROR.value(), 0x24) : Color.HOVER.value(), 0);
-            int color = (!button.active ? Color.DISABLED : !hover ? Color.MUTED : close ? Color.ERROR : Color.ACCENT).value();
-            if (icon != null) icon.paint(g, x + width / 2, mid, close ? 10 : 11, color);
+            if (icon != null) headerTool(g, button, icon, hover);
             return;
         }
         boolean chip = count >= 0;
