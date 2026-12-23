@@ -593,6 +593,7 @@
   "rsi.ftb_quest.complete": "Quest ‘%s’ submitted successfully and eligible rewards were claimed",
   "rsi.ftb_quest.error.not_eligible": "This quest cannot be submitted recursively right now; it may be locked, completed, or contain unsupported tasks",
   "rsi.ftb_quest.error.busy": "Your team is already submitting this quest; try again shortly",
+  "rsi.ftb_quest.variant_mismatch": "This quest requires %s. %s items of the same type were excluded because they do not meet the quest requirements. Check the name, lore, and other NBT data.",
   "rsi.ftb_quest.error.material_changed": "Quest materials changed before submission; submission was cancelled and unused items were returned",
   "rsi.ftb_quest.error.partial": "Items were submitted, but the quest still has unfinished conditions",
   "rsi.ftb_quest.error.crafting_failed": "Recursive crafting for quest materials failed: %s",

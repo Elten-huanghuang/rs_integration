@@ -4,7 +4,6 @@ import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
 import com.huanghuang.rsintegration.crafting.MaterialSourceSelection;
 import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources;
 import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources.QuotedVariant;
-import com.huanghuang.rsintegration.crafting.plan.QuestSubmissionTargetIds;
 
 import com.huanghuang.rsintegration.crafting.support.CraftingText;
 
@@ -21,12 +20,9 @@ import com.huanghuang.rsintegration.util.RsiChatNotifier;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.TickTask;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.item.ItemStack;
 
 import javax.annotation.Nullable;
-import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.WeakHashMap;
 
 public final class FtbQuestSubmissionService {
@@ -81,16 +77,7 @@ public final class FtbQuestSubmissionService {
         var snapshot = questPlan.snapshot();
         long questId = snapshot.questId();
         boolean feasible = questPlan.feasible();
-        ItemStack target = snapshot.icon().isEmpty()
-                ? snapshot.requirements().get(0).displayStack().copyWithCount(1)
-                : snapshot.icon().copyWithCount(1);
-        PlanResponse plan = new PlanResponse(feasible, snapshot.title(), target,
-                List.of(), questPlan.materials(), questPlan.missing(),
-                QuestSubmissionTargetIds.of(questId).toString(),
-                "ftb_quest_submission", null, 0, 0, 0,
-                List.of(), RSIntegrationConfig.clampServerRepeatCount(repeatCount), null, null, null, 0L,
-                false, false, false, null, Set.of(), Map.of(),
-                null, questPlan.graphView());
+        PlanResponse plan = QuestSubmissionPreviewResponse.create(questPlan, prepared.available(), repeatCount);
         RsiCore.LOGGER.info(
                 "[RSI-FTBQuests] Preview ready player={} quest={} feasible={} steps={} missing={}",
                 player.getGameProfile().getName(), Long.toHexString(questId),

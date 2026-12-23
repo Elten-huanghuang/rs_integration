@@ -594,6 +594,7 @@
   "rsi.ftb_quest.submit": "提交任务",
   "rsi.ftb_quest.complete": "任务“%s”已提交完成，奖励已自动领取",
   "rsi.ftb_quest.error.not_eligible": "该任务当前不能递归提交：可能尚未解锁、已完成或包含不支持的任务类型",
+  "rsi.ftb_quest.variant_mismatch": "任务需要「%s」。库存中有 %s 个同类物品不符合任务要求，未计入可用数量。请核对名称、描述和其他 NBT 数据。",
   "rsi.ftb_quest.error.busy": "该队伍正在提交此任务，请稍后再试",
   "rsi.ftb_quest.error.material_changed": "任务材料在提交前发生变化，已取消并退回未提交物品",
   "rsi.ftb_quest.error.partial": "物品已提交，但任务仍有其他未完成条件",
