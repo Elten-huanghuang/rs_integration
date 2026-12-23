@@ -83,7 +83,7 @@ public final class ConsumerFrozenPlanning {
                         allowDependencies ? base : new ImmutableRecipeGraph(Map.of()), indexed, List.of(), budget, lookup);
                 binding = CraftPlanningApplicationService.scopedBindingAwareGraph(player, graph, id, false);
             } else {
-                binding = CraftPlanningGraphSupport.captureSlotTarget(player, recipe, locked, executions,
+                binding = RequestRootCapture.captureSlotTarget(player, recipe, locked, executions,
                         false, allowDependencies, locks, output, available);
             }
             needsTerminal = false;

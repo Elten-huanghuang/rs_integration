@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.feature.sidepanel.client;
 
+import com.huanghuang.rsintegration.client.ui.HostSkin;
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.config.PlanUiConfig;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
@@ -241,8 +242,7 @@ public final class SidePanelRenderer {
                                        int gridSize,
                                        int mouseX, int mouseY) {
         boolean hovered = new UiRect(bx, by, SIDE_BTN_SIZE, SIDE_BTN_SIZE).contains(mouseX, mouseY);
-        PlanSurface.button(g, bx, by, SIDE_BTN_SIZE, SIDE_BTN_SIZE,
-                hovered ? Color.HOVER.value() : Color.BUTTON.value(), hovered ? Color.ACCENT.value() : Color.BORDER.value());
+        HostSkin.button(g, bx, by, SIDE_BTN_SIZE, SIDE_BTN_SIZE, hovered, true);
         PlanControlIcon icon = switch (idx) {
             case 0 -> viewType == 2 ? PlanControlIcon.CRAFT : viewType == 1 ? PlanControlIcon.BOX : PlanControlIcon.FILTER;
             case 1 -> sortAsc ? PlanControlIcon.UP : PlanControlIcon.CHEVRON;
@@ -256,8 +256,10 @@ public final class SidePanelRenderer {
             default -> gridSize == 0 ? PlanControlIcon.EXPAND : PlanControlIcon.GRID;
         };
         int size = idx == 4 && gridSize != 0 ? 8 + gridSize * 2 : 12;
-        icon.paint(g, bx + 9, by + 9, size,
-                idx == 3 && searchMode % 2 == 1 ? Color.READY.value() : hovered ? Color.TEXT.value() : Color.ACCENT.value());
+        int cx = bx + SIDE_BTN_SIZE / 2, cy = by + SIDE_BTN_SIZE / 2;
+        boolean autoSearch = idx == 3 && searchMode % 2 == 1;
+        icon.paint(g, cx + 1, cy + 1, size, HostSkin.ICON_SHADOW);
+        icon.paint(g, cx, cy, size, autoSearch ? HostSkin.ACTIVE_ICON : HostSkin.buttonText(true));
         return hovered ? idx : -1;
     }
 

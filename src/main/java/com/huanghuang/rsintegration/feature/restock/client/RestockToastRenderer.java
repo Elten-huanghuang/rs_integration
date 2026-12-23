@@ -1,9 +1,10 @@
 package com.huanghuang.rsintegration.feature.restock.client;
 
 import com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge;
-import com.huanghuang.rsintegration.crafting.ui.PlanGraphics;
 import com.huanghuang.rsintegration.client.ui.HostSkin;
+import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
+import com.huanghuang.rsintegration.crafting.ui.PlanGraphics;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.Minecraft;
@@ -38,7 +39,7 @@ public final class RestockToastRenderer {
         }
     }
 
-    public static void render(GuiGraphics gfx, Screen screen, Component message,
+    public static void render(GuiGraphics g, Screen screen, Component message,
                               boolean success, List<Icon> icons) {
         if (!(screen instanceof AbstractContainerScreen<?> host)) return;
         Minecraft mc = Minecraft.getInstance();
@@ -70,12 +71,10 @@ public final class RestockToastRenderer {
         int center = host.getGuiLeft() + host.getXSize() / 2;
         int x = side ? host.getGuiLeft() - width - 3 : Math.max(3, Math.min(center - width / 2, screen.width - width - 3));
         int y = Math.max(0, Math.min(bottom, screen.height - height - 3));
-        if (canvas == null || !canvas.matches(gfx, 1, screen.width, screen.height))
-            canvas = new PlanGraphics(gfx, 1, screen.width, screen.height);
-        canvas.draw(gfx, g -> {
-            g.pose().translate(0, 0, 90);
+        PlanGraphics.renderLayer(g, 90, () -> {
             HostSkin.frame(g, x, y, width, height);
-            g.fill(x + 3, y + 4, x + 5, y + height - 4, (success ? Color.READY : Color.WARNING).value());
+            g.fill(x + 3, y + 4, x + 5, y + height - 4,
+                    (success ? Color.READY : Color.WARNING).value(CraftingUiTheme.CLASSIC));
             int tx = x + (side ? (width - iconArea) / 2 : padding);
             for (Icon icon : icons) {
                 int iy = side ? y + 5 : y + height / 2 - 8;
@@ -85,11 +84,11 @@ public final class RestockToastRenderer {
             }
             int ty = y + (height + iconRow - lines.size() * mc.font.lineHeight) / 2;
             for (var line : lines) {
-                g.drawString(mc.font, line, x + padding + (side ? 0 : iconArea), ty, Color.TEXT.value(), false);
+                g.drawString(mc.font, line, x + padding + (side ? 0 : iconArea), ty,
+                        Color.TEXT.value(CraftingUiTheme.CLASSIC), false);
                 ty += mc.font.lineHeight;
             }
         });
     }
 
-    private static PlanGraphics canvas;
 }

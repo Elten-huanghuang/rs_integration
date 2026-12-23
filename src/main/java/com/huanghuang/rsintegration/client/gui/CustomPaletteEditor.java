@@ -25,6 +25,7 @@ public final class CustomPaletteEditor {
     private final UiScroll list = new UiScroll();
     private final CustomPalette palette = new CustomPalette();
     private final CraftingUiTheme.Scope scope;
+    private final CraftingUiTheme chrome;
     private final int[] ids = new int[palette.size()];
     private final float[] hsv = new float[3];
     private int left, right, top, bottom, split, rows, rowH, squareH, count, group, selected;
@@ -41,10 +42,14 @@ public final class CustomPaletteEditor {
 
     public CustomPaletteEditor(CraftingUiTheme.Scope scope) {
         this.scope = scope;
-        preset = CraftingUiTheme.current(scope);
+        CraftingUiTheme current = CraftingUiTheme.current(scope);
+        chrome = current == CraftingUiTheme.CUSTOM || current.isGlass()
+                ? (PlanUiDraw.isLight(PlanUiConfig.Color.PANEL.value()) ? CraftingUiTheme.QUARTZ : CraftingUiTheme.OBSIDIAN)
+                : current;
+        preset = current;
         if (preset == CraftingUiTheme.CUSTOM) preset = CraftingUiTheme.VANILLA;
         presetName = CraftingThemeWheel.themeName(preset).getString();
-        group(0);
+        group(scope == CraftingUiTheme.Scope.TREE ? 1 : 0);
     }
 
     private void group(int n) {
@@ -74,7 +79,7 @@ public final class CustomPaletteEditor {
         g.drawString(f,t,x+(w-f.width(t))/2,y+5,hot?(PlanUiDraw.isLight(PlanUiConfig.Color.ACCENT.value())?0xFF141414:0xFFFFFFFF):PlanUiConfig.Color.TEXT.value(),false);
     }
     public void render(GuiGraphics g,Font f,int width,int height,int mouseX,int mouseY) {
-        preset.preview(() -> renderPanel(g, f, width, height, mouseX, mouseY));
+        chrome.preview(() -> renderPanel(g, f, width, height, mouseX, mouseY));
     }
 
     private void renderPanel(GuiGraphics g,Font f,int width,int height,int mouseX,int mouseY) {
@@ -84,7 +89,8 @@ public final class CustomPaletteEditor {
         top=(height-h)/2+6; bottom=top+h-12;
         split=left+(right-left)*45/100;
         rowH=h>=226?18:15;
-        rows=Math.max(1,(bottom-top-104)/rowH);
+        int sampleHeight = h >= 226 ? 82 : 56;
+        rows=Math.max(1,(bottom-top-43-4-sampleHeight-22)/rowH);
         list.setExtent(count, rows);
         int offset = list.offset();
         squareH=bottom-top-95;
@@ -118,7 +124,8 @@ public final class CustomPaletteEditor {
                     int y = list.thumbY(start, track, thumb);
                     UiDraw.scrollRail(g, split - 8, start, 4, track, y, thumb, PlanUiConfig.Color.BORDER.value(), PlanUiConfig.Color.ACCENT.value());
                 }
-                palette.preview(() -> previewCard(g, f));
+                int previewY = start + rows * rowH + 4;
+                previewCard(g, f, new UiRect(left, previewY, split - left - 6, bottom - 22 - previewY));
                 picker(g,f);
                 button(g,f,left,bottom-17,58,confirm==2?I18n.get("rsi.theme.palette.confirm_reset"):I18n.get("rsi.theme.palette.reset_all"),confirm==2);
                 if(failed)g.drawString(f,I18n.get("rsi.theme.palette.failed"),left+63,bottom-12,PlanUiConfig.Color.ERROR.value(),false);
@@ -127,26 +134,15 @@ public final class CustomPaletteEditor {
             });
         } finally {g.pose().popPose();}
     }
-    private void previewCard(GuiGraphics g, Font f) {
-        boolean shared = group == 0;
-        int panel = shared ? CraftingUiColors.PANEL.argb() : PlanUiConfig.Color.PANEL.value();
-        int line = shared ? CraftingUiColors.BORDER.argb() : PlanUiConfig.Color.BORDER.value();
-        int text = shared ? CraftingUiColors.TEXT.argb() : PlanUiConfig.Color.TEXT.value();
-        int accent = shared ? CraftingUiColors.ACCENT.argb() : PlanUiConfig.Color.ACCENT.value();
-        int row = shared ? CraftingUiColors.SELECTED_ROW.argb() : PlanUiConfig.Color.SELECTED.value();
-        int danger = shared ? CraftingUiColors.DANGER.argb() : PlanUiConfig.Color.ERROR.value();
-        int good = shared ? CraftingUiColors.SUCCESS.argb() : PlanUiConfig.Color.READY.value();
-        int w = split - left - 6, y = bottom - 59;
-        PlanSurface.card(g, left, y, w, 37, panel, line, false);
-        g.fill(left + 3, y + 3, left + w - 3, y + 18, row);
-        g.fill(left + 3, y + 3, left + 5, y + 18, accent);
-        String count = "12 / 64";
-        int rightX = left + w - 7 - f.width(count);
-        int room = Math.max(0, rightX - left - 10);
-        g.drawString(f, f.plainSubstrByWidth(I18n.get("item.minecraft.iron_ingot"), room), left + 7, y + 6, text, false);
-        g.drawString(f, count, rightX, y + 6, good, false);
-        g.drawString(f, f.plainSubstrByWidth(I18n.get("item.minecraft.redstone"), room), left + 7, y + 22, text, false);
-        g.drawString(f, "8 / 4", left + w - 7 - f.width("8 / 4"), y + 22, danger, false);
+    private void previewCard(GuiGraphics g, Font f, UiRect area) {
+        // 顶部预设仅供对照；移开鼠标后立即回到草稿，选色控件始终对应草稿。
+        if (drag == 0 && new UiRect(right - 178, top, 178, 17).contains(mx, my)) {
+            preset.preview(() -> ThemePreview.draw(g, f, area,
+                    I18n.get("rsi.theme.palette.preview_preset", presetName), group == 0, palette.planColor(selected)));
+        } else {
+            palette.preview(() -> ThemePreview.draw(g, f, area,
+                    I18n.get("rsi.theme.palette.preview_draft"), group == 0, palette.planColor(selected)));
+        }
     }
 
     private void sample(GuiGraphics g,int x,int y,int size,int c){

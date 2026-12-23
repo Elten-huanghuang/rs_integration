@@ -221,12 +221,41 @@ class ImmutableRecipeGraphProjectorTest extends BootstrapTest {
         var time = new AtomicLong(); var budget = new DynamicTargetRecipeProvider.CaptureBudget(time::get);
         for (int i = 0; i < 20_000; i++) budget.checkpoint();
         budget.checkpointTraversal();
-        assertTrue(assertThrows(DynamicTargetRecipeProvider.FreezeLimit.class, budget::checkpoint).getMessage().contains("扫描工作量"));
+        var workLimit = assertThrows(DynamicTargetRecipeProvider.FreezeLimit.class, budget::checkpoint);
+        assertFalse(workLimit.timedOut());
+        assertTrue(workLimit.getMessage().contains("扫描工作量"));
         time.set(100_000_000L);
-        assertTrue(assertThrows(DynamicTargetRecipeProvider.FreezeLimit.class, budget::checkpointTraversal).getMessage().contains("主线程耗时"));
+        var deadline = assertThrows(DynamicTargetRecipeProvider.FreezeLimit.class, budget::checkpointTraversal);
+        assertTrue(deadline.timedOut());
+        assertTrue(deadline.getMessage().contains("主线程耗时"));
     }
 
     @Nested class SlicedDependencies {
+        @Test void contextualRootAndStockProducerUseTheirCurrentInputsAcrossSlices() {
+            var output = testMat("result");
+            var stored = testMat("stock");
+            var active = testMat("active");
+            var old = any(testMat("default"));
+            var root = new RecipeNode(id("root"), output, 1, List.of(old));
+            var dynamic = new RecipeNode(id("dynamic"), stored, 1, List.of(old));
+            var upstream = new RecipeNode(id("upstream"), active, 1, List.of());
+            var graph = new ImmutableRecipeGraph(Map.of(active, List.of(upstream)));
+            var time = new AtomicLong();
+            var capture = ImmutableRecipeGraphProjector.startDynamicTargetCapture(graph, root, List.of(),
+                    new DynamicTargetRecipeProvider.CaptureBudget(time::get),
+                    item -> item.equals(stored.itemId()) ? List.of(dynamic) : List.of(),
+                    node -> node == root ? List.of(any(stored)) : node == dynamic ? List.of(any(active)) : null);
+            for (int slice = 0; slice < 100; slice++) {
+                var remaining = new AtomicLong(2);
+                if (capture.advance(() -> remaining.getAndDecrement() > 0)) break;
+                time.addAndGet(150_000_000L);
+            }
+            var result = capture.result();
+            assertEquals(List.of(any(stored)), result.recipesById().get(root.recipeId()).inputs());
+            assertEquals(List.of(any(active)), result.recipesByOutput().get(stored).get(0).inputs());
+            assertEquals(List.of(upstream), result.recipesByOutput().get(active));
+        }
+
         @Test void completedSlowBindingChecksYieldWithoutDiscardingThePreview() {
             var output = testMat("binding_output");
             var available = new RecipeNode(id("available"), output, 1, List.of());

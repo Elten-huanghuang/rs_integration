@@ -3175,7 +3175,9 @@ public final class AsyncCraftChain {
             CraftNodeRuntime runtime = nodeRuntimes.get(node.id());
             int running = runtime == null ? 0 : runtime.runningOperations();
             for (OutputDeclaration output : node.outputs()) {
-                boolean uncertain = output.dynamicIdentity() || !output.probability().isGuaranteed()
+                // dynamicIdentity 只表示 NBT 身份可能由输入继承，不代表产量是概率结果。
+                // 监控材料数量按必出数量展示，真正的随机产物才标记为不确定。
+                boolean uncertain = !output.probability().isGuaranteed()
                         || output.minimumQuantity() != output.maximumQuantity()
                         || output.quantity() % node.executions() != 0;
                 long produced = publishedOutputQuantities.getOrDefault(output.id(), 0L);

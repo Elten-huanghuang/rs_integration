@@ -90,8 +90,8 @@
 - **烹饪自动化**：Farmer's Delight、Farmer's Respite、Youkai's Homecoming、Dungeon's Delight、Twilight Delight、BOSSes' Delight、Casualness Delight、Farm & Charm、Candlelight、Bakery、Miner's Delight、Crock Pot 和 Gensokyo Delight 保留原生热源、容器、批量、流体及世界掉落规则。
 - **HUD**：Aetherworks 显示锤炼、温度、余烬、补货和自动状态；Distant Worlds 显示祭坛、能量、配方和基座状态，可用 `distantWorlds.enableHud` 关闭；合成进度和绑定提示继续在世界内显示。
 - **自动进食**：支持 SolCarrot 多样饮食、Diet 膳食均衡和堆叠暴食，可配置食物/状态效果黑名单、容器返还、使用条件、执行消耗和单次上限。
-- **村民交易**：选中一笔交易，点击「自动交易」即可连续成交，先用背包材料，再从存储网络补货。按钮显示剩余次数，点击可随时停止；售罄、缺料或背包装不下整批产物时自动停止。点击左侧 `+` 或按 `Space` 单次补货，点击右侧下箭头收回付款材料。
-- **补货**：附魔台和 Apotheosis / Ancient Reforging 重铸台可按 `Space` 或点侧边 `+` 补充青金石或符石，点下箭头收回。铁砧在右侧点击记忆材料补货，右键锁定或解锁。
+- **村民交易**：选中一笔交易，点击「自动交易」即可连续成交，先用背包材料，再从存储网络补货。按钮显示剩余次数，再次点击可随时停止；售罄、缺料或背包装不下整批产物时自动停止。按 `Space` 可单次补货。
+- **补货**：在附魔台或 Apotheosis / Ancient Reforging 重铸台按 `Space`，可补充青金石或符石。在铁砧右侧点击记忆材料补货，右键锁定或解锁。
 - **Alex's Mobs 嬗变台**：按住 `Space` 连续执行原版嬗变，每次选择第一个候选并正常消耗经验；三个候选任意一个与 JEI/EMI 收藏的物品及 NBT 匹配便停止。输入为空、经验不足或无法继续时也会停止，松开再按才能重启；手动点击不受影响。
 - **Apotheosis**：附魔图书馆扫描并合并 RS 库存，执行服务端校验和安全退回；刷怪笼支持升级选择、材料规划、递归供料及 RS/BD 访问。
 - **容器转移**：按 `F` 把容器内容转移到当前 RS/BD 网络，或用 `G` 选择的精妙背包；操作遵守过滤器、黑名单、容量、文字输入和原版 `F` 使用场景。

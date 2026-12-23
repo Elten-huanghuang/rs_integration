@@ -95,7 +95,7 @@ public interface DynamicTargetRecipeProvider {
 
         private void checkTime() {
             if ((!sliced || inNativeCall) && elapsedNanos() >= TimeUnit.MILLISECONDS.toNanos(100)) {
-                throw limit("主线程耗时");
+                throw limit("主线程耗时", true);
             }
         }
 
@@ -128,19 +128,30 @@ public interface DynamicTargetRecipeProvider {
         }
 
         private FreezeLimit limit(String reason) {
+            return limit(reason, false);
+        }
+
+        private FreezeLimit limit(String reason, boolean timedOut) {
             return new FreezeLimit(reason + "，动态检查=" + visited + "，遍历与绑定检查=" + traversed
                     + "，冻结节点=" + capturedNodes
-                    + "，耗时毫秒=" + TimeUnit.NANOSECONDS.toMillis(elapsedNanos()));
+                    + "，耗时毫秒=" + TimeUnit.NANOSECONDS.toMillis(elapsedNanos()), timedOut);
         }
     }
 
     final class FreezeLimit extends RuntimeException {
+        private final boolean timedOut;
+
         public FreezeLimit() {
-            this("配方特化上限");
+            this("配方特化上限", false);
         }
 
-        private FreezeLimit(String reason) {
+        private FreezeLimit(String reason, boolean timedOut) {
             super(reason, null, false, false);
+            this.timedOut = timedOut;
+        }
+
+        public boolean timedOut() {
+            return timedOut;
         }
     }
 

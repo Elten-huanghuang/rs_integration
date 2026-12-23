@@ -23,6 +23,7 @@ import com.huanghuang.rsintegration.crafting.graph.TerminalGraphComposer;
 import com.huanghuang.rsintegration.mods.aetherworks.AetherworksRecipeHandler;
 import com.huanghuang.rsintegration.mods.crockpot.BirdcageEggRecipe;
 import com.huanghuang.rsintegration.mods.crockpot.ParrotFeedingRecipeHandler;
+import com.huanghuang.rsintegration.mods.malum.MalumRecipeHandler;
 import com.huanghuang.rsintegration.mods.wishingfountain.WishingFountainRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
@@ -57,6 +58,40 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.when;
 
 class CraftTerminalStepsTest extends BootstrapTest {
+    @Test
+    void malumInheritedNbtKeepsItsFixedOutputQuantity() {
+        var recipe = new InheritedNbtRecipe();
+        var handler = new MalumRecipeHandler();
+        var level = mock(Level.class);
+        when(level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
+        var terminal = terminalStep(64);
+        try (var registry = mockStatic(ModRecipeHandlers.class)) {
+            registry.when(() -> ModRecipeHandlers.claimFor(recipe))
+                    .thenReturn(new ModRecipeHandlers.Claim(handler, List.of(handler)));
+            var output = CraftTerminalSteps.terminalOutputs(terminal,
+                    handler.getResultItem(recipe, RegistryAccess.EMPTY), level, recipe).get(0);
+
+            assertTrue(output.dynamicIdentity());
+            assertTrue(output.probability().isGuaranteed());
+            assertEquals(1, output.perOperation());
+            assertEquals(1, output.minimumPerOperation());
+            assertEquals(1, output.maximumPerOperation());
+            assertEquals(0, output.sourceInputIndex());
+        }
+    }
+
+    /** 模拟默认继承中央输入 NBT、每次固定产出一个物品的注魔配方。 */
+    private static final class InheritedNbtRecipe extends ShapelessRecipe {
+        public final boolean useNbtFromInput = true;
+        public final ItemStack output = new ItemStack(Items.GRAY_DYE);
+
+        private InheritedNbtRecipe() {
+            super(ResourceLocation.parse("test:inherited_nbt"), "", CraftingBookCategory.MISC,
+                    new ItemStack(Items.GRAY_DYE), NonNullList.of(Ingredient.EMPTY,
+                            Ingredient.of(Items.GUNPOWDER), Ingredient.of(Items.GLOWSTONE_DUST)));
+        }
+    }
+
     @Nested
     class RequestLocalAdmission {
         @Test

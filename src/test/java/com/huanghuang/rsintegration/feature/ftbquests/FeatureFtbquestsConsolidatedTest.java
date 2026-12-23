@@ -15,6 +15,7 @@ import com.huanghuang.rsintegration.crafting.graph.OutputDeclaration;
 import com.huanghuang.rsintegration.crafting.graph.OutputPortId;
 import com.huanghuang.rsintegration.crafting.graph.RootAllocation;
 import com.huanghuang.rsintegration.crafting.graph.RootDemand;
+import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.crafting.model.OutputKind;
 
@@ -328,6 +329,33 @@ class FeatureFtbquestsConsolidatedTest {
         @AfterEach
         void unloadServerConfig() {
             RSIntegrationConfig.SERVER_SPEC.setConfig(null);
+        }
+
+        @ParameterizedTest
+        @CsvSource({"3, false", "20, true"})
+        void questPreviewSeparatesRewardFromNamedCurrencyAndExplainsRejectedStock(int count, boolean choice) {
+            var coin = new ItemStack(Items.GOLD_NUGGET).setHoverName(Component.literal("成就硬币"));
+            var task = new QuestTaskIngredient(stack -> ItemStack.isSameItemSameTags(coin, stack), List.of(coin));
+            var graph = new CraftPlanGraph(CraftPlanGraph.CURRENT_VERSION, List.of(), List.of(),
+                    List.of(new RootDemand(task, count, count, coin, List.of())), List.of(), List.of());
+            var snapshot = new QuestSubmissionSnapshot(7L, choice ? "刻蚀板" : "嗅探兽蛋", coin, true, false,
+                    QuestSubmissionEligibility.ELIGIBLE, List.of(),
+                    choice ? List.of() : List.of(new QuestItemRewardPreview(8L, new ItemStack(Items.SNIFFER_EGG))),
+                    1, choice);
+            var available = Map.of(StackKey.plain(Items.GOLD_NUGGET), 2415L, StackKey.plain(Items.COAL), 99L);
+            var plan = new QuestSubmissionPlan.Prepared(snapshot, graph, available,
+                    List.of(coin.getDescriptionId()), StockSnapshot.EMPTY).preview();
+            var response = QuestSubmissionPreviewResponse.create(plan, available, 1);
+            var decoded = PlanResponsePacket.decodePayload(PlanResponsePacket.encodePayload(response, 0L)).plan();
+            assertTrue(decoded.targetResult().is(choice ? Items.BOOK : Items.SNIFFER_EGG));
+            assertEquals(snapshot.title(), decoded.targetName());
+            assertFalse(decoded.canConfirmExecution());
+            assertEquals(new PlanResponse.Availability(count, 0, count), decoded.materials().get(IngredientKey.of(coin)));
+            assertEquals(1, decoded.modWarnings().size());
+            assertEquals(Component.translatable("rsi.ftb_quest.variant_mismatch",
+                    coin.getHoverName(), "2415"), decoded.modWarnings().get(0));
+            assertTrue(QuestSubmissionPreviewResponse.create(plan, Map.of(StackKey.plain(Items.COAL), 99L), 1)
+                    .modWarnings().isEmpty());
         }
 
         @Test

@@ -13,6 +13,7 @@ import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
+import com.huanghuang.rsintegration.util.PlayerRateLimiter;
 import com.refinedmods.refinedstorage.api.autocrafting.ICraftingManager;
 import com.refinedmods.refinedstorage.api.autocrafting.ICraftingPattern;
 import com.refinedmods.refinedstorage.api.network.INetwork;
@@ -411,15 +412,17 @@ class FeatureSidepanelConsolidatedTest {
             assertFalse(SidePanelRequestRateLimiter.isDragRateLimited(p));
         }
 
-        /** 被丢弃的请求不得滑动窗口（只有放行时才刷新时间戳）。 */
+        /** 窗口语义由共享限流器负责，使用显式时间避免线程调度影响边界断言。 */
         @Test
-        void droppedAttemptsDoNotSlideWindow() throws InterruptedException {
+        void droppedAttemptsDoNotSlideWindow() {
             UUID p = UUID.randomUUID();
-            assertFalse(SidePanelRequestRateLimiter.isRateLimited(p)); // t0 放行
-            Thread.sleep(30);
-            assertTrue(SidePanelRequestRateLimiter.isRateLimited(p));  // t0+30 丢弃
-            Thread.sleep(30); // t0+60，已超过 t0 后 50ms
-            assertFalse(SidePanelRequestRateLimiter.isRateLimited(p));
+            var limiter = new PlayerRateLimiter();
+            assertFalse(limiter.isRateLimited(p, 1000L, 50L));
+            assertTrue(limiter.isRateLimited(p, 1030L, 50L));
+            assertTrue(limiter.isRateLimited(p, 1049L, 50L));
+            assertFalse(limiter.isRateLimited(p, 1050L, 50L));
+            assertTrue(limiter.isRateLimited(p, 1080L, 50L));
+            assertFalse(limiter.isRateLimited(p, 1100L, 50L));
         }
     }
 

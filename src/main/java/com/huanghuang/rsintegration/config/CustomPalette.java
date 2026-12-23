@@ -26,6 +26,7 @@ public final class CustomPalette {
 
     public int size() { return colors.length; }
     public int group(int i) { return i < SHARED.length ? 0 : 1; }
+    public PlanUiConfig.Color planColor(int i) { return group(i) == 1 ? PLAN[i - SHARED.length] : null; }
     public String label(int i) { return group(i) == 0 ? SHARED[i].displayLabel() : PLAN[i - SHARED.length].displayLabel(); }
     public int color(int i) { return colors[i]; }
     public void set(int i, int argb) { colors[i] = argb; }

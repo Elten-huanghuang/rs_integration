@@ -877,6 +877,44 @@ class GenericCraftPacketTest extends BootstrapTest {
         assertEquals(FrozenPlanAssessment.SEARCH_UNAVAILABLE, CraftPlanDecisionRules.assessFrozenPlan(snapshot, true, inspection, null));
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void sharedBufferPreviewQueuesDependenciesAndPreservesBatchSize(boolean stocked) throws Exception {
+        // 用原版材料模拟咒灰的两个输入，第一个输入必须整批使用同一变体。
+        var recipe = shapeless("hex_ash", new ItemStack(Items.GRAY_DYE),
+                Ingredient.of(Items.GUNPOWDER), Ingredient.of(Items.AMETHYST_SHARD));
+        var upstream = shapeless("powder", new ItemStack(Items.GUNPOWDER), Ingredient.of(Items.COAL));
+        var handler = mock(ModRecipeHandler.class, CALLS_REAL_METHODS);
+        when(handler.modType()).thenReturn(ModType.GENERIC);
+        when(handler.machineSlotBindings(recipe)).thenReturn(Map.of(0, MachineSlotBinding.SHARED_BUFFER));
+        var response = new AtomicReference<PlanResponse>();
+        var snapshot = new AtomicReference<PlanningSnapshot>();
+        try (var ctx = new PreviewContext("slot_preview")) {
+            var player = ctx.env.player();
+            ctx.registerRecipes(List.of(recipe, upstream), List.of());
+            ctx.env.inventory().setItem(0, new ItemStack(Items.GUNPOWDER, stocked ? 3 : 2));
+            ctx.env.inventory().setItem(1, new ItemStack(Items.AMETHYST_SHARD, 3));
+            ctx.env.inventory().setItem(2, new ItemStack(Items.GRAY_DYE, 64));
+            RSIntegrationConfig.REQUIRE_RS_NETWORK_FOR_RECIPE_TREE.set(false);
+            RecipeIndex.warmUpBlocking(ctx.env.level());
+            try (var claims = mockStatic(ModRecipeHandlers.class, CALLS_REAL_METHODS)) {
+                claims.when(() -> ModRecipeHandlers.claimFor(recipe))
+                        .thenReturn(new ModRecipeHandlers.Claim(handler, List.of(handler)));
+                requestPlan(player, recipe.getId(), 3, 1, CraftPlanningRuntime.planRequests().begin(ctx.env.playerId()),
+                        false, capturingSink(response, snapshot), Map.of());
+                assertTrue(CraftPlanningRuntime.typedPreviewRequests().size() > 0, "槽位目标必须使用分片预览");
+                runPlanningUntil(player, ctx.callbacks, () -> response.get() != null);
+                var graph = snapshot.get().recipeGraph();
+                var inputs = graph.recipesById().get(recipe.getId()).inputs();
+                assertEquals(MachineSlotBinding.SHARED_BUFFER, inputs.get(0).slotBinding());
+                assertEquals(1L, inputs.get(0).count());
+                assertEquals(3, response.get().repeatCount());
+                assertEquals(stocked ? PlanOutcome.READY : PlanOutcome.MISSING_INPUTS, response.get().outcome());
+                assertEquals(!stocked, graph.recipesById().containsKey(upstream.getId()));
+            }
+        }
+    }
+
     @Test
     void virtualRecipePreviewRequiresItsCatalystButNoMachineBinding() throws Exception {
         var recipeId = id("virtual_soaking");

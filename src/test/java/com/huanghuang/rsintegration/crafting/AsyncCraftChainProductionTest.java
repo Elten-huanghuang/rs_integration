@@ -26,11 +26,13 @@ import com.huanghuang.rsintegration.crafting.model.OutputProbability;
 import com.huanghuang.rsintegration.crafting.graph.RootAllocation;
 import com.huanghuang.rsintegration.crafting.graph.RootDemand;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.TagParser;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
@@ -41,7 +43,10 @@ import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.item.enchantment.EnchantmentInstance;
 import net.minecraft.world.item.enchantment.Enchantments;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import java.util.List;
+import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -49,6 +54,40 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 class AsyncCraftChainProductionTest extends BootstrapTest {
+
+    @ParameterizedTest
+    @CsvSource({
+            "false, 1.0, 64, false",
+            "true, 1.0, 64, false",
+            "false, 0.5, 0, true",
+            "true, 0.5, 0, true",
+            "false, 1.0, 32, true"
+    })
+    void monitorDistinguishesInheritedNbtFromUncertainYield(
+            boolean dynamicIdentity, double chance, long minimum, boolean uncertain) {
+        NodeId nodeId = new NodeId(0);
+        MaterialKey material = MaterialKey.of(new ItemStack(Items.GRAY_DYE));
+        OutputProbability probability = chance == 1.0 ? OutputProbability.guaranteed()
+                : OutputProbability.probabilistic(chance, 16, "test:monitor");
+        OutputDeclaration output = OutputDeclaration.item(new OutputPortId(nodeId, 0),
+                material, 64, OutputKind.PRIMARY, minimum, 64, probability, dynamicIdentity, null);
+        ResourceLocation recipeId = ResourceLocation.parse("test:monitor_output");
+        CraftNode node = new CraftNode(nodeId, recipeId, ModType.GENERIC.id(), recipeId,
+                64, List.of(), List.of(), false, null, null, List.of(), List.of(output));
+        RootDemand root = new RootDemand(Ingredient.of(Items.GRAY_DYE), 64, 0,
+                new ItemStack(Items.GRAY_DYE), List.of(new RootAllocation(
+                new MaterialSource.ProducerOutput(output.id()), material, 64)));
+        CraftPlanGraph graph = new CraftPlanGraph(1, List.of(node), List.of(), List.of(root),
+                List.of(), List.of(nodeId));
+        AsyncCraftChain chain = new AsyncCraftChain(UUID.randomUUID(), mock(MinecraftServer.class), null, graph);
+
+        var row = chain.monitorMaterialView().rows().get(0);
+
+        assertEquals(material, row.material());
+        assertEquals(uncertain, row.uncertain());
+        assertEquals(uncertain ? 0L : 64L, row.scheduled());
+        assertEquals(0L, row.produced());
+    }
 
     @Test
     void earthHeartTaintStepIsRecognizedBeforeGenericRejection() {

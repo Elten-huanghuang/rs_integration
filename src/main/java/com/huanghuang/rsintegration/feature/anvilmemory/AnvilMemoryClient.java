@@ -1,11 +1,10 @@
 package com.huanghuang.rsintegration.feature.anvilmemory;
 
-import com.huanghuang.rsintegration.client.ui.UiDepth;
 import com.huanghuang.rsintegration.client.recipe.JeiNetworkItemCache;
+import com.huanghuang.rsintegration.client.ui.HostSkin;
+import com.huanghuang.rsintegration.client.ui.UiDepth;
 import com.huanghuang.rsintegration.crafting.quantity.CompactQuantityFormat;
 import com.huanghuang.rsintegration.crafting.ui.PlanGraphics;
-import com.huanghuang.rsintegration.client.ui.HostSkin;
-import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.feature.restock.client.RestockToastRenderer;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import net.minecraft.client.Minecraft;
@@ -242,12 +241,12 @@ public final class AnvilMemoryClient {
         boolean hover = bounds.contains(mouseX, mouseY);
         HostSkin.button(graphics, bounds.x(), bounds.y(), bounds.width(), bounds.height(), hover, true);
         drawGlyph(graphics, bounds.x() + (bounds.width() - 10) / 2, bounds.y() + (bounds.height() - 10) / 2,
-                SWAP, HostSkin.buttonText(true));
+                SWAP);
         if (hover) graphics.renderTooltip(Minecraft.getInstance().font,
                 Component.translatable("rsi.anvil_memory.swap"), (int) mouseX, (int) mouseY);
     }
 
-    // 十像素图标独立绘制，不受字体和缺字回退影响。
+    // 像素图标独立绘制，不受字体和缺字回退影响。
     private static final int[] SWAP = {
             0b0000000100, 0b0000000010, 0b1111111111, 0b0000000010, 0b0000000100,
             0b0010000000, 0b0100000000, 0b1111111111, 0b0100000000, 0b0010000000
@@ -260,6 +259,14 @@ public final class AnvilMemoryClient {
             0b0000011100, 0b0000100010, 0b0000100010, 0b0000100000, 0b1111111100,
             0b1000000100, 0b1000000100, 0b1000000100, 0b1000000100, 0b1111111100
     };
+    private static final int[] MINI_LOCK = {
+            0b01110, 0b01010, 0b11111, 0b11011, 0b11111
+    };
+
+    private static void drawGlyph(GuiGraphics g, int x, int y, int[] glyph) {
+        drawGlyph(g, x + 1, y + 1, glyph, HostSkin.ICON_SHADOW);
+        drawGlyph(g, x, y, glyph, HostSkin.buttonText(true));
+    }
 
     private static void drawGlyph(GuiGraphics g, int x, int y, int[] glyph, int color) {
         for (int row = 0; row < glyph.length; row++) {
@@ -267,7 +274,7 @@ public final class AnvilMemoryClient {
             while (bits != 0) {
                 int start = Integer.numberOfTrailingZeros(bits);
                 int end = start + Integer.numberOfTrailingZeros(~(bits >>> start));
-                g.fill(x + 10 - end, y + row, x + 10 - start, y + row + 1, color);
+                g.fill(x + glyph.length - end, y + row, x + glyph.length - start, y + row + 1, color);
                 bits &= -1 << end;
             }
         }
@@ -294,10 +301,6 @@ public final class AnvilMemoryClient {
         boolean wide = expanded(panel);
         if (memories.isEmpty()) return;
         updateAmounts(mc);
-        if (Color.PANEL.value() >>> 24 != 255) {
-            g.fill(panel.x() + 1, panel.y() + 1, panel.x() + panel.width() - 1,
-                    panel.y() + panel.height() - 1, Color.PANEL.value() | 0xFF000000);
-        }
         HostSkin.frame(g, panel.x(), panel.y(), panel.width(), panel.height());
         int hovered = -1;
         for (int i = 0; i < memories.size(); i++) {
@@ -305,16 +308,19 @@ public final class AnvilMemoryClient {
             boolean hover = b.contains(mouseX, mouseY);
             boolean locked = i < lockedMemories.size() && lockedMemories.get(i);
             int x = b.x(), y = b.y(), w = b.width();
-            if (hover && mouseX < x + w - 18) g.fill(x, y, x + w - 18, y + 18, Color.HOVER.value());
             HostSkin.slot(g, x, y);
             ItemStack stack = memories.get(i);
             g.renderItem(stack, x + 1, y + 1);
+            if (hover && mouseX < x + 18) HostSkin.highlightSlot(g, x, y);
             if (wide) {
                 int lx = x + w - 18;
                 HostSkin.button(g, lx, y, 18, 18, hover && mouseX >= lx, true);
-                drawGlyph(g, lx + 4, y + 4, locked ? LOCKED : OPEN, HostSkin.buttonText(true));
+                drawGlyph(g, lx + 4, y + 4, locked ? LOCKED : OPEN);
             } else if (locked) {
-                g.fill(x + 12, y + 1, x + 17, y + 6, UiDepth.ABOVE_ITEMS, Color.ACCENT.value());
+                g.pose().pushPose();
+                g.pose().translate(0, 0, UiDepth.ABOVE_ITEMS + 1);
+                drawGlyph(g, x + 11, y + 1, MINI_LOCK);
+                g.pose().popPose();
             }
             if (hover) hovered = i;
         }

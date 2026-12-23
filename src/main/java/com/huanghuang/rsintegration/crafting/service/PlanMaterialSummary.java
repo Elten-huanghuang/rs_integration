@@ -219,10 +219,32 @@ public final class PlanMaterialSummary {
     public static Map<IngredientKey, PlanResponse.Availability> buildGraphNetMaterials(
             PlanGraphView graph,
             Map<StackKey, ? extends Number> stackAvailable) {
-        Map<IngredientKey, Long> initial = new LinkedHashMap<>();
-        Map<IngredientKey, Long> unresolved = new LinkedHashMap<>();
-        graph.visitInitialAllocations((stack, count) -> mergeDemand(initial, stack, count));
-        graph.visitUnresolvedDemand((stack, count) -> mergeDemand(unresolved, stack, count));
+        var demand = new GraphMaterialDemand();
+        Map<Integer, Map<Integer, DemandRole>> roles = new LinkedHashMap<>();
+        for (var node : graph.nodes()) {
+            Map<Integer, DemandRole> inputs = new LinkedHashMap<>();
+            for (var input : node.inputs()) inputs.put(input.portIndex(), input.role());
+            roles.put(node.nodeId(), inputs);
+        }
+        for (var edge : graph.edges()) {
+            if (edge.source().initial()) {
+                demand.add(edge.material(), edge.quantity(), roles.getOrDefault(edge.consumerNodeId(), Map.of())
+                        .getOrDefault(edge.consumerPortIndex(), DemandRole.CONSUMED), edge.consumerNodeId(), false);
+            }
+        }
+        for (var input : graph.unresolved()) {
+            demand.add(input.display(), input.quantity(), roles.getOrDefault(input.consumerNodeId(), Map.of())
+                    .getOrDefault(input.consumerPortIndex(), DemandRole.CONSUMED), input.consumerNodeId(), true);
+        }
+        for (var root : graph.roots()) {
+            for (var edge : root.allocations()) {
+                if (edge.source().initial()) demand.add(edge.material(), edge.quantity(), root.role(), -1, false);
+            }
+            demand.add(root.display(), root.unresolvedQuantity(), root.role(), -1, true);
+        }
+        demand.mergeCatalysts();
+        Map<IngredientKey, Long> initial = demand.initial;
+        Map<IngredientKey, Long> unresolved = demand.unresolved;
         Map<IngredientKey, Long> extensionAmounts = graph.extensionAmounts();
 
         Map<IngredientKey, PlanResponse.Availability> result = new LinkedHashMap<>();
@@ -243,6 +265,41 @@ public final class PlanMaterialSummary {
                             allocated.available(), SaturatingLongMath.add(allocated.missingCount(), quantity)));
         }
         return result;
+    }
+
+    /** 同一操作的催化剂槽相加，不同操作复用；未分配份额仍保留为必须重新规划的缺口。 */
+    private static final class GraphMaterialDemand {
+        private final Map<IngredientKey, Long> initial = new LinkedHashMap<>();
+        private final Map<IngredientKey, Long> unresolved = new LinkedHashMap<>();
+        private final Map<Integer, Map<IngredientKey, CatalystDemand>> catalysts = new LinkedHashMap<>();
+
+        private void add(ItemStack material, long quantity, DemandRole role, int consumer, boolean shortage) {
+            if (material.isEmpty() || quantity <= 0L) return;
+            if (role != DemandRole.CATALYST) {
+                mergeDemand(shortage ? unresolved : initial, material, quantity);
+                return;
+            }
+            var operation = catalysts.computeIfAbsent(consumer, ignored -> new LinkedHashMap<>());
+            operation.merge(IngredientKey.of(material), new CatalystDemand(quantity, shortage ? quantity : 0L),
+                    (left, right) -> new CatalystDemand(SaturatingLongMath.add(left.quantity(), right.quantity()),
+                            SaturatingLongMath.add(left.missing(), right.missing())));
+        }
+
+        private void mergeCatalysts() {
+            Map<IngredientKey, CatalystDemand> peak = new LinkedHashMap<>();
+            for (var operation : catalysts.values()) {
+                operation.forEach((key, demand) -> peak.merge(key, demand,
+                        (left, right) -> new CatalystDemand(Math.max(left.quantity(), right.quantity()),
+                                Math.max(left.missing(), right.missing()))));
+            }
+            peak.forEach((key, demand) -> {
+                long allocated = demand.quantity() - demand.missing();
+                if (allocated > 0L) initial.merge(key, allocated, SaturatingLongMath::add);
+                if (demand.missing() > 0L) unresolved.merge(key, demand.missing(), SaturatingLongMath::add);
+            });
+        }
+
+        private record CatalystDemand(long quantity, long missing) {}
     }
 
     private static void mergeDemand(Map<IngredientKey, Long> demand,

@@ -145,6 +145,71 @@ class PlanMaterialBillTest extends BootstrapTest {
         assertEquals(new PlanResponse.Availability(2, 2), r.materials().get(ik(Items.DIAMOND)));
     }
 
+    @Test void graphCatalystPeakCombinesSlotsAndReusesStockForTheTerminal() {
+        var diamond = st(Items.DIAMOND);
+        var initial = PlanGraphView.SourceView.fromInitial();
+        var quoted = new PlanGraphView.SourceView(true, -1, -1, id("source"));
+        int catalyst = DemandRole.CATALYST.ordinal();
+        var first = new PlanGraphView.NodeView(0, id("first"), "generic", 64, st(Items.IRON_INGOT),
+                List.of(new PlanGraphView.InputView(0, diamond, 1, catalyst),
+                        new PlanGraphView.InputView(1, diamond, 1, catalyst)), List.of());
+        var second = new PlanGraphView.NodeView(1, id("second"), "generic", 64, st(Items.GOLD_INGOT),
+                List.of(new PlanGraphView.InputView(0, diamond, 1, catalyst)), List.of());
+        var graph = new PlanGraphView(1, List.of(first, second),
+                List.of(new PlanGraphView.EdgeView(0, 0, initial, diamond, 1),
+                        new PlanGraphView.EdgeView(0, 1, initial, diamond, 1),
+                        new PlanGraphView.EdgeView(1, 0, initial, diamond, 1)),
+                List.of(new PlanGraphView.RootView(diamond, 1, 0,
+                                List.of(new PlanGraphView.RootEdgeView(initial, diamond, 1)), catalyst),
+                        new PlanGraphView.RootView(diamond, 1, 0,
+                                List.of(new PlanGraphView.RootEdgeView(quoted, diamond, 1)))),
+                List.of(), List.of(0, 1));
+        var bill = PlanMaterialSummary.buildGraphNetMaterials(graph, Map.of(sk(diamond), 2L));
+        assertEquals(new PlanResponse.Availability(3, 3, 0), bill.get(ik(diamond)));
+        assertEquals(Map.of(ik(diamond), 1L), graph.extensionAmounts());
+    }
+
+    @Test void graphCatalystShortagesKeepTheLargestUnallocatedOperationDemand() {
+        var diamond = st(Items.DIAMOND);
+        var initial = PlanGraphView.SourceView.fromInitial();
+        int catalyst = DemandRole.CATALYST.ordinal();
+        var first = new PlanGraphView.NodeView(0, id("first"), "generic", 1, st(Items.IRON_INGOT),
+                List.of(new PlanGraphView.InputView(0, diamond, 2, catalyst)), List.of());
+        var second = new PlanGraphView.NodeView(1, id("second"), "generic", 1, st(Items.GOLD_INGOT),
+                List.of(new PlanGraphView.InputView(0, diamond, 3, catalyst)), List.of());
+        var graph = new PlanGraphView(1, List.of(first, second),
+                List.of(new PlanGraphView.EdgeView(0, 0, initial, diamond, 1),
+                        new PlanGraphView.EdgeView(1, 0, initial, diamond, 1)),
+                List.of(new PlanGraphView.RootView(diamond, 2, 1,
+                        List.of(new PlanGraphView.RootEdgeView(initial, diamond, 1)), catalyst)),
+                List.of(new PlanGraphView.UnresolvedView(0, 0, diamond, 1),
+                        new PlanGraphView.UnresolvedView(1, 0, diamond, 2)), List.of(0, 1));
+        assertEquals(new PlanResponse.Availability(3, 1, 2),
+                PlanMaterialSummary.buildGraphNetMaterials(graph, Map.of(sk(diamond), 1L)).get(ik(diamond)));
+    }
+
+    @Test void graphCatalystsKeepNbtIdentityAndExcludeProducedAllocations() {
+        var protection = taggedBook("protection");
+        var mending = taggedBook("mending");
+        var initial = PlanGraphView.SourceView.fromInitial();
+        int catalyst = DemandRole.CATALYST.ordinal();
+        var first = new PlanGraphView.NodeView(0, id("first"), "generic", 1, st(Items.IRON_INGOT),
+                List.of(new PlanGraphView.InputView(0, protection, 1, catalyst),
+                        new PlanGraphView.InputView(1, mending, 1, catalyst)), List.of());
+        var second = new PlanGraphView.NodeView(1, id("second"), "generic", 1, st(Items.GOLD_INGOT),
+                List.of(new PlanGraphView.InputView(0, protection, 2, catalyst),
+                        new PlanGraphView.InputView(1, mending, 1, catalyst)), List.of());
+        var graph = new PlanGraphView(1, List.of(first, second),
+                List.of(new PlanGraphView.EdgeView(0, 0, initial, protection, 1),
+                        new PlanGraphView.EdgeView(0, 1, initial, mending, 1),
+                        new PlanGraphView.EdgeView(1, 0, PlanGraphView.SourceView.fromProducer(2, 0), protection, 2),
+                        new PlanGraphView.EdgeView(1, 1, initial, mending, 1)),
+                List.of(), List.of(), List.of(0, 1));
+        assertEquals(Map.of(ik(protection), new PlanResponse.Availability(1, 1, 0),
+                        ik(mending), new PlanResponse.Availability(1, 1, 0)),
+                PlanMaterialSummary.buildGraphNetMaterials(graph, Map.of(sk(protection), 1L, sk(mending), 1L)));
+    }
+
     @Test void selfAmplifyingTargetDisplaysOneSeedForRepeatedExecutions() {
         var s = new PlanStep(TARGET, new ItemStack(Items.NETHERITE_UPGRADE_SMITHING_TEMPLATE, 2), 6,
                 List.of(st(Items.NETHERITE_UPGRADE_SMITHING_TEMPLATE), new ItemStack(Items.DIAMOND, 7), st(Items.NETHERRACK)));

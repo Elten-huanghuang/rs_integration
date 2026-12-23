@@ -13,7 +13,7 @@ import net.minecraft.world.level.block.Block;
 
 import java.util.function.Consumer;
 
-/** 两行分开显示交互提示与机器状态，避开快捷栏。 */
+/** 终端交互提示位于快捷栏上方，机器状态面板位于屏幕侧边。 */
 public final class SceneHud {
     private static final int W = 204, INNER = W - 20;
     private static final String ANVIL = "rsi.aetherworks.hud.", ALTAR = "rsi.distant_worlds.hud.";
@@ -139,13 +139,22 @@ public final class SceneHud {
         terminalPrompt(graphics, block, state, action, color);
     }
 
-    /** 方块图标配合两行提示，只保留当前状态和可执行操作。 */
+    /** 图标、状态和操作共用一行，短提示按内容收紧，长译文按比例分配宽度。 */
     private static void terminalPrompt(GuiGraphics graphics, ItemStack block, String state, String action, int color) {
-        panel(graphics, 39, Position.PROMPT, h -> {
-            if (!block.isEmpty()) h.g.renderItem(block, h.x, h.y + 3);
-            int inset = block.isEmpty() ? 0 : 21;
-            h.text(state, inset, 0, INNER - inset, color);
-            if (!action.isEmpty()) h.text(action, inset, 13, INNER - inset, Color.MUTED.value());
+        Font font = Minecraft.getInstance().font;
+        int inset = block.isEmpty() ? 0 : 21;
+        int gap = action.isEmpty() ? 0 : 7;
+        int stateWidth = font.width(state);
+        int total = stateWidth + font.width(action);
+        int fixed = 20 + inset + gap;
+        int available = Math.min(total, Math.min(W, graphics.guiWidth() - 12) - fixed);
+        if (available <= 0) return;
+        int labelWidth = Math.round((float) stateWidth * available / total);
+        panel(graphics, 26, Position.PROMPT, fixed + available, h -> {
+            if (!block.isEmpty()) h.g.renderItem(block, h.x, h.y - 3);
+            h.text(state, inset, 1, labelWidth, color);
+            if (!action.isEmpty()) h.text(action, inset + labelWidth + gap, 1,
+                    available - labelWidth, Color.MUTED.value());
         });
     }
 
