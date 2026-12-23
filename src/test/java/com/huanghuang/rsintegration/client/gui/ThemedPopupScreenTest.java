@@ -189,6 +189,30 @@ class ThemedPopupScreenTest extends BootstrapTest {
     }
 
     @Test
+    void spawnerMaterialSummaryCanBeDraggedWithoutChangingTheSelection() {
+        ApothSpawnerUpgradeScreen.accept(packet(30));
+        var capture = ArgumentCaptor.forClass(ApothSpawnerUpgradeScreen.class);
+        verify(client).setScreen(capture.capture());
+        var screen = capture.getValue();
+        client.screen = screen;
+        screen.init(client, 640, 480);
+        button(screen, "rsi.apotheosis.spawner.select_all").onPress();
+        var bar = screen.children().stream().filter(ListScrollBar.class::isInstance)
+                .map(ListScrollBar.class::cast).findFirst().orElseThrow();
+        int x = button(screen, "rsi.bg.btn.clear").getX() + 118;
+        int y = bar.getY() + 32;
+        assertTrue(screen.mouseClicked(x, y, 0));
+        assertTrue(screen.mouseDragged(0, 1000, 0, 0, 1000 - y));
+        assertTrue(screen.mouseReleased(0, 1000, 0));
+        assertFalse(screen.mouseDragged(x, y, 0, 0, y - 1000));
+        assertTrue(button(screen, "rsi.apotheosis.spawner.apply").active);
+        // 刷新后只有两项材料，旧抓取与超出范围的偏移都不能继续生效。
+        ApothSpawnerUpgradeScreen.accept(packet(2));
+        screen.mouseClicked(x, y, 0);
+        assertFalse(screen.mouseDragged(0, 1000, 0, 0, 1000 - y));
+    }
+
+    @Test
     void wheelPagesFoodAndEffectsWithoutCrossingOverlayOrContinuingDrag() {
         for (var mode : AutoEatMode.values()) {
             var screen = new AutoEatScreen(mode);

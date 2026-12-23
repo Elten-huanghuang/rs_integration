@@ -5,6 +5,7 @@ import com.huanghuang.rsintegration.crafting.ui.PlanControlIcon;
 import com.huanghuang.rsintegration.api.RSIPlanExtensions.MaterialNote;
 import com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge;
 import com.huanghuang.rsintegration.client.ui.UiDraw;
+import com.huanghuang.rsintegration.client.ui.UiRect;
 import com.huanghuang.rsintegration.client.ui.UiScroll;
 import com.huanghuang.rsintegration.config.PlanUiConfig;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
@@ -69,7 +70,8 @@ public final class PlanMaterialTable {
     private final Runnable bookmarkAll;
     private static final int THUMB_HEIGHT = 15;
     private Rect rail = EMPTY;
-    private double grabOffset = -1;
+    private int railThumbHeight = THUMB_HEIGHT;
+    private boolean nativeRail;
     private final UiScroll scroller = new UiScroll();
     private final List<CellHit> hits = new ArrayList<>();
     private final PlanMaterialTableModel model;
@@ -315,6 +317,7 @@ public final class PlanMaterialTable {
 
     /** 搜索已移入工作区工具栏，保留旧签名供嵌入页调用。 */
     public Rect render(GuiGraphics g, Rect bounds, EditBox searchBox, int mx, int my, float pt, PlanExtensionViewState ext) {
+        if (!bounds.equals(this.bounds)) releaseScrollbar();
         this.bounds = bounds;
         hits.clear(); hoveredCell = null; hoveredNotes = List.of(); hoveredToolbarTip = List.of();
         chrome.resetActions();
@@ -346,9 +349,16 @@ public final class PlanMaterialTable {
                 body = new Rect(body.x(), body.y(), body.width() - 14, body.height());
             }
         }
+        nativeRail = rail != EMPTY;
+        railThumbHeight = THUMB_HEIGHT;
+        if (rail == EMPTY) {
+            rail = new Rect(body.right() - 6, body.y() + 3, 6, Math.max(1, body.height() - 6));
+            railThumbHeight = 0;
+        }
         grid = new PlanMaterialGrid(body, ext.hasNotes(), visibleGroups(), folded);
         if (cursor >= grid.count) cursor = -1;
         scroller.setExtent(grid.height, body.height());
+        if (railThumbHeight == 0) railThumbHeight = scroller.thumbHeight(rail.height(), 12);
         int clipT = body.y() + 1, clipB = body.bottom() - 1;
         g.enableScissor(body.x() + 1, clipT, body.right() - 1, clipB);
         try {
@@ -378,7 +388,7 @@ public final class PlanMaterialTable {
                 }
             }
         } finally { g.disableScissor(); }
-        if (rail != EMPTY) {
+        if (nativeRail) {
             if (!scroller.canScroll()) releaseScrollbar();
             if (rail.width() == 12) {
                 PlanUiDraw.slot(g, rail.x() - 1, rail.y() - 1, 14, rail.height() + 2);
@@ -844,15 +854,8 @@ public final class PlanMaterialTable {
     public boolean click(double x, double y, int button) {
         if (!bounds.contains(x, y)) return false;
         cursor = -1;
-        if (button == 0 && rail.contains(x, y) && scroller.canScroll()) {
-            double offset = y - thumbTop();
-            if (offset >= 0 && offset < THUMB_HEIGHT) grabOffset = offset;
-            else {
-                grabOffset = THUMB_HEIGHT / 2.0;
-                dragScrollbar(x, y, button);
-            }
-            return true;
-        }
+        if (button == 0 && scroller.beginDrag(new UiRect(rail.x(), rail.y(), rail.width(), rail.height()),
+                railThumbHeight, x, y)) return true;
         if (chrome.click(x, y, button)) return true;
         for (CellHit hit : hits) {
             if (!hit.bounds().contains(x, y)) continue;
@@ -870,15 +873,13 @@ public final class PlanMaterialTable {
     }
 
     boolean dragScrollbar(double mx, double my, int button) {
-        if (button != 0 || grabOffset < 0 || rail == EMPTY || !scroller.canScroll()) return false;
-        double progress = (my - rail.y() - grabOffset) / (rail.height() - THUMB_HEIGHT);
-        scroller.setOffset((int) Math.round(Math.max(0, Math.min(1, progress)) * scroller.maxOffset()));
+        if (button != 0 || !scroller.drag(my)) return false;
         cursor = -1;
         return true;
     }
 
     void releaseScrollbar() {
-        grabOffset = -1;
+        scroller.endDrag();
     }
 
     public void scroll(double delta) {

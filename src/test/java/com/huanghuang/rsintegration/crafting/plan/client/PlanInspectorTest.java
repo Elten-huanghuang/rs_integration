@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.plan.client;
 
+import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import com.huanghuang.rsintegration.crafting.plan.PlanOutcome;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
@@ -30,6 +31,8 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.when;
 
 class PlanInspectorTest extends BootstrapTest {
@@ -225,6 +228,24 @@ class PlanInspectorTest extends BootstrapTest {
             ui.panel.mouseClicked(NARROW.x() + 15, NARROW.y() + 73, 0);
             assertSame(ui.root, ui.located.get());
             assertEquals(1, edits.get());
+        }
+    }
+
+    @Test
+    void detailScrollbarCanBeDraggedInEveryThemeAndReleasedOutside() {
+        for (CraftingUiTheme theme : CraftingUiTheme.values()) {
+            try (var themes = mockStatic(CraftingUiTheme.class, CALLS_REAL_METHODS)) {
+                themes.when(CraftingUiTheme::current).thenReturn(theme);
+                var ui = new Fixture(PlanOutcome.MISSING_INPUTS);
+                ui.panel.open(ui.root);
+                ui.render();
+                assertTrue(ui.panel.mouseClicked(NARROW.right() - 4, NARROW.y() + 38, 0));
+                assertTrue(ui.panel.dragScrollbar(1000, 0), theme.name());
+                ui.render();
+                assertTrue(ui.panel.dragScrollbar(-1000, 0), theme.name());
+                ui.panel.releaseScrollbar();
+                assertFalse(ui.panel.dragScrollbar(1000, 0), theme.name());
+            }
         }
     }
 

@@ -37,7 +37,6 @@ public final class BindingHintOverlay {
     private static BindingStorage.BindingEntry lastCachedEntry;
     private static BlockPos lastIconTarget;
     private static Block lastIconBlock;
-    private static ItemStack lastTargetIcon = ItemStack.EMPTY;
 
     @SubscribeEvent
     public static void onRender(RenderGuiOverlayEvent.Post event) {
@@ -103,13 +102,8 @@ public final class BindingHintOverlay {
             lastCachedEntry = targetEntry;
             lastIconTarget = target.immutable();
             lastIconBlock = root;
-            lastTargetIcon = displayIcon(root, block, targetEntry);
         }
-        var itemId = ForgeRegistries.ITEMS.getKey(held.getItem());
-        boolean bdTerminal = itemId != null
-                && ModIds.BEYOND_DIMENSIONS.equals(itemId.getNamespace())
-                && ModIds.BEYOND_DIMENSIONS_TERMINAL_ITEM_PATH.equals(itemId.getPath());
-        SceneHud.bindingHint(event.getGuiGraphics(), lastTargetIcon, held, targetEntry != null, bdTerminal);
+        SceneHud.bindingHint(event.getGuiGraphics(), targetEntry != null);
     }
 
     static ItemStack displayIcon(Block root, Block part, BindingStorage.BindingEntry entry) {

@@ -44,6 +44,23 @@ class RecipeTargetChoicesTest extends BootstrapTest {
     }
 
     @Test
+    void filterScrollbarKeepsTheMenuOpenAndDoesNotChooseWhileDragging() {
+        var list = IntStream.range(0, 40)
+                .mapToObj(i -> new RecipeTargetChoices.Choice("base " + i, ItemStack.EMPTY)).toList();
+        List<Integer> values = new ArrayList<>();
+        var picker = new RecipeTargetFilter(mock(Font.class), 300, 63, 340, list, 0,
+                PlanControlIcon.BOX, ignored -> {}, values::add);
+        assertTrue(picker.grabScrollbar(374, 90));
+        assertFalse(picker.dragScrollbar(1000, 1));
+        assertTrue(picker.dragScrollbar(1000, 0));
+        assertTrue(values.isEmpty());
+        picker.releaseScrollbar();
+        assertFalse(picker.dragScrollbar(90, 0));
+        picker.click(300, 89);
+        assertEquals(List.of(30), values);
+    }
+
+    @Test
     void filterCanBeScrolledOrDrivenFromTheKeyboardWithoutSubmittingACard() {
         var list = IntStream.range(0, 40)
                 .mapToObj(i -> new RecipeTargetChoices.Choice("base " + i, ItemStack.EMPTY)).toList();

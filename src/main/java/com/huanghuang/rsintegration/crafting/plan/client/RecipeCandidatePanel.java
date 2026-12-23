@@ -274,7 +274,7 @@ public final class RecipeCandidatePanel {
         if (!isOpen()) return;
         embedded = false;
         Bounds next = RecipeCandidatePickerModel.layout(screenW, screenH, contentTop, contentBottom, preferredWidth);
-        if (!next.equals(bounds)) cardHits.clear();
+        if (!next.equals(bounds)) { releaseScrollbar(); cardHits.clear(); }
         bounds = next;
         layoutContents();
     }
@@ -284,6 +284,7 @@ public final class RecipeCandidatePanel {
         embedded = true;
         Bounds next = new Bounds(x, y, Math.max(1, width), Math.max(1, height), 30, 1);
         if (!next.equals(bounds)) {
+            releaseScrollbar();
             cardHits.clear();
             revealAfterLayout = true;
         }
@@ -885,12 +886,21 @@ public final class RecipeCandidatePanel {
         }
         if (button != 0) return true;
         if (!embedded) {
-            if (nodeTabRect.contains(x, y)) { activeTab = Tab.NODE; return true; }
-            if (diagTabRect.contains(x, y)) { activeTab = Tab.DIAGNOSTICS; search.setFocused(false); return true; }
+            if (nodeTabRect.contains(x, y)) { releaseScrollbar(); activeTab = Tab.NODE; return true; }
+            if (diagTabRect.contains(x, y)) { releaseScrollbar(); activeTab = Tab.DIAGNOSTICS; search.setFocused(false); return true; }
             if (x >= bounds.x() + bounds.width() - 16 && y < bounds.y() + 22) { close(); return true; }
         }
         if (activeTab == Tab.NODE && canForgetPreference() && forgetRect.contains(x, y)) { forgetPreference(); return true; }
         if (activeTab == Tab.DIAGNOSTICS && bookmarkAllRect.contains(x, y)) { onBookmarkAll.run(); return true; }
+        UiScroll rail = activeTab == Tab.NODE ? cardScroller : diagScroller;
+        int railTop = activeTab == Tab.NODE ? cardViewportTop : noRecipeRect.y() + 2;
+        int railBottom = activeTab == Tab.NODE ? cardViewportBottom : bounds.y() + bounds.height() - RecipeCandidatePickerModel.FOOTER_HEIGHT - 4;
+        int railHeight = Math.max(1, railBottom - railTop);
+        if (rail.beginDrag(new UiRect(bounds.x() + bounds.width() - 10, railTop, 7, railHeight),
+                rail.thumbHeight(railHeight, 10), x, y)) {
+            if (activeTab == Tab.NODE) { keyboardNavigation = false; syncVisibleCursor(); }
+            return true;
+        }
         if (activeTab != Tab.NODE) return true;
         if (noRecipeRect.contains(x, y)) { selectNoRecipe(); return true; }
         if (embedded && toolbar != null) {
@@ -911,11 +921,6 @@ public final class RecipeCandidatePanel {
             return true;
         }
         search.setFocused(false);
-        if (x >= bounds.x() + bounds.width() - 9 && y >= rowsTop && y < cardViewportBottom) {
-            cardScroller.setOffset((int) ((y - cardViewportTop) * cardScroller.maxOffset() / Math.max(1, cardViewportBottom - cardViewportTop)));
-            syncVisibleCursor();
-            return true;
-        }
         CardHit hit = cardHitAt(x, y);
         if (hit != null) {
             model.hover(hit.index());
@@ -935,6 +940,14 @@ public final class RecipeCandidatePanel {
         if (!embedded) CraftingPlanPreferences.setExcluded(preferencesPath, id, exclude);
         onExclusionChanged.accept(node);
     }
+
+    boolean dragScrollbar(double y, int button) {
+        if (button != 0) return false;
+        if (cardScroller.drag(y)) { keyboardNavigation = false; syncVisibleCursor(); return true; }
+        return diagScroller.drag(y);
+    }
+
+    void releaseScrollbar() { cardScroller.endDrag(); diagScroller.endDrag(); }
 
     public boolean mouseScrolled(double x, double y, double delta) {
         if (!contains(x, y)) return false;

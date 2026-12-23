@@ -68,6 +68,7 @@ public final class FoodOrderScreen extends Screen {
 
     @Override
     protected void init() {
+        listScroll.endDrag(); detailScroll.endDrag();
         super.init();
         panel = UiRect.centered(width, height, Math.min(PANEL_W, width - 16), Math.min(PANEL_H, height - 16));
         int lw = Math.max(40, Math.min(190, (panel.w() - 26) * 45 / 100));
@@ -348,6 +349,18 @@ public final class FoodOrderScreen extends Screen {
             if (filterDropdown.mouseClicked(mx, my, button)) return true;
             if (getFocused() == filterDropdown) setFocused(null);
         }
+        if (button == 0) {
+            int height = listRect.h() - 2;
+            int thumb = Math.min(height, Math.max(12, height * visibleRows() / Math.max(1, shown.size())));
+            if (listScroll.beginDrag(new UiRect(listRect.right() - 7, listRect.y() + 1, 7, height), thumb, mx, my)) {
+                lastClicked = -1;
+                return true;
+            }
+            height = detailContentBottom() - detailContentY();
+            if (selectedEntry() != null && detailScroll.beginDrag(
+                    new UiRect(detailRect.right() - 8, detailContentY(), 8, height),
+                    detailScroll.thumbHeight(height, 12), mx, my)) return true;
+        }
         if (super.mouseClicked(mx, my, button)) return true;
         int idx = indexAt(mx, my);
         if (button == 0 && idx >= 0) {
@@ -360,6 +373,19 @@ public final class FoodOrderScreen extends Screen {
             return true;
         }
         return false;
+    }
+
+    @Override
+    public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+        if (button == 0 && (listScroll.drag(my) || detailScroll.drag(my))) return true;
+        return super.mouseDragged(mx, my, button, dx, dy);
+    }
+
+    @Override
+    public boolean mouseReleased(double mx, double my, int button) {
+        boolean released = false;
+        if (button == 0) { released = listScroll.endDrag(); released |= detailScroll.endDrag(); }
+        return super.mouseReleased(mx, my, button) || released;
     }
 
     @Override

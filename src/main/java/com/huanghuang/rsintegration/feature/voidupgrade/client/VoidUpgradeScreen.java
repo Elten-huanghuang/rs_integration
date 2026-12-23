@@ -87,6 +87,7 @@ public final class VoidUpgradeScreen extends Screen {
 
     @Override
     protected void init() {
+        candidateScroll.endDrag(); ruleScroll.endDrag();
         panel = UiRect.centered(width, height, Math.min(PANEL_WIDTH, width - 16), Math.min(PANEL_HEIGHT, height - 16));
         typeButtons.clear();
 
@@ -373,6 +374,15 @@ public final class VoidUpgradeScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (button == 0) {
+            int trackHeight = visibleRows() * ROW_HEIGHT - 2;
+            int top = panel.y() + 106;
+            int split = panel.x() + panel.w() / 2;
+            if (candidateScroll.beginDrag(new UiRect(split - 9, top, 8, trackHeight),
+                    candidateScroll.thumbHeight(trackHeight, 12), mouseX, mouseY)
+                    || ruleScroll.beginDrag(new UiRect(panel.right() - 9, top, 8, trackHeight),
+                    ruleScroll.thumbHeight(trackHeight, 12), mouseX, mouseY)) return true;
+        }
         if (button == 0 && searchFrame().contains(mouseX, mouseY)) {
             setFocused(search);
             return search.mouseClicked(Math.max(search.getX(), Math.min(mouseX, search.getX() + search.getWidth() - 1)),
@@ -410,6 +420,19 @@ public final class VoidUpgradeScreen extends Screen {
             return true;
         }
         return super.keyPressed(keyCode, scanCode, modifiers);
+    }
+
+    @Override
+    public boolean mouseDragged(double mouseX, double mouseY, int button, double dx, double dy) {
+        if (button == 0 && (candidateScroll.drag(mouseY) || ruleScroll.drag(mouseY))) return true;
+        return super.mouseDragged(mouseX, mouseY, button, dx, dy);
+    }
+
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        boolean released = false;
+        if (button == 0) { released = candidateScroll.endDrag(); released |= ruleScroll.endDrag(); }
+        return super.mouseReleased(mouseX, mouseY, button) || released;
     }
 
     @Override

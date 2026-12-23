@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting.plan.client;
 
 import com.huanghuang.rsintegration.client.ui.UiDraw;
+import com.huanghuang.rsintegration.client.ui.UiRect;
 import com.huanghuang.rsintegration.client.ui.UiScroll;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.MachineSelectionMode;
@@ -87,6 +88,7 @@ public final class PlanPopovers {
     boolean isOpen(Kind kind) { return open == kind; }
     void close() {
         open = Kind.NONE;
+        machineScroll.endDrag();
         cursor = -1;
         part = MachinePart.CARD;
     }
@@ -179,6 +181,12 @@ public final class PlanPopovers {
             PlanGraphics.renderLayer(g, 600, () -> g.renderComponentTooltip(font, tooltip, mx, my));
         }
     }
+
+    boolean dragScrollbar(double y, int button) {
+        return button == 0 && isOpen(Kind.MACHINES) && machineScroll.drag(y);
+    }
+
+    void releaseScrollbar() { machineScroll.endDrag(); }
 
     boolean scroll(View view, double x, double y, double delta) {
         if (!isOpen(Kind.MACHINES)) return false;
@@ -318,11 +326,10 @@ public final class PlanPopovers {
         int top = list.y() + 3;
         if (!list.contains(x, y) || y < top || y >= list.bottom() - 3) return;
         updateMachineExtent(list, view);
-        if (machineScroll.canScroll() && x >= list.right() - 6) {
-            int height = list.height() - 6;
-            int thumb = machineScroll.thumbHeight(height, 12);
-            double track = Math.max(1, height - thumb);
-            machineScroll.setOffset((int) Math.round((y - top - thumb * .5) / track * machineScroll.maxOffset()));
+        int height = list.height() - 6;
+        if (machineScroll.beginDrag(new UiRect(list.right() - 7, top, 7, height),
+                machineScroll.thumbHeight(height, 12), x, y)) {
+            cursor = -1;
             return;
         }
         int idx = ((int) y - top + machineScroll.offset()) / MACHINE_ROW_PITCH;

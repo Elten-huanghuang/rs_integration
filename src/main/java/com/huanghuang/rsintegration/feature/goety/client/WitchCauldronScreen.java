@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.feature.goety.client;
 
+import com.huanghuang.rsintegration.client.ui.UiRect;
+import com.huanghuang.rsintegration.client.ui.UiScroll;
 import com.huanghuang.rsintegration.feature.goety.brewing.BrewCatalog;
 import com.huanghuang.rsintegration.feature.goety.menu.WitchCauldronMenu;
 import com.huanghuang.rsintegration.feature.goety.network.BrewNetwork;
@@ -24,6 +26,7 @@ public final class WitchCauldronScreen extends AbstractContainerScreen<WitchCaul
     private List<BrewCatalog.Group> filtered = List.of();
     private final Map<BrewCatalog.Group, BrewSearchIndex> searchIndex = new HashMap<>();
     private int page, offset, needsOffset, accepted = -1, levelOffset;
+    private final UiScroll listScroll = new UiScroll();
     private BrewCatalog.Group focus;
     private EditBox search;
     private Button back, next, brew, water, bottle, clear, remove;
@@ -55,6 +58,7 @@ public final class WitchCauldronScreen extends AbstractContainerScreen<WitchCaul
         return addRenderableWidget(b);
     }
     @Override protected void init() {
+        listScroll.endDrag();
         scale = Math.min(1, Math.min(width / (double) imageWidth, height / (double) imageHeight));
         width = (int)Math.ceil(width/scale); height = (int)Math.ceil(height/scale);
         super.init();
@@ -114,6 +118,7 @@ public final class WitchCauldronScreen extends AbstractContainerScreen<WitchCaul
         return true;
     }
     private void filter() {
+        listScroll.endDrag();
         filtered=(page==0?effects:modifiers).stream()
                 .filter(group -> searchIndex.get(group).matches(query)).toList();
     }
@@ -158,6 +163,7 @@ public final class WitchCauldronScreen extends AbstractContainerScreen<WitchCaul
             if(b.visible) { int t=tiers.get(i+levelOffset); b.setMessage(Component.literal((tier(focus)==t?"• ":"")+(t+1))); }
         }
         remove.visible=page==1 && focus!=null; remove.active=ready && focus!=null && chosen(focus);
+        listScroll.setExtent(filtered.size(), 4);
         offset=Math.min(offset,Math.max(0,filtered.size()-4));
     }
     private void text(GuiGraphics g, Component t, int x,int y,int color) { g.drawString(font,t,leftPos+x,topPos+y,color,false); }
@@ -235,6 +241,15 @@ public final class WitchCauldronScreen extends AbstractContainerScreen<WitchCaul
     @Override protected void renderLabels(GuiGraphics g,int x,int y) { }
     @Override public boolean mouseClicked(double x,double y,int button) {
         x/=scale; y/=scale; int px=(int)x-leftPos, py=(int)y-topPos;
+        if (button == 0 && page < 2) {
+            listScroll.setExtent(filtered.size(), 4);
+            listScroll.setOffset(offset);
+            if (listScroll.beginDrag(new UiRect(leftPos + (page == 0 ? 359 : 267), topPos + 66, 7, 80),
+                    Math.max(8, 80 * 4 / Math.max(1, filtered.size())), x, y)) {
+                offset = listScroll.offset();
+                return true;
+            }
+        }
         if(button==0 && page<2 && !menu.clientState.getBoolean("ordersBusy") && px>=112 && px<(page==0?360:269) && py>=66 && py<146) {
             int i=offset+(py-66)/20;
             if(i<filtered.size()) {
@@ -294,7 +309,13 @@ public final class WitchCauldronScreen extends AbstractContainerScreen<WitchCaul
             if(i<needs.size()) g.renderTooltip(font,ItemStack.of(needs.getCompound(i)),mx,my);
         }
     }
-    @Override public boolean mouseReleased(double x,double y,int b) { return super.mouseReleased(x/scale,y/scale,b); }
-    @Override public boolean mouseDragged(double x,double y,int b,double dx,double dy) { return super.mouseDragged(x/scale,y/scale,b,dx/scale,dy/scale); }
+    @Override public boolean mouseReleased(double x,double y,int b) {
+        boolean released = b == 0 && listScroll.endDrag();
+        return super.mouseReleased(x/scale,y/scale,b) || released;
+    }
+    @Override public boolean mouseDragged(double x,double y,int b,double dx,double dy) {
+        if (b == 0 && listScroll.drag(y / scale)) { offset = listScroll.offset(); return true; }
+        return super.mouseDragged(x/scale,y/scale,b,dx/scale,dy/scale);
+    }
     @Override public void mouseMoved(double x,double y) { super.mouseMoved(x/scale,y/scale); }
 }

@@ -337,6 +337,8 @@ public final class RecipeTargetScreen extends ControlCenterScreen {
     @Override protected boolean centerMouseClicked(double x, double y, int button) {
         if (menu != null) {
             RecipeTargetFilter active = menu;
+            if (button == 0 && active.grabScrollbar(x, y)) return true;
+            active.releaseScrollbar();
             menu = null;
             if (button == 0) active.click(x, y);
             // 点击另一个筛选器时只切换菜单，避免选中底层物品。
@@ -358,6 +360,16 @@ public final class RecipeTargetScreen extends ControlCenterScreen {
             if (search.isFocused()) setFocused(null);
         }
         return super.centerMouseClicked(x, y, button);
+    }
+
+    @Override protected boolean centerMouseDragged(double x, double y, int button, double dx, double dy) {
+        if (menu != null) { menu.dragScrollbar(y, button); return true; }
+        return super.centerMouseDragged(x, y, button, dx, dy);
+    }
+
+    @Override protected boolean centerMouseReleased(double x, double y, int button) {
+        if (menu != null && button == 0) menu.releaseScrollbar();
+        return super.centerMouseReleased(x, y, button);
     }
 
     @Override protected boolean centerKeyPressed(int key, int scan, int mods) {

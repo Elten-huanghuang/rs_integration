@@ -91,6 +91,35 @@ class PlanTreeSearchPanelTest extends BootstrapTest {
     }
 
     @Test
+    void scrollbarDragReachesLastMatchWithoutChoosingAndReleaseStopsIt() {
+        var graphics = mock(GuiGraphics.class);
+        when(graphics.pose()).thenReturn(new PoseStack());
+        var chosen = new AtomicReference<PlanTreeNode>();
+        var panel = new PlanTreeSearchPanel(mock(Font.class), chosen::set);
+        var root = node(Items.CHEST, "root");
+        for (int i = 0; i < 40; i++) root.children.add(node(Items.IRON_INGOT, "iron " + i));
+        panel.update(root);
+        panel.search("iron");
+        var layout = PlanTreeSearchPanel.layout(ANCHOR, NARROW, 40);
+        int x = layout.bounds().right() - 3, y = layout.bounds().y() + layout.header() + 2;
+        panel.render(graphics, ANCHOR, NARROW, x, y);
+        assertTrue(panel.click(x, y, 0));
+        assertNull(chosen.get());
+        assertFalse(panel.dragScrollbar(1000, 1));
+        assertTrue(panel.dragScrollbar(1000, 0));
+        panel.render(graphics, ANCHOR, NARROW, x + 40, 1000);
+        panel.releaseScrollbar();
+        assertFalse(panel.dragScrollbar(y, 0));
+        assertTrue(panel.click(layout.row(0).x() + 2, layout.row(0).y() + 2, 0));
+        assertSame(root.children.get(40 - layout.rows()), chosen.get());
+        panel.show();
+        panel.render(graphics, ANCHOR, NARROW, x, y);
+        panel.click(x, y, 0);
+        panel.search("iron 39");
+        assertFalse(panel.dragScrollbar(1000, 0));
+    }
+
+    @Test
     void keyboardScrollAndMouseShareOneSelectionAndRefreshingDropsStaleRows() {
         var graphics = mock(GuiGraphics.class);
         when(graphics.pose()).thenReturn(new PoseStack());

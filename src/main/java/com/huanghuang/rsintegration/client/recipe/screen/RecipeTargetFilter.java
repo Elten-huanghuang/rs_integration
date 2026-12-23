@@ -6,6 +6,7 @@ import com.huanghuang.rsintegration.client.widget.WidgetHighlight;
 import com.huanghuang.rsintegration.client.ui.UiDepth;
 import com.huanghuang.rsintegration.client.recipe.screen.RecipeTargetChoices.Choice;
 import com.huanghuang.rsintegration.client.ui.UiRect;
+import com.huanghuang.rsintegration.client.ui.UiScroll;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.ui.PlanControlIcon;
 import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
@@ -29,6 +30,7 @@ final class RecipeTargetFilter extends Button {
     private final UiRect popup;
     private final int visibleRows;
     private int selected, cursor, offset;
+    private final UiScroll scroll = new UiScroll();
     private int pointerX, pointerY;
     private boolean keyboard;
 
@@ -46,6 +48,7 @@ final class RecipeTargetFilter extends Button {
     }
 
     void focusSelected() {
+        scroll.endDrag();
         keyboard = false;
         cursor = selected;
         offset = Math.max(0, Math.min(cursor - visibleRows / 2, choices.size() - visibleRows));
@@ -67,6 +70,29 @@ final class RecipeTargetFilter extends Button {
         setMessage(Component.literal(choices.get(index).label()));
         onSelect.accept(index);
     }
+
+    boolean grabScrollbar(double x, double y) {
+        int height = popup.h() - 6;
+        scroll.setExtent(choices.size(), visibleRows);
+        scroll.setOffset(offset);
+        if (!scroll.beginDrag(new UiRect(popup.right() - 7, popup.y() + 3, 7, height),
+                Math.max(9, visibleRows * height / choices.size()), x, y)) return false;
+        syncScroll();
+        return true;
+    }
+
+    boolean dragScrollbar(double y, int button) {
+        if (button != 0 || !scroll.drag(y)) return false;
+        syncScroll();
+        return true;
+    }
+
+    private void syncScroll() {
+        offset = scroll.offset();
+        cursor = Math.max(offset, Math.min(cursor, offset + visibleRows - 1));
+    }
+
+    void releaseScrollbar() { scroll.endDrag(); }
 
     void click(double x, double y) {
         int index = at(x, y);
@@ -117,7 +143,7 @@ final class RecipeTargetFilter extends Button {
             pointerX = mx;
             pointerY = my;
         }
-        int hover = keyboard ? -1 : at(mx, my);
+        int hover = keyboard || scroll.isDragging() ? -1 : at(mx, my);
         if (hover >= 0) cursor = hover;
         for (int i = 0; i < visibleRows; i++) {
             int index = i + offset, top = y + 3 + i * ROW;

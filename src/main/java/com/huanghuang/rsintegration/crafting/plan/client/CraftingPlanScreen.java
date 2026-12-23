@@ -2062,6 +2062,8 @@ public final class CraftingPlanScreen extends Screen {
     @Override public boolean mouseDragged(double mx, double my, int btn, double dx, double dy) {
         mx = pointer(mx, true); my = pointer(my, false); dx = pointer(dx, true); dy = pointer(dy, false);
         if (themeButton != null && themeButton.isWheelOpen()) return themeButton.wheelMouseDragged(mx, my, btn);
+        if (popovers.dragScrollbar(my, btn)) return true;
+        if (treeSearch != null && treeSearch.dragScrollbar(my, btn)) return true;
         if (detailsPanel != null && detailsPanel.dragScrollbar(my, btn)) return true;
         if (materialView && !embersDetailsOpen && materialTable.dragScrollbar(mx, my, btn)) return true;
         if (!materialView && !embersDetailsOpen && miniMap.drag(mx, my, this::centerMiniMap)) return true;
@@ -2138,6 +2140,10 @@ public final class CraftingPlanScreen extends Screen {
 
     @Override public boolean mouseReleased(double mx, double my, int btn) {
         mx = pointer(mx, true); my = pointer(my, false);
+        if (btn == 0) {
+            popovers.releaseScrollbar();
+            if (treeSearch != null) treeSearch.releaseScrollbar();
+        }
         if (detailsPanel != null && btn == 0) detailsPanel.releaseScrollbar();
         if (materialTable != null && btn == 0) materialTable.releaseScrollbar();
         if (themeButton != null && themeButton.isWheelOpen()) return themeButton.wheelMouseReleased(btn);

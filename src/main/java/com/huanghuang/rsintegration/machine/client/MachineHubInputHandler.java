@@ -50,6 +50,13 @@ public final class MachineHubInputHandler {
             return true;
         }
 
+        if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && MachineHub.scroll().beginDrag(
+                MachineHub.scrollTrack(), MachineHub.scroll().thumbHeight(MachineHub.listHeight(), 16), mouseX, mouseY)) {
+            MachineHub.setHoveredIndex(-1);
+            MachineHub.setFavoriteHoveredIndex(-1);
+            return true;
+        }
+
         int idx = MachineHub.getHoveredIndex();
         if (idx < 0 || idx >= MachineHub.getMachines().size()) {
             // Clicked inside hub but outside the machine grid — ignore
@@ -185,8 +192,21 @@ public final class MachineHubInputHandler {
         return true;
     }
 
+    public static boolean mouseDragged(double mouseX, double mouseY, int button) {
+        if (button != GLFW.GLFW_MOUSE_BUTTON_LEFT || !MachineHub.isVisible()) return false;
+        if (MachineHub.scroll().drag(mouseY)) {
+            MachineHub.setHoveredIndex(-1);
+            MachineHub.setFavoriteHoveredIndex(-1);
+            return true;
+        }
+        if (MachineHub.isDragging()) { MachineHub.updateDrag((int) mouseX, (int) mouseY); return true; }
+        return false;
+    }
+
     /** Handle mouse release to end drag. */
     public static boolean mouseReleased(double mouseX, double mouseY, int button) {
+        if (button != GLFW.GLFW_MOUSE_BUTTON_LEFT) return false;
+        if (MachineHub.scroll().endDrag()) return true;
         if (MachineHub.isDragging()) {
             MachineHub.endDrag();
             return true;

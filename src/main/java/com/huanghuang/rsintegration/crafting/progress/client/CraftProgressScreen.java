@@ -266,6 +266,7 @@ public final class CraftProgressScreen extends Screen implements CraftingPanelBo
 
     @Override
     public boolean mouseReleased(double x, double y, int button) {
+        if (gridBar != null) gridBar.mouseReleased(x, y, button);
         if (panel == null || !panel.mouseReleased(x, y, button)) return super.mouseReleased(x, y, button);
         setDragging(false);
         return true;

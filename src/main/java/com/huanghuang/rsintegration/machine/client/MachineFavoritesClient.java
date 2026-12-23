@@ -50,6 +50,8 @@ public final class MachineFavoritesClient {
                 MachineFavoritesClient::onMousePressed);
         MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGHEST,
                 MachineFavoritesClient::onMouseScrolled);
+        MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGHEST, MachineFavoritesClient::onMouseDragged);
+        MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGHEST, MachineFavoritesClient::onMouseReleased);
     }
 
     public static boolean isFavorite(BindingInfo info) {
@@ -119,6 +121,20 @@ public final class MachineFavoritesClient {
         if (bounds.isEmpty()) return;
         MachineHub.setHubBounds(bounds);
         if (MachineHubInputHandler.mouseScrolled(event.getMouseX(), event.getMouseY(), event.getScrollDelta())) {
+            event.setCanceled(true);
+        }
+    }
+
+    private static void onMouseDragged(ScreenEvent.MouseDragged.Pre event) {
+        if (!(event.getScreen() instanceof GridScreen)) return;
+        if (MachineHubInputHandler.mouseDragged(event.getMouseX(), event.getMouseY(), event.getMouseButton())) {
+            event.setCanceled(true);
+        }
+    }
+
+    private static void onMouseReleased(ScreenEvent.MouseButtonReleased.Pre event) {
+        if (!(event.getScreen() instanceof GridScreen)) return;
+        if (MachineHubInputHandler.mouseReleased(event.getMouseX(), event.getMouseY(), event.getButton())) {
             event.setCanceled(true);
         }
     }

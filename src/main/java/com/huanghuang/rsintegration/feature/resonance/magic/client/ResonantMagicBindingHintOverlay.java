@@ -34,7 +34,7 @@ public final class ResonantMagicBindingHintOverlay {
         if (entity != null && entity.isBound()) return;
         ItemStack held = terminal(mc);
         if (held.isEmpty()) return;
-        SceneHud.bindingHint(event.getGuiGraphics(), SceneHud.icon(block), held, false, false);
+        SceneHud.bindingHint(event.getGuiGraphics(), false);
     }
 
     static ItemStack terminal(Minecraft mc) {

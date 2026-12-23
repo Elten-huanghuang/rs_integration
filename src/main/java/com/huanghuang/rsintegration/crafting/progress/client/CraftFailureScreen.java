@@ -1,6 +1,8 @@
 package com.huanghuang.rsintegration.crafting.progress.client;
 import com.huanghuang.rsintegration.client.ui.CloseToGame;
 import com.huanghuang.rsintegration.client.ui.UiDepth;
+import com.huanghuang.rsintegration.client.ui.UiRect;
+import com.huanghuang.rsintegration.client.ui.UiScroll;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressTracker;
 import com.huanghuang.rsintegration.crafting.progress.model.CraftFailureUserReason;
 import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftFailureContext;
@@ -71,6 +73,7 @@ public final class CraftFailureScreen extends ControlCenterScreen {
     private List<Component> report;
     private List<FormattedCharSequence> wrapped = List.of();
     private int scroll;
+    private final UiScroll reportScroll = new UiScroll();
 
     private int panelX, panelY, panelWidth, panelHeight;
     private int bodyX, bodyY, bodyWidth, bodyHeight;
@@ -106,6 +109,7 @@ public final class CraftFailureScreen extends ControlCenterScreen {
 
     @Override
     protected void initCenter() {
+        reportScroll.endDrag();
         clearWidgets();
         if (centerMoon()) {
             layout = FailureLayout.fit(canvasWidth(), canvasHeight());
@@ -420,17 +424,31 @@ public final class CraftFailureScreen extends ControlCenterScreen {
             }
             return true;
         }
+        if (workspace == null && button == 0) {
+            int visible = Math.max(1, (bodyHeight - 10) / LINE_H);
+            int height = bodyHeight - 10;
+            reportScroll.setExtent(wrapped.size(), visible);
+            reportScroll.setOffset(scroll);
+            if (reportScroll.beginDrag(new UiRect(bodyX + bodyWidth - 8, bodyY + 5, 8, height),
+                    reportScroll.thumbHeight(height, 14), x, y)) {
+                scroll = reportScroll.offset();
+                return true;
+            }
+        }
         return workspace != null && button == 0 && workspace.click(x, y) || super.centerMouseClicked(x, y, button);
     }
 
     @Override
     protected boolean centerMouseDragged(double x, double y, int b, double dx, double dy) {
+        if (confirming) return true;
+        if (b == 0 && reportScroll.drag(y)) { scroll = reportScroll.offset(); return true; }
         return workspace != null && b == 0 && workspace.drag(y) || super.centerMouseDragged(x, y, b, dx, dy);
     }
 
     @Override
     protected boolean centerMouseReleased(double x, double y, int b) {
-        if (workspace != null) workspace.release();
+        if (b == 0) reportScroll.endDrag();
+        if (workspace != null && b == 0) workspace.release();
         return super.centerMouseReleased(x, y, b);
     }
 

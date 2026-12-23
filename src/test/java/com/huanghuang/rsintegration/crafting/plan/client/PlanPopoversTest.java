@@ -50,6 +50,25 @@ class PlanPopoversTest {
         assertEquals(kind, popovers.currentKind());
     }
 
+    @Test void machineScrollbarDragsWithoutSelectingAndClosingReleasesIt() {
+        View view = view(small, small.header(), false);
+        Font font = mock(Font.class);
+        show(Kind.MACHINES);
+        Rect menu = popovers.bounds(view);
+        assertTrue(popovers.click(view, font, menu.right() - 13, menu.y() + 77, 0));
+        assertTrue(popovers.dragScrollbar(1000, 0));
+        assertTrue(choices.isEmpty());
+        popovers.releaseScrollbar();
+        assertFalse(popovers.dragScrollbar(0, 0));
+        popovers.click(view, font, menu.x() + 44, menu.y() + 77, 0);
+        assertFalse(choices.isEmpty());
+        assertTrue(choices.get(0).getValue() >= 8);
+        show(Kind.MACHINES);
+        popovers.click(view, font, menu.right() - 13, menu.y() + 77, 0);
+        popovers.close();
+        assertFalse(popovers.dragScrollbar(1000, 0));
+    }
+
     @Test void menusStayInsideTheVisibleWorkspaceAtEveryGuiScale() {
         for (int[] size : new int[][]{{320, 240}, {427, 240}, {480, 270}, {640, 360}, {960, 540}, {1920, 1080}}) {
             PlanWorkspaceLayout layout = PlanWorkspaceLayout.create(size[0], size[1], true, 240);

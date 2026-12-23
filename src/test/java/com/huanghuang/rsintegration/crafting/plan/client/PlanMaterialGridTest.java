@@ -3,6 +3,7 @@ package com.huanghuang.rsintegration.crafting.plan.client;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.api.RSIPlanExtensions.Decoration;
 import com.huanghuang.rsintegration.api.RSIPlanExtensions.MaterialNote;
+import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.crafting.MaterialSourceSelection;
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import com.huanghuang.rsintegration.crafting.plan.PlanGraphView;
@@ -16,6 +17,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import org.junit.jupiter.api.Test;
@@ -25,11 +27,14 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.LinkedHashMap;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.when;
 
 class PlanMaterialGridTest extends BootstrapTest {
@@ -115,6 +120,34 @@ class PlanMaterialGridTest extends BootstrapTest {
         assertEquals(List.of(root.children.get(0), root), choices.stream().filter(c -> !c.material())
                 .map(c -> c.node()).toList());
         assertTrue(choices.stream().filter(c -> c.material()).allMatch(c -> c.parent() == root));
+    }
+
+    @Test
+    void materialScrollbarDragsInClassicAndColoredThemesWithoutOpeningCards() {
+        var materials = new LinkedHashMap<IngredientKey, PlanResponse.Availability>();
+        for (int i = 0; i < 40; i++) {
+            var stack = new ItemStack(Items.IRON_INGOT).setHoverName(Component.literal("iron " + i));
+            materials.put(IngredientKey.of(stack), new PlanResponse.Availability(3, 1, 2));
+        }
+        var plan = new PlanResponse(false, "chest", new ItemStack(Items.CHEST), List.of(), materials, List.of(), "test:chest");
+        for (CraftingUiTheme theme : CraftingUiTheme.values()) {
+            try (var themes = mockStatic(CraftingUiTheme.class, CALLS_REAL_METHODS)) {
+                themes.when(CraftingUiTheme::current).thenReturn(theme);
+                var table = new PlanMaterialTable(mock(Font.class), k -> fail("drag selected a card"), (s, n) -> fail(), () -> fail());
+                var graphics = mock(GuiGraphics.class);
+                when(graphics.pose()).thenReturn(new PoseStack());
+                var ext = new PlanExtensionViewState();
+                var bounds = new Rect(0, 0, 155, 100);
+                table.update(plan);
+                table.render(graphics, bounds, null, -1, -1, 0, ext);
+                assertTrue(table.click(151, 47, 0));
+                assertTrue(table.dragScrollbar(1000, 1000, 0), theme.name());
+                table.render(graphics, bounds, null, -1, -1, 0, ext);
+                assertTrue(table.dragScrollbar(-1000, -1000, 0), theme.name());
+                table.releaseScrollbar();
+                assertFalse(table.dragScrollbar(151, 80, 0));
+            }
+        }
     }
 
     @Test

@@ -1,6 +1,8 @@
 package com.huanghuang.rsintegration.crafting.plan.client;
 
 import com.huanghuang.rsintegration.client.ui.UiDraw;
+import com.huanghuang.rsintegration.client.ui.UiRect;
+import com.huanghuang.rsintegration.client.ui.UiScroll;
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
@@ -44,6 +46,7 @@ public final class PlanTreeSearchPanel {
     private String query = "";
     private boolean open;
     private int selected, firstRow;
+    private final UiScroll scrollbar = new UiScroll();
     private int lastMouseX = Integer.MIN_VALUE, lastMouseY;
     private Layout layout;
 
@@ -103,6 +106,7 @@ public final class PlanTreeSearchPanel {
         if (!normalized.isEmpty()) indexTree();
         matches = normalized.isEmpty() ? List.of() : entries.stream()
                 .filter(entry -> entry.search().matches(normalized)).toList();
+        scrollbar.reset();
         selected = 0;
         firstRow = 0;
         layout = null;
@@ -110,7 +114,7 @@ public final class PlanTreeSearchPanel {
     }
 
     void show() { open = !query.isEmpty(); }
-    void close() { open = false; layout = null; lastMouseX = Integer.MIN_VALUE; }
+    void close() { scrollbar.endDrag(); open = false; layout = null; lastMouseX = Integer.MIN_VALUE; }
     boolean isOpen() { return open; }
     boolean contains(double x, double y) { return open && layout != null && layout.bounds().contains(x, y); }
 
@@ -148,15 +152,18 @@ public final class PlanTreeSearchPanel {
 
     void render(GuiGraphics g, Rect anchor, Rect container, int mouseX, int mouseY) {
         if (!open || anchor == null || container.width() < 60 || container.height() < 30) {
+            scrollbar.endDrag();
             layout = null;
             return;
         }
-        layout = layout(anchor, container, matches.size());
+        Layout next = layout(anchor, container, matches.size());
+        if (!next.equals(layout)) scrollbar.endDrag();
+        layout = next;
         revealSelection();
         Rect bounds = layout.bounds();
         int x = bounds.x(), y = bounds.y(), width = bounds.width();
         // 鼠标静止时不能覆盖方向键选择或新搜索结果。
-        if (lastMouseX != Integer.MIN_VALUE && (lastMouseX != mouseX || lastMouseY != mouseY)) {
+        if (!scrollbar.isDragging() && lastMouseX != Integer.MIN_VALUE && (lastMouseX != mouseX || lastMouseY != mouseY)) {
             selectAt(mouseX, mouseY);
         }
         lastMouseX = mouseX;
@@ -236,9 +243,33 @@ public final class PlanTreeSearchPanel {
 
     boolean click(double x, double y, int button) {
         if (!contains(x, y)) return false;
+        if (button == 0 && matches.size() > layout.rows()) {
+            int height = layout.rows() * layout.rowHeight();
+            scrollbar.setExtent(matches.size(), layout.rows());
+            scrollbar.setOffset(firstRow);
+            if (scrollbar.beginDrag(new UiRect(layout.bounds().right() - 7,
+                    layout.bounds().y() + layout.header(), 7, height),
+                    Math.max(8, height * layout.rows() / matches.size()), x, y)) {
+                syncScrollbar();
+                return true;
+            }
+        }
         if (button == 0 && selectAt(x, y)) choose();
         return true;
     }
+
+    boolean dragScrollbar(double y, int button) {
+        if (button != 0 || !scrollbar.drag(y)) return false;
+        syncScrollbar();
+        return true;
+    }
+
+    private void syncScrollbar() {
+        firstRow = scrollbar.offset();
+        selected = Math.max(firstRow, Math.min(selected, firstRow + layout.rows() - 1));
+    }
+
+    void releaseScrollbar() { scrollbar.endDrag(); }
 
     boolean scroll(double x, double y, double delta) {
         if (!contains(x, y)) return false;

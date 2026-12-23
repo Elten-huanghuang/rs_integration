@@ -5,20 +5,22 @@ import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.network.ProtectionChecker;
 import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
-import com.huanghuang.rsintegration.util.CuriosAccess;
 import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.storage.transfer.PlayerUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
+import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.server.ServerStoppedEvent;
+import net.minecraftforge.eventbus.api.Event;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.ModList;
 import net.minecraftforge.fml.common.Mod;
@@ -41,6 +43,26 @@ public final class NearbyBindingService {
     private static final Map<UUID, Long> LAST_REQUEST_NANOS = new LinkedHashMap<>();
 
     private NearbyBindingService() {}
+
+    /** 扫描完成后发布已绑定坐标，展示层自行消费结果。 */
+    public static final class CompletedEvent extends Event {
+        private final ServerPlayer player;
+        private final ItemStack connector;
+        private final ResourceLocation dimension;
+        private final Set<BlockPos> positions;
+
+        private CompletedEvent(ServerPlayer player, ItemStack connector, ResourceLocation dimension, Set<BlockPos> positions) {
+            this.player = player;
+            this.connector = connector;
+            this.dimension = dimension;
+            this.positions = Set.copyOf(positions);
+        }
+
+        public ServerPlayer player() { return player; }
+        public ItemStack connector() { return connector; }
+        public ResourceLocation dimension() { return dimension; }
+        public Set<BlockPos> positions() { return positions; }
+    }
 
     public static void request(ServerPlayer player) {
         if (!RSIntegrationConfig.ENABLE_BINDING.get()) return;
@@ -85,13 +107,7 @@ public final class NearbyBindingService {
         if (isBindingTerminal(offhand)) return offhand;
 
         List<ItemStack> candidates = new ArrayList<>();
-        for (ItemStack stack : player.getInventory().items) {
-            if (isBindingTerminal(stack)) candidates.add(stack);
-        }
-        for (ItemStack stack : player.getInventory().armor) {
-            if (isBindingTerminal(stack)) candidates.add(stack);
-        }
-        for (ItemStack stack : CuriosAccess.stacks(player)) {
+        for (ItemStack stack : PlayerUtils.allCarriedStacks(player)) {
             if (isBindingTerminal(stack)) candidates.add(stack);
         }
         if (candidates.size() == 1) return candidates.get(0);
@@ -164,6 +180,7 @@ public final class NearbyBindingService {
         private final int minX, maxX, minY, maxY, minZ, maxZ;
         private final Set<BlockPos> knownPlayerBindings;
         private final Set<BlockPos> seenRoots = new HashSet<>();
+        private final Set<BlockPos> newBindings = new HashSet<>();
         private final Map<Block, Boolean> targetCache = new IdentityHashMap<>();
         private final Map<Long, PermissionDecision> permissionCache = new LinkedHashMap<>();
         private final long startedNanos = System.nanoTime();
@@ -258,8 +275,10 @@ public final class NearbyBindingService {
             BindingEventHandler.NearbyBindResult result =
                     BindingEventHandler.bindNearbyTarget(player, level, connector,
                             networkBinding, target, knownPlayerBindings);
-            if (result == BindingEventHandler.NearbyBindResult.BOUND) bound++;
-            else alreadyBound++;
+            if (result == BindingEventHandler.NearbyBindResult.BOUND) {
+                bound++;
+                newBindings.add(target.rootPos().immutable());
+            } else alreadyBound++;
             return bound >= maxMachines || exhausted;
         }
 
@@ -288,9 +307,7 @@ public final class NearbyBindingService {
                 }
                 BindingEventHandler.sendBindingRefresh(player);
             }
-            player.displayClientMessage(Component.translatable(
-                    "rsi.binding.nearby.finished", candidates, bound,
-                    alreadyBound, denied, invalid), false);
+            MinecraftForge.EVENT_BUS.post(new CompletedEvent(player, connector, level.dimension().location(), newBindings));
             RsiCore.LOGGER.info(
                     "[RSI-Bind] Nearby scan player={} candidates={} bound={} alreadyBound={} denied={} invalid={} elapsedMs={}",
                     player.getGameProfile().getName(), candidates, bound, alreadyBound, denied, invalid,
@@ -306,7 +323,8 @@ public final class NearbyBindingService {
         }
 
         private void cancel(String key) {
-            completed = true;
+            // 已成功写入的绑定仍需同步，并提供本次结果的解绑入口。
+            finish();
             player.displayClientMessage(Component.translatable(key), true);
         }
 

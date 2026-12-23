@@ -208,6 +208,11 @@ public final class MachineHub {
                 Mth.clamp(gridY + INSTANCE.dragOffsetY, 2, sh - height - 2), width, height);
     }
 
+    static UiRect scrollTrack() {
+        UiRect area = INSTANCE.bounds;
+        return new UiRect(area.right() - 7, area.y() + LIST_TOP, 7, listHeight());
+    }
+
     static int listHeight() { return Math.max(0, INSTANCE.bounds.h() - LIST_INSETS); }
 
     // ── Drag ───────────────────────────────────────────────────────
@@ -338,6 +343,7 @@ public final class MachineHub {
     /** Start hide animation. */
     public static void hide() {
         if (INSTANCE.state == State.HIDDEN) return;
+        INSTANCE.scroll.endDrag();
         INSTANCE.state = State.ANIMATING_OUT;
         INSTANCE.stateEnteredAt = System.currentTimeMillis();
         INSTANCE.animProgress = 1f;

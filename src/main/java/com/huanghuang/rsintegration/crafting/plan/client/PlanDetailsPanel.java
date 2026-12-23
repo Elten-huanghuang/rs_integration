@@ -227,7 +227,12 @@ public final class PlanDetailsPanel {
     public boolean hasErrorCondition() { return errorConditionCount() > 0; }
     public boolean hasWarningCondition() { return warningConditionCount() > 0; }
     public void layout(Rect rect) { layout(rect, rect.width() < 215); }
-    public void layout(Rect rect, boolean compact) { this.bounds = new Bounds(rect.x(), rect.y(), rect.width(), rect.height()); this.compact = compact; }
+    public void layout(Rect rect, boolean compact) {
+        Bounds next = new Bounds(rect.x(), rect.y(), rect.width(), rect.height());
+        if (!next.equals(bounds) || this.compact != compact) releaseScrollbar();
+        this.bounds = next;
+        this.compact = compact;
+    }
     public EditBox searchBox() { return search; }
     public boolean isOpen() { return bounds != null; }
     public boolean isShowingDetail() { return !conditions && mode == Mode.DETAIL && node != null; }
@@ -717,22 +722,24 @@ public final class PlanDetailsPanel {
     private final PlanInspectorSummary.RailPainter railPainter = this::drawRail;
 
     private void drawRail(GuiGraphics g, UiScroll scroll, int x, int top, int height) {
-        if (CraftingUiTheme.current() != CraftingUiTheme.CLASSIC) {
-            UiDraw.scrollbar(g, scroll, x, top, height, 2, 10, Color.SURFACE.value(), Color.ACCENT.value());
-            return;
-        }
         if (!scroll.canScroll() || height < 4) return;
         visibleRail = scroll;
         railLeft = x - 1;
         railTop = top;
         railHeight = height;
-        gripHeight = Math.min(height - 1, scroll.thumbHeight(height, Math.min(10, height / 2)));
+        gripHeight = CraftingUiTheme.current() == CraftingUiTheme.CLASSIC
+                ? Math.min(height - 1, scroll.thumbHeight(height, Math.min(10, height / 2)))
+                : scroll.thumbHeight(height, 10);
+        if (CraftingUiTheme.current() != CraftingUiTheme.CLASSIC) {
+            UiDraw.scrollbar(g, scroll, x, top, height, 2, 10, Color.SURFACE.value(), Color.ACCENT.value());
+            return;
+        }
         UiDraw.scrollRail(g, railLeft, top, 4, height, scroll.thumbY(top, height, gripHeight),
                 gripHeight, Color.SURFACE.value(), Color.ACCENT.value());
     }
 
     private boolean grabScrollbar(double x, double y) {
-        if (visibleRail == null || x < railLeft || y < railTop || y >= railTop + railHeight) return false;
+        if (visibleRail == null || x < railLeft || x >= railLeft + 5 || y < railTop || y >= railTop + railHeight) return false;
         grabbedRail = visibleRail;
         gripOffset = y - grabbedRail.thumbY(railTop, railHeight, gripHeight);
         if (gripOffset < 0 || gripOffset >= gripHeight) {
@@ -743,14 +750,16 @@ public final class PlanDetailsPanel {
     }
 
     boolean dragScrollbar(double y, int button) {
-        if (button != 0 || grabbedRail == null || visibleRail != grabbedRail) return false;
+        if (button != 0) return false;
+        if (recipeVisible && recipes.dragScrollbar(y, button)) return true;
+        if (grabbedRail == null || visibleRail != grabbedRail) return false;
         double fraction = (y - railTop - gripOffset) / (railHeight - gripHeight);
         grabbedRail.setOffset((int) Math.round(Math.max(0, Math.min(1, fraction)) * grabbedRail.maxOffset()));
         if (grabbedRail == variantScroll) keepVariantCursorVisible();
         return true;
     }
 
-    void releaseScrollbar() { grabbedRail = null; }
+    void releaseScrollbar() { grabbedRail = null; recipes.releaseScrollbar(); }
 
     public void render(GuiGraphics g, int mx, int my) {
         visibleRail = null;
@@ -768,7 +777,8 @@ public final class PlanDetailsPanel {
         else if (mode == Mode.DETAIL && node != null) renderNodeDetail(g, x, y, w, h, mx, my);
         else summary.render(g, railPainter, PlanInspectorLayout.of(x, y, w, h, compact), plan, root, stepNodes, blockedSteps, shortageCount(),
                 hasErrorCondition(), waiting.getAsBoolean(), mx, my);
-        if (grabbedRail != visibleRail) releaseScrollbar();
+        if (grabbedRail != visibleRail) grabbedRail = null;
+        if (!recipeVisible) recipes.releaseScrollbar();
     }
 
     public void renderTooltip(GuiGraphics g, int mx, int my) {

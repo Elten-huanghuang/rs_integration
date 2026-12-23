@@ -118,6 +118,29 @@ class MachineClientConsolidatedTest {
             }
         }
 
+        @Test
+        void hubScrollbarDragsOutsideThePanelAndReleaseStopsIt() {
+            var bindings = IntStream.range(0, 40).mapToObj(x -> new BindingInfo(
+                    "example:terminal", ResourceLocation.parse("minecraft:overworld"), new BlockPos(x, 64, 1),
+                    "||block.example.gui", "Machine", null, null)).toList();
+            try (var mods = mockStatic(ModList.class)) {
+                var loaded = mock(ModList.class);
+                mods.when(ModList::get).thenReturn(loaded);
+                when(loaded.isLoaded("refinedstorage")).thenReturn(true);
+                MachineHub.show(bindings);
+                MachineHub.setHubBounds(MachineHub.layout(640, 342, 207, 30, 227));
+                var track = MachineHub.scrollTrack();
+                assertTrue(MachineHubInputHandler.mouseClicked(track.x() + 4, track.y() + 2, 0));
+                assertTrue(MachineHubInputHandler.mouseDragged(0, 1000, 0));
+                assertEquals(MachineHub.scroll().maxOffset(), MachineHub.getScrollOffset());
+                assertFalse(MachineHubInputHandler.mouseReleased(0, 1000, 1));
+                assertTrue(MachineHubInputHandler.mouseReleased(0, 1000, 0));
+                assertFalse(MachineHubInputHandler.mouseDragged(0, 0, 0));
+                assertTrue(MachineHubInputHandler.mouseScrolled(track.x(), track.y(), 1));
+                assertTrue(MachineHub.getScrollOffset() < MachineHub.scroll().maxOffset());
+            }
+        }
+
         private static boolean wheel(GridScreen screen, int x, int y, double delta) {
             var event = new ScreenEvent.MouseScrolled.Pre(screen, x, y, delta);
             MachineFavoritesClient.onMouseScrolled(event);

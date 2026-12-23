@@ -36,17 +36,17 @@ public final class SceneHud {
     private final int x;
     private int y;
 
-    private SceneHud(GuiGraphics graphics, int height, Position position) {
+    private SceneHud(GuiGraphics graphics, int height, Position position, int panelWidth) {
         g = graphics;
         font = Minecraft.getInstance().font;
         int edge = Math.min(40, Math.max(9, g.guiWidth() / 45));
-        int left = g.guiWidth() - edge - W;
+        int left = g.guiWidth() - edge - panelWidth;
         int top = Math.max(6, (g.guiHeight() - height) / 2);
         if (position == Position.PROMPT) {
-            left = (g.guiWidth() - W) / 2;
+            left = (g.guiWidth() - panelWidth) / 2;
             top = promptTop(g.guiHeight(), height);
         }
-        PlanSurface.frame(g, left, top, W, height, Color.PANEL.value(), Color.BORDER.value());
+        PlanSurface.frame(g, left, top, panelWidth, height, Color.PANEL.value(), Color.BORDER.value());
         x = left + 10;
         y = top + 8;
     }
@@ -57,6 +57,10 @@ public final class SceneHud {
     }
 
     private static void panel(GuiGraphics source, int height, Position position, Consumer<SceneHud> renderer) {
+        panel(source, height, position, W, renderer);
+    }
+
+    private static void panel(GuiGraphics source, int height, Position position, int panelWidth, Consumer<SceneHud> renderer) {
         int w = source.guiWidth(), h = source.guiHeight();
         double gui = Minecraft.getInstance().getWindow().getGuiScale();
         float ratio = position == Position.PROMPT ? 1f : (float) Math.min(Math.min(w / 458.0, h / 262.0),
@@ -64,7 +68,7 @@ public final class SceneHud {
         int width = (int) (w / ratio), logicalHeight = (int) (h / ratio);
         if (batch == null || !batch.matches(source, ratio, width, logicalHeight))
             batch = new PlanGraphics(source, ratio, width, logicalHeight);
-        batch.draw(source, layer -> renderer.accept(new SceneHud(layer, height, position)));
+        batch.draw(source, layer -> renderer.accept(new SceneHud(layer, height, position, panelWidth)));
     }
 
     private static String tr(String key, Object... args) {
@@ -119,11 +123,16 @@ public final class SceneHud {
         y += 10;
     }
 
-    public static void bindingHint(GuiGraphics graphics, ItemStack block, ItemStack held, boolean bound, boolean alternate) {
-        String key = bound ? "gui.rs_integration.binding_hint.unbind" : "gui.rs_integration.binding_hint.bind";
-        String message = tr(alternate ? key + "_alt" : key);
-        terminalPrompt(graphics, block, held, message, bound ? Color.READY.value() : Color.WARNING.value(),
-                bound ? PlanControlIcon.CIRCLE_CHECK : PlanControlIcon.ALERT);
+    public static void bindingHint(GuiGraphics graphics, boolean bound) {
+        String key = bound ? "gui.rs_integration.binding_hint.bound" : "gui.rs_integration.binding_hint.unbound";
+        String state = tr(key);
+        int textWidth = Minecraft.getInstance().font.width(state);
+        int color = bound ? Color.READY.value() : Color.WARNING.value();
+        panel(graphics, 25, Position.PROMPT, textWidth + 35, h -> {
+            (bound ? PlanControlIcon.CIRCLE_CHECK : PlanControlIcon.ALERT)
+                    .paint(h.g, h.x + 5, h.y + 4, 10, color);
+            h.text(state, 15, 0, textWidth, color);
+        });
     }
 
     public static void hint(GuiGraphics graphics, ItemStack block, ItemStack held, Component action, int color) {
