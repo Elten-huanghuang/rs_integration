@@ -285,36 +285,20 @@ public final class VillagerRestockClient {
     public static void click(ScreenEvent.MouseButtonPressed.Pre event) {
         if (!(event.getScreen() instanceof MerchantScreen screen)) return;
         int index = selected(screen);
-        if (index < 0) return;
-        var offer = screen.getMenu().getOffers().get(index);
-        var action = VillagerTradeControls.at(screen, event.getMouseX(), event.getMouseY());
-        if (action == null) return;
+        if (index < 0 || !VillagerTradeControls.contains(screen, event.getMouseX(), event.getMouseY())) return;
         event.setCanceled(true);
         Minecraft mc = Minecraft.getInstance();
         var menu = screen.getMenu();
         if (event.getButton() != 0 || mc.player == null || mc.gameMode == null || mc.player.containerMenu != menu
                 || !menu.getCarried().isEmpty()) return;
-        switch (action) {
-            case AUTO -> {
-                if (trading == screen) stop();
-                else if (!offer.isOutOfStock() && !refill.pending()) {
-                    trading = screen;
-                    selectedIndex = index;
-                    selectedOffer = offer;
-                    feedback = null;
-                    refill.reset();
-                }
-            }
-            case REFILL -> requestOnce(screen, index);
-            case RETURN -> {
-                if (refill.pending()) return;
-                stop();
-                for (int i = 0; i < 2; i++) {
-                    if (menu.getSlot(i).hasItem() && menu.getSlot(i).mayPickup(mc.player)) {
-                        mc.gameMode.handleInventoryMouseClick(menu.containerId, i, 0, ClickType.QUICK_MOVE, mc.player);
-                    }
-                }
-            }
+        var offer = menu.getOffers().get(index);
+        if (trading == screen) stop();
+        else if (!offer.isOutOfStock() && !refill.pending()) {
+            trading = screen;
+            selectedIndex = index;
+            selectedOffer = offer;
+            feedback = null;
+            refill.reset();
         }
     }
 

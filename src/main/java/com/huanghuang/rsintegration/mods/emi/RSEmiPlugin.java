@@ -7,7 +7,6 @@ import com.huanghuang.rsintegration.crafting.client.MachineManagementScreen;
 import com.huanghuang.rsintegration.crafting.plan.client.PlanningTasksScreen;
 import com.huanghuang.rsintegration.crafting.progress.client.CraftProgressScreen;
 import com.huanghuang.rsintegration.feature.anvilmemory.AnvilMemoryClient;
-import com.huanghuang.rsintegration.feature.restock.client.RestockControls;
 import com.huanghuang.rsintegration.feature.autoeat.client.AutoEatClientEvents;
 import com.huanghuang.rsintegration.feature.voidupgrade.client.VoidUpgradeScreen;
 import com.huanghuang.rsintegration.machine.client.BeyondDimensionsMachineHubClient;
@@ -80,8 +79,7 @@ public final class RSEmiPlugin implements EmiPlugin {
             });
         }
         registry.addGenericExclusionArea((screen, consumer) -> {
-            var area = RestockControls.extraArea(screen);
-            if (area == null) area = AnvilMemoryClient.extraArea(screen);
+            var area = AnvilMemoryClient.extraArea(screen);
             if (area != null) consumer.accept(toBounds(area));
         });
         registerOptionalContainerExclusions(registry);

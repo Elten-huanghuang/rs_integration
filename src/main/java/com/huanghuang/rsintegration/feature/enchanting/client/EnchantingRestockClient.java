@@ -2,7 +2,6 @@ package com.huanghuang.rsintegration.feature.enchanting.client;
 
 import com.huanghuang.rsintegration.feature.enchanting.EnchantingRestockRequestPacket;
 import com.huanghuang.rsintegration.feature.enchanting.EnchantingRestockResultPacket;
-import com.huanghuang.rsintegration.feature.restock.client.RestockControls;
 import com.huanghuang.rsintegration.feature.restock.client.RestockToastRenderer;
 import com.huanghuang.rsintegration.network.packet.PacketRegistrar;
 import net.minecraft.client.gui.screens.inventory.EnchantmentScreen;
@@ -43,24 +42,13 @@ public final class EnchantingRestockClient {
     public static void keyPressed(ScreenEvent.KeyPressed.Pre event) {
         if (!(event.getScreen() instanceof EnchantmentScreen)
                 || event.getKeyCode() != GLFW.GLFW_KEY_SPACE || event.getModifiers() != 0) return;
-        request();
-        event.setCanceled(true);
-    }
-
-    private static void request() {
         PacketRegistrar.sendToServer(new EnchantingRestockRequestPacket());
-    }
-
-    @SubscribeEvent(priority = EventPriority.HIGH)
-    public static void click(ScreenEvent.MouseButtonPressed.Pre event) {
-        if (event.getScreen() instanceof EnchantmentScreen)
-            RestockControls.click(event, LAPIS, EnchantingRestockClient::request);
+        event.setCanceled(true);
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void render(ScreenEvent.Render.Post event) {
         if (!(event.getScreen() instanceof EnchantmentScreen)) return;
-        RestockControls.draw(event, LAPIS);
         if (last == null || System.currentTimeMillis() >= visibleUntil) return;
         var icon = new RestockToastRenderer.Icon(LAPIS, last.missing() > 0 ? "-" + last.missing() : null);
         RestockToastRenderer.render(event.getGuiGraphics(), event.getScreen(), message(last),

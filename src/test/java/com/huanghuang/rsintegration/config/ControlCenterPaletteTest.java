@@ -72,6 +72,26 @@ class ControlCenterPaletteTest extends BootstrapTest {
     }
 
     @Test
+    void wheelCanReturnToSavedCustomColorsAndCancellingKeepsTheSelection() {
+        RSIntegrationConfig.CLIENT_SPEC.setConfig(CommentedConfig.inMemory());
+        var plan = CommentedConfig.inMemory();
+        plan.set("colors.accent", "#123456");
+        PlanUiConfig.SPEC.setConfig(plan);
+        var button = new CraftingThemeButton(4, 4, UiBackgroundTarget.PLAN);
+        button.onPress();
+        button.wheelScrolled(1);
+        assertEquals(CraftingUiTheme.CLASSIC, CraftingUiTheme.current());
+        button.wheelKeyPressed(GLFW.GLFW_KEY_ENTER);
+        assertEquals(CraftingUiTheme.CUSTOM, CraftingUiTheme.current());
+        assertEquals(0xFF123456, PlanUiConfig.Color.ACCENT.value());
+        button.onPress();
+        button.wheelScrolled(-1);
+        button.wheelKeyPressed(GLFW.GLFW_KEY_ESCAPE);
+        assertEquals(CraftingUiTheme.CUSTOM, CraftingUiTheme.current());
+        assertEquals("#123456", plan.get("colors.accent"));
+    }
+
+    @Test
     void allPagesOfferMoonlightAndCenterSharesWheelLayout() {
         RSIntegrationConfig.CLIENT_SPEC.setConfig(CommentedConfig.inMemory());
         PlanUiConfig.SPEC.setConfig(CommentedConfig.inMemory());

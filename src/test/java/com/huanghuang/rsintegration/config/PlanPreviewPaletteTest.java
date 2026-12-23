@@ -65,7 +65,7 @@ class PlanPreviewPaletteTest extends BootstrapTest {
 
     @Test
     void localColorAndBackgroundTargetsStayClearOfTheWheelAtEveryScale() {
-        for (int[] size : new int[][]{{320, 240}, {427, 240}, {640, 360}, {960, 540}, {1920, 1080}}) {
+        for (int[] size : new int[][]{{320, 180}, {320, 240}, {427, 240}, {640, 360}, {853, 456}, {960, 540}, {1920, 1080}}) {
             int width = size[0], height = size[1];
             var wheel = CraftingThemeWheel.Layout.forViewport(width, height);
             var palette = wheel.editButton(width, height);
@@ -74,10 +74,20 @@ class PlanPreviewPaletteTest extends BootstrapTest {
             assertTrue(background.x() + background.width() <= width && background.y() + background.height() <= height);
             assertEquals(wheel.customBackgroundButton(width, height),
                     wheel.backgroundButton(width, height, UiBackgroundTarget.CONTROL_CENTER));
-            assertEquals(CraftingUiTheme.values().length - 1, CraftingThemeWheel.themeCount());
+            assertEquals(CraftingUiTheme.values().length, CraftingThemeWheel.themeCount());
+            var preview = wheel.preview();
+            assertEquals(width / 2, preview.x() + preview.w() / 2);
+            assertTrue(preview.w() >= 120 && preview.h() >= 44);
+            assertTrue(preview.bottom() < wheel.previousPage().y());
+            assertEquals(-1, wheel.pageStepAt(wheel.previousPage().x() + 1, wheel.previousPage().y() + 1));
+            assertEquals(1, wheel.pageStepAt(wheel.nextPage().x() + 1, wheel.nextPage().y() + 1));
             for (int i = 0; i < CraftingThemeWheel.themeCount(); i++) {
                 var card = wheel.card(i);
+                assertTrue(card.x() >= 0 && card.x() + card.width() <= width && card.y() >= 0);
                 assertTrue(card.y() + card.height() <= palette.y());
+                assertTrue(card.x() + card.width() <= preview.x() || card.x() >= preview.right()
+                        || card.y() + card.height() <= preview.y()
+                        || card.y() >= wheel.nextPage().y() + wheel.nextPage().height());
                 assertEquals(i, wheel.themeAt(wheel.pointX(i), wheel.pointY(i), i / CraftingThemeWheel.PAGE_SIZE));
             }
         }

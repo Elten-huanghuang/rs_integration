@@ -54,23 +54,37 @@ public final class PlanSurface {
         static final RenderType CREATIVE = RenderType.text(TABS);
         static final RenderType BUTTONS = RenderType.text(ResourceLocation.fromNamespaceAndPath(
                 "minecraft", "textures/gui/widgets.png"));
-        static final RenderType CHEST = RenderType.text(ResourceLocation.fromNamespaceAndPath(
-                "minecraft", "textures/gui/container/generic_54.png"));
+        static final ResourceLocation CONTAINER = ResourceLocation.fromNamespaceAndPath(
+                "minecraft", "textures/gui/container/generic_54.png");
+        static final RenderType CHEST = RenderType.text(CONTAINER);
     }
 
     /** 创造栏滑块和凹槽轨道按顺序绘制。 */
     public static void creativeThumb(GuiGraphics g, int x, int y, boolean enabled) {
-        int u = enabled ? 232 : 244;
+        nativeRegion(g, NativeTextures.TABS, NativeTextures.CREATIVE, x, y, enabled ? 232 : 244, 0, 12, 15);
+    }
+
+    public static void nativeSlot(GuiGraphics g, int x, int y) {
+        nativeRegion(g, NativeTextures.CONTAINER, NativeTextures.CHEST, x, y, 7, 17, 18, 18);
+    }
+
+    private static void nativeRegion(GuiGraphics g, ResourceLocation texture, RenderType type,
+                                     int x, int y, int u, int v, int w, int h) {
         if (!(g instanceof PlanGraphics)) {
-            g.blit(NativeTextures.TABS, x, y, u, 0, 12, 15);
+            g.blit(texture, x, y, u, v, w, h);
             return;
         }
-        VertexConsumer v = g.bufferSource().getBuffer(NativeTextures.CREATIVE);
+        VertexConsumer buffer = g.bufferSource().getBuffer(type);
         Matrix4f m = g.pose().last().pose();
-        vertex(v, m, x, y, u / 256f, 0, -1);
-        vertex(v, m, x, y + 15, u / 256f, 15 / 256f, -1);
-        vertex(v, m, x + 12, y + 15, (u + 12) / 256f, 15 / 256f, -1);
-        vertex(v, m, x + 12, y, (u + 12) / 256f, 0, -1);
+        vertex(buffer, m, x, y, u / 256f, v / 256f, -1);
+        vertex(buffer, m, x, y + h, u / 256f, (v + h) / 256f, -1);
+        vertex(buffer, m, x + w, y + h, (u + w) / 256f, (v + h) / 256f, -1);
+        vertex(buffer, m, x + w, y, (u + w) / 256f, v / 256f, -1);
+    }
+
+    public static void nativeFrame(GuiGraphics g, int x, int y, int w, int h) {
+        nativeSlice(g, NativeTextures.CHEST, x, y, w, h, 0, 176, 222, 5);
+        if (!(g instanceof PlanGraphics)) g.bufferSource().endLastBatch();
     }
 
     public static void nativeButton(GuiGraphics g, int x, int y, int w, int h, boolean hover, boolean enabled) {
@@ -116,7 +130,7 @@ public final class PlanSurface {
 
     public static void pixelFrame(GuiGraphics g, int x, int y, int w, int h, int fill) {
         if (CraftingUiTheme.current() == CraftingUiTheme.CLASSIC && fill == 0xFFC6C6C6 && w >= 12 && h >= 12) {
-            nativeSlice(g, NativeTextures.CHEST, x, y, w, h, 0, 176, 222, 5);
+            nativeFrame(g, x, y, w, h);
             return;
         }
         int r = x + w, b = y + h;
