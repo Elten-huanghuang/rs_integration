@@ -1,0 +1,24 @@
+{
+  "parent": "rs_integration:doll/goose/first",
+  "display": {
+    "icon": {
+      "item": "rs_integration:goose_doll",
+      "nbt": "{CustomModelData:72005}"
+    },
+    "title": {
+      "translate": "advancement.rs_integration.doll.goose.5.title"
+    },
+    "description": {
+      "translate": "advancement.rs_integration.doll.goose.5.description"
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": false,
+    "hidden": false
+  },
+  "criteria": {
+    "unlocked": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

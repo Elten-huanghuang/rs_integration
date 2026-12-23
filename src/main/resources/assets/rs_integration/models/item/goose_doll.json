@@ -1,0 +1,137 @@
+{
+  "parent": "rs_integration:block/goose_doll",
+  "overrides": [
+    {
+      "predicate": {
+        "custom_model_data": 72000
+      },
+      "model": "rs_integration:item/advancement/goose/title_0"
+    },
+    {
+      "predicate": {
+        "custom_model_data": 72001
+      },
+      "model": "rs_integration:item/advancement/goose/title_1"
+    },
+    {
+      "predicate": {
+        "custom_model_data": 72002
+      },
+      "model": "rs_integration:item/advancement/goose/title_2"
+    },
+    {
+      "predicate": {
+        "custom_model_data": 72003
+      },
+      "model": "rs_integration:item/advancement/goose/title_3"
+    },
+    {
+      "predicate": {
+        "custom_model_data": 72004
+      },
+      "model": "rs_integration:item/advancement/goose/title_4"
+    },
+    {
+      "predicate": {
+        "custom_model_data": 72005
+      },
+      "model": "rs_integration:item/advancement/goose/title_5"
+    },
+    {
+      "predicate": {
+        "custom_model_data": 72006
+      },
+      "model": "rs_integration:item/advancement/goose/title_6"
+    },
+    {
+      "predicate": {
+        "custom_model_data": 72007
+      },
+      "model": "rs_integration:item/advancement/goose/title_7"
+    },
+    {
+      "predicate": {
+        "custom_model_data": 72008
+      },
+      "model": "rs_integration:item/advancement/goose/title_8"
+    },
+    {
+      "predicate": {
+        "custom_model_data": 72009
+      },
+      "model": "rs_integration:item/advancement/goose/title_9"
+    },
+    {
+      "predicate": {
+        "custom_model_data": 72010
+      },
+      "model": "rs_integration:item/advancement/goose/title_10"
+    },
+    {
+      "predicate": {
+        "custom_model_data": 72011
+      },
+      "model": "rs_integration:item/advancement/goose/title_11"
+    },
+    {
+      "predicate": {
+        "custom_model_data": 72012
+      },
+      "model": "rs_integration:item/advancement/goose/title_12"
+    },
+    {
+      "predicate": {
+        "custom_model_data": 72013
+      },
+      "model": "rs_integration:item/advancement/goose/title_13"
+    },
+    {
+      "predicate": {
+        "custom_model_data": 72014
+      },
+      "model": "rs_integration:item/advancement/goose/title_14"
+    },
+    {
+      "predicate": {
+        "custom_model_data": 72015
+      },
+      "model": "rs_integration:item/advancement/goose/title_15"
+    },
+    {
+      "predicate": {
+        "custom_model_data": 72016
+      },
+      "model": "rs_integration:item/advancement/goose/title_16"
+    },
+    {
+      "predicate": {
+        "custom_model_data": 72017
+      },
+      "model": "rs_integration:item/advancement/goose/title_17"
+    },
+    {
+      "predicate": {
+        "custom_model_data": 72018
+      },
+      "model": "rs_integration:item/advancement/goose/title_18"
+    },
+    {
+      "predicate": {
+        "custom_model_data": 72019
+      },
+      "model": "rs_integration:item/advancement/goose/title_19"
+    },
+    {
+      "predicate": {
+        "custom_model_data": 72020
+      },
+      "model": "rs_integration:item/advancement/goose/title_20"
+    },
+    {
+      "predicate": {
+        "custom_model_data": 72021
+      },
+      "model": "rs_integration:item/advancement/goose/title_21"
+    }
+  ]
+}

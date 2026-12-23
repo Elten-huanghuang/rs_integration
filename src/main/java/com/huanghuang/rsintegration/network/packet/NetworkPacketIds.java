@@ -173,4 +173,11 @@ public final class NetworkPacketIds {
     public static final int LOVIN_AIR_JUMP = 191;
     public static final int LOVIN_JUMP_GRANTED = 192;
     public static final int NEARBY_BINDING_RESULT = 193;
+    public static final int GOOSE_STATE = 194;
+    public static final int GOOSE_SELECT = 195;
+    public static final int GOOSE_JUMP = 196;
+    public static final int GOOSE_REACTION = 197;
+    public static final int GOOSE_BOOK_REQUEST = 198;
+    public static final int GOOSE_BOOK = 199;
+    public static final int GOOSE_THEME_SAVED = 200;
 }

@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.mixin.minecraft;
 
 import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.feature.doll.GooseTitle;
 import com.huanghuang.rsintegration.feature.doll.LovinTitle;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.mojang.blaze3d.font.GlyphInfo;
@@ -26,20 +27,29 @@ public abstract class DollTitleFontMixin {
     // 测宽和落笔都固定为定稿的 16 × 18 半尺寸字格。实际贴图仍由 getGlyph 独立烘焙。
     @ModifyReturnValue(method = "getGlyphInfo", at = @At("RETURN"))
     private GlyphInfo rsi$lovinAdvance(GlyphInfo original, int codepoint, boolean filterFishyGlyphs) {
-        if (!RsiCore.MOD_ID.equals(name.getNamespace()) || !name.getPath().startsWith(LovinTitle.FONT_PREFIX)) return original;
-        float step = LovinTitle.advance(name, codepoint);
-        if (step < 0) return original;
-        if (step == LovinTitle.CELL_WIDTH) return rsi$lovinCell;
-        return step > LovinTitle.CELL_WIDTH ? rsi$lovinLeading : rsi$lovinTrailing;
+        if (!RsiCore.MOD_ID.equals(name.getNamespace())) return original;
+        if (name.getPath().startsWith(LovinTitle.FONT_PREFIX)) {
+            float step = LovinTitle.advance(name, codepoint);
+            if (step < 0) return original;
+            if (step == LovinTitle.CELL_WIDTH) return rsi$lovinCell;
+            return step > LovinTitle.CELL_WIDTH ? rsi$lovinLeading : rsi$lovinTrailing;
+        }
+        if (name.getPath().startsWith(GooseTitle.FONT_PREFIX)) {
+            return GooseTitle.advance(name, codepoint) > 0 ? rsi$lovinCell : original;
+        }
+        return original;
     }
 
     @ModifyVariable(method = "getGlyph", at = @At("HEAD"), argsOnly = true)
     private int rsi$dollFrame(int codepoint) {
-        if (!RsiCore.MOD_ID.equals(name.getNamespace()) || !name.getPath().startsWith("doll_title/")
-                || name.getPath().equals("doll_title/family")) return codepoint;
+        if (!RsiCore.MOD_ID.equals(name.getNamespace()) || !name.getPath().startsWith("doll_title/")) return codepoint;
         if (name.getPath().startsWith(LovinTitle.FONT_PREFIX)) {
             return LovinTitle.glyph(name, codepoint, Util.getMillis());
         }
+        if (name.getPath().startsWith(GooseTitle.FONT_PREFIX)) {
+            return GooseTitle.glyph(name, codepoint, Util.getMillis());
+        }
+        if (name.getPath().equals("doll_title/family")) return codepoint;
         // 字图第一行是可独立使用的静态字符，其余 64 行对应四秒循环。每帧预留 64 个字位。
         int index = "[]奶家人行者守夜藏话事ABCDEFGHIJKLMNOPQRSTUVWXYZ".indexOf(codepoint);
         if (index < 0) return codepoint;

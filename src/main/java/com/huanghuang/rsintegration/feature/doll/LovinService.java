@@ -93,6 +93,7 @@ public final class LovinService {
         if (!LovinState.selectable(choice, s.progress.titles())
                 || SELECTIONS.isDuplicateTimestamp(player.getUUID(), player.tickCount)) return;
         s.progress.select(choice);
+        GooseService.otherDollTitleSelected(player);
         boolean reselected = choice >= 0 && choice == s.state.choice();
         sync(player, s, false);
         if (reselected) refreshName(player);
@@ -231,6 +232,11 @@ public final class LovinService {
             s.progress.preferLovin(false);
             refreshName(player);
         }
+    }
+
+    static boolean manualChoice(ServerPlayer player) {
+        Session s = SESSIONS.get(player);
+        return s != null && s.state.wearing() && s.state.choice() >= 0;
     }
 
     static int displayed(ServerPlayer player, boolean huangShown, boolean huangManual) {

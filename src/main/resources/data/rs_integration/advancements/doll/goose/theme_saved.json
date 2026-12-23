@@ -1,0 +1,23 @@
+{
+  "parent": "rs_integration:skip_life",
+  "display": {
+    "icon": {
+      "item": "rs_integration:goose_doll"
+    },
+    "title": {
+      "translate": "advancement.rs_integration.doll.goose.theme_saved.title"
+    },
+    "description": {
+      "translate": "advancement.rs_integration.doll.goose.theme_saved.description"
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": false,
+    "hidden": false
+  },
+  "criteria": {
+    "saved": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

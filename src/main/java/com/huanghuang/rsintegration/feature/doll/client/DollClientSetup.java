@@ -6,6 +6,9 @@ import com.huanghuang.rsintegration.feature.doll.DollFlightSync;
 import com.huanghuang.rsintegration.feature.doll.DollRegistry;
 import com.huanghuang.rsintegration.feature.doll.DollTitles;
 import com.huanghuang.rsintegration.feature.doll.DollVisionSync;
+import com.huanghuang.rsintegration.feature.doll.mob.MobModelDollItem;
+import com.huanghuang.rsintegration.feature.doll.mob.client.MobModelDollBlockEntityRenderer;
+import com.huanghuang.rsintegration.feature.doll.mob.client.MobModelDollClient;
 import com.huanghuang.rsintegration.network.packet.ClientPacketBridge;
 import com.huanghuang.rsintegration.util.ModIds;
 import net.minecraftforge.api.distmarker.Dist;
@@ -29,7 +32,10 @@ public final class DollClientSetup {
         modBus.addListener(DollClientSetup::onRegisterRenderers);
         modBus.addListener(DollClientSetup::onClientSetup);
         modBus.addListener(DollTooltipClient::registerFactory);
+        modBus.addListener(MobModelDollClient::registerReloadListener);
         LovinClient.register();
+        GooseClient.register();
+        MobModelDollItem.registerClientExtensionInitializer(MobModelDollClient::initialize);
         MinecraftForge.EVENT_BUS.register(DollTooltipClient.class);
         MinecraftForge.EVENT_BUS.register(DollFlightClient.class);
         MinecraftForge.EVENT_BUS.register(DollVisionClient.class);
@@ -44,6 +50,9 @@ public final class DollClientSetup {
         event.registerBlockEntityRenderer(
                 DollRegistry.DOLL_BLOCK_ENTITY.get(),
                 DollBlockEntityRenderer::new);
+        event.registerBlockEntityRenderer(
+                DollRegistry.MOB_MODEL_DOLL_BLOCK_ENTITY.get(),
+                MobModelDollBlockEntityRenderer::new);
     }
 
     private static void onClientSetup(FMLClientSetupEvent event) {

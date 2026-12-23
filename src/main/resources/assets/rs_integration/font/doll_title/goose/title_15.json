@@ -1,0 +1,13 @@
+{
+  "providers": [
+    {
+      "type": "bitmap",
+      "file": "rs_integration:font/doll_title/goose/title_15.png",
+      "height": 9,
+      "ascent": 7,
+      "chars": [
+        "[本鹅]"
+      ]
+    }
+  ]
+}

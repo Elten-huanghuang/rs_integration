@@ -81,6 +81,8 @@ public final class DiskTooltipBackground {
             texture("kk_doll_story"), 0, 0, 0xFFA9C8E7, 0xFFD6AD66, Artwork.FLUID_STORY);
     private static final Theme LOVIN_DOLL = new Theme(
             texture("lovin_doll_story"), 0, 0, 0xFFEAB878, 0xFF427E80, Artwork.LOVIN_STORY);
+    private static final Theme GOOSE_DOLL = new Theme(
+            texture("goose_doll_story"), 0, 0, 0xFFEAB878, 0xFF3F6B8C, Artwork.GOOSE_STORY);
 
     private DiskTooltipBackground() {}
 
@@ -98,6 +100,10 @@ public final class DiskTooltipBackground {
         if (theme == null) return;
         if (theme.artwork() == Artwork.LOVIN_STORY) {
             LovinTooltipPanel.gather(event);
+            return;
+        }
+        if (theme.artwork() == Artwork.GOOSE_STORY) {
+            GooseTooltipPanel.gather(event);
             return;
         }
         int frameSpace = switch (theme.artwork()) {
@@ -123,6 +129,8 @@ public final class DiskTooltipBackground {
             OrderTerminalTooltipArt.reserveFrameSpace(event);
         } else if (theme != null && theme.artwork() == Artwork.LOVIN_STORY) {
             LovinTooltipPanel.reserveFrameSpace(event);
+        } else if (theme != null && theme.artwork() == Artwork.GOOSE_STORY) {
+            GooseTooltipPanel.reserveFrameSpace(event);
         }
     }
 
@@ -161,6 +169,12 @@ public final class DiskTooltipBackground {
             right += 3;
             top -= 3;
             bottom += 3;
+        } else if (theme.artwork() == Artwork.GOOSE_STORY) {
+            if (GooseTooltipPanel.find(event.getComponents()) == null) return;
+            left -= 3;
+            right += 3;
+            top -= 3;
+            bottom += 3;
         }
 
         renderBackground(event.getGraphics(), left, top, right, bottom, theme,
@@ -193,6 +207,7 @@ public final class DiskTooltipBackground {
             case "huang_love_doll" -> HUANG_LOVE_DOLL;
             case "kk_doll" -> KK_DOLL;
             case "lovin_doll" -> LOVIN_DOLL;
+            case "goose_doll" -> GOOSE_DOLL;
             case "resonance_storage_disk" -> RESONANCE_DISK;
             case "resonance_network_generator" -> RESONANCE;
             case "unified_storage_disk" -> GUIXU;
@@ -274,6 +289,8 @@ public final class DiskTooltipBackground {
                 FluidDiskTooltipArt.draw(graphics, theme.background(), left, top, width, height);
             } else if (theme.artwork() == Artwork.LOVIN_STORY) {
                 LovinTooltipArt.draw(graphics, theme.background(), left, top, width, height, components);
+            } else if (theme.artwork() == Artwork.GOOSE_STORY) {
+                GooseTooltipArt.draw(graphics, theme.background(), left, top, width, height, components);
             } else {
                 EquipmentTooltipArt.draw(graphics, left, top, width, height, theme, phase);
             }

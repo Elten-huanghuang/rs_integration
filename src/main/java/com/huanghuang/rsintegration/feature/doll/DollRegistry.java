@@ -1,6 +1,8 @@
 package com.huanghuang.rsintegration.feature.doll;
 
 import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.feature.doll.mob.MobModelDollBlock;
+import com.huanghuang.rsintegration.feature.doll.mob.MobModelDollBlockEntity;
 import com.huanghuang.rsintegration.util.CuriosAccess;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
@@ -37,9 +39,22 @@ public final class DollRegistry {
             "lovin_doll",
             () -> new LovinDollBlock(BlockBehaviour.Properties.copy(Blocks.WHITE_WOOL).noOcclusion()));
 
+    public static final RegistryObject<Block> GOOSE_DOLL = BLOCKS.register(
+            "goose_doll",
+            () -> new GooseDollBlock(BlockBehaviour.Properties.copy(Blocks.WHITE_WOOL).noOcclusion()));
+
+    public static final RegistryObject<Block> MOB_MODEL_DOLL = BLOCKS.register(
+            "mob_model_doll",
+            () -> new MobModelDollBlock(BlockBehaviour.Properties.copy(Blocks.DARK_OAK_PLANKS).strength(0.5F).noOcclusion()));
+
     public static final RegistryObject<BlockEntityType<DollBlockEntity>> DOLL_BLOCK_ENTITY = BLOCK_ENTITIES.register(
             "huang_love_doll",
-            () -> BlockEntityType.Builder.of(DollBlockEntity::new, HUANG_LOVE_DOLL.get(), KK_DOLL.get(), LOVIN_DOLL.get()).build(null));
+            () -> BlockEntityType.Builder.of(DollBlockEntity::new, HUANG_LOVE_DOLL.get(), KK_DOLL.get(), LOVIN_DOLL.get(), GOOSE_DOLL.get()).build(null));
+
+    public static final RegistryObject<BlockEntityType<MobModelDollBlockEntity>> MOB_MODEL_DOLL_BLOCK_ENTITY = BLOCK_ENTITIES.register(
+            "mob_model_doll",
+            () -> BlockEntityType.Builder.of((pos, state) -> new MobModelDollBlockEntity(
+                    DollRegistry.MOB_MODEL_DOLL_BLOCK_ENTITY.get(), pos, state), MOB_MODEL_DOLL.get()).build(null));
 
     public static final RegistryObject<SoundEvent> HUANG_LOVE_LAUGH = SOUNDS.register(
             "doll.huang_love_laugh",
@@ -59,6 +74,8 @@ public final class DollRegistry {
         DollFlightSync.register();
         DollVisionSync.register();
         DollTitles.register();
+        GooseRegistry.register(modBus);
+        GooseCopyRecipe.register(modBus);
         LovinRegistry.register(modBus);
         if (CuriosAccess.isPresent()) {
             DollCurioItem.register(modBus);

@@ -272,6 +272,7 @@ public final class RSIntegrationConfig {
     public static ForgeConfigSpec.BooleanValue DOLL_CREATIVE_FLIGHT;
     public static final ForgeConfigSpec.ConfigValue<String> LOVIN_MODE;
     public static final LovinSettings LOVIN;
+    public static final GooseSettings GOOSE;
     public static ForgeConfigSpec.BooleanValue ENABLE_VILLAGER_TRADE_LOCK;
     public static ForgeConfigSpec.BooleanValue ENABLE_JEI_MARQUEE_SELECTION;
     public static ForgeConfigSpec.BooleanValue ENABLE_JEI_BOOKMARK_MARQUEE_SELECTION;
@@ -1005,6 +1006,7 @@ public final class RSIntegrationConfig {
         DOLL_CREATIVE_FLIGHT = s.comment("完成「天空即为极限」并在功能头饰栏佩戴玩偶后，允许创造飞行。")
                 .define("enableCreativeFlight", true);
         LOVIN = new LovinSettings(s);
+        GOOSE = new GooseSettings(s);
         s.pop();
 
         s.comment("模组兼容").push("integrations");

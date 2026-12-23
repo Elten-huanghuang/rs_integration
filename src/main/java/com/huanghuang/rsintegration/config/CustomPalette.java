@@ -56,15 +56,19 @@ public final class CustomPalette {
         String[] prior = new String[size()];
         boolean planChanged = false;
         try {
+            boolean anyChanged = false;
             for (int i = 0; i < size(); i++) {
                 if (original[i] == colors[i]) continue;
+                anyChanged = true;
                 prior[i] = setting(i).get();
                 setting(i).set(String.format(Locale.ROOT, "#%08X", colors[i]));
                 if (group(i) == 1) planChanged = true;
             }
             if (planChanged) PlanUiConfig.SPEC.save();
-            if (CraftingUiTheme.current(scope) == CraftingUiTheme.CUSTOM) CraftingUiTheme.saveClientColors();
-            else if (!CraftingUiTheme.select(scope, CraftingUiTheme.CUSTOM)) throw new IllegalStateException();
+            if (CraftingUiTheme.current(scope) == CraftingUiTheme.CUSTOM) {
+                CraftingUiTheme.saveClientColors();
+                if (anyChanged) CraftingUiTheme.notifyThemeSaved();
+            } else if (!CraftingUiTheme.select(scope, CraftingUiTheme.CUSTOM)) throw new IllegalStateException();
             System.arraycopy(colors, 0, original, 0, size());
             return true;
         } catch (RuntimeException failure) {

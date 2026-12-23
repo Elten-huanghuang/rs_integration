@@ -8,7 +8,7 @@ import javax.annotation.Nullable;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
-/** 玩偶共用的铁砧命名视觉变体（纯外观缩放与倒立，不破坏邻格建造）。 */
+/** 玩偶共用的铁砧命名视觉变体（纯外观缩放与倒立，大鹅为四套独立姿态）。 */
 public enum DollDisplayStyle implements StringRepresentable {
 
     NORMAL("normal", 1.0F, false),
@@ -16,8 +16,10 @@ public enum DollDisplayStyle implements StringRepresentable {
     MINI("mini", 0.55F, false),
     BIG("big", 2.0F, false);
 
+    // 多字中文关键词允许与玩偶名直接连写（如“倒立大鹅”“迷你大鹅”“巨大大鹅”）；
+    // 英文词和单字“大”保留词边界，避免“大鹅玩偶”“大冒险”“minimap”误触发。
     private static final Pattern STYLE_KEYWORD = Pattern.compile(
-            "(?<![\\p{L}\\p{M}\\p{N}])(?:dinnerbone|grumm|mini|迷你|big|giant|巨无霸|大)(?![\\p{L}\\p{M}\\p{N}])");
+            "(?:倒立|迷你|巨无霸|巨大)|(?<![\\p{L}\\p{M}\\p{N}])(?:dinnerbone|grumm|mini|big|giant|大)(?![\\p{L}\\p{M}\\p{N}])");
 
     private final String serializedName;
     private final float scale;
@@ -66,9 +68,9 @@ public enum DollDisplayStyle implements StringRepresentable {
         DollDisplayStyle style = NORMAL;
         while (matcher.find()) {
             style = switch (matcher.group()) {
-                case "dinnerbone", "grumm" -> UPSIDE_DOWN;
+                case "dinnerbone", "grumm", "倒立" -> UPSIDE_DOWN;
                 case "mini", "迷你" -> MINI;
-                case "big", "giant", "巨无霸", "大" -> BIG;
+                case "big", "giant", "巨无霸", "巨大", "大" -> BIG;
                 default -> NORMAL;
             };
         }
