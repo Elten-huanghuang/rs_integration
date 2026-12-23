@@ -17,6 +17,7 @@ import com.huanghuang.rsintegration.machine.client.MachineDisplayNameResolver;
 import com.huanghuang.rsintegration.machine.client.data.BindingCache;
 import com.huanghuang.rsintegration.storage.StorageReference;
 import net.minecraftforge.fml.ModList;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -46,13 +47,34 @@ final class FailureWorkspace {
     private FailureLayout layout;
     private int selected, railScroll, scroll, limit, drag = -1;
     private boolean technical, dragRail;
-    private List<FormattedCharSequence> text = List.of();
+    private List<ReportLine> text = List.of();
     private Component exportStatus;
     private String tooltip;
     private ItemStack hovered;
 
     private record Step(NodeProgress node, ItemStack output, String name, String label, String progress) {}
     private record Block(int top, int height, Consumer<GuiGraphics> draw, Runnable press) {}
+    private record ReportLine(FormattedCharSequence text, Color ink) {}
+
+    // 聊天颜色会覆盖 drawString 的前景色。折行时仅保留加粗，绘制时再取当前主题色。
+    private List<ReportLine> wrapReport(Component line, int width) {
+        String raw = ChatFormatting.stripFormatting(line.getString());
+        if (raw.isEmpty()) return List.of(new ReportLine(FormattedCharSequence.EMPTY, Color.TEXT));
+        var style = line.getStyle();
+        var content = Component.literal(raw);
+        if (style.isBold()) content.withStyle(ChatFormatting.BOLD);
+        Color ink = Color.TEXT;
+        if (style.getColor() != null) {
+            int rgb = style.getColor().getValue();
+            if (rgb == ChatFormatting.AQUA.getColor()) ink = Color.ACCENT;
+            else if (rgb == ChatFormatting.RED.getColor()) ink = Color.ERROR;
+            else if (rgb == ChatFormatting.YELLOW.getColor()) ink = Color.WARNING;
+            else if (rgb == ChatFormatting.GREEN.getColor()) ink = Color.READY;
+        }
+        var lines = new ArrayList<ReportLine>();
+        for (var part : font.split(content, width)) lines.add(new ReportLine(part, ink));
+        return lines;
+    }
 
     static Component label(String key, Object... args) {
         return Component.translatable(PREFIX + "ui." + key, args);
@@ -121,12 +143,10 @@ final class FailureWorkspace {
         drag = -1;
         railScroll = Math.min(railScroll, railLimit());
         if (technical) {
-            var lines = new ArrayList<FormattedCharSequence>();
-            if (status != null) lines.addAll(font.split(status, layout.console().w() - 22));
-            for (var line : report) {
-                if (line.getString().isEmpty()) lines.add(FormattedCharSequence.EMPTY);
-                else lines.addAll(font.split(line, layout.console().w() - 22));
-            }
+            var lines = new ArrayList<ReportLine>();
+            int width = layout.console().w() - 22;
+            if (status != null) lines.addAll(wrapReport(status, width));
+            for (var line : report) lines.addAll(wrapReport(line, width));
             text = List.copyOf(lines);
             limit = Math.max(0, text.size() * LINE - consoleBody().h());
         } else {
@@ -221,7 +241,8 @@ final class FailureWorkspace {
         PlanSurface.button(g, box.x(), box.y(), box.w(), box.h(), Color.BACKGROUND.value(), Color.BORDER.value());
         g.enableScissor(inner.x(), inner.y(), inner.right(), inner.bottom());
         for (int i = scroll / LINE; i < text.size() && i * LINE < scroll + inner.h(); i++) {
-            g.drawString(font, text.get(i), inner.x(), inner.y() + i * LINE - scroll, Color.TEXT.value(), false);
+            var line = text.get(i);
+            g.drawString(font, line.text(), inner.x(), inner.y() + i * LINE - scroll, line.ink().value(), false);
         }
         g.disableScissor();
     }
@@ -356,12 +377,12 @@ final class FailureWorkspace {
     }
 
     private int paragraph(int top, Component component) {
-        var lines = font.split(component, layout.detail().w() - 8);
+        var lines = wrapReport(component, layout.detail().w() - 8);
         int height = LINE * lines.size() + 4;
         blocks.add(new Block(top, height, g -> {
             int y = top;
             for (var line : lines) {
-                g.drawString(font, line, layout.detail().x(), y, Color.MUTED.value(), false);
+                g.drawString(font, line.text(), layout.detail().x(), y, line.ink().value(), false);
                 y += LINE;
             }
         }, null));
