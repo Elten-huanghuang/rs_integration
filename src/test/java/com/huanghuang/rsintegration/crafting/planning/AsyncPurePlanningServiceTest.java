@@ -5,6 +5,7 @@ import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.model.MachineSlotBinding;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Items;
@@ -139,6 +140,24 @@ class AsyncPurePlanningServiceTest extends BootstrapTest {
         PureRecipePlanner.Result result = PureRecipePlanner.resolve(graph,
                 Map.of(chest, 15, trappedChest, 6, hook, 21), roots, 20);
         assertTrue(!result.feasible());
+    }
+
+    @Test
+    void sharedBufferTerminalUsesInputsEvenWhenOutputIsAlreadyStocked() {
+        MaterialRef ash = new MaterialRef(id("hex_ash"), "");
+        MaterialRef gunpowder = new MaterialRef(id("gunpowder"), "");
+        RecipeNode target = new RecipeNode(id("hex_ash_recipe"), ash, 16,
+                List.of(new IngredientRef(List.of(gunpowder), 1)
+                        .withSlotBinding(MachineSlotBinding.SHARED_BUFFER)));
+        ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(ash, List.of(target)));
+
+        var result = AsyncPurePlanningService.resolveInScope(
+                graph, Map.of(gunpowder, 64L, ash, 132L), target, 4,
+                20, 1000, 1000, Long.MAX_VALUE, Map.of(), PlanningPreferences.empty());
+
+        assertTrue(result.feasible(), result.toString());
+        assertEquals(List.of(new PureRecipePlanner.PlannedStep(target.recipeId(), 4)),
+                result.steps());
     }
 
     private static ResourceLocation id(String path) { return new ResourceLocation("test", path); }

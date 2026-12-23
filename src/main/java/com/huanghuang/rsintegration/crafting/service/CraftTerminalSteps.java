@@ -146,12 +146,12 @@ public final class CraftTerminalSteps {
         if (requiresFrozenRoot(recipe, clicked)) return new FreezeDecision(false, null, FreezeReason.FROZEN_ROOT);
         if (DynamicTargetRecipeProvider.find(recipe) != null) return new FreezeDecision(false, null, FreezeReason.DYNAMIC_TARGET);
         if (handler == null) return new FreezeDecision(false, null, FreezeReason.NO_HANDLER);
-        if (!handler.machineSlotBindings(recipe).isEmpty()) return new FreezeDecision(false, null, FreezeReason.BOUND_SLOTS);
         if (recipe instanceof CraftingRecipe crafting && hasUnfrozenTransform(crafting, indexed)) {
             return new FreezeDecision(false, null, FreezeReason.UNFROZEN_SCRIPT);
         }
         var mode = terminalMode(handler, recipe, clicked);
         if (hasFrozenPrefix(recipe, mode)) return new FreezeDecision(true, mode, FreezeReason.DECLARED);
+        if (!handler.machineSlotBindings(recipe).isEmpty()) return new FreezeDecision(false, null, FreezeReason.BOUND_SLOTS);
         if (indexed != null) return new FreezeDecision(false, null, FreezeReason.INDEXED);
         if (!ready) return new FreezeDecision(false, null, FreezeReason.CATALOG_LOADING);
         if (type == null || !(recipe instanceof CraftingRecipe)
