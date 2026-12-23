@@ -17,6 +17,7 @@ import java.util.List;
 
 import static com.huanghuang.rsintegration.feature.villager.client.VillagerRestockClient.Decision.*;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -101,16 +102,70 @@ class VillagerRestockClientTest extends BootstrapTest {
     }
 
     @Test
-    void onlyMovesTheSelectedLiveResultOnce() {
-        MerchantOffer selected = offer();
-        ItemStack result = selected.getResult().copy();
-        assertEquals(MOVE, VillagerRestockClient.decide(selected, selected, result, false));
-        assertEquals(STOP, VillagerRestockClient.decide(selected, selected, result, true));
-        assertEquals(STOP, VillagerRestockClient.decide(selected, offer(), result, false));
-        assertEquals(STOP, VillagerRestockClient.decide(selected, selected, result.copyWithCount(2), false));
-        assertEquals(WAIT, VillagerRestockClient.decide(selected, null, ItemStack.EMPTY, false));
-        selected.setToOutOfStock();
-        assertEquals(STOP, VillagerRestockClient.decide(selected, selected, ItemStack.EMPTY, false));
+    void tradesAcrossThreeBatchesAndStopsBeforeRequestingMoreAfterSellout() {
+        var player = mock(ServerPlayer.class);
+        var inventory = new Inventory(player);
+        when(player.getInventory()).thenReturn(inventory);
+        var merchant = mock(Merchant.class);
+        when(merchant.isClientSide()).thenReturn(true);
+        when(merchant.getTradingPlayer()).thenReturn(player);
+        var selected = new MerchantOffer(new ItemStack(Items.WHEAT, 32), new ItemStack(Items.EMERALD), 5, 1, 0.05f);
+        when(merchant.getOffers()).thenReturn(offers(selected));
+        doAnswer(call -> {
+            selected.increaseUses();
+            return null;
+        }).when(merchant).notifyTrade(selected);
+        var menu = new MerchantMenu(1, inventory, merchant);
+        var loop = new VillagerRestockClient.Refill();
+        menu.getSlot(0).set(new ItemStack(Items.WHEAT, 64));
+        assertEquals(MOVE, loop.step(menu, 0, inventory.items));
+        menu.clicked(2, 0, ClickType.QUICK_MOVE, player);
+        assertEquals(2, selected.getUses());
+
+        assertEquals(RESTOCK, loop.step(menu, 0, inventory.items));
+        menu.getSlot(0).set(new ItemStack(Items.WHEAT, 64));
+        assertEquals(WAIT, loop.step(menu, 0, inventory.items), "槽位早于回包同步时不能再次提交");
+        assertTrue(loop.accept(new VillagerRestockResultPacket(
+                VillagerRestockResultPacket.Status.COMPLETE, 0, 64, List.of())));
+        assertEquals(MOVE, loop.step(menu, 0, inventory.items));
+        menu.clicked(2, 0, ClickType.QUICK_MOVE, player);
+        assertEquals(4, selected.getUses());
+
+        assertEquals(RESTOCK, loop.step(menu, 0, inventory.items));
+        assertTrue(loop.accept(new VillagerRestockResultPacket(
+                VillagerRestockResultPacket.Status.NO_NETWORK, 32, 0, List.of())));
+        assertEquals(WAIT, loop.step(menu, 0, inventory.items));
+        menu.getSlot(0).set(new ItemStack(Items.WHEAT, 32));
+        assertEquals(MOVE, loop.step(menu, 0, inventory.items));
+        menu.clicked(2, 0, ClickType.QUICK_MOVE, player);
+        assertEquals(5, inventory.countItem(Items.EMERALD));
+        assertTrue(selected.isOutOfStock());
+        assertEquals(STOP, loop.step(menu, 0, inventory.items));
+    }
+
+    @Test
+    void neverResubmitsAnUnchangedTradeOrTakesAnotherOffersResult() {
+        var merchant = mock(Merchant.class);
+        when(merchant.getOffers()).thenReturn(offers(offer(), offer()));
+        var inventory = new Inventory(mock(ServerPlayer.class));
+        var menu = new MerchantMenu(1, inventory, merchant);
+        var loop = new VillagerRestockClient.Refill();
+        menu.getSlot(0).set(new ItemStack(Items.EMERALD));
+        assertEquals(CONFLICT, loop.step(menu, 1, inventory.items));
+        menu.getSlot(2).getItem().setCount(2);
+        assertEquals(CONFLICT, loop.step(menu, 0, inventory.items));
+        menu.getSlot(2).getItem().setCount(3);
+        assertEquals(MOVE, loop.step(menu, 0, inventory.items));
+        assertEquals(STOP, loop.step(menu, 0, inventory.items));
+    }
+
+    @Test
+    void inventoryOnlyRefillIsUsableWithoutStoragePermission() {
+        var loop = new VillagerRestockClient.Refill();
+        assertEquals(RESTOCK, loop.next(false, false));
+        assertTrue(loop.accept(new VillagerRestockResultPacket(
+                VillagerRestockResultPacket.Status.NO_PERMISSION, 1, 0, List.of())));
+        assertEquals(MOVE, loop.next(true, true));
     }
 
     @Test
@@ -128,8 +183,10 @@ class VillagerRestockClientTest extends BootstrapTest {
             for (int i = 0; i < inventory.items.size(); i++) inventory.setItem(i, new ItemStack(Items.STONE, 64));
             inventory.setItem(1, new ItemStack(Items.BREAD, 64 - space));
             menu.getSlot(0).set(new ItemStack(Items.EMERALD, 2));
-            if (VillagerRestockClient.fitsBatch(inventory.items, offers, 0,
-                    menu.getSlot(0).getItem(), menu.getSlot(1).getItem())) {
+            var action = VillagerRestockClient.checkBatch(inventory.items, offers, 0,
+                    menu.getSlot(0).getItem(), menu.getSlot(1).getItem());
+            assertEquals(space == 6 ? MOVE : FULL, action);
+            if (action == MOVE) {
                 menu.clicked(2, 0, ClickType.QUICK_MOVE, player);
             }
             int paid = 2 - menu.getSlot(0).getItem().getCount();
@@ -146,12 +203,12 @@ class VillagerRestockClientTest extends BootstrapTest {
         var books = new ItemStack(Items.BOOK, 2);
         var roomForOne = List.of(new ItemStack(Items.BREAD, 62), new ItemStack(Items.BREAD, 63));
         var offers = offers(offer(), selected);
-        assertFalse(VillagerRestockClient.fitsBatch(roomForOne, offers, 1, books, emeralds));
-        assertTrue(VillagerRestockClient.fitsBatch(roomForOne, offers, 1, books.copyWithCount(1), emeralds));
-        assertTrue(VillagerRestockClient.fitsBatch(roomForOne, offers, 1, emeralds.copyWithCount(3), books));
+        assertEquals(FULL, VillagerRestockClient.checkBatch(roomForOne, offers, 1, books, emeralds));
+        assertEquals(MOVE, VillagerRestockClient.checkBatch(roomForOne, offers, 1, books.copyWithCount(1), emeralds));
+        assertEquals(MOVE, VillagerRestockClient.checkBatch(roomForOne, offers, 1, emeralds.copyWithCount(3), books));
         selected.increaseUses();
-        assertTrue(VillagerRestockClient.fitsBatch(roomForOne, offers, 1, emeralds, books));
-        assertFalse(VillagerRestockClient.fitsBatch(roomForOne, offers, 1, emeralds, ItemStack.EMPTY));
+        assertEquals(MOVE, VillagerRestockClient.checkBatch(roomForOne, offers, 1, emeralds, books));
+        assertEquals(STOP, VillagerRestockClient.checkBatch(roomForOne, offers, 1, emeralds, ItemStack.EMPTY));
     }
 
     @Test
@@ -160,8 +217,8 @@ class VillagerRestockClientTest extends BootstrapTest {
                 new ItemStack(Items.BREAD, 3), 8, 1, 0.05f);
         var first = new ItemStack(Items.EMERALD, 3);
         var second = first.copy();
-        assertFalse(VillagerRestockClient.fitsBatch(List.of(new ItemStack(Items.BREAD, 60)), offers(selected), 0, first, second));
-        assertTrue(VillagerRestockClient.fitsBatch(List.of(new ItemStack(Items.BREAD, 58)), offers(selected), 0, first, second));
+        assertEquals(FULL, VillagerRestockClient.checkBatch(List.of(new ItemStack(Items.BREAD, 60)), offers(selected), 0, first, second));
+        assertEquals(MOVE, VillagerRestockClient.checkBatch(List.of(new ItemStack(Items.BREAD, 58)), offers(selected), 0, first, second));
         assertEquals(3, first.getCount());
         assertEquals(3, second.getCount());
         assertEquals(0, selected.getUses());
@@ -170,16 +227,16 @@ class VillagerRestockClientTest extends BootstrapTest {
     @Test
     void firstRowCannotChainIntoAnotherOfferForTheSameItem() {
         var costly = new MerchantOffer(new ItemStack(Items.EMERALD, 2), new ItemStack(Items.BREAD, 5), 8, 1, 0.05f);
-        assertFalse(VillagerRestockClient.fitsBatch(List.of(ItemStack.EMPTY), offers(costly, offer()), 0,
+        assertEquals(CONFLICT, VillagerRestockClient.checkBatch(List.of(ItemStack.EMPTY), offers(costly, offer()), 0,
                 new ItemStack(Items.EMERALD, 3), ItemStack.EMPTY));
     }
 
     @Test
     void emptySlotDoesNotFitTwoNonStackableResults() {
         var selected = new MerchantOffer(new ItemStack(Items.EMERALD), new ItemStack(Items.BOW), 8, 1, 0.05f);
-        assertFalse(VillagerRestockClient.fitsBatch(List.of(ItemStack.EMPTY), offers(selected), 0,
+        assertEquals(FULL, VillagerRestockClient.checkBatch(List.of(ItemStack.EMPTY), offers(selected), 0,
                 new ItemStack(Items.EMERALD, 2), ItemStack.EMPTY));
-        assertTrue(VillagerRestockClient.fitsBatch(List.of(ItemStack.EMPTY, ItemStack.EMPTY), offers(selected), 0,
+        assertEquals(MOVE, VillagerRestockClient.checkBatch(List.of(ItemStack.EMPTY, ItemStack.EMPTY), offers(selected), 0,
                 new ItemStack(Items.EMERALD, 2), ItemStack.EMPTY));
     }
 }

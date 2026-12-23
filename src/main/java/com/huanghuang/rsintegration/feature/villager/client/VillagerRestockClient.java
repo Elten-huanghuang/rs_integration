@@ -1,39 +1,39 @@
 package com.huanghuang.rsintegration.feature.villager.client;
 
-import com.huanghuang.rsintegration.feature.restock.client.RestockStrip;
 import com.huanghuang.rsintegration.feature.restock.client.RestockToastRenderer;
-import com.huanghuang.rsintegration.feature.restock.client.RestockToastRenderer.BannerStyle;
 import com.huanghuang.rsintegration.feature.villager.VillagerRestockRequestPacket;
 import com.huanghuang.rsintegration.feature.villager.VillagerRestockResultPacket;
 import com.huanghuang.rsintegration.mixin.minecraft.accessor.MerchantScreenAccessor;
 import com.huanghuang.rsintegration.network.packet.PacketRegistrar;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.MerchantScreen;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.inventory.MerchantContainer;
+import net.minecraft.world.inventory.MerchantMenu;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.trading.MerchantOffer;
 import net.minecraft.world.item.trading.MerchantOffers;
-import net.minecraftforge.event.TickEvent;
-import net.minecraft.network.chat.Component;
-import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.client.event.ScreenEvent;
 import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.Collections;
+import java.util.List;
 import java.util.Set;
 import java.util.WeakHashMap;
 
 public final class VillagerRestockClient {
-    private static VillagerRestockResultPacket last;
-    private static long visibleUntil;
+    private record Feedback(Component text, boolean success, List<RestockToastRenderer.Icon> icons, long visibleUntil) {}
+
+    private static Feedback feedback;
     private static boolean initialized;
     private static MerchantScreen trading;
     private static MerchantOffer selectedOffer;
     private static int selectedIndex;
-    private static boolean submitted;
     private static final Refill refill = new Refill();
     private static final Set<MerchantScreen> SELECTED_SCREENS = Collections.newSetFromMap(new WeakHashMap<>());
 
@@ -47,16 +47,28 @@ public final class VillagerRestockClient {
     }
 
     public static void accept(VillagerRestockResultPacket result) {
-        if (refill.pending() && trading == null) refill.reset();
-        else if (trading != null && refill.pending()) {
-            // 服务端先同步槽位再返回补货结果。“不足一组”仍可能足够完成多笔。
+        if (!refill.pending()) return;
+        if (refill.cancelled) {
+            refill.reset();
+            return;
+        }
+        if (trading != null) {
             if (refill.accept(result)) return;
             stop();
         }
-        last = result;
-        visibleUntil = System.currentTimeMillis() + 4500L;
+        refill.reset();
+        showResult(result);
+    }
+
+    private static void showResult(VillagerRestockResultPacket result) {
         for (var missing : result.missing()) RestockToastRenderer.bookmarkIfMissing(missing.stack());
-        RestockToastRenderer.playFeedbackSound(result.missing().isEmpty());
+        show(message(result), result.status() == VillagerRestockResultPacket.Status.COMPLETE,
+                result.missing().stream().map(m -> new RestockToastRenderer.Icon(m.stack(), "-" + m.count())).toList());
+    }
+
+    private static void show(Component text, boolean ok, List<RestockToastRenderer.Icon> items) {
+        feedback = new Feedback(text, ok, items, System.currentTimeMillis() + 4500L);
+        RestockToastRenderer.playFeedbackSound(ok);
     }
 
     public static void markTradeSelected(MerchantScreen screen) {
@@ -67,24 +79,20 @@ public final class VillagerRestockClient {
     private static void stop() {
         trading = null;
         selectedOffer = null;
-        submitted = false;
-        if (!refill.pending()) refill.reset();
+        refill.cancel();
     }
 
     @SubscribeEvent
     public static void close(ScreenEvent.Closing event) {
         if (event.getScreen() == trading) stop();
-        if (event.getScreen() instanceof MerchantScreen screen) SELECTED_SCREENS.remove(screen);
+        if (event.getScreen() instanceof MerchantScreen screen) {
+            SELECTED_SCREENS.remove(screen);
+            refill.cancel();
+            feedback = null;
+        }
     }
 
-    enum Decision { STOP, WAIT, MOVE, RESTOCK }
-
-    static Decision decide(MerchantOffer expected, MerchantOffer active, ItemStack result, boolean sent) {
-        if (expected.isOutOfStock()) return Decision.STOP;
-        if (result.isEmpty()) return Decision.WAIT;
-        if (sent || active != expected || !ItemStack.matches(expected.getResult(), result)) return Decision.STOP;
-        return Decision.MOVE;
-    }
+    enum Decision { STOP, WAIT, MOVE, RESTOCK, FULL, CONFLICT }
 
     static boolean paymentReady(MerchantOffer offer, ItemStack first, ItemStack second) {
         if (offer == null || offer.getCostA().isEmpty()) return false;
@@ -94,7 +102,11 @@ public final class VillagerRestockClient {
 
     static boolean canAcceptOneResult(Iterable<ItemStack> inventory, ItemStack result) {
         if (result == null || result.isEmpty()) return false;
-        int need = result.getCount();
+        return hasSpace(inventory, result, 1);
+    }
+
+    private static boolean hasSpace(Iterable<ItemStack> inventory, ItemStack result, int trades) {
+        long need = (long) result.getCount() * trades;
         int limit = Math.min(64, result.getMaxStackSize());
         for (ItemStack stack : inventory) {
             if (stack.isEmpty()) need -= limit;
@@ -109,18 +121,31 @@ public final class VillagerRestockClient {
     static final class Refill {
         private int ticks;
         private boolean resolved;
+        private boolean cancelled;
+        private int submittedUses = -1;
+        private VillagerRestockResultPacket response;
 
         void reset() {
             ticks = 0;
             resolved = false;
+            cancelled = false;
+            submittedUses = -1;
+            response = null;
         }
 
         boolean pending() { return ticks > 0 && !resolved; }
 
+        void cancel() {
+            // 同一时刻只允许一个请求在途；停止后丢弃迟到的回包，不再提示或收藏。
+            if (pending()) cancelled = true;
+            else reset();
+        }
+
         boolean accept(VillagerRestockResultPacket result) {
-            if (!pending() || (result.status() != VillagerRestockResultPacket.Status.COMPLETE
-                    && result.status() != VillagerRestockResultPacket.Status.PARTIAL)
-                    || result.inventoryCount() + result.rsCount() <= 0) return false;
+            // 没有网络或提取权限也可能已经从背包补足了付款。
+            if (!pending() || result.status() == VillagerRestockResultPacket.Status.INVALID
+                    || result.inventoryCount() <= 0 && result.rsCount() <= 0) return false;
+            response = result;
             resolved = true;
             ticks = 10;
             return true;
@@ -128,6 +153,28 @@ public final class VillagerRestockClient {
 
         void advanceIdle() {
             if (pending() && --ticks <= 0) reset();
+        }
+
+        void request() {
+            ticks = 100;
+        }
+
+        Decision step(MerchantMenu menu, int index, Iterable<ItemStack> inventory) {
+            MerchantOffer offer = menu.getOffers().get(index);
+            // 原版快速移动可能连续成交多笔；只有成交次数确实增加，才允许开启下一批。
+            if (offer.isOutOfStock() || offer.getUses() <= submittedUses
+                    || !(menu.getSlot(2).container instanceof MerchantContainer container)) return Decision.STOP;
+            ItemStack first = menu.getSlot(0).getItem(), second = menu.getSlot(1).getItem();
+            ItemStack result = menu.getSlot(2).getItem();
+            if (result.isEmpty() && !pending() && !canAcceptOneResult(inventory, offer.getResult())) return Decision.FULL;
+            Decision action = next(!result.isEmpty(), result.isEmpty() && paymentReady(offer, first, second));
+            if (action != Decision.MOVE) return action;
+            if (container.getActiveOffer() != offer || !ItemStack.matches(offer.getResult(), result)) return Decision.CONFLICT;
+            Decision batch = checkBatch(inventory, menu.getOffers(), index, first, second);
+            if (batch != Decision.MOVE) return batch;
+            reset();
+            submittedUses = offer.getUses();
+            return Decision.MOVE;
         }
 
         // 没有回包或回包后仍未出现交易产物时停止，不再次取物。
@@ -141,19 +188,19 @@ public final class VillagerRestockClient {
                 }
                 return --ticks > 0 ? Decision.WAIT : Decision.STOP;
             }
-            ticks = 100;
+            request();
             return Decision.RESTOCK;
         }
     }
 
     // 一次快速移动会连续成交。只检查第一笔时，末笔可能被全额扣款却只放入部分产物。
-    static boolean fitsBatch(Iterable<ItemStack> inventory, MerchantOffers offers, int index,
-                             ItemStack first, ItemStack second) {
+    static Decision checkBatch(Iterable<ItemStack> inventory, MerchantOffers offers, int index,
+                               ItemStack first, ItemStack second) {
         MerchantOffer offer = offers.get(index);
-        if (offer.getCostA().isEmpty() || offer.isOutOfStock()) return false;
+        if (offer.getCostA().isEmpty() || offer.isOutOfStock()) return Decision.STOP;
         ItemStack result = offer.getResult();
         int limit = Math.min(64, result.getMaxStackSize());
-        if (result.isEmpty() || result.getCount() > limit) return false;
+        if (result.isEmpty() || result.getCount() > limit) return Decision.STOP;
         ItemStack a = first.copy(), b = second.copy();
         int trades = 0;
         int remaining = offer.getMaxUses() - offer.getUses();
@@ -166,22 +213,16 @@ public final class VillagerRestockClient {
                     next = offers.getRecipeFor(b, a, index);
                 }
                 if (next != offer) {
-                    if (next != null && !next.isOutOfStock() && ItemStack.isSameItem(next.getResult(), result)) return false;
+                    if (next != null && !next.isOutOfStock() && ItemStack.isSameItem(next.getResult(), result)) {
+                        return Decision.CONFLICT;
+                    }
                     break;
                 }
             }
             if (trades >= remaining) break;
         }
-        if (trades == 0) return false;
-        long needed = (long) result.getCount() * trades;
-        for (ItemStack stack : inventory) {
-            if (stack.isEmpty()) needed -= limit;
-            else if (result.isStackable() && ItemStack.isSameItemSameTags(stack, result)) {
-                needed -= Math.max(0, limit - stack.getCount());
-            }
-            if (needed <= 0) return true;
-        }
-        return false;
+        if (trades == 0) return Decision.STOP;
+        return hasSpace(inventory, result, trades) ? Decision.MOVE : Decision.FULL;
     }
 
     @SubscribeEvent
@@ -195,43 +236,27 @@ public final class VillagerRestockClient {
         var menu = trading.getMenu();
         if (mc.screen != trading || mc.player == null || mc.gameMode == null || mc.player.containerMenu != menu
                 || !menu.getCarried().isEmpty() || selected(trading) != selectedIndex
-                || menu.getOffers().get(selectedIndex) != selectedOffer
-                || !(menu.getSlot(2).container instanceof MerchantContainer container)) {
+                || menu.getOffers().get(selectedIndex) != selectedOffer) {
             stop();
             return;
         }
-        ItemStack result = menu.getSlot(2).getItem();
-        boolean ready = paymentReady(selectedOffer, menu.getSlot(0).getItem(), menu.getSlot(1).getItem());
-        if (result.isEmpty() && !ready) {
-            if (!canAcceptOneResult(mc.player.getInventory().items, selectedOffer.getResult())) {
+        switch (refill.step(menu, selectedIndex, mc.player.getInventory().items)) {
+            case WAIT -> { }
+            case RESTOCK -> PacketRegistrar.sendToServer(new VillagerRestockRequestPacket(selectedIndex));
+            case MOVE -> mc.gameMode.handleInventoryMouseClick(menu.containerId, 2, 0, ClickType.QUICK_MOVE, mc.player);
+            case FULL -> {
+                show(Component.translatable("rsi.villager.restock.full"), false, List.of());
                 stop();
-                return;
             }
-            Decision action = refill.next(false, false);
-            if (action == Decision.WAIT) return;
-            if (action == Decision.STOP) {
+            case CONFLICT -> {
+                show(Component.translatable("rsi.villager.restock.conflict"), false, List.of());
                 stop();
-                return;
             }
-            if (action == Decision.RESTOCK) {
-                PacketRegistrar.sendToServer(new VillagerRestockRequestPacket(selectedIndex));
-                return;
+            case STOP -> {
+                if (!selectedOffer.isOutOfStock() && refill.response != null) showResult(refill.response);
+                stop();
             }
         }
-        Decision decision = decide(selectedOffer, container.getActiveOffer(), result, submitted);
-        if (decision == Decision.STOP) {
-            stop();
-            return;
-        }
-        if (decision == Decision.WAIT) return;
-        if (!fitsBatch(mc.player.getInventory().items, menu.getOffers(), selectedIndex,
-                menu.getSlot(0).getItem(), menu.getSlot(1).getItem())) {
-            stop();
-            return;
-        }
-        refill.reset();
-        submitted = true;
-        mc.gameMode.handleInventoryMouseClick(menu.containerId, 2, 0, ClickType.QUICK_MOVE, mc.player);
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
@@ -239,11 +264,15 @@ public final class VillagerRestockClient {
         if (!(event.getScreen() instanceof MerchantScreen screen)
                 || event.getKeyCode() != GLFW.GLFW_KEY_SPACE || event.getModifiers() != 0
                 || !SELECTED_SCREENS.contains(screen)) return;
-        if (trading == screen) {
-            event.setCanceled(true);
-            return;
-        }
-        PacketRegistrar.sendToServer(new VillagerRestockRequestPacket(((MerchantScreenAccessor) screen).rsIntegration$getShopItem()));
+        event.setCanceled(true);
+        requestOnce(screen, selected(screen));
+    }
+
+    private static void requestOnce(MerchantScreen screen, int index) {
+        if (trading != null || refill.pending() || index < 0 || screen.getMenu().getOffers().get(index).isOutOfStock()
+                || !screen.getMenu().getCarried().isEmpty()) return;
+        refill.request();
+        PacketRegistrar.sendToServer(new VillagerRestockRequestPacket(index));
     }
 
     private static int selected(MerchantScreen screen) {
@@ -258,29 +287,47 @@ public final class VillagerRestockClient {
         int index = selected(screen);
         if (index < 0) return;
         var offer = screen.getMenu().getOffers().get(index);
-        if (RestockStrip.click(event, 0, offer)) {
-            if (trading == screen) stop();
-            else if (!offer.isOutOfStock() && !refill.pending()) {
-                trading = screen;
-                selectedIndex = index;
-                selectedOffer = offer;
-                submitted = false;
-                refill.reset();
+        var action = VillagerTradeControls.at(screen, event.getMouseX(), event.getMouseY());
+        if (action == null) return;
+        event.setCanceled(true);
+        Minecraft mc = Minecraft.getInstance();
+        var menu = screen.getMenu();
+        if (event.getButton() != 0 || mc.player == null || mc.gameMode == null || mc.player.containerMenu != menu
+                || !menu.getCarried().isEmpty()) return;
+        switch (action) {
+            case AUTO -> {
+                if (trading == screen) stop();
+                else if (!offer.isOutOfStock() && !refill.pending()) {
+                    trading = screen;
+                    selectedIndex = index;
+                    selectedOffer = offer;
+                    feedback = null;
+                    refill.reset();
+                }
             }
-        } else if (event.isCanceled() && event.getButton() == 0) stop();
+            case REFILL -> requestOnce(screen, index);
+            case RETURN -> {
+                if (refill.pending()) return;
+                stop();
+                for (int i = 0; i < 2; i++) {
+                    if (menu.getSlot(i).hasItem() && menu.getSlot(i).mayPickup(mc.player)) {
+                        mc.gameMode.handleInventoryMouseClick(menu.containerId, i, 0, ClickType.QUICK_MOVE, mc.player);
+                    }
+                }
+            }
+        }
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void render(ScreenEvent.Render.Post event) {
         if (!(event.getScreen() instanceof MerchantScreen screen)) return;
         int index = selected(screen);
-        var offer = index >= 0 ? screen.getMenu().getOffers().get(index) : null;
-        RestockStrip.draw(event, 0, offer == null ? ItemStack.EMPTY : offer.getCostA(), offer, screen == trading);
-        if (last == null || System.currentTimeMillis() >= visibleUntil) return;
-        var icons = last.missing().stream()
-                .map(m -> new RestockToastRenderer.Icon(m.stack(), "-" + m.count())).toList();
-        RestockToastRenderer.renderBanner(event.getGuiGraphics(), event.getScreen(), message(last),
-                last.status() == VillagerRestockResultPacket.Status.COMPLETE, icons, BannerStyle.VILLAGER);
+        if (index < 0) return;
+        VillagerTradeControls.draw(event, screen, screen.getMenu().getOffers().get(index), screen == trading, refill.pending());
+        if (feedback != null && System.currentTimeMillis() < feedback.visibleUntil()) {
+            RestockToastRenderer.render(event.getGuiGraphics(), screen, feedback.text(),
+                    feedback.success(), feedback.icons());
+        }
     }
 
     private static Component message(VillagerRestockResultPacket r) {

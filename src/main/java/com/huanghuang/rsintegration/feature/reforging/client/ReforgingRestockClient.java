@@ -2,9 +2,8 @@ package com.huanghuang.rsintegration.feature.reforging.client;
 
 import com.huanghuang.rsintegration.feature.reforging.ReforgingRestockRequestPacket;
 import com.huanghuang.rsintegration.feature.reforging.ReforgingRestockResultPacket;
-import com.huanghuang.rsintegration.feature.restock.client.RestockStrip;
+import com.huanghuang.rsintegration.feature.restock.client.RestockControls;
 import com.huanghuang.rsintegration.feature.restock.client.RestockToastRenderer;
-import com.huanghuang.rsintegration.feature.restock.client.RestockToastRenderer.BannerStyle;
 import com.huanghuang.rsintegration.network.packet.PacketRegistrar;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
@@ -18,13 +17,9 @@ import net.minecraftforge.registries.ForgeRegistries;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.List;
-import java.util.Set;
 
 public final class ReforgingRestockClient {
     private static final ResourceLocation SIGIL_ID = ResourceLocation.fromNamespaceAndPath("apotheosis", "sigil_of_rebirth");
-    private static final Set<String> SUPPORTED_SCREENS = Set.of(
-            "dev.shadowsoffire.apotheosis.adventure.affix.reforging.ReforgingScreen",
-            "com.ianm1647.ancientreforging.screen.AncientReforgingScreen");
     private static boolean initialized;
     private static ReforgingRestockResultPacket last;
     private static long visibleUntil;
@@ -42,7 +37,7 @@ public final class ReforgingRestockClient {
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void keyPressed(ScreenEvent.KeyPressed.Pre event) {
-        if (!SUPPORTED_SCREENS.contains(event.getScreen().getClass().getName())
+        if (!RestockControls.isReforging(event.getScreen())
                 || event.getKeyCode() != GLFW.GLFW_KEY_SPACE || event.getModifiers() != 0) return;
         event.setCanceled(true);
         request();
@@ -73,22 +68,22 @@ public final class ReforgingRestockClient {
 
     @SubscribeEvent(priority = EventPriority.HIGH)
     public static void click(ScreenEvent.MouseButtonPressed.Pre event) {
-        if (SUPPORTED_SCREENS.contains(event.getScreen().getClass().getName()) && !sigilStack().isEmpty())
-            RestockStrip.click(event, 2, null);
+        if (RestockControls.isReforging(event.getScreen()) && !sigilStack().isEmpty())
+            RestockControls.click(event, sigilStack(), ReforgingRestockClient::request);
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void render(ScreenEvent.Render.Post event) {
-        if (!SUPPORTED_SCREENS.contains(event.getScreen().getClass().getName())) return;
+        if (!RestockControls.isReforging(event.getScreen())) return;
         ItemStack sigil = sigilStack();
-        if (!sigil.isEmpty()) RestockStrip.draw(event, 2, sigil, null);
+        if (!sigil.isEmpty()) RestockControls.draw(event, sigil);
         if (last == null || System.currentTimeMillis() >= visibleUntil) return;
         List<RestockToastRenderer.Icon> icons = !sigil.isEmpty() && (last.inserted() > 0 || last.missing() > 0)
                 ? List.of(new RestockToastRenderer.Icon(sigil, last.inserted() > 0 && last.missing() == 0
                         ? "+" + last.inserted() : (last.missing() > 0 ? "-" + last.missing() : null)))
                 : List.of();
-        RestockToastRenderer.renderBanner(event.getGuiGraphics(), event.getScreen(), message(last),
-                last.status() == ReforgingRestockResultPacket.Status.COMPLETE, icons, BannerStyle.REFORGING);
+        RestockToastRenderer.render(event.getGuiGraphics(), event.getScreen(), message(last),
+                last.status() == ReforgingRestockResultPacket.Status.COMPLETE, icons);
     }
 
     private static Component message(ReforgingRestockResultPacket r) {

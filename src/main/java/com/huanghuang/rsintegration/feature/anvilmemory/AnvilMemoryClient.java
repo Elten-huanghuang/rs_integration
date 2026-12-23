@@ -6,8 +6,7 @@ import com.huanghuang.rsintegration.crafting.quantity.CompactQuantityFormat;
 import com.huanghuang.rsintegration.crafting.ui.PlanGraphics;
 import com.huanghuang.rsintegration.client.ui.HostSkin;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
-import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceChrome;
-import com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge;
+import com.huanghuang.rsintegration.feature.restock.client.RestockToastRenderer;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -15,7 +14,6 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.network.chat.Component;
-import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.client.event.ScreenEvent;
 import net.minecraftforge.client.event.RenderTooltipEvent;
@@ -187,12 +185,8 @@ public final class AnvilMemoryClient {
         refreshIn = 0;
         if (packet.status() != AnvilMemorySyncPacket.Status.SYNC) {
             lastResult = packet; resultUntil = System.currentTimeMillis() + 4500;
-            if (packet.missingCount() > 0 && !packet.missingStack().isEmpty()) bookmark(packet.missingStack());
-            if (minecraft.player != null) minecraft.player.playSound(
-                    packet.status() == AnvilMemorySyncPacket.Status.COMPLETE
-                            || packet.status() == AnvilMemorySyncPacket.Status.SWAPPED
-                            ? SoundEvents.EXPERIENCE_ORB_PICKUP : SoundEvents.NOTE_BLOCK_BASS.value(),
-                    0.8F, 1.0F);
+            if (packet.missingCount() > 0) RestockToastRenderer.bookmarkIfMissing(packet.missingStack());
+            RestockToastRenderer.playFeedbackSound(success(packet));
         }
     }
 
@@ -338,17 +332,15 @@ public final class AnvilMemoryClient {
 
     private static void renderResult(GuiGraphics graphics, AbstractContainerScreen<?> screen) {
         if (lastResult == null || System.currentTimeMillis() >= resultUntil) return;
-        var font = Minecraft.getInstance().font;
-        String message = PlanWorkspaceChrome.fitText(font, message(lastResult).getString(), screen.width - 32);
-        int width = font.width(message) + 24;
-        int x = (screen.width - width) / 2, y = 5;
-        boolean ok = lastResult.status() == AnvilMemorySyncPacket.Status.COMPLETE
-                || lastResult.status() == AnvilMemorySyncPacket.Status.SWAPPED;
-        int color = ok ? Color.READY.value() : Color.WARNING.value();
-        PlanGraphics.renderLayer(graphics, 1000, () -> {
-            HostSkin.frame(graphics, x, y, width, 22);
-            graphics.drawString(font, message, x + 12, y + 7, color, false);
-        });
+        List<RestockToastRenderer.Icon> icons = lastResult.missingCount() > 0 && !lastResult.missingStack().isEmpty()
+                ? List.of(new RestockToastRenderer.Icon(lastResult.missingStack(), "-" + lastResult.missingCount()))
+                : List.of();
+        RestockToastRenderer.render(graphics, screen, message(lastResult), success(lastResult), icons);
+    }
+
+    private static boolean success(AnvilMemorySyncPacket packet) {
+        return packet.status() == AnvilMemorySyncPacket.Status.COMPLETE
+                || packet.status() == AnvilMemorySyncPacket.Status.SWAPPED;
     }
 
     private static Component message(AnvilMemorySyncPacket result) {
@@ -368,7 +360,4 @@ public final class AnvilMemoryClient {
         NetworkHandler.CHANNEL.sendToServer(new AnvilMemoryRequestPacket(action, id, index));
     }
 
-    private static void bookmark(ItemStack stack) {
-        RecipeBrowserBridge.addFavorite(stack);
-    }
 }
