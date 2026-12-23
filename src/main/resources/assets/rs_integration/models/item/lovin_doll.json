@@ -1,0 +1,29 @@
+{
+  "parent": "rs_integration:block/lovin_doll",
+  "overrides": [
+    { "predicate": { "custom_model_data": 71001 }, "model": "rs_integration:item/advancement/lovin/first_grub" },
+    { "predicate": { "custom_model_data": 71002 }, "model": "rs_integration:item/advancement/lovin/star_craft" },
+    { "predicate": { "custom_model_data": 71003 }, "model": "rs_integration:item/advancement/lovin/family" },
+    { "predicate": { "custom_model_data": 71004 }, "model": "rs_integration:item/advancement/lovin/recognition" },
+    { "predicate": { "custom_model_data": 71005 }, "model": "rs_integration:item/advancement/lovin/patience" },
+    { "predicate": { "custom_model_data": 71006 }, "model": "rs_integration:item/advancement/lovin/quest_book" },
+    { "predicate": { "custom_model_data": 71007 }, "model": "rs_integration:item/advancement/lovin/corpse" },
+    { "predicate": { "custom_model_data": 71008 }, "model": "rs_integration:item/advancement/lovin/steamed" },
+    { "predicate": { "custom_model_data": 71009 }, "model": "rs_integration:item/advancement/lovin/smoked" },
+    { "predicate": { "custom_model_data": 71010 }, "model": "rs_integration:item/advancement/lovin/fried" },
+    { "predicate": { "custom_model_data": 71011 }, "model": "rs_integration:item/advancement/lovin/braised" },
+    { "predicate": { "custom_model_data": 71012 }, "model": "rs_integration:item/advancement/lovin/secret" },
+    { "predicate": { "custom_model_data": 71013 }, "model": "rs_integration:item/advancement/lovin/frozen" },
+    { "predicate": { "custom_model_data": 71014 }, "model": "rs_integration:item/advancement/lovin/sakura" },
+    { "predicate": { "custom_model_data": 71015 }, "model": "rs_integration:item/advancement/lovin/fermented" },
+    { "predicate": { "custom_model_data": 71016 }, "model": "rs_integration:item/advancement/lovin/dried" },
+    { "predicate": { "custom_model_data": 71017 }, "model": "rs_integration:item/advancement/lovin/drunk" },
+    { "predicate": { "custom_model_data": 71018 }, "model": "rs_integration:item/advancement/lovin/chaos_fly" },
+    { "predicate": { "custom_model_data": 71019 }, "model": "rs_integration:item/advancement/lovin/reflection" },
+    { "predicate": { "custom_model_data": 71020 }, "model": "rs_integration:item/advancement/lovin/difficulty" },
+    { "predicate": { "custom_model_data": 71021 }, "model": "rs_integration:item/advancement/lovin/outdo" },
+    { "predicate": { "custom_model_data": 71022 }, "model": "rs_integration:item/advancement/lovin/awakened" },
+    { "predicate": { "custom_model_data": 71023 }, "model": "rs_integration:item/advancement/lovin/ancestor" },
+    { "predicate": { "custom_model_data": 71024 }, "model": "rs_integration:block/lovin_doll" }
+  ]
+}

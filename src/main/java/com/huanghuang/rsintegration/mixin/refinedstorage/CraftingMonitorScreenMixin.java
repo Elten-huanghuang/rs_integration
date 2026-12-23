@@ -195,7 +195,8 @@ public abstract class CraftingMonitorScreenMixin extends BaseScreen<CraftingMoni
 
     @Override
     public void renderBackground(GuiGraphics graphics) {
-        if (rsi$controller.shouldRenderDefaultBackground()) super.renderBackground(graphics);
+        // 保留原版背景入口，让 JEI 正确识别背景层已经绘制。
+        super.renderBackground(graphics);
     }
 
     @Override

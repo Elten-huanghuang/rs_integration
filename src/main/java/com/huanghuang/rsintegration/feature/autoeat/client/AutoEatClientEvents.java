@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.feature.autoeat.client;
 
 import com.huanghuang.rsintegration.util.SharedText;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.huanghuang.rsintegration.client.widget.WidgetHighlight;
 import com.huanghuang.rsintegration.feature.autoeat.model.AutoEatMode;
 import com.huanghuang.rsintegration.feature.autoeat.network.AutoEatPacket;
 import com.huanghuang.rsintegration.feature.autoeat.network.RequestBlacklistPacket;
@@ -560,7 +561,7 @@ public final class AutoEatClientEvents {
                 return;
             }
 
-            boolean hovered = isHoveredOrFocused();
+            boolean hovered = WidgetHighlight.visible(this);
             if (menuStyle == MenuStyle.MODERN) {
                 graphics.fill(getX(), getY(), getX() + width, getY() + height,
                         hovered ? MODERN_SLOT_HOVER : MODERN_SLOT);

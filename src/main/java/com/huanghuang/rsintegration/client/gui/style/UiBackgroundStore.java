@@ -69,9 +69,16 @@ public final class UiBackgroundStore {
     @Nullable private Boolean previewEnabled;
 
     private static final class CachedTexture {
-        @Nullable public DynamicTexture texture;        @Nullable public ResourceLocation location;        public int width;        public int height;        public long modifiedMillis;        public boolean failed;    }
+        @Nullable public DynamicTexture texture;
+        @Nullable public ResourceLocation location;
+        public int width;
+        public int height;
+        public long modifiedMillis;
+        public boolean failed;
+    }
 
-    public UiBackgroundStore(Path templatesDir, Path imagesDir) {        this.templatesDir = Objects.requireNonNull(templatesDir);
+    public UiBackgroundStore(Path templatesDir, Path imagesDir) {
+        this.templatesDir = Objects.requireNonNull(templatesDir);
         this.imagesDir = Objects.requireNonNull(imagesDir);
     }
 
@@ -370,6 +377,7 @@ public final class UiBackgroundStore {
             if (cached.failed || cached.location == null) return null;
             return new LoadedTexture(cached.location, cached.width, cached.height);
         }
+        if (cached != null) textureRevision++;
         closeEntry(cached);
         CachedTexture next = new CachedTexture();
         next.modifiedMillis = modified;
@@ -391,7 +399,15 @@ public final class UiBackgroundStore {
         return next.location == null ? null : new LoadedTexture(next.location, next.width, next.height);
     }
 
+    // 缓存纹理释放或替换前，渲染器可能仍持有它的句柄。
+    private volatile long textureRevision;
+
+    long textureRevision() {
+        return textureRevision;
+    }
+
     public synchronized void clearTextures() {
+        textureRevision++;
         for (CachedTexture cached : textureCache.values()) {
             closeEntry(cached);
         }
@@ -399,6 +415,7 @@ public final class UiBackgroundStore {
     }
 
     private synchronized void evictTexture(String key) {
+        textureRevision++;
         closeEntry(textureCache.remove(key));
     }
 
@@ -410,7 +427,8 @@ public final class UiBackgroundStore {
         }
     }
 
-    public static NativeImage decodeImage(Path path) throws IOException {        String lower = path.getFileName().toString().toLowerCase(Locale.ROOT);
+    public static NativeImage decodeImage(Path path) throws IOException {
+        String lower = path.getFileName().toString().toLowerCase(Locale.ROOT);
         if (lower.endsWith(".png")) {
             try (InputStream stream = Files.newInputStream(path)) {
                 NativeImage image = NativeImage.read(stream);

@@ -1,0 +1,20 @@
+{
+  "parent": "rs_integration:doll/lovin/patience",
+  "conditions": [
+    { "type": "forge:mod_loaded", "modid": "yuusha" },
+    { "type": "forge:mod_loaded", "modid": "curios" },
+    { "type": "rs_integration:lovin_active", "boss": true }
+  ],
+  "display": {
+    "icon": { "item": "rs_integration:lovin_doll", "nbt": "{CustomModelData:71021}" },
+    "title": { "translate": "advancement.rs_integration.doll.lovin.outdo.title" },
+    "description": { "translate": "advancement.rs_integration.doll.lovin.outdo.description" },
+    "frame": "challenge",
+    "show_toast": true,
+    "announce_to_chat": false,
+    "hidden": false
+  },
+  "criteria": {
+    "unlocked": { "trigger": "minecraft:impossible" }
+  }
+}

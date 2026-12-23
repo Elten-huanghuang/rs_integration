@@ -52,7 +52,7 @@ import java.util.concurrent.Callable;
 /** 缓存可验证的原生配方索引与纯图；运行时目录仍由各自来源采集。 */
 public final class NativeRecipeCatalogCache {
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static final int FORMAT = 1;
+    private static final int FORMAT = 2;
     private static final int SHA_BYTES = 32;
     private static final int MAX_ROWS = 65_536;
     private static final int MAX_ROW_BYTES = 256 * 1024;

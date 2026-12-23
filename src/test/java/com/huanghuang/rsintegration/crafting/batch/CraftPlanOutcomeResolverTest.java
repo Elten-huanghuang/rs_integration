@@ -14,6 +14,7 @@ import com.huanghuang.rsintegration.crafting.recipe.ops.DirectMaterialAllocator;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.model.MachineSlotBinding;
+import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
@@ -27,6 +28,9 @@ import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnosticCode;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.plan.MachineCandidateView;
 import com.huanghuang.rsintegration.crafting.plan.PlanOutcome;
+import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
+import com.huanghuang.rsintegration.crafting.plan.PlanStep;
+import com.huanghuang.rsintegration.crafting.tree.PlanTreeModel;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -41,6 +45,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -85,7 +90,7 @@ class CraftPlanOutcomeResolverTest extends BootstrapTest {
             var result = new PureRecipePlanner.Result(PureRecipePlanner.Feasibility.UNKNOWN, List.of(),
                     List.of(), Map.of(), status, 0, 0, 0);
             assertEquals(CraftPlanDecisionRules.FrozenPlanAssessment.BUDGET_EXHAUSTED,
-                    CraftPlanDecisionRules.assessSearchResult(result));
+                    CraftPlanDecisionRules.assessSearchResult(result, Set.of()));
             assertEquals("rsi.plan.failure.complexity_limit", CraftPlanDecisionRules.purePlanningFailureKey(result, Map.of()));
         }
     }
@@ -209,10 +214,50 @@ class CraftPlanOutcomeResolverTest extends BootstrapTest {
         assertFalse(result.feasible());
         assertTrue(CraftPlanDecisionRules.isBindingBlockedShortage(
                 result, filtered.blockedOutputIds()));
-        var blocked = CraftPlanDecisionRules.firstBlockedMissingMaterial(
-                result.missing(), filtered.blockedOutputIds());
-        assertEquals(strippedLog, blocked);
-        assertEquals("farmersdelight_cutting_board", filtered.blockedMachines().get(blocked));
+        var diagnostics = CraftPlanDecisionRules.blockedDependencyDiagnostics(
+                result.missing(), filtered.blockedMachines());
+        assertEquals(List.of(IntegrationDiagnostic.bindingBlockedDependency(
+                strippedLog.itemId(), "farmersdelight_cutting_board")), diagnostics);
+    }
+
+    @Test
+    void missingFurnaceMarksOnlyCrackedBricksAndRestockingStillRequiresReplanning() {
+        var recipe = ResourceLocation.parse("explorerscompass:explorers_compass");
+        var bricks = new ItemStack(Items.CRACKED_STONE_BRICKS, 4);
+        var web = new ItemStack(Items.COBWEB, 4);
+        var compass = new ItemStack(Items.COMPASS);
+        var material = new MaterialRef(ResourceLocation.parse("minecraft:cracked_stone_bricks"), "");
+        var demand = new IngredientRef(List.of(material), 1);
+        var diagnostics = CraftPlanDecisionRules.blockedDependencyDiagnostics(
+                List.of(demand, demand, demand, demand), Map.of(material, "vanilla_furnace"));
+        assertEquals(List.of(IntegrationDiagnostic.bindingBlockedDependency(
+                material.itemId(), "vanilla_furnace")), diagnostics);
+        var step = new PlanStep(recipe, new ItemStack(Items.RECOVERY_COMPASS), 1, List.of(bricks, web, compass));
+        var plan = new PlanResponse(false, "", step.output(), List.of(step),
+                Map.of(IngredientKey.of(bricks), new PlanResponse.Availability(4, 0, 4),
+                        IngredientKey.of(web), new PlanResponse.Availability(4, 4, 0),
+                        IngredientKey.of(compass), new PlanResponse.Availability(1, 1, 0)),
+                List.of(material.itemId().toString()), recipe.toString(), List.of(), 1,
+                PlanOutcome.MISSING_INPUTS, diagnostics);
+        var tree = PlanTreeModel.from(plan);
+        assertEquals(3, tree.root.children.size());
+        var leaf = tree.findByKey(IngredientKey.of(bricks));
+        assertNotNull(leaf);
+        assertEquals(4, leaf.missingCount);
+        assertTrue(leaf.prerequisiteBlocked);
+        assertEquals(List.of(diagnostics.get(0).clientMessage()), leaf.warnings);
+        assertTrue(tree.findByKey(IngredientKey.of(web)).warnings.isEmpty());
+        assertFalse(tree.root.prerequisiteBlocked);
+        assertFalse(plan.canConfirmExecution());
+        leaf.missingCount = 0;
+        assertTrue(tree.updateBindingWarning(leaf));
+        assertFalse(leaf.prerequisiteBlocked);
+        assertTrue(leaf.warnings.isEmpty());
+        assertTrue(plan.requiresMaterialReplan());
+        assertFalse(CraftPlanDecisionRules.canExecuteCachedPlan(plan, null));
+        leaf.missingCount = 1;
+        assertTrue(tree.updateBindingWarning(leaf));
+        assertTrue(leaf.prerequisiteBlocked);
     }
 
     @Test

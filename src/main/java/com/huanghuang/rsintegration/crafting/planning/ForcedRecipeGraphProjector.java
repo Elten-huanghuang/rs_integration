@@ -20,6 +20,14 @@ import java.util.Set;
 public final class ForcedRecipeGraphProjector {
     private ForcedRecipeGraphProjector() {}
 
+    /** 候选必须是本次规划图中能生产该物品变体的配方，不能只看展示目录。 */
+    @Nullable
+    public static RecipeNode selectableNode(ImmutableRecipeGraph graph, ResourceLocation recipeId,
+                                            @Nullable ResourceLocation preferenceKey) {
+        RecipeNode node = graph.recipesById().get(recipeId);
+        return node != null && PlanningPreferences.preferenceKey(node.output()).equals(preferenceKey) ? node : null;
+    }
+
     @Nullable
     public static ImmutableRecipeGraph apply(
             ImmutableRecipeGraph graph,
@@ -32,10 +40,10 @@ public final class ForcedRecipeGraphProjector {
 
         for (Map.Entry<ResourceLocation, ResourceLocation> forced : forcedRecipes.entrySet()) {
             ResourceLocation preferenceKey = forced.getKey();
-            RecipeNode forcedNode = graph.recipesById().get(forced.getValue());
+            RecipeNode forcedNode = selectableNode(graph, forced.getValue(), preferenceKey);
 
             List<MaterialRef> matchingOutputs = null;
-            if (forcedNode != null && PlanningPreferences.preferenceKey(forcedNode.output()).equals(preferenceKey)) {
+            if (forcedNode != null) {
                 List<MaterialRef> itemVariants = PlanningLookupCache.outputVariants(graph, forcedNode.output().itemId());
                 for (int i = 0, n = itemVariants.size(); i < n; i++) {
                     MaterialRef out = itemVariants.get(i);
@@ -60,10 +68,7 @@ public final class ForcedRecipeGraphProjector {
                 continue;
             }
 
-            if (forcedNode == null
-                    || !PlanningPreferences.preferenceKey(forcedNode.output()).equals(preferenceKey)) {
-                return null;
-            }
+            if (forcedNode == null) return null;
 
             boolean applied = false;
             for (MaterialRef output : matchingOutputs) {

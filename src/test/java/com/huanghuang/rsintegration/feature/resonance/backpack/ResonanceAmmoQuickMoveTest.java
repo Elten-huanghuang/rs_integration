@@ -47,6 +47,18 @@ class ResonanceAmmoQuickMoveTest extends BootstrapTest {
     void closeApi() { apiMock.close(); }
 
     @Test
+    void bothHotbarsUseTheSeparatedVanillaTextureRowsAndOriginalSlotNumbers() {
+        var menu = new ResonanceBackpackContainer(0, inventory, disk, null);
+        int[] rowStarts = {18, 36, 54, 76, 107, 125, 143, 165};
+        for (int i = 0; i < 72; i++) {
+            var slot = menu.getSlot(i);
+            assertEquals(i < 36 ? i : (i + 9) % 36, slot.getSlotIndex());
+            assertEquals(8 + (i % 9) * 18, slot.x);
+            assertEquals(rowStarts[i / 9], slot.y);
+        }
+    }
+
+    @Test
     void taggedAmmoStacksButOtherTaggedPassiveItemsRemainSingle() {
         assertFalse(ResonanceStackRules.isLogicallyNonStackable(ammo("tacz:9mm", 64)));
         ItemStack passive = new ItemStack(Items.PAPER, 64);

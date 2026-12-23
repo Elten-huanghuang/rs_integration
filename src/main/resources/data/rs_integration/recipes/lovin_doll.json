@@ -1,0 +1,7 @@
+{
+  "conditions": [
+    { "type": "forge:mod_loaded", "modid": "yuusha" },
+    { "type": "rs_integration:lovin_active" }
+  ],
+  "type": "rs_integration:lovin_doll"
+}

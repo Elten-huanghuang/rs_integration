@@ -108,11 +108,6 @@ public final class AutoEatEngine {
         pendingTasks.put(player.getUUID(), new Request(mode, boundedSelection(selectedItems), 0));
     }
 
-    public static void stop(ServerPlayer player) {
-        pendingTasks.remove(player.getUUID());
-        runningTasks.remove(player.getUUID());
-    }
-
     public static void tick(MinecraftServer server) {
         for (var entry : pendingTasks.entrySet()) {
             UUID pid = entry.getKey();

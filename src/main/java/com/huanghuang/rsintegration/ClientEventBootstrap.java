@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration;
 
 import com.huanghuang.rsintegration.core.RsiItems;
+import com.huanghuang.rsintegration.feature.machinebinding.client.NearbyBindingChat;
 import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.client.recipe.screen.JeiCraftingPlanContext;
 import com.huanghuang.rsintegration.client.recipe.JeiNetworkItemCache;
@@ -9,6 +10,7 @@ import com.huanghuang.rsintegration.client.recipe.FluidContainerClientCatalog;
 import com.huanghuang.rsintegration.crafting.progress.client.CraftProgressClientEvents;
 import com.huanghuang.rsintegration.crafting.progress.client.CraftProgressKeybind;
 import com.huanghuang.rsintegration.crafting.progress.client.CraftProgressOverlay;
+import com.huanghuang.rsintegration.crafting.ui.PlanSmoothText;
 import com.huanghuang.rsintegration.crafting.wiring.CraftPacketClientHandlers;
 import com.huanghuang.rsintegration.crafting.network.CraftClientPacketBridge;
 import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
@@ -86,6 +88,7 @@ public final class ClientEventBootstrap {
         com.huanghuang.rsintegration.client.storage.StorageSearchClient.register();
         com.huanghuang.rsintegration.network.sync.client.ConfigSyncClientPacketHandler.register();
         com.huanghuang.rsintegration.feature.autoeat.client.AutoEatClientPacketHandler.register();
+        NearbyBindingChat.register();
         com.huanghuang.rsintegration.network.packet.ClientPacketBridge.bind(
                 com.huanghuang.rsintegration.feature.enchanting.EnchantingRestockResultPacket.class,
                 com.huanghuang.rsintegration.feature.enchanting.client.EnchantingRestockClient::accept);
@@ -140,6 +143,7 @@ public final class ClientEventBootstrap {
         RsiCore.modBus().addListener(AetherworksClientSetup::onRegisterOverlays);
         RsiCore.modBus().addListener(DistantWorldsClientSetup::onRegisterOverlays);
         CraftProgressKeybind.register();
+        PlanSmoothText.warmUp();
         com.huanghuang.rsintegration.crafting.plan.client.CraftingPlanScreen.registerNavigation();
         com.huanghuang.rsintegration.crafting.plan.client.PlanningTasksScreen.registerNavigation();
         com.huanghuang.rsintegration.crafting.client.MachineManagementScreen.registerNavigation();

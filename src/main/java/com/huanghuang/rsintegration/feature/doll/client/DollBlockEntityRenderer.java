@@ -5,7 +5,7 @@ import com.huanghuang.rsintegration.feature.doll.DollBlock;
 import com.huanghuang.rsintegration.feature.doll.DollBlockEntity;
 import com.huanghuang.rsintegration.feature.doll.DollDisplayStyle;
 import com.huanghuang.rsintegration.feature.doll.DollLaughAnimation;
-import com.huanghuang.rsintegration.feature.doll.DollRegistry;
+import com.huanghuang.rsintegration.core.RsiItems;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
@@ -15,6 +15,7 @@ import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
 import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.state.BlockState;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
@@ -26,11 +27,19 @@ public final class DollBlockEntityRenderer implements BlockEntityRenderer<DollBl
             ResourceLocation.fromNamespaceAndPath(RsiCore.MOD_ID, "textures/block/huang_love_doll.png");
     static final ResourceLocation KK_SKIN =
             ResourceLocation.fromNamespaceAndPath(RsiCore.MOD_ID, "textures/block/kk_doll.png");
+    static final ResourceLocation LOVIN_SKIN =
+            ResourceLocation.fromNamespaceAndPath(RsiCore.MOD_ID, "textures/block/lovin_doll.png");
     private static final float UNIT = 1.0F / 16.0F;
     /** 坐姿玩偶总高 13.8 像素，倒立翻转枢轴取其半高使头顶恰好贴地。 */
     private static final float MODEL_HALF_HEIGHT = 6.9F * UNIT;
 
     public DollBlockEntityRenderer(BlockEntityRendererProvider.Context context) {}
+
+    static ResourceLocation skin(Item item) {
+        if (item == RsiItems.LOVIN_DOLL.get()) return LOVIN_SKIN;
+        if (item == RsiItems.KK_DOLL.get()) return KK_SKIN;
+        return HUANG_SKIN;
+    }
 
     @Override
     public void render(DollBlockEntity entity, float partialTick, PoseStack poseStack,
@@ -39,7 +48,9 @@ public final class DollBlockEntityRenderer implements BlockEntityRenderer<DollBl
         boolean laughing = state.hasProperty(DollBlock.LAUGHING) && state.getValue(DollBlock.LAUGHING);
         DollDisplayStyle style = state.hasProperty(DollBlock.STYLE)
                 ? state.getValue(DollBlock.STYLE) : DollDisplayStyle.NORMAL;
-        if (!laughing && style == DollDisplayStyle.NORMAL) {
+        var skin = skin(state.getBlock().asItem());
+        boolean lovin = skin.equals(LOVIN_SKIN);
+        if (!lovin && !laughing && style == DollDisplayStyle.NORMAL) {
             return;
         }
 
@@ -47,14 +58,22 @@ public final class DollBlockEntityRenderer implements BlockEntityRenderer<DollBl
                 ? DollLaughAnimation.sample(entity.getClientLaughElapsedTicks(partialTick), entity.getClientLaughDuration())
                 : DollLaughAnimation.Pose.IDLE;
 
+        float yaw = facingDegrees(state.getValue(DollBlock.FACING));
+        float spread = -1F, time = 0;
+        if (lovin && LovinClient.active()) {
+            var frame = LovinReactionRenderer.sample(entity, partialTick);
+            pose = frame.pose();
+            yaw += frame.yaw();
+            spread = frame.spread();
+            time = frame.time();
+        }
         poseStack.pushPose();
         // 对齐方块朝向（模型静息正面朝 NORTH / -Z，与 blockstate 旋转方向一致）。
         poseStack.translate(0.5F, 0.0F, 0.5F);
-        poseStack.mulPose(Axis.YN.rotationDegrees(facingDegrees(state.getValue(DollBlock.FACING))));
+        poseStack.mulPose(Axis.YN.rotationDegrees(yaw));
         poseStack.translate(-0.5F, 0.0F, -0.5F);
 
-        renderDoll(poseStack, bufferSource, packedLight, packedOverlay, style, pose, -1F, 0F,
-                state.is(DollRegistry.KK_DOLL.get()) ? KK_SKIN : HUANG_SKIN);
+        renderDoll(poseStack, bufferSource, packedLight, packedOverlay, style, pose, spread, time, skin);
         poseStack.popPose();
     }
 
@@ -96,7 +115,11 @@ public final class DollBlockEntityRenderer implements BlockEntityRenderer<DollBl
         renderLeftArm(poseStack, consumer, packedLight, packedOverlay, pose.armPitchDeg(), pose.armInwardDeg());
         renderRightArm(poseStack, consumer, packedLight, packedOverlay, pose.armPitchDeg(), pose.armInwardDeg());
         if (wingSpread >= 0F) {
-            DollWingRenderer.render(poseStack, bufferSource, packedLight, packedOverlay, wingSpread, age);
+            if (LOVIN_SKIN.equals(skin)) {
+                LovinWingRenderer.render(poseStack, bufferSource, packedLight, packedOverlay, wingSpread, age);
+            } else if (HUANG_SKIN.equals(skin)) {
+                DollWingRenderer.render(poseStack, bufferSource, packedLight, packedOverlay, wingSpread, age);
+            }
         }
 
         poseStack.popPose();
@@ -227,7 +250,7 @@ public final class DollBlockEntityRenderer implements BlockEntityRenderer<DollBl
         poseStack.translate(-ox * UNIT, -oy * UNIT, -oz * UNIT);
     }
 
-    private static float facingDegrees(Direction facing) {
+    static float facingDegrees(Direction facing) {
         return switch (facing) {
             case EAST -> 90.0F;
             case SOUTH -> 180.0F;

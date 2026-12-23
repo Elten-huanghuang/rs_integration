@@ -135,6 +135,16 @@ public final class PlanTreeNode {
         return step != null && productionAmount > 0L ? productionAmount : amount;
     }
 
+    /** 同时展示图计划和旧版平面计划的候选项，保留 SelectedPath 的默认选择。 */
+    boolean listsRecipeChoices() {
+        return !referenceOnly && (recipeOptions.size() > 1
+                || step != null && (step.hasOrSiblings() || !step.alternatives().isEmpty()));
+    }
+
+    public boolean hasRecipeChoices() {
+        return listsRecipeChoices() && !containsCycle();
+    }
+
     /** True when this node is produced by a step that has selectable alternative recipes. */
     public boolean hasAlternatives() {
         // 循环引用只用于揭示计划中的回边，不允许继续从这里改写分支，

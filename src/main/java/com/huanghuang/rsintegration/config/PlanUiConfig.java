@@ -46,6 +46,8 @@ public final class PlanUiConfig {
         private final String label;
         private final int defaultColor;
         private ForgeConfigSpec.ConfigValue<String> config;
+        String displayLabel() { return label; }
+        ForgeConfigSpec.ConfigValue<String> setting() { return config; }
         private String cachedText;
         private int cachedColor;
 
@@ -77,13 +79,22 @@ public final class PlanUiConfig {
                             : CraftingUiTheme.withAlpha(0xFFC2E4FF, 0x62);
                     row[TEXT_BACKDROP.ordinal()] = CraftingUiTheme.withAlpha(p.background(), 0xB8);
                 }
+                if (theme == CraftingUiTheme.MOONLIGHT) {
+                    row[ROOT.ordinal()] = 0xFF403B60;
+                    row[STEP.ordinal()] = 0xFF2A2B40;
+                    row[LEAF.ordinal()] = p.surface();
+                    row[CONNECTOR.ordinal()] = 0xFF626883;
+                    row[CONNECTOR_PENDING.ordinal()] = 0xFF4F546B;
+                    row[NODE_BORDER.ordinal()] = 0xFF45495E;
+                    row[GRID.ordinal()] = 0xFF25293D;
+                }
                 if (theme == CraftingUiTheme.QUARTZ) {
                     row[FRAME.ordinal()] = 0xFFF6F6F8;
                     row[GRID.ordinal()] = 0xFFCFD0DA;
                     row[NODE_BORDER.ordinal()] = p.border();
                     row[CONNECTOR.ordinal()] = 0xFF7C7F98;
                     row[PRIMARY.ordinal()] = CraftingUiTheme.blend(p.surface(), p.accent(), 20);
-                    row[SHADOW.ordinal()] = 0x50000000;
+                    row[SHADOW.ordinal()] = 0x1C000000;
                 }
             }
             return table;
@@ -111,7 +122,7 @@ public final class PlanUiConfig {
                 case CONNECTOR_PENDING -> CraftingUiTheme.blend(p.background(), p.muted(), 55);
                 case REFERENCE -> p.reference();
                 case REFERENCE_OVERLAY -> CraftingUiTheme.withAlpha(p.background(), 0x33);
-                case SHADOW -> light ? 0x1C000000 : 0x50000000;
+                case SHADOW -> light ? 0x1C000000 : 0x30000000;
                 case TEXT_BACKDROP -> CraftingUiTheme.withAlpha(p.background(), 0xE0);
                 case HOVER_OVERLAY -> CraftingUiTheme.withAlpha(p.accent(), 0x2E);
                 case NODE_BORDER -> light ? p.border() : CraftingUiTheme.blend(p.border(), p.accent(), 22);
@@ -131,6 +142,7 @@ public final class PlanUiConfig {
         public int value() {
             CraftingUiTheme theme = CraftingUiTheme.current();
             if (theme != CraftingUiTheme.CUSTOM) return THEME_TABLE[theme.ordinal()][ordinal()];
+            if (PalettePreview.active()) return PalettePreview.plan(ordinal());
             String text = SPEC.isLoaded() ? config.get() : config.getDefault();
             if (!text.equals(cachedText)) {
                 cachedColor = parseColor(text, defaultColor);
@@ -138,6 +150,7 @@ public final class PlanUiConfig {
             }
             return cachedColor;
         }
+
     }
 
     public static final ForgeConfigSpec SPEC;
@@ -145,6 +158,8 @@ public final class PlanUiConfig {
     public static final ForgeConfigSpec.IntValue PANEL_WIDTH;
     public static final ForgeConfigSpec.IntValue LIST_ROW_HEIGHT;
     public static final ForgeConfigSpec.IntValue CONNECTOR_WIDTH;
+    private static final ForgeConfigSpec.BooleanValue REDUCE_EFFECTS;
+    private static final ForgeConfigSpec.BooleanValue SMOOTH_PREVIEW_FONT;
     public static final ForgeConfigSpec.BooleanValue SHOW_NODE_NAMES;
     public static final ForgeConfigSpec.BooleanValue SHOW_LEAF_NAMES;
     public static final ForgeConfigSpec.IntValue NODE_LABEL_WIDTH;
@@ -157,7 +172,11 @@ public final class PlanUiConfig {
                 "仅影响本机显示。修改并保存后可在重新打开界面时查看效果。")
                 .push("layout");
         LAST_VIEW_MATERIALS = builder.comment("上次手动选择的页签：true 为物料总览，false 为合成树。")
-                .define("lastViewMaterials", true);
+                .define("lastViewMaterials", false);
+        REDUCE_EFFECTS = builder.comment("简化合成预览和控制中心的装饰背景、阴影和过渡，保留字体、图标和全部交互。")
+                .define("reducePreviewEffects", false);
+        SMOOTH_PREVIEW_FONT = builder.comment("可选平滑字体。默认使用游戏字体，原版像素主题始终使用游戏字体。")
+                .define("smoothPreviewFont", false);
         PANEL_WIDTH = builder.comment("右侧详情面板期望宽度；小屏幕自动收缩并为树保留空间。")
                 .defineInRange("panelWidth", 270, 180, 480);
         LIST_ROW_HEIGHT = builder.comment("材料候选、材料清单和步骤列表的行高。")
@@ -166,7 +185,7 @@ public final class PlanUiConfig {
                 .defineInRange("connectorWidth", 2, 1, 4);
         SHOW_NODE_NAMES = builder.comment("在树节点内显示物品名称和数量；关闭可恢复紧凑图标布局。")
                 .define("showNodeNames", true);
-        SHOW_LEAF_NAMES = builder.comment("标准视图中在原材料叶子上同样显示完整卡片；缩放到 65% 以下自动统一切换为图标 LOD。")
+        SHOW_LEAF_NAMES = builder.comment("标准视图中在原材料叶子上同样显示完整卡片；当空间不足时自动切换为图标视图。")
                 .define("showLeafNames", true);
         NODE_LABEL_WIDTH = builder.comment("树节点文字区域宽度。")
                 .defineInRange("nodeLabelWidth", 78, 60, 180);
@@ -189,6 +208,48 @@ public final class PlanUiConfig {
     }
 
     private PlanUiConfig() {}
+
+    public static boolean reduceEffects() {
+        return SPEC.isLoaded() && REDUCE_EFFECTS.get();
+    }
+
+    public static boolean smoothPreviewFont() {
+        return SPEC.isLoaded() && SMOOTH_PREVIEW_FONT.get();
+    }
+
+    public static int primaryText() {
+        return CraftingUiTheme.isLightColor(Color.PRIMARY.value()) ? 0xFF181628 : 0xFFFFFFFF;
+    }
+
+    public static boolean renderingMoonlight() { return usesMoonlight(); }
+    public static boolean usesMoonlight() { return CraftingUiTheme.current() == CraftingUiTheme.MOONLIGHT; }
+    public static boolean usesCenterMoonlight() { return usesMoonlight(); }
+    public static boolean usesMoonlight(CraftingUiTheme.Scope scope) { return CraftingUiTheme.current(scope) == CraftingUiTheme.MOONLIGHT; }
+
+    public static void withScopedColors(CraftingUiTheme.Scope scope, Runnable draw) {
+        CraftingUiTheme.withScope(scope, draw);
+    }
+
+    public static void withPreviewColors(Runnable draw) {
+        withScopedColors(CraftingUiTheme.Scope.TREE, draw);
+    }
+
+    public static void withCenterColors(Runnable draw) {
+        withScopedColors(CraftingUiTheme.Scope.MONITOR, draw);
+    }
+
+    public static boolean selectMoonlightFor(CraftingUiTheme.Scope scope) {
+        return CraftingUiTheme.select(scope, CraftingUiTheme.MOONLIGHT);
+    }
+
+    public static boolean selectThemeFor(CraftingUiTheme.Scope scope, CraftingUiTheme theme) {
+        return CraftingUiTheme.select(scope, theme);
+    }
+
+    public static boolean selectMoonlight() { return CraftingUiTheme.select(CraftingUiTheme.MOONLIGHT); }
+    public static boolean selectCenterMoonlight() { return selectMoonlight(); }
+    public static boolean selectSharedTheme(CraftingUiTheme theme) { return CraftingUiTheme.select(theme); }
+    public static boolean selectCenterSharedTheme(CraftingUiTheme theme) { return selectSharedTheme(theme); }
 
     public static boolean lastViewMaterials() {
         return SPEC.isLoaded() ? LAST_VIEW_MATERIALS.get() : LAST_VIEW_MATERIALS.getDefault();

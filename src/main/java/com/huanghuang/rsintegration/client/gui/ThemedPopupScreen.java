@@ -3,10 +3,12 @@ package com.huanghuang.rsintegration.client.gui;
 import com.huanghuang.rsintegration.client.gui.ControlCenterChrome.FlatButton;
 import com.huanghuang.rsintegration.client.gui.style.UiBackgroundTarget;
 import com.huanghuang.rsintegration.client.ui.UiRect;
-import com.huanghuang.rsintegration.config.CraftingUiTheme;
+import com.huanghuang.rsintegration.config.PlanUiConfig;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.ui.PlanFlatEditBox;
 import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
+import com.huanghuang.rsintegration.crafting.ui.PlanGraphics;
+import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
 import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceChrome;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
@@ -25,6 +27,7 @@ public abstract class ThemedPopupScreen extends Screen {
     protected UiRect panel = UiRect.EMPTY;
     protected final CraftingThemeButton themeButton;
     private final UiBackgroundTarget target;
+    private PlanGraphics popupGraphics;
     private final int preferredWidth;
     private final int preferredHeight;
 
@@ -38,6 +41,7 @@ public abstract class ThemedPopupScreen extends Screen {
 
     @Override
     protected final void init() {
+        popupGraphics = null;
         panel = UiRect.centered(width, height, preferredWidth, preferredHeight);
         int closeX = panel.right() - 26;
         // 缩放只重新挂载按钮，保留轮盘、背景草稿和编辑器的输入状态。
@@ -46,9 +50,11 @@ public abstract class ThemedPopupScreen extends Screen {
         themeButton.setWheelViewport(width, height);
         addRenderableWidget(themeButton);
         addRenderableWidget(new FlatButton(closeX, panel.y() + 6, 18, 18,
-                Component.literal("×"), b -> onClose()));
+                Component.literal("×"), b -> closeWindow()));
         initPopup();
     }
+
+    protected void closeWindow() { onClose(); }
 
     protected abstract void initPopup();
 
@@ -60,12 +66,21 @@ public abstract class ThemedPopupScreen extends Screen {
 
     @Override
     public final void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        CraftingUiTheme.withScope(CraftingThemeButton.scopeFor(target), () -> {
-            ControlCenterChrome.renderFrame(graphics, width, height, panel.x(), panel.y(), panel.w(), panel.h(),
-                    HEADER_H, FOOTER_H, partialTick, target);
-            boolean covered = themeButton.isWheelOpen();
-            renderPopup(graphics, covered ? -10000 : mouseX, covered ? -10000 : mouseY, partialTick);
+        PlanUiConfig.withScopedColors(CraftingThemeButton.scopeFor(target), () -> {
+            // 控件使用原版 GUI 坐标，同一弹窗共用一个绘制批次。
+            if (popupGraphics == null || !popupGraphics.matches(graphics, 1, width, height)) {
+                popupGraphics = new PlanGraphics(graphics, 1, width, height);
+                if (target == UiBackgroundTarget.AUTO_EAT) popupGraphics.useSquareCorners();
+            }
+            popupGraphics.draw(graphics, g -> renderPanel(g, mouseX, mouseY, partialTick));
         });
+    }
+
+    private void renderPanel(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        ControlCenterChrome.renderFrame(graphics, width, height, panel.x(), panel.y(), panel.w(), panel.h(),
+                HEADER_H, FOOTER_H, partialTick, target);
+        boolean covered = themeButton.isWheelOpen();
+        renderPopup(graphics, covered ? -10000 : mouseX, covered ? -10000 : mouseY, partialTick);
     }
 
     protected abstract void renderPopup(GuiGraphics graphics, int mouseX, int mouseY, float partialTick);
@@ -80,7 +95,7 @@ public abstract class ThemedPopupScreen extends Screen {
             graphics.drawString(font, fitted, right, y, Color.MUTED.value(), false);
             right -= 6;
         }
-        graphics.drawString(font, PlanWorkspaceChrome.fitText(font, label, right - x), x, y, Color.TEXT.value(), false);
+        PlanSurface.strong(graphics, font, PlanWorkspaceChrome.fitText(font, label, right - x), x, y, Color.TEXT.value());
     }
 
     protected final void renderWidgets(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {

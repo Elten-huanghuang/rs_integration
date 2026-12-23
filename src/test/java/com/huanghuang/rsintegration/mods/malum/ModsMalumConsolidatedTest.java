@@ -8,6 +8,7 @@ import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
 import com.huanghuang.rsintegration.crafting.consumption.RecipeConsumption;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
+import com.huanghuang.rsintegration.crafting.model.MachineSlotBinding;
 import com.huanghuang.rsintegration.crafting.service.NativeItemOutput;
 import com.huanghuang.rsintegration.reflection.probes.MalumReflection;
 import com.huanghuang.rsintegration.storage.StorageOperationMode;
@@ -60,6 +61,25 @@ class ModsMalumConsolidatedTest {
     @Nested
     class MalumRecipeHandlerFocusingInputTest extends BootstrapTest {
         @Test
+        void altarFuelMustFitOneStackPerLoad() {
+            var handler = new MalumRecipeHandler();
+            assertEquals(MachineSlotBinding.SHARED_BUFFER, handler.machineSlotBindings(new SpiritInfusionRecipe()).get(0));
+            assertTrue(handler.machineSlotBindings(new SpiritFocusingRecipe()).isEmpty());
+            var fuel = List.of(new IngredientSpec(Ingredient.of(Items.COAL, Items.CHARCOAL), 4));
+            assertNull(MalumBatchDelegate.normalizePlacementMaterials(fuel, 0, 0, 1,
+                    List.of(new ItemStack(Items.COAL, 2), new ItemStack(Items.CHARCOAL, 2))));
+            assertNotNull(MalumBatchDelegate.normalizePlacementMaterials(fuel, 0, 0, 1,
+                    List.of(new ItemStack(Items.CHARCOAL, 4))));
+        }
+
+        private static final class SpiritInfusionRecipe extends ShapelessRecipe {
+            private SpiritInfusionRecipe() {
+                super(ResourceLocation.parse("test:altar"), "", CraftingBookCategory.MISC,
+                        new ItemStack(Items.CHARCOAL), NonNullList.create());
+            }
+        }
+
+        @Test
         void selectedFocusingRecipeReservesToolsForAcceleratedWear() {
             var handler = new MalumRecipeHandler();
             var recipe = new SpiritFocusingRecipe();
@@ -69,6 +89,11 @@ class ModsMalumConsolidatedTest {
             var inputs = handler.getScaledTerminalIngredients(recipe, List.of(tool, spirit));
             assertEquals(InputConsumption.durability(2), inputs.get(0).consumption());
             assertEquals(spirit, inputs.get(1));
+        }
+
+        @Test
+        void spiritInfusionUsesTheFrozenTerminalPath() {
+            assertTrue(new MalumRecipeHandler().usesFrozenTerminalPrefix(new SpiritInfusionRecipe()));
         }
 
         @Test
@@ -112,6 +137,7 @@ class ModsMalumConsolidatedTest {
                         new ItemStack(Items.AMETHYST_SHARD), NonNullList.create());
             }
         }
+
     }
 
     @Nested

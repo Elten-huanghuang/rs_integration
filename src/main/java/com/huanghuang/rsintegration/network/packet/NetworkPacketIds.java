@@ -72,7 +72,7 @@ public final class NetworkPacketIds {
 
     // ── Auto-eat (80-89) ─────────────────────────────────────────────
     public static final int AUTO_EAT_REQUEST = 80;
-    public static final int AUTO_EAT_STOP = 81;
+    // 81：已退役的 AUTO_EAT_STOP，不复用。
     public static final int AUTO_EAT_SYNC = 82;
     public static final int AUTO_EAT_BLACKLIST_UPDATE = 83;
     public static final int AUTO_EAT_BLACKLIST_REQUEST = 84;
@@ -166,4 +166,11 @@ public final class NetworkPacketIds {
     public static final int WORLD_PICK = 184;
     public static final int WORLD_PICK_RESULT = 185;
     public static final int RS_GRID_SWIPE = 186;
+    public static final int LOVIN_STATE = 187;
+    public static final int LOVIN_SELECT = 188;
+    public static final int LOVIN_WING = 189;
+    public static final int LOVIN_OPEN_BOOK = 190;
+    public static final int LOVIN_AIR_JUMP = 191;
+    public static final int LOVIN_JUMP_GRANTED = 192;
+    public static final int NEARBY_BINDING_RESULT = 193;
 }

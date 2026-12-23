@@ -233,6 +233,14 @@ public final class BeyondDimensionsMachineHubClient {
     }
 
     @SubscribeEvent
+    public static void onMouseDragged(ScreenEvent.MouseDragged.Pre event) {
+        if (!isTerminal(event.getScreen())) return;
+        if (MachineHubInputHandler.mouseDragged(event.getMouseX(), event.getMouseY(), event.getMouseButton())) {
+            event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent
     public static void onMouseReleased(ScreenEvent.MouseButtonReleased.Pre event) {
         if (!isTerminal(event.getScreen()) || !MachineHub.isVisible()) return;
         if (MachineHubInputHandler.mouseReleased(event.getMouseX(), event.getMouseY(), event.getButton())) {

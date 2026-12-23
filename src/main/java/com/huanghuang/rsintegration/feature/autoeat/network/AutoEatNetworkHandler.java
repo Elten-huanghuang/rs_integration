@@ -19,9 +19,6 @@ public final class AutoEatNetworkHandler {
         ch.registerMessage(NetworkPacketIds.AUTO_EAT_REQUEST, AutoEatPacket.class,
                 AutoEatPacket::encode, AutoEatPacket::decode, AutoEatPacket::handle,
                 Optional.of(NetworkDirection.PLAY_TO_SERVER));
-        ch.registerMessage(NetworkPacketIds.AUTO_EAT_STOP, AutoEatStopPacket.class,
-                AutoEatStopPacket::encode, AutoEatStopPacket::decode, AutoEatStopPacket::handle,
-                Optional.of(NetworkDirection.PLAY_TO_SERVER));
         ch.registerMessage(NetworkPacketIds.AUTO_EAT_SYNC, AutoEatSyncPacket.class,
                 AutoEatSyncPacket::encode, AutoEatSyncPacket::decode, AutoEatSyncPacket::handle,
                 Optional.of(NetworkDirection.PLAY_TO_CLIENT));

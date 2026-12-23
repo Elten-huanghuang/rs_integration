@@ -2,8 +2,8 @@ package com.huanghuang.rsintegration.feature.enchanting.client;
 
 import com.huanghuang.rsintegration.feature.enchanting.EnchantingRestockRequestPacket;
 import com.huanghuang.rsintegration.feature.enchanting.EnchantingRestockResultPacket;
+import com.huanghuang.rsintegration.feature.restock.client.RestockControls;
 import com.huanghuang.rsintegration.feature.restock.client.RestockToastRenderer;
-import com.huanghuang.rsintegration.feature.restock.client.RestockToastRenderer.BannerStyle;
 import com.huanghuang.rsintegration.network.packet.PacketRegistrar;
 import net.minecraft.client.gui.screens.inventory.EnchantmentScreen;
 import net.minecraft.network.chat.Component;
@@ -21,6 +21,7 @@ public final class EnchantingRestockClient {
     private static EnchantingRestockResultPacket last;
     private static long visibleUntil;
     private static boolean initialized;
+    private static final ItemStack LAPIS = new ItemStack(Items.LAPIS_LAZULI);
 
     private EnchantingRestockClient() {}
 
@@ -42,17 +43,28 @@ public final class EnchantingRestockClient {
     public static void keyPressed(ScreenEvent.KeyPressed.Pre event) {
         if (!(event.getScreen() instanceof EnchantmentScreen)
                 || event.getKeyCode() != GLFW.GLFW_KEY_SPACE || event.getModifiers() != 0) return;
-        PacketRegistrar.sendToServer(new EnchantingRestockRequestPacket());
+        request();
         event.setCanceled(true);
+    }
+
+    private static void request() {
+        PacketRegistrar.sendToServer(new EnchantingRestockRequestPacket());
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGH)
+    public static void click(ScreenEvent.MouseButtonPressed.Pre event) {
+        if (event.getScreen() instanceof EnchantmentScreen)
+            RestockControls.click(event, LAPIS, EnchantingRestockClient::request);
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void render(ScreenEvent.Render.Post event) {
-        if (last == null || System.currentTimeMillis() >= visibleUntil || !(event.getScreen() instanceof EnchantmentScreen)) return;
-        var icon = new RestockToastRenderer.Icon(new ItemStack(Items.LAPIS_LAZULI),
-                last.missing() > 0 ? "-" + last.missing() : null);
-        RestockToastRenderer.renderBanner(event.getGuiGraphics(), event.getScreen(), message(last),
-                last.status() == EnchantingRestockResultPacket.Status.COMPLETE, List.of(icon), BannerStyle.ENCHANTING);
+        if (!(event.getScreen() instanceof EnchantmentScreen)) return;
+        RestockControls.draw(event, LAPIS);
+        if (last == null || System.currentTimeMillis() >= visibleUntil) return;
+        var icon = new RestockToastRenderer.Icon(LAPIS, last.missing() > 0 ? "-" + last.missing() : null);
+        RestockToastRenderer.render(event.getGuiGraphics(), event.getScreen(), message(last),
+                last.status() == EnchantingRestockResultPacket.Status.COMPLETE, List.of(icon));
     }
 
     private static Component message(EnchantingRestockResultPacket r) {

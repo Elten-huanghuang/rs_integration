@@ -5,6 +5,8 @@ import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
 import com.huanghuang.rsintegration.crafting.graph.MaterialSource;
+import com.huanghuang.rsintegration.crafting.graph.CraftPlanValidator;
+import com.huanghuang.rsintegration.crafting.graph.NodeOutputAccumulator;
 import com.huanghuang.rsintegration.crafting.model.OutputKind;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
@@ -27,6 +29,8 @@ import vectorwing.farmersdelight.common.crafting.ingredient.ChanceResult;
 
 import java.util.List;
 import java.util.Map;
+import java.util.ArrayList;
+import java.util.HashMap;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -37,6 +41,60 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class CuttingBoardProbabilisticOutputsTest extends BootstrapTest {
     @Nested
     class IntermediateProjection {
+        @Test
+        void twoCuttingStepsKeepBothProductsAndTheSameWornTool() {
+            var firstId = ResourceLocation.parse("test:cutting_prism");
+            var secondId = ResourceLocation.parse("test:cutting_cube");
+            var first = new CuttingBoardRecipe(firstId, "", Ingredient.of(Items.AMETHYST_BLOCK),
+                    Ingredient.of(Items.IRON_SWORD), NonNullList.of(ChanceResult.EMPTY,
+                    new ChanceResult(new ItemStack(Items.AMETHYST_SHARD, 3), 1F)), "");
+            var second = new CuttingBoardRecipe(secondId, "", Ingredient.of(Items.AMETHYST_SHARD),
+                    Ingredient.of(Items.IRON_SWORD), NonNullList.of(ChanceResult.EMPTY,
+                    new ChanceResult(new ItemStack(Items.BOWL, 4), 1F),
+                    new ChanceResult(new ItemStack(Items.STICK, 4), 1F)), "");
+            var handler = new CuttingBoardRecipeHandler();
+            var byOutput = new HashMap<ImmutableRecipeGraph.MaterialRef, List<ImmutableRecipeGraph.RecipeNode>>();
+            for (var recipe : List.of(first, second)) {
+                for (var node : handler.projectImmutableRecipes(recipe)) {
+                    byOutput.computeIfAbsent(node.output(), ignored -> new ArrayList<>()).add(node);
+                }
+            }
+            var tool = new ItemStack(Items.IRON_SWORD);
+            tool.setDamageValue(10);
+            tool.getOrCreateTag().putString("owner", "cutting-test");
+            var stock = Map.of(StackKey.of(new ItemStack(Items.AMETHYST_BLOCK), true), 1L,
+                    StackKey.of(tool, true), 1L);
+            var roots = List.of(new IngredientRef(List.of(ImmutableRecipeGraphProjector.material(new ItemStack(Items.BOWL), true)), 4),
+                    new IngredientRef(List.of(ImmutableRecipeGraphProjector.material(new ItemStack(Items.STICK), true)), 4));
+            var result = PureRecipePlanner.resolve(new ImmutableRecipeGraph(byOutput),
+                    ImmutableRecipeGraphProjector.projectAvailability(stock), roots, 20);
+            assertTrue(result.feasible());
+            var replay = PurePlanGraphAdapter.toInputGraph(result, stock, List.of(
+                    new ScaledIngredientSpec(Ingredient.of(Items.BOWL), 4, InputConsumption.consumed()),
+                    new ScaledIngredientSpec(Ingredient.of(Items.STICK), 4, InputConsumption.consumed())));
+            CraftPlanValidator.validate(replay);
+            assertEquals(2, replay.nodes().size());
+            for (var node : replay.nodes()) {
+                var actual = new ArrayList<ItemStack>();
+                if (node.recipeId().equals(firstId)) {
+                    actual.add(new ItemStack(Items.AMETHYST_SHARD, 3));
+                    tool.setDamageValue(11);
+                } else {
+                    assertEquals(secondId, node.recipeId());
+                    actual.add(new ItemStack(Items.BOWL, 4));
+                    actual.add(new ItemStack(Items.STICK, 4));
+                    tool.setDamageValue(12);
+                }
+                actual.add(tool.copy());
+                var outputs = new NodeOutputAccumulator(node.outputs());
+                outputs.add(actual);
+                assertTrue(outputs.isComplete(), outputs::describeShortages);
+                assertTrue(outputs.drainSurplus().isEmpty());
+            }
+            assertEquals(2, replay.allocations().stream().filter(allocation ->
+                    allocation.source() instanceof MaterialSource.ProducerOutput).count());
+        }
+
         @Test
         void torchflowerCuttingReusesTheSameGrindstoneAcrossIntermediateSteps() {
             // 复现千古乐事配方的输入和工具，用原版物品代替模组产物。

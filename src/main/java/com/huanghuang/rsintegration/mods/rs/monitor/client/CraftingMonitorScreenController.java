@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.mods.rs.monitor.client;
 
-import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.crafting.client.MachineManagementScreen;
 import com.huanghuang.rsintegration.crafting.monitor.MonitorDiagnostics;
 import com.huanghuang.rsintegration.crafting.monitor.MonitorLayout;
@@ -269,10 +268,6 @@ public final class CraftingMonitorScreenController {
 
     public void renderWheel(GuiGraphics graphics, Font font, int width, int height, int mouseX, int mouseY) {
         if (panel != null) panel.renderWheel(graphics, font, width, height, mouseX, mouseY);
-    }
-
-    public boolean shouldRenderDefaultBackground() {
-        return panel == null && !CraftingUiTheme.current().isGlass();
     }
 
     public boolean keyPressed(int key, int scan, int modifiers) {

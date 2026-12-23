@@ -1,0 +1,18 @@
+{
+  "replace": false,
+  "values": [
+    { "id": "born_in_chaos_v1:corpse_maggot", "required": false },
+    { "id": "yuusha:stewed_maggot", "required": false },
+    { "id": "yuusha:maggot_1", "required": false },
+    { "id": "yuusha:maggot_2", "required": false },
+    { "id": "yuusha:maggot_3", "required": false },
+    { "id": "yuusha:maggot_4", "required": false },
+    { "id": "yuusha:maggot_5", "required": false },
+    { "id": "yuusha:maggot_6", "required": false },
+    { "id": "yuusha:maggot_7", "required": false },
+    { "id": "yuusha:maggot_8", "required": false },
+    { "id": "yuusha:maggot_9", "required": false },
+    { "id": "yuusha:chaos_fly", "required": false },
+    { "id": "yuusha:maggot_0", "required": false }
+  ]
+}

@@ -46,6 +46,7 @@ public final class CraftWorkspaceNavigation {
     private static volatile java.util.function.Supplier<Screen> guiMachinesScreenFactory;
     private static volatile Predicate<Screen> machinesScreenCheck = s -> false;
 
+    private static volatile Runnable openHudPreferences = () -> {};
     private static volatile Runnable monitorOpener = () -> {};
     private static volatile MonitorScreenFactory monitorScreenFactory;
     private static volatile Predicate<Screen> monitorScreenCheck = s -> false;
@@ -75,6 +76,14 @@ public final class CraftWorkspaceNavigation {
     public static void openGuiMachines() {
         var factory = guiMachinesScreenFactory;
         if (factory != null) Minecraft.getInstance().setScreen(factory.get());
+    }
+
+    public static void registerHudPreferences(Runnable open) {
+        openHudPreferences = open;
+    }
+
+    public static void openHudPreferences() {
+        openHudPreferences.run();
     }
 
     public static void registerMonitorOpener(Runnable opener) {

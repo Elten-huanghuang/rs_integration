@@ -159,6 +159,19 @@ class VillagerRestockRequestPacketTest extends BootstrapTest {
     }
 
     @Test
+    void soldOutTradeDoesNotWithdrawAnotherBatch() {
+        var trade = new Trade(new ItemStack(Items.WHEAT, 32));
+        trade.inventory.setItem(9, new ItemStack(Items.WHEAT, 64));
+        trade.menu.getOffers().get(0).setToOutOfStock();
+        var result = VillagerRestockRequestPacket.restock(trade.player, trade.menu, 0, () -> {
+            throw new AssertionError("售罄时不应访问存储网络");
+        });
+        assertEquals(VillagerRestockResultPacket.Status.INVALID, result.status());
+        assertTrue(trade.payment().isEmpty());
+        assertEquals(64, trade.inventory.getItem(9).getCount());
+    }
+
+    @Test
     void blockedPaymentSlotDoesNotExtractOrOverwriteItems() {
         var trade = new Trade(new ItemStack(Items.WHEAT));
         for (int i = 0; i < trade.inventory.items.size(); i++) {

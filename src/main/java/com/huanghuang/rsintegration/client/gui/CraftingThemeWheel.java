@@ -1,7 +1,11 @@
 package com.huanghuang.rsintegration.client.gui;
+import com.huanghuang.rsintegration.client.ui.UiDepth;
+import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
 import com.huanghuang.rsintegration.client.gui.style.CraftingUiStyle;
 
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
+import com.huanghuang.rsintegration.config.PlanUiConfig;
+import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.client.gui.style.UiBackgroundStore;
 import com.huanghuang.rsintegration.client.gui.style.UiBackgroundTarget;
 import com.huanghuang.rsintegration.feature.uibackground.client.UiBackgroundTemplate;
@@ -9,10 +13,23 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 
+import java.util.Arrays;
+import java.util.Comparator;
+
 /** 主题卡围成一圈；中央显示名称与翻页，不用大色块遮住整个界面。 */
 public final class CraftingThemeWheel {
-    public static final int PAGE_SIZE = 8;
-    public static final int PAGE_COUNT = (CraftingUiTheme.values().length + PAGE_SIZE - 1) / PAGE_SIZE;
+    private static final CraftingUiTheme[] THEMES = Arrays.stream(CraftingUiTheme.values())
+            .filter(theme -> theme != CraftingUiTheme.CUSTOM)
+            .sorted(Comparator.comparingInt(theme -> theme == CraftingUiTheme.CLASSIC ? 0 : theme == CraftingUiTheme.MOONLIGHT ? 1 : 2))
+            .toArray(CraftingUiTheme[]::new);
+    public static int themeCount() { return THEMES.length; }
+    static CraftingUiTheme theme(int index) { return THEMES[index]; }
+    static int indexOf(CraftingUiTheme theme) {
+        for (int i = 0; i < THEMES.length; i++) if (THEMES[i] == theme) return i;
+        return 0;
+    }
+    public static final int PAGE_SIZE = 6;
+    public static final int PAGE_COUNT = (THEMES.length + PAGE_SIZE - 1) / PAGE_SIZE;
     public record Card(int x, int y, int width, int height) {
         public boolean contains(double mouseX, double mouseY) {
             return mouseX >= x && mouseX < x + width && mouseY >= y && mouseY < y + height;
@@ -25,20 +42,25 @@ public final class CraftingThemeWheel {
 
     public record Layout(int x, int y, int radiusX, int radiusY, int cardWidth, int cardHeight) {
         public static Layout forViewport(int width, int height) {
-            boolean compact = width < 400 || height < 220;
-            int cw = compact ? 78 : 96, ch = compact ? 28 : 36;
-            return new Layout(width / 2, height / 2, Math.min(170, Math.max(20, width / 2 - cw / 2 - 10)),
-                    Math.min(102, Math.max(20, height / 2 - ch / 2 - 42)), cw, ch);
+            int panel = panelWidth(width);
+            int cw = Math.min(98, (panel - 20) / 4);
+            int ch = Math.min(49, Math.max(21, (height - 62) / 7));
+            int rx = (panel - cw) / 2 - 11;
+            int ry = Math.min(rx, (height - 66 - ch) / 2);
+            return new Layout(width - panel / 2, height / 2 - 8, rx, ry, cw, ch);
+        }
+        static int panelWidth(int width) {
+            return Math.min(width, Math.max(242, Math.min(424, width * 45 / 100))) & ~1;
         }
         private double angle(int index) {
-            int count = Math.min(PAGE_SIZE, CraftingUiTheme.values().length - index / PAGE_SIZE * PAGE_SIZE);
+            int count = Math.max(1, Math.min(PAGE_SIZE, THEMES.length - index / PAGE_SIZE * PAGE_SIZE));
             return index % PAGE_SIZE * Math.PI * 2 / count - Math.PI / 2;
         }
         public int pointX(int index) { return x + (int) Math.round(Math.cos(angle(index)) * radiusX); }
         public int pointY(int index) { return y + (int) Math.round(Math.sin(angle(index)) * radiusY); }
         public Card card(int index) { return new Card(pointX(index) - cardWidth / 2, pointY(index) - cardHeight / 2, cardWidth, cardHeight); }
         public int themeAt(double mouseX, double mouseY, int page) {
-            for (int i = page * PAGE_SIZE; i < Math.min(CraftingUiTheme.values().length, (page + 1) * PAGE_SIZE); i++) {
+            for (int i = page * PAGE_SIZE; i < Math.min(THEMES.length, (page + 1) * PAGE_SIZE); i++) {
                 if (card(i).contains(mouseX, mouseY)) return i;
             }
             return -1;
@@ -56,58 +78,88 @@ public final class CraftingThemeWheel {
             return previousPage().contains(mouseX, mouseY) ? -1 : nextPage().contains(mouseX, mouseY) ? 1 : 0;
         }
         public Card customBackgroundButton(int viewportWidth, int viewportHeight) {
-            int btnW = Math.min(200, Math.max(120, viewportWidth - 24));
-            int btnH = 18;
-            int btnY = Math.min(viewportHeight - btnH - 14, y + radiusY + cardHeight / 2 + 7);
-            return new Card(x - btnW / 2, btnY, btnW, btnH);
+            Card edit = editButton(viewportWidth, viewportHeight);
+            return new Card(edit.x + edit.width + 4, edit.y, edit.width, edit.height);
+        }
+
+        public Card editButton(int viewportWidth, int viewportHeight) {
+            int groupW = Math.min(292, panelWidth(viewportWidth) - 20);
+            int btnY = Math.min(viewportHeight - 32, y + radiusY + cardHeight / 2 + 7);
+            return new Card(x - groupW / 2, btnY, (groupW - 4) / 2, 18);
+        }
+
+        public Card backgroundButton(int width, int height, UiBackgroundTarget target) {
+            return backgroundButton(width, height, target == UiBackgroundTarget.PLAN);
+        }
+
+        public Card backgroundButton(int width, int height, boolean hasMoonlight) {
+            return customBackgroundButton(width, height);
         }
     }
 
     private Layout layout = Layout.forViewport(320, 180);
     public Layout layout() { return layout; }
-    public void resize(int width, int height) { layout = Layout.forViewport(width, height); }
+    private int cachedWidth, cachedHeight;
+    private final int[] points = new int[192];
+    public void resize(int width, int height) {
+        if (width == cachedWidth && height == cachedHeight) return;
+        cachedWidth = width;
+        cachedHeight = height;
+        layout = Layout.forViewport(width, height);
+        for (int i = 0; i < points.length; i += 2) {
+            double angle = i * 2 * Math.PI / points.length;
+            points[i] = layout.x + (int) Math.round(Math.cos(angle) * layout.radiusX);
+            points[i+1] = layout.y + (int) Math.round(Math.sin(angle) * layout.radiusY);
+        }
+    }
 
     public void render(GuiGraphics graphics, Font font, int width, int height, CraftingUiTheme.Scope scope,
                        UiBackgroundTarget bgTarget, int highlighted, CraftingUiTheme current,
                        boolean saveFailed, int mouseX, int mouseY) {
         resize(width, height);
-        CraftingUiTheme[] themes = CraftingUiTheme.values();
+        CraftingUiTheme[] themes = THEMES;
+        int panel = Color.PANEL.value() | 0xFF000000, line = Color.BORDER.value();
+        int accent = Color.ACCENT.value(), text = Color.TEXT.value(), muted = Color.MUTED.value();
+        int surface = Color.SURFACE.value(), selected = Color.SELECTED.value(), ready = Color.READY.value();
         int page = highlighted / PAGE_SIZE;
         int first = page * PAGE_SIZE, end = Math.min(themes.length, first + PAGE_SIZE);
         graphics.pose().pushPose();
-        graphics.pose().translate(0, 0, 1000);
+        graphics.pose().translate(0, 0, UiDepth.THEME);
         graphics.drawManaged(() -> {
-            graphics.fill(0, 0, width, height, 0xB00C111A);
-            for (int i = 0; i < 300; i++) {
-                double angle = i * Math.PI / 150;
-                int px = layout.x + (int) Math.round(Math.cos(angle) * layout.radiusX);
-                int py = layout.y + (int) Math.round(Math.sin(angle) * layout.radiusY);
-                graphics.fill(px, py, px + 1, py + 1, 0x806B8195);
+            int left = width - Layout.panelWidth(width);
+            graphics.fill(0, 0, left, height, 0x420A0D17);
+            graphics.fill(left, 0, width, height, panel);
+            graphics.fill(left, 0, left + 1, height, line);
+            for (int i = 0; i < points.length; i += 4) {
+                int px = points[i], py = points[i + 1];
+                graphics.fill(px, py, px + 1, py + 1, muted);
             }
             for (int i = first; i < end; i++) {
                 Card card = layout.card(i);
                 boolean focus = i == highlighted;
-                box(graphics, card, focus ? 0xFF344252 : 0xF0202B39,
-                        focus ? 0xFFF0D499 : themes[i] == current ? 0xFF9BBECA : 0xFF4C5D70);
-                int sampleWidth = card.width / 2, sampleX = card.x + (card.width - sampleWidth) / 2;
-                int sampleY = card.y + 5, sampleHeight = card.height < 36 ? 6 : 9;
-                graphics.fill(sampleX, sampleY, sampleX + sampleWidth, sampleY + sampleHeight, themes[i].swatch());
-                graphics.fill(sampleX, sampleY, sampleX + 3, sampleY + sampleHeight, themes[i].swatchAccent());
-                graphics.fill(sampleX + 7, sampleY + 2, sampleX + sampleWidth - 5, sampleY + 3, themes[i].swatchAccent());
+                box(graphics, card, focus ? selected : surface,
+                        focus ? accent : themes[i] == current ? ready : line);
+                int sampleWidth = card.width - 16, sampleX = card.x + 8;
+                int sampleY = card.y + Math.max(3, card.height / 7);
+                int sampleHeight = Math.min(card.height - 14 - (sampleY - card.y), card.height / 3);
+                for (int band = 0; band < 5; band++) {
+                    graphics.fill(sampleX + band * sampleWidth / 5, sampleY,
+                            sampleX + (band + 1) * sampleWidth / 5, sampleY + sampleHeight, themes[i].swatch(band));
+                }
                 if (themes[i] == current) {
-                    graphics.fill(card.x + card.width - 7, card.y + 4, card.x + card.width - 4, card.y + 7, 0xFFF0D499);
+                    graphics.fill(card.x + card.width - 6, card.y + 3, card.x + card.width - 3, card.y + 6, ready);
                 }
             }
             int ruleY = layout.y + 6;
-            graphics.fill(layout.x - 21, ruleY, layout.x + 21, ruleY + 1, 0x505D738B);
+            graphics.fill(layout.x - 21, ruleY, layout.x + 21, ruleY + 1, line);
             chevron(graphics, layout.x - 29, layout.y + 16, -1,
-                    layout.previousPage().contains(mouseX, mouseY) ? 0xFFF0D499 : 0xFF9AAFC5);
+                    layout.previousPage().contains(mouseX, mouseY) ? accent : muted);
             chevron(graphics, layout.x + 29, layout.y + 16, 1,
-                    layout.nextPage().contains(mouseX, mouseY) ? 0xFFF0D499 : 0xFF9AAFC5);
+                    layout.nextPage().contains(mouseX, mouseY) ? accent : muted);
             for (int p = 0; p < PAGE_COUNT; p++) {
                 Card indicator = layout.pageIndicator(p);
                 int cx = indicator.x + indicator.width / 2;
-                int color = p == page ? 0xFFF0D499 : indicator.contains(mouseX, mouseY) ? 0xFF9AAFC5 : 0xFF536981;
+                int color = p == page ? accent : indicator.contains(mouseX, mouseY) ? muted : line;
                 int halfWidth = p == page ? 4 : 1;
                 graphics.fill(cx - halfWidth, layout.y + 15, cx + halfWidth + 1, layout.y + 18, color);
             }
@@ -115,30 +167,37 @@ public final class CraftingThemeWheel {
         for (int i = first; i < end; i++) {
             Card card = layout.card(i);
             String name = CraftingUiStyle.fit(font, themeName(themes[i]).getString(), card.width - 10);
-            centered(graphics, font, name, card.x + card.width / 2, card.y + card.height - 12,
-                    i == highlighted ? 0xFFFFE6B1 : 0xFFDFE9F3);
+            centered(graphics, font, name, card.x + card.width / 2, card.y + card.height - Math.max(11, card.height / 3),
+                    text);
         }
         var lines = font.split(themeName(themes[highlighted]), 74);
         int lineCount = Math.min(2, lines.size());
         int textY = layout.y - (lineCount > 1 ? 17 : 8);
         for (int i = 0; i < lineCount; i++) {
-            var line = lines.get(i);
-            graphics.drawString(font, line, layout.x - font.width(line) / 2, textY + i * (font.lineHeight + 1), 0xFFF7E4BD, false);
+            var titleLine = lines.get(i);
+            graphics.drawString(font, titleLine, layout.x - font.width(titleLine) / 2, textY + i * (font.lineHeight + 1), text, false);
         }
-        centered(graphics, font, Component.translatable("rsi.theme.tree").getString(), width / 2, Math.max(4,
-                layout.y - layout.radiusY - layout.cardHeight / 2 - 20), 0xFFF4F0E8);
+        centered(graphics, font, Component.translatable("rsi.theme.tree").getString(), layout.x, Math.max(4,
+                layout.y - layout.radiusY - layout.cardHeight / 2 - 20), text);
 
         // 最底部二级入口：自定义背景 / 插入图片（按当前界面显示独立启用状态）
-        Card bgBtn = layout.customBackgroundButton(width, height);
+        Card edit = layout.editButton(width, height);
+        boolean editing = edit.contains(mouseX, mouseY);
+        box(graphics, edit, editing ? selected : surface, editing || current == CraftingUiTheme.CUSTOM ? accent : line);
+        String label = Component.translatable("rsi.theme.edit_palette").getString();
+        if (font.width(label + " [C]") <= edit.width - 6) label += " [C]";
+        centered(graphics, font, CraftingUiStyle.fit(font, label, edit.width - 4),
+                edit.x + edit.width / 2, edit.y + (edit.height - font.lineHeight) / 2 + 1, text);
+        Card bgBtn = layout.backgroundButton(width, height, bgTarget);
         boolean bgHover = bgBtn.contains(mouseX, mouseY);
         UiBackgroundStore store = UiBackgroundStore.instance();
         boolean bgActive = store.isEnabled(bgTarget);
         UiBackgroundTemplate activeTpl = store.activeTemplate(bgTarget);
-        box(graphics, bgBtn, bgHover ? 0xFF344252 : 0xF0202B39,
-                bgHover ? 0xFFF0D499 : bgActive ? 0xFF9BBECA : 0xFF4C5D70);
+        box(graphics, bgBtn, bgHover ? selected : surface,
+                bgHover ? accent : bgActive ? muted : line);
         if (bgActive) {
             graphics.fill(bgBtn.x + 6, bgBtn.y + bgBtn.height / 2 - 2,
-                    bgBtn.x + 10, bgBtn.y + bgBtn.height / 2 + 2, 0xFF7BE0B8);
+                    bgBtn.x + 10, bgBtn.y + bgBtn.height / 2 + 2, ready);
         }
         String bgLabel = bgActive && activeTpl != null
                 ? Component.translatable("rsi.bg.entry_active", activeTpl.name()).getString()
@@ -146,21 +205,49 @@ public final class CraftingThemeWheel {
         String fittedBg = CraftingUiStyle.fit(font, bgLabel, bgBtn.width - (bgActive ? 22 : 12));
         centered(graphics, font, fittedBg, bgBtn.x + bgBtn.width / 2 + (bgActive ? 3 : 0),
                 bgBtn.y + (bgBtn.height - font.lineHeight) / 2 + 1,
-                bgHover ? 0xFFFFE6B1 : 0xFFDFE9F3);
+                text);
 
         String hint = Component.translatable(saveFailed ? "rsi.theme.save_failed_short" : "rsi.theme.wheel_hint").getString();
-        centered(graphics, font, CraftingUiStyle.fit(font, hint, width - 12), width / 2,
+        centered(graphics, font, CraftingUiStyle.fit(font, hint, Layout.panelWidth(width) - 12), layout.x,
                 Math.min(height - font.lineHeight - 2, bgBtn.y + bgBtn.height + 4),
-                saveFailed ? 0xFFFFAEB8 : 0xFFB5C6D9);
+                saveFailed ? Color.ERROR.value() : muted);
+        int free = width - Layout.panelWidth(width);
+        if (free >= 164 && height >= 164) {
+            CraftingUiTheme sample = editing ? CraftingUiTheme.CUSTOM
+                    : themes[highlighted];
+            sample.preview(() -> preview(graphics, font, free, height, sample));
+        }
         graphics.pose().popPose();
     }
 
+    private static void preview(GuiGraphics g, Font font, int free, int height, CraftingUiTheme theme) {
+        int width = Math.min(244, free - 20), x = (free - width) / 2, y = height / 2 - 71;
+        int line = Color.BORDER.value(), ink = Color.TEXT.value();
+        PlanSurface.frame(g, x, y, width, 142, Color.FRAME.value() | 0xFF000000, line);
+        PlanSurface.strong(g, font, themeName(theme).getString(), x + 10, y + 11, ink);
+        int inner = width - 20;
+        for (int i = 0; i < 5; i++) {
+            g.fill(x + 10 + inner * i / 5, y + 27, x + 10 + inner * (i + 1) / 5, y + 38, theme.swatch(i));
+        }
+        for (int i = 0; i < 2; i++) {
+            int top = y + 46 + 29 * i;
+            PlanSurface.button(g, x + 10, top, inner, 25, (i == 0 ? Color.SELECTED : Color.SURFACE).value(),
+                    i == 0 ? Color.ACCENT.value() : line);
+            String name = Component.translatable(i == 0 ? "item.minecraft.iron_ingot" : "item.minecraft.redstone").getString();
+            g.drawString(font, CraftingUiStyle.fit(font, name, inner - 64), x + 16, top + 8, ink, false);
+            String count = i == 0 ? "12 / 64" : "8 / 4";
+            g.drawString(font, count, x + width - 17 - font.width(count), top + 8,
+                    i == 0 ? Color.READY.value() : Color.ERROR.value(), false);
+        }
+        int half = (inner - 6) / 2;
+        PlanSurface.button(g, x + 10, y + 110, half, 21, Color.SURFACE.value(), line);
+        PlanSurface.button(g, x + 16 + half, y + 110, half, 21, Color.PRIMARY.value(), Color.ACCENT.value());
+        centered(g, font, Component.translatable("rsi.plan.cancel").getString(), x + 10 + half / 2, y + 116, ink);
+        centered(g, font, Component.translatable("rsi.plan.confirm").getString(), x + 16 + half + half / 2, y + 116, PlanUiConfig.primaryText());
+    }
+
     private static void box(GuiGraphics g, Card c, int fill, int border) {
-        g.fill(c.x + 2, c.y, c.x + c.width - 2, c.y + 1, border);
-        g.fill(c.x + 2, c.y + c.height - 1, c.x + c.width - 2, c.y + c.height, border);
-        g.fill(c.x, c.y + 2, c.x + 1, c.y + c.height - 2, border);
-        g.fill(c.x + c.width - 1, c.y + 2, c.x + c.width, c.y + c.height - 2, border);
-        g.fill(c.x + 1, c.y + 1, c.x + c.width - 1, c.y + c.height - 1, fill);
+        PlanSurface.button(g, c.x, c.y, c.width, c.height, fill, border);
     }
 
     private static void chevron(GuiGraphics g, int x, int y, int direction, int color) {

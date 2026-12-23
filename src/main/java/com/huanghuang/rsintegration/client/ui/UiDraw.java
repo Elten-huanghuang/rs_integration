@@ -5,6 +5,8 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
 
+import com.huanghuang.rsintegration.client.gui.style.ScrollBarStyle;
+
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
@@ -45,8 +47,14 @@ public final class UiDraw {
         if (!scroll.canScroll() || trackHeight <= minThumb) return;
         int thumbH = scroll.thumbHeight(trackHeight, minThumb);
         int thumbY = scroll.thumbY(trackTop, trackHeight, thumbH);
-        g.fill(trackX, trackTop, trackX + trackWidth, trackTop + trackHeight, trackColor);
-        g.fill(trackX, thumbY, trackX + trackWidth, thumbY + thumbH, thumbColor);
+        scrollRail(g, trackX, trackTop, trackWidth, trackHeight, thumbY, thumbH, trackColor, thumbColor);
+    }
+
+    /** 单像素轨道按滑块的可见宽度居中，与点击范围无关。 */
+    public static void scrollRail(GuiGraphics g, int x, int top, int width, int height,
+                                  int thumbY, int thumbH, int trackColor, int thumbColor) {
+        ScrollBarStyle.scrollRail(
+                g, x, top, width, height, thumbY, thumbH, trackColor, thumbColor);
     }
 
     public static void outline(GuiGraphics g, int x, int y, int w, int h, int color) {

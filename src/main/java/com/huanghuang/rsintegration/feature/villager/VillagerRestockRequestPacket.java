@@ -41,8 +41,12 @@ public record VillagerRestockRequestPacket(int offerIndex) {
 
     static VillagerRestockResultPacket restock(ServerPlayer player, MerchantMenu menu, int index,
                                                Supplier<CraftStorageEndpoint> resolveEndpoint) {
-        menu.setSelectionHint(index);
         MerchantOffer offer = menu.getOffers().get(index);
+        // 上一批可能刚好售罄，此时不再从物品栏或网络提取。
+        if (offer.isOutOfStock()) {
+            return new VillagerRestockResultPacket(VillagerRestockResultPacket.Status.INVALID, 0, 0, List.of());
+        }
+        menu.setSelectionHint(index);
         ItemStack[] costs = {offer.getCostA(), offer.getCostB()};
         for (int i = 0; i < costs.length; i++) {
             Slot slot = menu.getSlot(i);

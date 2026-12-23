@@ -9,11 +9,13 @@ import com.huanghuang.rsintegration.feature.goety.brewing.CauldronAccess;
 import com.huanghuang.rsintegration.feature.resonance.magic.ResonantMagicBlockMarker;
 import com.huanghuang.rsintegration.util.ModIds;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.Font;
+import com.huanghuang.rsintegration.client.ui.SceneHud;
+import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
@@ -22,28 +24,25 @@ import net.minecraftforge.client.gui.overlay.VanillaGuiOverlay;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.registries.ForgeRegistries;
 
-/** One-line, non-modal hint for the only two terminal binding actions. */
+/** 手持网络终端时的交互提示。 */
 @OnlyIn(Dist.CLIENT)
 public final class BindingHintOverlay {
-    private static final int BG = 0xC0101418;
-    private static final int BIND = 0xFF69D6A3;
-    private static final int UNBIND = 0xFF78B7FF;
-    private static final int PADDING_X = 8;
-    private static final int PADDING_Y = 5;
-    private static final int BOTTOM_OFFSET = 96;
 
     private BindingHintOverlay() {}
 
     private static BlockPos lastCachedPos;
+    private static ResourceLocation lastCachedDimension;
     private static ItemStack lastCachedHeld = ItemStack.EMPTY;
     private static long lastCachedTick = Long.MIN_VALUE;
-    private static boolean lastCachedBound;
+    private static BindingStorage.BindingEntry lastCachedEntry;
+    private static BlockPos lastIconTarget;
+    private static Block lastIconBlock;
 
     @SubscribeEvent
     public static void onRender(RenderGuiOverlayEvent.Post event) {
         if (event.getOverlay() != VanillaGuiOverlay.HOTBAR.type()) return;
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.level == null || mc.screen != null) return;
+        if (mc.player == null || mc.level == null || mc.options.hideGui || mc.screen != null) return;
         if (!(mc.hitResult instanceof BlockHitResult hit)) return;
         // 先检查玩家双手是否持有绑定终端，99% 未持终端帧跳过世界方块/BE 读取。
         ItemStack held = mc.player.getMainHandItem();
@@ -57,7 +56,7 @@ public final class BindingHintOverlay {
         if (block instanceof ResonantMagicBlockMarker) return;
         if (CauldronAccess.isTarget(block)) {
             if (RSIntegrationConfig.isGoetyCauldronEnabled()) {
-                drawHint(event, Component.translatable("gui.rs_integration.cauldron_hint.open"), BIND);
+                SceneHud.hint(event.getGuiGraphics(), SceneHud.icon(block), Component.translatable("gui.rs_integration.cauldron_hint.open"), Color.READY.value());
             }
             return;
         }
@@ -72,56 +71,66 @@ public final class BindingHintOverlay {
             Component text = Component.translatable(bdTerminal
                     ? "gui.rs_integration.spawner_hint.open_alt"
                     : "gui.rs_integration.spawner_hint.open");
-            drawHint(event, text, BIND);
+            SceneHud.hint(event.getGuiGraphics(), SceneHud.icon(block), text, Color.READY.value());
             return;
         }
 
         var target = BindingEventHandler.bindingTargetPos(mc.level, hitPos);
         if (target == null) return;
-        // Multiblock/代理方块 targets can resolve to a root position on the
-        // server while the client ray trace still points at a visible part.
+        // 使用与绑定操作相同的根方块，避免多方块结构的外壳显示为空气。
+        Block root = target.equals(hitPos) ? block : mc.level.getBlockState(target).getBlock();
         var dimension = mc.level.dimension().location();
-        boolean bound = ClientBindingLookup.hasBinding(held, dimension, target)
-                || ClientBindingLookup.hasBinding(held, dimension, hitPos);
-        if (!bound) {
-            long tick = mc.level.getGameTime();
-            if (hitPos.equals(lastCachedPos) && held == lastCachedHeld && tick - lastCachedTick < 5L) {
-                bound = lastCachedBound;
-            } else {
-                for (BindingStorage.BindingEntry entry : ClientBindingLookup.getBindings(held)) {
-                    if (!dimension.equals(entry.dim())) continue;
-                    BlockPos storedTarget = BindingEventHandler.bindingTargetPos(mc.level, entry.pos());
-                    if (target.equals(storedTarget)) { bound = true; break; }
+        long tick = mc.level.getGameTime();
+        BindingStorage.BindingEntry targetEntry;
+        if (target.equals(lastIconTarget) && lastIconBlock == root && dimension.equals(lastCachedDimension) && hitPos.equals(lastCachedPos)
+                && held == lastCachedHeld && tick >= lastCachedTick && tick - lastCachedTick < 5L) {
+            targetEntry = lastCachedEntry;
+        } else {
+            targetEntry = null;
+            for (BindingStorage.BindingEntry entry : ClientBindingLookup.getBindings(held)) {
+                if (!dimension.equals(entry.dim())) continue;
+                if (entry.pos().equals(target) || entry.pos().equals(hitPos)
+                        || target.equals(BindingEventHandler.bindingTargetPos(mc.level, entry.pos()))) {
+                    targetEntry = entry;
+                    break;
                 }
-                lastCachedPos = hitPos.immutable();
-                lastCachedHeld = held;
-                lastCachedTick = tick;
-                lastCachedBound = bound;
             }
+            lastCachedPos = hitPos.immutable();
+            lastCachedDimension = dimension;
+            lastCachedHeld = held;
+            lastCachedTick = tick;
+            lastCachedEntry = targetEntry;
+            lastIconTarget = target.immutable();
+            lastIconBlock = root;
         }
         var itemId = ForgeRegistries.ITEMS.getKey(held.getItem());
         boolean bdTerminal = itemId != null
                 && ModIds.BEYOND_DIMENSIONS.equals(itemId.getNamespace())
                 && ModIds.BEYOND_DIMENSIONS_TERMINAL_ITEM_PATH.equals(itemId.getPath());
-        String key = bdTerminal
-                ? (bound ? "gui.rs_integration.binding_hint.unbind_alt"
-                        : "gui.rs_integration.binding_hint.bind_alt")
-                : (bound ? "gui.rs_integration.binding_hint.unbind"
-                        : "gui.rs_integration.binding_hint.bind");
-        Component text = Component.translatable(key);
-        int color = bound ? UNBIND : BIND;
-
-        drawHint(event, text, color);
+        Component gesture = bdTerminal ? Component.keybind("key.rsi.bind_machine")
+                : Component.translatable("gui.rs_integration.binding_hint.gesture");
+        SceneHud.bindingHint(event.getGuiGraphics(), displayIcon(root, block, targetEntry), targetEntry != null, gesture);
     }
 
-    private static void drawHint(RenderGuiOverlayEvent.Post event, Component text, int color) {
-        Minecraft mc = Minecraft.getInstance();
-        Font font = mc.font;
-        int width = font.width(text) + PADDING_X * 2;
-        int x = (mc.getWindow().getGuiScaledWidth() - width) / 2;
-        int y = mc.getWindow().getGuiScaledHeight() - BOTTOM_OFFSET;
-        GuiGraphics g = event.getGuiGraphics();
-        g.fill(x, y, x + width, y + font.lineHeight + PADDING_Y * 2, BG);
-        g.drawString(font, text, x + PADDING_X, y + PADDING_Y, color, true);
+    static ItemStack displayIcon(Block root, Block part, BindingStorage.BindingEntry entry) {
+        ItemStack icon = entry == null ? ItemStack.EMPTY : entry.displayStack();
+        if (icon == null || icon.isEmpty()) icon = SceneHud.icon(root);
+        if ((icon == null || icon.isEmpty()) && entry != null) {
+            icon = BindingEventHandler.resolveBlockIcon(entry.blockRegKey(), entry.blockKey(), entry.displayStack());
+        }
+        if (icon.isEmpty()) {
+            // 部分控制器只有代理方块，优先使用同步记录或已登记的整机物品。
+            String mapped = BindingEventHandler.MULTI_PART_ROOT_MAP.get(root.getDescriptionId());
+            if (mapped != null || entry != null && entry.blockRegKey() != null) {
+                var id = ResourceLocation.tryParse(mapped != null ? mapped : entry.blockRegKey());
+                var item = id == null ? null : ForgeRegistries.ITEMS.getValue(id);
+                if (item != null) icon = item.getDefaultInstance();
+            }
+        }
+        if (icon.isEmpty() && part != root) icon = SceneHud.icon(part);
+        if (!icon.isEmpty() && entry != null && !entry.customName().isBlank()) {
+            return icon.copy().setHoverName(Component.literal(entry.customName()));
+        }
+        return icon;
     }
 }

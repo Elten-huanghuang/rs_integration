@@ -8,6 +8,7 @@ import com.huanghuang.rsintegration.client.gui.style.CraftingThemeDecoration;
 import com.huanghuang.rsintegration.client.gui.style.ScrollBarStyle;
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
+import com.huanghuang.rsintegration.crafting.ui.PlanControlIcon;
 import com.huanghuang.rsintegration.crafting.ui.PlanTooltips;
 import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
 import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceChrome;
@@ -140,11 +141,10 @@ public final class MonitorPanel {
                         "rsi.control_center.nav.switch_hint")));
 
         if (callbacks.returnToTerminal() != null) {
-            Component returnLabel = nav.returnWidth() >= 36
-                    ? Component.translatable("rsi.monitor.return_to_terminal.short")
-                    : Component.literal("←");
-            trackAndRegister.accept(new FlatButton(nav.returnX(), y + 9, nav.returnWidth(), 18, returnLabel,
+            trackAndRegister.accept(new FlatButton(nav.returnX(), y + 9, nav.returnWidth(), 18,
+                    Component.translatable("rsi.monitor.return_to_terminal"),
                     b -> callbacks.returnToTerminal().run())
+                    .tool(PlanControlIcon.BACK)
                     .tip(PlanTooltips.action(
                             "rsi.monitor.return_to_terminal",
                             "rsi.monitor.return_to_terminal.body",
@@ -157,6 +157,7 @@ public final class MonitorPanel {
 
         trackAndRegister.accept(new FlatButton(nav.closeX(), y + 9, 18, 18, Component.literal("×"),
                 b -> callbacks.close().run())
+                .tool(PlanControlIcon.CLOSE)
                 .tip(PlanTooltips.action(
                         "rsi.control_center.close.title",
                         "rsi.control_center.close.body",

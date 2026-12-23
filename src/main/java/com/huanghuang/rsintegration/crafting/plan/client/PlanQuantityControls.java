@@ -1,10 +1,35 @@
 package com.huanghuang.rsintegration.crafting.plan.client;
 
+import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
+
+import java.math.BigInteger;
+
 public final class PlanQuantityControls {
     static final int BUTTON_DEBOUNCE_TICKS = 4;
     static final int INPUT_DEBOUNCE_TICKS = 12;
 
     private PlanQuantityControls() {}
+
+    static long estimateMaxCraftable(PlanResponse plan, int limit) {
+        if (plan == null || plan.outcome().incomplete() || plan.executionBlocked()) return 0L;
+        if (plan.materials() == null || plan.materials().isEmpty()) return limit;
+        // 任务按单次提交报价；普通合成按上次预览的整批报价，不跟随尚未发出的输入变化。
+        int quotedRuns = plan.isQuestSubmission() ? 1 : Math.max(1, plan.repeatCount());
+        long max = limit;
+        for (var material : plan.materials().values()) {
+            long needed = material.needed(), available = material.available();
+            if (needed <= 0) continue;
+            if (available <= 0) return 0L;
+            if (available <= Long.MAX_VALUE / quotedRuns) {
+                max = Math.min(max, available * quotedRuns / needed);
+            } else {
+                max = BigInteger.valueOf(available).multiply(BigInteger.valueOf(quotedRuns))
+                        .divide(BigInteger.valueOf(needed)).min(BigInteger.valueOf(max)).longValue();
+            }
+            if (max == 0) return 0L;
+        }
+        return max;
+    }
 
     static long applyOffset(int current, int offset) {
         if (offset == 0) return 1L;

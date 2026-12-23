@@ -31,7 +31,7 @@ public final class MachineHubInputHandler {
 
         // Only handle clicks within the hub panel bounds.
         // Clicks outside (e.g. grid interaction) pass through without closing the hub.
-        if (!MachineHub.isWithinBounds((int) mouseX, (int) mouseY)) {
+        if (!MachineHub.isWithinBounds(mouseX, mouseY)) {
             return false;
         }
 
@@ -43,8 +43,17 @@ public final class MachineHubInputHandler {
             return true;
         }
 
+        if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && MachineHub.clickFilter(mouseX, mouseY)) return true;
+
         // Title bar drag
         if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && MachineHub.tryStartDrag(mouseX, mouseY)) {
+            return true;
+        }
+
+        if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && MachineHub.scroll().beginDrag(
+                MachineHub.scrollTrack(), MachineHub.scroll().thumbHeight(MachineHub.listHeight(), 16), mouseX, mouseY)) {
+            MachineHub.setHoveredIndex(-1);
+            MachineHub.setFavoriteHoveredIndex(-1);
             return true;
         }
 
@@ -59,11 +68,9 @@ public final class MachineHubInputHandler {
         int favoriteIndex = MachineHub.getFavoriteHoveredIndex();
         if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT
                 && favoriteIndex >= 0 && favoriteIndex < MachineHub.getMachines().size()) {
-            // Favorites are currently an RS Grid/side-panel feature. Do not
-            // load that client class on BD-only installations: it has a hard
-            // GridScreen reference and would crash with NoClassDefFoundError.
+            // RS 通过偏好服务同步收藏，单独安装 BD 时仍使用本地收藏。
             if (ModList.get().isLoaded("refinedstorage")) {
-                MachineFavoritesClient.requestToggle(
+                MachinePreferenceClient.requestFavoriteToggle(
                         MachineHub.getMachines().get(favoriteIndex));
             } else {
                 MachineHub.toggleLocalFavorite(MachineHub.getMachines().get(favoriteIndex));
@@ -134,7 +141,7 @@ public final class MachineHubInputHandler {
     public static boolean keyPressed(int keyCode) {
         if (!MachineHub.isVisible()) return false;
 
-        if (keyCode == GLFW.GLFW_KEY_ESCAPE || keyCode == GLFW.GLFW_KEY_E) {
+        if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
             MachineHub.hideImmediate();
             return true;
         }
@@ -176,15 +183,30 @@ public final class MachineHubInputHandler {
      */
     public static boolean mouseScrolled(double mouseX, double mouseY, double delta) {
         if (!MachineHub.isVisible()) return false;
-        if (!MachineHub.isWithinBounds((int) mouseX, (int) mouseY)) return false;
-        int newOffset = MachineHub.getScrollOffset() - (int) delta * 16;
-        if (newOffset < 0) newOffset = 0;
-        MachineHub.setScrollOffset(newOffset);
+        if (!MachineHub.isWithinBounds(mouseX, mouseY)) return false;
+        if (MachineHub.scroll().wheel(delta, MachineHub.ROW_HEIGHT)) {
+            MachineHub.setHoveredIndex(-1);
+            MachineHub.setFavoriteHoveredIndex(-1);
+        }
+        // 列表滚到尽头后也不能让底下的 JEI 或终端接着翻页。
         return true;
+    }
+
+    public static boolean mouseDragged(double mouseX, double mouseY, int button) {
+        if (button != GLFW.GLFW_MOUSE_BUTTON_LEFT || !MachineHub.isVisible()) return false;
+        if (MachineHub.scroll().drag(mouseY)) {
+            MachineHub.setHoveredIndex(-1);
+            MachineHub.setFavoriteHoveredIndex(-1);
+            return true;
+        }
+        if (MachineHub.isDragging()) { MachineHub.updateDrag((int) mouseX, (int) mouseY); return true; }
+        return false;
     }
 
     /** Handle mouse release to end drag. */
     public static boolean mouseReleased(double mouseX, double mouseY, int button) {
+        if (button != GLFW.GLFW_MOUSE_BUTTON_LEFT) return false;
+        if (MachineHub.scroll().endDrag()) return true;
         if (MachineHub.isDragging()) {
             MachineHub.endDrag();
             return true;

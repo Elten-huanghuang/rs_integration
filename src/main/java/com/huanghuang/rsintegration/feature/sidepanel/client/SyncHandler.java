@@ -1,6 +1,9 @@
 package com.huanghuang.rsintegration.feature.sidepanel.client;
 import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelOperationResultPacket;
 import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelSyncPacket;
+import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelRequestPacket;
+import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelDeltaPacket;
+import com.huanghuang.rsintegration.feature.sidepanel.SidePanelDeltaBuffer;
 import com.huanghuang.rsintegration.feature.sidepanel.model.PanelStack;
 
 import org.apache.logging.log4j.LogManager;
@@ -23,8 +26,11 @@ public final class SyncHandler {
     private static final long CHUNK_EXPIRY_MS = 5_000;
     private static long appliedGeneration = -1L;
     private static long assemblingGeneration = -1L;
+    private static final int MAX_BUFFERED_DELTA_SLOTS = 1024;
+    private static final SidePanelDeltaBuffer assemblingDeltas = new SidePanelDeltaBuffer();
 
-    public static void onSyncReceived(RSSidePanelSyncPacket packet) {        if (packet.generation > 0 && packet.generation < Math.max(appliedGeneration, assemblingGeneration)) return;
+    public static void onSyncReceived(RSSidePanelSyncPacket packet) {
+        if (packet.generation > 0 && packet.generation < Math.max(appliedGeneration, assemblingGeneration)) return;
         if (packet.isChunked()) {
             handleChunked(packet);
             return;
@@ -46,6 +52,7 @@ public final class SyncHandler {
         expectedChunks = 0;
         assemblingGeneration = -1L;
         lastChunkTime = 0;
+        assemblingDeltas.clear();
     }
 
     private static void handleChunked(RSSidePanelSyncPacket packet) {
@@ -55,6 +62,7 @@ public final class SyncHandler {
             chunkAccum.clear();
             expectedChunks = 0;
             assemblingGeneration = -1L;
+            assemblingDeltas.clear();
         }
         lastChunkTime = now;
 
@@ -62,6 +70,7 @@ public final class SyncHandler {
         if (assemblingGeneration != packet.generation || expectedChunks == 0) {
             if (packet.generation > 0 && packet.generation < appliedGeneration) return;
             chunkAccum.clear();
+            assemblingDeltas.clear();
             expectedChunks = packet.totalChunks;
             assemblingGeneration = packet.generation;
         }
@@ -92,9 +101,12 @@ public final class SyncHandler {
                     chunkAccum.get(0).totalSlotCount,
                     chunkAccum.get(0).networkAvailable,
                     chunkAccum.get(0).networkName);
+            for (RSSidePanelDeltaPacket.Entry delta : assemblingDeltas.drain()) applyDelta(delta);
+            boolean refreshAfterOverflow = assemblingDeltas.takeOverflowed();
             if (assemblingGeneration > 0) appliedGeneration = assemblingGeneration;
 
             clearAssembly();
+            if (refreshAfterOverflow) RSSidePanelRequestPacket.sendRequestSync();
         }
     }
 
@@ -117,11 +129,21 @@ public final class SyncHandler {
 
     }
 
-    public static void onDeltaReceived(UUID id, ItemStack stack, long timestamp, boolean craftable) {        SidePanelState.dataModel.applyDelta(id, stack, timestamp, craftable,
+    public static void onDeltaReceived(RSSidePanelDeltaPacket.Entry entry) {
+        if (expectedChunks > 0) {
+            assemblingDeltas.offer(entry, MAX_BUFFERED_DELTA_SLOTS);
+        } else {
+            applyDelta(entry);
+        }
+    }
+
+    private static void applyDelta(RSSidePanelDeltaPacket.Entry entry) {
+        SidePanelState.dataModel.applyDelta(entry.stackId, entry.stack, entry.timestamp, entry.craftable,
                 RSIntegrationConfig.RS_SIDE_PANEL_MAX_SLOTS.get(), System.currentTimeMillis());
     }
 
-    public static void onOperationResult(RSSidePanelOperationResultPacket packet) {        long opId = packet.operationId();
+    public static void onOperationResult(RSSidePanelOperationResultPacket packet) {
+        long opId = packet.operationId();
         UUID trackedStackId = SidePanelState.dataModel.acknowledge(opId);
 
         if (!packet.success()) {
@@ -140,3 +162,4 @@ public final class SyncHandler {
         }
     }
 }
+

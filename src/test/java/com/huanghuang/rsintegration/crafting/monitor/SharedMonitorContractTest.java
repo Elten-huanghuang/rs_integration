@@ -5,6 +5,8 @@ import com.huanghuang.rsintegration.client.gui.style.ScrollBarStyle;
 import com.huanghuang.rsintegration.config.CraftingUiColors;
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
+import com.huanghuang.rsintegration.crafting.ui.PlanGraphics;
+import com.huanghuang.rsintegration.crafting.ui.PlanControlIcon;
 import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
 import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftMaterialView;
 import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftOutputProgress;
@@ -112,19 +114,74 @@ class SharedMonitorContractTest extends BootstrapTest {
             games.when(Minecraft::getInstance).thenReturn(minecraft);
             themes.when(CraftingUiTheme::current).thenReturn(CraftingUiTheme.QUARTZ);
             var nav = ControlCenterChrome.layoutHeaderNav(40, 12, 580);
-            var graphics = mock(GuiGraphics.class);
             int x = nav.tabX(1), y = nav.tabY(), right = x + nav.tabW();
             var tab = new ControlCenterChrome.NavTabButton(x, y, nav.tabW(), 20, Component.literal("Monitor"),
                     true, () -> 1, null, button -> {});
 
-            ControlCenterChrome.drawHeaderNav(graphics, nav, 12, true);
-            tab.render(graphics, -1, -1, 0);
+            // 原生监控与缩放工作区必须绘制同一套凹槽和直角页签。
+            for (GuiGraphics graphics : List.of(mock(GuiGraphics.class), mock(PlanGraphics.class))) {
+                ControlCenterChrome.drawHeaderNav(graphics, nav, 12, true);
+                tab.render(graphics, -1, -1, 0);
 
-            verify(graphics).fill(nav.wellX(), nav.wellY(), nav.wellX() + nav.wellW(), nav.wellY() + 1,
-                    PlanUiDraw.darken(Color.BACKGROUND.value(), 0.36f));
-            verify(graphics).fill(x, y, right, y + 1, Color.ACTIVE_BORDER.value());
-            verify(graphics).fill(x + 1, y + 1, right - 1, y + 2, 0x70FFFFFF);
-            verify(graphics).fill(x + 1, y + 18, right - 1, y + 19, 0x28000000);
+                verify(graphics).fill(nav.wellX(), nav.wellY(), nav.wellX() + nav.wellW(), nav.wellY() + 1,
+                        PlanUiDraw.darken(Color.BACKGROUND.value(), 0.36f));
+                verify(graphics).fill(x, y, right, y + 1, Color.ACTIVE_BORDER.value());
+                verify(graphics).fill(x + 1, y + 1, right - 1, y + 2, 0x70FFFFFF);
+                verify(graphics).fill(x + 1, y + 18, right - 1, y + 19, 0x28000000);
+            }
+        }
+    }
+
+    @Test void workspaceHoverStaysInsideTheTabWithoutPaintingAnExtendedUnderline() throws ReflectiveOperationException {
+        var minecraft = minecraftWithFont();
+        try (var games = mockStatic(Minecraft.class);
+             var themes = mockStatic(CraftingUiTheme.class, CALLS_REAL_METHODS)) {
+            games.when(Minecraft::getInstance).thenReturn(minecraft);
+            themes.when(CraftingUiTheme::current).thenReturn(CraftingUiTheme.QUARTZ);
+            var nav = ControlCenterChrome.centerHeader(40, 12, 580);
+            int x = nav.tabX(0), y = nav.tabY(), right = x + nav.tabW();
+            var tab = new ControlCenterChrome.NavTabButton(x, y, nav.tabW(), 20, Component.literal("Plans"),
+                    false, null, null, button -> {});
+            var graphics = mock(PlanGraphics.class);
+
+            tab.render(graphics, x + 1, y + 1, 0);
+
+            verify(graphics).fill(x, y, right, y + 20, PlanUiDraw.withAlpha(Color.HOVER.value(), 0xC8));
+            for (var call : mockingDetails(graphics).getInvocations()) {
+                if (!call.getMethod().getName().equals("fill")) continue;
+                assertTrue((int) call.getArgument(0) >= x);
+                assertTrue((int) call.getArgument(1) >= y);
+                assertTrue((int) call.getArgument(2) <= right);
+                assertTrue((int) call.getArgument(3) <= y + 20);
+            }
+        }
+    }
+
+    @Test void headerToolIconsKeepTheirRenderingAndActionsAcrossThemesAndCanvases() {
+        for (CraftingUiTheme theme : List.of(CraftingUiTheme.CLASSIC, CraftingUiTheme.QUARTZ)) {
+            try (var themes = mockStatic(CraftingUiTheme.class, CALLS_REAL_METHODS)) {
+                themes.when(CraftingUiTheme::current).thenReturn(theme);
+                for (GuiGraphics graphics : List.of(mock(GuiGraphics.class), mock(PlanGraphics.class))) {
+                    var icon = mock(PlanControlIcon.class);
+                    var action = mock(Runnable.class);
+                    var button = new ControlCenterChrome.FlatButton(30, 20, 18, 18,
+                            Component.literal("Return"), pressed -> action.run()).tool(icon);
+
+                    button.render(graphics, -1, -1, 0);
+                    verify(icon).paint(graphics, 39, 29, 11, Color.MUTED.value());
+                    verifyNoInteractions(graphics);
+                    button.onPress();
+                    verify(action).run();
+
+                    button.render(graphics, 31, 21, 0);
+                    verify(icon).paint(graphics, 39, 29, 11, Color.ACCENT.value());
+                    verify(graphics).fill(30, 20, 48, 38, Color.HOVER.value());
+
+                    button.active = false;
+                    button.render(graphics, -1, -1, 0);
+                    verify(icon).paint(graphics, 39, 29, 11, Color.DISABLED.value());
+                }
+            }
         }
     }
 

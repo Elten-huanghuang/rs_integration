@@ -1,0 +1,19 @@
+{
+  "parent": "rs_integration:skip_life",
+  "conditions": [
+    { "type": "forge:mod_loaded", "modid": "yuusha" },
+    { "type": "rs_integration:lovin_active" }
+  ],
+  "display": {
+    "icon": { "item": "rs_integration:lovin_doll", "nbt": "{CustomModelData:71001}" },
+    "title": { "translate": "advancement.rs_integration.doll.lovin.first_grub.title" },
+    "description": { "translate": "advancement.rs_integration.doll.lovin.first_grub.description" },
+    "frame": "goal",
+    "show_toast": true,
+    "announce_to_chat": false,
+    "hidden": true
+  },
+  "criteria": {
+    "unlocked": { "trigger": "minecraft:impossible" }
+  }
+}

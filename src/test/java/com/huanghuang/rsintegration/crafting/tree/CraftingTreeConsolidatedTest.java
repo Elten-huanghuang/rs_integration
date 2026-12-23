@@ -45,6 +45,30 @@ class CraftingTreeConsolidatedTest {
         }
 
         @Test
+        void missingPreviewWithoutGraphKeepsGroupedSlotsAndShortagesAfterRoundTrip() {
+            var eye = new ItemStack(Items.ENDER_EYE);
+            var flower = new ItemStack(Items.CHORUS_FLOWER);
+            var base = new ItemStack(Items.COMPASS);
+            var terminal = new PlanStep(ResourceLocation.parse("test:magnet_upgrade"),
+                    new ItemStack(Items.RECOVERY_COMPASS), 1,
+                    List.of(eye, flower, eye, flower, base, flower, eye, flower, eye));
+            var materials = Map.of(IngredientKey.of(eye), new PlanResponse.Availability(4, 1),
+                    IngredientKey.of(flower), new PlanResponse.Availability(4, 4),
+                    IngredientKey.of(base), new PlanResponse.Availability(1, 0));
+            var response = new PlanResponse(false, "", terminal.output(), List.of(terminal), materials,
+                    List.of(), terminal.recipeId().toString(), List.of(), 1, PlanOutcome.MISSING_INPUTS, List.of());
+            var decoded = PlanResponsePacket.decodePayload(PlanResponsePacket.encodePayload(response, 7)).plan();
+            assertNull(decoded.graph());
+            var tree = PlanTreeModel.from(decoded);
+            assertEquals(3, tree.root.children.size());
+            assertEquals(4, tree.findByKey(IngredientKey.of(eye)).amount);
+            assertEquals(3, tree.findByKey(IngredientKey.of(eye)).missingCount);
+            assertEquals(4, tree.findByKey(IngredientKey.of(flower)).amount);
+            assertEquals(0, tree.findByKey(IngredientKey.of(flower)).missingCount);
+            assertEquals(1, tree.findByKey(IngredientKey.of(base)).missingCount);
+        }
+
+        @Test
         void budgetTraceWithoutSourceDoesNotInventAProducerAfterRoundTrip() {
             var ingot = new ItemStack(Items.IRON_INGOT);
             var producer = new PlanStep(ResourceLocation.parse("test:possible"), ingot, 1, List.of());

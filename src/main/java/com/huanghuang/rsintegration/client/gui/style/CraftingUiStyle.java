@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.client.gui.style;
 
+import com.huanghuang.rsintegration.client.widget.WidgetHighlight;
 import com.huanghuang.rsintegration.config.CraftingUiColors;
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import net.minecraft.client.Minecraft;
@@ -54,7 +55,7 @@ public final class CraftingUiStyle {
 
     public static void panel(GuiGraphics graphics, int x, int y, int width, int height) {
         CraftingUiTheme theme = CraftingUiTheme.current();
-        if (!theme.isGlass()) {
+        if (!theme.isGlass() && !theme.isLightTheme()) {
             graphics.fill(x + 3, y + 4, x + width + 3, y + height + 4, CraftingUiColors.PANEL_SHADOW.argb());
         }
         surface(graphics, x, y, width, height, panel(), border());
@@ -116,12 +117,18 @@ public final class CraftingUiStyle {
             this.primary = primary;
         }
 
+        @Override public boolean isHoveredOrFocused() { return WidgetHighlight.visible(this); }
+
         @Override protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+            if (CraftingUiTheme.current() == CraftingUiTheme.CLASSIC) {
+                super.renderWidget(graphics, mouseX, mouseY, partialTick);
+                return;
+            }
             int fill = !active ? CraftingUiColors.BUTTON_DISABLED.argb()
-                    : primary ? (isHoveredOrFocused() ? CraftingUiColors.BUTTON_PRIMARY_HOVER.argb() : CraftingUiColors.primaryButtonArgb())
-                    : isHoveredOrFocused() ? CraftingUiColors.BUTTON_HOVER.argb() : CraftingUiColors.BUTTON.argb();
+                    : primary ? (WidgetHighlight.visible(this) ? CraftingUiColors.BUTTON_PRIMARY_HOVER.argb() : CraftingUiColors.primaryButtonArgb())
+                    : WidgetHighlight.visible(this) ? CraftingUiColors.BUTTON_HOVER.argb() : CraftingUiColors.BUTTON.argb();
             raised(graphics, getX(), getY(), getWidth(), getHeight(), fill,
-                    active && isHoveredOrFocused() ? accent() : border());
+                    active && WidgetHighlight.visible(this) ? accent() : border());
             var font = Minecraft.getInstance().font;
             String label = fit(font, getMessage().getString(), getWidth() - 10);
             graphics.drawString(font, label, getX() + (getWidth() - font.width(label)) / 2,

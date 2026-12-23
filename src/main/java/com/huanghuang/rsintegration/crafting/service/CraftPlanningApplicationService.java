@@ -1332,7 +1332,7 @@ public final class CraftPlanningApplicationService {
         FrozenPlanAssessment assessment = directTerminalPlan
                 ? FrozenPlanAssessment.FEASIBLE
                 : pureTerminal || dynamicTarget != null || pureSlotTarget
-                ? CraftPlanDecisionRules.assessSearchResult(precomputedPlan)
+                ? CraftPlanDecisionRules.assessSearchResult(precomputedPlan, planningSnapshot.bindingBlockedOutputIds())
                 : CraftPlanDecisionRules.assessFrozenPlan(planningSnapshot, projectedOverrides, demandTree,
                         precomputedPlan);
         if (recipe instanceof CraftingRecipe crafting && CraftTerminalSteps.hasUnfrozenTransform(crafting, indexedTarget)) {
@@ -1363,10 +1363,7 @@ public final class CraftPlanningApplicationService {
                     CraftFailureMessages.purePreviewDiagnostic(precomputedPlan)));
             return;
         }
-        // 中间材料可由玩家补齐。缺料预览保留目标和依赖树，执行仍按原有绑定规则校验。
-        boolean blockedDependencyPreview = assessment == FrozenPlanAssessment.BINDING_BLOCKED_DEPENDENCY
-                && PureRecipePlanner.hasShortage(precomputedPlan);
-        if (!assessment.usable() && !timedOutMissingRoute && !blockedDependencyPreview) {
+        if (!assessment.previewable() && !timedOutMissingRoute) {
             var code = CraftFailureMessages.frozenPlanDiagnostic(assessment, demandTree, precomputedPlan);
             var diagnostic = IntegrationDiagnostic.error(code);
             if (code == IntegrationDiagnosticCode.UNSUPPORTED_RECIPE) {
@@ -1390,7 +1387,8 @@ public final class CraftPlanningApplicationService {
         DirectMaterialAllocator.Result directRecursiveAllocation = !pureTerminal && dynamicTarget == null && !slotTarget && !cuttingBoard && effectiveOverrides.isEmpty()
                 ? DirectMaterialAllocator.allocateScaled(recursiveRecipeSpecs, available)
                 : new DirectMaterialAllocator.Result(false, List.of(), -1, 0);
-        boolean directRecursiveTerminalPlan = !pureTerminal && dynamicTarget == null && !slotTarget && !targetHasInputTransitions
+        boolean bindingBlocked = assessment == FrozenPlanAssessment.BINDING_BLOCKED_DEPENDENCY;
+        boolean directRecursiveTerminalPlan = !bindingBlocked && !pureTerminal && dynamicTarget == null && !slotTarget && !targetHasInputTransitions
                 && CraftIngredientPlanMath.useDirectTerminalPlan(
                 directRecursiveAllocation, recursiveRecipeSpecs, planTargetOutput);
 
@@ -1649,8 +1647,10 @@ public final class CraftPlanningApplicationService {
             List<String> alternativeModTypes = new ArrayList<>();
             ResolutionStep rs = mergedRs;
             if (rs != null && !rs.alternativeIds().isEmpty()) {
+                ResourceLocation preference = PlanningPreferences.preferenceKey(output);
                 for (int i = 0; i < rs.alternativeIds().size(); i++) {
                     ResourceLocation altId = rs.alternativeIds().get(i);
+                    if (ForcedRecipeGraphProjector.selectableNode(planningSnapshot.recipeGraph(), altId, preference) == null) continue;
                     String altMod = i < rs.alternativeModTypes().size()
                             ? rs.alternativeModTypes().get(i)
                             : rs.modType().id();
@@ -1749,7 +1749,7 @@ public final class CraftPlanningApplicationService {
         if (timedOutMissingRoute) {
             modWarnings.add(Component.translatable("rsi.plan.failure.complexity_limit"));
         }
-        boolean blockingPrerequisiteFailure = false;
+        boolean blockingPrerequisiteFailure = bindingBlocked;
         // 标签候选没有库存时，目标卡优先显示计划实际生产的材料。
         Set<Item> plannedOutputs = new HashSet<>();
         for (PlanStep s : steps) {
@@ -1967,7 +1967,7 @@ public final class CraftPlanningApplicationService {
         }
         if (displayGraph != null) {
             planGraphView = CraftDisplayMaterials.attachMaterialRecipeOptions(
-                    planGraphView, recipeIndex, player.serverLevel().registryAccess(),
+                    planGraphView, planningSnapshot.recipeGraph(), recipeIndex, player.serverLevel().registryAccess(),
                     (candidate, type) -> CraftMachineBindingSupport.isRecipeAvailableForPlanning(
                             player, candidate)
                             && (CraftExecutionPolicy.isSmithingRecipe(candidate)
@@ -2060,7 +2060,7 @@ public final class CraftPlanningApplicationService {
         boolean missingExecutionMachineType = requiresExecutionBinding && recipeModType != null
                 && !boundMachineTypes.contains(recipeModType.id());
         // 缺少机器绑定时可以预览，但不能确认执行。
-        if (missingExecutionBinding) feasible = false;
+        if (missingExecutionBinding || bindingBlocked) feasible = false;
 
         if (RsiCore.LOGGER.isDebugEnabled()) {
             long shortageCount = materials.values().stream().filter(a -> a.missingCount() > 0).count();
@@ -2088,16 +2088,9 @@ public final class CraftPlanningApplicationService {
         boolean nbtMismatch = false;
         if (!feasible) {
             nbtMismatch = CraftPlanDecisionRules.hasNbtMismatch(materials, itemAvailable);
-            boolean bindingBlocked = responsePurePlan != null
-                    && CraftPlanDecisionRules.allMissingRequireBlockedOutput(
-                            responsePurePlan.missing(),
-                    planningSnapshot.bindingBlockedOutputIds());
             if (allExecutionMachinesLeased) {
                 modWarnings.add(Component.translatable(
                         "rsi.plan.failure.machines_leased"));
-            } else if (bindingBlocked && !blockedDependencyPreview) {
-                modWarnings.add(Component.translatable(
-                        "rsi.plan.failure.no_bound_machine"));
             } else if (CraftPlanDecisionRules.hasCyclicPureFailure(responsePurePlan)) {
                 PureRecipePlanner.CycleTrace cycleTrace = responsePurePlan.cycleTrace();
                 Component cycleWarning = buildCycleWarning(cycleTrace);
@@ -2118,8 +2111,8 @@ public final class CraftPlanningApplicationService {
             } else if (nbtMismatch) {
                 modWarnings.add(Component.translatable(
                         "rsi.plan.failure.nbt_mismatch"));
-            } else if (!dedupedMissing.isEmpty() || materials.values().stream()
-                    .anyMatch(a -> a.missingCount() > 0)) {
+            } else if (!bindingBlocked && (!dedupedMissing.isEmpty() || materials.values().stream()
+                    .anyMatch(a -> a.missingCount() > 0))) {
                 modWarnings.add(Component.translatable(
                         "rsi.plan.failure.missing_materials"));
             } else if (missingExecutionBinding || missingExecutionMachineType) {
@@ -2145,6 +2138,9 @@ public final class CraftPlanningApplicationService {
         }
         List<MachineCandidateView> machineCandidates =
                 prerequisiteResult.machineCandidates();
+        if (machineCandidates.isEmpty() && requiresExecutionBinding && recipeModType != null) {
+            machineCandidates = machineAvailability.previewCandidates(player, recipeModType);
+        }
         boolean noReadyMachine = prerequisiteResult.noReadyMachine();
 
         boolean materialShortage = coolerFuelShortage || !dedupedMissing.isEmpty()
@@ -2160,17 +2156,14 @@ public final class CraftPlanningApplicationService {
                         noReadyMachine, cyclicPureFailure, nbtMismatch,
                         materialShortage, blockingPrerequisiteFailure);
         PlanOutcome outcome = outcomeResolution.outcome();
-        if (outcomeResolution.diagnostic() != null) {
+        if (outcomeResolution.diagnostic() != null
+                && !(bindingBlocked && outcomeResolution.diagnostic() == IntegrationDiagnosticCode.MISSING_MATERIALS)) {
             diagnostics.add(IntegrationDiagnostic.error(
                     outcomeResolution.diagnostic()));
         }
-        if (materialShortage && blockedDependencyPreview) {
-            var material = CraftPlanDecisionRules.firstBlockedMissingMaterial(
-                    precomputedPlan.missing(), planningSnapshot.bindingBlockedOutputIds());
-            if (material != null) {
-                diagnostics.add(IntegrationDiagnostic.bindingBlockedDependency(
-                        material.itemId(), planningSnapshot.blockedMachines().get(material)));
-            }
+        if (bindingBlocked) {
+            diagnostics.addAll(CraftPlanDecisionRules.blockedDependencyDiagnostics(
+                    precomputedPlan.missing(), planningSnapshot.blockedMachines()));
         }
         if (materialShortage && routedPlan != null && responsePurePlan != null) {
             var coverage = routedPlan.coverage();

@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.client.gui.style;
 
+import com.huanghuang.rsintegration.client.widget.WidgetHighlight;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
@@ -19,7 +20,7 @@ public final class ListScrollBar extends AbstractWidget {
     }
     @Override public void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         ScrollBarStyle.render(graphics, getX(), getY(), width, height, state.offset(), state.maximum(),
-                isHoveredOrFocused() || dragging);
+                WidgetHighlight.visible(this) || dragging);
     }
     @Override public boolean mouseClicked(double mouseX, double mouseY, int button) {
         return state.maximum() > 0 && super.mouseClicked(mouseX, mouseY, button);

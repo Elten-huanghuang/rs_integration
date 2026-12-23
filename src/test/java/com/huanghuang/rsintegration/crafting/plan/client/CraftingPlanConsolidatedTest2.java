@@ -156,7 +156,7 @@ class CraftingPlanConsolidatedTest2 {
         void clicksOnlyReturnTheNodeWhenTheGestureRemainsAClick() {
             assertTrue(gesture.begin(20, 30, GLFW.GLFW_MOUSE_BUTTON_RIGHT, node));
             assertTrue(gesture.captures(GLFW.GLFW_MOUSE_BUTTON_RIGHT));
-            assertNull(gesture.release(20, 30, GLFW.GLFW_MOUSE_BUTTON_RIGHT, node));
+            assertSame(node, gesture.release(20, 30, GLFW.GLFW_MOUSE_BUTTON_RIGHT, node));
             assertFalse(gesture.captures(GLFW.GLFW_MOUSE_BUTTON_RIGHT));
 
             assertTrue(gesture.begin(20, 30, GLFW.GLFW_MOUSE_BUTTON_MIDDLE, node));
@@ -183,7 +183,7 @@ class CraftingPlanConsolidatedTest2 {
                     gesture.drag(25, 30, GLFW.GLFW_MOUSE_BUTTON_RIGHT));
             assertEquals(new PlanTreeMouseGesture.PanDelta(3, -2),
                     gesture.drag(28, 28, GLFW.GLFW_MOUSE_BUTTON_RIGHT));
-            gesture.cancel();
+            assertNull(gesture.release(20, 30, GLFW.GLFW_MOUSE_BUTTON_RIGHT, node));
 
             gesture.begin(20, 30, GLFW.GLFW_MOUSE_BUTTON_MIDDLE, node);
             assertEquals(new PlanTreeMouseGesture.PanDelta(3, 3),

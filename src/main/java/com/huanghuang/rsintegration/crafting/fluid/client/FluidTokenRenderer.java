@@ -33,6 +33,22 @@ public final class FluidTokenRenderer {
         }
     }
 
+    public static void render(GuiGraphics graphics, ItemStack stack, int x, int y, int size) {
+        if (size == 16) {
+            render(graphics, stack, x, y);
+            return;
+        }
+        var pose = graphics.pose();
+        pose.pushPose();
+        try {
+            pose.translate(x, y, 0);
+            pose.scale(size / 16f, size / 16f, 1f);
+            render(graphics, stack, 0, 0);
+        } finally {
+            pose.popPose();
+        }
+    }
+
     private static void renderForgeIcon(GuiGraphics graphics, ItemStack stack, int x, int y) {
         var fluid = FluidTokenItem.fluid(stack);
         if (fluid.isEmpty()) return;

@@ -1574,7 +1574,9 @@ public final class PureRecipePlanner {
                     raw = new ArrayList<>(raw);
                     raw.removeIf(recipe -> !ft.accepts(recipe.output()));
                 }
-                producers = preferNonCyclicCandidates(raw);
+                RecipeNode consumer = !rest.isEmpty() && rest.head() instanceof CompleteRecipeTask parent
+                        && task instanceof DemandTask demand && parent.node() == demand.consumer() ? parent.recipe() : null;
+                producers = preferNonCyclicCandidates(raw, consumer);
                 if (producers.size() < raw.size()) {
                     cycleBlocked = true;
                     if (cycleTarget == null) {
@@ -2819,13 +2821,15 @@ public final class PureRecipePlanner {
          * 不直接禁用反向转换，因为它也可能是有净增益的合法放大链，
          * 例如 1 shard -> 1 cluster -> 2 shard。
          */
-        private List<RecipeNode> preferNonCyclicCandidates(List<RecipeNode> candidates) {
+        private List<RecipeNode> preferNonCyclicCandidates(List<RecipeNode> candidates, @Nullable RecipeNode consumer) {
             if (candidates.isEmpty()) return candidates;
             List<RecipeNode> forward = new ArrayList<>(candidates.size());
             List<RecipeNode> reverse = new ArrayList<>(0);
             for (RecipeNode candidate : candidates) {
                 if (terminalReverse != null && terminalReverse.rejects(candidate, this::checkBudget)) continue;
                 CandidateCycleRelation relation = cycleRelation(candidate, resolving);
+                if (consumer != null && relation.consumesOnlyAncestor()
+                        && TerminalReverseRecipePolicy.reverses(candidate, consumer, this::checkBudget)) continue;
                 if (isZeroGainResolvingCycle(candidate, relation.ancestorInputs())) continue;
                 (relation.consumesOnlyAncestor() ? reverse : forward).add(candidate);
             }
@@ -3589,7 +3593,7 @@ public final class PureRecipePlanner {
             for (IngredientRef root : roots) {
                 budgetCheck.run();
                 List<PreviewDemand> branch = new ArrayList<>();
-                expand(root, branch);
+                expand(root, branch, null);
                 rootDemands.addAll(branch);
                 finishedRoots++;
             }
@@ -3620,7 +3624,7 @@ public final class PureRecipePlanner {
             return remaining;
         }
 
-        private boolean expand(IngredientRef ingredient, List<PreviewDemand> demands) {
+        private boolean expand(IngredientRef ingredient, List<PreviewDemand> demands, @Nullable RecipeNode consumer) {
             budgetCheck.run();
             long remaining = consumeAvailable(ingredient, demands);
             remaining = consumeQuoted(ingredient, remaining, demands);
@@ -3636,7 +3640,7 @@ public final class PureRecipePlanner {
                 return false;
             }
 
-            List<PartialChoice> choices = choicesFor(ingredient, remaining);
+            List<PartialChoice> choices = choicesFor(ingredient, remaining, consumer);
             if (isRestockDemand(ingredient)) return expandStockedBatches(ingredient, remaining, choices, demands);
             for (PartialChoice choice : choices) {
                 if (visiting.contains(choice.output())) continue;
@@ -3665,7 +3669,7 @@ public final class PureRecipePlanner {
                 List<PreviewDemand> children = new ArrayList<>();
                 try {
                     for (IngredientRef input : scaledInputs) {
-                        if (!expand(input, children)) covered = false;
+                        if (!expand(input, children, recipe)) covered = false;
                     }
                 } finally {
                     visiting.remove(choice.output());
@@ -3713,8 +3717,10 @@ public final class PureRecipePlanner {
                 if (visiting.contains(choice.output()) || !recipe.output().equals(choice.output())
                         || RecoveryRoutePolicy.classify(recipe) == RecoveryRoutePolicy.EQUIPMENT_RECOVERY
                         || recipe.dynamicIdentityTargetable() || recipe.hasFluidOutputs() || !recipe.magicCosts().isEmpty()
-                        || recipe.guaranteedOutputs().size() != 1 || recipe.inputs().size() != 1) continue;
-                var input = recipe.inputs().get(0);
+                        || recipe.guaranteedOutputs().size() != 1) continue;
+                var ports = normalizedInputs(recipe);
+                if (ports.size() != 1) continue;
+                var input = ports.get(0);
                 if (input.role() != DemandRole.CONSUMED || input.alternatives().size() != 1
                         || input.alternatives().get(0).itemId().equals(choice.output().itemId())
                         || ForcedRecipeGraphProjector.forcedRecipeFor(input.alternatives().get(0), forcedRecipes) != null) continue;
@@ -3844,7 +3850,7 @@ public final class PureRecipePlanner {
                     .add(material);
         }
 
-        private List<PartialChoice> choicesFor(IngredientRef ingredient, long remaining) {
+        private List<PartialChoice> choicesFor(IngredientRef ingredient, long remaining, @Nullable RecipeNode consumer) {
             List<PartialChoice> choices = new ArrayList<>();
             Map<RecipeNode, Boolean> zeroGainCycles = new HashMap<>();
             for (int i = 0; i < ingredient.alternatives().size(); i++) {
@@ -3864,6 +3870,7 @@ public final class PureRecipePlanner {
                 }
                 for (RecipeNode recipe : candidates) {
                     budgetCheck.run();
+                    if (consumer != null && TerminalReverseRecipePolicy.reverses(recipe, consumer, budgetCheck)) continue;
                     if (zeroGainCycles.computeIfAbsent(recipe,
                             this::isZeroGainVisitingCycle)) continue;
                     choices.add(new PartialChoice(alternative, recipe));
@@ -3879,6 +3886,9 @@ public final class PureRecipePlanner {
                             (PartialChoice choice) -> coverage.computeIfAbsent(choice.recipe(),
                                     recipe -> inputStockCoverage(recipe, remaining)))
                     .reversed()
+                    // 同样缺料时优先提示可直接补货的原料，避免按配方名选中装备回收。
+                    .thenComparingInt(choice -> choice.recipe().inputs().size() == 1
+                            && isRestockDemand(choice.recipe().inputs().get(0)) ? 0 : 1)
                     .thenComparing(choice -> choice.recipe().recipeId().toString())));
             return choices;
         }

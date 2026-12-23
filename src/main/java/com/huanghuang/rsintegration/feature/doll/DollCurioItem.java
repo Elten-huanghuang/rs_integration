@@ -3,12 +3,14 @@ package com.huanghuang.rsintegration.feature.doll;
 import com.google.common.collect.HashMultimap;
 import com.google.common.collect.Multimap;
 import com.huanghuang.rsintegration.core.RsiItems;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent;
@@ -16,7 +18,9 @@ import net.minecraftforge.items.IItemHandler;
 import top.theillusivec4.curios.api.CuriosApi;
 import top.theillusivec4.curios.api.SlotContext;
 import top.theillusivec4.curios.api.type.capability.ICurioItem;
+import top.theillusivec4.curios.api.type.inventory.ICurioStacksHandler;
 
+import java.util.List;
 import java.util.UUID;
 
 /** 玩偶共用额外头饰槽和同款唯一佩戴规则，专属能力按物品判定。 */
@@ -31,6 +35,7 @@ public final class DollCurioItem implements ICurioItem {
         event.enqueueWork(() -> {
             CuriosApi.registerCurio(RsiItems.HUANG_LOVE_DOLL.get(), new DollCurioItem());
             CuriosApi.registerCurio(RsiItems.KK_DOLL.get(), new DollCurioItem());
+            CuriosApi.registerCurio(RsiItems.LOVIN_DOLL.get(), new DollCurioItem());
         });
     }
 
@@ -38,18 +43,74 @@ public final class DollCurioItem implements ICurioItem {
         return !wornDoll(entity).isEmpty();
     }
 
+    // Lovin 的 Alt 段已经使用本服的实际状态说明栏位和佩戴效果，关闭联动时也不应出现栏位引导。
+    @Override
+    public List<Component> getSlotsTooltip(List<Component> tooltip, ItemStack stack) {
+        return stack.is(RsiItems.LOVIN_DOLL.get()) ? List.of() : ICurioItem.super.getSlotsTooltip(tooltip, stack);
+    }
+
+    @Override
+    public List<Component> getAttributesTooltip(List<Component> tooltip, ItemStack stack) {
+        return stack.is(RsiItems.LOVIN_DOLL.get()) ? List.of() : ICurioItem.super.getAttributesTooltip(tooltip, stack);
+    }
+
     static ItemStack wornDoll(LivingEntity entity) {
+        return functionalHead(entity, RsiItems.HUANG_LOVE_DOLL.get());
+    }
+
+    public static boolean wearingLovin(LivingEntity entity) {
+        return !functionalHead(entity, RsiItems.LOVIN_DOLL.get()).isEmpty();
+    }
+
+    private static ItemStack functionalHead(LivingEntity entity, Item item) {
         return CuriosApi.getCuriosInventory(entity).resolve()
                 .map(inventory -> inventory.getCurios().get(HEAD_SLOT))
                 .map(slot -> {
                     IItemHandler stacks = slot.getStacks();
                     for (int index = 0; index < stacks.getSlots(); index++) {
                         ItemStack stack = stacks.getStackInSlot(index);
-                        if (stack.is(RsiItems.HUANG_LOVE_DOLL.get())) return stack;
+                        if (stack.is(item)) return stack;
                     }
                     return ItemStack.EMPTY;
                 })
                 .orElse(ItemStack.EMPTY);
+    }
+
+    public static ItemStack visibleHead(ICurioStacksHandler head, int index) {
+        ItemStack cosmetic = head.getCosmeticStacks().getStackInSlot(index);
+        if (!cosmetic.isEmpty()) return cosmetic;
+        var renders = head.getRenders();
+        return index < renders.size() && renders.get(index)
+                ? head.getStacks().getStackInSlot(index) : ItemStack.EMPTY;
+    }
+
+    public static boolean lovinFirst(LivingEntity entity) {
+        var head = CuriosApi.getCuriosInventory(entity).resolve()
+                .map(inventory -> inventory.getCurios().get(HEAD_SLOT)).orElse(null);
+        if (head == null) return false;
+        for (int i = 0; i < head.getStacks().getSlots(); i++) {
+            ItemStack visible = visibleHead(head, i);
+            if (visible.is(RsiItems.LOVIN_DOLL.get())) return true;
+            if (visible.is(RsiItems.HUANG_LOVE_DOLL.get())) return false;
+        }
+        return false;
+    }
+
+    /** 重载不会触发换装，用 Curios 原槽 UUID 核对已穿戴的 Lovin。 */
+    public static void refreshLovinSlot(ServerPlayer player) {
+        var head = CuriosApi.getCuriosInventory(player).resolve()
+                .map(inventory -> inventory.getCurios().get(HEAD_SLOT)).orElse(null);
+        if (head == null) return;
+        for (int i = 0; i < head.getStacks().getSlots(); i++) {
+            if (!head.getStacks().getStackInSlot(i).is(RsiItems.LOVIN_DOLL.get())) continue;
+            UUID uuid = CuriosApi.getSlotUuid(new SlotContext(HEAD_SLOT, player, i, false, true));
+            if (!LovinGate.active()) {
+                head.removeModifier(uuid);
+            } else if (!head.getModifiers().containsKey(uuid)) {
+                head.addTransientModifier(new AttributeModifier(uuid, HEAD_SLOT, 1D, AttributeModifier.Operation.ADDITION));
+            }
+            return;
+        }
     }
 
     private static boolean isFunctionalHead(SlotContext slot) {
@@ -86,6 +147,7 @@ public final class DollCurioItem implements ICurioItem {
 
     @Override
     public boolean canEquip(SlotContext slot, ItemStack stack) {
+        if (stack.is(RsiItems.LOVIN_DOLL.get()) && !LovinGate.active(slot.entity())) return false;
         // 功能栏与外观栏共用唯一性限制，改名或换槽也不能重复佩戴。
         return CuriosApi.getCuriosInventory(slot.entity()).resolve()
                 .map(inventory -> inventory.getCurios().entrySet().stream()
@@ -114,7 +176,8 @@ public final class DollCurioItem implements ICurioItem {
     @Override
     public Multimap<Attribute, AttributeModifier> getAttributeModifiers(SlotContext slot, UUID uuid, ItemStack stack) {
         Multimap<Attribute, AttributeModifier> modifiers = HashMultimap.create();
-        if (isFunctionalHead(slot)) {
+        if (isFunctionalHead(slot) && (!stack.is(RsiItems.LOVIN_DOLL.get())
+                || (slot.entity() != null && LovinGate.active(slot.entity())))) {
             CuriosApi.addSlotModifier(modifiers, HEAD_SLOT, uuid, 1.0D, AttributeModifier.Operation.ADDITION);
         }
         return modifiers;

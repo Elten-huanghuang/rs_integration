@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration;
 
 import com.huanghuang.rsintegration.api.RSIIntegrationServices;
+import com.huanghuang.rsintegration.feature.machinebinding.NearbyBindingResultPacket;
 import com.huanghuang.rsintegration.client.storage.StorageClientBootstrap;
 import com.huanghuang.rsintegration.client.transfer.ContainerTransferClient;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
@@ -581,6 +582,7 @@ public final class RSIntegrationMod {
             RSOptionalBootstrap.registerSidePanelCommon();
         }
         NearbyBindingRequestPacket.register();
+        NearbyBindingResultPacket.register();
         ExplicitMachineBindingPacket.register();
         MachineRenamePacket.register();
         if (hasStorageMod()) {

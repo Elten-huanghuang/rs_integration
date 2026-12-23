@@ -31,6 +31,7 @@ public final class RsiItems {
     private static volatile Supplier<? extends Item> infinityLavaDiskFactory = missing("infinity_lava_disk");
     private static volatile Supplier<? extends Item> huangLoveDollFactory = missing("huang_love_doll");
     private static volatile Supplier<? extends Item> kkDollFactory = missing("kk_doll");
+    private static volatile Supplier<? extends Item> lovinDollFactory = missing("lovin_doll");
     private static volatile Supplier<? extends MenuType<?>> resonanceBackpackFactory = missing("resonance_backpack");
 
     public static RegistryObject<Item> RESONANCE_STORAGE_DISK;
@@ -59,6 +60,8 @@ public final class RsiItems {
             ITEMS.register("huang_love_doll", () -> huangLoveDollFactory.get());
     public static final RegistryObject<Item> KK_DOLL =
             ITEMS.register("kk_doll", () -> kkDollFactory.get());
+    public static final RegistryObject<Item> LOVIN_DOLL =
+            ITEMS.register("lovin_doll", () -> lovinDollFactory.get());
     public static final RegistryObject<MenuType<?>> RESONANCE_BACKPACK =
             MENUS.register("resonance_backpack", () -> resonanceBackpackFactory.get());
 
@@ -81,6 +84,7 @@ public final class RsiItems {
             Supplier<? extends Item> infinityLavaDisk,
             Supplier<? extends Item> huangLoveDoll,
             Supplier<? extends Item> kkDoll,
+            Supplier<? extends Item> lovinDoll,
             Supplier<? extends MenuType<?>> resonanceBackpack,
             RegistryObject<CreativeModeTab> rsiTab) {
         alchemistInkFactory = Objects.requireNonNull(alchemistInk);
@@ -91,6 +95,7 @@ public final class RsiItems {
         infinityLavaDiskFactory = Objects.requireNonNull(infinityLavaDisk);
         huangLoveDollFactory = Objects.requireNonNull(huangLoveDoll);
         kkDollFactory = Objects.requireNonNull(kkDoll);
+        lovinDollFactory = Objects.requireNonNull(lovinDoll);
         resonanceBackpackFactory = Objects.requireNonNull(resonanceBackpack);
         RSI_TAB = Objects.requireNonNull(rsiTab);
     }

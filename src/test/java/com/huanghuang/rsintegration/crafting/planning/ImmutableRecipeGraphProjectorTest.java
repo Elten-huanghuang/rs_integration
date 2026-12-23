@@ -7,6 +7,7 @@ import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.*;
+import com.huanghuang.rsintegration.crafting.service.PreviewBindingCapture;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
@@ -226,6 +227,46 @@ class ImmutableRecipeGraphProjectorTest extends BootstrapTest {
     }
 
     @Nested class SlicedDependencies {
+        @Test void completedSlowBindingChecksYieldWithoutDiscardingThePreview() {
+            var output = testMat("binding_output");
+            var available = new RecipeNode(id("available"), output, 1, List.of());
+            var unbound = new RecipeNode(id("unbound"), output, 1, List.of());
+            var disabled = new RecipeNode(id("disabled"), output, 1, List.of());
+            var graph = new ImmutableRecipeGraph(Map.of(output, List.of(available, unbound, disabled)));
+            var time = new AtomicLong();
+            var budget = new DynamicTargetRecipeProvider.CaptureBudget(time::get);
+            budget.allowSlicing();
+            var calls = new HashMap<ResourceLocation, Integer>();
+            var capture = new PreviewBindingCapture(graph, node -> {
+                calls.merge(node.recipeId(), 1, Integer::sum);
+                time.addAndGet(150_000_000L);
+                return node != disabled;
+            }, node -> node != unbound);
+
+            for (int slice = 0; slice < 3; slice++) {
+                long started = time.get();
+                assertFalse(capture.advance(() -> time.get() - started < 8_000_000L, budget));
+                assertEquals(slice + 1, calls.size(), "慢绑定检查完成后应让出时间片");
+                assertThrows(IllegalStateException.class, capture::result);
+                time.addAndGet(500_000_000L);
+            }
+            assertTrue(capture.advance(() -> true, budget));
+            assertEquals(List.of(available), capture.result().graph().recipesByOutput().get(output));
+            assertTrue(calls.values().stream().allMatch(count -> count == 1), "跨 tick 不重复绑定检查");
+        }
+
+        @Test void synchronousBindingChecksStillRespectTheTotalDeadline() {
+            var output = testMat("sync_binding_output");
+            var node = new RecipeNode(id("sync_binding"), output, 1, List.of());
+            var time = new AtomicLong();
+            var budget = new DynamicTargetRecipeProvider.CaptureBudget(time::get);
+            var capture = new PreviewBindingCapture(new ImmutableRecipeGraph(Map.of(output, List.of(node))),
+                    candidate -> { time.set(100_000_000L); return true; }, candidate -> true);
+
+            assertTrue(assertThrows(DynamicTargetRecipeProvider.FreezeLimit.class,
+                    () -> capture.advance(() -> true, budget)).getMessage().contains("主线程耗时"));
+        }
+
         @Test void resumesWideDependenciesWithoutRepeatingDynamicCallbacksOrLosingVariants() {
             MaterialRef out = testMat("terminal"), comp = testMat("component"), compVar = new MaterialRef(comp.itemId(), "{variant:1}"),
                     raw = testMat("stock_component"), side = testMat("side");

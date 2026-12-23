@@ -424,6 +424,29 @@ class PurePlanGraphAdapterTest extends BootstrapTest {
         assertTrue(cache.peekForExecution(k).terminalEmbedded());
     }
 
+    @Test void fourItemAltarInputCannotMixFuelButMayChangeFuelBetweenBatches() {
+        var target = rec("spirit_infusion_fuel", Items.DIAMOND, 4,
+                new IngredientRef(List.of(mat(Items.COAL), mat(Items.CHARCOAL)), 4, NbtMatchMode.ANY)
+                        .withSlotBinding(MachineSlotBinding.SHARED_BUFFER));
+        var insufficient = Map.of(key(Items.COAL), 2L, key(Items.CHARCOAL), 2L);
+        var rejected = AsyncPurePlanningService.resolveInScope(graph(target),
+                ImmutableRecipeGraphProjector.projectAvailability(insufficient), target, 1,
+                30, 20000, 8192, Long.MAX_VALUE, Map.of(), PlanningPreferences.empty());
+        assertFalse(rejected.feasible());
+        var stock = Map.of(key(Items.COAL), 4L, key(Items.CHARCOAL), 4L);
+        var accepted = AsyncPurePlanningService.resolveInScope(graph(target),
+                ImmutableRecipeGraphProjector.projectAvailability(stock), target, 2,
+                30, 20000, 8192, Long.MAX_VALUE, Map.of(), PlanningPreferences.empty());
+        assertTrue(accepted.feasible());
+        var replay = CraftPlanGraphCompactor.compact(PurePlanGraphAdapter.toOutputGraph(accepted, stock));
+        CraftPlanValidator.validate(replay);
+        assertEquals(2, replay.nodes().size());
+        assertEquals(Set.of(Items.COAL, Items.CHARCOAL), replay.nodes().stream()
+                .map(node -> node.inputs().get(0).displayHint().getItem()).collect(Collectors.toSet()));
+        assertTrue(replay.nodes().stream().allMatch(node -> node.inputs().get(0).quantity() == 4L));
+        assertEquals(8L, replay.rootDemands().get(0).quantity());
+    }
+
     @Test void sameItemInputAndOutputDoNotMakeAnOrdinaryTerminalEmbedded() {
         var tgt = rec("repair", Items.SHEARS, 1, dem(Items.SHEARS, 1));
         var res = AsyncPurePlanningService.resolveInScope(graph(tgt), ImmutableRecipeGraphProjector.projectAvailability(Map.of(key(Items.SHEARS), 1L)), tgt, 1, 30, 20000, 8192, Long.MAX_VALUE, Map.of(), PlanningPreferences.empty());

@@ -4,6 +4,7 @@ import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
+import com.huanghuang.rsintegration.crafting.model.MachineSlotBinding;
 import com.huanghuang.rsintegration.recipe.AbstractRecipeHandler;
 import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.util.Reflect;
@@ -19,6 +20,7 @@ import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 public final class MalumRecipeHandler extends AbstractRecipeHandler {
 
@@ -38,8 +40,17 @@ public final class MalumRecipeHandler extends AbstractRecipeHandler {
     public boolean preferHandlerIngredients() { return true; }
 
     @Override
+    public Map<Integer, MachineSlotBinding> machineSlotBindings(Recipe<?> recipe) {
+        // 祭坛中心只有一叠输入，同次投料不能拼用不同物品；下一批可以换料。
+        return recipe.getClass().getSimpleName().equals("SpiritInfusionRecipe")
+                ? Map.of(0, MachineSlotBinding.SHARED_BUFFER) : Map.of();
+    }
+
+    @Override
     public boolean usesFrozenTerminalPrefix(Recipe<?> recipe) {
-        return isFocusingRecipe(recipe) || hasRuntimeDependentPrimaryNbt(recipe);
+        // 注魔祭坛和灵魂坩埚都是由机器直接执行的终端步骤。
+        // 先冻结祭坛输入，再从输入继续展开，避免把整张配方图当作普通索引配方反向遍历。
+        return isInfusionRecipe(recipe) || isFocusingRecipe(recipe) || hasRuntimeDependentPrimaryNbt(recipe);
     }
 
     @Override
@@ -54,6 +65,10 @@ public final class MalumRecipeHandler extends AbstractRecipeHandler {
 
     private static boolean isFocusingRecipe(Recipe<?> recipe) {
         return recipe.getClass().getSimpleName().equals("SpiritFocusingRecipe");
+    }
+
+    private static boolean isInfusionRecipe(Recipe<?> recipe) {
+        return recipe.getClass().getSimpleName().equals("SpiritInfusionRecipe");
     }
 
     @Override

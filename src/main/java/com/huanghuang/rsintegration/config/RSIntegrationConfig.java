@@ -167,6 +167,7 @@ public final class RSIntegrationConfig {
     private static ModConfig clientModConfig;
 
     public static ForgeConfigSpec.BooleanValue PLANNING_HUD_VISIBLE;
+    public static ForgeConfigSpec.DoubleValue PROGRESS_HUD_SCALE;
     public static ForgeConfigSpec.DoubleValue PLANNING_HUD_HORIZONTAL_POSITION;
     public static ForgeConfigSpec.DoubleValue PLANNING_HUD_VERTICAL_POSITION;
     private static ForgeConfigSpec.IntValue PLANNING_HUD_LAYOUT_VERSION;
@@ -269,6 +270,8 @@ public final class RSIntegrationConfig {
     public static ForgeConfigSpec.DoubleValue JEI_NETWORK_OVERLAY_SCALE;
     public static ForgeConfigSpec.DoubleValue JEI_CRAFTING_SHORTAGE_OVERLAY_SCALE;
     public static ForgeConfigSpec.BooleanValue DOLL_CREATIVE_FLIGHT;
+    public static final ForgeConfigSpec.ConfigValue<String> LOVIN_MODE;
+    public static final LovinSettings LOVIN;
     public static ForgeConfigSpec.BooleanValue ENABLE_VILLAGER_TRADE_LOCK;
     public static ForgeConfigSpec.BooleanValue ENABLE_JEI_MARQUEE_SELECTION;
     public static ForgeConfigSpec.BooleanValue ENABLE_JEI_BOOKMARK_MARQUEE_SELECTION;
@@ -986,6 +989,10 @@ public final class RSIntegrationConfig {
                 .define("diagnosticVerboseLogging", false);
         c.pop();
 
+        c.push("lovin");
+        LOVIN_MODE = c.comment("Lovin 联动。auto 要求勇3专属蛆已注册且材料标签有效，off 完全停用。")
+                .define("mode", "auto", value -> "auto".equals(value) || "off".equals(value));
+        c.pop();
         COMMON_SPEC = c.build();
 
         //  SERVER: per-world tuning
@@ -997,6 +1004,7 @@ public final class RSIntegrationConfig {
         s.comment("晃晃玩偶").push("doll");
         DOLL_CREATIVE_FLIGHT = s.comment("完成「天空即为极限」并在功能头饰栏佩戴玩偶后，允许创造飞行。")
                 .define("enableCreativeFlight", true);
+        LOVIN = new LovinSettings(s);
         s.pop();
 
         s.comment("模组兼容").push("integrations");
@@ -1614,6 +1622,8 @@ public final class RSIntegrationConfig {
                 .defineInRange("layoutVersion", 0, 0, Integer.MAX_VALUE);
         PLANNING_HUD_VISIBLE = cl.comment("显示计算状态和打开计划的快捷键提示。")
                 .define("visible", true);
+        PROGRESS_HUD_SCALE = cl.comment("星月紫浮窗缩放比例", "计算和执行进度共用此比例。1.0 为默认大小，小窗口会自动限制最大宽度。")
+                .defineInRange("scale", 1.0, 0.75, 1.5);
         PLANNING_HUD_HORIZONTAL_POSITION = cl.comment("提示在可用区域内的水平位置：0 左侧，1 右侧。")
                 .defineInRange("horizontalPosition", 1.0, 0.0, 1.0);
         PLANNING_HUD_VERTICAL_POSITION = cl.comment("提示在可用区域内的垂直位置：0 顶部，1 底部。",

@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting.ui;
 
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
+import com.huanghuang.rsintegration.config.PlanUiConfig;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.client.gui.style.UiBackgroundRenderer;
 import net.minecraft.client.gui.Font;
@@ -12,7 +13,11 @@ public final class PlanUiDraw {
 
     public static void rounded(GuiGraphics g, float x, float y, float w, float h, float radius, int color) {
         if (w <= 0 || h <= 0) return;
-        if (CraftingUiTheme.current().usesVanillaEdges()) radius = 0;
+        if (CraftingUiTheme.current() == CraftingUiTheme.CLASSIC) radius = 0;
+        if (g instanceof PlanGraphics && radius >= 2 && w >= 8 && h >= 8) {
+            PlanSurface.button(g, Math.round(x), Math.round(y), Math.round(w), Math.round(h), color, 0);
+            return;
+        }
         int left = Math.round(x), top = Math.round(y), right = Math.round(x + w), bottom = Math.round(y + h);
         int r = Math.max(0, Math.min(Math.round(radius), Math.min((right - left) / 2, (bottom - top) / 2)));
         if (r <= 1) { g.fill(left, top, right, bottom, color); return; }
@@ -36,6 +41,10 @@ public final class PlanUiDraw {
         if (w <= 0 || h <= 0) return;
         int left = Math.round(x), top = Math.round(y), right = Math.round(x + w), bottom = Math.round(y + h);
         if (right <= left || bottom <= top) return;
+        if (radius >= 2 && w >= 8 && h >= 8 && g instanceof PlanGraphics) {
+            PlanSurface.button(g, left, top, right - left, bottom - top, fill, border);
+            return;
+        }
         g.fill(left, top, right, top + 1, border);
         g.fill(left, bottom - 1, right, bottom, border);
         if (bottom - top > 2) {
@@ -82,6 +91,12 @@ public final class PlanUiDraw {
         CraftingUiTheme theme = CraftingUiTheme.current();
         int bg = Color.BACKGROUND.value();
         boolean light = isLight(bg);
+        if (theme == CraftingUiTheme.CLASSIC && rimColor == 0) {
+            g.fill(x, y, x + w, y + h, 0xFFFFFFFF);
+            g.fill(x, y, x + w - 1, y + h - 1, 0xFF373737);
+            g.fill(x + 1, y + 1, x + w - 1, y + h - 1, 0xFF8B8B8B);
+            return;
+        }
         int slotFill = theme.isGlass()
                 ? withAlpha(darken(bg, 0.30f), theme.isLightGlass() ? 0x5A : 0x72)
                 : darken(bg, light ? 0.20f : 0.42f);
@@ -131,7 +146,15 @@ public final class PlanUiDraw {
     public static void bevelButton(GuiGraphics g, int x, int y, int w, int h,
                                    int fill, int border, boolean pressed) {
         if (w <= 2 || h <= 2) return;
+        if (PlanUiConfig.renderingMoonlight()) {
+            framed(g, x, y, w, h, 3, fill, border);
+            return;
+        }
         CraftingUiTheme theme = CraftingUiTheme.current();
+        if (theme.usesVanillaEdges()) {
+            PlanSurface.button(g, x, y, w, h, fill, border);
+            return;
+        }
         if (theme.isGlass()) {
             framed(g, x, y, w, h, 2, fill, border);
             glassSpecular(g, x, y, w, h, theme.isLightGlass(), pressed);

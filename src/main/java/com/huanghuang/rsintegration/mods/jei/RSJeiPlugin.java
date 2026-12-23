@@ -1,4 +1,6 @@
 package com.huanghuang.rsintegration.mods.jei;
+import com.huanghuang.rsintegration.feature.anvilmemory.AnvilMemoryClient;
+import com.huanghuang.rsintegration.feature.restock.client.RestockControls;
 import com.huanghuang.rsintegration.mods.jei.support.TetraWorkbenchJeiFilterRefreshRegistry;
 import com.huanghuang.rsintegration.mods.jei.support.TetraJeiItemBridge;
 import com.huanghuang.rsintegration.mods.tetra.client.TetraJeiSortExclusion;
@@ -31,8 +33,11 @@ import com.huanghuang.rsintegration.mods.ironsspellbooks.IronSpellBooksRecipe;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.IronSpellBooksRecipeCatalog;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.client.AlchemistCauldronRecipeCategory;
 import com.huanghuang.rsintegration.storage.disk.UnifiedDiskVisibility;
+import mezz.jei.api.constants.RecipeTypes;
 import mezz.jei.api.constants.VanillaTypes;
+import mezz.jei.api.ingredients.subtypes.UidContext;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.CraftingRecipe;
 import com.huanghuang.rsintegration.config.ClientSyncedConfig;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mods.jei.client.JeiCheatShortcuts;
@@ -114,9 +119,21 @@ public final class RSJeiPlugin implements IModPlugin {
             fluidContainerRuntime.start(jeiRuntime.getRecipeManager());
             MinecraftForge.EVENT_BUS.register(fluidContainerRuntime);
         }
-        jeiRuntime.getIngredientManager().removeIngredientsAtRuntime(VanillaTypes.ITEM_STACK,
-                List.of(new ItemStack(RsiItems.ALCHEMIST_INK_FLUID.get()),
-                        new ItemStack(RsiItems.HUANG_LOVE_DOLL.get())));
+        // JEI 可能已排除未加入创造模式物品栏的物品。
+        var ingredients = jeiRuntime.getIngredientManager();
+        var helper = ingredients.getIngredientHelper(VanillaTypes.ITEM_STACK);
+        var hidden = new ArrayList<ItemStack>();
+        for (var item : List.of(RsiItems.ALCHEMIST_INK_FLUID.get(), RsiItems.HUANG_LOVE_DOLL.get(),
+                RsiItems.LOVIN_DOLL.get())) {
+            var uid = helper.getUniqueId(new ItemStack(item), UidContext.Ingredient);
+            ingredients.getIngredientByUid(VanillaTypes.ITEM_STACK, uid).ifPresent(hidden::add);
+        }
+        if (!hidden.isEmpty()) ingredients.removeIngredientsAtRuntime(VanillaTypes.ITEM_STACK, hidden);
+        var level = Minecraft.getInstance().level;
+        if (level != null && level.getRecipeManager().byKey(RsiItems.LOVIN_DOLL.getId()).orElse(null)
+                instanceof CraftingRecipe copy) {
+            jeiRuntime.getRecipeManager().hideRecipes(RecipeTypes.CRAFTING, List.of(copy));
+        }
         unifiedDiskRemoved = false;
         refreshUnifiedDiskVisibility();
         if (ModList.get().isLoaded(ModIds.TETRA)) TetraWorkbenchMaterialState.refreshForJei();
@@ -316,6 +333,15 @@ public final class RSJeiPlugin implements IModPlugin {
                 screen -> CraftingGuiProperties.of(screen, screen.panelBounds()));
         registration.addGuiScreenHandler(MachineManagementScreen.class,
                 screen -> CraftingGuiProperties.of(screen, screen.panelBounds()));
+        registration.addGenericGuiContainerHandler(AbstractContainerScreen.class,
+                new IGuiContainerHandler<AbstractContainerScreen<?>>() {
+                    @Override
+                    public List<Rect2i> getGuiExtraAreas(AbstractContainerScreen<?> screen) {
+                        Rect2i area = RestockControls.extraArea(screen);
+                        if (area == null) area = AnvilMemoryClient.extraArea(screen);
+                        return area == null ? List.of() : List.of(area);
+                    }
+                });
         registerOptionalTetraGuiHandler(registration);
         if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)) {
             registration.addGuiScreenHandler(

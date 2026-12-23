@@ -14,6 +14,8 @@ import com.huanghuang.rsintegration.crafting.planning.DynamicTargetRecipeProvide
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
 import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
+import com.huanghuang.rsintegration.crafting.planning.PlanningSnapshot;
+import com.huanghuang.rsintegration.crafting.planning.PlanningStateValidator;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
@@ -50,11 +52,31 @@ import java.util.stream.Collectors;
 public final class CraftPreparationPlans {
     private CraftPreparationPlans() {}
 
-    public static void prepare(ServerPlayer player, Recipe<?> recipe, List<ScaledIngredientSpec> specs,
+    public record Request(long previewRequestId, int timeout) {}
+
+    /** 完整前缀缺料时沿用本次冻结的输入条件，重新读取库存后只制作可独立完成的部分。 */
+    static void retryMissing(ServerPlayer player, Recipe<?> recipe, List<ScaledIngredientSpec> specs,
+            CraftStorageEndpoint endpoint, MachineSelectionMode mode, @Nullable ResourceLocation dimension,
+            @Nullable BlockPos position, Map<String, ItemStack> locks, Request request, PlanningSnapshot snapshot) {
+        if (player.hasDisconnected() || player.isRemoved()) return;
+        var root = snapshot.recipeGraph().recipesById().get(recipe.getId());
+        var anchor = snapshot.bindingAnchor();
+        if (root == null || anchor == null || !PlanningStateValidator.revalidateGraphForExecution(
+                player, snapshot, null, anchor.dimension(), anchor.position(), endpoint.session().reference())) {
+            CraftChatNotifier.sendError(player, "rsi.plan.failure.planning_cancelled");
+            return;
+        }
+        try (var sources = snapshot.preferences().materialSources().enter()) {
+            prepare(player, recipe, specs, snapshot.forcedRecipes(), endpoint, mode, dimension, position,
+                    locks, snapshot.preferences(), request, root.inputs());
+        }
+    }
+
+    static void prepare(ServerPlayer player, Recipe<?> recipe, List<ScaledIngredientSpec> specs,
                         @Nullable Map<ResourceLocation, ResourceLocation> forced, CraftStorageEndpoint endpoint,
                         MachineSelectionMode machineMode, @Nullable ResourceLocation dimension,
                         @Nullable BlockPos position, Map<String, ItemStack> locks,
-                        PlanningPreferences preferences, int timeout) {
+                        PlanningPreferences preferences, Request request, @Nullable List<IngredientRef> frozenPorts) {
         var id = recipe.getId();
         var supply = RevalidationStock.readForPlanning(player, endpoint, preferences, id,
                 RSICraftingMaterialSources.Phase.REVALIDATE);
@@ -69,16 +91,16 @@ public final class CraftPreparationPlans {
                     .filter(input -> !input.isEmpty()).toList();
             var handler = ModRecipeHandlers.claimFor(recipe).winner();
             var bindings = handler == null ? Map.<Integer, MachineSlotBinding>of() : handler.machineSlotBindings(recipe);
-            List<IngredientRef> ports = bindings.isEmpty() ? null : new ArrayList<>();
-            if (ports != null) {
+            List<IngredientRef> ports = frozenPorts;
+            if (ports == null && !bindings.isEmpty()) {
+                ports = new ArrayList<>();
                 for (var spec : narrowed) {
                     var projected = ImmutableRecipeGraphProjector.projectIngredient(spec);
-                    if (projected == null) throw new FrozenMaterialPlanning.UnsupportedInput();
-                    ports.add(projected.withSlotBinding(bindings.get(ports.size())));
+                    ports.add(projected == null ? null : projected.withSlotBinding(bindings.get(ports.size())));
                 }
             }
             var plan = FrozenMaterialPlanning.plan(narrowed, stock.counts(), player.serverLevel(), player,
-                    timeout, forced, locks, preferences, quote, id, ports);
+                    request.timeout(), forced, locks, preferences, quote, id, ports);
             var graph = pruneBlocked(plan.graph());
             var stillMissing = summarizePreparationMissing(plan.graph());
             if (plan.diagnostic() != null && !plan.diagnostic().missing().isEmpty()) {
@@ -92,7 +114,7 @@ public final class CraftPreparationPlans {
             var products = summarizePreparedOutputs(graph);
             CraftExecutionService.launchPreparation(player, graph, id, endpoint, dimension, position, machineMode,
                     products == null ? Component.translatable("rsi.plan.unknown_item") : products,
-                    stillMissing, locks, forced, quote);
+                    stillMissing, locks, forced, quote, request.previewRequestId());
         } catch (ImmutableRecipeGraphProjector.RecipeGraphUnavailableException unavailable) {
             CraftChatNotifier.sendError(player, "rsi.plan.failure.planner_busy");
         } catch (CraftingPlanningLimitException | DynamicTargetRecipeProvider.FreezeLimit limit) {
