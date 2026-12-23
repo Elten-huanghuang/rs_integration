@@ -17,6 +17,22 @@ class ControlCenterScreenLayoutTest {
         }
     }
 
+    @Test void workspaceNavigationUsesTheMonitorTabGeometry() {
+        for (int width : new int[]{510, 580, 608, 854, 1280, 2400}) {
+            var monitor = ControlCenterChrome.layoutHeaderNav(17, 9, width);
+            var workspace = ControlCenterChrome.centerHeader(17, 9, width);
+            assertEquals(monitor.wellX(), workspace.wellX());
+            assertEquals(monitor.wellY(), workspace.wellY());
+            assertEquals(monitor.wellW(), workspace.wellW());
+            assertEquals(monitor.titleRight(), workspace.titleRight());
+            for (int tab = 0; tab < 3; tab++) {
+                assertEquals(monitor.tabX(tab), workspace.tabX(tab));
+                assertEquals(monitor.tabY(), workspace.tabY());
+                assertEquals(monitor.tabW(), workspace.tabW());
+            }
+        }
+    }
+
     @Test void scalingKeepsMinimumPanelAndReservesRecipeBrowserSpaceWhenAvailable() {
         int[][] sizes = {{540, 340}, {854, 480}, {1280, 960}, {1366, 768}, {1920, 1080}, {3840, 2160}};
         for (int[] size : sizes) {

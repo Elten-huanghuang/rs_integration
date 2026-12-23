@@ -116,19 +116,17 @@ public final class ControlCenterChrome {
 
     /** 帮助和展开按钮仅用于工作区，原版容器页签保留原偏移。 */
     public static NavLayout centerHeader(int x, int y, int w) {
+        NavLayout nav = layoutHeaderNav(x, y, w);
         int close = x + w - 27, theme = close - 42;
         int backWidth = w < 608 ? 20 : 44;
         int back = theme - 24 - backWidth;
-        int tab = Math.min(104, Math.max(64, (w - 266) / 3));
-        int span = tab * 3 + 8;
-        int start = x + (w - span) / 2;
-        return new NavLayout(start, y + 6, span, tab, start, back, backWidth, theme, close);
+        return new NavLayout(nav.wellX(), nav.wellY(), nav.wellW(), nav.tabW(),
+                nav.titleRight(), back, backWidth, theme, close);
     }
 
     public static void drawHeaderNav(GuiGraphics g, NavLayout nav, int panelY, boolean hasReturn) {
-        if (g instanceof PlanGraphics) return;
         PlanUiDraw.well(g, nav.wellX(), nav.wellY(), nav.wellW(), NAV_HEIGHT);
-        int toolsX = (hasReturn ? nav.returnX() : nav.themeX()) - 6;
+        int toolsX = (hasReturn || g instanceof PlanGraphics ? nav.returnX() : nav.themeX()) - 6;
         int divider = PlanUiDraw.blend(Color.BORDER.value(), Color.HEADER.value(), 0.45f);
         g.fill(toolsX, panelY + 10, toolsX + 1, panelY + 26, divider);
     }
@@ -385,7 +383,6 @@ public final class ControlCenterChrome {
     /** 顶栏导航页签，支持键盘导航、选中态与数量角标。 */
     public static final class NavTabButton extends Button {
         private final boolean selected;
-        private final PlanControlIcon icon;
         private long nextCountRefresh;
         private int cachedCount;
         private boolean cachedAlert;
@@ -400,7 +397,6 @@ public final class ControlCenterChrome {
                             @Nullable BooleanSupplier alertSupplier, OnPress press) {
             super(x, y, width, height, message, press, DEFAULT_NARRATION);
             this.selected = selected;
-            this.icon = CenterLook.tabIcon(message);
             this.countSupplier = countSupplier;
             this.alertSupplier = alertSupplier;
         }
@@ -414,16 +410,12 @@ public final class ControlCenterChrome {
         protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
             Font font = Minecraft.getInstance().font;
             boolean hover = active && WidgetHighlight.visible(this);
-            if (g instanceof PlanGraphics) {
-                // 部分页签会遍历绑定簿或任务快照，同一页签的读取合并处理。
-                long now = Util.getMillis();
-                if (now >= nextCountRefresh) {
-                    cachedCount = countSupplier == null ? -1 : countSupplier.getAsInt();
-                    cachedAlert = alertSupplier != null && alertSupplier.getAsBoolean();
-                    nextCountRefresh = now + 100;
-                }
-                CenterLook.tab(g, font, this, icon, selected, hover, cachedCount, cachedAlert);
-                return;
+            // 部分页签会遍历绑定簿或任务快照，同一页签的读取合并处理。
+            long now = Util.getMillis();
+            if (now >= nextCountRefresh) {
+                cachedCount = countSupplier == null ? -1 : countSupplier.getAsInt();
+                cachedAlert = alertSupplier != null && alertSupplier.getAsBoolean();
+                nextCountRefresh = now + 100;
             }
             if (selected) {
                 PlanUiDraw.bevelButton(g, getX(), getY(), width, height,
@@ -434,8 +426,8 @@ public final class ControlCenterChrome {
                 g.fill(getX(), getY(), getX() + width, getY() + height,
                         PlanUiDraw.withAlpha(Color.HOVER.value(), 0xC8));
             }
-            int count = countSupplier == null ? -1 : countSupplier.getAsInt();
-            boolean alert = alertSupplier != null && alertSupplier.getAsBoolean();
+            int count = cachedCount;
+            boolean alert = cachedAlert;
             String badge = count >= 0 ? String.valueOf(count) : "";
             int badgeW = badge.isEmpty() ? 0 : font.width(badge) + 6;
             String fullLabel = getMessage().getString();

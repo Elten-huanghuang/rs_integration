@@ -16,7 +16,6 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.contents.TranslatableContents;
 
 /** 独立页和嵌入页共用的主题外框。 */
 final class CenterLook {
@@ -57,32 +56,17 @@ final class CenterLook {
         g.pose().popPose();
     }
 
-    static PlanControlIcon tabIcon(Component label) {
-        if (label.getContents() instanceof TranslatableContents key) {
-            return switch (key.getKey()) {
-                case "rsi.planning.tasks.executions" -> PlanControlIcon.MONITOR;
-                case "rsi.control_center.machines" -> PlanControlIcon.MACHINE;
-                default -> PlanControlIcon.PLANS;
-            };
-        }
-        return PlanControlIcon.PLANS;
-    }
-
     private static void classicControl(GuiGraphics g, Font f, AbstractWidget tab, PlanControlIcon icon,
-                                       boolean selected, boolean hover, int count, int countColor, int marker,
-                                       boolean navigation) {
+                                       boolean selected, boolean hover, int count, int countColor, int marker) {
         int x = tab.getX(), y = tab.getY(), w = tab.getWidth(), h = tab.getHeight();
         int mid = y + h / 2;
         // 独立控件没有可衔接的页面边缘，两排控件使用固定基线。
-        boolean dark = navigation && selected;
-        if (dark) {
-            PlanSurface.nativeButton(g, x, y, w, h, hover, tab.active);
-        } else if (selected) {
+        if (selected) {
             PlanSurface.button(g, x, y, w, h, 0xFFDADADA, 0xFF494949);
         } else if (hover) {
             g.fill(x, y, x + w, y + h, 0x55FFFFFF);
         }
-        int ink = dark ? 0xFFFFFFFF : !tab.active ? 0xFF535353 : selected || hover ? 0xFF151515 : 0xFF303030;
+        int ink = !tab.active ? 0xFF535353 : selected || hover ? 0xFF151515 : 0xFF303030;
         String full = tab.getMessage().getString();
         String number = count < 0 ? "" : Integer.toString(count);
         int room = Math.max(0, w - 6);
@@ -95,47 +79,13 @@ final class CenterLook {
         int start = x + Math.max(0, (w - labelWidth - reserve - glyph - mark) / 2);
         if (glyph > 0) icon.paint(g, start + 5, mid, 10, ink);
         int ty = mid - f.lineHeight / 2;
-        g.drawString(f, label, start + glyph, ty, ink, dark);
+        g.drawString(f, label, start + glyph, ty, ink, false);
         int end = start + glyph + labelWidth + reserve;
         if (reserve > 0) g.drawString(f, number, end - f.width(number), ty,
-                countColor == 0 ? ink : countColor, dark);
+                countColor == 0 ? ink : countColor, false);
         if (mark > 0) {
-            int signal = !dark ? marker : marker == Color.ERROR.value() ? 0xFFFF9999 : 0xFFFFE580;
-            g.fill(end + 4, mid - 4, end + 6, mid + 1, signal);
-            g.fill(end + 4, mid + 2, end + 6, mid + 4, signal);
-        }
-    }
-
-    static void tab(GuiGraphics g, Font f, AbstractWidget tab, PlanControlIcon glyph,
-                    boolean selected, boolean hover, int count, boolean attention) {
-        if (CraftingUiTheme.current() == CraftingUiTheme.CLASSIC) {
-            int marker = attention ? (glyph == PlanControlIcon.MONITOR ? Color.ERROR : Color.WARNING).value() : 0;
-            classicControl(g, f, tab, glyph, selected, hover, count, 0, marker, true);
-            return;
-        }
-        int x = tab.getX(), y = tab.getY(), w = tab.getWidth(), h = tab.getHeight();
-        int c = (!tab.active ? Color.DISABLED : selected ? Color.ACCENT : hover ? Color.TEXT : Color.MUTED).value();
-        if (selected || hover) {
-            g.fill(x, y - 8 + PlanSurface.frameInset(), x + w, y + h + 8, PlanUiDraw.withAlpha(Color.ACCENT.value(), selected ? 0x1e : 0x10));
-            if (selected) g.fill(x + 4, y + h + 6, x + w - 4, y + h + 8, c);
-        }
-        int mid = y + h / 2;
-        String badge = count < 0 ? "" : Integer.toString(count);
-        int bw = badge.isEmpty() ? 0 : Math.max(12, f.width(badge) + 5);
-        String full = tab.getMessage().getString();
-        int icon = f.width(full) + bw + 23 <= w ? 15 : 0;
-        String label = PlanWorkspaceChrome.fitText(f, full, Math.max(0, w - icon - bw - 8));
-        int lx = x + Math.max(2, (w - icon - f.width(label) - bw - 4) / 2);
-        if (icon > 0) glyph.paint(g, lx + 5, mid, 10, c);
-        if (selected) PlanSurface.strong(g, f, label, lx + icon, mid - 4, c);
-        else g.drawString(f, label, lx + icon, mid - 4, c, false);
-        int bx = lx + icon + f.width(label) + 4;
-        if (bw > 0) badge(g, f, badge, bx, mid, bw, selected ? Color.ACCENT.value() : Color.MUTED.value());
-        if (attention) {
-            int dot = (glyph == PlanControlIcon.MONITOR ? Color.ERROR : Color.WARNING).value();
-            int dx = Math.min(x + w - 3, bx + bw);
-            PlanControlIcon.DISC.paint(g, dx, mid - 6, 6, Color.HEADER.value());
-            PlanControlIcon.DISC.paint(g, dx, mid - 6, 4, dot);
+            g.fill(end + 4, mid - 4, end + 6, mid + 1, marker);
+            g.fill(end + 4, mid + 2, end + 6, mid + 4, marker);
         }
     }
 
@@ -162,7 +112,7 @@ final class CenterLook {
         boolean chip = count >= 0;
         boolean toggle = toggleValue != null;
         if (chip && !toggle && CraftingUiTheme.current() == CraftingUiTheme.CLASSIC) {
-            classicControl(g, f, button, icon, selected, hover, count, countColor, dot, false);
+            classicControl(g, f, button, icon, selected, hover, count, countColor, dot);
             return;
         }
         boolean vanilla = !toggle && !chip && !selected && CraftingUiTheme.current() == CraftingUiTheme.CLASSIC;
