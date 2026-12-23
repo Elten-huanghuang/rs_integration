@@ -10,6 +10,7 @@ import com.huanghuang.rsintegration.network.binding.model.MachineEndpointId;
 import com.huanghuang.rsintegration.storage.StorageBackendId;
 import com.huanghuang.rsintegration.storage.StorageReference;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
+import net.minecraft.Util;
 import net.minecraft.client.GameNarrator;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -229,8 +230,10 @@ class MachineManagementScreenTest extends BootstrapTest {
         var machines = new MachineManagementScreen(plans, MachineManagementScreen.View.ALL_BOUND, host);
 
         try (var clients = mockStatic(Minecraft.class);
+             var clock = mockStatic(Util.class);
              var handler = mockStatic(MachineTabHandler.class)) {
             clients.when(Minecraft::getInstance).thenReturn(minecraft);
+            clock.when(Util::getMillis).thenReturn(1_000L);
             plans.init(minecraft, 555, 252);
             machines.init(minecraft, 555, 252);
 
@@ -241,6 +244,10 @@ class MachineManagementScreenTest extends BootstrapTest {
 
             when(host.rsi$monitorTaskCount()).thenReturn(2);
             when(host.rsi$monitorNeedsAttention()).thenReturn(false);
+            // 刷新间隔内沿用已读取的快照，跨过间隔后再展示新状态。
+            assertMonitorBadge(machines, font, "3", Color.ERROR.value());
+            assertMonitorBadge(plans, font, "3", Color.ERROR.value());
+            clock.when(Util::getMillis).thenReturn(1_100L);
             assertMonitorBadge(machines, font, "2", Color.MUTED.value());
             assertMonitorBadge(plans, font, "2", Color.MUTED.value());
         }
