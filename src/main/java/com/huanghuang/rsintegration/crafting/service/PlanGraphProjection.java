@@ -225,7 +225,7 @@ public final class PlanGraphProjection {
 
     @Nullable
     private static SourceView draftSource(PureRecipePlanner.PreviewDemand input, List<Map<MaterialRef, Integer>> ports) {
-        if (input.producer() < 0) return new SourceView(true, -1, -1);
+        if (input.producer() < 0) return new SourceView(true, -1, -1, input.extensionId());
         if (input.producer() >= ports.size()) return null;
         var port = ports.get(input.producer()).get(input.material());
         return port == null ? null : new SourceView(false, input.producer(), port);

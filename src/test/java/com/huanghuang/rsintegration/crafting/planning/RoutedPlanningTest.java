@@ -4,9 +4,14 @@ import com.huanghuang.rsintegration.crafting.DeepPlanningFixture;
 import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources.Share;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
+import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.graph.MaterialSource;
+import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
+import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.RecipeChoice;
+import com.huanghuang.rsintegration.crafting.service.PlanGraphProjection;
+import com.huanghuang.rsintegration.crafting.service.PlanMaterialSummary;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
@@ -381,7 +386,20 @@ class RoutedPlanningTest extends BootstrapTest {
             var r = compute(s, routing(s, Set.of(), 512), 1);
             assertNotNull(r.plan()); assertEquals(cnt == 4, r.plan().feasible());
             assertEquals(quote.covers(Map.of(iron, 6L, gold, (long) cnt), Map.of()), r.plan().feasible());
-            if (cnt == 6) { assertEquals(PureRecipePlanner.FailureReason.MISSING_INPUTS, r.plan().failureReason()); assertNull(r.plan().materialFlow()); continue; }
+            if (cnt == 6) {
+                assertEquals(PureRecipePlanner.FailureReason.MISSING_INPUTS, r.plan().failureReason());
+                assertNull(r.plan().materialFlow());
+                assertEquals(List.of(ing(2, goldRef)), r.plan().missing());
+                var view = PlanGraphProjection.fromPureDraft(r.plan(), s.recipeGraph());
+                assertNotNull(view);
+                assertEquals(10L, view.extensionAmounts().values().stream().mapToLong(Long::longValue).sum());
+                var bill = PlanMaterialSummary.buildGraphNetMaterials(view, Map.of());
+                assertEquals(new PlanResponse.Availability(6, 6, 0),
+                        bill.get(IngredientKey.of(Items.IRON_INGOT.getDefaultInstance())));
+                assertEquals(new PlanResponse.Availability(6, 4, 2),
+                        bill.get(IngredientKey.of(Items.GOLD_INGOT.getDefaultInstance())));
+                continue;
+            }
             assertEquals(List.of(new Share(src, iron, 6), new Share(src, gold, 4)), sharesOf(r.plan()));
             var g = PurePlanGraphAdapter.toInputGraph(r.plan(), Map.of(), List.of(
                     new ScaledIngredientSpec(Ingredient.of(Items.IRON_INGOT), 6, InputConsumption.consumed()),
@@ -428,6 +446,30 @@ class RoutedPlanningTest extends BootstrapTest {
         assertTrue(r.feasible());
         assertEquals(4L, r.steps().stream().mapToLong(PureRecipePlanner.PlannedStep::batches).sum());
         assertEquals(6L, sharesOf(r).stream().mapToLong(Share::count).sum());
+    }
+
+    @Test void quotedShortagePreviewMustNotCountAReusableCatalystTwice() {
+        var catalyst = mcMat("stick");
+        var gold = mcMat("gold_ingot");
+        var goldBlock = mcMat("gold_block");
+        var diamond = mcMat("diamond");
+        var tool = new IngredientRef(List.of(catalyst), 1, NbtMatchMode.EXACT, DemandRole.CATALYST);
+        var first = node(id("quoted_first"), RESULT, ing(1, IRON), tool);
+        var second = node(id("quoted_second"), goldBlock, ing(1, gold), tool);
+        var graph = new ImmutableRecipeGraph(Map.of(RESULT, List.of(first), goldBlock, List.of(second)));
+        var quote = DeepPlanningFixture.sharedOffers(id("preview_source"), 2, 1, Items.IRON_INGOT, Items.GOLD_INGOT);
+        var result = PureRecipePlanner.resolveWithSourceStock(graph, Map.of(catalyst, 1L),
+                List.of(ing(1, RESULT), ing(1, goldBlock), ing(1, diamond)), 20, 2000, 100,
+                Long.MAX_VALUE, Set.of(), Map.of(), PlanningPreferences.empty(), true, quote);
+        assertEquals(PureRecipePlanner.Status.UNRESOLVABLE, result.status());
+        assertEquals(List.of(ing(1, diamond)), result.missing());
+        assertTrue(result.previewTrace().hasExtensionAllocations());
+        var view = PlanGraphProjection.fromPureDraft(result, graph);
+        assertNotNull(view);
+        var bill = PlanMaterialSummary.buildGraphNetMaterials(view, Map.of(new StackKey(Items.STICK, null), 1L));
+        assertEquals(new PlanResponse.Availability(1, 1, 0),
+                bill.get(IngredientKey.of(Items.STICK.getDefaultInstance())),
+                "两个步骤可以复用同一根催化剂，扩展来源缺料树不能额外报缺");
     }
 
     private static PlanningSnapshot mixedProducerSnapshot(boolean stocked) {
