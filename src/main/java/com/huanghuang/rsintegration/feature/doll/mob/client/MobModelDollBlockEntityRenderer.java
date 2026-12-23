@@ -1,8 +1,8 @@
 package com.huanghuang.rsintegration.feature.doll.mob.client;
 
 import com.huanghuang.rsintegration.feature.doll.DollDisplayStyle;
-import com.huanghuang.rsintegration.feature.doll.mob.MobModelDollBlock;
-import com.huanghuang.rsintegration.feature.doll.mob.MobModelDollBlockEntity;
+import com.huanghuang.rsintegration.feature.doll.MobModelDollBlock;
+import com.huanghuang.rsintegration.feature.doll.MobModelDollBlockEntity;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import net.minecraft.client.renderer.MultiBufferSource;

@@ -9,7 +9,7 @@ import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
 import com.huanghuang.rsintegration.feature.doll.GooseBook;
 import com.huanghuang.rsintegration.feature.doll.GooseState;
-import com.huanghuang.rsintegration.feature.doll.mob.MobModelDollItem;
+import com.huanghuang.rsintegration.feature.doll.MobModelDollItem;
 import com.huanghuang.rsintegration.network.packet.PacketRegistrar;
 import com.mojang.blaze3d.platform.Lighting;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -54,8 +54,11 @@ public final class GooseBookScreen extends GoosePlanScreen {
     private String previewName = "", previewIdText = "";
     private List<ResourceLocation> filtered = List.of();
 
-    private GooseBookScreen() {
+    private final Runnable closeParent;
+
+    private GooseBookScreen(Runnable closeParent) {
         super(Component.translatable("screen.rs_integration.goose.book.title"), INITIAL_YAW);
+        this.closeParent = closeParent;
     }
 
     public static void accept(GooseBook book) {
@@ -68,11 +71,11 @@ public final class GooseBookScreen extends GoosePlanScreen {
         opened = null;
     }
 
-    public static void open() {
+    public static void open(Runnable closeParent) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || !GooseClient.state().active() || !GooseClient.state().wearing()) return;
         PacketRegistrar.sendToServer(new GooseBook.Request());
-        opened = new GooseBookScreen();
+        opened = new GooseBookScreen(closeParent);
         mc.pushGuiLayer(opened);
     }
 
@@ -123,9 +126,8 @@ public final class GooseBookScreen extends GoosePlanScreen {
     }
 
     private void closeAll() {
-        Minecraft mc = Minecraft.getInstance();
         onClose();
-        if (mc.screen instanceof GooseTitleScreen titleScreen) titleScreen.onClose();
+        closeParent.run();
     }
 
     private void refresh() {

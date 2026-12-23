@@ -1,6 +1,6 @@
-package com.huanghuang.rsintegration.feature.doll.mob;
+package com.huanghuang.rsintegration.feature.doll;
 
-import com.huanghuang.rsintegration.feature.doll.GooseService;
+import com.huanghuang.rsintegration.core.RsiItems;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -19,7 +19,7 @@ import java.util.function.Consumer;
 
 /** A single collected entity model. Placeable on a display pedestal or fed directly to a Goose Doll. */
 public final class MobModelDollItem extends BlockItem {
-    public static final String ENTITY_ID_TAG = "EntityId";
+    public static final String ENTITY_ID_TAG = MobModelDollData.ENTITY_ID_TAG;
     private static volatile Consumer<Consumer<IClientItemExtensions>> clientExtensionInitializer = c -> {};
 
     public MobModelDollItem(Block block) {
@@ -37,21 +37,20 @@ public final class MobModelDollItem extends BlockItem {
     }
 
     public static ItemStack create(ResourceLocation entityId) {
-        ItemStack stack = new ItemStack(com.huanghuang.rsintegration.core.RsiItems.MOB_MODEL_DOLL.get());
+        ItemStack stack = new ItemStack(RsiItems.MOB_MODEL_DOLL.get());
         setEntityId(stack, entityId);
         return stack;
     }
 
     public static void setEntityId(ItemStack stack, ResourceLocation entityId) {
-        if (isSupported(entityId)) stack.getOrCreateTag().putString(ENTITY_ID_TAG, entityId.toString());
-        else stack.removeTagKey(ENTITY_ID_TAG);
+        if (isSupported(entityId)) MobModelDollData.setEntityId(stack, entityId);
+        else stack.removeTagKey(MobModelDollData.ENTITY_ID_TAG);
     }
 
     /** Returns the raw preserved entity ID even if the source mod is currently absent. */
     @Nullable
     public static ResourceLocation rawEntityId(ItemStack stack) {
-        if (!stack.hasTag() || !stack.getTag().contains(ENTITY_ID_TAG, 8)) return null;
-        return ResourceLocation.tryParse(stack.getTag().getString(ENTITY_ID_TAG));
+        return MobModelDollData.entityId(stack);
     }
 
     @Nullable

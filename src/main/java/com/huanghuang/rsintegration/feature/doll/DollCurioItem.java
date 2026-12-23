@@ -140,7 +140,6 @@ public final class DollCurioItem implements ICurioItem {
         if (isFunctionalHead(slot) && slot.entity() instanceof ServerPlayer player) {
             // 换槽时可能先卸后装，等槽位稳定后在玩家刻末统一复核。
             DollFlight.markEquipmentChanged(player);
-            GooseService.equipmentChanged(player);
         }
     }
 

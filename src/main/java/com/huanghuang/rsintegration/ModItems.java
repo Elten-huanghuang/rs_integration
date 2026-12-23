@@ -5,7 +5,7 @@ import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.core.RsiItems;
 import com.huanghuang.rsintegration.feature.doll.DollBlockItem;
 import com.huanghuang.rsintegration.feature.doll.DollRegistry;
-import com.huanghuang.rsintegration.feature.doll.mob.MobModelDollItem;
+import com.huanghuang.rsintegration.feature.doll.MobModelDollItem;
 import com.huanghuang.rsintegration.feature.foodorder.FoodOrderTerminalItem;
 import com.huanghuang.rsintegration.feature.experience.ResonantExperienceWandItem;
 import com.huanghuang.rsintegration.storage.disk.UnifiedDiskVisibility;

@@ -7,12 +7,18 @@ import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 
+import com.huanghuang.rsintegration.core.RsiCore;
+import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.event.server.ServerStoppedEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 /** Sent to the wearer on opening the book, separate from frequent equipment updates. */
+@Mod.EventBusSubscriber(modid = RsiCore.MOD_ID)
 public record GooseBook(Map<ResourceLocation, Long> counts) {
     private static final PlayerRateLimiter REQUESTS = new PlayerRateLimiter();
     public record Request() {}
@@ -24,8 +30,13 @@ public record GooseBook(Map<ResourceLocation, Long> counts) {
                 GooseBook::encode, GooseBook::decode);
     }
 
-    static void clearPlayer(UUID playerId) { REQUESTS.remove(playerId); }
-    static void clearAll() { REQUESTS.clear(); }
+    @SubscribeEvent
+    public static void logout(PlayerEvent.PlayerLoggedOutEvent event) {
+        REQUESTS.remove(event.getEntity().getUUID());
+    }
+
+    @SubscribeEvent
+    public static void stopped(ServerStoppedEvent event) { REQUESTS.clear(); }
 
     private static void send(ServerPlayer player) {
         if (!GooseService.wearing(player) || REQUESTS.isRateLimited(player.getUUID(), 250)) return;

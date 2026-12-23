@@ -4,6 +4,8 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.blaze3d.vertex.PoseStack;
 import org.joml.Vector3f;
+import net.minecraft.resources.ResourceLocation;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
 import java.io.InputStream;
@@ -13,8 +15,47 @@ import java.nio.charset.StandardCharsets;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 class MobModelDollRendererTest {
+    @Test
+    void previewConstructionIsBoundedWhenVisibleTypesExceedCacheCapacity() {
+        MobModelPreviewCache<Object> cache = new MobModelPreviewCache<>(256, 4);
+        AtomicInteger creations = new AtomicInteger();
+        for (int tick = 0; tick < 80; tick++) {
+            int before = creations.get();
+            for (int frame = 0; frame < 3; frame++) {
+                for (int model = 0; model < 300; model++) {
+                    cache.get(ResourceLocation.fromNamespaceAndPath("test", "model_" + model), tick, () -> {
+                        creations.incrementAndGet();
+                        return new Object();
+                    });
+                }
+            }
+            assertTrue(creations.get() - before <= 4, "同一刻的多个渲染帧必须共享构造预算");
+        }
+    }
+
+    @Test
+    void previewCacheKeepsRecentEntriesAndResetsOnWorldChange() {
+        MobModelPreviewCache<Object> cache = new MobModelPreviewCache<>(2, 2);
+        ResourceLocation first = ResourceLocation.fromNamespaceAndPath("test", "first");
+        ResourceLocation second = ResourceLocation.fromNamespaceAndPath("test", "second");
+        ResourceLocation third = ResourceLocation.fromNamespaceAndPath("test", "third");
+        Object model = cache.get(first, 0, Object::new);
+        cache.get(second, 0, Object::new);
+        assertSame(model, cache.get(first, 0, () -> { throw new AssertionError("命中缓存不应重新构造"); }));
+        assertNull(cache.get(third, 0, Object::new));
+        cache.get(third, 1, Object::new);
+        assertSame(model, cache.get(first, 1, Object::new));
+        AtomicInteger recreations = new AtomicInteger();
+        cache.get(second, 1, () -> { recreations.incrementAndGet(); return new Object(); });
+        assertEquals(1, recreations.get(), "最久未用的条目应被淘汰");
+        cache.clear();
+        assertNotNull(cache.get(third, 1, Object::new), "世界切换必须同时清空条目和预算");
+    }
+
     @Test
     void previewScaleFitsBothDimensionsAndHandlesBadBounds() {
         assertEquals(0.5F, MobModelPreview.scaleForBounds(1.36, 0.5), 0.0001F);

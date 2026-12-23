@@ -1,8 +1,5 @@
-package com.huanghuang.rsintegration.feature.doll.mob;
+package com.huanghuang.rsintegration.feature.doll;
 
-import com.huanghuang.rsintegration.feature.doll.DecorativeDollBlock;
-import com.huanghuang.rsintegration.feature.doll.DollDisplayStyle;
-import com.huanghuang.rsintegration.feature.doll.DollRegistry;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceLocation;
@@ -17,6 +14,7 @@ import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
@@ -27,18 +25,22 @@ import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 import javax.annotation.Nullable;
+import java.util.function.Supplier;
 
 /** Placeable miniature mob figurine on a sculpted display pedestal. */
 public final class MobModelDollBlock extends Block implements EntityBlock {
     public static final DirectionProperty FACING = DecorativeDollBlock.FACING;
     public static final EnumProperty<DollDisplayStyle> STYLE = DecorativeDollBlock.STYLE;
+    private final Supplier<BlockEntityType<MobModelDollBlockEntity>> blockEntityType;
 
     private static final VoxelShape SHAPE_NORMAL = Shapes.box(2.0 / 16.0, 0.0, 2.0 / 16.0, 14.0 / 16.0, 14.0 / 16.0, 14.0 / 16.0);
     private static final VoxelShape SHAPE_MINI = Shapes.box(2.0 / 16.0, 0.0, 2.0 / 16.0, 14.0 / 16.0, 8.0 / 16.0, 14.0 / 16.0);
     private static final VoxelShape SHAPE_BIG = Shapes.box(1.0 / 16.0, 0.0, 1.0 / 16.0, 15.0 / 16.0, 16.0 / 16.0, 15.0 / 16.0);
 
-    public MobModelDollBlock(BlockBehaviour.Properties properties) {
+    public MobModelDollBlock(BlockBehaviour.Properties properties,
+                             Supplier<BlockEntityType<MobModelDollBlockEntity>> blockEntityType) {
         super(properties);
+        this.blockEntityType = blockEntityType;
         registerDefaultState(stateDefinition.any()
                 .setValue(FACING, Direction.NORTH)
                 .setValue(STYLE, DollDisplayStyle.NORMAL));
@@ -72,7 +74,7 @@ public final class MobModelDollBlock extends Block implements EntityBlock {
         if (level.getBlockEntity(pos) instanceof MobModelDollBlockEntity doll) {
             ResourceLocation entityId = doll.entityId();
             if (entityId != null) {
-                stack.getOrCreateTag().putString(MobModelDollItem.ENTITY_ID_TAG, entityId.toString());
+                MobModelDollData.setEntityId(stack, entityId);
             }
             if (doll.hasCustomName()) stack.setHoverName(doll.getCustomName());
         }
@@ -97,7 +99,7 @@ public final class MobModelDollBlock extends Block implements EntityBlock {
     @Nullable
     @Override
     public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
-        return new MobModelDollBlockEntity(DollRegistry.MOB_MODEL_DOLL_BLOCK_ENTITY.get(), pos, state);
+        return new MobModelDollBlockEntity(blockEntityType.get(), pos, state);
     }
 
     @Override

@@ -2,8 +2,9 @@ package com.huanghuang.rsintegration.feature.doll.client;
 
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.feature.doll.DollBlockEntity;
+import com.huanghuang.rsintegration.feature.doll.GooseReaction;
 import com.huanghuang.rsintegration.feature.doll.DollDisplayStyle;
-import com.huanghuang.rsintegration.feature.doll.GooseBook;
+import com.huanghuang.rsintegration.feature.doll.GooseDollBlock;
 import com.huanghuang.rsintegration.feature.doll.GooseRegistry;
 import com.huanghuang.rsintegration.feature.doll.GooseService;
 import com.huanghuang.rsintegration.feature.doll.GooseState;
@@ -29,11 +30,9 @@ public final class GooseClient {
         CraftingUiTheme.addThemeSavedListener(GooseClient::onThemeSaved);
         ClientPacketBridge.bind(GooseState.class, GooseClient::accept);
         ClientPacketBridge.bind(GooseRegistry.Jump.class, GooseClient::acceptJump);
-        ClientPacketBridge.bind(GooseRegistry.Reaction.class, GooseClient::acceptReaction);
-        ClientPacketBridge.bind(GooseBook.class, GooseBookScreen::accept);
+        ClientPacketBridge.bind(GooseReaction.class, GooseClient::acceptReaction);
         MinecraftForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> {
             local = GooseState.OFF;
-            GooseBookScreen.clear();
             synchronized (JUMPS) { JUMPS.clear(); }
         });
     }
@@ -48,10 +47,11 @@ public final class GooseClient {
         if (entity != null) synchronized (JUMPS) { JUMPS.put(entity, minecraft.level.getGameTime()); }
     }
 
-    private static void acceptReaction(GooseRegistry.Reaction reaction) {
+    private static void acceptReaction(GooseReaction reaction) {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level == null || !minecraft.level.hasChunkAt(reaction.pos())) return;
-        if (minecraft.level.getBlockEntity(reaction.pos()) instanceof DollBlockEntity doll) {
+        if (minecraft.level.getBlockState(reaction.pos()).getBlock() instanceof GooseDollBlock
+                && minecraft.level.getBlockEntity(reaction.pos()) instanceof DollBlockEntity doll) {
             doll.startGooseReaction(reaction.action(), reaction.fedType());
         }
     }

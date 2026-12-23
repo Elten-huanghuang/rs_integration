@@ -1,7 +1,5 @@
-package com.huanghuang.rsintegration.feature.doll.mob;
+package com.huanghuang.rsintegration.feature.doll;
 
-import com.huanghuang.rsintegration.feature.doll.DecorativeDollBlock;
-import com.huanghuang.rsintegration.feature.doll.DollDisplayStyle;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
@@ -63,7 +61,7 @@ public final class MobModelDollBlockEntity extends BlockEntity implements Nameab
     protected void saveAdditional(CompoundTag tag) {
         super.saveAdditional(tag);
         if (entityId != null) {
-            tag.putString(MobModelDollItem.ENTITY_ID_TAG, entityId.toString());
+            tag.putString(MobModelDollData.ENTITY_ID_TAG, entityId.toString());
         }
         if (customName != null) {
             tag.putString(CUSTOM_NAME_TAG, Component.Serializer.toJson(customName));
@@ -73,8 +71,8 @@ public final class MobModelDollBlockEntity extends BlockEntity implements Nameab
     @Override
     public void load(CompoundTag tag) {
         super.load(tag);
-        entityId = tag.contains(MobModelDollItem.ENTITY_ID_TAG, Tag.TAG_STRING)
-                ? ResourceLocation.tryParse(tag.getString(MobModelDollItem.ENTITY_ID_TAG))
+        entityId = tag.contains(MobModelDollData.ENTITY_ID_TAG, Tag.TAG_STRING)
+                ? ResourceLocation.tryParse(tag.getString(MobModelDollData.ENTITY_ID_TAG))
                 : null;
         customName = tag.contains(CUSTOM_NAME_TAG, Tag.TAG_STRING)
                 ? Component.Serializer.fromJson(tag.getString(CUSTOM_NAME_TAG))

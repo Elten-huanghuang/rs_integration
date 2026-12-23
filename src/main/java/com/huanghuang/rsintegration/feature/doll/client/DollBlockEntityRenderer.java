@@ -3,6 +3,7 @@ package com.huanghuang.rsintegration.feature.doll.client;
 import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.feature.doll.DollBlock;
 import com.huanghuang.rsintegration.feature.doll.DollBlockEntity;
+import com.huanghuang.rsintegration.feature.doll.GooseReaction;
 import com.huanghuang.rsintegration.feature.doll.DollDisplayStyle;
 import com.huanghuang.rsintegration.feature.doll.DollLaughAnimation;
 import com.huanghuang.rsintegration.feature.doll.DollRegistry;
@@ -90,7 +91,7 @@ public final class DollBlockEntityRenderer implements BlockEntityRenderer<DollBl
                 ? state.getValue(DollBlock.STYLE) : DollDisplayStyle.NORMAL;
         float elapsed = entity.gooseElapsed(partialTick);
         GooseRig rig = GooseRig.of(style);
-        GooseRig.Action action = entity.gooseReaction() == DollBlockEntity.GOOSE_PET
+        GooseRig.Action action = entity.gooseReaction() == GooseReaction.PET
                 ? GooseRig.Action.PET : GooseRig.Action.FEED;
         if (elapsed < 0 || elapsed >= rig.duration(action)) {
             elapsed = -1;

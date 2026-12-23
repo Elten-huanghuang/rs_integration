@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.feature.doll.client;
 
 import com.huanghuang.rsintegration.feature.doll.DollDisplayStyle;
-import com.huanghuang.rsintegration.feature.doll.mob.MobModelDollItem;
+import com.huanghuang.rsintegration.feature.doll.MobModelDollItem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;

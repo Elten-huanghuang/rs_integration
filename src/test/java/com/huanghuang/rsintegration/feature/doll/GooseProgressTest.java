@@ -2,14 +2,15 @@ package com.huanghuang.rsintegration.feature.doll;
 
 import com.google.gson.JsonParser;
 import com.huanghuang.rsintegration.ModItems;
-import com.huanghuang.rsintegration.feature.doll.mob.MobModelDollBlock;
-import com.huanghuang.rsintegration.feature.doll.mob.MobModelDollItem;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.huanghuang.rsintegration.testutil.RsiTestKit;
+import io.netty.buffer.Unpooled;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.CraftingContainer;
@@ -34,6 +35,28 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.*;
 
 class GooseProgressTest extends BootstrapTest {
+    @Test
+    void reactionMessagesPreserveTheirWireFormat() {
+        BlockPos pos = new BlockPos(-12, 64, 27);
+        ResourceLocation chicken = ResourceLocation.fromNamespaceAndPath("minecraft", "chicken");
+        for (int action : new int[]{GooseReaction.FIRST_FEED, GooseReaction.REPEAT_FEED, GooseReaction.PET}) {
+            GooseReaction message = new GooseReaction(pos, action, action == GooseReaction.PET ? null : chicken);
+            FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
+            try {
+                GooseReaction.encode(message, buffer);
+                assertEquals(pos, buffer.readBlockPos());
+                assertEquals(action, buffer.readUnsignedByte());
+                if (action != GooseReaction.PET) assertEquals(chicken, buffer.readResourceLocation());
+                assertFalse(buffer.isReadable());
+                buffer.readerIndex(0);
+                assertEquals(message, GooseReaction.decode(buffer));
+                assertFalse(buffer.isReadable());
+            } finally {
+                buffer.release();
+            }
+        }
+    }
+
     @Test
     void emptyEntityRegistryNeverReportsAwakeningOrCompletion() {
         GooseState state = new GooseState(true, true, 0, 0, 0, GooseState.AUTO,
@@ -227,7 +250,7 @@ class GooseProgressTest extends BootstrapTest {
             RsiTestKit.call(BuiltInRegistries.ITEM, "unfreeze");
             ResourceLocation id = ModItems.MOB_MODEL_DOLL.getId();
             Block block = blocks.containsKey(id) ? blocks.getValue(id)
-                    : new MobModelDollBlock(BlockBehaviour.Properties.copy(Blocks.DARK_OAK_PLANKS));
+                    : new MobModelDollBlock(BlockBehaviour.Properties.copy(Blocks.DARK_OAK_PLANKS), () -> null);
             if (!blocks.containsKey(id)) blocks.register(id, block);
             MobModelDollItem item = items.containsKey(id) ? (MobModelDollItem) items.getValue(id)
                     : new MobModelDollItem(block);

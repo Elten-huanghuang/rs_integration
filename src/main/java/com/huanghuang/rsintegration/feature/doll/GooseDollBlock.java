@@ -1,8 +1,6 @@
 package com.huanghuang.rsintegration.feature.doll;
 
 import com.huanghuang.rsintegration.core.RsiItems;
-import com.huanghuang.rsintegration.feature.doll.mob.MobModelDollItem;
-import com.huanghuang.rsintegration.util.PlayerRateLimiter;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
@@ -25,16 +23,9 @@ import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import net.minecraftforge.common.util.FakePlayer;
 
-import java.util.UUID;
-
 /** Placeable Goose doll. Right-click with a mob model doll to feed it. */
 public final class GooseDollBlock extends DecorativeDollBlock {
-    private static final PlayerRateLimiter INTERACT_LIMITER = new PlayerRateLimiter();
-
     public GooseDollBlock(BlockBehaviour.Properties properties) { super(properties); }
-
-    static void clearPlayer(UUID playerId) { INTERACT_LIMITER.remove(playerId); }
-    static void clearRateLimits() { INTERACT_LIMITER.clear(); }
 
     @Override
     public RenderShape getRenderShape(BlockState state) { return RenderShape.ENTITYBLOCK_ANIMATED; }
@@ -55,8 +46,8 @@ public final class GooseDollBlock extends DecorativeDollBlock {
             if (level.isClientSide) return InteractionResult.SUCCESS;
             if (!canInteract(level, pos, player, hit)) return InteractionResult.PASS;
             ServerLevel server = (ServerLevel) level;
-            if (INTERACT_LIMITER.isRateLimited(player.getUUID(), 250)) return InteractionResult.CONSUME;
-            GooseRegistry.react(server, new GooseRegistry.Reaction(pos, DollBlockEntity.GOOSE_PET, null));
+            if (GooseService.interactionRateLimited(player.getUUID(), 250)) return InteractionResult.CONSUME;
+            GooseRegistry.react(server, new GooseReaction(pos, GooseReaction.PET, null));
             float scale = state.getValue(STYLE).scale();
             server.sendParticles(ParticleTypes.HEART, pos.getX() + 0.5, pos.getY() + 0.72 * scale,
                     pos.getZ() + 0.5, 3, 0.18 * scale, 0.12 * scale, 0.18 * scale, 0.02);
@@ -69,9 +60,9 @@ public final class GooseDollBlock extends DecorativeDollBlock {
             if (!canInteract(level, pos, player, hit)) return InteractionResult.PASS;
             ServerLevel server = (ServerLevel) level;
             ServerPlayer serverPlayer = (ServerPlayer) player;
-            if (INTERACT_LIMITER.isRateLimited(serverPlayer.getUUID(), 400)) return InteractionResult.CONSUME;
+            if (GooseService.interactionRateLimited(serverPlayer.getUUID(), 400)) return InteractionResult.CONSUME;
             GooseService.recordGooseSelfFeed(serverPlayer);
-            GooseRegistry.react(server, new GooseRegistry.Reaction(pos, DollBlockEntity.GOOSE_PET, null));
+            GooseRegistry.react(server, new GooseReaction(pos, GooseReaction.PET, null));
             float scale = state.getValue(STYLE).scale();
             server.sendParticles(ParticleTypes.ANGRY_VILLAGER, pos.getX() + 0.5, pos.getY() + 0.85 * scale,
                     pos.getZ() + 0.5, 4, 0.2 * scale, 0.12 * scale, 0.2 * scale, 0.02);
@@ -98,8 +89,8 @@ public final class GooseDollBlock extends DecorativeDollBlock {
             held.shrink(1);
         }
         boolean first = result == GooseService.FeedResult.FIRST;
-        GooseRegistry.react(server, new GooseRegistry.Reaction(pos,
-                first ? DollBlockEntity.GOOSE_FIRST_FEED : DollBlockEntity.GOOSE_REPEAT_FEED, fedType));
+        GooseRegistry.react(server, new GooseReaction(pos,
+                first ? GooseReaction.FIRST_FEED : GooseReaction.REPEAT_FEED, fedType));
         float scale = state.getValue(STYLE).scale();
         if (first) {
             server.sendParticles(ParticleTypes.HAPPY_VILLAGER, pos.getX() + 0.5, pos.getY() + 0.78 * scale,

@@ -1,8 +1,6 @@
 package com.huanghuang.rsintegration.feature.doll;
 
 import com.huanghuang.rsintegration.core.RsiCore;
-import com.huanghuang.rsintegration.feature.doll.mob.MobModelDollBlock;
-import com.huanghuang.rsintegration.feature.doll.mob.MobModelDollBlockEntity;
 import com.huanghuang.rsintegration.util.CuriosAccess;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
@@ -45,7 +43,9 @@ public final class DollRegistry {
 
     public static final RegistryObject<Block> MOB_MODEL_DOLL = BLOCKS.register(
             "mob_model_doll",
-            () -> new MobModelDollBlock(BlockBehaviour.Properties.copy(Blocks.DARK_OAK_PLANKS).strength(0.5F).noOcclusion()));
+            () -> new MobModelDollBlock(
+                    BlockBehaviour.Properties.copy(Blocks.DARK_OAK_PLANKS).strength(0.5F).noOcclusion(),
+                    DollRegistry::mobModelDollBlockEntity));
 
     public static final RegistryObject<BlockEntityType<DollBlockEntity>> DOLL_BLOCK_ENTITY = BLOCK_ENTITIES.register(
             "huang_love_doll",
@@ -66,6 +66,10 @@ public final class DollRegistry {
     }
 
     private DollRegistry() {}
+
+    private static BlockEntityType<MobModelDollBlockEntity> mobModelDollBlockEntity() {
+        return MOB_MODEL_DOLL_BLOCK_ENTITY.get();
+    }
 
     public static void register(IEventBus modBus) {
         BLOCKS.register(modBus);

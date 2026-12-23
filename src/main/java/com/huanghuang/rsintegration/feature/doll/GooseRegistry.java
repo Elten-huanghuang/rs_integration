@@ -4,10 +4,7 @@ import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.network.packet.NetworkPacketIds;
 import com.huanghuang.rsintegration.network.packet.PacketRegistrar;
-import net.minecraft.core.BlockPos;
-import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.common.MinecraftForge;
@@ -20,29 +17,13 @@ import net.minecraftforge.fml.event.config.ModConfigEvent;
 import net.minecraftforge.network.PacketDistributor;
 import net.minecraftforge.server.ServerLifecycleHooks;
 
-import javax.annotation.Nullable;
-
 /** Server validation, config hot-reload, and owner-only state synchronization for Goose titles. */
 public final class GooseRegistry {
     private GooseRegistry() {}
     public record Select(int choice) {}
     public record Jump(int entityId) {}
     public record ThemeSaved() {}
-    public record Reaction(BlockPos pos, int action, @Nullable ResourceLocation fedType) {
-        static void encode(Reaction reaction, FriendlyByteBuf buffer) {
-            buffer.writeBlockPos(reaction.pos);
-            buffer.writeByte(reaction.action);
-            if (reaction.action != DollBlockEntity.GOOSE_PET) buffer.writeResourceLocation(reaction.fedType);
-        }
-
-        static Reaction decode(FriendlyByteBuf buffer) {
-            BlockPos pos = buffer.readBlockPos();
-            int action = buffer.readUnsignedByte();
-            return new Reaction(pos, action, action == DollBlockEntity.GOOSE_PET ? null : buffer.readResourceLocation());
-        }
-    }
-
-    static void react(ServerLevel level, Reaction reaction) {
+    static void react(ServerLevel level, GooseReaction reaction) {
         NetworkHandler.CHANNEL.send(PacketDistributor.TRACKING_CHUNK.with(() -> level.getChunkAt(reaction.pos())), reaction);
     }
 
@@ -59,8 +40,8 @@ public final class GooseRegistry {
                 GooseState::encode, GooseState::decode);
         PacketRegistrar.registerS2C(NetworkPacketIds.GOOSE_JUMP, Jump.class,
                 (p, b) -> b.writeVarInt(p.entityId()), b -> new Jump(b.readVarInt()));
-        PacketRegistrar.registerS2C(NetworkPacketIds.GOOSE_REACTION, Reaction.class,
-                Reaction::encode, Reaction::decode);
+        PacketRegistrar.registerS2C(NetworkPacketIds.GOOSE_REACTION, GooseReaction.class,
+                GooseReaction::encode, GooseReaction::decode);
         PacketRegistrar.registerC2S(NetworkPacketIds.GOOSE_SELECT, Select.class,
                 (p, b) -> b.writeByte(p.choice()), b -> new Select(b.readByte()),
                 (player, p) -> GooseService.select(player, p.choice()));

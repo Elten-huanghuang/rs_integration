@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.feature.doll.mob.client;
 
 import com.huanghuang.rsintegration.feature.doll.DollDisplayStyle;
-import com.huanghuang.rsintegration.feature.doll.mob.MobModelDollItem;
+import com.huanghuang.rsintegration.feature.doll.MobModelDollItem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
@@ -24,6 +24,7 @@ import org.slf4j.LoggerFactory;
 import javax.annotation.Nullable;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.Function;
 
 /**
  * Renders a temporary, client-only entity instance for both item icons and placed figurine pedestals.
@@ -39,12 +40,7 @@ public final class MobModelDollRenderer extends BlockEntityWithoutLevelRenderer 
 
     private static Level cacheLevel;
     private static boolean rendering;
-    private static final Map<ResourceLocation, Entity> ENTITIES = new LinkedHashMap<>(32, .75F, true) {
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<ResourceLocation, Entity> eldest) {
-            return size() > CACHE_LIMIT;
-        }
-    };
+    private static final MobModelPreviewCache<Entity> ENTITIES = new MobModelPreviewCache<>(CACHE_LIMIT, 4);
     private static final Map<ResourceLocation, Boolean> FAILED_ENTITIES = new LinkedHashMap<>(16, .75F, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<ResourceLocation, Boolean> eldest) {
@@ -109,7 +105,7 @@ public final class MobModelDollRenderer extends BlockEntityWithoutLevelRenderer 
     }
 
     private static boolean renderEntity(Minecraft minecraft, Level level, ResourceLocation id, float yaw,
-                                        java.util.function.Function<Entity, PoseStack> poseBuilder,
+                                        Function<Entity, PoseStack> poseBuilder,
                                         MultiBufferSource buffers, int packedLight) {
         if (cacheLevel != level) {
             clearCache();
@@ -118,12 +114,8 @@ public final class MobModelDollRenderer extends BlockEntityWithoutLevelRenderer 
         if (FAILED_ENTITIES.containsKey(id)) return false;
         rendering = true;
         try {
-            Entity entity = ENTITIES.get(id);
-            if (entity == null) {
-                entity = create(id, level);
-                if (entity == null) return false;
-                ENTITIES.put(id, entity);
-            }
+            Entity entity = ENTITIES.get(id, level.getGameTime(), () -> create(id, level));
+            if (entity == null) return false;
             entity.tickCount = (int) (level.getGameTime() % 12_000L);
             applyYaw(entity, yaw);
             PoseStack preview = poseBuilder.apply(entity);

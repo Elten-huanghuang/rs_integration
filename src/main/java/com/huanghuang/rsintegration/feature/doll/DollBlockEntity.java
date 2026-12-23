@@ -31,9 +31,6 @@ public class DollBlockEntity extends BlockEntity implements Nameable {
     /** 对应 huang_love_laugh.ogg（约 4.00 秒 = 80 ticks）。 */
     public static final int LAUGH_DURATION_TICKS = 80;
     public static final int EVENT_START_LAUGH = 1;
-    public static final int GOOSE_FIRST_FEED = 1;
-    public static final int GOOSE_REPEAT_FEED = 2;
-    public static final int GOOSE_PET = 3;
 
     /** 笑声传染扫描范围与合唱限制，避免多只玩偶同时爆音或无限循环。 */
     public static final int CONTAGION_HORIZONTAL_RADIUS = 5;
@@ -140,7 +137,7 @@ public class DollBlockEntity extends BlockEntity implements Nameable {
 
     /** 临时动作只保留在客户端，时长由各款对应的动作数据决定。 */
     public void startGooseReaction(int reaction, @Nullable ResourceLocation fedType) {
-        if (level == null || !level.isClientSide || !(getBlockState().getBlock() instanceof GooseDollBlock)) return;
+        if (level == null || !level.isClientSide) return;
         clientGooseReaction = reaction;
         clientGooseFedType = fedType;
         clientGooseStartTick = level.getGameTime();

@@ -132,7 +132,7 @@ public final class GooseTitleScreen extends GoosePlanScreen {
                 () -> state != null && state.choice() == GooseState.AUTO);
         button(PAD + 68, H - 22, 64, 17, common("hidden"), () -> select(GooseState.HIDDEN),
                 () -> state != null && state.choice() == GooseState.HIDDEN);
-        button(PAD + 136, H - 22, 60, 17, text("book"), GooseBookScreen::open, null);
+        button(PAD + 136, H - 22, 60, 17, text("book"), () -> GooseBookScreen.open(this::onClose), null);
         button(W - PAD - 56, H - 22, 56, 17, CommonComponents.GUI_DONE, this::onClose, null);
 
         sync(GooseClient.state());

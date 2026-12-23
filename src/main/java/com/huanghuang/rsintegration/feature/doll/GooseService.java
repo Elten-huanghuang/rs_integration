@@ -4,12 +4,11 @@ import com.huanghuang.rsintegration.config.GooseSettings;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.core.RsiItems;
-import com.huanghuang.rsintegration.feature.doll.mob.MobModelDollItem;
 import com.huanghuang.rsintegration.network.packet.PacketRegistrar;
 import com.huanghuang.rsintegration.util.CuriosAccess;
 import com.huanghuang.rsintegration.util.PlayerRateLimiter;
+import com.huanghuang.rsintegration.util.RsiChatNotifier;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -25,6 +24,8 @@ import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -86,6 +87,7 @@ public final class GooseService {
     private static final Map<ServerPlayer, Session> SESSIONS = new IdentityHashMap<>();
     private static final PlayerRateLimiter SELECT_LIMITER = new PlayerRateLimiter();
     private static final PlayerRateLimiter THEME_LIMITER = new PlayerRateLimiter();
+    private static final PlayerRateLimiter INTERACT_LIMITER = new PlayerRateLimiter();
     private static volatile BooleanSupplier clientActive = () -> false;
     private static volatile boolean tagsLoaded;
 
@@ -309,6 +311,10 @@ public final class GooseService {
         sync(p, true);
     }
 
+    static boolean interactionRateLimited(UUID playerId, long intervalMillis) {
+        return INTERACT_LIMITER.isRateLimited(playerId, intervalMillis);
+    }
+
     public static void reload(MinecraftServer server) {
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             Session s = SESSIONS.get(player);
@@ -366,8 +372,7 @@ public final class GooseService {
         SESSIONS.clear();
         SELECT_LIMITER.clear();
         THEME_LIMITER.clear();
-        GooseBook.clearAll();
-        GooseDollBlock.clearRateLimits();
+        INTERACT_LIMITER.clear();
         tagsLoaded = false;
     }
 
@@ -378,7 +383,7 @@ public final class GooseService {
         boolean newlyClaimed = progress.claimThemeReward();
         awardThemeAdvancement(player);
         if (progress.themePending() && !deliverThemeGift(player, progress) && newlyClaimed) {
-            player.sendSystemMessage(Component.translatable("message.rs_integration.goose.theme_pending"));
+            RsiChatNotifier.sendWarn(player, RsiChatNotifier.Channel.CRAFTING, "message.rs_integration.goose.theme_pending");
         }
     }
 
@@ -398,7 +403,7 @@ public final class GooseService {
         if (inventory.getFreeSlot() == -1 && inventory.getSlotWithRemainingSpace(gift) == -1) return false;
         if (!inventory.add(gift) || !gift.isEmpty()) return false;
         progress.markThemeDelivered();
-        player.sendSystemMessage(Component.translatable("message.rs_integration.goose.theme_gift"));
+        RsiChatNotifier.sendSuccess(player, RsiChatNotifier.Channel.CRAFTING, "message.rs_integration.goose.theme_gift");
         return true;
     }
 
@@ -414,14 +419,14 @@ public final class GooseService {
     /** Record one model consumed by the placed Goose block. The caller owns stack consumption. */
     public static boolean validModel(ItemStack stack) {
         if (!stack.is(RsiItems.MOB_MODEL_DOLL.get())) return false;
-        ResourceLocation id = MobModelDollItem.typeId(stack);
+        ResourceLocation id = MobModelDollData.entityId(stack);
         return id != null && availableSnapshot.contains(id);
     }
 
     public static FeedResult recordFeed(ServerPlayer player, ItemStack stack) {
         if (!active() || !player.isAlive() || player.isSpectator()
                 || player instanceof FakePlayer || !validModel(stack)) return FeedResult.REJECTED;
-        ResourceLocation id = MobModelDollItem.typeId(stack);
+        ResourceLocation id = MobModelDollData.entityId(stack);
         if (id == null) return FeedResult.REJECTED;
         Session s = session(player);
         s.progress.record(id);
@@ -431,17 +436,6 @@ public final class GooseService {
         s.dirty = true;
         sync(player, false);
         return first ? FeedResult.FIRST : FeedResult.REPEAT;
-    }
-
-    public static void equipmentChanged(ServerPlayer player) {
-        if (player.getServer() == null) return;
-        player.getServer().execute(() -> {
-            if (!player.isRemoved()) {
-                Session s = SESSIONS.get(player);
-                if (s != null) s.dirty = true;
-                sync(player, false);
-            }
-        });
     }
 
     public static void refreshAttributes(ServerPlayer player) {
@@ -491,7 +485,7 @@ public final class GooseService {
 
     private static ServerPlayer killer(Entity source) {
         if (source instanceof ServerPlayer player) return player;
-        if (source instanceof net.minecraft.world.entity.projectile.Projectile projectile
+        if (source instanceof Projectile projectile
                 && projectile.getOwner() instanceof ServerPlayer player) return player;
         return null;
     }
@@ -534,28 +528,28 @@ public final class GooseService {
         double chance = effectiveDropChance(settings().dropChance.get(), settings().maxDropChance.get(),
                 settings().dropLuckHalfSaturation.get(), luck);
         if (player.getRandom().nextDouble() >= chance) return;
-        ItemStack model = MobModelDollItem.create(id);
+        ItemStack model = new ItemStack(RsiItems.MOB_MODEL_DOLL.get());
+        MobModelDollData.setEntityId(model, id);
         if (!model.isEmpty()) {
             var pos = event.getEntity().position();
-            event.getDrops().add(new net.minecraft.world.entity.item.ItemEntity(event.getEntity().level(),
+            event.getDrops().add(new ItemEntity(event.getEntity().level(),
                     pos.x, pos.y, pos.z, model));
         }
     }
 
     /** Curio tick refreshes water breathing and accumulates wearing duration with zero work for idle non-wearers. */
-    public static void tick(ServerPlayer player, boolean scan) {
+    public static void tick(ServerPlayer player, boolean scan, int elapsedWornTicks) {
         if (!active() || player instanceof FakePlayer) return;
         Session s = SESSIONS.get(player);
         if (s == null) return;
         boolean worn = s.state.wearing();
         if (scan) {
             worn = wearing(player);
-            boolean regularScan = player.tickCount % DollPlayerSync.SCAN_INTERVAL_TICKS == 0;
-            if (worn && regularScan && s.lastWornTick != player.tickCount) {
+            if (worn && elapsedWornTicks > 0 && s.lastWornTick != player.tickCount) {
                 s.lastWornTick = player.tickCount;
                 long prevStreak = s.progress.wornSinceFeedTicks();
                 long prevTotal = s.progress.wornTicks();
-                s.progress.wornTick(DollPlayerSync.SCAN_INTERVAL_TICKS);
+                s.progress.wornTick(elapsedWornTicks);
                 if ((prevStreak < WORN_24H_TICKS && s.progress.wornSinceFeedTicks() >= WORN_24H_TICKS)
                         || (prevTotal < WORN_100H_TICKS && s.progress.wornTicks() >= WORN_100H_TICKS)) {
                     s.dirty = true;
@@ -604,8 +598,7 @@ public final class GooseService {
             SESSIONS.remove(player);
             SELECT_LIMITER.remove(player.getUUID());
             THEME_LIMITER.remove(player.getUUID());
-            GooseBook.clearPlayer(player.getUUID());
-            GooseDollBlock.clearPlayer(player.getUUID());
+            INTERACT_LIMITER.remove(player.getUUID());
             update(player.getAttribute(Attributes.MAX_HEALTH), HEALTH_ID, "Goose Doll collection health", 0);
             update(player.getAttribute(Attributes.LUCK), LUCK_ID, "Goose Doll awakening luck", 0);
         }
