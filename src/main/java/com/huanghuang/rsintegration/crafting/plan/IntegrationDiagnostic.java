@@ -56,10 +56,10 @@ public record IntegrationDiagnostic(
         return error(IntegrationDiagnosticCode.UNSUPPORTED_RECIPE, TARGET_CONTEXT, recipe.toString(), reason);
     }
 
-    /** 缺料的唯一来源需要未绑定机器时，带上原料与机器类型，避免只报笼统的 NO_BOUND_MACHINE。 */
+    /** 缺料预览中提示受绑定限制的生产途径，玩家也可直接补齐原料。 */
     public static IntegrationDiagnostic bindingBlockedDependency(
             ResourceLocation material, @Nullable String machineTypeId) {
-        return error(IntegrationDiagnosticCode.NO_BOUND_MACHINE,
+        return warning(IntegrationDiagnosticCode.NO_BOUND_MACHINE,
                 BINDING_BLOCKED_DEPENDENCY_CONTEXT, material.toString(),
                 machineTypeId == null ? "" : machineTypeId);
     }

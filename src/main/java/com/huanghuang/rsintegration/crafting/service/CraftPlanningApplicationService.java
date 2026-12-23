@@ -2029,10 +2029,13 @@ public final class CraftPlanningApplicationService {
             }
             blockingPrerequisiteFailure |= check.blocked();
         }
+        // 含报价的缺料树必须按分配边汇总，平面卡片无法区分扩展来源和实物。
+        var materialGraph = missingGraphView == null || extensionPlanning && trace.hasExtensionAllocations()
+                ? planGraphView : null;
         PlanMaterialSummary.Result materialBill = PlanMaterialSummary.summarize(
                 neededCounts, itemSource, itemAvailable, available, planTargetOutput,
-                steps, repeatCount, missingGraphView == null ? planGraphView : null, !missing.isEmpty(),
-                usedPurePlan && displayGraph == null
+                steps, repeatCount, materialGraph, !missing.isEmpty(),
+                usedPurePlan && materialGraph == null
                         ? PurePlanGraphAdapter.previewShortages(precomputedPlan, available) : Map.of());
         Map<IngredientKey, PlanResponse.Availability> materials = directTerminalPlan
                 ? new LinkedHashMap<>(directMaterialView(directPreviewAllocation, available))
