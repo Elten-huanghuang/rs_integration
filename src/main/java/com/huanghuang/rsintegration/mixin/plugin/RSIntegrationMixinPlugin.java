@@ -76,6 +76,17 @@ public final class RSIntegrationMixinPlugin implements IMixinConfigPlugin {
             ends(".untileternity.VibrantAmethystBlessingEventsMixin", (t, m) -> isClassPresent(t) && hasMethod(t, "onPlayerTick") && hasResonanceBackend()),
             ends(".goeticlegacy.GoldenCardQueryMixin", (t, m) -> hasResonanceBackend()
                     && hasMethod(t, "activeMask", "(Lnet/minecraft/world/entity/player/Player;)I")),
+            ends(".goeticlegacy.GoldenBookPassivesMixin", (t, m) -> hasResonanceBackend()
+                    && hasMethods(t,
+                            "carrier:(Lnet/minecraft/world/item/ItemStack;)Z",
+                            "activeCarriers:(Lnet/minecraft/world/entity/player/Player;)Ljava/util/List;",
+                            "collect:(Lnet/minecraft/world/entity/player/Player;Ljava/util/function/Predicate;)Ljava/util/Set;",
+                            "findFirst:(Lnet/minecraft/world/entity/player/Player;Ljava/util/function/Predicate;)Lnet/minecraft/world/item/ItemStack;")),
+            ends(".goeticlegacy.GoldenBookLuckMixin", (t, m) -> hasResonanceBackend()
+                    && hasMethods(t,
+                            "bonus:(Lnet/minecraft/server/level/ServerPlayer;Lnet/minecraft/world/item/ItemStack;)I",
+                            "highest:(Lnet/minecraft/server/level/ServerPlayer;)D",
+                            "scaledBonus:(I)D")),
             ends(".tarotcards.TarotItemMixin", (t, m) -> hasResonanceBackend()
                     && hasMethods(t, "hasTarot:(Lnet/minecraft/world/entity/player/Player;Lnet/minecraft/world/item/Item;)Z",
                             "isActivated:(Lnet/minecraft/world/item/ItemStack;)Z")

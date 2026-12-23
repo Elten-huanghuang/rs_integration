@@ -123,6 +123,8 @@
     "untileternity.VibrantAmethystBlessingEventsMixin",
     "tarotcards.TarotItemMixin",
     "goeticlegacy.GoldenCardQueryMixin",
+    "goeticlegacy.GoldenBookPassivesMixin",
+    "goeticlegacy.GoldenBookLuckMixin",
     "moonstone.NineSwordBooksMixin",
     "enigmaticlegacy.SuperpositionHandlerMixin",
     "enigmaticlegacy.AddonEventHandlerMixin",

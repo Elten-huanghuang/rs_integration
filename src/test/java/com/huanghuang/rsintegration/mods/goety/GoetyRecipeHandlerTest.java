@@ -12,6 +12,7 @@ import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjec
 import com.huanghuang.rsintegration.crafting.planning.model.PlanningThreadContext;
 import com.huanghuang.rsintegration.crafting.planning.PurePlanGraphAdapter;
 import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
+import com.huanghuang.rsintegration.feature.resonance.api.ResonanceStorageView;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler.TerminalMode;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.core.NonNullList;
@@ -30,6 +31,7 @@ import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeSerializer;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.Level;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -37,11 +39,16 @@ import org.junit.jupiter.params.provider.ValueSource;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class GoetyRecipeHandlerTest extends BootstrapTest {
 
@@ -239,6 +246,78 @@ class GoetyRecipeHandlerTest extends BootstrapTest {
         assertTrue(ItemStack.isSameItemSameTags(expected, GoetyBatchDelegate.claimMatchingOutput(
                 altar, 0, expected, ItemStack::isSameItemSameTags)));
         assertTrue(altar.getStackInSlot(0).isEmpty());
+    }
+
+    @Nested
+    class GoldenBookResonanceTest {
+        private ResonanceStorageView viewOf(ResonanceStorageView.StoredStack... stacks) {
+            ResonanceStorageView view = mock(ResonanceStorageView.class);
+            when(view.storedStacks()).thenReturn(List.of(stacks));
+            return view;
+        }
+
+        @Test
+        void appendsCarriersFromAnyResonanceSlotAndAvoidsAllocationWhenAbsent() {
+            ItemStack invCarrier = new ItemStack(Items.WRITTEN_BOOK);
+            List<ItemStack> existing = List.of(invCarrier);
+            ResonanceStorageView noMatch = viewOf(new ResonanceStorageView.StoredStack(0, new ItemStack(Items.STONE)));
+            assertSame(existing, GoldenBookResonance.appendCarriers(
+                    existing, List.of(noMatch), stack -> stack.is(Items.WRITTEN_BOOK)));
+
+            ItemStack diskCarrier = new ItemStack(Items.WRITTEN_BOOK);
+            ResonanceStorageView withCarrier = viewOf(
+                    new ResonanceStorageView.StoredStack(3, diskCarrier),
+                    new ResonanceStorageView.StoredStack(30, new ItemStack(Items.ENCHANTED_BOOK)));
+            List<ItemStack> merged = GoldenBookResonance.appendCarriers(
+                    List.of(), List.of(withCarrier), stack -> stack.is(Items.WRITTEN_BOOK));
+            assertEquals(1, merged.size());
+            assertTrue(merged.get(0).is(Items.WRITTEN_BOOK));
+            assertNotSame(diskCarrier, merged.get(0));
+        }
+
+        @Test
+        void mergesLooseBooksWithDeduplicationAndFindsFirstMatching() {
+            ItemStack invBook = new ItemStack(Items.BOOK);
+            Set<ItemStack> existing = Set.of(invBook);
+
+            ItemStack dupBook = new ItemStack(Items.BOOK);
+            ItemStack uniqueBook = new ItemStack(Items.WRITABLE_BOOK);
+            ItemStack secondDup = new ItemStack(Items.WRITABLE_BOOK);
+            ResonanceStorageView view = viewOf(
+                    new ResonanceStorageView.StoredStack(0, dupBook),
+                    new ResonanceStorageView.StoredStack(12, uniqueBook),
+                    new ResonanceStorageView.StoredStack(28, secondDup));
+
+            Set<ItemStack> merged = GoldenBookResonance.mergeMatchingBooks(
+                    existing, List.of(view), stack -> stack.is(Items.BOOK) || stack.is(Items.WRITABLE_BOOK));
+            assertEquals(2, merged.size());
+            assertTrue(merged.stream().anyMatch(s -> s.is(Items.BOOK)));
+            assertTrue(merged.stream().anyMatch(s -> s.is(Items.WRITABLE_BOOK)));
+
+            Set<ItemStack> unchanged = GoldenBookResonance.mergeMatchingBooks(
+                    existing, List.of(viewOf(new ResonanceStorageView.StoredStack(5, dupBook))),
+                    stack -> stack.is(Items.BOOK));
+            assertSame(existing, unchanged);
+
+            ItemStack found = GoldenBookResonance.findFirstMatching(List.of(view), s -> s.is(Items.WRITABLE_BOOK));
+            assertTrue(found.is(Items.WRITABLE_BOOK));
+            assertNotSame(uniqueBook, found);
+            assertTrue(GoldenBookResonance.findFirstMatching(List.of(view), s -> s.is(Items.DIAMOND)).isEmpty());
+        }
+
+        @Test
+        void takesHighestLuckCountAcrossExistingAndResonanceGoldenBooks() {
+            ItemStack low = new ItemStack(Items.BOOK);
+            ItemStack high = new ItemStack(Items.WRITTEN_BOOK);
+            ResonanceStorageView view = viewOf(
+                    new ResonanceStorageView.StoredStack(1, low),
+                    new ResonanceStorageView.StoredStack(15, high));
+            int max = GoldenBookResonance.maxLuckCount(3, List.of(view),
+                    stack -> stack.is(Items.WRITTEN_BOOK) ? 7 : 2);
+            assertEquals(7, max);
+            assertEquals(9, GoldenBookResonance.maxLuckCount(9, List.of(view),
+                    stack -> stack.is(Items.WRITTEN_BOOK) ? 7 : 2));
+        }
     }
 
 }

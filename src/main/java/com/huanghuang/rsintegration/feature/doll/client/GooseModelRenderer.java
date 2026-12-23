@@ -19,15 +19,22 @@ final class GooseModelRenderer {
     private static final ResourceLocation TEXTURE = ResourceLocation.fromNamespaceAndPath(
             "rs_integration", "textures/block/goose_doll.png");
     private static final int[][] FACE_AXES = {{2,-1,-1,-2},{2,1,1,-2},{0,-1,3,-2},{0,1,-3,-2},{1,1,1,3},{1,-1,1,-3}};
-    private static final String[] FACE_NAMES = {"north", "south", "west", "east", "up", "down"};
     private static final int[][] FACE_ORDERS = buildFaceOrders();
     private static final float[] FACE_NX = {0, 0, -1, 1, 0, 0};
     private static final float[] FACE_NY = {0, 0, 0, 0, 1, -1};
     private static final float[] FACE_NZ = {-1, 1, 0, 0, 0, 0};
-    private static final float[] EYES_OPEN_UV = {7F, 7F, 15F, 14F};
-    private static final float[] EYES_CLOSED_UV = {0F, 52F, 8F, 59F};
+    private static final float INV_TEX = GooseRig.INV_TEX;
+    private static final float[] EYES_OPEN_UV = {7F * INV_TEX, 7F * INV_TEX, 15F * INV_TEX, 14F * INV_TEX};
+    private static final float[] EYES_CLOSED_UV = {0F * INV_TEX, 52F * INV_TEX, 8F * INV_TEX, 59F * INV_TEX};
     private static final float PIXEL = 1F / 16F;
-    private static final float INV_TEX = 1F / 64F;
+
+    private static final class RenderScratch {
+        final Matrix4f partMat = new Matrix4f();
+        final Matrix3f boneNorm = new Matrix3f();
+        final Matrix3f partNorm = new Matrix3f();
+    }
+
+    private static final ThreadLocal<RenderScratch> SCRATCH = ThreadLocal.withInitial(RenderScratch::new);
 
     private static ResourceLocation cachedFedId;
     private static ItemStack cachedFedStack = ItemStack.EMPTY;
@@ -69,44 +76,52 @@ final class GooseModelRenderer {
             float impulse = (float) Math.sin(Math.PI * phase);
             pose.translate(0, .11F * impulse, 0);
         }
-        Matrix3f normalBone = bones != null ? new Matrix3f() : null;
-        for (int i = 0; i < parts.length; ++i) {
-            GooseRig.Part part = parts[i];
-            pose.pushPose();
-            pose.scale(PIXEL, PIXEL, PIXEL);
-            if (bones != null) {
-                pose.last().pose().mul(bones[i]);
-                normalBone.set(bones[i]).normal();
-                pose.last().normal().mul(normalBone);
+        // 外层统一缩放 PIXEL，避免在部件循环内反复 pushPose/popPose 分配矩阵
+        pose.pushPose();
+        pose.scale(PIXEL, PIXEL, PIXEL);
+        PoseStack.Pose base = pose.last();
+        Matrix4f baseMat = base.pose();
+        Matrix3f baseNorm = base.normal();
+        if (bones == null) {
+            for (int i = 0; i < parts.length; ++i) {
+                drawPart(out, baseMat, baseNorm, parts[i], rig, action, t, light, overlay);
             }
-            drawPart(out, pose, part, i, rig, action, t, light, overlay);
-            pose.popPose();
+        } else {
+            RenderScratch s = SCRATCH.get();
+            for (int i = 0; i < parts.length; ++i) {
+                Matrix4f bone = bones[i];
+                if (bone == null) {
+                    drawPart(out, baseMat, baseNorm, parts[i], rig, action, t, light, overlay);
+                } else {
+                    baseMat.mul(bone, s.partMat);
+                    // 骨骼变换为纯刚体旋转+平移，左上 3x3 已是正交旋转阵，无需再求逆转置
+                    s.partNorm.set(baseNorm).mul(s.boneNorm.set(bone));
+                    drawPart(out, s.partMat, s.partNorm, parts[i], rig, action, t, light, overlay);
+                }
+            }
         }
+        pose.popPose();
         if (action == GooseRig.Action.FEED && fedType != null) {
             drawFedModel(pose, buffers, light, fedType, style, t);
         }
         pose.popPose();
     }
 
-    private static void drawPart(VertexConsumer out, PoseStack pose, GooseRig.Part part, int partIndex,
+    private static void drawPart(VertexConsumer out, Matrix4f mat, Matrix3f norm, GooseRig.Part part,
                                  GooseRig rig, GooseRig.Action action, float t, int light, int overlay) {
-        boolean isHead = rig.isHead(partIndex);
+        boolean isHead = part.head();
         boolean eyesOpen = isHead && rig.eyesOpen(action, t);
-        PoseStack.Pose last = pose.last();
-        Matrix4f mat = last.pose();
-        Matrix3f norm = last.normal();
         float[][] vertices = part.v();
-        var faces = part.f();
+        float[][] faces = part.uv();
 
         for (int f = 0; f < 6; ++f) {
-            float[] uv = faces.get(FACE_NAMES[f]);
-            if (uv == null || uv.length < 4) continue;
+            float[] uv = faces[f];
+            if (uv == null) continue;
             if (isHead && f == 0) {
                 uv = eyesOpen ? EYES_OPEN_UV : EYES_CLOSED_UV;
             }
             int[] bits = FACE_ORDERS[f];
-            float u0 = uv[0] * INV_TEX, v0 = uv[1] * INV_TEX;
-            float u1 = uv[2] * INV_TEX, v1 = uv[3] * INV_TEX;
+            float u0 = uv[0], v0 = uv[1], u1 = uv[2], v1 = uv[3];
             float nx = FACE_NX[f], ny = FACE_NY[f], nz = FACE_NZ[f];
 
             float[] v = vertices[bits[0]];

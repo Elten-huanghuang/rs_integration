@@ -41,6 +41,7 @@ public final class CraftProgressScreen extends Screen implements CraftingPanelBo
     }
 
     public static void registerNavigation() {
+        CraftWorkspaceNavigation.registerHudPreferences(ProgressHudSettings::open);
         CraftWorkspaceNavigation.registerMonitorScreen(
                 CraftProgressScreen::new, CraftProgressScreen.class::isInstance);
     }

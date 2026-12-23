@@ -990,8 +990,9 @@ public final class RSIntegrationConfig {
                 .define("diagnosticVerboseLogging", false);
         c.pop();
 
-        c.push("lovin");
-        LOVIN_MODE = c.comment("Lovin 联动。auto 要求勇3专属蛆已注册且材料标签有效，off 完全停用。")
+        c.comment("Lovin 联动").push("lovin");
+        LOVIN_MODE = c.comment("Lovin 联动模式",
+                        "auto 要求勇 3 专属蛆已注册且材料标签有效，off 完全停用。")
                 .define("mode", "auto", value -> "auto".equals(value) || "off".equals(value));
         c.pop();
         COMMON_SPEC = c.build();
@@ -1002,8 +1003,9 @@ public final class RSIntegrationConfig {
                 .comment("Internal server-config schema version. Do not edit manually.")
                 .defineInRange("configSchemaVersion", 1, 1, SERVER_CONFIG_SCHEMA);
 
-        s.comment("晃晃玩偶").push("doll");
-        DOLL_CREATIVE_FLIGHT = s.comment("完成「天空即为极限」并在功能头饰栏佩戴玩偶后，允许创造飞行。")
+        s.comment("玩偶与收集").push("doll");
+        DOLL_CREATIVE_FLIGHT = s.comment("晃晃玩偶：启用创造飞行",
+                        "完成「天空即为极限」并在功能头饰栏佩戴玩偶后，允许创造飞行。")
                 .define("enableCreativeFlight", true);
         LOVIN = new LovinSettings(s);
         GOOSE = new GooseSettings(s);
