@@ -64,6 +64,13 @@ public record IntegrationDiagnostic(
                 machineTypeId == null ? "" : machineTypeId);
     }
 
+    @Nullable
+    public ResourceLocation blockedMaterial() {
+        return code == IntegrationDiagnosticCode.NO_BOUND_MACHINE && arguments.size() == 3
+                && BINDING_BLOCKED_DEPENDENCY_CONTEXT.equals(arguments.get(0))
+                ? ResourceLocation.tryParse(arguments.get(1)) : null;
+    }
+
     /** 只能在客户端调用，避免专用服务器提前解析语言文本。 */
     public Component clientMessage() {
         if (code == IntegrationDiagnosticCode.MISSING_MATERIALS && arguments.size() == 2
@@ -82,8 +89,7 @@ public record IntegrationDiagnostic(
             }
             return Component.translatable("rsi.plan.failure.target_unfreezable", arguments.get(1), arguments.get(2));
         }
-        if (code == IntegrationDiagnosticCode.NO_BOUND_MACHINE && arguments.size() == 3
-                && BINDING_BLOCKED_DEPENDENCY_CONTEXT.equals(arguments.get(0))) {
+        if (blockedMaterial() != null) {
             Component material = itemName(arguments.get(1));
             String machineType = arguments.get(2);
             return machineType.isBlank()

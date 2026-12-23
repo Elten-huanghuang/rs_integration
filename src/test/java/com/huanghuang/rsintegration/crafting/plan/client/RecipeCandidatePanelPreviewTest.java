@@ -262,6 +262,18 @@ class RecipeCandidatePanelPreviewTest extends BootstrapTest {
     }
 
     @Test
+    void wideEmbeddedRecipesUseFullWidthAndScrollToTheSecondRow() {
+        AtomicReference<ResourceLocation> selected = new AtomicReference<>();
+        RecipeCandidatePanel panel = embeddedPanel(selected);
+        panel.layoutEmbedded(300, 100, 270, 150);
+        panel.layoutCards();
+        assertTrue(panel.mouseScrolled(530, 170, -4));
+        assertTrue(panel.cardScroll() > 0);
+        assertTrue(panel.mouseClicked(320, 220, 0));
+        assertEquals(FIRST_ALTERNATIVE, selected.get());
+    }
+
+    @Test
     void switchingRoutePreservesCandidateCardOrderInsteadOfMovingSelectionToTop() {
         AtomicReference<ResourceLocation> selected = new AtomicReference<>();
         RecipeCandidatePanel panel = embeddedPanel(selected);

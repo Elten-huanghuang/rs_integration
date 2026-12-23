@@ -33,6 +33,11 @@ public final class MachinePreferenceClient {
         return favorites;
     }
 
+    /** 本地预先修改和服务端同步都会替换整个不可变快照。 */
+    public static List<MachineFavoriteKey> blockedSnapshot() {
+        return blocked;
+    }
+
     public static List<BindingInfo> resolveFavorites(
             List<BindingInfo> availableBindings) {
         if (availableBindings == null || availableBindings.isEmpty()) {

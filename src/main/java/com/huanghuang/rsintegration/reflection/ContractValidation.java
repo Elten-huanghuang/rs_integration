@@ -20,7 +20,6 @@ import com.huanghuang.rsintegration.reflection.probes.FarmersDelightReflection;
 import com.huanghuang.rsintegration.reflection.probes.FarmingForBlockheadsReflection;
 import com.huanghuang.rsintegration.reflection.probes.GoetyReflection;
 import com.huanghuang.rsintegration.reflection.probes.ImmersalsDelightReflection;
-import com.huanghuang.rsintegration.reflection.probes.JEIReflection;
 import com.huanghuang.rsintegration.reflection.probes.LetsDoReflection;
 import com.huanghuang.rsintegration.reflection.probes.MalumReflection;
 import com.huanghuang.rsintegration.reflection.probes.TLMReflection;
@@ -191,7 +190,6 @@ public final class ContractValidation {
         tryLoadProbe("Goety", () -> GoetyReflection.darkAltarBEClass);
         tryLoadProbe("ImmersalsDelight", () -> ImmersalsDelightReflection.enchantalCoolerBEClass);
         tryLoadProbe("LetsDo", () -> LetsDoReflection.farmAndCharmCookingPotBE);
-        tryLoadProbe("JEI", () -> JEIReflection.ingredientListOverlayClass);
         tryLoadProbe("Malum", () -> MalumReflection.spiritAltarBEClass);
         tryLoadProbe("TLM", () -> TLMReflection.altarBEClass);
         tryLoadProbe("WR", () -> WRReflection.arcaneWorkbenchBEClass);

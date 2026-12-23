@@ -87,17 +87,26 @@ public final class CraftPlanResultDispatcher {
         if (plan.outcome() != PlanOutcome.MISSING_INPUTS
                 && !plan.outcome().incomplete()) return;
         var graph = plan.graph();
-        long missingRoots = graph == null ? 0 : graph.roots().stream()
-                .filter(root -> root.unresolvedQuantity() > 0).count();
-        long allocatedRoots = graph == null ? 0 : graph.roots().stream()
-                .filter(root -> !root.allocations().isEmpty()).count();
-        long pendingRoots = graph == null ? 0 : graph.roots().stream().filter(root -> root.pending()).count();
         var diagnostic = plan.diagnostics().isEmpty() ? null : plan.diagnostics().get(0).code();
+        long shortages = plan.materials().values().stream().filter(a -> a.missingCount() > 0).count();
+        if (graph == null) {
+            // 无图预览按独立步骤展开，不能用全零的图统计代替实际缺料信息。
+            RsiCore.LOGGER.info(
+                    "[RSI-plan] recipe={} request={} generation={} outcome={} diagnostic={} view=steps standaloneSteps={} materials={} shortages={} missingKeys={}",
+                    plan.recipeId(), requestId, previewGeneration, plan.outcome(), diagnostic,
+                    plan.standaloneSteps().size(), plan.materials().size(), shortages, plan.missing().size());
+            return;
+        }
+        long missingRoots = graph.roots().stream()
+                .filter(root -> root.unresolvedQuantity() > 0).count();
+        long allocatedRoots = graph.roots().stream()
+                .filter(root -> !root.allocations().isEmpty()).count();
+        long pendingRoots = graph.roots().stream().filter(root -> root.pending()).count();
         RsiCore.LOGGER.info(
-                "[RSI-plan] recipe={} request={} generation={} outcome={} diagnostic={} nodes={} allocatedRoots={} pendingRoots={} missingRoots={} missingInputs={}",
+                "[RSI-plan] recipe={} request={} generation={} outcome={} diagnostic={} view=graph standaloneSteps={} materials={} shortages={} missingKeys={} nodes={} allocatedRoots={} pendingRoots={} missingRoots={} missingInputs={}",
                 plan.recipeId(), requestId, previewGeneration, plan.outcome(), diagnostic,
-                graph == null ? 0 : graph.nodes().size(), allocatedRoots, pendingRoots,
-                missingRoots, graph == null ? 0 : graph.unresolved().size());
+                plan.standaloneSteps().size(), plan.materials().size(), shortages, plan.missing().size(),
+                graph.nodes().size(), allocatedRoots, pendingRoots, missingRoots, graph.unresolved().size());
     }
 
 }

@@ -1,12 +1,14 @@
 package com.huanghuang.rsintegration.machine.client;
 
+import com.huanghuang.rsintegration.client.ui.UiRect;
+import com.huanghuang.rsintegration.client.widget.CreativeSideTab;
 import com.huanghuang.rsintegration.config.ClientSyncedConfig;
 import com.huanghuang.rsintegration.client.ClientTooltipGuard;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.network.binding.model.BindingInfo;
 import com.huanghuang.rsintegration.network.binding.MachineFavoritesSavedData;
 import com.huanghuang.rsintegration.util.SharedText;
-import com.refinedmods.refinedstorage.screen.BaseScreen;
+import com.refinedmods.refinedstorage.api.network.grid.GridType;
 import com.refinedmods.refinedstorage.screen.grid.GridScreen;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -25,15 +27,12 @@ import java.util.ArrayList;
 import java.util.List;
 
 public final class MachineFavoritesClient {
-    private static final int BUTTON_SIZE = 18;
-    private static final int GAP = 2;
-    // 收藏按钮与终端右边缘对齐，避免和 RS 内部的清空按钮重叠。
-    private static final int GUI_X_OFFSET = -18;
-    private static final int GUI_Y_GAP = 4;
+    private static final int BUTTON_SIZE = CreativeSideTab.BUTTON_SIZE;
+    private static final int GAP = CreativeSideTab.BUTTON_GAP;
+    // RS 菜单宽度 227 包含侧边筛选区，物品栏本身宽 176。
+    private static final int INVENTORY_WIDTH = 176;
+    private static final int GRID_WIDTH = 192;
     private static final int SCREEN_MARGIN = 4;
-    private static final int BUTTON_U = 238;
-    private static final int BUTTON_NORMAL_V = 16;
-    private static final int BUTTON_HIGHLIGHT_V = 35;
     // 物品渲染器会在当前 Pose 上再抬高一层；基础层放到 200，才能让
     // 外框和机器方块物品一起落在 RS 原生 Tooltip（约 400）下面。
     private static final float FAVORITE_Z = 200.0F;
@@ -49,6 +48,8 @@ public final class MachineFavoritesClient {
                 MachineFavoritesClient::onRender);
         MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGH,
                 MachineFavoritesClient::onMousePressed);
+        MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGHEST,
+                MachineFavoritesClient::onMouseScrolled);
     }
 
     public static boolean isFavorite(BindingInfo info) {
@@ -61,12 +62,20 @@ public final class MachineFavoritesClient {
                 MachineTabHandler.getAllMachines());
     }
 
-    public static void requestToggle(BindingInfo info) {
-        MachinePreferenceClient.requestFavoriteToggle(info);
+    public static UiRect hubBounds(GridScreen screen) {
+        if (!MachineHub.isVisible() || screen.width <= 0 || screen.height <= 0
+                || screen.getXSize() <= 0 || screen.getGrid().getGridType() == GridType.PATTERN) {
+            return UiRect.EMPTY;
+        }
+        return MachineHub.layout(screen.width, screen.height, screen.getGuiLeft(),
+                screen.getGuiTop(), screen.getXSize());
     }
 
     public static List<Rect2i> getJeiExtraAreas(GridScreen screen) {
-        if (MachineHub.isVisible()) return List.of();
+        if (MachineHub.isVisible()) {
+            var hub = hubBounds(screen);
+            return hub.isEmpty() ? List.of() : List.of(new Rect2i(hub.x(), hub.y(), hub.w(), hub.h()));
+        }
         DockLayout layout = layout(screen);
         if (layout.slots().isEmpty()) return List.of();
         int rows = (layout.slots().size() + layout.columns() - 1) / layout.columns();
@@ -87,12 +96,13 @@ public final class MachineFavoritesClient {
         try {
             for (Slot slot : layout.slots()) {
                 boolean isHovered = slot.contains(event.getMouseX(), event.getMouseY());
-                graphics.blit(BaseScreen.ICONS_TEXTURE, slot.x(), slot.y(), BUTTON_U,
-                        isHovered ? BUTTON_HIGHLIGHT_V : BUTTON_NORMAL_V,
-                        BUTTON_SIZE, BUTTON_SIZE, 256, 256);
                 ItemStack icon = MachineTabRenderer.resolveIcon(slot.info());
                 if (icon.isEmpty()) icon = new ItemStack(Items.BARRIER);
-                graphics.renderItem(icon, slot.x() + 1, slot.y() + 1);
+                // 独立列没有宿主边框，需要补画内侧边线。
+                if (slot.x() > layout.x() || layout.x() >= screen.getGuiLeft() + GRID_WIDTH) {
+                    graphics.fill(slot.x() + 1, slot.y(), slot.x() + 2, slot.y() + BUTTON_SIZE, 0xFF000000);
+                }
+                CreativeSideTab.draw(graphics, slot.x(), slot.y(), icon, false, isHovered);
                 if (isHovered) hovered = slot;
             }
 
@@ -100,6 +110,16 @@ public final class MachineFavoritesClient {
                     event.getMouseX(), event.getMouseY());
         } finally {
             graphics.pose().popPose();
+        }
+    }
+
+    static void onMouseScrolled(ScreenEvent.MouseScrolled.Pre event) {
+        if (!(event.getScreen() instanceof GridScreen screen) || !MachineHub.isVisible()) return;
+        var bounds = hubBounds(screen);
+        if (bounds.isEmpty()) return;
+        MachineHub.setHubBounds(bounds);
+        if (MachineHubInputHandler.mouseScrolled(event.getMouseX(), event.getMouseY(), event.getScrollDelta())) {
+            event.setCanceled(true);
         }
     }
 
@@ -121,15 +141,19 @@ public final class MachineFavoritesClient {
         List<BindingInfo> bindings = getFavoriteMachines();
         if (bindings.isEmpty()) return DockLayout.EMPTY;
 
-        int x = screen.getGuiLeft() + screen.getXSize() + GUI_X_OFFSET;
-        int y = screen.getGuiTop() + screen.getTopHeight()
-                + screen.getVisibleRows() * 18 + GUI_Y_GAP;
+        int gridBottom = screen.getTopHeight() + screen.getVisibleRows() * 18;
+        // 合成终端和样板终端在网格与背包之间还有控件。
+        boolean plain = screen.getYPlayerInventory() == gridBottom + 16;
+        // 未选中页签内侧有两个透明像素。
+        int x = screen.getGuiLeft() + (plain ? INVENTORY_WIDTH - 2 : GRID_WIDTH + 2);
+        int y = screen.getGuiTop() + gridBottom + 6;
         int availableWidth = screen.width - x - SCREEN_MARGIN;
-        int columns = availableWidth >= BUTTON_SIZE * 2 + GAP ? 2
-                : availableWidth >= BUTTON_SIZE ? 1 : 0;
-        if (columns == 0) return DockLayout.EMPTY;
         int availableRows = Math.max(0,
                 (screen.height - y - SCREEN_MARGIN + GAP) / (BUTTON_SIZE + GAP));
+        int columns = bindings.size() > Math.min(4, availableRows)
+                && availableWidth >= BUTTON_SIZE * 2 + GAP ? 2
+                : availableWidth >= BUTTON_SIZE ? 1 : 0;
+        if (columns == 0) return DockLayout.EMPTY;
         int capacity = Math.min(MachineFavoritesSavedData.MAX_FAVORITES,
                 availableRows * columns);
         if (capacity == 0) return DockLayout.EMPTY;

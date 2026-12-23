@@ -891,6 +891,67 @@ class PureRecipePlannerTest extends BootstrapTest {
         assertFalse(r.feasible()); assertTrue(r.steps().stream().noneMatch(s -> s.recipeId().equals(id("active_root_decompress_9x"))));
     }
 
+    @Test void chainOrderSharesIronAcrossNuggetAndIngotRoots() {
+        var ingot = mc("iron_ingot");
+        var nugget = mc("iron_nugget");
+        var raw = mc("raw_iron");
+        var block = mc("iron_block");
+        var unpack = rec("unpack_ingot", nugget, 9, any(ingot));
+        var pack = new RecipeNode(id("pack_nuggets"), ingot, 1, Collections.nCopies(9, any(nugget)));
+        var smelt = rec("smelt_iron", ingot, 1, any(raw));
+        var g = graph(unpack, pack, smelt, rec("recycle_iron", nugget, 1, any(mc("iron_pickaxe"))),
+                rec("unpack_block", ingot, 9, any(block)), rec("pack_ingots", block, 1, any(ingot).withCount(9)));
+        var nuggets = any(nugget).withCount(30);
+        var ingots = any(ingot).withCount(15);
+        for (var roots : List.of(List.of(nuggets, ingots), List.of(ingots, nuggets))) {
+            for (var stock : List.of(Map.of(ingot, 8, nugget, 72), Map.of(ingot, 15, nugget, 13),
+                    Map.of(ingot, 18, nugget, 2))) {
+                var result = PureRecipePlanner.resolveConfigured(g, stock, roots, 4096, 4096, 512,
+                        Long.MAX_VALUE, Map.of(), PlanningPreferences.empty());
+                assertEquals(Status.UNRESOLVABLE, result.status(), stock::toString);
+                assertEquals(FailureReason.MISSING_INPUTS, result.failureReason());
+                int shortfall = 165 - stock.get(ingot) * 9 - stock.get(nugget);
+                assertEquals(List.of(any(ingot).withCount((shortfall + 8) / 9)), result.missing());
+                assertNull(result.draftFlow());
+                assertTrue(result.expandedStates() < 512, () -> "states=" + result.expandedStates());
+            }
+            var split = PureRecipePlanner.resolve(g, Map.of(ingot, 19), roots, 64, 4096);
+            assertTrue(split.feasible());
+            assertEquals(4, execs(split, unpack));
+            var join = PureRecipePlanner.resolve(g, Map.of(ingot, 8, nugget, 93), roots, 64, 4096);
+            assertTrue(join.feasible());
+            assertEquals(7, execs(join, pack));
+            var mixed = PureRecipePlanner.resolve(g, Map.of(ingot, 8, nugget, 72, raw, 3), roots, 64, 4096);
+            assertTrue(mixed.feasible(), mixed.status()::toString);
+            assertEquals(3, execs(mixed, smelt));
+        }
+        var chain = rec("chain", mc("chain"), 1, any(nugget), any(ingot), any(nugget));
+        var preview = AsyncPurePlanningService.resolveInScope(g, Map.of(ingot, 8L, nugget, 72L), chain,
+                15, 4096, 65536, 8192, Long.MAX_VALUE, Map.of(), PlanningPreferences.empty());
+        assertEquals(List.of(step(pack, 4)), preview.steps());
+        assertEquals(List.of(any(ingot).withCount(3)), preview.missing());
+    }
+
+    @Test void nineSlotConversionCannotFeedItsOwnInverseWhenQuantityProofIsUnavailable() {
+        var pack = new RecipeNode(id("pack_nine"), STICK, 1, Collections.nCopies(9, any(PLANK)));
+        var unpack = rec("unpack_nine", PLANK, 9, any(STICK));
+        var free = rec("catalytic_source", PLANK, 1, cat(LOG, 1));
+        var g = graph(pack, unpack, free, rec("alternative", STICK, 1, any(m("raw"))));
+        var roots = List.of(any(PLANK).withCount(30), any(STICK).withCount(15));
+        var stock = Map.of(STICK, 8L, PLANK, 72L);
+        assertNull(PureSupplyProof.findQuantityShortage(g, stock, roots, 4096, () -> {}));
+        var result = PureRecipePlanner.resolveConfigured(g, stock, roots, 4096, 4096, 512,
+                Long.MAX_VALUE, Map.of(), PlanningPreferences.empty());
+        assertEquals(Status.UNRESOLVABLE, result.status());
+        assertNull(result.draftFlow());
+        assertFalse(execs(result, pack) > 0 && execs(result, unpack) > 0);
+        var gain = rec("unpack_ten", PLANK, 10, any(STICK));
+        var seeded = PureRecipePlanner.resolve(graph(pack, unpack, gain), Map.of(PLANK, 9),
+                List.of(any(PLANK).withCount(10)), 64, 4096);
+        assertTrue(seeded.feasible());
+        assertEquals(1, execs(seeded, gain));
+    }
+
     @Test void partialStockCannotBootstrapAZeroGainReverseCycle() {
         MaterialRef n9 = m("partial_acacia_log_9x"), n8 = m("partial_acacia_log_8x");
         var r = PureRecipePlanner.resolve(graph(rec("partial_compress_9x", n9, 1, req(n8, 9)), rec("partial_decompress_9x", n8, 9, req(n9, 1))), Map.of(n9, 1), List.of(req(n9, 2)), 20);

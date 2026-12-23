@@ -5,6 +5,8 @@ import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.runtime.AsyncCraftManager;
 import com.huanghuang.rsintegration.crafting.plan.PlanStep;
+import com.huanghuang.rsintegration.crafting.plan.MachineCandidateView;
+import net.minecraft.network.chat.Component;
 import com.huanghuang.rsintegration.crafting.recipe.RecipeAliasHooks;
 import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
@@ -24,6 +26,7 @@ import net.minecraft.world.item.crafting.Recipe;
 import net.minecraftforge.registries.ForgeRegistries;
 
 import javax.annotation.Nullable;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -42,7 +45,31 @@ public final class CraftMachineBindingSupport {
             boolean missingExecutionBinding,
             boolean executionMachineSupportsGui,
             Set<String> boundMachineTypes,
-            boolean allExecutionMachinesLeased) {}
+            boolean allExecutionMachinesLeased,
+            List<AltarBindingRegistry.BoundMachine> matchingMachines) {
+        public PlanAvailability(boolean missing, boolean gui, Set<String> types, boolean leased) {
+            this(missing, gui, types, leased, List.of());
+        }
+
+        // 复用租约检查时按配方筛选的绑定，避免预览触发区块加载。
+        List<MachineCandidateView> previewCandidates(ServerPlayer player, ModType type) {
+            if (matchingMachines.isEmpty() || CraftPrerequisiteChecks.SERVER.checksCandidates(type.id()))
+                return List.of();
+            var leases = AsyncCraftManager.getInstance().machineLeases();
+            var result = new ArrayList<MachineCandidateView>(matchingMachines.size());
+            for (var machine : matchingMachines) {
+                var pos = machine.pos();
+                var level = player.serverLevel().getServer().getLevel(ResourceKey.create(Registries.DIMENSION, machine.dim()));
+                var block = level != null && level.hasChunkAt(pos) ? level.getBlockState(pos) : null;
+                boolean ready = block != null && !block.isAir() && !leases.isLeased(machine.dim(), pos, type.id());
+                result.add(new MachineCandidateView(machine.dim().toString(), pos.getX(), pos.getY(), pos.getZ(),
+                        block == null ? ItemStack.EMPTY : new ItemStack(block.getBlock()),
+                        ready ? MachineCandidateView.State.READY : MachineCandidateView.State.TEMPORARY,
+                        Component.translatable(ready ? "rsi.machine_candidate.ready" : "rsi.machine_candidate.temporary")));
+            }
+            return result;
+        }
+    }
 
     public static ModType resolveExecutionModType(ServerPlayer player, Recipe<?> recipe,
                                            @Nullable ResourceLocation dimension,
@@ -264,9 +291,10 @@ public final class CraftMachineBindingSupport {
         }
 
         boolean allExecutionMachinesLeased = false;
+        List<AltarBindingRegistry.BoundMachine> executionMachines = List.of();
         if (recipeModType != null
                 && boundMachineTypes.contains(recipeModType.id())) {
-            List<AltarBindingRegistry.BoundMachine> executionMachines =
+            executionMachines =
                     AltarBindingRegistry.getBoundMachinesForRecipe(
                             player, recipeModType, recipeId);
             allExecutionMachinesLeased = !executionMachines.isEmpty()
@@ -276,6 +304,6 @@ public final class CraftMachineBindingSupport {
         }
         return new PlanAvailability(
                 missingExecutionBinding, executionMachineSupportsGui,
-                boundMachineTypes, allExecutionMachinesLeased);
+                boundMachineTypes, allExecutionMachinesLeased, executionMachines);
     }
 }

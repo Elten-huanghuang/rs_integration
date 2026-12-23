@@ -277,14 +277,22 @@ public final class JeiMarqueeSelector {
         if (selectedSlotAreas.isEmpty() && !dragging) return;
 
         GuiGraphics gfx = event.getGuiGraphics();
-        RenderSystem.enableBlend();
-        for (UiRect area : selectedSlotAreas) drawSelectionRect(gfx, area, HIGHLIGHT_COLOR);
-        if (dragging) {
-            int x1 = Math.min(startX, endX), y1 = Math.min(startY, endY);
-            int x2 = Math.max(startX, endX), y2 = Math.max(startY, endY);
-            drawSelectionRect(gfx, new UiRect(x1, y1, Math.max(1, x2 - x1), Math.max(1, y2 - y1)), FILL_COLOR);
+        var pose = gfx.pose();
+        pose.pushPose();
+        try {
+            // 框选区域高于 JEI 物品和数量，低于提示框。
+            pose.translate(0, 0, 300);
+            RenderSystem.enableBlend();
+            for (UiRect area : selectedSlotAreas) drawSelectionRect(gfx, area, HIGHLIGHT_COLOR);
+            if (dragging) {
+                int x1 = Math.min(startX, endX), y1 = Math.min(startY, endY);
+                int x2 = Math.max(startX, endX), y2 = Math.max(startY, endY);
+                drawSelectionRect(gfx, new UiRect(x1, y1, Math.max(1, x2 - x1), Math.max(1, y2 - y1)), FILL_COLOR);
+            }
+        } finally {
+            RenderSystem.disableBlend();
+            pose.popPose();
         }
-        RenderSystem.disableBlend();
     }
 
     private static void drawSelectionRect(GuiGraphics gfx, UiRect r, int fill) {

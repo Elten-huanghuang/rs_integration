@@ -30,6 +30,8 @@ public final class SidePanelInputHandler {
     public static boolean anyPanelContains(double mx, double my,
                                             int panelX, int panelY,
                                             int visibleRows, boolean panelHidden) {
+        if (panelHidden) return mx >= panelX && mx < panelX + GRID_W
+                && my >= panelY && my < panelY + SidePanelLayout.TITLE_H;
         int pw = GRID_W;
         int rows = visibleRows > 0 ? visibleRows : 5;
         int ph = HEADER_H + rows * SLOT_SIZE + BOTTOM_H;
@@ -37,11 +39,8 @@ public final class SidePanelInputHandler {
                 && my >= panelY && my < panelY + ph)
             return true;
         if (mx >= panelX + SIDE_BTN_FLOAT_X && mx < panelX
-                && my >= panelY + HEADER_H + 1
-                && my < panelY + HEADER_H + 1 + 5 * SIDE_BTN_PITCH)
-            return true;
-        if (panelHidden && mx >= panelX && mx < panelX + GRID_W
-                && my >= panelY && my < panelY + HEADER_H)
+                && my >= panelY
+                && my < panelY + SidePanelLayout.SIDE_BTN_COLUMN_H)
             return true;
         return false;
     }
@@ -50,16 +49,16 @@ public final class SidePanelInputHandler {
     public static boolean sideButtonContains(double mx, double my,
                                               int panelX, int panelY) {
         int bx = panelX + SIDE_BTN_FLOAT_X;
-        int by = panelY + HEADER_H + 1;
+        int by = panelY;
         return mx >= bx && mx < bx + SIDE_BTN_SIZE
-                && my >= by && my < by + 5 * SIDE_BTN_PITCH;
+                && my >= by && my < by + SidePanelLayout.SIDE_BTN_COLUMN_H;
     }
 
     /** 坐标命中的侧按钮索引（0-4）。按 18×18 实际按钮范围判断，
      *  按钮之间 2 像素间隙不响应点击。 */
     public static int sideButtonIndex(double mx, double my, int panelX, int panelY) {
         int bx = panelX + SIDE_BTN_FLOAT_X;
-        int by = panelY + HEADER_H + 1;
+        int by = panelY;
         if (mx < bx || mx >= bx + SIDE_BTN_SIZE) return -1;
         for (int i = 0; i < 5; i++) {
             int btnY = by + i * SIDE_BTN_PITCH;
@@ -71,8 +70,7 @@ public final class SidePanelInputHandler {
     /** 坐标是否位于搜索框。 */
     public static boolean searchBarContains(double mx, double my,
                                              int panelX, int panelY) {
-        int sx = panelX + 81, sy = panelY + 7;
-        return mx >= sx && mx < sx + 82 && my >= sy && my < sy + 9;
+        return SidePanelLayout.search(panelX, panelY).contains(mx, my);
     }
 
     /** 坐标是否位于标题栏（搜索框之外的区域）。 */

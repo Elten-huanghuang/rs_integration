@@ -5,7 +5,6 @@ import com.huanghuang.rsintegration.feature.doll.DollTitle;
 import com.huanghuang.rsintegration.feature.doll.LovinState;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
-import net.minecraft.resources.ResourceLocation;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -27,7 +26,7 @@ final class LovinTooltip {
             if (curios) {
                 appendAbilities(lines, state);
             } else {
-                lines.add(line("collection.count", HINT, count(state)));
+                lines.add(line("collection.count", HINT, state.fedCount()));
             }
         }
         if (shift) {
@@ -58,13 +57,13 @@ final class LovinTooltip {
             lines.add(line("ability.stats", 0x9AE6F2, stats));
         }
 
-        if (!state.immunities().isEmpty()) {
-            lines.add(line("ability.not_bug", BODY));
-            lines.add(line("ability.immune", HINT, damageTypes(state.immunities())));
+        if (state.jumpsPerFood() > 0) {
+            lines.add(line("ability.air_jump", BODY, state.airJumps()));
+            lines.add(line("ability.jump_hint", HINT, state.jumpsPerFood(), state.maxAirJumps()));
         }
 
         Component progress = line(state.awake() ? "ability.awake" : "ability.dormant",
-                state.awake() ? READY : HINT, count(state));
+                state.awake() ? READY : HINT, state.fedCount());
         lines.add(line("ability.awakening", BODY, progress));
         if (!state.awake()) {
             lines.add(line("ability.collect", HINT));
@@ -77,25 +76,6 @@ final class LovinTooltip {
             if (state.wingEnabled()) benefits.append(Component.translatable(KEY + "ability.wing"));
             lines.add(line("ability.stats", READY, benefits));
         }
-    }
-
-    private static Component damageTypes(List<ResourceLocation> ids) {
-        MutableComponent names = Component.empty();
-        for (int i = 0; i < ids.size(); i++) {
-            ResourceLocation id = ids.get(i);
-            if (i > 0) names.append(Component.translatable(KEY + (i == ids.size() - 1
-                    ? "ability.and" : "ability.separator")));
-            if (id.getNamespace().equals("minecraft")) {
-                names.append(Component.translatableWithFallback(KEY + "feature." + id.getPath(), id.toString()));
-            } else {
-                names.append(id.toString());
-            }
-        }
-        return names;
-    }
-
-    private static int count(LovinState state) {
-        return Integer.bitCount(state.fed() & 0x1FFF);
     }
 
     private static String number(double value, int places) {

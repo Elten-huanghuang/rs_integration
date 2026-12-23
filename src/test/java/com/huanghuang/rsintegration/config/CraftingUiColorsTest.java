@@ -40,9 +40,9 @@ class CraftingUiColorsTest extends BootstrapTest {
 
     @Test
     void loadedAndReloadedColorsReachAlreadyInitializedUiAndMaterialStyles() {
-        assertEquals(0xFFF0F0F4, CraftingUiStyle.panel());
-        assertEquals(CraftingUiColors.MATERIAL_RUNNING.argb(CraftingUiTheme.QUARTZ), MaterialCellStyle.RUNNING.color());
-        assertEquals(CraftingUiColors.MATERIAL_RUNNING.argb(CraftingUiTheme.QUARTZ), MonitorCellStyle.RUNNING.color());
+        assertEquals(0xFFC6C6C6, CraftingUiStyle.panel());
+        assertEquals(CraftingUiColors.MATERIAL_RUNNING.argb(CraftingUiTheme.CLASSIC), MaterialCellStyle.RUNNING.color());
+        assertEquals(CraftingUiColors.MATERIAL_RUNNING.argb(CraftingUiTheme.CLASSIC), MonitorCellStyle.RUNNING.color());
 
         CommentedConfig first = CommentedConfig.inMemory();
         RSIntegrationConfig.CLIENT_SPEC.correct(first);
@@ -65,8 +65,8 @@ class CraftingUiColorsTest extends BootstrapTest {
         assertEquals(0xFF112233, MonitorCellStyle.RUNNING.color());
 
         RSIntegrationConfig.CLIENT_SPEC.setConfig(null);
-        assertEquals(0xFFF0F0F4, CraftingUiStyle.panel());
-        assertEquals(CraftingUiColors.MATERIAL_RUNNING.argb(CraftingUiTheme.QUARTZ), MonitorCellStyle.RUNNING.color());
+        assertEquals(0xFFC6C6C6, CraftingUiStyle.panel());
+        assertEquals(CraftingUiColors.MATERIAL_RUNNING.argb(CraftingUiTheme.CLASSIC), MonitorCellStyle.RUNNING.color());
     }
 
     @Test

@@ -80,12 +80,12 @@ class LovinTooltipPanelTest {
     }
 
     @Test
-    void theImmunityListIndentMustNotBecomeABlankFirstLine() {
+    void theJumpHintIndentMustNotBecomeABlankFirstLine() {
         Font font = mock(Font.class);
         when(font.getSplitter()).thenReturn(new StringSplitter((c, style) -> 1.0F));
         when(font.width(any(FormattedText.class))).thenReturn(50);
         when(font.width("  ")).thenReturn(2);
-        Component text = Component.literal("  免疫摔落、墙内窒息、仙人掌、岩浆块、甜浆果丛、坠落的钟乳石和飞行撞墙伤害");
+        Component text = Component.literal("  每喂一种新蛆增加一次空中跳跃，落地后恢复全部跳跃次数");
         List<FormattedCharSequence> lines = LovinTooltipPanel.wrapParagraph(font, text, 22);
         assertEquals(2, lines.size());
         for (var line : lines) {
@@ -95,7 +95,7 @@ class LovinTooltipPanelTest {
                 return true;
             });
             assertTrue(actual.toString().startsWith("  "));
-            assertFalse(actual.toString().stripLeading().startsWith("、"));
+            assertFalse(actual.toString().stripLeading().startsWith("，"));
         }
     }
 

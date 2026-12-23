@@ -317,7 +317,7 @@ public final class CraftPureExecutionPlanner {
     }
 
     public static void queueTerminalPrefix(ServerPlayer player, Recipe<?> recipe, @Nullable ModType type, @Nullable TerminalMode mode,
-            int count, boolean inferMode, List<ScaledIngredientSpec> specs, ItemStack output, boolean preparation,
+            int count, boolean inferMode, List<ScaledIngredientSpec> specs, ItemStack output, @Nullable CraftPreparationPlans.Request preparation,
             @Nullable ResourceLocation dimension, @Nullable BlockPos position,
             @Nullable CraftStorageEndpoint endpoint, @Nullable StorageReference reference, OutputDestination destination,
             MachineSelectionMode machineMode, Map<String, String> forced,
@@ -328,7 +328,7 @@ public final class CraftPureExecutionPlanner {
             CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
             return;
         }
-        if (!preparation && !CraftTerminalSteps.fitsTerminalNodeLimit(recipe, count, 0)) {
+        if (preparation == null && !CraftTerminalSteps.fitsTerminalNodeLimit(recipe, count, 0)) {
             CraftChatNotifier.sendError(player, "rsi.plan.failure.complexity_limit");
             return;
         }
@@ -373,7 +373,7 @@ public final class CraftPureExecutionPlanner {
         BlockPos lookup = position == null ? player.blockPosition() : position;
         var available = physical.counts();
         var selected = overrides == null ? Map.<ResourceLocation, ResourceLocation>of() : overrides;
-        var quote = preparation || !RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get() ? StockSnapshot.EMPTY
+        var quote = preparation != null || !RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get() ? StockSnapshot.EMPTY
                 : RevalidationStock.captureRevalidationStock(player, endpoint, preferences, id);
         var snapshot = PlanningSnapshotFactory.capture(player.getUUID(), 0L, id, available,
                 selected, binding.graph(), PlanningStateValidator.networkFingerprint(reference, available),
@@ -384,13 +384,18 @@ public final class CraftPureExecutionPlanner {
                 RSIntegrationConfig.CRAFTING_MAX_STEPS.get(), completed -> {
                     var result = completed.result();
                     if (player.hasDisconnected() || player.isRemoved()) return;
+                    if (preparation != null && result.status() == PureRecipePlanner.Status.UNRESOLVABLE) {
+                        CraftPreparationPlans.retryMissing(player, recipe, prefixSpecs, endpoint, machineMode,
+                                dimension, position, locks, preparation, snapshot);
+                        return;
+                    }
                     if (!result.feasible()) {
                         CraftPlanningGraphSupport.sendPurePlanningFailure(player, result, available, binding.blockedOutputIds());
                         return;
                     }
                     try (var sources = preferences.materialSources().enter()) {
                         CraftPlanGraph graph = PurePlanGraphAdapter.toInputGraph(result, snapshot.searchAvailability(), prefixSpecs);
-                        if (!preparation) {
+                        if (preparation == null) {
                             if (!CraftTerminalSteps.fitsTerminalNodeLimit(recipe, count, graph.nodes().size())) {
                                 CraftChatNotifier.sendError(player, "rsi.plan.failure.complexity_limit");
                                 return;
@@ -403,7 +408,7 @@ public final class CraftPureExecutionPlanner {
                                     : CraftTerminalSteps.composeFrozenMachine(machine, graph, terminal, output, player.serverLevel(), recipe);
                         }
                         if (!revalidateExecution(player, snapshot, graph, dim, lookup, reference)) return;
-                        if (preparation) {
+                        if (preparation != null) {
                             if (!CraftPreparationPlans.isExecutable(graph)) {
                                 CraftChatNotifier.sendError(player, "rsi.generic.preparation.none", id, "-");
                                 return;
@@ -411,7 +416,7 @@ public final class CraftPureExecutionPlanner {
                             var products = CraftPreparationPlans.summarizePreparedOutputs(graph);
                             CraftExecutionService.launchPreparation(player, graph, id, endpoint, dimension,
                                     position, machineMode, products == null ? Component.translatable("rsi.plan.unknown_item") : products,
-                                    Component.literal("-"), locks, selected);
+                                    Component.literal("-"), locks, selected, quote, preparation.previewRequestId());
                         } else {
                             CraftExecutionService.launchGraph(player, endpoint, graph, id, null, output,
                                     destination, machineMode, dimension, position, forced, locks, 0L,
@@ -433,7 +438,7 @@ public final class CraftPureExecutionPlanner {
 
     public static void queueDynamicTarget(
             ServerPlayer player, Recipe<?> recipe, DynamicTargetRecipeProvider.Target target, String modTypeId,
-            int repeatCount, boolean inferMode, List<ScaledIngredientSpec> specs, boolean preparation,
+            int repeatCount, boolean inferMode, List<ScaledIngredientSpec> specs, @Nullable CraftPreparationPlans.Request preparation,
             @Nullable ResourceLocation dimension, @Nullable BlockPos position,
             @Nullable CraftStorageEndpoint endpoint, @Nullable StorageReference reference, OutputDestination destination,
             MachineSelectionMode machineSelectionMode, Map<String, String> forcedRecipes,
@@ -472,7 +477,7 @@ public final class CraftPureExecutionPlanner {
                 available, overrides, binding.graph(), PlanningStateValidator.networkFingerprint(reference, available),
                 PlanningStateValidator.bindingFingerprint(player, dim, lookup), binding.blockedOutputIds(),
                 binding.hasUnfrozenInputs(), preferences).withBindingAnchor(dim, lookup);
-        var quote = preparation || !RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get() ? StockSnapshot.EMPTY
+        var quote = preparation != null || !RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get() ? StockSnapshot.EMPTY
                 : RevalidationStock.captureRevalidationStock(player, endpoint, preferences, recipeId);
         var offered = captured.withExtensionStock(quote);
         var snapshot = offered.withExtensionStock(quote,
@@ -480,6 +485,11 @@ public final class CraftPureExecutionPlanner {
         CraftPlanningRuntime.planRequests().submit(snapshot, 1, player.getServer()::execute,
                 RSIntegrationConfig.CRAFTING_MAX_STEPS.get(), completed -> {
                     PureRecipePlanner.Result result = completed.result();
+                    if (preparation != null && result.status() == PureRecipePlanner.Status.UNRESOLVABLE) {
+                        CraftPreparationPlans.retryMissing(player, recipe, specs, endpoint, machineSelectionMode,
+                                dimension, position, locks, preparation, snapshot);
+                        return;
+                    }
                     if (!result.feasible()) {
                         CraftPlanningGraphSupport.sendPurePlanningFailure(
                                 player, result, available, snapshot.bindingBlockedOutputIds());
@@ -487,7 +497,7 @@ public final class CraftPureExecutionPlanner {
                     }
                     try (var sources = preferences.materialSources().enter()) {
                         CraftPlanGraph graph = PurePlanGraphAdapter.toInputGraph(result, available, specs);
-                        if (!preparation) {
+                        if (preparation == null) {
                             ResolutionStep terminal = CraftTerminalSteps.backgroundPhysicalTerminalStep(
                                     recipeId, CraftPlanningGraphSupport.modTypeForCachedExecution(recipe),
                                     inferMode, repeatCount);
@@ -500,7 +510,7 @@ public final class CraftPureExecutionPlanner {
                             CraftChatNotifier.sendError(player, "rsi.plan.failure.planning_cancelled");
                             return;
                         }
-                        if (preparation) {
+                        if (preparation != null) {
                             if (!CraftPreparationPlans.isExecutable(graph)) {
                                 CraftChatNotifier.sendError(player, "rsi.generic.preparation.none", recipeId, "-");
                                 return;
@@ -509,7 +519,7 @@ public final class CraftPureExecutionPlanner {
                             CraftExecutionService.launchPreparation(player, graph, recipeId, endpoint, dimension,
                                     position, machineSelectionMode, products == null
                                             ? Component.translatable("rsi.plan.unknown_item") : products,
-                                    Component.literal("-"), locks, overrides);
+                                    Component.literal("-"), locks, overrides, quote, preparation.previewRequestId());
                         } else {
                             CraftExecutionService.launchGraph(player, endpoint, graph, recipeId, null, target.output(),
                                     destination, machineSelectionMode, dimension, position, forcedRecipes,

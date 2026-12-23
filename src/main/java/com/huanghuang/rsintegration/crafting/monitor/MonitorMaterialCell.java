@@ -3,6 +3,7 @@ package com.huanghuang.rsintegration.crafting.monitor;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.ui.PlanTooltips;
+import com.huanghuang.rsintegration.crafting.ui.PlanGraphics;
 import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
 import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceChrome;
 import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftMaterialView;
@@ -15,6 +16,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 
+import java.util.AbstractList;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -22,6 +24,33 @@ public interface MonitorMaterialCell {
     MonitorCellStyle style();
     List<Component> tooltip();
     void draw(GuiGraphics graphics, int x, int y, int width, int height);
+
+    /** 仅为可见行生成图标和精确提示。 */
+    final class Rows extends AbstractList<MonitorMaterialCell> {
+        private final CraftMaterialView view;
+        private final MonitorMaterialCell[] cache;
+
+        public Rows(CraftMaterialView view, List<MonitorMaterialCell> previous) {
+            this.view = view;
+            cache = new MonitorMaterialCell[view.rows().size()];
+            if (previous instanceof Rows old && old.view.complete() == view.complete()) {
+                int common = Math.min(cache.length, old.cache.length);
+                for (int i = 0; i < common; i++) {
+                    if (old.cache[i] != null && old.view.rows().get(i).equals(view.rows().get(i))) {
+                        cache[i] = old.cache[i];
+                    }
+                }
+            }
+        }
+
+        @Override public MonitorMaterialCell get(int index) {
+            var value = cache[index];
+            if (value == null) cache[index] = value = from(view.rows().get(index), view.complete());
+            return value;
+        }
+
+        @Override public int size() { return cache.length; }
+    }
 
     static MonitorMaterialCell from(CraftMaterialView.Row row, boolean complete) {
         var icon = row.material().toStack(1);
@@ -94,7 +123,12 @@ public interface MonitorMaterialCell {
             int iconX = x + width - 20;
             int slotX = iconX - iconInset;
             int slotY = y + (height - slotSize) / 2;
-            PlanUiDraw.slot(graphics, slotX, slotY, slotSize, slotSize);
+            if (!(graphics instanceof PlanGraphics)) {
+                // 旧版渲染器共用卡片背景，这里只补边线。
+                int edge = PlanUiDraw.withAlpha(Color.BORDER.value(), 0x30);
+                graphics.fill(slotX, slotY, slotX + slotSize, slotY + 1, edge);
+                graphics.fill(slotX + 1, slotY + slotSize - 1, slotX + slotSize, slotY + slotSize, edge);
+            }
             icon.draw(graphics, iconX, slotY + iconInset);
 
             int textX = x + 4;

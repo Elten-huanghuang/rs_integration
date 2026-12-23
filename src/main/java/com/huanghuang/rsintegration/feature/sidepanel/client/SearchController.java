@@ -27,8 +27,6 @@ public final class SearchController {
             searchWidget = new EditBox(mc.font, 0, 0, 82, 9,
                     SharedText.SEARCH_HINT.text());
             searchWidget.setBordered(false);
-            searchWidget.setTextColor(0xFFFFFFFF);
-            searchWidget.setTextColorUneditable(0xFF777777);
             searchWidget.setValue(SidePanelState.searchText);
             searchWidget.setResponder(t -> {
                 SidePanelState.searchText = t;

@@ -170,4 +170,6 @@ public final class NetworkPacketIds {
     public static final int LOVIN_SELECT = 188;
     public static final int LOVIN_WING = 189;
     public static final int LOVIN_OPEN_BOOK = 190;
+    public static final int LOVIN_AIR_JUMP = 191;
+    public static final int LOVIN_JUMP_GRANTED = 192;
 }

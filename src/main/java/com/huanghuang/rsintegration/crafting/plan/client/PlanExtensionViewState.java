@@ -36,9 +36,14 @@ public final class PlanExtensionViewState {
     private UUID planId = UUID.randomUUID();
     private long revision;
     private long generation;
+    private long decorationRevision;
+
+    /** 仅在已发布数据可能发生变化时更新，避免每帧或每次搜索都重算。 */
+    long decorationRevision() { return decorationRevision; }
 
     void invalidate() {
         generation++;
+        decorationRevision++;
         responses.clear();
     }
 
@@ -57,6 +62,7 @@ public final class PlanExtensionViewState {
         ResourceLocation recipe = ResourceLocation.tryParse(plan.recipeId());
         if (registered.isEmpty() || recipe == null) return;
         long current = ++generation;
+        decorationRevision++;
         if (inventoryChange) {
             revision++;
             responses.clear();
@@ -95,6 +101,7 @@ public final class PlanExtensionViewState {
                         Response previous = responses.get(id);
                         if (previous.sequence() < publication) {
                             responses.put(id, new Response(publication, decoration));
+                            decorationRevision++;
                         }
                     });
                 });

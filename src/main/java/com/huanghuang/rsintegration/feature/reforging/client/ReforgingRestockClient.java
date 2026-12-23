@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.feature.reforging.client;
 
 import com.huanghuang.rsintegration.feature.reforging.ReforgingRestockRequestPacket;
 import com.huanghuang.rsintegration.feature.reforging.ReforgingRestockResultPacket;
+import com.huanghuang.rsintegration.feature.restock.client.RestockStrip;
 import com.huanghuang.rsintegration.feature.restock.client.RestockToastRenderer;
 import com.huanghuang.rsintegration.feature.restock.client.RestockToastRenderer.BannerStyle;
 import com.huanghuang.rsintegration.network.packet.PacketRegistrar;
@@ -44,6 +45,10 @@ public final class ReforgingRestockClient {
         if (!SUPPORTED_SCREENS.contains(event.getScreen().getClass().getName())
                 || event.getKeyCode() != GLFW.GLFW_KEY_SPACE || event.getModifiers() != 0) return;
         event.setCanceled(true);
+        request();
+    }
+
+    private static void request() {
         long now = System.currentTimeMillis();
         if (now - lastRequestAt < 250L) return;
         lastRequestAt = now;
@@ -62,15 +67,22 @@ public final class ReforgingRestockClient {
         suppressNextRefresh = false;
         last = result;
         visibleUntil = System.currentTimeMillis() + 4500L;
-        if (result.missing() > 0) RestockToastRenderer.bookmarkIfMissing(sigilStack());
+        if (result.missing() > 0) RestockToastRenderer.bookmarkIfMissing(sigilStack().copy());
         RestockToastRenderer.playFeedbackSound(result.missing() == 0);
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGH)
+    public static void click(ScreenEvent.MouseButtonPressed.Pre event) {
+        if (SUPPORTED_SCREENS.contains(event.getScreen().getClass().getName()) && !sigilStack().isEmpty())
+            RestockStrip.click(event, 2, null);
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void render(ScreenEvent.Render.Post event) {
-        if (last == null || System.currentTimeMillis() >= visibleUntil
-                || !SUPPORTED_SCREENS.contains(event.getScreen().getClass().getName())) return;
+        if (!SUPPORTED_SCREENS.contains(event.getScreen().getClass().getName())) return;
         ItemStack sigil = sigilStack();
+        if (!sigil.isEmpty()) RestockStrip.draw(event, 2, sigil, null);
+        if (last == null || System.currentTimeMillis() >= visibleUntil) return;
         List<RestockToastRenderer.Icon> icons = !sigil.isEmpty() && (last.inserted() > 0 || last.missing() > 0)
                 ? List.of(new RestockToastRenderer.Icon(sigil, last.inserted() > 0 && last.missing() == 0
                         ? "+" + last.inserted() : (last.missing() > 0 ? "-" + last.missing() : null)))
@@ -89,8 +101,12 @@ public final class ReforgingRestockClient {
         };
     }
 
+    private static ItemStack sigil;
+
     private static ItemStack sigilStack() {
+        if (sigil != null) return sigil;
         var item = ForgeRegistries.ITEMS.getValue(SIGIL_ID);
-        return item == null ? ItemStack.EMPTY : new ItemStack(item);
+        sigil = item == null ? ItemStack.EMPTY : new ItemStack(item);
+        return sigil;
     }
 }

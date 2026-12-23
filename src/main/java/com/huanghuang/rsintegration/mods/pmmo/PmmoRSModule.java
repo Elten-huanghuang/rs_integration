@@ -72,12 +72,15 @@ public final class PmmoRSModule implements IModIntegration {
 
     private static Preview salvagePreview(Binding binding) {
         if (!(binding.recipe() instanceof PmmoSalvageRecipeWrapper salvage)) return Preview.info(List.of());
-        var eligibility = PmmoSalvageRuntime.eligibility(binding.player(), salvage);
-        return Preview.info(switch (eligibility.state()) {
+        return salvagePreview(PmmoSalvageRuntime.eligibility(binding.player(), salvage));
+    }
+
+    static Preview salvagePreview(PmmoSalvageRuntime.Eligibility eligibility) {
+        return Preview.of(switch (eligibility.state()) {
             case LEVEL_TOO_LOW -> List.of(Component.translatable("rsi.pmmo.warn.level_required",
                     PmmoSalvageRuntime.requirementSummary(eligibility)));
             case LOOKUP_FAILED -> List.of(Component.translatable("rsi.pmmo.warn.level_lookup_failed"));
             default -> List.of();
-        });
+        }, !eligibility.eligible());
     }
 }

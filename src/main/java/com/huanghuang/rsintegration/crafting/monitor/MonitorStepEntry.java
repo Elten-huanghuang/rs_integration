@@ -22,8 +22,29 @@ public record MonitorStepEntry(String key, int elementIndex, ItemStack item, Flu
                                Component title, Component state, Component counts, Component machine, List<Component> tooltip,
                                String searchText, int priority, boolean active, double completedFraction) {
     public static List<MonitorStepEntry> forRsi(CraftProgressSnapshot snapshot) {
-        var entries = new ArrayList<MonitorStepEntry>();
+        return forRsi(snapshot, null, List.of());
+    }
+
+    /** 快照索引变化时必须重建条目，其余节点可在进度更新时复用。 */
+    static List<MonitorStepEntry> forRsi(CraftProgressSnapshot snapshot, CraftProgressSnapshot previous,
+                                         List<MonitorStepEntry> previousEntries) {
+        int size = snapshot.nodes().size();
+        MonitorStepEntry[] unchanged = previous == null ? null : new MonitorStepEntry[size];
+        if (unchanged != null) {
+            for (var entry : previousEntries) {
+                int i = entry.elementIndex();
+                if (i >= 0 && i < size && i < previous.nodes().size()
+                        && snapshot.nodes().get(i).equals(previous.nodes().get(i))) {
+                    unchanged[i] = entry;
+                }
+            }
+        }
+        var entries = new ArrayList<MonitorStepEntry>(size);
         for (int index = 0; index < snapshot.nodes().size(); index++) {
+            if (unchanged != null && unchanged[index] != null) {
+                entries.add(unchanged[index]);
+                continue;
+            }
             var node = snapshot.nodes().get(index);
             ItemStack item = node.displayOutput();
             Component title = item.isEmpty() ? Component.literal(node.recipeId()) : item.getHoverName();
@@ -79,10 +100,13 @@ public record MonitorStepEntry(String key, int elementIndex, ItemStack item, Flu
                         .withStyle(ChatFormatting.AQUA));
             }
             tooltip.add(PlanTooltips.hint("rsi.monitor.wait.open_hint"));
+            String visibleStatus = rank == 3 && !node.waitingInputs().isEmpty() ? "wait_step"
+                    : rank == 1 && node.machineProgress().known() && !node.draining() ? "processing" : null;
             entries.add(new MonitorStepEntry("node:" + node.nodeId(), index, item, FluidStack.EMPTY,
                     title, state, counts, machine, List.copyOf(tooltip), title.getString() + " " + node.recipeId()
                     + " " + node.modTypeId() + " " + machineName.getString() + " " + machineLabel + " " + location.getString()
-                    + " " + state.getString(), rank, active,
+                    + " " + state.getString() + (visibleStatus == null ? ""
+                    : " " + Component.translatable("rsi.monitor.center." + visibleStatus).getString()), rank, active,
                     node.totalOperations() > 0 ? (double) node.completedOperations() / node.totalOperations() : -1));
         }
         return List.copyOf(entries);

@@ -1,9 +1,12 @@
 package com.huanghuang.rsintegration.mods.crockpot;
 
-import com.huanghuang.rsintegration.recipe.AbstractRecipeHandler;
-
-import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.model.MaterialKey;
+import com.huanghuang.rsintegration.crafting.model.OutputKind;
+import com.huanghuang.rsintegration.crafting.model.OutputProbability;
+import com.huanghuang.rsintegration.recipe.AbstractRecipeHandler;
+import com.huanghuang.rsintegration.recipe.RecipeOutputSpec;
+import com.huanghuang.rsintegration.registry.ModType;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -12,10 +15,9 @@ import net.minecraft.world.item.crafting.Recipe;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
-import java.lang.reflect.Field;
 import java.util.List;
 
-/** 鸟笼喂食只保证完成喂食动作，实际世界掉落由鹦鹉决定。 */
+/** 普通喂食按必出下限参与递归；换蛋和可能空产的喂食只保证执行动作。 */
 public final class ParrotFeedingRecipeHandler extends AbstractRecipeHandler {
     private static final String RECIPE_CLASS = "com.sihenzhang.crockpot.recipe.ParrotFeedingRecipe";
 
@@ -35,12 +37,23 @@ public final class ParrotFeedingRecipeHandler extends AbstractRecipeHandler {
         if (recipe instanceof BirdcageEggRecipe eggRecipe) {
             return eggRecipe.getResultItem(access);
         }
-        try {
-            Object ranged = recipe.getClass().getMethod("getResult").invoke(recipe);
-            return rangedPlanningResult(ranged);
-        } catch (ReflectiveOperationException ignored) {
-            return ItemStack.EMPTY;
-        }
+        var range = outputRange(recipe);
+        return range == null ? ItemStack.EMPTY : range.display();
+    }
+
+    @Override
+    public boolean hasStructuredOutputContract(Recipe<?> recipe) {
+        return !(recipe instanceof BirdcageEggRecipe);
+    }
+
+    @Override
+    public List<RecipeOutputSpec> getDeclaredOutputs(Recipe<?> recipe, RegistryAccess access) {
+        if (recipe instanceof BirdcageEggRecipe) return super.getDeclaredOutputs(recipe, access);
+        var range = outputRange(recipe);
+        if (range == null) return List.of();
+        var display = range.display();
+        return List.of(RecipeOutputSpec.item(MaterialKey.of(display), display.getCount(),
+                range.min(), range.max(), OutputKind.PRIMARY, OutputProbability.guaranteed(), false, null));
     }
 
     @Nullable
@@ -60,18 +73,12 @@ public final class ParrotFeedingRecipeHandler extends AbstractRecipeHandler {
 
     @Override
     public boolean hasDeterministicPrimaryOutput(@Nonnull Recipe<?> recipe) {
-        return false;
+        return !(recipe instanceof BirdcageEggRecipe) && super.hasDeterministicPrimaryOutput(recipe);
     }
 
     @Override
     public TerminalMode terminalMode(Recipe<?> recipe) {
-        return TerminalMode.SIDE_EFFECT;
-    }
-
-    @Override
-    public boolean supportsTargetedProduction(@Nonnull Recipe<?> recipe) {
-        // 肉换蛋还依赖具体鹦鹉颜色，继续使用它已有的索引禁入规则。
-        return !(recipe instanceof BirdcageEggRecipe);
+        return hasDeterministicPrimaryOutput(recipe) ? null : TerminalMode.SIDE_EFFECT;
     }
 
     @Override
@@ -85,32 +92,30 @@ public final class ParrotFeedingRecipeHandler extends AbstractRecipeHandler {
         return recipe instanceof BirdcageEggRecipe || super.canHandle(recipe);
     }
 
-    /**
-     * Gets a non-empty display/planning result. Some valid CrockPot feeds have
-     * a 0..N random result; planning one requested item as one feed attempt is
-     * preferable to rejecting the supported recipe as an unknown machine.
-     */
-    static ItemStack rangedPlanningResult(Object ranged) throws ReflectiveOperationException {
-        if (ranged == null) return ItemStack.EMPTY;
-        Field item = ranged.getClass().getField("item");
-        Field min = ranged.getClass().getField("min");
-        Field max = ranged.getClass().getField("max");
-        Object value = item.get(ranged);
-        int minimum = min.getInt(ranged);
-        int maximum = max.getInt(ranged);
-        return value instanceof Item result && maximum > 0
-                ? new ItemStack(result, Math.max(1, minimum)) : ItemStack.EMPTY;
+    private record OutputRange(Item item, int min, int max) {
+        // 零保底配方仍需可点击的展示物品，不能把展示数量当作必出数量。
+        ItemStack display() { return new ItemStack(item, Math.max(1, min)); }
     }
 
-    /** True when a successful feed is allowed to enqueue no world output. */
-    public static boolean canProduceNoOutput(@Nonnull Recipe<?> recipe) {
-        if (recipe instanceof BirdcageEggRecipe eggRecipe) return eggRecipe.monsterMeat();
+    @Nullable
+    private static OutputRange outputRange(Recipe<?> recipe) {
         try {
             Object ranged = recipe.getClass().getMethod("getResult").invoke(recipe);
-            if (ranged == null) return false;
-            return ranged.getClass().getField("min").getInt(ranged) <= 0;
+            if (ranged == null) return null;
+            Class<?> type = ranged.getClass();
+            Object item = type.getField("item").get(ranged);
+            int min = type.getField("min").getInt(ranged);
+            int max = type.getField("max").getInt(ranged);
+            return item instanceof Item result && min >= 0 && max > 0 && max >= min
+                    ? new OutputRange(result, min, max) : null;
         } catch (ReflectiveOperationException ignored) {
-            return false;
+            return null;
         }
+    }
+
+    public static boolean canProduceNoOutput(@Nonnull Recipe<?> recipe) {
+        if (recipe instanceof BirdcageEggRecipe eggRecipe) return eggRecipe.monsterMeat();
+        var range = outputRange(recipe);
+        return range != null && range.min() == 0;
     }
 }

@@ -4,11 +4,9 @@ import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mods.distantworlds.LithumAltarRecipeResolver;
 import com.huanghuang.rsintegration.mods.distantworlds.LithumAltarStatusSnapshot;
 import com.huanghuang.rsintegration.reflection.probes.DistantWorldsReflection;
-import com.huanghuang.rsintegration.util.SharedText;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.Font;
+import com.huanghuang.rsintegration.client.ui.SceneHud;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraftforge.api.distmarker.Dist;
@@ -52,14 +50,6 @@ public final class LithumAltarHUDOverlay implements IGuiOverlay {
         if (core == null || DistantWorldsReflection.lithumCoreBEClass == null
                 || !DistantWorldsReflection.lithumCoreBEClass.isInstance(core)) return;
 
-        int x = Math.min(width - 190, width / 2 + 24);
-        int y = Math.max(12, height / 2 - 64);
-        int line = 12;
-        Font font = mc.font;
-        int white = 0xFFFFFF;
-        int good = 0x55FF55;
-        int warn = 0xFFFF55;
-        int bad = 0xFF5555;
         LithumAltarStatusSnapshot snapshot = LithumAltarStatusCache.current();
         boolean matchingSnapshot = snapshot != null
                 && snapshot.dimension().equals(mc.level.dimension().location())
@@ -73,45 +63,15 @@ public final class LithumAltarHUDOverlay implements IGuiOverlay {
         double recovery = matchingSnapshot
                 ? snapshot.recovery() : core.getPersistentData().getDouble("Recovery");
         var definition = LithumAltarRecipeResolver.resolveCurrentRecipe(current);
-        String state = current.isEmpty()
-                ? SharedText.IDLE.text().getString()
-                : Component.translatable("rsi.distant_worlds.hud.working").getString();
-        int stateColor = current.isEmpty() ? white : (energy >= maxEnergy && maxEnergy > 0 ? good : warn);
-
-        graphics.drawString(font, Component.translatable("rsi.distant_worlds.hud.title"), x, y, 0xFFAA00, true);
-        y += line;
-        graphics.drawString(font, Component.translatable("rsi.distant_worlds.hud.state", state), x, y, stateColor, false);
-        y += line;
-        if (!current.isEmpty()) {
-            String label = definition == null ? current : definition.output().getHoverName().getString();
-            graphics.drawString(font, SharedText.RECIPE.text(label), x, y, white, false);
-            y += line;
-        }
-        graphics.drawString(font, Component.translatable("rsi.distant_worlds.hud.energy",
-                        String.format("%.0f", energy), String.format("%.0f", maxEnergy)),
-                x, y, energy < maxEnergy && !current.isEmpty() ? warn : good, false);
-        y += line;
-        graphics.drawString(font, Component.translatable("rsi.distant_worlds.hud.recovery",
-                String.format("%.0f", recovery)), x, y, white, false);
-        y += line + 2;
-
-        graphics.drawString(font, Component.translatable("rsi.distant_worlds.hud.pedestals"), x, y, white, false);
-        y += line;
-        int shown = 0;
+        String recipe = current.isEmpty() || definition == null ? current : definition.output().getHoverName().getString();
+        ItemStack[] items = new ItemStack[PEDESTALS.size()];
+        int index = 0;
         for (int[] offset : PEDESTALS) {
             BlockEntity pedestal = mc.level.getBlockEntity(hit.getBlockPos().offset(offset[0], 0, offset[1]));
-            ItemStack stack = pedestal == null ? ItemStack.EMPTY : getSlot(pedestal, 0);
-            String text = stack.isEmpty() ? "-"
-                    : stack.getHoverName().getString() + " x" + stack.getCount();
-            graphics.drawString(font, Component.literal((shown + 1) + ". " + text),
-                    x, y, stack.isEmpty() ? bad : white, false);
-            y += line;
-            shown++;
-            if (shown == 4) {
-                x += 92;
-                y -= line * 4;
-            }
+            items[index++] = pedestal == null ? ItemStack.EMPTY : getSlot(pedestal, 0);
         }
+        SceneHud.altar(graphics, SceneHud.icon(core.getBlockState().getBlock()),
+                recipe, energy, maxEnergy, recovery, items);
     }
 
     private static ItemStack getSlot(BlockEntity be, int slot) {

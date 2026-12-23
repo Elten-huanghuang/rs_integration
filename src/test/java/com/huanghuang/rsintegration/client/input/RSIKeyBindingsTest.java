@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.client.input;
 
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge;
+import com.huanghuang.rsintegration.feature.curios.client.CuriosHover;
 import com.huanghuang.rsintegration.feature.curios.client.CuriosSlotSearch;
 import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;
@@ -18,6 +19,7 @@ import mezz.jei.api.runtime.IIngredientListOverlay;
 import mezz.jei.api.runtime.IJeiRuntime;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.resources.language.I18n;
@@ -26,6 +28,8 @@ import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -35,8 +39,10 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.client.event.InputEvent;
 import net.minecraftforge.client.event.ScreenEvent;
+import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
+import net.minecraftforge.items.ItemStackHandler;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -197,6 +203,7 @@ class RSIKeyBindingsTest extends BootstrapTest {
     class CuriosSearch {
         private final AbstractContainerScreen<?> screen = mock(AbstractContainerScreen.class);
         private final CurioSlot slot = mock(CurioSlot.class);
+        private final ItemStackHandler stacks = new ItemStackHandler(3);
         private final KeyMapping binding = mock(KeyMapping.class);
         private final IIngredientFilter filter = mock(IIngredientFilter.class);
         private final IIngredientListOverlay overlay = mock(IIngredientListOverlay.class);
@@ -208,6 +215,7 @@ class RSIKeyBindingsTest extends BootstrapTest {
         void prepareSlot() {
             when(screen.getSlotUnderMouse()).thenReturn(slot);
             when(slot.getIdentifier()).thenReturn("ring");
+            when(slot.getItemHandler()).thenReturn(stacks);
             IJeiRuntime runtime = mock(IJeiRuntime.class);
             when(runtime.getIngredientFilter()).thenReturn(filter);
             when(runtime.getIngredientListOverlay()).thenReturn(overlay);
@@ -222,6 +230,57 @@ class RSIKeyBindingsTest extends BootstrapTest {
         void closeMocks() {
             translations.close();
             browser.close();
+        }
+
+        @Test
+        void removingExtraHeadSlotsClearsTheHoverBeforeTooltipReadsTheStack() {
+            class InventoryScreen extends AbstractContainerScreen<AbstractContainerMenu> {
+                InventoryScreen() {
+                    super(mock(AbstractContainerMenu.class), mock(Inventory.class), Component.empty());
+                }
+
+                void hover(Slot slot) { hoveredSlot = slot; }
+
+                @Override
+                protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {}
+            }
+            var inventory = new InventoryScreen();
+            when(slot.getIdentifier()).thenReturn("head");
+            when(slot.getSlotIndex()).thenReturn(1);
+            ((Slot) slot).index = 42;
+            inventory.hover(slot);
+            assertSame(slot, CuriosHover.current(inventory));
+            assertSame(slot, inventory.getSlotUnderMouse());
+
+            stacks.setSize(1);
+            minecraft.screen = inventory;
+            try (var client = mockStatic(Minecraft.class)) {
+                client.when(Minecraft::getInstance).thenReturn(minecraft);
+                CuriosHover.onRenderTick(new TickEvent.RenderTickEvent(TickEvent.Phase.START, 0));
+            }
+            assertNull(inventory.getSlotUnderMouse());
+            verify(slot, never()).hasItem();
+            verify(slot, never()).getItem();
+
+            when(slot.getSlotIndex()).thenReturn(0);
+            inventory.hover(slot);
+            assertSame(slot, CuriosHover.current(inventory));
+            var ordinary = mock(Slot.class);
+            inventory.hover(ordinary);
+            assertNull(CuriosHover.current(inventory));
+            assertSame(ordinary, inventory.getSlotUnderMouse());
+        }
+
+        @Test
+        void shortcutSkipsRemovedSlotBeforeReadingItsContents() {
+            var click = mock(ScreenEvent.MouseButtonPressed.Pre.class);
+            when(click.getScreen()).thenReturn(screen);
+            when(binding.isActiveAndMatches(any())).thenReturn(true);
+            stacks.setSize(0);
+            search.onMousePressed(click);
+            verify(slot, never()).hasItem();
+            verifyNoInteractions(filter);
+            verify(click, never()).setCanceled(true);
         }
 
         @Test

@@ -3,7 +3,7 @@ package com.huanghuang.rsintegration.mixin.refinedstorage;
 
 import com.huanghuang.rsintegration.network.machine.MachineNetworkHandler;
 
-import com.huanghuang.rsintegration.core.RsiItems;
+import com.huanghuang.rsintegration.client.widget.RsSideIcon;
 import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.ClientSyncedConfig;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
@@ -16,7 +16,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.item.ItemStack;
+
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -30,8 +30,6 @@ public abstract class GridScreenMachineTabMixin {
 
     private static final int BUTTON_SIZE = 18;
     private static final int BUTTON_GAP = 2;
-    private static final ResourceLocation MACHINE_CENTER_ICON_TEX =
-            new ResourceLocation("rs_integration", "textures/gui/machine_center_.png");
     private static final ResourceLocation RS_ICONS =
             new ResourceLocation("refinedstorage", "textures/icons.png");
 
@@ -49,8 +47,7 @@ public abstract class GridScreenMachineTabMixin {
     private int rsi$resonanceBackpackRelY;
     @Unique
     private boolean rsi$resonanceBackpackHovered;
-    @Unique
-    private ItemStack rsi$resonanceDiskIcon;
+
 
     @Inject(method = "renderForeground", at = @At("TAIL"), remap = false)
     private void rsi$renderMachineTabs(GuiGraphics gfx, int mouseX, int mouseY, CallbackInfo ci) {
@@ -108,15 +105,18 @@ public abstract class GridScreenMachineTabMixin {
                 gfx.setColor(1.0F, 1.0F, 1.0F, 1.0F);
                 RenderSystem.disableBlend();
             }
-            gfx.blit(MACHINE_CENTER_ICON_TEX, rsi$machineCenterRelX + 1,
-                    rsi$machineCenterRelY + 1, 0, 0, 16, 16, 16, 16);
+            RsSideIcon.MACHINES.draw(gfx, rsi$machineCenterRelX + 1, rsi$machineCenterRelY + 1);
             int cnt = allMachines.size();
-            String label = cnt > 99 ? "…" : String.valueOf(cnt);
-            int labelW = Minecraft.getInstance().font.width(label);
-            int bx = rsi$machineCenterRelX + BUTTON_SIZE - labelW - 2;
-            int by = rsi$machineCenterRelY + BUTTON_SIZE - 7;
-            gfx.fill(bx - 1, by - 1, rsi$machineCenterRelX + BUTTON_SIZE, rsi$machineCenterRelY + BUTTON_SIZE, 0xCC335588);
-            gfx.drawString(Minecraft.getInstance().font, label, bx, by, 0xFFFFFF);
+            String label = cnt > 99 ? "99+" : String.valueOf(cnt);
+            var font = Minecraft.getInstance().font;
+            gfx.pose().pushPose();
+            gfx.pose().translate(rsi$machineCenterRelX + 17, rsi$machineCenterRelY + 17, 1);
+            float scale = cnt > 99 ? 0.55f : 0.75f;
+            gfx.pose().scale(scale, scale, 1);
+            int width = font.width(label);
+            gfx.fill(-width - 1, -9, 0, 0, 0xEA303030);
+            gfx.drawString(font, label, -width, -8, 0xFFFFFFFF, false);
+            gfx.pose().popPose();
         }
 
         // ── Resonance Backpack button ──
@@ -145,13 +145,7 @@ public abstract class GridScreenMachineTabMixin {
             gfx.setColor(1.0F, 1.0F, 1.0F, 1.0F);
             RenderSystem.disableBlend();
         }
-        if (rsi$resonanceDiskIcon == null && RsiItems.RESONANCE_STORAGE_DISK != null) {
-            rsi$resonanceDiskIcon = new ItemStack(RsiItems.RESONANCE_STORAGE_DISK.get());
-        }
-        if (rsi$resonanceDiskIcon != null) {
-            gfx.renderItem(rsi$resonanceDiskIcon, rsi$resonanceBackpackRelX + 1,
-                    rsi$resonanceBackpackRelY + 1);
-        }
+        RsSideIcon.BACKPACK.draw(gfx, rsi$resonanceBackpackRelX + 1, rsi$resonanceBackpackRelY + 1);
         if (rsi$resonanceBackpackHovered && !MachineHub.isVisible()) {
             gfx.renderTooltip(Minecraft.getInstance().font,
                     Component.translatable("rsi.resonance_backpack.tooltip_click"), mouseX, mouseY);

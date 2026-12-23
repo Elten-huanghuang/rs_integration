@@ -35,7 +35,7 @@ public final class SidePanelMouseHandler {
 
         if (SidePanelState.panelHidden) {
             UiRect collapsed = new UiRect(SidePanelState.panelX, SidePanelState.panelY,
-                    SidePanelState.GRID_W, SidePanelState.HEADER_H);
+                    SidePanelState.GRID_W, SidePanelLayout.TITLE_H);
             if (collapsed.contains(mx, my)) {
                 if (btn == GLFW.GLFW_MOUSE_BUTTON_LEFT) beginPanelMove(mx, my);
                 else if (btn == GLFW.GLFW_MOUSE_BUTTON_RIGHT) expandPanel();
@@ -58,6 +58,18 @@ public final class SidePanelMouseHandler {
                 SearchController.searchWidget.mouseClicked(mx, my, btn);
             }
             return;
+        }
+
+        for (int i = 0; i < 3; i++) {
+            if (SidePanelLayout.filter(SidePanelState.panelX, SidePanelState.panelY, i).contains(mx, my)) {
+                if (btn == GLFW.GLFW_MOUSE_BUTTON_LEFT && SidePanelState.viewType != i) {
+                    SidePanelState.viewType = i;
+                    SidePanelState.scrollRow = 0;
+                    SidePanelState.savePanelPreferences();
+                }
+                SearchController.onSearchBlur();
+                return;
+            }
         }
 
         // 折叠按钮
@@ -122,8 +134,8 @@ public final class SidePanelMouseHandler {
 
         // 点击 GUI 小图标打开绑定机器
         if (btn == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
-            UiRect guiIcon = new UiRect(grid.x() + col * SidePanelState.SLOT_SIZE + 11,
-                    grid.y() + row * SidePanelState.SLOT_SIZE + 11, 8, 8);
+            UiRect guiIcon = SidePanelLayout.machineIcon(grid.x() + col * SidePanelState.SLOT_SIZE,
+                    grid.y() + row * SidePanelState.SLOT_SIZE);
             if (guiIcon.contains(mx, my)) {
                 PanelStack ps = slotAt(col, row);
                 if (ps != null) {

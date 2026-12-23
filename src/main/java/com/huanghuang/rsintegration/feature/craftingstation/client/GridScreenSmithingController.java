@@ -13,7 +13,7 @@ import com.huanghuang.rsintegration.network.craftingstation.CraftingStationModeP
 import com.huanghuang.rsintegration.network.craftingstation.StonecutterRecipeSelectPacket;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.refinedmods.refinedstorage.container.GridContainerMenu;
-import com.refinedmods.refinedstorage.screen.BaseScreen;
+import com.huanghuang.rsintegration.client.widget.CreativeSideTab;
 import com.refinedmods.refinedstorage.screen.grid.GridScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -55,11 +55,11 @@ public final class GridScreenSmithingController {
     private static final int CRAFTING_ARROW_WIDTH = 22;
     private static final int CRAFTING_ARROW_HEIGHT = 15;
 
-    private static final int BUTTON_SIZE = 18;
-    private static final int BUTTON_GAP = 2;
+    private static final int BUTTON_SIZE = CreativeSideTab.BUTTON_SIZE;
+    private static final int BUTTON_GAP = CreativeSideTab.BUTTON_GAP;
     // 与 RS 原生滚动条（x=174，宽度=12）的右边缘对齐。
     private static final int BUTTON_X = 174;
-    private static final int BUTTON_TOP_OFFSET = 4;
+    private static final int BUTTON_TOP_OFFSET = 6;
     // 工作站区域右上角的 RS 清空按钮（区域右边界约为 158，图标宽 7）。
     private static final int CLEAR_X = 151;
     private static final int CLEAR_Y = 4;
@@ -305,16 +305,8 @@ public final class GridScreenSmithingController {
                                                CraftingStationMode mode, ItemStack icon) {
         if (!CraftingStationAvailability.isAvailable(mode)) return buttonIndex;
         int y = top + buttonIndex * (BUTTON_SIZE + BUTTON_GAP);
-        drawModeButton(graphics, BUTTON_X, y, icon, selectedMode == mode, inside(mouseX, mouseY, BUTTON_X, y));
+        CreativeSideTab.draw(graphics, BUTTON_X, y, icon, selectedMode == mode, inside(mouseX, mouseY, BUTTON_X, y));
         return buttonIndex + 1;
-    }
-
-    private static void drawModeButton(GuiGraphics graphics, int x, int y,
-                                       ItemStack icon, boolean selected, boolean hovered) {
-        // 直接复用 RS 侧边按钮背景（普通态 v=16，高亮态 v=35）。
-        int backgroundV = selected || hovered ? 35 : 16;
-        graphics.blit(BaseScreen.ICONS_TEXTURE, x, y, 238, backgroundV, BUTTON_SIZE, BUTTON_SIZE, 256, 256);
-        graphics.renderItem(icon, x + 1, y + 1);
     }
 
     private static boolean inside(double mouseX, double mouseY, int x, int y) {

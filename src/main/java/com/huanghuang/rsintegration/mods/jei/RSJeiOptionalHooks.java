@@ -16,6 +16,7 @@ public final class RSJeiOptionalHooks {
 
     public static void registerGridGuiHandler(IGuiHandlerRegistration registration) {
         registration.addGuiScreenHandler(CraftingMonitorScreen.class, new MonitorJeiGuiHandler());
+        registration.addGuiScreenHandler(GridScreen.class, RSJeiOptionalHooks::gridProperties);
         registration.addGuiContainerHandler(GridScreen.class,
                 new IGuiContainerHandler<GridScreen>() {
                     @Override
@@ -26,5 +27,20 @@ public final class RSJeiOptionalHooks {
                         return List.copyOf(areas);
                     }
                 });
+    }
+
+    /** JEI 的搜索框、页码和翻页按钮按主窗口边界排布，只有物品避让区域还不够。 */
+    static CraftingGuiProperties gridProperties(GridScreen screen) {
+        int left = screen.getGuiLeft(), top = screen.getGuiTop();
+        int right = left + screen.getXSize(), bottom = top + screen.getYSize();
+        if (right <= left || bottom <= top) return null;
+        var hub = MachineFavoritesClient.hubBounds(screen);
+        if (!hub.isEmpty()) {
+            left = Math.min(left, hub.x());
+            top = Math.min(top, hub.y());
+            right = Math.max(right, hub.right());
+            bottom = Math.max(bottom, hub.bottom());
+        }
+        return CraftingGuiProperties.of(screen, new Rect2i(left, top, right - left, bottom - top));
     }
 }

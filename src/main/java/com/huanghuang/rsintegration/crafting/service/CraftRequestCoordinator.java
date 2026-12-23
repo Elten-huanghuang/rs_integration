@@ -227,8 +227,7 @@ public final class CraftRequestCoordinator {
         DeferredCraftRequestQueue.Entry<Consumer<ServerPlayer>> request =
                 CraftRequestQueues.pollExecution();
         if (request == null) return;
-        if (System.nanoTime() - request.queuedAtNanos()
-                >= CraftRequestQueues.CATALOG_TIMEOUT_NANOS) {
+        if (request.expired(System.nanoTime())) {
             failExpiredCatalogRequest(server, request);
             return;
         }
@@ -269,8 +268,7 @@ public final class CraftRequestCoordinator {
             DeferredCraftRequestQueue.Entry<Consumer<ServerPlayer>> request =
                     CraftRequestQueues.pollWarmUp();
             if (request == null) return;
-            if (System.nanoTime() - request.queuedAtNanos()
-                    >= CraftRequestQueues.CATALOG_TIMEOUT_NANOS) {
+            if (request.expired(System.nanoTime())) {
                 failExpiredCatalogRequest(server, request);
                 return;
             }

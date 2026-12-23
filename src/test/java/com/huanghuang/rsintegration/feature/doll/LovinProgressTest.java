@@ -8,7 +8,6 @@ import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import org.junit.jupiter.api.Test;
 
-import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
 
@@ -134,7 +133,8 @@ class LovinProgressTest extends BootstrapTest {
     void syncRoundTripPreservesOrderThresholdsAndHiddenChoice() {
         for (int pick : new int[]{LovinState.AUTO, LovinState.HIDDEN, 12}) {
             var original = new LovinState(true, true, LovinFood.ALL, LovinFood.ALL, FAMILY | COSMIC_TITLE,
-                    EVERY, pick, HOUR * 200, 1, 2, 3, 4, 5.5, 0.5, List.of(ResourceLocation.fromNamespaceAndPath("minecraft", "fall")), true);
+                    EVERY, pick, HOUR * 200, 1, 2, 3, 4, 5.5, 0.5, 2, 8, true);
+            assertEquals(8, original.airJumps());
             assertEquals(pick == LovinState.AUTO ? 13 : pick, original.shown());
             assertTrue(original.awake());
             assertEquals(original, roundTrip(original));

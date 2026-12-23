@@ -1,10 +1,13 @@
 package com.huanghuang.rsintegration.mods.rs.recentsearch;
 
 
+import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.refinedmods.refinedstorage.screen.grid.GridScreen;
 import com.refinedmods.refinedstorage.screen.widget.SearchWidget;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import com.huanghuang.rsintegration.crafting.ui.PlanControlIcon;
+import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
 import net.minecraft.network.chat.Component;
 
 import java.util.List;
@@ -17,16 +20,6 @@ final class RecentSearchOverlay {
     private static final int SEPARATOR_HEIGHT = 3;
     private static final int FOOTER_HEIGHT = 12;
 
-    private static final int PANEL_BORDER = 0xFF373737;
-    private static final int PANEL_BACKGROUND = 0xFFC6C6C6;
-    private static final int ROW_HOVER = 0x80FFFFFF;
-    private static final int ROW_SELECTED = 0xA06A9ED6;
-    private static final int TEXT_COLOR = 0xFF404040;
-    private static final int FAVORITE_COLOR = 0xFFFFC107;
-    private static final int FAVORITE_INACTIVE = 0xFF6F6F6F;
-    private static final int DELETE_COLOR = 0xFF8B3030;
-    private static final int DELETE_HOVER_BACKGROUND = 0xFFD04A4A;
-    private static final int DELETE_HOVER_COLOR = 0xFFFFFFFF;
 
     enum Action {
         APPLY,
@@ -97,7 +90,7 @@ final class RecentSearchOverlay {
                        Layout layout, int selectedIndex, boolean currentFavorite,
                        int mouseX, int mouseY) {
         graphics.pose().pushPose();
-        graphics.pose().translate(0, 0, 450);
+        graphics.pose().translate(0, 0, 750);
         try {
             renderCurrentFavorite(graphics, field, layout, currentFavorite, mouseX, mouseY);
             if (!layout.hasPanel()) {
@@ -105,11 +98,8 @@ final class RecentSearchOverlay {
                 return;
             }
 
-            graphics.fill(layout.x(), layout.y(), layout.x() + layout.width(),
-                    layout.y() + layout.height(), PANEL_BORDER);
-            graphics.fill(layout.x() + 1, layout.y() + 1,
-                    layout.x() + layout.width() - 1, layout.y() + layout.height() - 1,
-                    PANEL_BACKGROUND);
+            PlanSurface.frame(graphics, layout.x(), layout.y(), layout.width(), layout.height(),
+                    Color.PANEL.value(), Color.BORDER.value());
 
             for (int index = 0; index < layout.entries().size(); index++) {
                 RecentSearchEntry entry = layout.entries().get(index);
@@ -117,26 +107,26 @@ final class RecentSearchOverlay {
                 boolean hovered = contains(mouseX, mouseY,
                         layout.x() + 1, rowY, layout.width() - 2, ROW_HEIGHT);
                 if (index == selectedIndex) {
-                    graphics.fill(layout.x() + 1, rowY,
-                            layout.x() + layout.width() - 1, rowY + ROW_HEIGHT,
-                            ROW_SELECTED);
+                    graphics.fill(layout.x() + PlanSurface.frameInset(), rowY,
+                            layout.x() + layout.width() - PlanSurface.frameInset(), rowY + ROW_HEIGHT,
+                            Color.SELECTED.value());
                 } else if (hovered) {
-                    graphics.fill(layout.x() + 1, rowY,
-                            layout.x() + layout.width() - 1, rowY + ROW_HEIGHT,
-                            ROW_HOVER);
+                    graphics.fill(layout.x() + PlanSurface.frameInset(), rowY,
+                            layout.x() + layout.width() - PlanSurface.frameInset(), rowY + ROW_HEIGHT,
+                            Color.HOVER.value());
                 }
 
                 int textX = layout.x() + 4;
                 if (layout.favoritesEnabled()) {
                     int starX = layout.x() + 3;
                     drawStar(graphics, starX, rowY + 3,
-                            entry.favorite() ? FAVORITE_COLOR : FAVORITE_INACTIVE);
+                            entry.favorite());
                     textX += ACTION_SIZE;
                 }
                 int deleteSpace = layout.deleteButtonsEnabled() ? ACTION_SIZE + 2 : 0;
                 int textWidth = layout.x() + layout.width() - 4 - deleteSpace - textX;
                 String displayed = fit(font, entry.query(), Math.max(4, textWidth));
-                graphics.drawString(font, displayed, textX, rowY + 3, TEXT_COLOR, false);
+                graphics.drawString(font, displayed, textX, rowY + 3, Color.TEXT.value(), false);
 
                 if (layout.deleteButtonsEnabled()) {
                     int deleteX = layout.x() + layout.width() - ACTION_SIZE - 2;
@@ -145,34 +135,34 @@ final class RecentSearchOverlay {
                     if (deleteHovered) {
                         graphics.fill(deleteX - 1, rowY + 1,
                                 deleteX + ACTION_SIZE + 1, rowY + ROW_HEIGHT - 1,
-                                DELETE_HOVER_BACKGROUND);
+                                Color.ERROR_SURFACE.value());
                     }
                     drawX(graphics, deleteX, rowY + 3,
-                            deleteHovered ? DELETE_HOVER_COLOR : DELETE_COLOR);
+                            deleteHovered ? Color.TEXT.value() : Color.ERROR.value());
                 }
             }
 
             if (layout.separator()) {
                 int separatorY = layout.rowY(layout.favoriteCount()) - 2;
                 graphics.fill(layout.x() + 3, separatorY,
-                        layout.x() + layout.width() - 3, separatorY + 1, 0xFF8B8B8B);
+                        layout.x() + layout.width() - 3, separatorY + 1, Color.BORDER.value());
             }
 
             if (layout.deleteButtonsEnabled()) {
                 int footerY = layout.footerY();
                 graphics.fill(layout.x() + 3, footerY,
-                        layout.x() + layout.width() - 3, footerY + 1, 0xFF8B8B8B);
+                        layout.x() + layout.width() - 3, footerY + 1, Color.BORDER.value());
                 int trashX = layout.x() + layout.width() - ACTION_SIZE - 2;
                 boolean trashHovered = contains(mouseX, mouseY, trashX - 1,
                         footerY + 1, ACTION_SIZE + 2, FOOTER_HEIGHT - 1);
                 if (trashHovered) {
                     graphics.fill(trashX - 1, footerY + 1,
                             trashX + ACTION_SIZE + 1, footerY + FOOTER_HEIGHT,
-                            DELETE_HOVER_BACKGROUND);
+                            Color.ERROR_SURFACE.value());
                 }
                 drawTrash(graphics, trashX, footerY + 3,
-                        trashHovered ? DELETE_HOVER_COLOR : DELETE_COLOR,
-                        trashHovered ? DELETE_HOVER_BACKGROUND : PANEL_BACKGROUND);
+                        trashHovered ? Color.TEXT.value() : Color.ERROR.value(),
+                        trashHovered ? Color.ERROR_SURFACE.value() : Color.PANEL.value());
             }
 
             renderTooltip(graphics, font, field, layout, mouseX, mouseY);
@@ -229,10 +219,10 @@ final class RecentSearchOverlay {
         graphics.fill(layout.currentFavoriteX(), layout.currentFavoriteY(),
                 layout.currentFavoriteX() + ACTION_SIZE,
                 layout.currentFavoriteY() + field.getHeight(),
-                hovered ? 0xFFCFCFCF : PANEL_BACKGROUND);
+                hovered ? Color.HOVER.value() : Color.PANEL.value());
         drawStar(graphics, layout.currentFavoriteX() + 1,
-                layout.currentFavoriteY() + 1,
-                currentFavorite ? FAVORITE_COLOR : FAVORITE_INACTIVE);
+                layout.currentFavoriteY() + (field.getHeight() - 8) / 2,
+                currentFavorite);
     }
 
     private static void renderTooltip(GuiGraphics graphics, Font font, SearchWidget field,
@@ -289,15 +279,9 @@ final class RecentSearchOverlay {
                 && mouseY >= y && mouseY < y + height;
     }
 
-    private static void drawStar(GuiGraphics graphics, int x, int y, int color) {
-        graphics.fill(x + 3, y, x + 5, y + 2, color);
-        graphics.fill(x, y + 2, x + 8, y + 3, color);
-        graphics.fill(x + 1, y + 3, x + 7, y + 4, color);
-        graphics.fill(x + 2, y + 4, x + 6, y + 5, color);
-        graphics.fill(x + 1, y + 5, x + 3, y + 6, color);
-        graphics.fill(x + 5, y + 5, x + 7, y + 6, color);
-        graphics.fill(x, y + 6, x + 2, y + 7, color);
-        graphics.fill(x + 6, y + 6, x + 8, y + 7, color);
+    private static void drawStar(GuiGraphics graphics, int x, int y, boolean favorite) {
+        (favorite ? PlanControlIcon.STAR_FILLED : PlanControlIcon.STAR)
+                .paint(graphics, x + 4, y + 4, 9, favorite ? Color.WARNING.value() : Color.MUTED.value());
     }
 
     private static void drawX(GuiGraphics graphics, int x, int y, int color) {

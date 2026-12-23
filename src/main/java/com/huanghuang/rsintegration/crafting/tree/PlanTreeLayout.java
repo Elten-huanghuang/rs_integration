@@ -15,11 +15,9 @@ import java.util.function.Consumer;
  * screen, never baked into layout. This keeps layout cacheable across camera moves and lets
  * hit-testing go through a single {@code screenToTree} inverse transform on the screen (see
  * design doc §十一).
- * <p>
- * JEICT re-measured subtrees inside {@code layout()} every frame — O(N²). Here {@link #measure}
- * memoizes into an {@link IdentityHashMap} that persists across the measure+layout pass, so the
- * layout phase's re-measures are O(1). {@link #markDirty()} invalidates when the tree is rebuilt
- * or a node's expand state toggles.
+ * <p>The contour pass packs subtrees only where their visible levels overlap. A shallow leaf
+ * can sit above the wider children of its neighbour. The second pass places boxes using the
+ * measured offsets and builds the spatial index. Pan and zoom within one LOD reuse the index.
  */
 public final class PlanTreeLayout {
 
@@ -29,8 +27,8 @@ public final class PlanTreeLayout {
     public static final int RECIPE_ICON_SIZE = 18;
     public static final int NODE_ICON_GAP   = 5;
     public static final int NODE_HEIGHT     = 38;
-    public static final int SIBLING_GAP     = 18;
-    public static final int LEVEL_GAP       = 76;
+    public static final int SIBLING_GAP     = 12;
+    public static final int LEVEL_GAP       = 68;
     /** 图标 LOD（< 65% 缩放）使用的紧凑方格与间距，避免大树缩小时节点过度松散。 */
     public static final int ICON_LOD_SIZE        = 34;
     public static final int ICON_LOD_SIBLING_GAP = 12;
@@ -51,8 +49,9 @@ public final class PlanTreeLayout {
     }
 
     record Connector(int x1, int y1, int x2, int y2) {
-        int left(int width) { return x1 == x2 ? x1 - width / 2 : x1; }
-        int right(int width) { return x1 == x2 ? x1 - width / 2 + width : x2; }
+        // 横线包含两端的端帽，即使视口内只剩最外侧一个像素。
+        int left(int width) { return x1 - width / 2; }
+        int right(int width) { return x2 - width / 2 + width; }
         int top(int width) { return x1 == x2 ? y1 : y1 - width / 2; }
         int bottom(int width) { return x1 == x2 ? y2 : y1 - width / 2 + width; }
     }
@@ -72,7 +71,7 @@ public final class PlanTreeLayout {
     }
 
     private final List<Box> boxes = new ArrayList<>();
-    private final IdentityHashMap<PlanTreeNode, Integer> measureCache = new IdentityHashMap<>();
+    private final IdentityHashMap<PlanTreeNode, Integer> childOffsets = new IdentityHashMap<>();
     private final IdentityHashMap<PlanTreeNode, Box> boxByNode = new IdentityHashMap<>();
     private final IdentityHashMap<PlanTreeNode, Boolean> cycleCache = new IdentityHashMap<>();
     private final List<Level> levels = new ArrayList<>();
@@ -114,7 +113,7 @@ public final class PlanTreeLayout {
 
     private int nodeHeight(PlanTreeNode node) {
         if (iconLod) return ICON_LOD_SIZE;
-        return showsLabel(node) ? NODE_HEIGHT : 24;
+        return showsLabel(node) || node.step != null ? NODE_HEIGHT : 24;
     }
 
     /** Rebuild the layout only if invalidated since the last pass. */
@@ -127,15 +126,21 @@ public final class PlanTreeLayout {
         labelWidth = PlanUiConfig.nodeLabelWidth();
         leafNames = PlanUiConfig.showLeafNames();
         boxes.clear();
-        measureCache.clear();
+        childOffsets.clear();
         boxByNode.clear();
         levels.clear();
         cacheCycles(root);
-        int rootWidth = measure(root);
+        int min = 0, max = 0, origin = 0;
+        for (Contour row = measure(root); row != null; row = row.next) {
+            min = Math.min(min, origin + row.left);
+            max = Math.max(max, origin + row.right);
+            origin += row.nextOffset;
+        }
         totalHeight = 0;
-        layout(root, 0, 0, rootWidth);
+        layout(root, -min, 0);
+        childOffsets.clear();
         indexConnectors();
-        totalWidth = rootWidth;
+        totalWidth = max - min;
         dirty = false;
         revision++;
     }
@@ -185,8 +190,8 @@ public final class PlanTreeLayout {
         for (int row = levelIndex((long) top - levelGap() - width),
                  end = levelIndex((long) bottom + width) + 1; row < Math.min(end, levels.size()); row++) {
             Level level = levels.get(row);
-            visitConnectors(level.verticals, left, top, right, bottom, width, visitor);
             visitConnectors(level.horizontals, left, top, right, bottom, width, visitor);
+            visitConnectors(level.verticals, left, top, right, bottom, width, visitor);
         }
     }
 
@@ -195,8 +200,8 @@ public final class PlanTreeLayout {
         for (int row = levelIndex((long) top - levelGap() - width),
                  end = levelIndex((long) bottom + width) + 1; row < Math.min(end, levels.size()); row++) {
             Level level = levels.get(row);
-            visitStyledConnectors(level.styledVerticals, left, top, right, bottom, width, visitor);
             visitStyledConnectors(level.styledHorizontals, left, top, right, bottom, width, visitor);
+            visitStyledConnectors(level.styledVerticals, left, top, right, bottom, width, visitor);
         }
     }
 
@@ -247,7 +252,7 @@ public final class PlanTreeLayout {
     }
 
     boolean hasAlternatives(PlanTreeNode node) {
-        return node.step != null && node.step.hasOrSiblings() && !cycleCache.getOrDefault(node, node.cycle);
+        return node.listsRecipeChoices() && !cycleCache.getOrDefault(node, node.cycle);
     }
 
     private void cacheCycles(PlanTreeNode root) {
@@ -344,37 +349,66 @@ public final class PlanTreeLayout {
         return node.expanded ? node.children : List.of();
     }
 
-    private int measure(PlanTreeNode node) {
-        Integer cached = measureCache.get(node);
-        if (cached != null) return cached;
+    private int connectorOffset(PlanTreeNode node, int width) {
+        return showsLabel(node) ? width / 2 : itemCenterOffset(node);
+    }
 
-        int result;
+    /** 每层轮廓相对该层首个节点的连接点记录。各层原点独立，父节点重新居中时无需逐个移动后代。 */
+    private static final class Contour {
+        private final int left;
+        private int right, nextOffset;
+        @Nullable private Contour next;
+
+        private Contour(int left, int right) {
+            this.left = left;
+            this.right = right;
+        }
+
+        /** 将兄弟节点排到右侧，多出的层级复用较高轮廓的尾部。 */
+        int append(Contour other, int gap) {
+            int distance = 0, delta = 0;
+            for (Contour a = this, b = other; a != null && b != null; a = a.next, b = b.next) {
+                distance = Math.max(distance, a.right + gap - b.left + delta);
+                delta += a.nextOffset - b.nextOffset;
+            }
+            int offset = distance;
+            for (Contour a = this, b = other; b != null; a = a.next, b = b.next) {
+                a.right = b.right + offset;
+                if (a.next == null) {
+                    a.next = b.next;
+                    a.nextOffset = offset + b.nextOffset;
+                    break;
+                }
+                offset += b.nextOffset - a.nextOffset;
+            }
+            return distance;
+        }
+    }
+
+    private Contour measure(PlanTreeNode node) {
+        int w = nodeWidth(node), cx = connectorOffset(node, w);
+        Contour row = new Contour(-cx, w - cx);
         List<PlanTreeNode> visible = visibleChildren(node);
-        if (visible.isEmpty()) {
-            result = nodeWidth(node);
-        } else {
-            result = Math.max(nodeWidth(node), childrenWidth(visible));
+        int last = 0;
+        for (PlanTreeNode child : visible) {
+            Contour contour = measure(child);
+            if (row.next == null) row.next = contour;
+            else last = row.next.append(contour, siblingGap());
+            childOffsets.put(child, last);
         }
-        measureCache.put(node, result);
-        return result;
+        // 主干落在首尾子节点之间，避免相邻分支的横线相交。
+        row.nextOffset = -(last / 2);
+        for (PlanTreeNode child : visible) {
+            childOffsets.put(child, childOffsets.get(child) + row.nextOffset);
+        }
+        return row;
     }
 
-    private int childrenWidth(List<PlanTreeNode> visible) {
-        int gap = siblingGap();
-        int width = 0;
-        for (int i = 0; i < visible.size(); i++) {
-            if (i > 0) width += gap;
-            width += measure(visible.get(i));
-        }
-        return width;
-    }
-
-    private void layout(PlanTreeNode node, int left, int y, int subtreeWidth) {
+    private void layout(PlanTreeNode node, int connector, int y) {
         int pitch = levelGap();
-        int gap = siblingGap();
         int nodeW = nodeWidth(node);
         int nodeH = nodeHeight(node);
-        int x = left + (subtreeWidth - nodeW) / 2;
+        int x = connector - connectorOffset(node, nodeW);
         int itemCenterX = x + itemCenterOffset(node);
         Box box = new Box(node, x, y, nodeW, nodeH, itemCenterX);
         boxes.add(box);
@@ -382,17 +416,10 @@ public final class PlanTreeLayout {
         int level = y / pitch;
         while (levels.size() <= level) levels.add(new Level());
         levels.get(level).boxes.add(box);
-        totalHeight = Math.max(totalHeight, box.bottom() + (iconLod || showsLabel(node) ? 0 : 12));
+        totalHeight = Math.max(totalHeight, box.bottom() + (iconLod || showsLabel(node) || node.step != null ? 0 : 12));
 
-        List<PlanTreeNode> visible = visibleChildren(node);
-        if (visible.isEmpty()) return;
-
-        int childLeft = left + (subtreeWidth - childrenWidth(visible)) / 2;
-        int childY = y + pitch;
-        for (PlanTreeNode child : visible) {
-            int childWidth = measure(child);
-            layout(child, childLeft, childY, childWidth);
-            childLeft += childWidth + gap;
+        for (PlanTreeNode child : visibleChildren(node)) {
+            layout(child, connector + childOffsets.get(child), y + pitch);
         }
     }
 }

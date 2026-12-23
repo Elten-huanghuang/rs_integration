@@ -167,6 +167,7 @@ public final class RSIntegrationConfig {
     private static ModConfig clientModConfig;
 
     public static ForgeConfigSpec.BooleanValue PLANNING_HUD_VISIBLE;
+    public static ForgeConfigSpec.DoubleValue PROGRESS_HUD_SCALE;
     public static ForgeConfigSpec.DoubleValue PLANNING_HUD_HORIZONTAL_POSITION;
     public static ForgeConfigSpec.DoubleValue PLANNING_HUD_VERTICAL_POSITION;
     private static ForgeConfigSpec.IntValue PLANNING_HUD_LAYOUT_VERSION;
@@ -1621,6 +1622,8 @@ public final class RSIntegrationConfig {
                 .defineInRange("layoutVersion", 0, 0, Integer.MAX_VALUE);
         PLANNING_HUD_VISIBLE = cl.comment("显示计算状态和打开计划的快捷键提示。")
                 .define("visible", true);
+        PROGRESS_HUD_SCALE = cl.comment("星月紫浮窗缩放比例", "计算和执行进度共用此比例。1.0 为默认大小，小窗口会自动限制最大宽度。")
+                .defineInRange("scale", 1.0, 0.75, 1.5);
         PLANNING_HUD_HORIZONTAL_POSITION = cl.comment("提示在可用区域内的水平位置：0 左侧，1 右侧。")
                 .defineInRange("horizontalPosition", 1.0, 0.0, 1.0);
         PLANNING_HUD_VERTICAL_POSITION = cl.comment("提示在可用区域内的垂直位置：0 顶部，1 底部。",

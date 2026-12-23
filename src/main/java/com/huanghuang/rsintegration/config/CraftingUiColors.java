@@ -52,6 +52,8 @@ public enum CraftingUiColors {
     private final String description;
     private final int defaultArgb;
     private ForgeConfigSpec.ConfigValue<String> config;
+    String displayLabel() { return description; }
+    ForgeConfigSpec.ConfigValue<String> setting() { return config; }
     private volatile Resolved resolved;
 
     CraftingUiColors(String key, String defaultValue, String description) {
@@ -67,7 +69,7 @@ public enum CraftingUiColors {
                         "计划列表、计划材料格、合成监控器和共用控件的本地配色。",
                         "使用引号包围的 #RRGGBB 或 #AARRGGBB；AA 为透明度，FF 不透明，00 全透明。",
                         "配置重新加载后生效；可在游戏内客户端配置界面修改并应用。",
-                        "theme 为 CUSTOM 时使用以下颜色，所有合成与控制中心界面共用同一套主题。")
+                        "theme 为 CUSTOM 时使用以下颜色。独立弹窗主题可分别选择。")
                 .push("craftingUi");
         CraftingUiTheme.define(builder);
         for (CraftingUiColors color : values()) {
@@ -102,6 +104,7 @@ public enum CraftingUiColors {
                         ? CraftingUiTheme.withAlpha(0xFFFFFFFF, 0x8C)
                         : CraftingUiTheme.withAlpha(0xFFC2E4FF, 0x4C);
             }
+            if (theme == CraftingUiTheme.MOONLIGHT) row[BUTTON_TEXT.ordinal()] = 0xFF181628;
             if (theme == CraftingUiTheme.QUARTZ) {
                 row[BUTTON_TEXT.ordinal()] = p.text();
                 row[HIGHLIGHT.ordinal()] = 0xFFFFFFFF;
@@ -132,7 +135,7 @@ public enum CraftingUiColors {
                     ? 0xFFFFFFFF
                     : (light ? CraftingUiTheme.blend(p.panel(), 0xFFFFFFFF, 68) : CraftingUiTheme.blend(p.surface(), p.accent(), 18));
             case GRID_LINE -> CraftingUiTheme.blend(p.background(), p.border(), light ? 36 : 48);
-            case PANEL_SHADOW -> light ? 0x1C000000 : 0x50000000;
+            case PANEL_SHADOW -> light ? 0x1C000000 : 0x30000000;
             case EDGE_SHADOW -> light ? CraftingUiTheme.blend(p.border(), p.background(), 25) : p.background();
             case ICON_PAPER, MONITOR_ICON_PAPER, ROW -> p.surface();
             case INPUT -> light ? CraftingUiTheme.blend(p.background(), p.surface(), 45) : CraftingUiTheme.blend(p.background(), p.surface(), 65);
@@ -163,6 +166,7 @@ public enum CraftingUiColors {
     public int argb() {
         CraftingUiTheme theme = CraftingUiTheme.current();
         if (theme != CraftingUiTheme.CUSTOM) return THEME_TABLE[theme.ordinal()][ordinal()];
+        if (PalettePreview.active()) return PalettePreview.shared(ordinal());
         if (config == null || !CraftingUiTheme.isClientLoaded()) return defaultArgb;
         String value = config.get();
         Resolved current = resolved;

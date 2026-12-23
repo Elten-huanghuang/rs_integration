@@ -6,6 +6,9 @@ import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
+import com.huanghuang.rsintegration.crafting.catalog.RecipeIndex;
+import com.huanghuang.rsintegration.crafting.planning.ForcedRecipeGraphProjector;
+import com.huanghuang.rsintegration.recipe.ModRecipeHandler.TerminalMode;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
@@ -20,6 +23,8 @@ import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.sihenzhang.crockpot.base.FoodCategory;
 import com.sihenzhang.crockpot.base.FoodValues;
 import com.sihenzhang.crockpot.recipe.FoodValuesDefinition;
+import com.sihenzhang.crockpot.recipe.ParrotFeedingRecipe;
+import com.sihenzhang.crockpot.recipe.RangedItem;
 import com.sihenzhang.crockpot.recipe.cooking.CrockPotCookingRecipe;
 import com.sihenzhang.crockpot.recipe.cooking.requirement.RequirementCategoryMin;
 import com.sihenzhang.crockpot.recipe.cooking.requirement.RequirementMustContainIngredient;
@@ -49,6 +54,64 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 class CrockPotFuelPolicyTest extends BootstrapTest {
+    @Nested
+    class Birdcage {
+        private final ParrotFeedingRecipeHandler handler = new ParrotFeedingRecipeHandler();
+        private final ResourceLocation id = ResourceLocation.parse("crockpot:parrot_feeding/moonstone_ectoplasmcloub");
+
+        private ParrotFeedingRecipe feed(int min, int max) {
+            return new ParrotFeedingRecipe(id, Ingredient.of(Items.IRON_HORSE_ARMOR),
+                    new RangedItem(Items.WHITE_WOOL, min, max));
+        }
+
+        @Test
+        void forcedBirdcageRoutePlansOnlyTheGuaranteedAmount() {
+            var recipe = feed(4, 8);
+            var output = handler.getResultItem(recipe, RegistryAccess.EMPTY);
+            assertEquals(4, output.getCount());
+            assertNull(handler.terminalMode(recipe));
+            assertTrue(handler.hasRandomizedOutputs(recipe));
+            assertTrue(handler.supportsDeterministicProjection(recipe));
+            assertFalse(handler.requiresTargetedProduction(recipe, output));
+            assertTrue(RecipeIndex.isTypedPureProjectionCandidate(handler, handler.modType(), recipe));
+            var port = handler.getDeclaredOutputs(recipe, RegistryAccess.EMPTY).get(0);
+            assertEquals(4, port.guaranteedMinimum());
+            assertEquals(8, port.maximumAmount());
+            var node = ImmutableRecipeGraphProjector.projectRecipe(id, output, handler.getIngredients(recipe),
+                    "crockpot_birdcage", ResourceLocation.parse("crockpot:parrot_feeding"));
+            assertNotNull(node);
+            var graph = ForcedRecipeGraphProjector.apply(new ImmutableRecipeGraph(Map.of(node.output(), List.of(node))),
+                    Map.of(node.output().itemId(), id));
+            assertNotNull(graph);
+            var food = node.inputs().get(0).alternatives().get(0);
+            for (int needed : List.of(4, 5, 8)) {
+                var plan = PureRecipePlanner.resolve(graph, Map.of(food, 2L),
+                        List.of(new IngredientRef(List.of(node.output()), needed)), 64);
+                assertTrue(plan.feasible());
+                assertEquals(1, plan.steps().size());
+                assertEquals(id, plan.steps().get(0).recipeId());
+                assertEquals(needed == 4 ? 1 : 2, plan.steps().get(0).batches());
+            }
+            assertFalse(PureRecipePlanner.resolve(graph, Map.of(food, 1L),
+                    List.of(new IngredientRef(List.of(node.output()), 5)), 64).feasible());
+        }
+
+        @Test
+        void zeroMinimumAndColorDependentEggsRemainStandalone() {
+            var random = feed(0, 3);
+            assertFalse(handler.getResultItem(random, RegistryAccess.EMPTY).isEmpty());
+            assertTrue(ParrotFeedingRecipeHandler.canProduceNoOutput(random));
+            assertEquals(0, handler.getDeclaredOutputs(random, RegistryAccess.EMPTY).get(0).guaranteedMinimum());
+            var egg = new BirdcageEggRecipe(BirdcageEggCatalog.MEAT_EGG_ID,
+                    Ingredient.of(Items.BEEF), false, new ItemStack(Items.EGG));
+            assertFalse(handler.indexPrimaryOutput(egg));
+            for (var recipe : List.of(random, egg)) {
+                assertEquals(TerminalMode.SIDE_EFFECT, handler.terminalMode(recipe));
+                assertFalse(RecipeIndex.isTypedPureProjectionCandidate(handler, handler.modType(), recipe));
+            }
+        }
+    }
+
     @Nested
     class CategoryInputs {
         @Test

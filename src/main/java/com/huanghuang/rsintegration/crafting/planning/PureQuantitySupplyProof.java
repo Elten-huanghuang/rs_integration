@@ -59,7 +59,9 @@ public final class PureQuantitySupplyProof {
             if (root.role() != DemandRole.CONSUMED || root.count() <= 1L) continue;
             var proof = new PureQuantitySupplyProof(producers.get(), check, terminalReverse);
             for (var alternative : root.alternatives()) proof.raise(Family.of(alternative), 1L);
-            if (proof.close() && proof.insufficient(stock, root, allowUnseeded)) return root;
+            if (!proof.close()) continue;
+            var missing = proof.firstShortage(stock, roots, allowUnseeded);
+            if (missing != null) return missing;
         }
         return null;
     }
@@ -150,7 +152,8 @@ public final class PureQuantitySupplyProof {
         return BigInteger.valueOf(minimum);
     }
 
-    private boolean insufficient(Map<MaterialRef, Long> stock, IngredientRef root, boolean allowUnseeded) {
+    @Nullable
+    private IngredientRef firstShortage(Map<MaterialRef, Long> stock, List<IngredientRef> roots, boolean allowUnseeded) {
         BigInteger available = BigInteger.ZERO;
         if (stock instanceof StockViews.FrozenStockMap frozen && frozen.estimatedSize() > 512 && weights.size() <= 128) {
             for (var entry : weights.entrySet()) {
@@ -176,7 +179,14 @@ public final class PureQuantitySupplyProof {
             }
         }
         // 常规数量预检保留无种子环的诊断；只有已准备进入拆批枚举时才检查零供给。
-        return (allowUnseeded || available.signum() > 0)
-                && value(root).multiply(BigInteger.valueOf(root.count())).compareTo(available) > 0;
+        if (!allowUnseeded && available.signum() == 0) return null;
+        // 同一套守恒权重下，所有实耗根共享库存，不能把同一份铁同时算作铁锭和铁粒。
+        for (var root : roots) {
+            check.run();
+            if (!consumed(root)) continue;
+            available = available.subtract(value(root).multiply(BigInteger.valueOf(root.count())));
+            if (available.signum() < 0) return root;
+        }
+        return null;
     }
 }

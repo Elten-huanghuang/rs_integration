@@ -26,7 +26,7 @@ public final class PlanTreeMouseGesture<T> {
         activeButton = button;
         pressX = lastX = mouseX;
         pressY = lastY = mouseY;
-        clickTarget = button == GLFW.GLFW_MOUSE_BUTTON_MIDDLE ? target : null;
+        clickTarget = target;
         return true;
     }
 

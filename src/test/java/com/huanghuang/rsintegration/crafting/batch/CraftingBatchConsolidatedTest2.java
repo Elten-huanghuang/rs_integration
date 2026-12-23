@@ -8,6 +8,9 @@ import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.plan.*;
 import com.huanghuang.rsintegration.crafting.plan.client.RecipeCandidateRules;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
 import com.huanghuang.rsintegration.crafting.progress.model.MachineCycleProgress;
 import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot.*;
@@ -177,6 +180,12 @@ class CraftingBatchConsolidatedTest2 {
     }
 
     @Nested class MaterialRecipeOptionsTest extends BootstrapTest {
+        private static ImmutableRecipeGraph producers(ResourceLocation recipeId, ItemStack output) {
+            var material = ImmutableRecipeGraphProjector.material(output, true);
+            return new ImmutableRecipeGraph(Map.of(material,
+                    List.of(new RecipeNode(recipeId, material, output.getCount(), List.of()))));
+        }
+
         private static ShapelessRecipe recipe(String p, ItemStack o) { return new ShapelessRecipe(id(p), "", CraftingBookCategory.MISC, o, NonNullList.of(Ingredient.EMPTY, Ingredient.of(Items.IRON_NUGGET))); }
         private static PlanGraphView stockGraph(ItemStack m) {
             return new PlanGraphView(1, List.of(), List.of(), List.of(new PlanGraphView.RootView(m, 4, 0, List.of(new PlanGraphView.RootEdgeView(new PlanGraphView.SourceView(true, -1, -1), m, 4)))), List.of(), List.of());
@@ -184,11 +193,15 @@ class CraftingBatchConsolidatedTest2 {
 
         @Test void stockOnlyGraphOffersAvailableProducersWithoutAddingExecutionSteps() {
             ItemStack ing = new ItemStack(Items.IRON_INGOT); var r = recipe("iron_ingot_from_nuggets", ing); var g = stockGraph(ing);
-            var idx = Map.of(Items.IRON_INGOT, List.of(new RecipeCatalogEntry(r, ModType.GENERIC, ResourceLocation.parse("minecraft:crafting"))));
-            var en = CraftDisplayMaterials.attachMaterialRecipeOptions(g, idx, RegistryAccess.EMPTY, (c, t) -> true);
+            var graph = producers(r.getId(), ing);
+            var terminalOnly = recipe("random_iron", ing);
+            var idx = Map.of(Items.IRON_INGOT, List.of(
+                    new RecipeCatalogEntry(r, ModType.GENERIC, ResourceLocation.parse("minecraft:crafting")),
+                    new RecipeCatalogEntry(terminalOnly, ModType.CUSTOM_GUI, id("random_machine"))));
+            var en = CraftDisplayMaterials.attachMaterialRecipeOptions(g, graph, idx, RegistryAccess.EMPTY, (c, t) -> true);
             assertEquals(List.of(new PlanGraphView.RecipeOption(r.getId(), "generic")), en.recipeOptions().get(IngredientKey.of(ing)));
             assertTrue(en.nodes().isEmpty()); assertEquals(g.roots(), en.roots());
-            assertTrue(CraftDisplayMaterials.attachMaterialRecipeOptions(g, idx, RegistryAccess.EMPTY, (c, t) -> false).recipeOptions().isEmpty());
+            assertTrue(CraftDisplayMaterials.attachMaterialRecipeOptions(g, graph, idx, RegistryAccess.EMPTY, (c, t) -> false).recipeOptions().isEmpty());
         }
 
         @Test void nbtDistinctOutputsCannotBeOfferedAsEachOthersProducer() {
@@ -197,6 +210,7 @@ class CraftingBatchConsolidatedTest2 {
             try (var mods = mockStatic(ModList.class)) {
                 mods.when(ModList::get).thenReturn(mock(ModList.class));
                 assertTrue(CraftDisplayMaterials.attachMaterialRecipeOptions(stockGraph(w),
+                        producers(id("other_potion"), o),
                         Map.of(Items.POTION, List.of(new RecipeCatalogEntry(recipe("other_potion", o), ModType.GENERIC, ResourceLocation.parse("minecraft:crafting")))),
                         RegistryAccess.EMPTY, (c, t) -> true).recipeOptions().isEmpty());
             }
@@ -212,7 +226,9 @@ class CraftingBatchConsolidatedTest2 {
             var h = new CuttingBoardRecipeHandler(); ModType t = mock(ModType.class); when(t.id()).thenReturn("farmersdelight_cutting_board");
             try (var hs = mockStatic(ModRecipeHandlers.class, CALLS_REAL_METHODS)) {
                 hs.when(() -> ModRecipeHandlers.claimFor(cut)).thenReturn(new ModRecipeHandlers.Claim(h, List.of(h)));
-                g = CraftDisplayMaterials.attachMaterialRecipeOptions(g, Map.of(Items.AMETHYST_SHARD, List.of(new RecipeCatalogEntry(cut, t, id("farmersdelight:cutting")))), RegistryAccess.EMPTY, (c, m) -> true);
+                g = CraftDisplayMaterials.attachMaterialRecipeOptions(g, producers(cut.getId(), sh),
+                        Map.of(Items.AMETHYST_SHARD, List.of(new RecipeCatalogEntry(cut, t, id("farmersdelight:cutting")))),
+                        RegistryAccess.EMPTY, (c, m) -> true);
             }
             var term = new PlanStep(id("target"), new ItemStack(Items.DIAMOND), 1, List.of(sh.copyWithCount(4), pick));
             var bill = PlanMaterialSummary.summarize(Map.of(), Map.of(), Map.of(Items.AMETHYST_SHARD, 20L, Items.IRON_PICKAXE, 1L), stock, term.output(), List.of(term), 1, g, false);

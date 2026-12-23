@@ -97,6 +97,18 @@ class MachineManagementScreenTest extends BootstrapTest {
     }
 
     @Test
+    void terminalFavoritesOpensFavoritesAndEachViewRestoresItsOwnFilter() {
+        assertEquals(MachineManagementScreen.Filter.FAVORITED,
+                MachineManagementScreen.initialFilter(MachineManagementScreen.View.GUI_ONLY, null));
+        assertEquals(MachineManagementScreen.Filter.ALL,
+                MachineManagementScreen.initialFilter(MachineManagementScreen.View.ALL_BOUND, null));
+        var saved = new MachineManagementScreen.ViewState(
+                MachineManagementScreen.Filter.OPENABLE, "nether", 42);
+        assertEquals(MachineManagementScreen.Filter.OPENABLE,
+                MachineManagementScreen.initialFilter(MachineManagementScreen.View.ALL_BOUND, saved));
+    }
+
+    @Test
     void unbindUsesTheResizedCardActionArea() throws Exception {
         MachineManagementScreen screen = layout(960, 520, MachineManagementScreen.View.ALL_BOUND);
         BindingInfo machine = machine(1);

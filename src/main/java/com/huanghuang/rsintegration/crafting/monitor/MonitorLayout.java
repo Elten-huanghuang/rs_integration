@@ -10,7 +10,12 @@ import com.huanghuang.rsintegration.client.gui.style.ScrollBarStyle;
  */
 public record MonitorLayout(int width, int height, int railWidth, int materialWidth,
                             int cellWidth, int rows, int detailsWidth,
-                            int overviewHeight, int colHeaderHeight) {
+                            int overviewHeight, int colHeaderHeight, boolean moon) {
+    public MonitorLayout(int width, int height, int railWidth, int materialWidth,
+                         int cellWidth, int rows, int detailsWidth, int overviewHeight, int colHeaderHeight) {
+        this(width, height, railWidth, materialWidth, cellWidth, rows, detailsWidth, overviewHeight, colHeaderHeight, false);
+    }
+
     public static final int COLUMNS = 3;
     public static final int FOOTER_HEIGHT = ControlCenterChrome.FOOTER_HEIGHT;
     public static final int PAD_X = 10;
@@ -26,6 +31,38 @@ public record MonitorLayout(int width, int height, int railWidth, int materialWi
     private static final int MAX_CELL_HEIGHT = 35;
     private static final int PREFERRED_CELL_HEIGHT = 29;
     private static final int THREE_COLUMN_PANEL_WIDTH = 460;
+
+    private static final int MOON_COLUMN_GAP = 16;
+    private static final int MOON_CELL_GAP = 5;
+    private static final int MOON_SCROLL_WIDTH = 5;
+
+    /** 监控中心使用逻辑像素，外部 RS 容器沿用原版槽位坐标。 */
+    public static MonitorLayout forCenter(int width, int height) {
+        int inner = width - PAD_X * 2;
+        int rail = Math.max(96, Math.min(182, inner / 5 - 4));
+        int details = width < 595 ? 0 : Math.max(165, Math.min(245, inner / 4 - 6));
+        int space = inner - rail - details - MOON_COLUMN_GAP * (details > 0 ? 2 : 1);
+        int chrome = WELL_PAD * 2 + (COLUMNS - 1) * MOON_CELL_GAP + BAR_GAP + MOON_SCROLL_WIDTH;
+        int cell = (space - chrome) / COLUMNS;
+        int material = chrome + cell * COLUMNS;
+        if (details > 0) details += space - material;
+        int body = height - ControlCenterChrome.headerHeight(width) - FOOTER_HEIGHT - PAD_TOP - PAD_BOTTOM;
+        int heading = details == 0 ? 25 : 22;
+        int overview = Math.max(56, Math.min(96, body / 4));
+        if (details == 0) overview = Math.min(overview, Math.max(56, body - 148 - heading - OVERVIEW_GAP));
+        int grid = body - overview - OVERVIEW_GAP - heading - WELL_PAD * 2;
+        int rows = Math.max(1, (grid + MOON_CELL_GAP) / (body < 260 ? 38 : 45));
+        return new MonitorLayout(width, height, rail, material, cell, rows, details, overview, heading, true);
+    }
+
+    /** Keep room for RS side buttons even when the JEI margins are collapsed. */
+    public static MonitorLayout forNativeMonitor(int width, int height, boolean expanded) {
+        // The native RS monitor keeps its own container-sized presentation. The
+        // moon/canvas layout is reserved for the standalone control-center page.
+        // Expanding the native monitor still follows the host's normal resize
+        // path, while JEI receives the same margins as the original screen.
+        return forViewport(width, height);
+    }
 
     public static MonitorLayout forViewport(int viewportWidth, int viewportHeight) {
         // 与计划列表、绑定机器共享完全一致的主窗体尺寸，保证顶部三段页签切换时不缩放、不跳位
@@ -102,7 +139,10 @@ public record MonitorLayout(int width, int height, int railWidth, int materialWi
     public int railHeight() { return bodyHeight(); }
 
     // ── 中栏：选中任务概览条 + 三列材料网格 ─────────────────────────────────
-    public int centerX() { return PAD_X + railWidth + COL_GAP; }
+    private int columnGap() { return moon ? MOON_COLUMN_GAP : COL_GAP; }
+    private int cellGap() { return moon ? MOON_CELL_GAP : CELL_GAP; }
+    public int scrollbarWidth() { return moon ? MOON_SCROLL_WIDTH : GRID_BAR_WIDTH; }
+    public int centerX() { return PAD_X + railWidth + columnGap(); }
     public int overviewX() { return centerX(); }
     public int overviewY() { return bodyTop(); }
     public int overviewWidth() { return materialWidth; }
@@ -115,10 +155,10 @@ public record MonitorLayout(int width, int height, int railWidth, int materialWi
 
     public int gridX() { return gridWellX() + WELL_PAD; }
     public int gridY() { return gridWellY() + WELL_PAD; }
-    public int gridWidth() { return COLUMNS * cellWidth + (COLUMNS - 1) * CELL_GAP; }
+    public int gridWidth() { return COLUMNS * cellWidth + (COLUMNS - 1) * cellGap(); }
     public int gridRight() { return gridX() + gridWidth(); }
     public int gridHeight() { return gridWellHeight() - WELL_PAD * 2; }
-    public int gridScrollbarX() { return gridWellX() + gridWellWidth() - WELL_PAD - GRID_BAR_WIDTH; }
+    public int gridScrollbarX() { return gridWellX() + gridWellWidth() - WELL_PAD - scrollbarWidth(); }
     public int gridScrollbarHeight() { return gridHeight(); }
 
     public boolean overGrid(double localX, double localY) {
@@ -126,23 +166,23 @@ public record MonitorLayout(int width, int height, int railWidth, int materialWi
                 && localY >= gridWellY() && localY < gridWellY() + gridWellHeight();
     }
 
-    public int cellX(int index) { return gridX() + (index % COLUMNS) * (cellWidth + CELL_GAP); }
+    public int cellX(int index) { return gridX() + (index % COLUMNS) * (cellWidth + cellGap()); }
     public int cellY(int index) { return gridY() + rowOffset(index / COLUMNS); }
     public int cellHeight(int index) {
         int row = index / COLUMNS;
-        return rowOffset(row + 1) - rowOffset(row) - CELL_GAP;
+        return rowOffset(row + 1) - rowOffset(row) - cellGap();
     }
 
     private int rowOffset(int row) {
-        return row * (gridHeight() + CELL_GAP) / rows;
+        return row * (gridHeight() + cellGap()) / rows;
     }
 
     public static int materialRows(int count) { return (count + COLUMNS - 1) / COLUMNS; }
     public int maxGridOffset(int count) { return Math.max(0, materialRows(count) - rows); }
 
     // ── 右栏：步骤详情与诊断（宽视口独立右栏，窄视口复用中栏） ──────────────
-    public int detailsX() { return detailsWidth > 0 ? centerX() + materialWidth + COL_GAP : centerX(); }
-    public int detailsY() { return bodyTop(); }
+    public int detailsX() { return detailsWidth > 0 ? centerX() + materialWidth + columnGap() : centerX(); }
+    public int detailsY() { return moon && detailsWidth == 0 ? gridWellY() : bodyTop(); }
     public int detailsPanelWidth() { return detailsWidth > 0 ? detailsWidth : materialWidth; }
-    public int detailsHeight() { return bodyHeight(); }
+    public int detailsHeight() { return bodyTop() + bodyHeight() - detailsY(); }
 }

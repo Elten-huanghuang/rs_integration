@@ -1,16 +1,15 @@
 package com.huanghuang.rsintegration.mods.rs.monitor;
 
-import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenPacketCodec;
-import com.huanghuang.rsintegration.crafting.network.CraftClientPacketBridge;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.crafting.monitor.protocol.MonitorMaterialCodec;
+import com.huanghuang.rsintegration.crafting.network.CraftClientPacketBridge;
 import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftMaterialView;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraftforge.network.NetworkEvent;
 
 import java.util.ArrayList;
-import java.util.List;
 import java.util.HashSet;
+import java.util.List;
 import java.util.UUID;
 import java.util.function.Supplier;
 
@@ -41,7 +40,7 @@ public record RsMonitorMaterialsPacket(int containerId, UUID session, UUID craft
         buf.writeVarInt(changed.size());
         for (var row : changed) MonitorMaterialCodec.writeRow(buf, row);
         buf.writeVarInt(removed.size());
-        for (var key : removed) FluidTokenPacketCodec.write(buf, key.toStack(1));
+        for (var key : removed) MonitorMaterialCodec.writeKey(buf, key);
     }
 
     public static RsMonitorMaterialsPacket decode(FriendlyByteBuf buf) {

@@ -22,6 +22,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
@@ -111,8 +112,8 @@ public final class CatalogCacheFile {
         var mods = ModList.get().getMods().stream().sorted(Comparator.comparing(mod -> mod.getModId()))
                 .map(mod -> new InstalledMod(mod.getModId(), mod.getVersion().toString(),
                         mod.getOwningFile().getFile().getFilePath())).toList();
-        return new Environment(world.toAbsolutePath().normalize(), mods, List.of(
-                FMLPaths.CONFIGDIR.get(), world.resolve("serverconfig"),
+        return new Environment(world.toAbsolutePath().normalize(), mods, FMLPaths.CONFIGDIR.get(), List.of(
+                world.resolve("serverconfig"),
                 game.resolve("kubejs").resolve("startup_scripts"),
                 game.resolve("kubejs").resolve("server_scripts"), game.resolve("scripts")));
     }
@@ -120,11 +121,13 @@ public final class CatalogCacheFile {
     public static final class Environment {
         private final Path world;
         private final List<InstalledMod> mods;
+        private final Path config;
         private final List<Path> roots;
 
-        private Environment(Path world, List<InstalledMod> mods, List<Path> roots) {
+        private Environment(Path world, List<InstalledMod> mods, Path config, List<Path> roots) {
             this.world = world;
             this.mods = mods;
+            this.config = config;
             this.roots = roots;
         }
 
@@ -142,6 +145,7 @@ public final class CatalogCacheFile {
                 }
             }
             hash(digest, world.toString());
+            hashConfig(digest, config);
             for (Path root : roots) {
                 hashFiles(digest, root);
             }
@@ -149,11 +153,21 @@ public final class CatalogCacheFile {
         }
     }
 
+    static void hashConfig(MessageDigest digest, Path config) throws IOException {
+        // 主题和 HUD 布局不改变配方。仅跳过本模组明确注册的两个客户端配置。
+        Path own = config.resolve(RsiCore.MOD_ID);
+        hashFiles(digest, config, Set.of(own.resolve("client.toml"), own.resolve("plan_ui.toml")));
+    }
+
     static void hashFiles(MessageDigest digest, Path root) throws IOException {
+        hashFiles(digest, root, Set.of());
+    }
+
+    private static void hashFiles(MessageDigest digest, Path root, Set<Path> excluded) throws IOException {
         hash(digest, root.toAbsolutePath().normalize().toString());
         if (!Files.isDirectory(root)) return;
         try (var files = Files.walk(root)) {
-            var paths = files.filter(path -> Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS))
+            var paths = files.filter(path -> !excluded.contains(path) && Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS))
                     .sorted().toList();
             // 输入逐块校验，大整合包的配置体积不应导致整个目录缓存失效。
             byte[] buffer = new byte[8192];

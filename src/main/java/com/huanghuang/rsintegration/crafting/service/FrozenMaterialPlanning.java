@@ -82,9 +82,13 @@ public final class FrozenMaterialPlanning {
         if (frozenPorts == null) {
             for (var spec : specs) {
                 budget.check();
-                roots.add(spec.ingredient() instanceof IngredientMatcher.AuthoritativePredicate
-                        ? freezeAuthoritative(spec, available, sources, graph, budget)
-                        : requireProjection(spec));
+                if (spec.ingredient() instanceof IngredientMatcher.AuthoritativePredicate) {
+                    roots.add(freezeAuthoritative(spec, available, sources, graph, budget));
+                } else {
+                    // 准备模式不执行目标配方，无法冻结的槽位只计入缺料。
+                    roots.add(excludedTerminal == null ? requireProjection(spec)
+                            : ImmutableRecipeGraphProjector.projectIngredient(spec));
+                }
             }
         }
         if (roots.size() != specs.size()) throw new UnsupportedInput();

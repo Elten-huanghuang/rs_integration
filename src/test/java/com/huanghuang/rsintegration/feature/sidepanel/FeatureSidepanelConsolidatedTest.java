@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.feature.sidepanel;
 import com.huanghuang.rsintegration.feature.sidepanel.client.RSSidePanelClient;
+import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelDeltaPacket;
 import com.huanghuang.rsintegration.feature.sidepanel.client.SidePanelLayout;
 import com.huanghuang.rsintegration.feature.sidepanel.client.SidePanelMouseHandler;
 import com.huanghuang.rsintegration.feature.sidepanel.client.SidePanelState;
@@ -272,6 +273,30 @@ class FeatureSidepanelConsolidatedTest {
                     List.of(1L), List.of(false), 2, true, "test", index, 2, generation);
         }
 
+        @Test
+        void deltasDuringChunkedSyncReplayAfterTheSnapshotAndStayBounded() {
+            try (var request = mockStatic(RSSidePanelRequestPacket.class)) {
+                UUID second = UUID.randomUUID();
+                SyncHandler.onSyncReceived(chunk(7, 0, id, 10));
+                SyncHandler.onDeltaReceived(new RSSidePanelDeltaPacket.Entry(id, new ItemStack(Items.STONE, 7), 42L, true));
+                SyncHandler.onDeltaReceived(new RSSidePanelDeltaPacket.Entry(second, ItemStack.EMPTY, 43L, false));
+                SyncHandler.onSyncReceived(chunk(7, 1, second, 10));
+
+                assertEquals(7, entry().getCount());
+                assertEquals(42L, entry().timestamp);
+                assertTrue(entry().craftable);
+                assertNull(RSSidePanelClient.dataModel.getById(second));
+
+                SyncHandler.onSyncReceived(chunk(8, 0, id, 10));
+                for (int i = 0; i < 1025; i++) {
+                    SyncHandler.onDeltaReceived(new RSSidePanelDeltaPacket.Entry(new UUID(2, i), new ItemStack(Items.STONE, i % 63 + 1), i, false));
+                }
+                SyncHandler.onSyncReceived(chunk(8, 1, new UUID(1, 2), 10));
+                request.verify(RSSidePanelRequestPacket::sendRequestSync);
+                assertEquals(10, entry().getCount());
+            }
+        }
+
         @Test void reorderedChunksAndLogoutDoNotApplyAnOldGeneration() {
             UUID second = UUID.randomUUID();
             SyncHandler.onSyncReceived(chunk(4, 1, second, 10));
@@ -295,7 +320,7 @@ class FeatureSidepanelConsolidatedTest {
             assertEquals(5, entry().getCount());
             acknowledge(true);
             assertEquals(5, entry().getCount());
-            SyncHandler.onDeltaReceived(id, new ItemStack(Items.STONE, 6), 100, false);
+            SyncHandler.onDeltaReceived(new RSSidePanelDeltaPacket.Entry(id, new ItemStack(Items.STONE, 6), 100, false));
             timeout();
             assertEquals(0, requests.get());
             assertEquals(6, entry().getCount());

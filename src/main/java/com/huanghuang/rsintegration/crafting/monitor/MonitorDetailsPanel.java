@@ -7,18 +7,24 @@ import com.huanghuang.rsintegration.client.gui.style.ListScrollState;
 import com.huanghuang.rsintegration.client.gui.style.ScrollBarStyle;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.ui.PlanFlatEditBox;
+import com.huanghuang.rsintegration.crafting.ui.PlanControlIcon;
+import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
 import com.huanghuang.rsintegration.crafting.ui.PlanTooltips;
 import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
+import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceChrome;
 import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
+import com.huanghuang.rsintegration.machine.client.data.BindingCache;
 import com.huanghuang.rsintegration.util.SharedText;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.world.item.ItemStack;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayDeque;
@@ -33,7 +39,12 @@ import java.util.function.Supplier;
 
 /** 右栏步骤详情、执行诊断与上游依赖追踪（统一 5 层工业卡片 + PlanFlatEditBox 拼音搜索）。 */
 public final class MonitorDetailsPanel {
-    public record ViewState(UUID taskId, int nodeId, List<Integer> history, int listOffset, int offset) {}
+    public record ViewState(UUID taskId, int nodeId, List<Integer> history, int listOffset, int offset,
+                            MonitorDiagnostics.Kind kind, CraftProgressSnapshot.Reason reason) {
+        public ViewState(UUID taskId, int nodeId, List<Integer> history, int listOffset, int offset) {
+            this(taskId, nodeId, history, listOffset, offset, null, null);
+        }
+    }
 
     private static final int HEADER_H = 13;
     private static final int WELL_PAD = 3;
@@ -54,6 +65,14 @@ public final class MonitorDetailsPanel {
     private final FlatButton diagnosis;
     private final FlatButton back;
     private final FlatButton stepList;
+    private final boolean moon;
+    private final FlatButton allSteps;
+    private final FlatButton resetSteps;
+    private final FlatButton moreGroups;
+    private final MonitorStepCards.ReasonButton[] reasons;
+    private int groupStart;
+    private int selectedMaterial = -1;
+    private boolean skipSlash;
     private final ListScrollState scrollState = new ListScrollState();
     private final ListScrollBar scrollBar;
     private final Deque<Integer> detailHistory = new ArrayDeque<>();
@@ -69,6 +88,8 @@ public final class MonitorDetailsPanel {
     private Object lastTask;
     private MonitorExecution execution;
     private CraftProgressSnapshot lastSnapshot;
+    private Language lastLanguage;
+    private List<?> lastBindings;
     private UUID lastTaskId;
     private int offset;
     private boolean onlyActive = true;
@@ -80,35 +101,66 @@ public final class MonitorDetailsPanel {
     public MonitorDetailsPanel(int x, int y, int width, int height,
                                Consumer<AbstractWidget> register, IntConsumer revealElement,
                                String query, boolean onlyActive) {
+        this(x, y, width, height, register, revealElement, query, onlyActive, false);
+    }
+
+    public MonitorDetailsPanel(int x, int y, int width, int height,
+                               Consumer<AbstractWidget> register, IntConsumer revealElement,
+                               String query, boolean onlyActive, boolean moon) {
+        this.moon = moon;
         this.x = x;
         this.y = y;
         this.width = width;
         this.height = height;
-        this.barWidth = ScrollBarStyle.WIDTH;
+        this.barWidth = moon ? ScrollBarStyle.COMPACT_WIDTH : ScrollBarStyle.WIDTH;
         this.contentWidth = Math.max(40, width - WELL_PAD * 2 - barWidth - ScrollBarStyle.CONTENT_GAP);
         this.revealElement = revealElement;
         this.onlyActive = onlyActive;
 
         var font = Minecraft.getInstance().font;
-        int filterW = Math.max(FILTER_MIN_WIDTH, Math.min(50, width / 3));
-        this.searchWidth = Math.max(48, width - filterW - CONTROL_GAP);
+        int filterW = moon ? Math.max(36, Math.min(55, (width - 45) / 2))
+                : Math.max(FILTER_MIN_WIDTH, Math.min(50, width / 3));
+        this.searchWidth = moon ? width : Math.max(48, width - filterW - CONTROL_GAP);
 
-        search = new PlanFlatEditBox(font, x + 5, y + 20, Math.max(12, searchWidth - 18), 10,
+        search = new PlanFlatEditBox(font, x + (moon ? 17 : 5), y + 20, Math.max(12, searchWidth - (moon ? 33 : 18)), 10,
                 Component.translatable("rsi.monitor.search"));
         search.setMaxLength(128);
-        search.setHint(Component.translatable("rsi.monitor.search_hint"));
+        search.setHint(moon ? MonitorStepCards.text("search") : Component.translatable("rsi.monitor.search_hint"));
         search.setValue(query);
         search.setResponder(value -> refilter(false));
         register.accept(search);
 
-        filter = new FlatButton(x + searchWidth + CONTROL_GAP, y + 15, filterW, 18, filterLabel(), button -> {
+        filter = new FlatButton(moon ? x + width - 2 * filterW - 2 : x + searchWidth + CONTROL_GAP,
+                y + 15, filterW, 18, filterLabel(), button -> {
+            if (moon) { setStepsFilter(true); return; }
             this.onlyActive = !this.onlyActive;
             button.setMessage(filterLabel());
             updateFilterButton();
             refilter(false);
         });
-        updateFilterButton();
         register.accept(filter);
+        allSteps = moon ? new FlatButton(x + width - filterW, y, filterW, 18,
+                SharedText.ALL.text(), b -> setStepsFilter(false)) : null;
+        resetSteps = moon ? new FlatButton(x + (width - 104) / 2, y, 104, 18,
+                MonitorStepCards.text("all_steps"), b -> {
+                    search.setValue("");
+                    setStepsFilter(false);
+                }) : null;
+        reasons = new MonitorStepCards.ReasonButton[moon ? height >= 180 ? 2 : 1 : 0];
+        moreGroups = moon ? new FlatButton(x + width - 18, y, 18, 18, Component.empty(),
+                b -> cycleGroups(1)).icon(PlanControlIcon.CHEVRON_RIGHT).tip(PlanTooltips.action("rsi.monitor.center.reason_next",
+                "rsi.monitor.center.reason_next_hint")) : null;
+        if (moon) {
+            register.accept(allSteps);
+            register.accept(resetSteps);
+            register.accept(moreGroups);
+            for (int i = 0; i < reasons.length; i++) {
+                int slot = i;
+                reasons[i] = new MonitorStepCards.ReasonButton(x, y, width, b -> chooseGroup(slot));
+                register.accept(reasons[i]);
+            }
+        }
+        updateFilterButton();
 
         diagnosis = new FlatButton(x, y + HEADER_H + 1, width, 18, Component.empty(), button -> {
             if (execution == null) return;
@@ -123,7 +175,7 @@ public final class MonitorDetailsPanel {
         diagnosis.visible = false;
         register.accept(diagnosis);
 
-        int backW = (width - 4) / 2;
+        int backW = moon ? Math.min(52, width / 3) : (width - 4) / 2;
         back = new FlatButton(x, y + 46, backW, 18, Component.translatable("rsi.monitor.wait.back"), button -> {
             if (detailHistory.isEmpty()) showList();
             else selectNode(detailHistory.removeLast(), false);
@@ -132,13 +184,17 @@ public final class MonitorDetailsPanel {
                 "rsi.monitor.wait.back.tooltip_body",
                 "rsi.monitor.wait.back.tooltip_hint"));
 
-        stepList = new FlatButton(x + backW + 4, y + 46, width - backW - 4, 18,
-                Component.translatable("rsi.monitor.steps"), button -> showList())
+        stepList = new FlatButton(moon ? x + width - backW : x + backW + 4, y + 46, moon ? backW : width - backW - 4, 18,
+                moon ? MonitorStepCards.text("list") : Component.translatable("rsi.monitor.steps"), button -> showList())
                 .tip(PlanTooltips.action(
                         "rsi.monitor.steps",
                         "rsi.monitor.steps.tooltip_body",
                         "rsi.monitor.steps.tooltip_hint"));
 
+        if (moon) {
+            back.icon(PlanControlIcon.BACK);
+            stepList.icon(PlanControlIcon.LIST);
+        }
         register.accept(back);
         register.accept(stepList);
 
@@ -174,7 +230,8 @@ public final class MonitorDetailsPanel {
 
     public ViewState viewState() {
         return pendingView != null ? pendingView
-                : new ViewState(lastTaskId, selectedNodeId, List.copyOf(detailHistory), listOffset, offset);
+                : new ViewState(lastTaskId, selectedNodeId, List.copyOf(detailHistory), listOffset, offset,
+                focusedGroup == null ? null : focusedGroup.kind(), focusedGroup == null ? null : focusedGroup.reason());
     }
 
     public void restoreViewState(ViewState state) { pendingView = state; }
@@ -185,26 +242,71 @@ public final class MonitorDetailsPanel {
 
     private void updateFilterButton() {
         filter.style(onlyActive ? FlatButton.Style.SELECTED : FlatButton.Style.NORMAL);
-        filter.tip(PlanTooltips.of(
-                PlanTooltips.keyValueTitle(onlyActive ? ChatFormatting.AQUA : ChatFormatting.WHITE,
-                        "rsi.monitor.filter.title", filterLabel()),
-                PlanTooltips.body(onlyActive ? "rsi.monitor.filter.active_body" : "rsi.monitor.filter.all_body"),
-                PlanTooltips.hint("rsi.monitor.filter.toggle_hint")));
+        if (moon) {
+            int active = 0;
+            for (var entry : entries) if (entry.active()) active++;
+            filter.setMessage(MonitorStepCards.text("active"));
+            filter.chip(active, 0);
+            allSteps.style(!onlyActive ? FlatButton.Style.SELECTED : FlatButton.Style.NORMAL);
+            allSteps.chip(totalNodes, 0);
+        }
     }
 
     private int rowHeight() {
+        if (moon) return height < 185 ? 34 : 39;
         return selectedNodeId >= 0 ? DETAIL_ROW_HEIGHT
                 : execution != null ? RSI_ROW_HEIGHT : NATIVE_ROW_HEIGHT;
     }
 
-    private int rowStride() { return rowHeight() + ROW_GAP; }
-    private int diagnosisY() { return y + HEADER_H + 1; }
+    private int rowStride() { return rowHeight() + (moon ? 5 : ROW_GAP); }
+    private int diagnosisY() { return moon ? y + 46 : y + HEADER_H + 1; }
     private int timingY() { return diagnosisY() + 20; }
-    private int controlsY() { return execution != null ? timingY() + 11 : y + HEADER_H + 1; }
-    private int listWellY() { return controlsY() + 21; }
+    private int controlsY() { return moon ? y + 23 : execution != null ? timingY() + 11 : y + HEADER_H + 1; }
+    private int listWellY() {
+        if (!moon) return controlsY() + 21;
+        return selectedNodeId >= 0 ? y + 21 : diagnosisY() + groupCount() * 22 - WELL_PAD;
+    }
     private int listWellHeight() { return Math.max(rowHeight() + WELL_PAD * 2, y + height - listWellY()); }
     private int visibleRows() {
-        return Math.max(1, (listWellHeight() - WELL_PAD * 2 + ROW_GAP) / rowStride());
+        return Math.max(1, (listWellHeight() - WELL_PAD * 2 + rowStride() - rowHeight()) / rowStride());
+    }
+
+    private int listLeft() { return moon ? x : x + WELL_PAD; }
+    private int listWidth() {
+        return moon ? width - (scrollState.maximum() > 0 ? barWidth + ScrollBarStyle.CONTENT_GAP : 0) : contentWidth;
+    }
+
+    private List<MonitorDiagnostics.Group> groups() {
+        return execution == null ? List.of() : execution.diagnostics().groups();
+    }
+
+    private int groupCount() { return Math.min(reasons.length, groups().size()); }
+
+    private void cycleGroups(int delta) {
+        if (groups().size() <= reasons.length) return;
+        groupStart = Math.floorMod(groupStart + delta, groups().size());
+        layoutControls();
+    }
+
+    private void chooseGroup(int slot) {
+        if (slot >= groupCount()) return;
+        var group = groups().get((groupStart + slot) % groups().size());
+        focusedGroup = group.equals(focusedGroup) ? null : group;
+        if (focusedGroup != null) {
+            onlyActive = true;
+            if (!query().isEmpty()) search.setValue("");
+        }
+        updateFilterButton();
+        refilter(false);
+        layoutControls();
+    }
+
+    private void setStepsFilter(boolean active) {
+        onlyActive = active;
+        focusedGroup = null;
+        updateFilterButton();
+        refilter(false);
+        layoutControls();
     }
 
     private void layoutControls() {
@@ -212,15 +314,34 @@ public final class MonitorDetailsPanel {
         back.visible = stepList.visible = visible && selectedNodeId >= 0;
         int cy = controlsY();
         search.setY(cy + 5);
-        filter.setY(cy);
-        back.setY(cy);
-        stepList.setY(cy);
+        filter.setY(moon ? y : cy);
+        back.setY(moon ? y : cy);
+        stepList.setY(moon ? y : cy);
         diagnosis.setY(diagnosisY());
+        if (moon) {
+            allSteps.visible = filter.visible;
+            moreGroups.visible = filter.visible && groups().size() > reasons.length;
+            moreGroups.setY(diagnosisY());
+            if (groupStart >= groups().size()) groupStart = 0;
+            for (int i = 0; i < reasons.length; i++) {
+                var button = reasons[i];
+                button.visible = filter.visible && i < groupCount();
+                if (button.visible) {
+                    button.setWidth(width - (i == 0 && moreGroups.visible ? 21 : 0));
+                    button.setY(diagnosisY() + i * 22);
+                    var group = groups().get((groupStart + i) % groups().size());
+                    button.setGroup(group, group.equals(focusedGroup));
+                }
+            }
+            scrollBar.setX(x + width - barWidth);
+            updateOverflow();
+        }
         scrollBar.setY(listWellY() + WELL_PAD);
         scrollBar.setHeight(Math.max(16, listWellHeight() - WELL_PAD * 2));
     }
 
     private void updateDiagnosisButton() {
+        if (moon) return;
         diagnosis.visible = visible && execution != null;
         if (execution != null) {
             var diag = execution.diagnostics();
@@ -246,15 +367,28 @@ public final class MonitorDetailsPanel {
 
     public void update(Object task, UUID taskId, MonitorExecution execution,
                        Supplier<List<MonitorStepEntry>> nativeSteps) {
+        var before = this.execution;
         this.execution = execution;
         var snapshot = execution == null ? null : execution.snapshot();
-        if (Objects.equals(lastTaskId, taskId)
-                && (snapshot != null ? snapshot == lastSnapshot : task == lastTask && lastSnapshot == null)) return;
+        var language = moon ? Language.getInstance() : null;
+        var bindings = moon ? BindingCache.getInstance().getAll() : null;
+        boolean sameNames = language == lastLanguage && bindings == lastBindings;
+        if (sameNames && Objects.equals(lastTaskId, taskId)
+                && (snapshot != null ? snapshot == lastSnapshot : task == lastTask && lastSnapshot == null)) {
+            if (moon && selectedNodeId >= 0 && before != null && execution != null
+                    && before.materials() != execution.materials()) updateSelectedMaterial();
+            return;
+        }
         boolean sameTask = Objects.equals(lastTaskId, taskId);
+        var reuse = moon && sameTask && sameNames ? lastSnapshot : null;
+        lastLanguage = language;
+        lastBindings = bindings;
         lastTask = task;
         lastTaskId = taskId;
         lastSnapshot = snapshot;
         if (!sameTask) {
+            groupStart = 0;
+            selectedMaterial = -1;
             focusedGroup = null;
             selectedNodeId = -1;
             detailHistory.clear();
@@ -262,9 +396,13 @@ public final class MonitorDetailsPanel {
             listOffset = 0;
         }
         if (execution != null) {
-            entries = MonitorStepEntry.stabilize(entries, MonitorStepEntry.filter(MonitorStepEntry.forRsi(snapshot), "", false));
+            var current = MonitorStepEntry.forRsi(snapshot, reuse, entries);
+            entries = MonitorStepEntry.stabilize(entries, MonitorStepEntry.filter(current, "", false));
             dependencies = new MonitorDependencyDetails(snapshot);
-            if (selectedNodeId >= 0) detailRows = dependencies.rows(selectedNodeId);
+            if (selectedNodeId >= 0) {
+                detailRows = dependencies.rows(selectedNodeId);
+                if (moon) updateSelectedMaterial();
+            }
             detailedNodes = snapshot.nodes().size();
             totalNodes = snapshot.totalNodes();
             if (focusedGroup != null) {
@@ -279,6 +417,17 @@ public final class MonitorDetailsPanel {
             dependencies = null;
             detailRows = List.of();
             detailedNodes = totalNodes = entries.size();
+        }
+        if (moon) {
+            if (pendingView != null && Objects.equals(pendingView.taskId(), taskId) && pendingView.kind() != null) {
+                focusedGroup = groups().stream().filter(g -> g.kind() == pendingView.kind()
+                        && g.reason() == pendingView.reason()).findFirst().orElse(null);
+            }
+            if (focusedGroup != null && groups().size() > reasons.length) {
+                int index = groups().indexOf(focusedGroup);
+                if (Math.floorMod(index - groupStart, groups().size()) >= reasons.length) groupStart = index;
+            }
+            updateFilterButton();
         }
         layoutControls();
         updateDiagnosisButton();
@@ -317,9 +466,21 @@ public final class MonitorDetailsPanel {
         scrollState.range(selectedNodeId >= 0 ? detailRows.size() : filtered.size(), visibleRows());
         scrollState.offset(offset + delta);
         offset = scrollState.offset();
+        if (moon) updateOverflow();
+    }
+
+    private void updateOverflow() {
+        scrollBar.visible = visible && scrollState.maximum() > 0;
+        resetSteps.visible = filter.visible && filtered.isEmpty() && !entries.isEmpty();
+        resetSteps.setY(listWellY() + listWellHeight() / 2 + 2);
     }
 
     public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
+        if (moon && moreGroups.visible && mouseX >= x && mouseX < x + width
+                && mouseY >= diagnosisY() && mouseY < listWellY()) {
+            if (delta != 0) cycleGroups(delta > 0 ? -1 : 1);
+            return true;
+        }
         int wellY = listWellY();
         if (!visible || mouseX < x || mouseX >= x + width
                 || mouseY < wellY || mouseY >= wellY + listWellHeight()) return false;
@@ -340,10 +501,11 @@ public final class MonitorDetailsPanel {
             search.mouseClicked(mouseX, mouseY, button);
             return true;
         }
-        int listX = x + WELL_PAD;
+        int listX = listLeft();
         int listY = listWellY() + WELL_PAD;
         int wellBottom = listWellY() + listWellHeight() - WELL_PAD;
-        if (mouseX < listX || mouseX >= listX + contentWidth || mouseY < listY || mouseY >= wellBottom) {
+        if (moon && resetSteps.visible && resetSteps.isMouseOver(mouseX, mouseY)) return false;
+        if (mouseX < listX || mouseX >= listX + listWidth() || mouseY < listY || mouseY >= wellBottom) {
             if (search.isFocused()) focusSearch(false);
             return false;
         }
@@ -365,13 +527,36 @@ public final class MonitorDetailsPanel {
                 detailHistory.clear();
                 selectNode(execution.snapshot().nodes().get(entry.elementIndex()).nodeId(), false);
             }
-            int element = execution != null ? execution.materialIndex(entry.item()) : entry.elementIndex();
-            if (element >= 0) revealElement.accept(element);
+            if (!moon || execution == null) {
+                int element = execution != null ? execution.materialIndex(entry.item()) : entry.elementIndex();
+                if (element >= 0) revealElement.accept(element);
+            }
         }
         return true;
     }
 
     public boolean keyPressed(int key, int scan, int modifiers) {
+        skipSlash = false;
+        if (moon && visible && !searchFocused()) {
+            if (key == GLFW.GLFW_KEY_SLASH && modifiers == 0) {
+                showList();
+                focusSearch(true);
+                skipSlash = true;
+                return true;
+            }
+            if (key == GLFW.GLFW_KEY_ESCAPE) {
+                if (selectedNodeId >= 0) {
+                    if (detailHistory.isEmpty()) showList();
+                    else selectNode(detailHistory.removeLast(), false);
+                    return true;
+                }
+                if (focusedGroup != null || !query().isEmpty()) {
+                    search.setValue("");
+                    setStepsFilter(onlyActive);
+                    return true;
+                }
+            }
+        }
         if (!searchFocused()) return false;
         if (key == GLFW.GLFW_KEY_ESCAPE) {
             if (!search.getValue().isEmpty()) {
@@ -388,7 +573,33 @@ public final class MonitorDetailsPanel {
 
     public boolean charTyped(char character, int modifiers) {
         if (!searchFocused()) return false;
+        if (skipSlash) {
+            skipSlash = false;
+            if (character == '/') return true;
+        }
         return search.charTyped(character, modifiers);
+    }
+
+    public int selectedMaterial() { return selectedMaterial; }
+
+    private void updateSelectedMaterial() {
+        var node = dependencies == null ? null : dependencies.node(selectedNodeId);
+        selectedMaterial = node != null && execution != null ? execution.materialIndex(node.displayOutput()) : -1;
+    }
+
+    public boolean hasMaterialStep(ItemStack item) {
+        return dependencies != null && dependencies.stepForMaterial(item) >= 0;
+    }
+
+    public boolean inspectMaterial(ItemStack item) {
+        if (dependencies == null) return false;
+        int node = dependencies.stepForMaterial(item);
+        if (node < 0) return false;
+        if (node != selectedNodeId) {
+            if (selectedNodeId < 0) listOffset = offset;
+            selectNode(node, selectedNodeId >= 0);
+        }
+        return true;
     }
 
     private void selectNode(int nodeId, boolean remember) {
@@ -396,6 +607,10 @@ public final class MonitorDetailsPanel {
         selectedNodeId = nodeId;
         focusSearch(false);
         detailRows = dependencies.rows(nodeId);
+        if (moon) {
+            updateSelectedMaterial();
+            if (selectedMaterial >= 0) revealElement.accept(selectedMaterial);
+        }
         offset = 0;
         layoutControls();
         scroll(0);
@@ -404,6 +619,7 @@ public final class MonitorDetailsPanel {
     private void showList() {
         if (selectedNodeId < 0) return;
         selectedNodeId = -1;
+        selectedMaterial = -1;
         detailHistory.clear();
         offset = listOffset;
         layoutControls();
@@ -423,6 +639,10 @@ public final class MonitorDetailsPanel {
         search.setTextColor(Color.TEXT.value());
         search.setTextColorUneditable(Color.MUTED.value());
         var font = Minecraft.getInstance().font;
+        if (moon) {
+            renderMoon(graphics, mouseX, mouseY, fluids);
+            return;
+        }
 
         // Keep the count in the heading; the diagnostic banner already names the status.
         int headerRight = x + width - headerRightReserve;
@@ -445,7 +665,7 @@ public final class MonitorDetailsPanel {
         // 搜索框凹槽 + 聚焦边框 + 清空叉号
         if (selectedNodeId < 0) {
             int cy = controlsY();
-            PlanUiDraw.well(graphics, x, cy, searchWidth, 18);
+            MonitorVisualStyle.well(graphics, x, cy, searchWidth, 18);
             if (search.isFocused()) {
                 graphics.renderOutline(x, cy, searchWidth, 18, Color.ACTIVE_BORDER.value());
             }
@@ -460,7 +680,7 @@ public final class MonitorDetailsPanel {
         // 步骤/依赖列表凹槽
         int wellY = listWellY();
         int wellH = listWellHeight();
-        PlanUiDraw.well(graphics, x, wellY, width, wellH);
+        MonitorVisualStyle.well(graphics, x, wellY, width, wellH);
 
         if (selectedNodeId >= 0) {
             renderDetailRows(graphics, mouseX, mouseY, wellY, wellH);
@@ -503,7 +723,6 @@ public final class MonitorDetailsPanel {
             if (hasIcon) {
                 int sx = listX + contentWidth - slotSize - 4;
                 int sy = rowY + 3;
-                MonitorVisualStyle.iconSeat(graphics, sx, sy, slotSize);
                 if (!entry.item().isEmpty()) FluidTokenRenderer.render(graphics, entry.item(), sx + 2, sy + 2);
                 else fluids.draw(graphics, sx + 2, sy + 2, entry.fluid());
             }
@@ -525,6 +744,73 @@ public final class MonitorDetailsPanel {
                                 - MonitorVisualStyle.PROGRESS_BOTTOM_PAD - MonitorVisualStyle.ROW_PROGRESS_HEIGHT,
                         Math.max(4, contentWidth - 8), MonitorVisualStyle.ROW_PROGRESS_HEIGHT,
                         (float) entry.completedFraction(), accent);
+            }
+        }
+    }
+
+    private void renderMoon(GuiGraphics g, int mx, int my, MonitorIcon.FluidDrawer fluids) {
+        var font = Minecraft.getInstance().font;
+        int muted = Color.MUTED.value();
+        int top = listWellY() + WELL_PAD;
+        if (selectedNodeId < 0) {
+            int headingRoom = filter.getX() - x - 4;
+            String heading = !query().isBlank() || focusedGroup != null
+                    ? filtered.size() + " / " + totalNodes : MonitorStepCards.text("steps").getString();
+            if (CraftingUiTheme.current() != CraftingUiTheme.CLASSIC)
+                PlanSurface.button(g, filter.getX() - 2, y - 2, x + width - filter.getX() + 4, 22,
+                    Color.BACKGROUND.value(), Color.BORDER.value());
+            if (detailedNodes < totalNodes) {
+                PlanControlIcon.ALERT.paint(g, filter.getX() - 8, y + 9, 9, Color.WARNING.value());
+                headingRoom -= 10;
+            }
+            PlanSurface.strong(g, font, PlanWorkspaceChrome.fitText(font, heading, headingRoom), x, y + 5, Color.TEXT.value());
+            int cy = controlsY();
+            PlanSurface.button(g, x, cy, width, 18, Color.BACKGROUND.value(),
+                    searchFocused() ? Color.ACCENT.value() : Color.BORDER.value());
+            PlanControlIcon.SEARCH.paint(g, x + 9, cy + 9, 9, muted);
+            if (!query().isEmpty()) {
+                boolean hover = mx >= x + width - 14 && mx < x + width && my >= cy && my < cy + 18;
+                PlanControlIcon.CLOSE.paint(g, x + width - 8, cy + 9, 9, hover ? Color.ERROR.value() : muted);
+            } else if (!searchFocused()) {
+                g.drawString(font, "/", x + width - 11, cy + 5, muted, false);
+            }
+            if (filtered.isEmpty()) {
+                String key = entries.isEmpty() ? "rsi.monitor.no_steps"
+                        : query().isBlank() && focusedGroup == null ? "rsi.monitor.no_active_steps" : "rsi.monitor.no_matches";
+                String label = PlanWorkspaceChrome.fitText(font, Component.translatable(key).getString(), width - 4);
+                g.drawString(font, label, x + (width - font.width(label)) / 2,
+                        Math.max(top, resetSteps.getY() - 15), muted, false);
+                return;
+            }
+        } else {
+            int room = stepList.getX() - x - back.getWidth() - 6;
+            String heading = PlanWorkspaceChrome.fitText(font, MonitorStepCards.text("detail").getString(), room);
+            PlanSurface.strong(g, font, heading, x + (width - font.width(heading)) / 2, y + 5, Color.TEXT.value());
+        }
+        int count = selectedNodeId < 0 ? filtered.size() : detailRows.size();
+        int end = Math.min(count, offset + visibleRows());
+        int w = listWidth(), h = rowHeight();
+        var node = selectedNodeId < 0 ? null : dependencies.node(selectedNodeId);
+        for (int i = offset; i < end; i++) {
+            int ry = top + (i - offset) * rowStride();
+            boolean hover = mx >= x && mx < x + w && my >= ry && my < ry + h;
+            if (selectedNodeId >= 0) {
+                MonitorStepCards.detail(g, font, detailRows.get(i), node, i, x, ry, w, h, hover);
+            } else if (execution != null) {
+                var entry = filtered.get(i);
+                MonitorStepCards.step(g, font, entry, execution.snapshot().nodes().get(entry.elementIndex()),
+                        x, ry, w, h, hover);
+            } else {
+                var entry = filtered.get(i);
+                MonitorMoonlight.card(g, x, ry, w, h, false, hover);
+                int iy = ry + (h - 16) / 2;
+                if (!entry.item().isEmpty()) g.renderItem(entry.item(), x + 5, iy);
+                else if (!entry.fluid().isEmpty()) fluids.draw(g, x + 5, iy, entry.fluid());
+                int tx = x + 26;
+                g.drawString(font, PlanWorkspaceChrome.fitText(font, entry.title().getString(), w - 32),
+                        tx, iy - 2, Color.TEXT.value(), false);
+                String state = entry.state().getString() + " " + entry.counts().getString();
+                g.drawString(font, PlanWorkspaceChrome.fitText(font, state, w - 32), tx, iy + 9, muted, false);
             }
         }
     }
@@ -566,7 +852,6 @@ public final class MonitorDetailsPanel {
             if (hasIcon) {
                 int sx = listX + contentWidth - slotSize - 4;
                 int sy = top + (rh - slotSize) / 2;
-                MonitorVisualStyle.iconSeat(graphics, sx, sy, slotSize);
                 FluidTokenRenderer.render(graphics, detail.icon(), sx + 2, sy + 2);
             } else if (clickable) {
                 graphics.drawString(font, "›", listX + contentWidth - 10, PlanUiDraw.textCenterY(font, top, rh),
@@ -597,7 +882,13 @@ public final class MonitorDetailsPanel {
             }
             return true;
         }
-        if (execution != null && mouseY >= diagnosisY() && mouseY < diagnosisY() + 18) {
+        boolean heading = moon && selectedNodeId < 0 && mouseY >= y && mouseY < y + 18 && mouseX < filter.getX();
+        int groupIndex = -1;
+        for (int i = 0; i < reasons.length; i++) {
+            if (reasons[i].visible && reasons[i].isMouseOver(mouseX, mouseY)) groupIndex = i;
+        }
+        if (execution != null && (heading || groupIndex >= 0
+                || !moon && mouseY >= diagnosisY() && mouseY < diagnosisY() + 18)) {
             var diag = execution.diagnostics();
             var raw = diag.tooltip(execution.snapshot());
             var lines = new ArrayList<Component>();
@@ -611,9 +902,20 @@ public final class MonitorDetailsPanel {
                 };
                 lines.add(PlanTooltips.titleText(col, raw.get(0).getString()));
                 if (focusedGroup != null) lines.add(focusedGroup.label().copy().withStyle(ChatFormatting.GOLD));
+                if (moon) {
+                    lines.add(MonitorDiagnostics.timingLabel(execution.snapshot()).copy().withStyle(ChatFormatting.GRAY));
+                    lines.add(PlanTooltips.body(execution.snapshot().timing().known()
+                            ? "rsi.monitor.timing_hint" : "rsi.monitor.timing_unknown_hint"));
+                    if (groupIndex >= 0) {
+                        var group = groups().get((groupStart + groupIndex) % groups().size());
+                        lines.add(group.label().copy().withStyle(ChatFormatting.AQUA));
+                        lines.add(PlanTooltips.hint("rsi.monitor.center.focus_hint"));
+                    }
+                }
                 for (int i = 1; i < raw.size(); i++) {
                     Component line = raw.get(i);
                     String key = line.getContents() instanceof TranslatableContents tr ? tr.getKey() : "";
+                    if (moon && key.equals("rsi.monitor.diagnosis.focus_hint")) continue;
                     ChatFormatting lineColor = "rsi.monitor.diagnosis.focus_hint".equals(key) ? ChatFormatting.YELLOW
                             : "rsi.monitor.diagnosis.partial".equals(key) ? ChatFormatting.GOLD
                             : i == 1 ? ChatFormatting.WHITE : ChatFormatting.GRAY;
@@ -623,7 +925,7 @@ public final class MonitorDetailsPanel {
             renderTooltip(graphics, lines, localMouseX, localMouseY, viewportWidth);
             return true;
         }
-        if (execution != null && mouseY >= timingY() && mouseY < timingY() + 10) {
+        if (!moon && execution != null && mouseY >= timingY() && mouseY < timingY() + 10) {
             var lines = new ArrayList<Component>();
             lines.add(PlanTooltips.titleText(ChatFormatting.AQUA, MonitorDiagnostics.timingLabel(execution.snapshot()).getString()));
             lines.add(PlanTooltips.body(execution.snapshot().timing().known()
@@ -639,10 +941,10 @@ public final class MonitorDetailsPanel {
             return true;
         }
 
-        int listX = x + WELL_PAD;
+        int listX = listLeft();
         int listY = listWellY() + WELL_PAD;
         int wellBottom = listWellY() + listWellHeight() - WELL_PAD;
-        if (mouseX >= listX && mouseX < listX + contentWidth && mouseY >= listY && mouseY < wellBottom) {
+        if (mouseX >= listX && mouseX < listX + listWidth() && mouseY >= listY && mouseY < wellBottom) {
             int localY = mouseY - listY;
             int row = localY / rowStride();
             if (row >= visibleRows() || localY % rowStride() >= rowHeight()) return false;
@@ -654,6 +956,10 @@ public final class MonitorDetailsPanel {
                     lines.add(PlanTooltips.titleText(detail.targetNodeId() >= 0 ? ChatFormatting.AQUA : ChatFormatting.WHITE,
                             detail.title().getString()));
                     lines.add(PlanTooltips.bodyText(detail.detail().getString()));
+                    if (moon && index == 0) {
+                        var node = dependencies.node(selectedNodeId);
+                        if (node != null) lines.add(PlanTooltips.bodyText(node.recipeId()));
+                    }
                     if (detail.targetNodeId() >= 0) lines.add(PlanTooltips.hint("rsi.monitor.wait.follow_hint"));
                     renderTooltip(graphics, lines, localMouseX, localMouseY, viewportWidth);
                     return true;

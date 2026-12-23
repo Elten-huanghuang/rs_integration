@@ -207,16 +207,16 @@ public final class CraftExecutionRequestService {
 
     private static void queueDynamicTarget(
             ServerPlayer player, Recipe<?> recipe, @Nullable ModType modType,
-            DynamicTargetRecipeProvider.Target target, int repeatCount, boolean inferMode, boolean preparation,
+            DynamicTargetRecipeProvider.Target target, int repeatCount, boolean inferMode, @Nullable CraftPreparationPlans.Request preparation,
             @Nullable ResourceLocation dim, @Nullable BlockPos pos, @Nullable CraftStorageEndpoint endpoint,
             @Nullable StorageReference reference, OutputDestination destination, MachineSelectionMode machineMode,
             Map<String, String> forced, @Nullable Map<ResourceLocation, ResourceLocation> overrides,
             Map<String, ItemStack> locks, PlanningPreferences preferences) {
-        if (preparation && !RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get()) {
+        if (preparation != null && !RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get()) {
             CraftChatNotifier.sendError(player, "rsi.generic.error.auto_craft_disabled");
             return;
         }
-        if (preparation && endpoint == null) {
+        if (preparation != null && endpoint == null) {
             CraftChatNotifier.sendError(player, "rsi.generic.error.network_unavailable");
             return;
         }
@@ -456,8 +456,10 @@ public final class CraftExecutionRequestService {
         final StorageReference executionStorageReference = dynamicTarget != null && storageEndpoint != null
                 ? storageEndpoint.session().reference() : selectedStorageReference;
 
+        var preparation = partialPreparation ? new CraftPreparationPlans.Request(
+                confirmedPreviewRequestId, preparationBudgetMs()) : null;
         if (dynamicTarget != null && partialPreparation) {
-            queueDynamicTarget(player, recipe, modType, dynamicTarget, repeatCount, inferMode, true,
+            queueDynamicTarget(player, recipe, modType, dynamicTarget, repeatCount, inferMode, preparation,
                     dim, pos, storageEndpoint, executionStorageReference, outputDestination,
                     machineSelectionMode, forcedRecipes, forcedOverrides, materialLocks, safePreferences);
             return;
@@ -486,7 +488,7 @@ public final class CraftExecutionRequestService {
                 var inputs = selectedTerminalInputs(player, recipe, modType, specs, output,
                         repeatCount, effectiveDim, effectivePos, materialLocks);
                 CraftPureExecutionPlanner.queueTerminalPrefix(player, recipe, modType, terminalMode,
-                        repeatCount, inferMode, inputs, output, true, dim, pos, storageEndpoint,
+                        repeatCount, inferMode, inputs, output, preparation, dim, pos, storageEndpoint,
                         executionStorageReference, outputDestination, machineSelectionMode,
                         forcedRecipes, forcedOverrides, materialLocks, safePreferences);
                 return;
@@ -504,7 +506,7 @@ public final class CraftExecutionRequestService {
             }
             CraftPreparationPlans.prepare(player, recipe, preparationSpecs, forcedOverrides,
                     storageEndpoint, machineSelectionMode, dim, pos, materialLocks, safePreferences,
-                    preparationBudgetMs());
+                    preparation, null);
             return;
         }
 
@@ -527,7 +529,7 @@ public final class CraftExecutionRequestService {
         }
 
         if (dynamicTarget != null) {
-            queueDynamicTarget(player, recipe, modType, dynamicTarget, repeatCount, inferMode, false,
+            queueDynamicTarget(player, recipe, modType, dynamicTarget, repeatCount, inferMode, null,
                     dim, pos, storageEndpoint, executionStorageReference, outputDestination,
                     machineSelectionMode, forcedRecipes, forcedOverrides, materialLocks, safePreferences);
             return;
@@ -554,7 +556,7 @@ public final class CraftExecutionRequestService {
             var inputs = selectedTerminalInputs(player, recipe, modType, specs, output,
                     repeatCount, effectiveDim, effectivePos, materialLocks);
             CraftPureExecutionPlanner.queueTerminalPrefix(player, recipe, modType, terminalMode,
-                    repeatCount, inferMode, inputs, output, false, effectiveDim, effectivePos, storageEndpoint,
+                    repeatCount, inferMode, inputs, output, null, effectiveDim, effectivePos, storageEndpoint,
                     executionStorageReference, outputDestination, machineSelectionMode,
                     forcedRecipes, forcedOverrides, materialLocks, safePreferences);
             return;
@@ -585,7 +587,7 @@ public final class CraftExecutionRequestService {
                 var frozen = VanillaSmithingSupport.freezeTransformInputs(smithing, baseItem, targetOutput,
                         materialLocks, player.serverLevel().registryAccess());
                 if (frozen != null) {
-                    queueDynamicTarget(player, recipe, modType, frozen, repeatCount, inferMode, false, effectiveDim,
+                    queueDynamicTarget(player, recipe, modType, frozen, repeatCount, inferMode, null, effectiveDim,
                             effectivePos, storageEndpoint, executionStorageReference, outputDestination,
                             machineSelectionMode, forcedRecipes, forcedOverrides, materialLocks, safePreferences);
                     return;
@@ -618,7 +620,7 @@ public final class CraftExecutionRequestService {
                         inferMode, baseItem, targetOutput, outputDestination, machineSelectionMode, storageEndpoint,
                         executionStorageReference, inputs, output, materialLocks, safePreferences)) return;
         CraftPureExecutionPlanner.queueTerminalPrefix(player, recipe, modType, null, repeatCount, inferMode,
-                inputs, CraftTerminalSteps.selectTerminalGraphOutput(recipe, output, targetOutput), false,
+                inputs, CraftTerminalSteps.selectTerminalGraphOutput(recipe, output, targetOutput), null,
                 dim, pos, storageEndpoint, executionStorageReference, outputDestination, machineSelectionMode,
                 forcedRecipes, forcedOverrides, materialLocks, safePreferences);
     }

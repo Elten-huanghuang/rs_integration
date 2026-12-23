@@ -1,6 +1,12 @@
 package com.huanghuang.rsintegration.mods.rs.monitor.client;
 
-import com.huanghuang.rsintegration.config.CraftingUiTheme;
+import com.huanghuang.rsintegration.config.PlanUiConfig;
+import com.huanghuang.rsintegration.client.gui.CenterConfirmation;
+import com.huanghuang.rsintegration.client.gui.ControlCenterChrome;
+import com.huanghuang.rsintegration.client.gui.ControlCenterScreen;
+import com.huanghuang.rsintegration.crafting.ui.PlanControlIcon;
+import com.huanghuang.rsintegration.crafting.ui.PlanGraphics;
+import net.minecraft.network.chat.Component;
 import com.huanghuang.rsintegration.crafting.client.MachineManagementScreen;
 import com.huanghuang.rsintegration.crafting.monitor.MonitorDiagnostics;
 import com.huanghuang.rsintegration.crafting.monitor.MonitorLayout;
@@ -46,11 +52,13 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 /** RS 合成监控界面状态同步、面板布局、子页管理与交互协作者。 */
 @OnlyIn(Dist.CLIENT)
@@ -92,9 +100,16 @@ public final class CraftingMonitorScreenController {
     private List<ICraftingMonitorElement> lastElements = List.of();
     private List<MonitorMaterialCell> cells = List.of();
     private float partialTick;
+    private final CenterConfirmation confirmation = new CenterConfirmation();
+    private PlanGraphics canvas;
+
+    private boolean expanded;
+    private boolean resizePending;
+    private boolean shortcuts;
 
     public MonitorLayout prepareLayout(int width, int height) {
-        layout = MonitorLayout.forViewport(width, height);
+        shortcuts = false;
+        layout = MonitorLayout.forNativeMonitor(width, height, expanded);
         return layout;
     }
 
@@ -136,8 +151,8 @@ public final class CraftingMonitorScreenController {
                 () -> RsMonitorNavigationClient.returnToTerminal(host.screen().getMenu(), host.navigationAccess()),
                 host.onClose(),
                 () -> openDiagnostics(host),
-                nativeCancel::onPress,
-                nativeCancelAll::onPress,
+                () -> confirmCancel(host, nativeCancel, false),
+                () -> confirmCancel(host, nativeCancelAll, true),
                 () -> nativeTasks.size());
 
         panel = new MonitorPanel(layout, x, y, width, height, host.addRenderableWidget(), id -> {
@@ -150,6 +165,15 @@ public final class CraftingMonitorScreenController {
         }, row -> host.scrollbar().get().setOffset(Math.min(row, layout.maxGridOffset(cells.size()))),
                 panel == null ? null : panel.viewState(), true, callbacks);
         host.setCancelButtons().accept(panel.cancelSelectedButton(), panel.cancelAllNativeButton());
+        // Native RS hosts do not inherit ControlCenterScreen's header widgets.
+        if (layout.moon()) {
+            var nav = ControlCenterChrome.centerHeader(x, y, layout.width());
+            host.addRenderableWidget().accept(new ControlCenterChrome.FlatButton(nav.themeX() - 21, y + 9, 18, 18,
+                    Component.translatable("rsi.center.shortcuts"), b -> shortcuts = true).tool(PlanControlIcon.HELP));
+            host.addRenderableWidget().accept(new ControlCenterChrome.FlatButton(nav.themeX() + 21, y + 9, 18, 18,
+                    Component.translatable(expanded ? "rsi.center.restore" : "rsi.center.expand"),
+                    b -> resizePending = true).tool(expanded ? PlanControlIcon.MINIMIZE : PlanControlIcon.EXPAND));
+        }
 
         if (page != null) page.init(Minecraft.getInstance(), host.screen().width, host.screen().height);
         refreshPanel(host);
@@ -166,8 +190,15 @@ public final class CraftingMonitorScreenController {
     }
 
     public void tick(Host host) {
+        if (resizePending) {
+            resizePending = false;
+            expanded = !expanded;
+            var screen = host.screen();
+            screen.resize(Minecraft.getInstance(), screen.width, screen.height);
+        }
         var scope = scope(host.screen());
         if (lastScope != null && (scope == null || !Objects.equals(scope.network(), lastScope.network()))) {
+            confirmation.dismiss();
             setPlanPage(host.screen(), null);
             pendingSelection = null;
         }
@@ -208,8 +239,7 @@ public final class CraftingMonitorScreenController {
     public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY,
                                  ScrollbarWidget scrollbar, IElementDrawers drawers) {
         if (panel != null) {
-            panel.renderBackground(graphics, mouseX, mouseY, scrollbar.getOffset(),
-                    partialTick, drawers.getFluidDrawer()::draw);
+            panel.renderWindow(graphics, mouseX, mouseY, scrollbar.getOffset(), drawers.getFluidDrawer()::draw);
         }
     }
 
@@ -219,6 +249,42 @@ public final class CraftingMonitorScreenController {
         panel.renderContent(graphics, font, scrollbar.getOffset(), leftPos, topPos);
         panel.renderTooltip(graphics, font, mouseX + leftPos, mouseY + topPos,
                 scrollbar.getOffset(), leftPos, topPos);
+    }
+
+    private void confirmCancel(Host host, Button original, boolean all) {
+        IGridTab current = host.currentTab().get();
+        if (all ? nativeTasks.isEmpty() : current == null) return;
+        UUID id = all ? null : RsMonitorViewAdapter.id(current);
+        Component label = Component.translatable(all ? "rsi.monitor.cancel_all_rs" : "rsi.monitor.cancel_selected");
+        Component description = all ? Component.translatable("rsi.monitor.cancel_all_rs_hint")
+                : Component.translatable("rsi.progress.cancel.confirm.detail",
+                        RsMonitorViewAdapter.task(current, host.drawers().get()).title());
+        var originalTasks = all ? nativeTasks.stream().map(RsMonitorViewAdapter::id)
+                .collect(Collectors.toSet()) : Set.<UUID>of();
+        confirmation.show(label, description, label, () -> {
+            if (!host.craftingMonitor().get().isActiveOnClient()) return;
+            if (all) {
+                if (nativeTasks.isEmpty() || nativeTasks.stream().anyMatch(t -> !originalTasks.contains(RsMonitorViewAdapter.id(t)))) return;
+            } else {
+                var selected = host.currentTab().get();
+                if (selected == null || !id.equals(RsMonitorViewAdapter.id(selected)) || !panel.cancelSelectedButton().active) return;
+            }
+            original.onPress();
+        });
+    }
+
+    public void renderScreen(GuiGraphics graphics, int width, int height, Consumer<GuiGraphics> render) {
+        // Native RS keeps its own pixel-grid renderer. The shared PlanGraphics
+        // canvas is only for the standalone control-center monitor page.
+        if (layout == null || !layout.moon() || graphics.bufferSource() == null) {
+            PlanUiConfig.withCenterColors(() -> render.accept(graphics));
+            return;
+        }
+        // RS 容器自行管理原版点击区，共用画布保持原始比例。
+        if (canvas == null || !canvas.matches(graphics, 1, width, height)) {
+            canvas = new PlanGraphics(graphics, 1, width, height);
+        }
+        PlanUiConfig.withCenterColors(() -> canvas.draw(graphics, render));
     }
 
     public boolean cancelSelected(CraftingMonitorScreen screen, IGridTab currentTab) {
@@ -231,6 +297,7 @@ public final class CraftingMonitorScreenController {
 
     public Boolean mouseScrolled(double mouseX, double mouseY, double delta,
                                  int leftPos, int topPos, ScrollbarWidget scrollbar) {
+        if (shortcuts || confirmation.open()) return Boolean.TRUE;
         if (panel != null && panel.mouseScrolled(mouseX, mouseY, delta)) return Boolean.TRUE;
         if (layout != null && (detailsReplaceGrid() || !layout.overGrid(mouseX - leftPos, mouseY - topPos))) {
             return null;
@@ -248,19 +315,20 @@ public final class CraftingMonitorScreenController {
     }
 
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dx, double dy) {
-        return panel != null && panel.mouseDragged(mouseX, mouseY, button, dx, dy);
+        return shortcuts || confirmation.open() || panel != null && panel.mouseDragged(mouseX, mouseY, button, dx, dy);
     }
 
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
-        return panel != null && panel.mouseReleased(mouseX, mouseY, button);
+        return shortcuts || confirmation.open() || panel != null && panel.mouseReleased(mouseX, mouseY, button);
     }
 
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        return panel != null && panel.mouseClicked(mouseX, mouseY, button);
+        if (shortcuts) { shortcuts = false; return true; }
+        return confirmation.click(mouseX, mouseY, button) || panel != null && panel.mouseClicked(mouseX, mouseY, button);
     }
 
     public boolean wheelOpen() {
-        return panel != null && panel.wheelOpen();
+        return shortcuts || confirmation.open() || panel != null && panel.showingMaterial() || panel != null && panel.wheelOpen();
     }
 
     public void beginRender(float partialTick) {
@@ -268,19 +336,28 @@ public final class CraftingMonitorScreenController {
     }
 
     public void renderWheel(GuiGraphics graphics, Font font, int width, int height, int mouseX, int mouseY) {
+        if (shortcuts) {
+            ControlCenterScreen.drawShortcuts(graphics, font, width, height, true);
+            return;
+        }
+        if (panel != null) panel.renderMaterialDetails(graphics, font, mouseX, mouseY);
+        confirmation.render(graphics, font, width, height, mouseX, mouseY);
         if (panel != null) panel.renderWheel(graphics, font, width, height, mouseX, mouseY);
     }
 
-    public boolean shouldRenderDefaultBackground() {
-        return panel == null && !CraftingUiTheme.current().isGlass();
+    public boolean renderBackdrop(GuiGraphics graphics) {
+        if (panel == null) return false;
+        panel.renderBackdrop(graphics, partialTick);
+        return true;
     }
 
     public boolean keyPressed(int key, int scan, int modifiers) {
-        return panel != null && panel.keyPressed(key, scan, modifiers);
+        if (shortcuts) { shortcuts = false; return true; }
+        return confirmation.key(key) || panel != null && panel.keyPressed(key, scan, modifiers);
     }
 
     public boolean charTyped(char character, int modifiers) {
-        return panel != null && panel.charTyped(character, modifiers);
+        return shortcuts || confirmation.open() || panel != null && panel.charTyped(character, modifiers);
     }
 
     public boolean onFilesDrop(List<Path> paths) {
@@ -329,6 +406,7 @@ public final class CraftingMonitorScreenController {
 
     public void setPlanPage(CraftingMonitorScreen screen, @Nullable Screen nextPage) {
         if (page != null) page.removed();
+        confirmation.dismiss();
         page = nextPage;
         if (nextPage != null) nextPage.init(Minecraft.getInstance(), screen.width, screen.height);
     }

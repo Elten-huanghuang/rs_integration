@@ -16,19 +16,13 @@ public final class AnvilMemoryClientAdapters {
             public String id() { return "minecraft_anvil"; }
             public boolean supports(AbstractContainerScreen<?> screen) { return screen instanceof AnvilScreen; }
             public Bounds swapButton(AbstractContainerScreen<?> screen) {
-                int left = (screen.width - 176) / 2;
-                int top = (screen.height - 166) / 2;
-                return new Bounds(left + 52, top + 46, 16, 16);
+                return standardBounds(screen, 52, 46, 16, 16);
             }
             public Bounds memoryPanel(AbstractContainerScreen<?> screen) {
-                int left = (screen.width - 176) / 2;
-                int top = (screen.height - 166) / 2;
-                return new Bounds(left + 180, top + 18, 22, AnvilMemoryData.LIMIT * 20 + 4);
+                return sidebar(screen);
             }
             public Bounds resultSlot(AbstractContainerScreen<?> screen) {
-                int left = (screen.width - 176) / 2;
-                int top = (screen.height - 166) / 2;
-                return new Bounds(left + 134, top + 47, 16, 16);
+                return standardBounds(screen, 134, 47, 16, 16);
             }
         });
         register(menuAdapter("goety_dark_anvil", "goety:dark_anvil"));
@@ -47,12 +41,24 @@ public final class AnvilMemoryClientAdapters {
                 return standardBounds(screen, 52, 46, 16, 16);
             }
             public Bounds memoryPanel(AbstractContainerScreen<?> screen) {
-                return standardBounds(screen, 180, 18, 22, AnvilMemoryData.LIMIT * 20 + 4);
+                return sidebar(screen);
             }
             public Bounds resultSlot(AbstractContainerScreen<?> screen) {
                 return standardBounds(screen, 134, 47, 16, 16);
             }
         };
+    }
+
+    private static AnvilMemoryClientAdapter.Bounds sidebar(AbstractContainerScreen<?> screen) {
+        return sidebar(screen.width, screen.height, screen.getGuiLeft(), screen.getGuiTop(), screen.getXSize());
+    }
+
+    static AnvilMemoryClientAdapter.Bounds sidebar(int screenWidth, int screenHeight, int left, int top, int hostWidth) {
+        int x = left + hostWidth + 4;
+        int width = screenWidth - x >= 52 ? 48 : 22;
+        int height = (width == 48 ? 8 : 2) + 20 * AnvilMemoryData.LIMIT;
+        return new AnvilMemoryClientAdapter.Bounds(Math.max(0, Math.min(x, screenWidth - width)),
+                Math.max(0, Math.min(top, screenHeight - height)), width, height);
     }
 
     private static String menuTypeId(AbstractContainerMenu menu) {
@@ -66,9 +72,7 @@ public final class AnvilMemoryClientAdapters {
 
     private static AnvilMemoryClientAdapter.Bounds standardBounds(AbstractContainerScreen<?> screen,
                                                                    int x, int y, int width, int height) {
-        int left = (screen.width - 176) / 2;
-        int top = (screen.height - 166) / 2;
-        return new AnvilMemoryClientAdapter.Bounds(left + x, top + y, width, height);
+        return new AnvilMemoryClientAdapter.Bounds(screen.getGuiLeft() + x, screen.getGuiTop() + y, width, height);
     }
 
     public static void register(AnvilMemoryClientAdapter adapter) {
