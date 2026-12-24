@@ -1352,12 +1352,18 @@ public final class CraftPlanningApplicationService {
                     precomputedPlan.expandedStates(),
                     precomputedPlan.backtracks(), precomputedPlan.memoHits());
             // 未证明可行性时，诊断轨迹不能当作缺料清单。
-            CraftPlanGraph draft = matchesRoutedSnapshot && materialLocks.isEmpty()
-                    ? routedPlan.boundedPreview() : null;
+            PlanGraphView draft = null;
+            if (extensionPlanning && !pureTerminal && dynamicTarget == null && !pureSlotTarget
+                    && materialLocks.isEmpty()) {
+                draft = PlanGraphProjection.fromPureDraft(precomputedPlan, planningSnapshot.recipeGraph());
+            }
+            if (draft == null && matchesRoutedSnapshot && materialLocks.isEmpty()
+                    && routedPlan.boundedPreview() != null) {
+                draft = PlanGraphProjection.fromBoundedSearch(routedPlan.boundedPreview());
+            }
             sink.incomplete(PlanResponse.incomplete(recipeId, planTargetOutput, repeatCount, dim, pos,
                     baseItem, clickedOutput, planStorageReference,
-                    draft == null ? PlanGraphProjection.pendingRoots(recipeSpecs)
-                            : PlanGraphProjection.fromBoundedSearch(draft), available,
+                    draft == null ? PlanGraphProjection.pendingRoots(recipeSpecs) : draft, available,
                     CraftFailureMessages.purePreviewDiagnostic(precomputedPlan)));
             return;
         }

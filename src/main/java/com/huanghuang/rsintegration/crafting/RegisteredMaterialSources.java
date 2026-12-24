@@ -186,6 +186,17 @@ public final class RegisteredMaterialSources {
         public List<StackKey> variants(Item item) { return variantsByItem.getOrDefault(item, List.of()); }
         public Budget budget() { return new Budget(this); }
 
+        /** 单独为此变体使用全部初始余额的上界。不同变体共享的额度不能据此实际分配。 */
+        public long supplyUpperBound(StackKey key) {
+            long total = 0L;
+            for (Stock offer : offers.getOrDefault(key, List.of())) {
+                long count = affordable(offer, offer.limit(), balances);
+                if (count >= Long.MAX_VALUE - total) return Long.MAX_VALUE;
+                total += count;
+            }
+            return total;
+        }
+
         private Stock offerFor(ResourceLocation source, StackKey key) {
             for (Stock offer : offers.getOrDefault(key, List.of())) {
                 if (offer.source().equals(source)) return offer;
@@ -280,6 +291,14 @@ public final class RegisteredMaterialSources {
         }
     }
 
+    private static long affordable(Stock stock, long limit, Map<Pool, BigInteger> balances) {
+        if (limit <= 0L) return 0L;
+        if (stock.cost().signum() == 0) return limit;
+        BigInteger balance = balances.get(stock.pool());
+        if (balance == null || balance.signum() <= 0) return 0L;
+        return Math.min(limit, balance.divide(stock.cost()).min(LONG_MAX).longValue());
+    }
+
     public static final class Budget {
         private record Debit(Stock stock, long count) {}
         private final StockSnapshot snapshot;
@@ -332,8 +351,7 @@ public final class RegisteredMaterialSources {
 
         private long available(Stock stock) {
             long limit = stock.limit() - used.getOrDefault(stock, 0L);
-            return stock.cost().signum() == 0 ? limit
-                    : Math.min(limit, balances.get(stock.pool()).divide(stock.cost()).min(LONG_MAX).longValue());
+            return affordable(stock, limit, balances);
         }
 
         private void adjustBalance(Stock stock, long count) {

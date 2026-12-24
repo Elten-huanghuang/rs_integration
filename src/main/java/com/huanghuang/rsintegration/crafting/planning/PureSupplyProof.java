@@ -42,7 +42,6 @@ public final class PureSupplyProof {
         if (roots.isEmpty()) return null;
         var proof = new RootProof(graph, stock, work, check);
         try {
-            proof.indexStock();
             for (IngredientRef root : roots) {
                 var missing = proof.shortage(root, 0);
                 if (missing != null) return missing;
@@ -88,6 +87,7 @@ public final class PureSupplyProof {
         private int remaining;
         private final Map<ResourceLocation, List<MaterialRef>> inventory = new HashMap<>();
         private final Map<MaterialRef, Long> stock;
+        private boolean stockIndexed;
         private final Map<IngredientRef, IngredientRef> proven = new HashMap<>();
         private final Set<IngredientRef> examined = new HashSet<>();
         private final Set<RecipeNode> visiting = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -101,7 +101,9 @@ public final class PureSupplyProof {
             remaining = work;
         }
 
-        private void indexStock() {
+        private void ensureInventoryIndexed() {
+            if (stockIndexed) return;
+            stockIndexed = true;
             for (var entry : stock.entrySet()) {
                 tick();
                 if (entry.getValue() <= 0L) continue;
@@ -110,10 +112,22 @@ public final class PureSupplyProof {
             }
         }
 
+        private List<MaterialRef> stockVariants(ResourceLocation resourceId) {
+            if (stock instanceof StockViews.FrozenStockMap frozen) {
+                return frozen.variantsByItem(resourceId);
+            }
+            ensureInventoryIndexed();
+            return inventory.getOrDefault(resourceId, List.of());
+        }
+
         @Nullable
         private IngredientRef findUnseeded(List<IngredientRef> roots) {
             if (producers == null) return null;
             // 按物品族放宽 NBT、数量和槽位；只有完整传播仍够不到的端口才能证明无种子。
+            if (stock instanceof StockViews.FrozenStockMap) {
+                return findUnseededScoped(roots);
+            }
+            ensureInventoryIndexed();
             var reachable = new HashSet<ResourceLocation>();
             var pending = new ArrayDeque<ResourceLocation>();
             for (var resource : inventory.keySet()) {
@@ -149,6 +163,88 @@ public final class PureSupplyProof {
                 }
                 if (reachedRoots.size() == unresolved.size()) return null;
                 for (var ref : producers.dependents(resource)) {
+                    tick();
+                    int[] state = ports.computeIfAbsent(ref.recipe(),
+                            recipe -> new int[recipe.inputs().size() + 1]);
+                    if (state[ref.port() + 1] == 0) {
+                        state[ref.port() + 1] = 1;
+                        if (++state[0] == state.length - 1) unlock(ref.recipe(), reachable, pending);
+                    }
+                }
+            }
+            for (var root : unresolved) {
+                if (!reachedRoots.contains(root)) return root;
+            }
+            return null;
+        }
+
+        /** 大库存或大扩展报价表下，仅反向收集目标上游配方闭包并按需查种子，避免全表扫描耗尽局部预算。 */
+        @Nullable
+        private IngredientRef findUnseededScoped(List<IngredientRef> roots) {
+            var relevant = new HashSet<ResourceLocation>();
+            var reverseQueue = new ArrayDeque<ResourceLocation>();
+            var relevantRecipes = Collections.newSetFromMap(new IdentityHashMap<RecipeNode, Boolean>());
+            for (var root : roots) {
+                for (var alt : root.alternatives()) {
+                    tick();
+                    if (relevant.add(alt.resourceId())) reverseQueue.addLast(alt.resourceId());
+                }
+            }
+            while (!reverseQueue.isEmpty()) {
+                tick();
+                var target = reverseQueue.removeFirst();
+                for (var bucket : List.of(producers.producers(target), producers.coProductProducers(target))) {
+                    for (var recipe : bucket) {
+                        tick();
+                        if (!relevantRecipes.add(recipe)) continue;
+                        for (var input : recipe.inputs()) {
+                            for (var alt : input.alternatives()) {
+                                tick();
+                                if (relevant.add(alt.resourceId())) reverseQueue.addLast(alt.resourceId());
+                            }
+                        }
+                    }
+                }
+            }
+
+            var reachable = new HashSet<ResourceLocation>();
+            var pending = new ArrayDeque<ResourceLocation>();
+            for (var resource : relevant) {
+                tick();
+                if ((!stockVariants(resource).isEmpty() || producers.hasTransitionOutput(resource))
+                        && reachable.add(resource)) {
+                    pending.addLast(resource);
+                }
+            }
+            for (var recipe : relevantRecipes) {
+                tick();
+                if (recipe.inputs().isEmpty()) unlock(recipe, reachable, pending);
+            }
+            var unresolved = new ArrayList<IngredientRef>();
+            var rootFamilies = new HashMap<ResourceLocation, List<IngredientRef>>();
+            for (var root : roots) {
+                tick();
+                if (hasReachableFamily(root, reachable)) continue;
+                unresolved.add(root);
+                for (var material : root.alternatives()) {
+                    tick();
+                    rootFamilies.computeIfAbsent(material.resourceId(), ignored -> new ArrayList<>()).add(root);
+                }
+            }
+            if (unresolved.isEmpty()) return null;
+
+            var ports = new IdentityHashMap<RecipeNode, int[]>();
+            var reachedRoots = new HashSet<IngredientRef>();
+            while (!pending.isEmpty()) {
+                tick();
+                var resource = pending.removeFirst();
+                for (var root : rootFamilies.getOrDefault(resource, List.of())) {
+                    tick();
+                    reachedRoots.add(root);
+                }
+                if (reachedRoots.size() == unresolved.size()) return null;
+                for (var ref : producers.dependents(resource)) {
+                    if (!relevantRecipes.contains(ref.recipe())) continue;
                     tick();
                     int[] state = ports.computeIfAbsent(ref.recipe(),
                             recipe -> new int[recipe.inputs().size() + 1]);
@@ -200,7 +296,7 @@ public final class PureSupplyProof {
             for (int i = 0; i < demand.alternatives().size(); i++) {
                 tick();
                 var wanted = demand.alternatives().get(i);
-                for (var variant : inventory.getOrDefault(wanted.resourceId(), List.of())) {
+                for (var variant : stockVariants(wanted.resourceId())) {
                     tick();
                     if (possibleSupply(variant, wanted, demand.modeAt(i)) && counted.add(variant)) {
                         long count = stock.get(variant);

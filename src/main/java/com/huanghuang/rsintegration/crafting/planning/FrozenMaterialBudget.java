@@ -16,11 +16,13 @@ import java.util.Map;
 
 /** 搜索请求独享的报价索引和预算；报价身份不会进入实物库存。 */
 public final class FrozenMaterialBudget {
+    private final StockSnapshot snapshot;
     private final Budget budget;
     private final Map<ResourceLocation, List<MaterialRef>> byItem = new LinkedHashMap<>();
     private final Map<MaterialRef, StackKey> identities = new LinkedHashMap<>();
 
     FrozenMaterialBudget(StockSnapshot snapshot, Runnable checkpoint) {
+        this.snapshot = snapshot;
         budget = snapshot.budget();
         for (StackKey key : snapshot.variants()) {
             checkpoint.run();
@@ -30,6 +32,19 @@ public final class FrozenMaterialBudget {
             identities.put(material, key);
             byItem.computeIfAbsent(item, ignored -> new ArrayList<>()).add(material);
         }
+    }
+
+    /** 仅供缺料证明。即使每种报价都能独享初始余额仍然缺料，才可提前结束搜索。 */
+    Map<MaterialRef, Long> supplyUpperBound(Map<MaterialRef, Long> physical, Runnable checkpoint) {
+        Map<MaterialRef, Long> totals = new LinkedHashMap<>();
+        identities.forEach((material, key) -> {
+            checkpoint.run();
+            long extra = snapshot.supplyUpperBound(key);
+            if (extra <= 0L) return;
+            long count = physical.getOrDefault(material, 0L);
+            totals.put(material, count + Math.min(Long.MAX_VALUE - count, extra));
+        });
+        return StockViews.DeltaStockMap.of(physical, totals);
     }
 
     List<MaterialRef> matching(IngredientRef demand, List<ResourceLocation> items, Runnable checkpoint) {

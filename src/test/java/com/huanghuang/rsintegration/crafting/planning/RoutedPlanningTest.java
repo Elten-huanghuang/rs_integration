@@ -20,7 +20,9 @@ import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph
 import com.huanghuang.rsintegration.crafting.planning.model.PlanningThreadContext;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.huanghuang.rsintegration.util.metrics.PerformanceMonitor;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
 import org.junit.jupiter.api.Test;
@@ -470,6 +472,171 @@ class RoutedPlanningTest extends BootstrapTest {
         assertEquals(new PlanResponse.Availability(1, 1, 0),
                 bill.get(IngredientKey.of(Items.STICK.getDefaultInstance())),
                 "两个步骤可以复用同一根催化剂，扩展来源缺料树不能额外报缺");
+    }
+
+    @Test void quotedRecursiveShortageProvesMissingInsteadOfHittingSearchLimit() {
+        var coal = mcMat("coal");
+        var charcoal = mcMat("charcoal");
+        var redstone = mcMat("redstone");
+        var glowstone = mcMat("glowstone_dust");
+        var blaze = mcMat("blaze_powder");
+        var diamond = mcMat("diamond");
+        var stone = new IngredientRef(List.of(mcMat("stick")), 1, NbtMatchMode.EXACT, DemandRole.CATALYST);
+
+        var coalToAlch = node(id("coal_to_alch"), charcoal, ing(4, coal), stone);
+        var alchToCoal = new RecipeNode(id("alch_to_coal"), coal, 4, List.of(ing(1, charcoal), stone));
+        var altAlch = node(id("alt_alch"), charcoal, ing(1, diamond), stone);
+        var alchToMobius = node(id("alch_to_mobius"), redstone, ing(4, charcoal), stone);
+        var mobiusToAlch = new RecipeNode(id("mobius_to_alch"), charcoal, 4, List.of(ing(1, redstone), stone));
+        var altMobius = node(id("alt_mobius"), redstone, ing(1, blaze), stone);
+        var mobiusToAeternalis = node(id("mobius_to_aeternalis"), glowstone, ing(4, redstone), stone);
+        var aeternalisToMobius = new RecipeNode(id("aeternalis_to_mobius"), redstone, 4, List.of(ing(1, glowstone), stone));
+
+        var graph = new ImmutableRecipeGraph(Map.of(
+                coal, List.of(alchToCoal),
+                charcoal, List.of(coalToAlch, mobiusToAlch, altAlch),
+                redstone, List.of(alchToMobius, aeternalisToMobius, altMobius),
+                glowstone, List.of(mobiusToAeternalis)));
+        var prefs = new PlanningPreferences(Map.of(
+                PlanningPreferences.preferenceKey(charcoal).toString(), new RecipeChoice.Normal(coalToAlch.recipeId()),
+                PlanningPreferences.preferenceKey(redstone).toString(), new RecipeChoice.Normal(alchToMobius.recipeId())),
+                Map.of(), Set.of());
+        // 余额只够买 2 份煤炭，远不足合成 1 份终极燃料所需的 64 份煤炭。
+        var quote = DeepPlanningFixture.sharedOffers(id("emc_source"), 2, 1, Items.COAL);
+
+        var result = PureRecipePlanner.resolveWithSourceStock(graph, Map.of(mcMat("stick"), 1L),
+                mobiusToAeternalis.inputs(), 32, 300, 100, Long.MAX_VALUE,
+                Set.of(glowstone), Map.of(), prefs, true, quote);
+
+        assertEquals(PureRecipePlanner.Status.UNRESOLVABLE, result.status());
+        assertTrue(result.expandedStates() < 100, "应通过供给上界提前证明缺料，而不是耗尽搜索状态");
+        assertNotNull(result.previewTrace());
+        var view = PlanGraphProjection.fromPureDraft(result, graph);
+        assertNotNull(view);
+        assertTrue(view.nodes().size() >= 2, "缺料预览应展开多级中间合成步骤");
+    }
+
+    @Test void quotedSharedBudgetDoesNotFalselyProveShortageWhenAlternativeFits() {
+        var gold = mcMat("gold_ingot");
+        var diamond = mcMat("diamond");
+        var target = node(TARGET, RESULT, ing(1, IRON));
+        var badPreferred = node(id("pref_needs_both"), IRON, ing(1, gold), ing(1, diamond));
+        var goodFallback = node(id("alt_needs_gold_only"), IRON, ing(1, gold));
+        var graph = new ImmutableRecipeGraph(Map.of(
+                RESULT, List.of(target),
+                IRON, List.of(badPreferred, goodFallback)));
+        var prefs = new PlanningPreferences(Map.of(
+                PlanningPreferences.preferenceKey(IRON).toString(), new RecipeChoice.Normal(badPreferred.recipeId())),
+                Map.of(), Set.of());
+        // 共享池余额 10，金锭和钻石单价均为 8：各自独立上界为 1，但共享余额只能买其中一个。
+        var quote = DeepPlanningFixture.sharedOffers(id("shared_emc"), 10, 8, Items.GOLD_INGOT, Items.DIAMOND);
+
+        var result = PureRecipePlanner.resolveWithSourceStock(graph, Map.of(), target.inputs(),
+                20, 500, 100, Long.MAX_VALUE, Set.of(RESULT), Map.of(), prefs, true, quote);
+
+        assertTrue(result.feasible(), "共享余额不足以同时满足失败分支时，不能误杀可行的备选分支");
+        assertEquals(List.of(goodFallback.recipeId()),
+                result.steps().stream().map(PureRecipePlanner.PlannedStep::recipeId).toList());
+    }
+
+    @Test void quotedNestedPreferredRecipeRetriesWithRemainingWholeOrderBudget() {
+        var mid = mcMat("gold_ingot");
+        var leaf = mcMat("copper_ingot");
+        var nugget = mcMat("iron_nugget");
+        var dead = mcMat("nether_star");
+
+        // 外层和内层均为首选配方且各有无解备选，使内层首选局部预算被压到 1 步。
+        var prefOuter = node(id("pref_outer"), RESULT, ing(1, mid));
+        var altOuter = node(id("alt_outer"), RESULT, ing(1, dead));
+        var prefMid = node(id("pref_mid"), mid, ing(1, leaf));
+        var altMid = node(id("alt_mid"), mid, ing(1, dead));
+        var leafChain = node(id("leaf_step"), leaf, ing(1, nugget));
+        var nuggetStep1 = node(id("nugget_dead_1"), nugget, ing(1, dead));
+        var nuggetStep2 = node(id("nugget_dead_2"), nugget, ing(2, dead));
+        var nuggetStep3 = node(id("nugget_ok"), nugget, ing(1, IRON));
+
+        var graph = new ImmutableRecipeGraph(Map.of(
+                RESULT, List.of(prefOuter, altOuter),
+                mid, List.of(prefMid, altMid),
+                leaf, List.of(leafChain),
+                nugget, List.of(nuggetStep1, nuggetStep2, nuggetStep3)));
+        var prefs = new PlanningPreferences(Map.of(
+                PlanningPreferences.preferenceKey(RESULT).toString(), new RecipeChoice.Normal(prefOuter.recipeId()),
+                PlanningPreferences.preferenceKey(mid).toString(), new RecipeChoice.Normal(prefMid.recipeId())),
+                Map.of(), Set.of());
+        var quote = DeepPlanningFixture.sharedOffers(id("retry_emc"), 5, 1, Items.IRON_INGOT);
+
+        var result = PureRecipePlanner.resolveWithSourceStock(graph, Map.of(), List.of(ing(1, RESULT)),
+                20, 64, 100, Long.MAX_VALUE, Set.of(), Map.of(), prefs, true, quote);
+
+        assertTrue(result.feasible(), "首选分支因局部预算被截断且备选无解时，应使用剩余总额度补搜成功");
+        assertEquals(PureRecipePlanner.Status.SUCCESS, result.status());
+    }
+
+    @Test void quotedSearchLimitBuildsReadOnlyDraftWithoutConfirmedMissing() {
+        var coal = mcMat("coal");
+        var charcoal = mcMat("charcoal");
+        var redstone = mcMat("redstone");
+        var dead = mcMat("nether_star");
+        var step1 = node(id("draft_step_1"), RESULT, ing(1, redstone));
+        var step2 = node(id("draft_step_2"), redstone, ing(1, charcoal));
+        var step3a = node(id("draft_step_3a"), charcoal, ing(1, dead));
+        var step3b = node(id("draft_step_3b"), charcoal, ing(2, dead));
+        var step3c = node(id("draft_step_3c"), charcoal, ing(1, coal));
+        var graph = new ImmutableRecipeGraph(Map.of(
+                RESULT, List.of(step1),
+                redstone, List.of(step2),
+                charcoal, List.of(step3a, step3b, step3c)));
+        var quote = DeepPlanningFixture.sharedOffers(id("draft_emc"), 10, 1, Items.COAL);
+
+        // 搜索上限故意极小，触发 SEARCH_LIMIT，但允许在诊断预算内构建只读草稿树。
+        var result = PureRecipePlanner.resolveWithSourceStock(graph, Map.of(), step1.inputs(),
+                20, 2, 100, Long.MAX_VALUE, Set.of(RESULT), Map.of(), PlanningPreferences.empty(), true, quote);
+
+        assertEquals(PureRecipePlanner.Status.SEARCH_LIMIT, result.status());
+        assertTrue(result.missing().isEmpty(), "未确认可行性时，不能把诊断路线缺口写入整单缺料");
+        assertNotNull(result.previewTrace(), "搜索达上限时仍应生成展示用草稿轨迹");
+        var view = PlanGraphProjection.fromPureDraft(result, graph);
+        assertNotNull(view);
+        assertFalse(view.nodes().isEmpty(), "草稿树应保留展开的中间合成步骤");
+    }
+
+    @Test void largeQuotedCatalogStillProvesMissingRootWithoutExhaustingProofWork() {
+        var coal = mcMat("coal");
+        var charcoal = mcMat("charcoal");
+        var redstone = mcMat("redstone");
+        var unavailable = mcMat("nether_star");
+        // 根 1 有可解但会反复拆批/回溯的分支，根 2 必缺且无任何配方或报价；
+        // 若根缺料证明因扫描上千个无关报价耗光局部预算，搜索会在根 1 上耗尽状态撞 SEARCH_LIMIT。
+        var m1 = node(id("large_branch_1"), charcoal, ing(1, coal));
+        var m2 = node(id("large_branch_2"), charcoal, ing(2, coal));
+        var m3 = node(id("large_branch_3"), charcoal, ing(3, coal));
+        var r1 = node(id("large_mid_1"), redstone, ing(1, charcoal));
+        var r2 = node(id("large_mid_2"), redstone, ing(2, charcoal));
+        var r3 = node(id("large_mid_3"), redstone, ing(3, charcoal));
+        var target = node(TARGET, RESULT, ing(4, redstone), ing(1, unavailable));
+        var graph = new ImmutableRecipeGraph(Map.of(
+                RESULT, List.of(target),
+                redstone, List.of(r1, r2, r3),
+                charcoal, List.of(m1, m2, m3)));
+
+        // 模拟后期转化桌已解锁上千种无关 EMC 物品。
+        Set<Item> excluded = Set.of(Items.AIR, Items.COAL, Items.CHARCOAL, Items.REDSTONE,
+                Items.NETHER_STAR, Items.IRON_BLOCK);
+        List<Item> catalog = new ArrayList<>(800);
+        for (Item item : BuiltInRegistries.ITEM) {
+            if (excluded.contains(item)) continue;
+            catalog.add(item);
+            if (catalog.size() >= 800) break;
+        }
+        var quote = DeepPlanningFixture.sharedOffers(id("large_emc"), 100_000, 1, catalog.toArray(Item[]::new));
+
+        var result = PureRecipePlanner.resolveWithSourceStock(graph, Map.of(coal, 100L), target.inputs(),
+                20, 60, 100, Long.MAX_VALUE, Set.of(RESULT), Map.of(), PlanningPreferences.empty(), true, quote);
+
+        assertEquals(PureRecipePlanner.Status.UNRESOLVABLE, result.status(),
+                "大量无关扩展报价不应把根缺料证明预算耗光导致退化为 SEARCH_LIMIT");
+        assertTrue(result.missing().contains(ing(1, unavailable)));
     }
 
     private static PlanningSnapshot mixedProducerSnapshot(boolean stocked) {
