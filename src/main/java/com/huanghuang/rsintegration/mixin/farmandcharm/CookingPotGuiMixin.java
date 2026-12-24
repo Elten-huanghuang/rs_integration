@@ -13,6 +13,7 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import java.lang.reflect.Method;
 
 /** Adds an RSI plan button to the native farm_and_charm cooking-pot screen. */
 @Mixin(targets = "net.satisfy.farm_and_charm.client.gui.CookingPotGui", remap = false)
@@ -50,7 +51,7 @@ public abstract class CookingPotGuiMixin implements NativeRecipeBookButtonHost {
 
     @Unique
     private void rsi$addWidget(Screen screen, Button button) {
-        for (java.lang.reflect.Method method : Screen.class.getDeclaredMethods()) {
+        for (Method method : Screen.class.getDeclaredMethods()) {
             if (method.getParameterCount() != 1
                     || !method.getParameterTypes()[0].isAssignableFrom(button.getClass())) {
                 continue;

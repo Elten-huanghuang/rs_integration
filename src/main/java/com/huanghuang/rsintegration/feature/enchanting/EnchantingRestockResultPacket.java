@@ -6,6 +6,7 @@ import net.minecraftforge.fml.DistExecutor;
 import net.minecraftforge.network.NetworkEvent;
 
 import java.util.function.Supplier;
+import com.huanghuang.rsintegration.network.packet.ClientPacketBridge;
 
 public record EnchantingRestockResultPacket(Status status, int inserted, int missing) {
     public enum Status { COMPLETE, PARTIAL, NO_NETWORK, NO_PERMISSION, INVALID }
@@ -31,7 +32,7 @@ public record EnchantingRestockResultPacket(Status status, int inserted, int mis
                               Supplier<NetworkEvent.Context> contextSupplier) {
         NetworkEvent.Context context = contextSupplier.get();
         context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> com.huanghuang.rsintegration.network.packet.ClientPacketBridge.dispatch(packet)));
+                () -> () -> ClientPacketBridge.dispatch(packet)));
         context.setPacketHandled(true);
     }
 }

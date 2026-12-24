@@ -11,6 +11,7 @@ import java.util.List;
 import net.minecraft.nbt.CompoundTag;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import java.util.function.Consumer;
 
 public class ResonanceDiskInventory implements Container {
 
@@ -254,9 +255,9 @@ public class ResonanceDiskInventory implements Container {
         return success;
     }
 
-    private static volatile java.util.function.Consumer<ServerPlayer> inventoryChangedHook = p -> {};
+    private static volatile Consumer<ServerPlayer> inventoryChangedHook = p -> {};
 
-    public static void registerInventoryChangedHook(java.util.function.Consumer<ServerPlayer> hook) {
+    public static void registerInventoryChangedHook(Consumer<ServerPlayer> hook) {
         if (hook != null) inventoryChangedHook = hook;
     }
 

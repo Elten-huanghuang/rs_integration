@@ -54,6 +54,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import java.util.function.BiFunction;
 
 /** 服务端线程持有的预览订阅。网络事件只记脏项，tick 末统一更新提示，不调用求解器。 */
 public final class PreviewInventorySyncManager {
@@ -106,9 +107,9 @@ public final class PreviewInventorySyncManager {
         context.setPacketHandled(true);
     }
 
-    private static volatile java.util.function.BiFunction<UUID, Long, PublishedPlan> retainedPlanLookup = (u, id) -> null;
+    private static volatile BiFunction<UUID, Long, PublishedPlan> retainedPlanLookup = (u, id) -> null;
 
-    public static void installRetainedPlanLookup(java.util.function.BiFunction<UUID, Long, PublishedPlan> lookup) {
+    public static void installRetainedPlanLookup(BiFunction<UUID, Long, PublishedPlan> lookup) {
         if (lookup != null) retainedPlanLookup = lookup;
     }
 

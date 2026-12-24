@@ -30,6 +30,7 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
+import com.huanghuang.rsintegration.machine.client.MachineHubPage;
 
 @OnlyIn(Dist.CLIENT)
 public final class AutoEatClientEvents {
@@ -67,7 +68,7 @@ public final class AutoEatClientEvents {
     }
 
     public static void registerPageControls() {
-        com.huanghuang.rsintegration.machine.client.MachineHubPage.registerAutoEatControls(
+        MachineHubPage.registerAutoEatControls(
                 AutoEatClientEvents::toggleModernControls,
                 AutoEatClientEvents::resetModernControls);
     }

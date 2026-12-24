@@ -103,7 +103,7 @@ public final class CraftDisplayMaterials {
     public static List<ResolutionStep> attachIndexedAlternatives(
             List<ResolutionStep> steps,
             Map<Item, List<RecipeCatalogEntry>> recipeIndex,
-            @javax.annotation.Nullable Map<ResourceLocation, RecipeCatalogEntry> prebuiltEntriesById,
+            @Nullable Map<ResourceLocation, RecipeCatalogEntry> prebuiltEntriesById,
             RegistryAccess access) {
         if (steps.isEmpty() || recipeIndex.isEmpty()) return steps;
 

@@ -36,6 +36,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import net.minecraft.world.item.Item;
+import java.util.ArrayList;
 
 /** 只读检查，复用合成目录与材料分配规则。 */
 public final class RecipeAvailabilityChecker {
@@ -80,7 +81,7 @@ public final class RecipeAvailabilityChecker {
             snapshot.snapshot().orElseThrow().items().forEach(item ->
                     add(available, item.stack(), item.amount()));
         }
-        List<ItemStack> extraItems = new java.util.ArrayList<>();
+        List<ItemStack> extraItems = new ArrayList<>();
         if (!ModPlanningHooks.collectExtraAvailability(player, machineLevel, key.machinePos(), recipe, extraItems)) {
             return MaterialAvailability.UNKNOWN;
         }

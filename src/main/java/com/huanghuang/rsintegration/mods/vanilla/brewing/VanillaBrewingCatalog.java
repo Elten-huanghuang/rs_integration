@@ -39,6 +39,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 import net.minecraft.world.item.crafting.Ingredient;
+import com.huanghuang.rsintegration.crafting.tree.RecipePreviewHooks;
+import net.minecraft.world.item.crafting.Recipe;
 
 /** 从运行中的 Forge 炼药注册表生成确定性的虚拟配方。 */
 public final class VanillaBrewingCatalog {
@@ -388,8 +390,8 @@ public final class VanillaBrewingCatalog {
     }
 
     public static void registerCatalog(VirtualRecipeCatalogs registry) {
-        com.huanghuang.rsintegration.crafting.tree.RecipePreviewHooks.registerProvider(
-                new com.huanghuang.rsintegration.crafting.tree.RecipePreviewHooks.Provider() {
+        RecipePreviewHooks.registerProvider(
+                new RecipePreviewHooks.Provider() {
                     @Override
                     public boolean handles(ResourceLocation recipeId) {
                         return recipeId != null
@@ -399,7 +401,7 @@ public final class VanillaBrewingCatalog {
 
                     @Override
                     @Nullable
-                    public net.minecraft.world.item.crafting.Recipe<?> resolveRecipe(
+                    public Recipe<?> resolveRecipe(
                             Level level, ResourceLocation recipeId) {
                         return byId(recipeId);
                     }

@@ -4,6 +4,8 @@ import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.util.PlayerRateLimiter;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
+import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.event.server.ServerStoppedEvent;
 import net.minecraftforge.fml.ModList;
 
 import java.lang.reflect.Method;
@@ -45,6 +47,16 @@ public final class GoetySoulRefill {
                 GoetyPlayerSoulAccess.souls(player), GoetySoulOverflow.maxArcaSouls(), lostSouls);
         if (requested <= 0) return;
         invokeBackend(player, requested);
+    }
+
+    public static void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
+        if (event.getEntity() != null) {
+            REFILL_RATE_LIMITER.remove(event.getEntity().getUUID());
+        }
+    }
+
+    public static void onServerStopped(ServerStoppedEvent event) {
+        REFILL_RATE_LIMITER.clear();
     }
 
     /** RS 合成正在自行结算原生与磁盘来源时，禁止补货再次抽取磁盘。 */

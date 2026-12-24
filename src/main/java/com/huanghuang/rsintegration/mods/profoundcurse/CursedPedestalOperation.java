@@ -32,6 +32,7 @@ import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import com.huanghuang.rsintegration.core.RsiCore;
 
 /** 诅咒基座 100 tick 自定义合成操作。 */
 final class CursedPedestalOperation implements RunningOperation {
@@ -434,7 +435,7 @@ final class CursedPedestalOperation implements RunningOperation {
     }
 
     static final ResourceLocation EXECUTION_INTEGRATION_ID =
-            new ResourceLocation(com.huanghuang.rsintegration.core.RsiCore.MOD_ID, "profound_curse/pedestal_crafting/execution");
+            new ResourceLocation(RsiCore.MOD_ID, "profound_curse/pedestal_crafting/execution");
 
     private static IntegrationDiagnostic diagnostic(
             IntegrationDiagnosticCode code,

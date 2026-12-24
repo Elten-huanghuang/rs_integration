@@ -14,6 +14,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Supplier;
+import com.huanghuang.rsintegration.network.packet.ClientPacketBridge;
 
 public class BlacklistSyncPacket {
     public final Set<ResourceLocation> blacklist;
@@ -50,7 +51,7 @@ public class BlacklistSyncPacket {
 
     public static void handle(BlacklistSyncPacket packet, Supplier<NetworkEvent.Context> ctx) {
         ctx.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> com.huanghuang.rsintegration.network.packet.ClientPacketBridge.dispatch(packet)));
+                () -> () -> ClientPacketBridge.dispatch(packet)));
         ctx.get().setPacketHandled(true);
     }
 

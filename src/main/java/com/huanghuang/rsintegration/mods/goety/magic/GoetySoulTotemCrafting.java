@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
+import com.huanghuang.rsintegration.magic.MagicResourceCostCatalog;
 
 /** Models Goety's NBT-changing, soul-powered totem crafting remainders. */
 public final class GoetySoulTotemCrafting {
@@ -29,7 +30,7 @@ public final class GoetySoulTotemCrafting {
     private static final int DEFAULT_CRAFTING_SOUL_COST = 1;
 
     static {
-        com.huanghuang.rsintegration.magic.MagicResourceCostCatalog.registerRitualSoulCostProvider(
+        MagicResourceCostCatalog.registerRitualSoulCostProvider(
                 GoetySoulTotemCrafting::ritualSoulCost);
     }
 

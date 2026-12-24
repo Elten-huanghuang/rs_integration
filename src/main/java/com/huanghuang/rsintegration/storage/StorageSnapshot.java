@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.Collections;
 
 /** Immutable point-in-time view of the item identities visible in a session. */
 public final class StorageSnapshot {
@@ -82,10 +83,10 @@ public final class StorageSnapshot {
                     .add(item);
         }
         this.items = List.copyOf(normalized);
-        this.exactItems = java.util.Collections.unmodifiableMap(exact);
-        this.itemOrdinals = java.util.Collections.unmodifiableMap(ordinals);
+        this.exactItems = Collections.unmodifiableMap(exact);
+        this.itemOrdinals = Collections.unmodifiableMap(ordinals);
         byType.replaceAll((ignored, stored) -> List.copyOf(stored));
-        this.itemsByType = java.util.Collections.unmodifiableMap(byType);
+        this.itemsByType = Collections.unmodifiableMap(byType);
         this.revision = revision;
     }
 

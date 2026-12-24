@@ -11,7 +11,7 @@ import net.minecraft.client.resources.language.I18n;
 
 import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.util.ModIds;
-import com.huanghuang.rsintegration.util.UIRenderer;
+import com.huanghuang.rsintegration.client.ui.UIRenderer;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
@@ -310,24 +310,24 @@ public final class PlanRenderEngine {
      * 优先解析配方对应绑定机器的真实名称；没有绑定快照时再使用类型标签。
      */
     public static String formatMachineLabel(PlanStep step) {
-        return com.huanghuang.rsintegration.crafting.tree.PlanMachineLabels.formatMachineLabel(step);
+        return PlanMachineLabels.formatMachineLabel(step);
     }
 
     /** 将服务端下发的并行限制键（或旧版裸文案）转换为面向玩家的本地化文本。 */
     public static String formatParallelLimit(@Nullable String limitedBy) {
-        return com.huanghuang.rsintegration.crafting.tree.PlanMachineLabels.formatParallelLimit(limitedBy);
+        return PlanMachineLabels.formatParallelLimit(limitedBy);
     }
 
     @Nullable
     public static String findBoundMachineLabel(String modTypeId, ResourceLocation recipeId) {
-        return com.huanghuang.rsintegration.crafting.tree.PlanMachineLabels.findBoundMachineLabel(modTypeId, recipeId);
+        return PlanMachineLabels.findBoundMachineLabel(modTypeId, recipeId);
     }
 
     public static String formatModTypeLabel(String modTypeId) {
-        return com.huanghuang.rsintegration.crafting.tree.PlanMachineLabels.formatModTypeLabel(modTypeId);
+        return PlanMachineLabels.formatModTypeLabel(modTypeId);
     }
 
     public static String formatCompact(long n) {
-        return com.huanghuang.rsintegration.crafting.tree.PlanMachineLabels.formatCompact(n);
+        return PlanMachineLabels.formatCompact(n);
     }
 }

@@ -18,6 +18,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 
 public record PlanResponse(
         boolean success,
@@ -82,12 +83,12 @@ public record PlanResponse(
         graph.visitInitialAllocations((stack, count) -> {
             if (stack == null || stack.isEmpty() || count <= 0L) return;
             needed.merge(IngredientKey.of(stack), count,
-                    com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath::add);
+                    SaturatingLongMath::add);
         });
         Map<IngredientKey, Long> extensionAmounts = graph.extensionAmounts();
         Map<IngredientKey, Availability> materials = new LinkedHashMap<>();
         needed.forEach((key, count) -> {
-            long available = com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath.add(
+            long available = SaturatingLongMath.add(
                     snapshotStock.getOrDefault(StackKey.of(key.stack(1), true), 0L),
                     extensionAmounts.getOrDefault(key, 0L));
             materials.put(key, new Availability(count, available, 0L));

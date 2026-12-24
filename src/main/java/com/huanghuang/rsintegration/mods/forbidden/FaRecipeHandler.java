@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.forbidden;
 
+import com.huanghuang.rsintegration.crafting.batch.CraftExecutionPolicy;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.planning.DynamicTargetRecipeProvider;
@@ -27,6 +28,8 @@ public final class FaRecipeHandler extends AbstractRecipeHandler {
 
     static void registerTargets() {
         var handler = new FaRecipeHandler();
+        ModType.registerRecipeExclusion("forbidden_arcanus_apply_modifier", FaRecipeHandler::isModifierRecipe);
+        CraftExecutionPolicy.registerFaApplyModifierMatcher(FaRecipeHandler::isModifierRecipe);
         DynamicTargetRecipeProvider.register(FaRecipeHandler::isModifierRecipe,
                 (recipe, requested, level, base) -> level == null ? null
                         : handler.modifierTarget((SmithingRecipe) recipe, requested, base, level.registryAccess()),
@@ -34,7 +37,7 @@ public final class FaRecipeHandler extends AbstractRecipeHandler {
     }
 
     public static boolean isModifierRecipe(Recipe<?> recipe) {
-        return recipe instanceof SmithingRecipe && recipe.getClass().getSimpleName().equals("ApplyModifierRecipe");
+        return recipe instanceof SmithingRecipe && "ApplyModifierRecipe".equals(recipe.getClass().getSimpleName());
     }
 
     @Override

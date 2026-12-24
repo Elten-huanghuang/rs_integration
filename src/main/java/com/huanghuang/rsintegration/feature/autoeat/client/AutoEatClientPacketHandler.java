@@ -5,15 +5,16 @@ import com.huanghuang.rsintegration.feature.autoeat.network.BlacklistSyncPacket;
 import net.minecraft.client.Minecraft;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
+import com.huanghuang.rsintegration.network.packet.ClientPacketBridge;
 
 @OnlyIn(Dist.CLIENT)
 public final class AutoEatClientPacketHandler {
     private AutoEatClientPacketHandler() {}
 
     public static void register() {
-        com.huanghuang.rsintegration.network.packet.ClientPacketBridge.bind(
+        ClientPacketBridge.bind(
                 AutoEatSyncPacket.class, AutoEatClientPacketHandler::onSync);
-        com.huanghuang.rsintegration.network.packet.ClientPacketBridge.bind(
+        ClientPacketBridge.bind(
                 BlacklistSyncPacket.class, AutoEatClientPacketHandler::onBlacklistSync);
     }
 

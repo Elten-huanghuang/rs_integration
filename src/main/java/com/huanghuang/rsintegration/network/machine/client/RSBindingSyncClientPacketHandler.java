@@ -13,13 +13,14 @@ import net.minecraftforge.api.distmarker.OnlyIn;
 import net.minecraftforge.fml.ModList;
 
 import java.util.List;
+import com.huanghuang.rsintegration.network.packet.ClientPacketBridge;
 
 @OnlyIn(Dist.CLIENT)
 public final class RSBindingSyncClientPacketHandler {
     private RSBindingSyncClientPacketHandler() {}
 
     public static void register() {
-        com.huanghuang.rsintegration.network.packet.ClientPacketBridge.bind(
+        ClientPacketBridge.bind(
                 RSBindingSyncPacket.class, RSBindingSyncClientPacketHandler::handle);
     }
 

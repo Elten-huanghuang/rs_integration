@@ -10,6 +10,10 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.function.Supplier;
+import com.huanghuang.rsintegration.network.packet.ClientPacketBridge;
+import com.huanghuang.rsintegration.network.packet.NetworkHandler;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraftforge.network.PacketDistributor;
 
 public record AnvilMemorySyncPacket(String adapterId, Status status, int inventoryCount,
                                     int rsCount, ItemStack missingStack, int missingCount,
@@ -91,16 +95,16 @@ public record AnvilMemorySyncPacket(String adapterId, Status status, int invento
                 memories, locked);
     }
 
-    public static void sendSync(net.minecraft.server.level.ServerPlayer player, AnvilMemoryAdapter adapter) {
-        com.huanghuang.rsintegration.network.packet.NetworkHandler.CHANNEL.send(
-                net.minecraftforge.network.PacketDistributor.PLAYER.with(() -> player),
+    public static void sendSync(ServerPlayer player, AnvilMemoryAdapter adapter) {
+        NetworkHandler.CHANNEL.send(
+                PacketDistributor.PLAYER.with(() -> player),
                 syncEntries(adapter.id(), AnvilMemoryData.getEntries(player, adapter.id())));
     }
 
     public static void handle(AnvilMemorySyncPacket packet, Supplier<NetworkEvent.Context> contextSupplier) {
         NetworkEvent.Context context = contextSupplier.get();
         context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> com.huanghuang.rsintegration.network.packet.ClientPacketBridge.dispatch(packet)));
+                () -> () -> ClientPacketBridge.dispatch(packet)));
         context.setPacketHandled(true);
     }
 }

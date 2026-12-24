@@ -23,6 +23,7 @@ import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.ModList;
+import java.util.function.Consumer;
 
 /**
  * Manages the "return to RS Grid after closing machine GUI" flow.
@@ -206,9 +207,9 @@ public final class GuiNavStack {
         clearPending();
     }
 
-    private static volatile java.util.function.Consumer<ScreenEvent.Render.Post> gridOverlayRenderer;
+    private static volatile Consumer<ScreenEvent.Render.Post> gridOverlayRenderer;
 
-    public static void registerGridOverlayRenderer(java.util.function.Consumer<ScreenEvent.Render.Post> renderer) {
+    public static void registerGridOverlayRenderer(Consumer<ScreenEvent.Render.Post> renderer) {
         gridOverlayRenderer = renderer;
     }
 

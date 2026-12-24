@@ -38,6 +38,7 @@ import java.util.UUID;
 import java.util.function.LongConsumer;
 
 import javax.annotation.Nullable;
+import java.util.LinkedHashSet;
 
 /** 保留玩家关闭规划页后完成的后台结果，并提供聊天栏一键重新打开入口。 */
 @OnlyIn(Dist.CLIENT)
@@ -61,7 +62,7 @@ public final class PlanBackgroundClient {
     private PlanBackgroundClient() {}
 
     public static int taskCount() {
-        var ids = new java.util.LinkedHashSet<>(completedPlans().keySet());
+        var ids = new LinkedHashSet<>(completedPlans().keySet());
         for (var task : PlanningProgressTracker.tasks()) ids.add(task.requestId());
         return ids.size();
     }

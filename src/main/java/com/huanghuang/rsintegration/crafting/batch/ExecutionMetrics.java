@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
+import com.huanghuang.rsintegration.util.metrics.PerformanceMonitor;
 
 /** 记录已结算执行图的指标，限制留存数量。 */
 public final class ExecutionMetrics {
@@ -22,7 +23,7 @@ public final class ExecutionMetrics {
     private static final Map<String, AtomicLong> BY_MOD_TYPE = new ConcurrentHashMap<>();
 
     static {
-        com.huanghuang.rsintegration.util.metrics.PerformanceMonitor.registerExecutionMetricsSummary(ExecutionMetrics::summary);
+        PerformanceMonitor.registerExecutionMetricsSummary(ExecutionMetrics::summary);
     }
 
     private ExecutionMetrics() {}

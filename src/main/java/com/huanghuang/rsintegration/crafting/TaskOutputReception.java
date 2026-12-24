@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
+import com.huanghuang.rsintegration.storage.StorageOutputReception;
 
 /**
  * 任务收货进度及实物持有。机器实际抽取与网络入口认领共用同一本账，取走后移交发布或恢复层。
@@ -183,7 +184,7 @@ public final class TaskOutputReception {
         }
     }
 
-    public static final class Session implements AutoCloseable, com.huanghuang.rsintegration.storage.StorageOutputReception {
+    public static final class Session implements AutoCloseable, StorageOutputReception {
         public Writer writer() { return new Writer(this); }
         private final Thread owner = Thread.currentThread();
         private final Map<IntegrationResourceKey, Long> pending = new LinkedHashMap<>();

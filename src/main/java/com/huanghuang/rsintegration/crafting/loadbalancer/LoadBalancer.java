@@ -15,6 +15,7 @@ import net.minecraft.core.registries.Registries;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.resources.ResourceLocation;
 
 /**
  * Busy-aware round-robin dispatcher for multi-machine parallel crafting.
@@ -145,12 +146,12 @@ public final class LoadBalancer {
     public static List<BoundMachine> filterAvailable(List<BoundMachine> machines, MinecraftServer server,
                                                      @Nullable IBatchDelegate delegate) {
         List<BoundMachine> available = new ArrayList<>(machines.size());
-        net.minecraft.resources.ResourceLocation lastDim = null;
+        ResourceLocation lastDim = null;
         ServerLevel lastLevel = null;
         boolean hasIronFurnace = false;
         for (int i = 0, n = machines.size(); i < n; i++) {
             BoundMachine m = machines.get(i);
-            net.minecraft.resources.ResourceLocation dim = m.dim();
+            ResourceLocation dim = m.dim();
             ServerLevel level;
             if (dim.equals(lastDim)) {
                 level = lastLevel;

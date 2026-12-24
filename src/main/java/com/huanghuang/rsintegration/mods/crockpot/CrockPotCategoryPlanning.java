@@ -34,6 +34,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Predicate;
+import com.huanghuang.rsintegration.crafting.batch.ModPlanningHooks;
+import com.huanghuang.rsintegration.recipe.model.RecipeCatalogEntry;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
 
 /** 主线程冻结配方和库存语义；求解只消费一次请求的快照。 */
 public final class CrockPotCategoryPlanning {
@@ -44,8 +48,8 @@ public final class CrockPotCategoryPlanning {
     static void registerCategoryHook() {
         if (hookRegistered) return;
         hookRegistered = true;
-        com.huanghuang.rsintegration.crafting.batch.ModPlanningHooks.registerCategoryProvider(
-                new com.huanghuang.rsintegration.crafting.batch.ModPlanningHooks.CategoryRecipeProvider() {
+        ModPlanningHooks.registerCategoryProvider(
+                new ModPlanningHooks.CategoryRecipeProvider() {
                     @Override public boolean hasCategoryConstraints(Recipe<?> recipe) {
                         return CrockPotRecipeHandler.hasCategoryConstraints(recipe);
                     }
@@ -55,7 +59,7 @@ public final class CrockPotCategoryPlanning {
                     @Override
                     public List<IngredientSpec> captureFromEndpoint(
                             Recipe<?> recipe, ItemStack target, CraftStorageEndpoint endpoint,
-                            ServerPlayer player, net.minecraft.server.level.ServerLevel level, net.minecraft.core.BlockPos pos) {
+                            ServerPlayer player, ServerLevel level, BlockPos pos) {
                         return ingredients(capture(
                                 MaterialAccess.EXTERNAL, recipe, target, endpoint, player, level,
                                 CrockPotInventory.planningSlots(level, pos)));
@@ -63,7 +67,7 @@ public final class CrockPotCategoryPlanning {
                     @Override
                     public List<IngredientSpec> captureFromStock(
                             Recipe<?> recipe, ItemStack target, Map<StackKey, Long> available,
-                            net.minecraft.server.level.ServerLevel level) {
+                            ServerLevel level) {
                         return ingredients(capture(recipe, target, available, level, CrockPotRecipeHandler.INPUT_SLOT_COUNT));
                     }
                 });
@@ -178,7 +182,7 @@ public final class CrockPotCategoryPlanning {
     }
 
     static List<RecipeNode> freezeDependency(
-            com.huanghuang.rsintegration.recipe.model.RecipeCatalogEntry entry, ServerPlayer player,
+            RecipeCatalogEntry entry, ServerPlayer player,
             Map<StackKey, ? extends Number> available, CaptureBudget budget) {
         if (!(entry.recipe() instanceof CrockPotCookingRecipe recipe)) return List.of();
         var level = player.serverLevel();
@@ -198,7 +202,7 @@ public final class CrockPotCategoryPlanning {
     }
 
     static List<RecipeNode> freezeDependency(
-            com.huanghuang.rsintegration.recipe.model.RecipeCatalogEntry entry, Context context, ItemStack output,
+            RecipeCatalogEntry entry, Context context, ItemStack output,
             Predicate<List<ItemStack>> nativeMatch, CaptureBudget budget) {
         return solve(context, nativeMatch, budget::checkpoint, true).stream().map(plan -> {
             var node = ImmutableRecipeGraphProjector.projectRecipe(

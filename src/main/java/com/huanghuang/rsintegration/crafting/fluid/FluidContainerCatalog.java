@@ -50,6 +50,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.function.Function;
+import java.util.function.BiConsumer;
 
 /** 从真实 Forge 容器能力生成执行与 JEI 共用的转换定义。 */
 public final class FluidContainerCatalog {
@@ -243,11 +244,11 @@ public final class FluidContainerCatalog {
         PENDING.clear();
     }
 
-    private static volatile java.util.function.BiConsumer<net.minecraft.server.MinecraftServer, List<FluidContainerRecipe>> publishBroadcaster =
+    private static volatile BiConsumer<MinecraftServer, List<FluidContainerRecipe>> publishBroadcaster =
             (server, recipes) -> {};
 
     static void setPublishBroadcaster(
-            java.util.function.BiConsumer<net.minecraft.server.MinecraftServer, List<FluidContainerRecipe>> broadcaster) {
+            BiConsumer<MinecraftServer, List<FluidContainerRecipe>> broadcaster) {
         publishBroadcaster = broadcaster == null ? (s, r) -> {} : broadcaster;
     }
 

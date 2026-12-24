@@ -9,6 +9,7 @@ import com.huanghuang.rsintegration.crafting.planning.TypedPreviewAdmissionQueue
 
 import javax.annotation.Nullable;
 import java.util.UUID;
+import com.huanghuang.rsintegration.crafting.plan.server.PreviewInventorySyncManager;
 
 /** 规划线程池、typed preview 准入队列和计划缓存的统一生命周期。 */
 public final class CraftPlanningRuntime {
@@ -21,7 +22,7 @@ public final class CraftPlanningRuntime {
 
     static {
         RecipeIndex.addInvalidationListener(CraftPlanningRuntime::clearPlanCache);
-        com.huanghuang.rsintegration.crafting.plan.server.PreviewInventorySyncManager
+        PreviewInventorySyncManager
                 .installRetainedPlanLookup(CraftPlanningRuntime::publishedPlan);
     }
 

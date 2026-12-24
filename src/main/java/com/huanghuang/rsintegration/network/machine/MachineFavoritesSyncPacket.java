@@ -10,6 +10,10 @@ import net.minecraftforge.network.NetworkEvent;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
+import com.huanghuang.rsintegration.network.packet.ClientPacketBridge;
+import com.huanghuang.rsintegration.network.packet.NetworkHandler;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraftforge.network.PacketDistributor;
 
 public record MachineFavoritesSyncPacket(List<MachineFavoriteKey> favorites,
                                          List<MachineFavoriteKey> blocked) {
@@ -49,10 +53,10 @@ public record MachineFavoritesSyncPacket(List<MachineFavoriteKey> favorites,
         return new MachineFavoritesSyncPacket(favorites, blocked);
     }
 
-    public static void sendTo(net.minecraft.server.level.ServerPlayer player) {
+    public static void sendTo(ServerPlayer player) {
         MachineFavoritesSavedData data = MachineFavoritesSavedData.get(player.server);
-        com.huanghuang.rsintegration.network.packet.NetworkHandler.CHANNEL.send(
-                net.minecraftforge.network.PacketDistributor.PLAYER.with(() -> player),
+        NetworkHandler.CHANNEL.send(
+                PacketDistributor.PLAYER.with(() -> player),
                 new MachineFavoritesSyncPacket(
                         data.getFavorites(player.getUUID()),
                         data.getBlocked(player.getUUID())));
@@ -62,7 +66,7 @@ public record MachineFavoritesSyncPacket(List<MachineFavoriteKey> favorites,
                               Supplier<NetworkEvent.Context> contextSupplier) {
         NetworkEvent.Context context = contextSupplier.get();
         context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> com.huanghuang.rsintegration.network.packet.ClientPacketBridge.dispatch(packet)));
+                () -> () -> ClientPacketBridge.dispatch(packet)));
         context.setPacketHandled(true);
     }
 }

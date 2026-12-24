@@ -13,6 +13,7 @@ import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 
 import java.util.ArrayList;
 import java.util.List;
+import com.mojang.blaze3d.platform.InputConstants;
 
 /** 侧栏搜索框状态、键盘处理与 JEI 过滤同步。 */
 public final class SearchController {
@@ -52,7 +53,7 @@ public final class SearchController {
         if (!isSidePanelHostScreen(mc)) return;
         if (mc.screen.getFocused() instanceof EditBox) return;
         if (SidePanelState.KEY_TOGGLE_PANEL.isActiveAndMatches(
-                com.mojang.blaze3d.platform.InputConstants.getKey(event.getKey(), event.getScanCode()))
+                InputConstants.getKey(event.getKey(), event.getScanCode()))
                 && event.getAction() == GLFW.GLFW_PRESS) {
             if (mc.screen == null) return; // 只在界面打开时切换
             SidePanelState.panelVisible = !SidePanelState.panelVisible;

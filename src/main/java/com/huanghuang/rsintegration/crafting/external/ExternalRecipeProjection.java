@@ -53,6 +53,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Stream;
+import com.huanghuang.rsintegration.crafting.model.OutputProbability;
 
 /**
  * 将公共 RecipeView 无损投影为内部单次操作输入/输出。
@@ -351,21 +352,21 @@ final class ExternalRecipeProjection {
                 output.outputKind().name());
     }
 
-    static com.huanghuang.rsintegration.crafting.model.OutputProbability probability(
+    static OutputProbability probability(
             OutputDeclaration output
     ) {
         var probability = output.probability();
         return switch (probability.mode()) {
             case GUARANTEED ->
-                    com.huanghuang.rsintegration.crafting.model.OutputProbability.guaranteed();
+                    OutputProbability.guaranteed();
             case PROBABILISTIC ->
-                    com.huanghuang.rsintegration.crafting.model.OutputProbability.probabilistic(
+                    OutputProbability.probabilistic(
                             probability.chance(),
                             probability.maxAttempts(),
                             probability.rollGroup()
                     );
             case DYNAMIC ->
-                    com.huanghuang.rsintegration.crafting.model.OutputProbability.dynamic(
+                    OutputProbability.dynamic(
                             probability.chance(),
                             probability.maxAttempts(),
                             probability.rollGroup()

@@ -8,6 +8,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 
 /**
  * 描述机器固定的输入槽和产物端口。每次派发另算 {@link InputBufferPlan}；
@@ -45,7 +47,7 @@ public record InputBufferContract(
         Map<String, List<InputSlot>> groups = groupInputSlots(inputSpecs);
 
         int operations = Math.min(requested, capacity);
-        List<InputBufferPlan.InputSlot> plannedInputs = new java.util.ArrayList<>(inputSpecs.size());
+        List<InputBufferPlan.InputSlot> plannedInputs = new ArrayList<>(inputSpecs.size());
         for (List<InputSlot> group : groups.values()) {
             InputSlot spec = group.get(0);
             boolean reusable = spec.consumption().reusableWithinWorkerBatch();
@@ -94,12 +96,12 @@ public record InputBufferContract(
 
     private static Map<String, List<InputSlot>> groupInputSlots(List<InputSlot> specs) {
         Set<Integer> seen = new HashSet<>();
-        Map<String, List<InputSlot>> groups = new java.util.LinkedHashMap<>();
+        Map<String, List<InputSlot>> groups = new LinkedHashMap<>();
         for (InputSlot spec : specs) {
             if (!seen.add(spec.slot())) throw new IllegalArgumentException(
                     "duplicate input slot " + spec.slot());
             List<InputSlot> group = groups.computeIfAbsent(
-                    spec.entryId(), ignored -> new java.util.ArrayList<>());
+                    spec.entryId(), ignored -> new ArrayList<>());
             if (!group.isEmpty() && !group.get(0).sharesMaterialWith(spec)) {
                 throw new IllegalArgumentException(
                         "duplicate input entry id " + spec.entryId());

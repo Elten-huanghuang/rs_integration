@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
+import com.huanghuang.rsintegration.network.packet.ClientPacketBridge;
 
 /** 每类快照独立提交；分包期间不会清掉另一类资源。 */
 public record UnifiedGridUpdatePacket(int containerId, UUID session, GridResourceKind kind, int epoch,
@@ -59,7 +60,7 @@ public record UnifiedGridUpdatePacket(int containerId, UUID session, GridResourc
     public static void handle(UnifiedGridUpdatePacket packet, Supplier<NetworkEvent.Context> supplier) {
         NetworkEvent.Context context = supplier.get();
         context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> com.huanghuang.rsintegration.network.packet.ClientPacketBridge.dispatch(packet)));
+                () -> () -> ClientPacketBridge.dispatch(packet)));
         context.setPacketHandled(true);
     }
 

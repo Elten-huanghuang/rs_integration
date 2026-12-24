@@ -9,6 +9,7 @@ import net.minecraftforge.network.NetworkEvent;
 import net.minecraftforge.network.PacketDistributor;
 
 import java.util.function.Supplier;
+import com.huanghuang.rsintegration.network.packet.ClientPacketBridge;
 
 /** 下单状态机的结果提示。 */
 public final class FoodOrderResultPacket {
@@ -89,7 +90,7 @@ public final class FoodOrderResultPacket {
     public static void handle(FoodOrderResultPacket packet,
                               Supplier<NetworkEvent.Context> context) {
         context.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> com.huanghuang.rsintegration.network.packet.ClientPacketBridge.dispatch(packet)));
+                () -> () -> ClientPacketBridge.dispatch(packet)));
         context.get().setPacketHandled(true);
     }
 

@@ -19,6 +19,8 @@ import net.minecraft.world.level.ChunkPos;
 
 import javax.annotation.Nullable;
 import java.util.Comparator;
+import com.huanghuang.rsintegration.crafting.progress.protocol.MonitorOpenPacket;
+import com.huanghuang.rsintegration.storage.StorageBackendId;
 
 /** 只通过 RS 原生菜单工厂导航；每次按服务端当前网络重新检查目标。 */
 public final class RsMonitorNavigationServer {
@@ -27,8 +29,8 @@ public final class RsMonitorNavigationServer {
     }
 
     public static void registerOpener() {
-        com.huanghuang.rsintegration.crafting.progress.protocol.MonitorOpenPacket.registerBackendOpener(
-                new com.huanghuang.rsintegration.storage.StorageBackendId("refinedstorage"),
+        MonitorOpenPacket.registerBackendOpener(
+                new StorageBackendId("refinedstorage"),
                 RsMonitorNavigationServer::openForTask);
     }
 

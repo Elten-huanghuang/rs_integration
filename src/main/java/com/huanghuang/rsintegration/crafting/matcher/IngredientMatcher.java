@@ -23,6 +23,7 @@ import java.util.Objects;
 import java.util.HashSet;
 import java.util.Set;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.PotionItem;
 
 /** Shared ingredient matching for stateful items whose semantic state may use
  * different numeric NBT tag types across CraftTweaker and the owning mod. */
@@ -34,7 +35,7 @@ public final class IngredientMatcher {
     private static final ClassValue<Boolean> POTION_CONTAINER_ITEM = new ClassValue<>() {
         @Override
         protected Boolean computeValue(Class<?> type) {
-            return net.minecraft.world.item.PotionItem.class.isAssignableFrom(type);
+            return PotionItem.class.isAssignableFrom(type);
         }
     };
 

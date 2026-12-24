@@ -34,6 +34,7 @@ import net.minecraftforge.eventbus.api.EventPriority;
 
 import java.util.Set;
 import java.util.UUID;
+import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelDeltaPacket;
 
 import static com.huanghuang.rsintegration.core.RsiCore.*;
 
@@ -314,7 +315,7 @@ public final class RSSidePanelClient {
     }
 
 
-    public static void onDeltaReceived(com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelDeltaPacket.Entry entry) {
+    public static void onDeltaReceived(RSSidePanelDeltaPacket.Entry entry) {
         SyncHandler.onDeltaReceived(entry);
     }
 

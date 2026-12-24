@@ -15,6 +15,7 @@ import net.minecraftforge.fml.ModList;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
+import com.huanghuang.rsintegration.util.ExternalItemProgressHooks;
 
 /** Coalesces external insertions before invoking the optional FTB Quests adapter. */
 public final class ExternalItemProgressBridge {
@@ -30,14 +31,14 @@ public final class ExternalItemProgressBridge {
     private static boolean initialized;
 
     static {
-        com.huanghuang.rsintegration.util.ExternalItemProgressHooks.register(
+        ExternalItemProgressHooks.register(
                 ExternalItemProgressBridge::enqueue, ExternalItemProgressBridge::enqueueCrafted);
     }
 
     private ExternalItemProgressBridge() {}
 
     public static void initialize() {
-        com.huanghuang.rsintegration.util.ExternalItemProgressHooks.register(
+        ExternalItemProgressHooks.register(
                 ExternalItemProgressBridge::enqueue, ExternalItemProgressBridge::enqueueCrafted);
         initialized = true;
         refreshEnabled();

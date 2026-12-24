@@ -196,7 +196,7 @@ public final class MachineBindingService {
     public static void prepareHeldBooks(ServerPlayer player) {
         if (player.server == null || !player.server.isSameThread()) return;
         boolean[] legacy = {false};
-        for (ItemStack stack : com.huanghuang.rsintegration.storage.transfer.PlayerUtils.allCarriedStacks(player)) {
+        for (ItemStack stack : PlayerUtils.allCarriedStacks(player)) {
             if (!stack.isEmpty() && prepareHeldBook(player, stack)) legacy[0] = true;
         }
         var inv = player.getInventory();

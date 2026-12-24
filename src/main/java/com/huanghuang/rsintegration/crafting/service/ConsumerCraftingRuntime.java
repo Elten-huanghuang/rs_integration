@@ -116,6 +116,9 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Consumer 检查会话、一次性计划租约和订单启动适配器。
@@ -155,9 +158,9 @@ public final class ConsumerCraftingRuntime {
     private final ExecutorService planner = createPlannerExecutor();
 
     private static ExecutorService createPlannerExecutor() {
-        var pool = new java.util.concurrent.ThreadPoolExecutor(
-                PLANNING_THREADS, PLANNING_THREADS, 30L, java.util.concurrent.TimeUnit.SECONDS,
-                new java.util.concurrent.LinkedBlockingQueue<>(),
+        var pool = new ThreadPoolExecutor(
+                PLANNING_THREADS, PLANNING_THREADS, 30L, TimeUnit.SECONDS,
+                new LinkedBlockingQueue<>(),
                 runnable -> {
                     Thread thread = new Thread(runnable, "RSI-Consumer-Planner");
                     thread.setDaemon(true);

@@ -47,6 +47,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 
 /**
  * Incremental search engine for Refined Storage grid filters (#tooltip, $tag, @mod).
@@ -202,7 +203,7 @@ public final class RSGridSearchCache {
 
     private RSGridSearchCache() {}
 
-    private static ThreadPoolExecutor zeroIdlePool(int threads, int queueCap, java.util.function.Supplier<String> nameFn) {
+    private static ThreadPoolExecutor zeroIdlePool(int threads, int queueCap, Supplier<String> nameFn) {
         ThreadPoolExecutor exec = new ThreadPoolExecutor(
                 threads, threads, 30L, TimeUnit.SECONDS,
                 queueCap == Integer.MAX_VALUE ? new LinkedBlockingQueue<>() : new LinkedBlockingQueue<>(queueCap),

@@ -18,6 +18,7 @@ import net.minecraftforge.client.extensions.common.IClientItemExtensions;
 import javax.annotation.Nullable;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.BiConsumer;
 
 /** 共振经验杖：客户端使用独立的立体物品渲染器。 */
 public final class ResonantExperienceWandItem extends Item {
@@ -31,10 +32,10 @@ public final class ResonantExperienceWandItem extends Item {
                 DiskTooltipEffects.Theme.EXPERIENCE, DiskTooltipEffects.Tone.MAIN);
     }
 
-    private static volatile java.util.function.BiConsumer<ServerPlayer, InteractionHand> openHandler = (p, h) -> {};
+    private static volatile BiConsumer<ServerPlayer, InteractionHand> openHandler = (p, h) -> {};
     private static volatile Consumer<Consumer<IClientItemExtensions>> clientExtensionInitializer = c -> {};
 
-    public static void registerOpenHandler(java.util.function.BiConsumer<ServerPlayer, InteractionHand> handler) {
+    public static void registerOpenHandler(BiConsumer<ServerPlayer, InteractionHand> handler) {
         if (handler != null) openHandler = handler;
     }
 

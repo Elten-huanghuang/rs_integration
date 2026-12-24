@@ -26,6 +26,7 @@ import java.util.UUID;
 import java.util.function.Supplier;
 import java.util.Set;
 import java.util.HashSet;
+import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 
 public final class RSSidePanelRequestPacket {
 
@@ -61,13 +62,13 @@ public final class RSSidePanelRequestPacket {
 
     public static void sendRequestSync() {
         if (!RSSidePanelFeatureFlag.isEnabled()) return;
-        com.huanghuang.rsintegration.network.packet.NetworkHandler.CHANNEL.sendToServer(
+        NetworkHandler.CHANNEL.sendToServer(
                 new RSSidePanelRequestPacket(true, false));
     }
 
     public static void sendCloseRequest() {
         if (!RSSidePanelFeatureFlag.isEnabled()) return;
-        com.huanghuang.rsintegration.network.packet.NetworkHandler.CHANNEL.sendToServer(
+        NetworkHandler.CHANNEL.sendToServer(
                 new RSSidePanelRequestPacket(false, true));
     }
 

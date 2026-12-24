@@ -14,11 +14,12 @@ import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import com.huanghuang.rsintegration.feature.resonance.api.ResonanceStackRules;
+import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
 
 public class ResonanceBackpackContainer extends AbstractContainerMenu implements ResonanceStorageMenu {
     /** 仅在确认 Refined Storage 存在后调用，避免无 RS 环境触发 RSIntegrationNetwork 类加载。 */
     public static void registerAuthenticatedMenuCheck() {
-        com.huanghuang.rsintegration.network.RSIntegrationNetwork.registerAuthenticatedMenuCheck(
+        RSIntegrationNetwork.registerAuthenticatedMenuCheck(
                 menu -> menu instanceof ResonanceBackpackContainer backpack && backpack.usesBackend("refinedstorage"));
     }
 

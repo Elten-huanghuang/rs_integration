@@ -4,6 +4,7 @@ import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
+import com.huanghuang.rsintegration.crafting.batch.CraftExecutionPolicy;
 import com.huanghuang.rsintegration.machine.bd.BeyondDimensionsMachineOperations;
 import com.huanghuang.rsintegration.mods.apotheosis.service.ApotheosisLibraryBinding;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
@@ -212,7 +213,7 @@ public final class OpenBoundMachineGuiPacket {
     }
 
     public static boolean isFaApplyModifier(Recipe<?> recipe) {
-        return recipe.getClass().getSimpleName().equals("ApplyModifierRecipe");
+        return CraftExecutionPolicy.isFaApplyModifier(recipe);
     }
 
     public static void openSmithingForFaModifier(ServerPlayer player, ResourceLocation recipeId,

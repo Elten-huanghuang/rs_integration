@@ -64,6 +64,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiPredicate;
+import java.util.function.Predicate;
 
 /** Batch delegate for Goety Dark Altar and Necro Brazier rituals. */
 public final class GoetyBatchDelegate extends AbstractBatchDelegate {
@@ -1304,7 +1305,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
         return res;
     }
 
-    private static ItemStack splitMatching(List<ItemStack> slots, java.util.function.Predicate<ItemStack> test) {
+    private static ItemStack splitMatching(List<ItemStack> slots, Predicate<ItemStack> test) {
         for (int i = 0; i < slots.size(); i++) {
             ItemStack s = slots.get(i);
             if (test.test(s)) {

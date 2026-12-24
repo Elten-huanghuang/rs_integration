@@ -22,6 +22,7 @@ import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
 
 /**
  * 将冻结后的公共注册安装到 RSI 内部处理器与绑定索引。
@@ -35,9 +36,9 @@ public final class ExternalIntegrationRuntime {
     }
 
     public static void registerBindingHook() {
-        com.huanghuang.rsintegration.network.binding.AltarBindingRegistry.registerExternalProcessIdResolver(
+        AltarBindingRegistry.registerExternalProcessIdResolver(
                 ExternalIntegrationRuntime::recipeProcessId);
-        com.huanghuang.rsintegration.network.binding.AltarBindingRegistry.registerExternalProcessSupportCheck(
+        AltarBindingRegistry.registerExternalProcessSupportCheck(
                 ExternalMachineBindingIndex::supportsProcess);
     }
 

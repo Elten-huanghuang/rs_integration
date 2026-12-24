@@ -5,17 +5,18 @@ import com.huanghuang.rsintegration.mods.apotheosis.network.ApotheosisLibrarySca
 
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
+import com.huanghuang.rsintegration.network.packet.ClientPacketBridge;
 
 @OnlyIn(Dist.CLIENT)
 public final class ApotheosisClientPacketHandler {
     private ApotheosisClientPacketHandler() {}
 
     public static void register() {
-        com.huanghuang.rsintegration.network.packet.ClientPacketBridge.bind(
+        ClientPacketBridge.bind(
                 ApotheosisLibraryImportResultPacket.class, ApotheosisClientPacketHandler::onImportResult);
-        com.huanghuang.rsintegration.network.packet.ClientPacketBridge.bind(
+        ClientPacketBridge.bind(
                 ApotheosisLibraryScanResponsePacket.class, ApotheosisClientPacketHandler::onScanResponse);
-        com.huanghuang.rsintegration.network.packet.ClientPacketBridge.bind(
+        ClientPacketBridge.bind(
                 ApothSpawnerStatePacket.class, ApotheosisClientPacketHandler::onSpawnerState);
     }
 

@@ -31,6 +31,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
 
 import java.util.List;
+import java.util.Map;
 
 /** Adds compact controls and an attached import panel to Apotheosis' library screen. */
 public final class ApotheosisLibraryClientEvents {
@@ -50,7 +51,7 @@ public final class ApotheosisLibraryClientEvents {
         VirtualPlanTargetHooks.register(
                 ApothSpawnerPlanTarget.ID,
                 (dimension, pos) -> NetworkHandler.CHANNEL.sendToServer(
-                        new ApothSpawnerExecutePacket(dimension, pos, java.util.Map.of(), false)),
+                        new ApothSpawnerExecutePacket(dimension, pos, Map.of(), false)),
                 ApothSpawnerExecutePacket::refreshPreview);
     }
 

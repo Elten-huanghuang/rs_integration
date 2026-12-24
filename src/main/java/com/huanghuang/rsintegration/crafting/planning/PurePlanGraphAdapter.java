@@ -55,6 +55,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import net.minecraft.world.item.Items;
 
 /** 将成功搜索的材料事件转成执行图，不重新搜索配方或重选 NBT 变体。 */
 public final class PurePlanGraphAdapter {
@@ -286,7 +287,7 @@ public final class PurePlanGraphAdapter {
     private static FrozenOutput freezeOutput(MaterialRef ref, long perBatch) {
         if (!ref.isFluid()) {
             var item = BuiltInRegistries.ITEM.get(ref.itemId());
-            if (item != net.minecraft.world.item.Items.AIR && !(item instanceof FluidTokenItem)) {
+            if (item != Items.AIR && !(item instanceof FluidTokenItem)) {
                 String nbt = ref.nbt();
                 MaterialKey material = MaterialKey.fromCanonical(item, nbt);
                 IntegrationResourceKey resource = nbt.isEmpty()

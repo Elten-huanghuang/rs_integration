@@ -22,17 +22,19 @@ import java.util.Optional;
 import com.refinedmods.refinedstorage.api.network.INetwork;
 import net.minecraftforge.fml.ModList;
 import javax.annotation.Nullable;
+import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
+import com.huanghuang.rsintegration.storage.transfer.PlayerUtils;
 
 /** Resolves the backend-selected storage endpoint for recursive crafting. */
 public final class CraftStorageEndpoints {
     public static void registerRuntimeHooks() {
-        com.huanghuang.rsintegration.network.binding.AltarBindingRegistry.registerStorageAvailabilityCheck(
+        AltarBindingRegistry.registerStorageAvailabilityCheck(
                 (reference, player) -> resolve(reference, player).isPresent());
     }
 
     /** 仅在确认 Refined Storage 存在后调用，避免无 RS 环境解析 INetwork 方法引用。 */
     public static void registerRefinedStorageHooks() {
-        com.huanghuang.rsintegration.storage.transfer.PlayerUtils.registerNetworkEndpointResolver(
+        PlayerUtils.registerNetworkEndpointResolver(
                 CraftStorageEndpoints::fromResolvedNetwork);
     }
 

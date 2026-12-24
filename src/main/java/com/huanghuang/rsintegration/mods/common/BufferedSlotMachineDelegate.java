@@ -36,6 +36,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BiPredicate;
 import java.util.function.Predicate;
+import net.minecraftforge.fluids.capability.IFluidHandler;
 
 /**
  * Shared execution kernel for slot-based and input-buffered machines
@@ -356,19 +357,19 @@ public abstract class BufferedSlotMachineDelegate extends ReceivingMachineDelega
     }
 
     @Nullable
-    protected static net.minecraftforge.fluids.capability.IFluidHandler findFluidHandler(
+    protected static IFluidHandler findFluidHandler(
             @Nullable BlockEntity be, String... fieldOrMethodNames) {
         if (be == null) return null;
         for (String name : fieldOrMethodNames) {
             MethodHandle getter = Reflect.getterHandle(be.getClass(), name);
             if (getter != null) {
                 Object val = Reflect.read(getter, be);
-                if (val instanceof net.minecraftforge.fluids.capability.IFluidHandler handler) return handler;
+                if (val instanceof IFluidHandler handler) return handler;
             }
             MethodHandle method = Reflect.methodHandle(be.getClass(), name);
             if (method != null) {
                 Object val = Reflect.call(method, be);
-                if (val instanceof net.minecraftforge.fluids.capability.IFluidHandler handler) return handler;
+                if (val instanceof IFluidHandler handler) return handler;
             }
         }
         return be.getCapability(ForgeCapabilities.FLUID_HANDLER).resolve().orElse(null);

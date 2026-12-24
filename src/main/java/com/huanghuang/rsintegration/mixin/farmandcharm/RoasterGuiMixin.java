@@ -13,6 +13,7 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import java.lang.reflect.Method;
 
 /** Adds the same recipe-book plan button to the Let's Do roaster screen. */
 @Mixin(targets = "net.satisfy.farm_and_charm.client.gui.RoasterGui", remap = false)
@@ -37,7 +38,7 @@ public abstract class RoasterGuiMixin implements NativeRecipeBookButtonHost {
 
     @Unique
     private void rsi$addWidget(Screen screen, Button button) {
-        for (java.lang.reflect.Method method : Screen.class.getDeclaredMethods()) {
+        for (Method method : Screen.class.getDeclaredMethods()) {
             if (method.getParameterCount() != 1
                     || !method.getParameterTypes()[0].isAssignableFrom(button.getClass())) {
                 continue;

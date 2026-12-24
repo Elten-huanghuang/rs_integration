@@ -35,6 +35,9 @@ import net.minecraftforge.registries.ForgeRegistries;
 import java.util.*;
 import java.util.function.ToLongFunction;
 import java.util.stream.Collectors;
+import com.huanghuang.rsintegration.core.RsiCore;
+import java.util.function.Supplier;
+import net.minecraft.world.inventory.MenuType;
 
 /** 所有编辑与实际物品操作均由服务端菜单校验。 */
 public final class WitchCauldronMenu extends AbstractContainerMenu {
@@ -62,9 +65,9 @@ public final class WitchCauldronMenu extends AbstractContainerMenu {
     public List<BrewCatalog.Entry> clientCatalog = List.of();
     public int clientRevision;
 
-    private static volatile java.util.function.Supplier<net.minecraft.world.inventory.MenuType<WitchCauldronMenu>> menuTypeSupplier;
+    private static volatile Supplier<MenuType<WitchCauldronMenu>> menuTypeSupplier;
 
-    public static void registerMenuType(java.util.function.Supplier<net.minecraft.world.inventory.MenuType<WitchCauldronMenu>> supplier) {
+    public static void registerMenuType(Supplier<MenuType<WitchCauldronMenu>> supplier) {
         menuTypeSupplier = supplier;
     }
 
@@ -170,7 +173,7 @@ public final class WitchCauldronMenu extends AbstractContainerMenu {
         } catch (RuntimeException | LinkageError failure) {
             pendingBrew = false;
             orders.close(player);
-            com.huanghuang.rsintegration.core.RsiCore.LOGGER.error("Cauldron action {} failed at {}", edit.action(), position, failure);
+            RsiCore.LOGGER.error("Cauldron action {} failed at {}", edit.action(), position, failure);
             message = text("action_failed");
         }
         sync(player);
@@ -326,7 +329,7 @@ public final class WitchCauldronMenu extends AbstractContainerMenu {
             message = Component.translatable("rsi.plan.failure.planning_timeout");
             failPreview(player, request, message);
         } catch (RuntimeException | LinkageError failure) {
-            com.huanghuang.rsintegration.core.RsiCore.LOGGER.error("Cauldron material planning failed at {}", position, failure);
+            RsiCore.LOGGER.error("Cauldron material planning failed at {}", position, failure);
             pendingBrew = false;
             orders.close(player);
             message = text("action_failed");
@@ -440,7 +443,7 @@ public final class WitchCauldronMenu extends AbstractContainerMenu {
                 continueBrewing(owner);
             }
             catch (RuntimeException | LinkageError failure) {
-                com.huanghuang.rsintegration.core.RsiCore.LOGGER.error("RSI material order failed at {}", position, failure);
+                RsiCore.LOGGER.error("RSI material order failed at {}", position, failure);
                 pendingBrew = false; orders.close(owner); message = text("order_failed");
             }
             sync(owner);

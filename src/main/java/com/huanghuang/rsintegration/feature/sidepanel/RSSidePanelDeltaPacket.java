@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Supplier;
+import com.huanghuang.rsintegration.network.packet.ClientPacketBridge;
 
 /**
  * 服务端→客户端增量批量更新。单包携带多条增量（对应 RS 原生
@@ -146,7 +147,7 @@ public final class RSSidePanelDeltaPacket {
                        Supplier<NetworkEvent.Context> contextSupplier) {
         NetworkEvent.Context context = contextSupplier.get();
         context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(
-                Dist.CLIENT, () -> () -> com.huanghuang.rsintegration.network.packet.ClientPacketBridge.dispatch(packet)));
+                Dist.CLIENT, () -> () -> ClientPacketBridge.dispatch(packet)));
         context.setPacketHandled(true);
     }
 }

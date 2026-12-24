@@ -42,6 +42,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.HashMap;
+import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 
 /** 纯图与同代配方索引一起发布。 */
 public final class ImmutableRecipeGraphProjector {
@@ -147,9 +148,9 @@ public final class ImmutableRecipeGraphProjector {
                     ? new CompoundTag()
                     : CanonicalNbt.copyParsedTag(material.nbt());
             if (tag == null) tag = new CompoundTag();
-            ItemStack token = com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem.tokenFor(
-                    new com.huanghuang.rsintegration.api.IntegrationResourceKey(
-                            com.huanghuang.rsintegration.api.IntegrationResourceKey.ResourceKind.FLUID,
+            ItemStack token = FluidTokenItem.tokenFor(
+                    new IntegrationResourceKey(
+                            IntegrationResourceKey.ResourceKind.FLUID,
                             material.resourceId(), tag), 1);
             if (token.isEmpty()) throw new IllegalArgumentException("Unavailable fluid token");
             return token;

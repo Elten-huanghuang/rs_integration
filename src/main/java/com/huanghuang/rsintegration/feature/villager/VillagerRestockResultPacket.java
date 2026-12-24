@@ -8,6 +8,7 @@ import net.minecraftforge.network.NetworkEvent;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
+import com.huanghuang.rsintegration.network.packet.ClientPacketBridge;
 
 public record VillagerRestockResultPacket(Status status, int inventoryCount, int rsCount, List<Missing> missing) {
     public enum Status { COMPLETE, PARTIAL, NO_NETWORK, NO_PERMISSION, INVALID }
@@ -28,7 +29,7 @@ public record VillagerRestockResultPacket(Status status, int inventoryCount, int
     public static void handle(VillagerRestockResultPacket p, Supplier<NetworkEvent.Context> cs) {
         NetworkEvent.Context c=cs.get();
         c.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> com.huanghuang.rsintegration.network.packet.ClientPacketBridge.dispatch(p)));
+                () -> () -> ClientPacketBridge.dispatch(p)));
         c.setPacketHandled(true);
     }
 }

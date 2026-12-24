@@ -10,6 +10,7 @@ import net.minecraftforge.network.NetworkEvent;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
+import java.util.function.BiConsumer;
 
 /** 请求只带会话身份和动作；资源及当前库存由服务端解析。 */
 public record UnifiedGridActionPacket(int containerId, UUID session, GridResourceKind kind, int epoch,
@@ -38,9 +39,9 @@ public record UnifiedGridActionPacket(int containerId, UUID session, GridResourc
                 buf.readVarInt(), buf.readVarInt(), buf.readEnum(Action.class), buf.readUnsignedByte());
     }
 
-    private static volatile java.util.function.BiConsumer<ServerPlayer, UnifiedGridActionPacket> serverHandler = (p, pkt) -> {};
+    private static volatile BiConsumer<ServerPlayer, UnifiedGridActionPacket> serverHandler = (p, pkt) -> {};
 
-    public static void registerServerHandler(java.util.function.BiConsumer<ServerPlayer, UnifiedGridActionPacket> handler) {
+    public static void registerServerHandler(BiConsumer<ServerPlayer, UnifiedGridActionPacket> handler) {
         if (handler != null) serverHandler = handler;
     }
 

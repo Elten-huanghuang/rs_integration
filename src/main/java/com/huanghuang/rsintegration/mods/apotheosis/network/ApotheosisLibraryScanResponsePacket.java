@@ -14,6 +14,7 @@ import io.netty.handler.codec.DecoderException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
+import com.huanghuang.rsintegration.network.packet.ClientPacketBridge;
 
 public record ApotheosisLibraryScanResponsePacket(ResourceLocation dimension, BlockPos pos,
                                                    long snapshotId, List<Entry> entries,
@@ -54,7 +55,7 @@ public record ApotheosisLibraryScanResponsePacket(ResourceLocation dimension, Bl
                               Supplier<NetworkEvent.Context> supplier) {
         NetworkEvent.Context context = supplier.get();
         context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> com.huanghuang.rsintegration.network.packet.ClientPacketBridge.dispatch(packet)));
+                () -> () -> ClientPacketBridge.dispatch(packet)));
         context.setPacketHandled(true);
     }
 }

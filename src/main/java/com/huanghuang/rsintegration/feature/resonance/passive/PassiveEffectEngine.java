@@ -24,11 +24,12 @@ import java.util.ArrayList;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import com.huanghuang.rsintegration.feature.resonance.backpack.ResonanceDiskInventory;
 
 public final class PassiveEffectEngine {
 
     static {
-        com.huanghuang.rsintegration.feature.resonance.backpack.ResonanceDiskInventory
+        ResonanceDiskInventory
                 .registerInventoryChangedHook(PassiveEffectEngine::refreshPlayer);
     }
 

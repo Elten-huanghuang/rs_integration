@@ -53,14 +53,16 @@ import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * 统一的配方索引，按产物查询原版及模组配方。
  * 有匹配的 {@link ModRecipeHandler} 时，由处理器提取配方信息。
  */
 public final class RecipeIndex {
-    private static final java.util.List<Runnable> INVALIDATION_LISTENERS =
-            new java.util.concurrent.CopyOnWriteArrayList<>();
+    private static final List<Runnable> INVALIDATION_LISTENERS =
+            new CopyOnWriteArrayList<>();
 
     static {
         DynamicTargetRecipeProvider.installCatalogLookup(new DynamicTargetRecipeProvider.CatalogLookup() {

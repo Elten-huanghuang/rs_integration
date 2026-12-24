@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mods.emi;
 
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
-import com.huanghuang.rsintegration.util.UIRenderer;
+import com.huanghuang.rsintegration.client.ui.UIRenderer;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge;
 import net.minecraftforge.fluids.FluidStack;

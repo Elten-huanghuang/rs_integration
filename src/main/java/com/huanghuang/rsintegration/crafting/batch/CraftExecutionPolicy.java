@@ -20,11 +20,19 @@ import net.minecraft.world.item.crafting.SmithingTrimRecipe;
 
 import javax.annotation.Nullable;
 import java.util.List;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /** 配方执行方式和物理绑定需求判断，不访问库存、缓存或网络状态。 */
 public final class CraftExecutionPolicy {
+    private static volatile Predicate<Recipe<?>> faApplyModifierMatcher = recipe -> false;
+
     private CraftExecutionPolicy() {}
+
+    /** 由 Forbidden & Arcanus 集成模块注册锻造词条配方判定，避免核心层硬编码模组类名。 */
+    public static void registerFaApplyModifierMatcher(@Nullable Predicate<Recipe<?>> matcher) {
+        faApplyModifierMatcher = matcher == null ? recipe -> false : matcher;
+    }
 
     public static boolean allowsMachineDependencies() {
         return RSIntegrationConfig.enabled(RSIntegrationConfig.COMMON_SPEC, RSIntegrationConfig.ENABLE_MULTIBLOCK_AUTO_CRAFTING);
@@ -83,7 +91,7 @@ public final class CraftExecutionPolicy {
     }
 
     public static boolean isFaApplyModifier(Recipe<?> recipe) {
-        return recipe != null && "ApplyModifierRecipe".equals(recipe.getClass().getSimpleName());
+        return recipe != null && faApplyModifierMatcher.test(recipe);
     }
 
     public static boolean isSmithingRecipe(Recipe<?> recipe) {

@@ -9,6 +9,7 @@ import net.minecraftforge.network.NetworkEvent;
 
 import java.util.List;
 import java.util.function.Supplier;
+import com.huanghuang.rsintegration.network.packet.ClientPacketBridge;
 
 /**
  * Server → Client: pushes updated machine bindings after bind/unbind.
@@ -49,7 +50,7 @@ public final class RSBindingSyncPacket {
 
     public static void handle(RSBindingSyncPacket packet, Supplier<NetworkEvent.Context> ctx) {
         ctx.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(
-                Dist.CLIENT, () -> () -> com.huanghuang.rsintegration.network.packet.ClientPacketBridge.dispatch(packet)));
+                Dist.CLIENT, () -> () -> ClientPacketBridge.dispatch(packet)));
         ctx.get().setPacketHandled(true);
     }
 

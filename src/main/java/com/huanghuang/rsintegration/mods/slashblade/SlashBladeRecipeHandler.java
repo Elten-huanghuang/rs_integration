@@ -25,6 +25,8 @@ import net.minecraft.nbt.Tag;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
+import com.huanghuang.rsintegration.crafting.matcher.CustomMatchHooks;
+import com.huanghuang.rsintegration.crafting.recipe.OutputRequirementHooks;
 
 public final class SlashBladeRecipeHandler extends AbstractRecipeHandler {
 
@@ -38,10 +40,10 @@ public final class SlashBladeRecipeHandler extends AbstractRecipeHandler {
     public ModType modType() { return ModType.byId("slashblade"); }
 
     public static void registerHooks() {
-        com.huanghuang.rsintegration.crafting.matcher.CustomMatchHooks.registerIngredientKeyMatcher(
+        CustomMatchHooks.registerIngredientKeyMatcher(
                 SlashBladeRecipeHandler::matchesMaterialKey);
-        com.huanghuang.rsintegration.crafting.recipe.OutputRequirementHooks.register(
-                new com.huanghuang.rsintegration.crafting.recipe.OutputRequirementHooks.Hook() {
+        OutputRequirementHooks.register(
+                new OutputRequirementHooks.Hook() {
                     @Override public boolean matchesRecipe(Recipe<?> recipe) { return isShapedBladeRecipe(recipe); }
                     @Override public ItemStack planningOutput(Recipe<?> recipe, ItemStack declared) {
                         return SlashBladeRecipeHandler.planningOutput(recipe, declared);
@@ -54,11 +56,11 @@ public final class SlashBladeRecipeHandler extends AbstractRecipeHandler {
                                                                                ItemStack declaredOutput, ItemStack requestedOutput) {
                         return SlashBladePlanning.requireOutputIngredients(ingredients, declaredOutput, requestedOutput);
                     }
-                    @Override @Nullable public net.minecraft.nbt.CompoundTag extractRequirement(Ingredient ingredient) {
+                    @Override @Nullable public CompoundTag extractRequirement(Ingredient ingredient) {
                         return SlashBladePlanning.requirement(ingredient);
                     }
-                    @Override public boolean matchesRequirement(net.minecraft.nbt.CompoundTag requirement,
-                                                                @Nullable net.minecraft.nbt.CompoundTag actualTag) {
+                    @Override public boolean matchesRequirement(CompoundTag requirement,
+                                                                @Nullable CompoundTag actualTag) {
                         return SlashBladePlanning.matches(requirement, actualTag);
                     }
                 });

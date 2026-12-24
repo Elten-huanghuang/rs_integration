@@ -16,6 +16,7 @@ import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.fml.DistExecutor;
 import net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent;
 import org.apache.logging.log4j.Logger;
+import com.huanghuang.rsintegration.feature.goety.menu.WitchCauldronMenu;
 
 /** Loaded only after the owning mod confirms Goety is installed. */
 public final class GoetyCauldronFeature {
@@ -27,7 +28,7 @@ public final class GoetyCauldronFeature {
     public static void initialize(IEventBus bus) {
         GoetyRsiMenus.MENUS.register(bus);
         BrewNetwork.register();
-        com.huanghuang.rsintegration.feature.goety.menu.WitchCauldronMenu.registerNetworkHandlers();
+        WitchCauldronMenu.registerNetworkHandlers();
         bus.addListener(GoetyCauldronFeature::commonSetup);
         MinecraftForge.EVENT_BUS.register(CauldronInteraction.class);
         MinecraftForge.EVENT_BUS.register(CauldronSoulAutomation.class);

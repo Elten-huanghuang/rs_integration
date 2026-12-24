@@ -28,6 +28,10 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import com.huanghuang.rsintegration.util.ModIds;
+import java.util.OptionalInt;
+import java.util.function.BiFunction;
+import net.minecraftforge.registries.ForgeRegistries;
 
 public final class BeyondDimensionsReflection {
     private static final String NET = "com.wintercogs.beyonddimensions.api.dimensionnet.DimensionsNet";
@@ -173,9 +177,9 @@ public final class BeyondDimensionsReflection {
         }
     }
 
-    private static volatile java.util.function.BiFunction<Object, StorageReference, StorageSession> sessionFactory = (net, ref) -> null;
+    private static volatile BiFunction<Object, StorageReference, StorageSession> sessionFactory = (net, ref) -> null;
 
-    public static void registerSessionFactory(java.util.function.BiFunction<Object, StorageReference, StorageSession> factory) {        if (factory != null) sessionFactory = factory;
+    public static void registerSessionFactory(BiFunction<Object, StorageReference, StorageSession> factory) {        if (factory != null) sessionFactory = factory;
     }
 
     private static StorageResolutionResult session(Object net, ServerPlayer player, StorageBackendId id) {
@@ -225,22 +229,22 @@ public final class BeyondDimensionsReflection {
 
 
     /** ?????????????????? */
-    public static java.util.OptionalInt boundNetworkId(ItemStack stack) {
-        if (stack == null || stack.isEmpty()) return java.util.OptionalInt.empty();
-        var id = net.minecraftforge.registries.ForgeRegistries.ITEMS.getKey(stack.getItem());
-        if (id == null || !com.huanghuang.rsintegration.util.ModIds.BEYOND_DIMENSIONS.equals(id.getNamespace())) {
-            return java.util.OptionalInt.empty();
+    public static OptionalInt boundNetworkId(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return OptionalInt.empty();
+        var id = ForgeRegistries.ITEMS.getKey(stack.getItem());
+        if (id == null || !ModIds.BEYOND_DIMENSIONS.equals(id.getNamespace())) {
+            return OptionalInt.empty();
         }
         try {
             Class<?> netedItem = Class.forName(
                     "com.wintercogs.beyonddimensions.common.item.NetedItem", false,
                     BeyondDimensionsReflection.class.getClassLoader());
-            if (!netedItem.isInstance(stack.getItem())) return java.util.OptionalInt.empty();
+            if (!netedItem.isInstance(stack.getItem())) return OptionalInt.empty();
             Method getNetId = netedItem.getMethod("getNetId", ItemStack.class);
             int networkId = ((Number) getNetId.invoke(null, stack)).intValue();
-            return networkId >= 0 ? java.util.OptionalInt.of(networkId) : java.util.OptionalInt.empty();
+            return networkId >= 0 ? OptionalInt.of(networkId) : OptionalInt.empty();
         } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
-            return java.util.OptionalInt.empty();
+            return OptionalInt.empty();
         }
     }
 

@@ -9,6 +9,7 @@ import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.List;
 import java.util.Set;
+import com.huanghuang.rsintegration.storage.rs.RefinedStorageFluidTokens;
 
 /** RS 原生流体与递归合成物品账本之间的边界，绝不把流体凭据当作 RS 物品存储。 */
 public final class InkFluidSupport {
@@ -23,14 +24,14 @@ public final class InkFluidSupport {
     }
 
     public static List<ItemStack> snapshot(INetwork network, Set<Item> itemTypes) {
-        return com.huanghuang.rsintegration.storage.rs.RefinedStorageFluidTokens.snapshot(network, itemTypes);
+        return RefinedStorageFluidTokens.snapshot(network, itemTypes);
     }
 
     public static ItemStack extract(INetwork network, ItemStack template, int amount, boolean simulate) {
-        return com.huanghuang.rsintegration.storage.rs.RefinedStorageFluidTokens.extract(network, template, amount, simulate);
+        return RefinedStorageFluidTokens.extract(network, template, amount, simulate);
     }
 
     public static ItemStack insert(INetwork network, ItemStack stack, boolean simulate) {
-        return com.huanghuang.rsintegration.storage.rs.RefinedStorageFluidTokens.insert(network, stack, simulate);
+        return RefinedStorageFluidTokens.insert(network, stack, simulate);
     }
 }

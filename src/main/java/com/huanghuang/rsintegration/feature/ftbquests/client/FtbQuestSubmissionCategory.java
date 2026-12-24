@@ -21,6 +21,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.List;
+import com.mojang.blaze3d.platform.InputConstants;
 
 public final class FtbQuestSubmissionCategory implements IRecipeCategory<QuestSubmissionSnapshot> {
 
@@ -112,7 +113,7 @@ public final class FtbQuestSubmissionCategory implements IRecipeCategory<QuestSu
 
     @Override
     public boolean handleInput(QuestSubmissionSnapshot snapshot, double mouseX, double mouseY,
-                               com.mojang.blaze3d.platform.InputConstants.Key input) {
+                               InputConstants.Key input) {
         if (mouseY < 0 || mouseY > HEIGHT || input.getValue() != 0) return false;
         var runtime = RecipeBrowserJeiAdapter.runtime();
         if (runtime == null) return false;

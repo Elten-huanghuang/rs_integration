@@ -3,6 +3,7 @@ package com.huanghuang.rsintegration.client.recipe;
 import com.huanghuang.rsintegration.crafting.availability.MaterialAvailability;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.resources.ResourceLocation;
+import com.mojang.blaze3d.systems.RenderSystem;
 
 /** Texture-backed reconstruction of the original variable-size button geometry. */
 public final class CraftButtonTextures {
@@ -25,11 +26,11 @@ public final class CraftButtonTextures {
         } + (hovered ? 1 : 0);
         background(graphics, x, y, width, height, index);
         int advance = state == MaterialAvailability.READY ? 7 : 6;
-        com.mojang.blaze3d.systems.RenderSystem.enableBlend();
-        com.mojang.blaze3d.systems.RenderSystem.defaultBlendFunc();
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
         blit(graphics, SYMBOLS, x + (width - advance) / 2, y + (height - 9) / 2,
                 8, 8, index * 16, 0, 16, 16, 96, 16);
-        com.mojang.blaze3d.systems.RenderSystem.disableBlend();
+        RenderSystem.disableBlend();
     }
 
     public static void machine(GuiGraphics graphics, int x, int y, int width, int height,

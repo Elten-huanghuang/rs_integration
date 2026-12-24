@@ -12,6 +12,7 @@ import com.huanghuang.rsintegration.crafting.service.CraftPrerequisiteChecks.Pre
 import com.huanghuang.rsintegration.magic.model.MagicResourceKind;
 import com.huanghuang.rsintegration.mods.IModIntegration;
 import com.huanghuang.rsintegration.mods.common.RitualCandidateWarnings;
+import com.huanghuang.rsintegration.mods.goety.magic.GoetySoulRefill;
 import com.huanghuang.rsintegration.mods.goety.magic.GoetySoulTotemCrafting;
 import com.huanghuang.rsintegration.mods.goety.magic.SoulPlanWarnings;
 import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
@@ -97,6 +98,8 @@ public final class GoetyRSModule implements IModIntegration {
     @Override
     public void initCommon() {
         GoetySoulTotemCrafting.register();
+        MinecraftForge.EVENT_BUS.addListener(GoetySoulRefill::onPlayerLoggedOut);
+        MinecraftForge.EVENT_BUS.addListener(GoetySoulRefill::onServerStopped);
         ModPlanningHooks.registerMachineHook(ModIds.GOETY, new ModPlanningHooks.MachinePlanningHook() {
             @Override
             public MachineCandidateView firstReadyMachine(ServerPlayer player, Recipe<?> recipe,

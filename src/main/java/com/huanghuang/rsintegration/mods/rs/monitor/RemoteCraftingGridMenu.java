@@ -10,12 +10,13 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.MenuType;
 
 import javax.annotation.Nullable;
+import java.util.function.Supplier;
 
 /** 服务端持有真实终端和原生参数监听，客户端使用不依赖区块的视图。 */
 public final class RemoteCraftingGridMenu extends GridContainerMenu {
-    private static volatile java.util.function.Supplier<MenuType<?>> menuTypeSupplier = () -> null;
+    private static volatile Supplier<MenuType<?>> menuTypeSupplier = () -> null;
 
-    static void registerMenuType(java.util.function.Supplier<MenuType<?>> supplier) {
+    static void registerMenuType(Supplier<MenuType<?>> supplier) {
         if (supplier != null) menuTypeSupplier = supplier;
     }
 

@@ -14,6 +14,7 @@ import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 /**
  * 合成控制中心多页签（计划列表 / 计划详情 / 机器管理 / 执行监控）的客户端导航路由器。
@@ -43,7 +44,7 @@ public final class CraftWorkspaceNavigation {
     private static volatile BiConsumer<Screen, Component> plansMonitorNotice = (s, m) -> {};
 
     private static volatile BiFunction<Screen, PlanScreenHost, Screen> machinesScreenFactory;
-    private static volatile java.util.function.Supplier<Screen> guiMachinesScreenFactory;
+    private static volatile Supplier<Screen> guiMachinesScreenFactory;
     private static volatile Predicate<Screen> machinesScreenCheck = s -> false;
 
     private static volatile Runnable openHudPreferences = () -> {};
@@ -66,7 +67,7 @@ public final class CraftWorkspaceNavigation {
     }
 
     public static void registerMachines(BiFunction<Screen, PlanScreenHost, Screen> factory,
-                                        java.util.function.Supplier<Screen> guiOnlyFactory,
+                                        Supplier<Screen> guiOnlyFactory,
                                         Predicate<Screen> screenCheck) {
         machinesScreenFactory = factory;
         guiMachinesScreenFactory = guiOnlyFactory;

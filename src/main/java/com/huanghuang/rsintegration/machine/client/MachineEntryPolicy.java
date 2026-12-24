@@ -2,6 +2,10 @@ package com.huanghuang.rsintegration.machine.client;
 
 import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
 import com.huanghuang.rsintegration.network.binding.model.BindingInfo;
+import com.huanghuang.rsintegration.machine.client.data.BindingCache;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 /** 侧栏机器入口是否可直接打开或操作。 */
 public final class MachineEntryPolicy {
@@ -10,16 +14,16 @@ public final class MachineEntryPolicy {
     }
 
     public static void registerFilter() {
-        com.huanghuang.rsintegration.machine.client.data.BindingCache.registerSelectabilityFilter(
+        BindingCache.registerSelectabilityFilter(
                 MachineEntryPolicy::isSelectable);
     }
 
     private MachineEntryPolicy() {}
 
-    public static java.util.List<BindingInfo> selectableMachines() {
-        var cache = com.huanghuang.rsintegration.machine.client.data.BindingCache.getInstance();
-        if (cache.getMachineCount() == 0) return java.util.Collections.emptyList();
-        var list = new java.util.ArrayList<>(cache.getAll());
+    public static List<BindingInfo> selectableMachines() {
+        var cache = BindingCache.getInstance();
+        if (cache.getMachineCount() == 0) return Collections.emptyList();
+        var list = new ArrayList<>(cache.getAll());
         list.removeIf(info -> !isSelectable(info));
         return list;
     }

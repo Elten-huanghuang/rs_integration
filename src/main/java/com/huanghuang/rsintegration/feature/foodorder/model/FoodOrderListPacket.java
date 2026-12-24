@@ -15,6 +15,7 @@ import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
+import com.huanghuang.rsintegration.network.packet.ClientPacketBridge;
 
 /** 服务端下发的点餐列表。 */
 public final class FoodOrderListPacket {
@@ -144,7 +145,7 @@ public final class FoodOrderListPacket {
     public static void handle(FoodOrderListPacket packet,
                               Supplier<NetworkEvent.Context> context) {
         context.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> com.huanghuang.rsintegration.network.packet.ClientPacketBridge.dispatch(packet)));
+                () -> () -> ClientPacketBridge.dispatch(packet)));
         context.get().setPacketHandled(true);
     }
 

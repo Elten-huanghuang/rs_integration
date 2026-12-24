@@ -9,6 +9,7 @@ import net.minecraftforge.network.NetworkEvent;
 
 import java.util.UUID;
 import java.util.function.Supplier;
+import com.huanghuang.rsintegration.network.packet.ClientPacketBridge;
 
 /** 摘要通过客户端专用分发器进入缓存，不在服务器注册阶段链接屏幕类型。 */
 public record UnifiedDiskTooltipResponsePacket(UUID world, UUID disk, UnifiedDiskSummary summary, UnifiedDiskFailure failure) {
@@ -42,7 +43,7 @@ public record UnifiedDiskTooltipResponsePacket(UUID world, UUID disk, UnifiedDis
     public static void handle(UnifiedDiskTooltipResponsePacket packet, Supplier<NetworkEvent.Context> supplier) {
         NetworkEvent.Context context = supplier.get();
         context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> com.huanghuang.rsintegration.network.packet.ClientPacketBridge.dispatch(packet)));
+                () -> () -> ClientPacketBridge.dispatch(packet)));
         context.setPacketHandled(true);
     }
 }

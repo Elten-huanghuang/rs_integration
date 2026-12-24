@@ -43,15 +43,18 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.stream.Stream;
+import java.util.UUID;
+import java.util.function.Consumer;
+import javax.annotation.Nullable;
 
 import static com.huanghuang.rsintegration.crafting.progress.client.FailureWorkspace.label;
 
 /** 只读失败诊断报告页：沿用统一工业终端外框与主题，导出文件始终由玩家手动触发。 */
 public final class CraftFailureScreen extends ControlCenterScreen {
-    @javax.annotation.Nullable
-    public static Screen create(@javax.annotation.Nullable Screen parent,
-                                @javax.annotation.Nullable java.util.UUID id,
-                                @javax.annotation.Nullable Runnable onCloseAction) {
+    @Nullable
+    public static Screen create(@Nullable Screen parent,
+                                @Nullable UUID id,
+                                @Nullable Runnable onCloseAction) {
         if (id == null) return null;
         CraftFailureHistory.Entry entry = CraftProgressTracker.failure(id);
         return entry == null ? null : new CraftFailureScreen(parent, entry, onCloseAction,
@@ -64,7 +67,7 @@ public final class CraftFailureScreen extends ControlCenterScreen {
 
     private final Screen parent;
     private final Runnable onCloseAction;
-    private final java.util.function.Consumer<java.util.UUID> onDismissAction;
+    private final Consumer<UUID> onDismissAction;
     private final CraftProgressSnapshot snapshot;
     private final ItemStack target;
     private final StorageReference network;
@@ -95,7 +98,7 @@ public final class CraftFailureScreen extends ControlCenterScreen {
     }
 
     public CraftFailureScreen(Screen parent, CraftFailureHistory.Entry entry, Runnable onCloseAction,
-                              java.util.function.Consumer<java.util.UUID> onDismissAction) {
+                              Consumer<UUID> onDismissAction) {
         super(Component.translatable("rsi.diagnostic.title"));
         this.parent = parent;
         this.onCloseAction = onCloseAction;

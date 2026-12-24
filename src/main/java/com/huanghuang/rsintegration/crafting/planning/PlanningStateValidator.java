@@ -42,6 +42,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
+import com.huanghuang.rsintegration.crafting.graph.InitialMaterialPlan;
 
 /** 在服务端线程校验缓存和后台规划的结果。 */
 public final class PlanningStateValidator {
@@ -129,7 +130,7 @@ public final class PlanningStateValidator {
                 return rejectState(snapshot, true, "unresolved-plan", "resolved", "unresolved");
             }
             if (quotedGraph != null) return revalidateInitialSupply(player, snapshot, endpoint, quotedGraph);
-            var shortage = com.huanghuang.rsintegration.crafting.graph.InitialMaterialPlan.describeKnownInitialShortage(
+            var shortage = InitialMaterialPlan.describeKnownInitialShortage(
                     player, endpoint, graph, snapshot.preferences().materialSources());
             if (shortage.isEmpty()) return ExecutionState.CURRENT;
             LOGGER.debug("[RSI-PlanValidation] 初始库存不足 recipe={} player={} {}",

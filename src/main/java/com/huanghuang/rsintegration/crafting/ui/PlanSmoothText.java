@@ -31,6 +31,7 @@ import java.awt.image.DataBufferInt;
 import java.util.BitSet;
 import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
+import com.huanghuang.rsintegration.config.PlanUiConfig;
 
 /** 预览字形沿用原版字宽，使选区、裁剪、点击和光标位置与文字一致。遇到不支持的样式或字体时，整段交给游戏绘制。 */
 public final class PlanSmoothText {
@@ -49,7 +50,7 @@ public final class PlanSmoothText {
 
     /** 客户端初始化时异步准备字形，渲染线程无需等待字体扫描。 */
     public static synchronized void warmUp() {
-        if (started || !com.huanghuang.rsintegration.config.PlanUiConfig.smoothPreviewFont()) return;
+        if (started || !PlanUiConfig.smoothPreviewFont()) return;
         started = true;
         startup = CompletableFuture.supplyAsync(() -> Raster.create());
     }

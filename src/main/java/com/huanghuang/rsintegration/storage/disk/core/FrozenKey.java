@@ -25,6 +25,7 @@ import java.util.Arrays;
 import java.util.Objects;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import java.util.concurrent.ConcurrentHashMap;
 
 /** 身份签名和可恢复载荷分离；索引不持有调用方的可变 Stack。 */
 public final class FrozenKey {
@@ -95,8 +96,8 @@ public final class FrozenKey {
                 && !payload.contains("ForgeCaps");
     }
 
-    private static final java.util.concurrent.ConcurrentHashMap<Object, String> RESOURCE_ID_CACHE =
-            new java.util.concurrent.ConcurrentHashMap<>(512);
+    private static final ConcurrentHashMap<Object, String> RESOURCE_ID_CACHE =
+            new ConcurrentHashMap<>(512);
 
     private static String resourceIdString(Kind kind, Object type) {
         String cached = RESOURCE_ID_CACHE.get(type);

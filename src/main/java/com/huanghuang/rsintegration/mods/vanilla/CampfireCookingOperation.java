@@ -11,6 +11,7 @@ import net.minecraft.world.level.block.entity.CampfireBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import javax.annotation.Nullable;
+import java.util.List;
 
 /** 只接管一次任务投料；原版负责烹饪和清空槽位。 */
 public final class CampfireCookingOperation {
@@ -47,7 +48,7 @@ public final class CampfireCookingOperation {
 
     public static OutputContract outputContract(ItemStack result) {
         if (result == null || result.isEmpty()) return OutputContract.none();
-        return new OutputContract(java.util.List.of(new OutputContract.Port(
+        return new OutputContract(List.of(new OutputContract.Port(
                 "vanilla:primary", null, result, result.getCount(),
                 OutputContract.Kind.PRIMARY, OutputContract.Source.WORLD)));
     }

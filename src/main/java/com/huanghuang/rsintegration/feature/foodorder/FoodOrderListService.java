@@ -39,6 +39,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import com.huanghuang.rsintegration.core.RsiItems;
+import java.util.function.Predicate;
 
 /**
  * 点餐列表构建器。
@@ -61,14 +63,14 @@ public final class FoodOrderListService {
 
     private FoodOrderListService() {}
 
-    static volatile java.util.function.Predicate<ServerPlayer> holdingOverride;
+    static volatile Predicate<ServerPlayer> holdingOverride;
 
     public static boolean holding(ServerPlayer player) {
         if (player == null) return false;
         var override = holdingOverride;
         if (override != null) return override.test(player);
-        if (!com.huanghuang.rsintegration.core.RsiItems.ORDER_TERMINAL.isPresent()) return false;
-        var item = com.huanghuang.rsintegration.core.RsiItems.ORDER_TERMINAL.get();
+        if (!RsiItems.ORDER_TERMINAL.isPresent()) return false;
+        var item = RsiItems.ORDER_TERMINAL.get();
         return player.getMainHandItem().is(item) || player.getOffhandItem().is(item);
     }
 

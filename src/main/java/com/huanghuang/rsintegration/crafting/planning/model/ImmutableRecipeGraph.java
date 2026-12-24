@@ -17,6 +17,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.AbstractMap;
+import java.util.AbstractSet;
+import java.util.Iterator;
 
 /** 只包含冻结值，后台线程可以安全遍历。 */
 public final class ImmutableRecipeGraph {
@@ -127,7 +130,7 @@ public final class ImmutableRecipeGraph {
         return new ImmutableRecipeGraph(new ReorderedOutputMap(this.recipesByOutput, immutableOverrides), this);
     }
 
-    private static final class ReorderedOutputMap extends java.util.AbstractMap<MaterialRef, List<RecipeNode>> {
+    private static final class ReorderedOutputMap extends AbstractMap<MaterialRef, List<RecipeNode>> {
         private final Map<MaterialRef, List<RecipeNode>> base;
         private final Map<MaterialRef, List<RecipeNode>> overrides;
 
@@ -147,11 +150,11 @@ public final class ImmutableRecipeGraph {
         @Override public Set<MaterialRef> keySet() { return base.keySet(); }
 
         @Override public Set<Entry<MaterialRef, List<RecipeNode>>> entrySet() {
-            return new java.util.AbstractSet<>() {
+            return new AbstractSet<>() {
                 @Override public int size() { return base.size(); }
-                @Override public java.util.Iterator<Entry<MaterialRef, List<RecipeNode>>> iterator() {
+                @Override public Iterator<Entry<MaterialRef, List<RecipeNode>>> iterator() {
                     var it = base.entrySet().iterator();
-                    return new java.util.Iterator<>() {
+                    return new Iterator<>() {
                         @Override public boolean hasNext() { return it.hasNext(); }
                         @Override public Entry<MaterialRef, List<RecipeNode>> next() {
                             Entry<MaterialRef, List<RecipeNode>> e = it.next();

@@ -28,6 +28,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.BiPredicate;
 
 @OnlyIn(Dist.CLIENT)
 public final class PlanResponseClientPacketHandler {
@@ -171,10 +173,10 @@ public final class PlanResponseClientPacketHandler {
         return descriptionItemIds.get(descriptionId);
     }
 
-    private static final java.util.List<java.util.function.BiPredicate<PlanResponse, Long>> PLAN_INTERCEPTORS =
-            new java.util.concurrent.CopyOnWriteArrayList<>();
+    private static final List<BiPredicate<PlanResponse, Long>> PLAN_INTERCEPTORS =
+            new CopyOnWriteArrayList<>();
 
-    public static void registerPlanInterceptor(java.util.function.BiPredicate<PlanResponse, Long> interceptor) {
+    public static void registerPlanInterceptor(BiPredicate<PlanResponse, Long> interceptor) {
         if (interceptor != null && !PLAN_INTERCEPTORS.contains(interceptor)) PLAN_INTERCEPTORS.add(interceptor);
     }
 

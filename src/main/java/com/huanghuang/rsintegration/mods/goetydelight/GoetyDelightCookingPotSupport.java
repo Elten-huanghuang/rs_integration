@@ -15,6 +15,7 @@ import net.minecraftforge.items.wrapper.RecipeWrapper;
 import javax.annotation.Nullable;
 import java.lang.reflect.Method;
 import java.util.List;
+import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
 
 /** 诅咒金属锅和神灵金属锅的配方判定与库存访问。 */
 public final class GoetyDelightCookingPotSupport {
@@ -35,8 +36,8 @@ public final class GoetyDelightCookingPotSupport {
     }
 
     public static void registerBindingHook() {
-        com.huanghuang.rsintegration.network.binding.AltarBindingRegistry.registerRecipeMachineStateRule(
-                new com.huanghuang.rsintegration.network.binding.AltarBindingRegistry.RecipeMachineStateRule() {
+        AltarBindingRegistry.registerRecipeMachineStateRule(
+                new AltarBindingRegistry.RecipeMachineStateRule() {
                     @Override public boolean requiresLiveState(Recipe<?> recipe) {
                         return isNecroticRecipe(recipe);
                     }

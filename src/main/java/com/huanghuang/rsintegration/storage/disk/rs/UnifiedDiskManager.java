@@ -33,6 +33,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.stream.Stream;
+import javax.annotation.Nullable;
 
 /** 每服务器一个管理器；只有一份冻结快照在后台保存，队列不会无限增长。 */
 public final class UnifiedDiskManager implements UnifiedDiskHost {
@@ -58,7 +59,7 @@ public final class UnifiedDiskManager implements UnifiedDiskHost {
     }
 
     @Override
-    @javax.annotation.Nullable
+    @Nullable
     public UnifiedDiskCore core(UUID id) {
         Entry e = entry(id);
         return e == null ? null : e.core;

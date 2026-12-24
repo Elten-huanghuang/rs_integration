@@ -11,11 +11,12 @@ import net.minecraft.world.item.crafting.Recipe;
 
 import javax.annotation.Nullable;
 import java.util.List;
+import java.util.function.Predicate;
 
 public final class FluidContainerRecipeHandler implements ModRecipeHandler {
-    private static volatile java.util.function.Predicate<FluidContainerRecipe> validator = r -> true;
+    private static volatile Predicate<FluidContainerRecipe> validator = r -> true;
 
-    static void registerValidator(java.util.function.Predicate<FluidContainerRecipe> check) {
+    static void registerValidator(Predicate<FluidContainerRecipe> check) {
         if (check != null) validator = check;
     }
 

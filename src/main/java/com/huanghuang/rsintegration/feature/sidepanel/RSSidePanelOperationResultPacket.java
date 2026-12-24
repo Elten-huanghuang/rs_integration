@@ -7,6 +7,11 @@ import net.minecraftforge.network.NetworkEvent;
 
 import java.util.UUID;
 import java.util.function.Supplier;
+import com.huanghuang.rsintegration.network.packet.ClientPacketBridge;
+import com.huanghuang.rsintegration.network.packet.NetworkHandler;
+import javax.annotation.Nullable;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraftforge.network.PacketDistributor;
 
 /** 服务端对一次已受理侧栏操作的回执。 */
 public final class RSSidePanelOperationResultPacket {
@@ -49,10 +54,10 @@ public final class RSSidePanelOperationResultPacket {
         buf.writeEnum(errorCode);
     }
 
-    static void send(net.minecraft.server.level.ServerPlayer player, long operationId,
-                     boolean success, @javax.annotation.Nullable UUID stackId, int actualCount, ErrorCode errorCode) {
-        com.huanghuang.rsintegration.network.packet.NetworkHandler.CHANNEL.send(
-                net.minecraftforge.network.PacketDistributor.PLAYER.with(() -> player),
+    static void send(ServerPlayer player, long operationId,
+                     boolean success, @Nullable UUID stackId, int actualCount, ErrorCode errorCode) {
+        NetworkHandler.CHANNEL.send(
+                PacketDistributor.PLAYER.with(() -> player),
                 new RSSidePanelOperationResultPacket(operationId, success, stackId, actualCount, errorCode));
     }
 
@@ -74,7 +79,7 @@ public final class RSSidePanelOperationResultPacket {
                        Supplier<NetworkEvent.Context> contextSupplier) {
         NetworkEvent.Context context = contextSupplier.get();
         context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> com.huanghuang.rsintegration.network.packet.ClientPacketBridge.dispatch(packet)));
+                () -> () -> ClientPacketBridge.dispatch(packet)));
         context.setPacketHandled(true);
     }
 }

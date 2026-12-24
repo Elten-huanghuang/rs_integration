@@ -13,6 +13,7 @@ import org.apache.logging.log4j.Logger;
 
 import javax.annotation.Nullable;
 import java.util.UUID;
+import com.huanghuang.rsintegration.storage.transfer.PlayerUtils;
 
 /** 将流体退款封装为正常物品；离线或背包满时保底暂存。 */
 public final class CraftFluidRecovery {
@@ -23,7 +24,7 @@ public final class CraftFluidRecovery {
     }
 
     public static void registerDeliveryHook() {
-        com.huanghuang.rsintegration.storage.transfer.PlayerUtils.registerFluidTokenRetainer(CraftFluidRecovery::retainToEndpoint);
+        PlayerUtils.registerFluidTokenRetainer(CraftFluidRecovery::retainToEndpoint);
     }
 
     private CraftFluidRecovery() { }

@@ -16,6 +16,7 @@ import net.minecraft.network.chat.Component;
 
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.Locale;
 
 /** 固定深色轮盘，圆心展示候选主题，悬停不改变外圈的对比度。 */
 public final class CraftingThemeWheel {
@@ -42,7 +43,7 @@ public final class CraftingThemeWheel {
     }
 
     static Component themeName(CraftingUiTheme theme) {
-        return Component.translatable("config.rs_integration.crafting_theme." + theme.name().toLowerCase(java.util.Locale.ROOT));
+        return Component.translatable("config.rs_integration.crafting_theme." + theme.name().toLowerCase(Locale.ROOT));
     }
 
     public record Layout(int x, int y, int radiusX, int radiusY, int cardWidth, int cardHeight) {

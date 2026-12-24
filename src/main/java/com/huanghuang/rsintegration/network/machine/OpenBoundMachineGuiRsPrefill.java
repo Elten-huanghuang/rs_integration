@@ -4,6 +4,7 @@ import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.api.ISmithingRecipeAccessor;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
+import com.huanghuang.rsintegration.crafting.batch.CraftExecutionPolicy;
 import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
 import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftStorageEndpoints;
 import com.huanghuang.rsintegration.mods.vanilla.BrickFurnaceCompat;
@@ -196,7 +197,7 @@ public final class OpenBoundMachineGuiRsPrefill {
         INetwork network = RSIntegrationNetwork.resolveNetworkFromPlayer(player);
         if (network == null) return;
 
-        if (recipe.getClass().getSimpleName().equals("ApplyModifierRecipe")) {
+        if (CraftExecutionPolicy.isFaApplyModifier(recipe)) {
             prefillFaApplyModifier(player, recipe, network, menu, baseItem);
             return;
         }

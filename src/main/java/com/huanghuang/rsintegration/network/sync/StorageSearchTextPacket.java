@@ -12,6 +12,7 @@ import java.util.Optional;
 import net.minecraftforge.network.NetworkDirection;
 
 import java.util.function.Supplier;
+import com.huanghuang.rsintegration.network.packet.ClientPacketBridge;
 
 /** Server-to-client search update for an active RS or BD storage terminal. */
 public record StorageSearchTextPacket(int containerId, String text) {
@@ -34,7 +35,7 @@ public record StorageSearchTextPacket(int containerId, String text) {
                               Supplier<NetworkEvent.Context> contextSupplier) {
         NetworkEvent.Context context = contextSupplier.get();
         context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> com.huanghuang.rsintegration.network.packet.ClientPacketBridge.dispatch(packet)));
+                () -> () -> ClientPacketBridge.dispatch(packet)));
         context.setPacketHandled(true);
     }
 

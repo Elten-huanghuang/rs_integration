@@ -23,6 +23,9 @@ import org.apache.logging.log4j.Logger;
 
 import java.util.List;
 import java.util.UUID;
+import java.util.function.BiConsumer;
+import java.util.function.Function;
+import net.minecraft.world.entity.player.Player;
 
 /** 固定 ITEM provider 作为原版槽位入口，另一个 Fluid 视图在挂载时补齐。 */
 public final class UnifiedDiskItem extends Item implements IStorageDiskProvider {
@@ -33,18 +36,18 @@ public final class UnifiedDiskItem extends Item implements IStorageDiskProvider 
 
     private static final Logger LOGGER = LogManager.getLogger(UnifiedDiskItem.class);
     private static volatile DiskInitializer diskInitializer = (item, stack, level, owner) -> false;
-    private static volatile java.util.function.BiConsumer<ServerLevel, ServerPlayer> initRequester = (l, p) -> {};
-    private static volatile java.util.function.Function<ItemStack, UnifiedDiskTooltip.View> tooltipViewProvider = s -> null;
+    private static volatile BiConsumer<ServerLevel, ServerPlayer> initRequester = (l, p) -> {};
+    private static volatile Function<ItemStack, UnifiedDiskTooltip.View> tooltipViewProvider = s -> null;
 
     public static void registerDiskInitializer(DiskInitializer initializer) {
         if (initializer != null) diskInitializer = initializer;
     }
 
-    public static void registerInitRequester(java.util.function.BiConsumer<ServerLevel, ServerPlayer> requester) {
+    public static void registerInitRequester(BiConsumer<ServerLevel, ServerPlayer> requester) {
         if (requester != null) initRequester = requester;
     }
 
-    public static void registerTooltipViewProvider(java.util.function.Function<ItemStack, UnifiedDiskTooltip.View> provider) {
+    public static void registerTooltipViewProvider(Function<ItemStack, UnifiedDiskTooltip.View> provider) {
         if (provider != null) tooltipViewProvider = provider;
     }
 
@@ -53,7 +56,7 @@ public final class UnifiedDiskItem extends Item implements IStorageDiskProvider 
                 && stack.getTag().getInt("Format") == 1 && world.equals(item.worldId(stack)) && disk.equals(item.getId(stack));
     }
 
-    public static boolean visible(net.minecraft.world.entity.player.Player player, UUID world, UUID disk) {
+    public static boolean visible(Player player, UUID world, UUID disk) {
         if (matches(player.containerMenu.getCarried(), world, disk)) return true;
         for (var slot : player.containerMenu.slots) if (matches(slot.getItem(), world, disk)) return true;
         for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {

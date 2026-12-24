@@ -42,6 +42,7 @@ import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Consumer;
+import com.huanghuang.rsintegration.crafting.runtime.AsyncCraftChain;
 
 /** 主线程冻结补料上下文，沿用应用层的有界纯规划队列。 */
 public final class SupplementalPlanningCoordinator implements SupplementalPlanningPort {
@@ -52,7 +53,7 @@ public final class SupplementalPlanningCoordinator implements SupplementalPlanni
     private SupplementalPlanningCoordinator() {}
 
     public static void installRuntimePorts() {
-        com.huanghuang.rsintegration.crafting.runtime.AsyncCraftChain.installSupplementalPlanning(INSTANCE);
+        AsyncCraftChain.installSupplementalPlanning(INSTANCE);
     }
 
     @Override

@@ -17,6 +17,7 @@ import net.minecraftforge.network.NetworkDirection;
 import javax.annotation.Nullable;
 import java.util.List;
 import java.util.UUID;
+import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
 
 /** 原生监控菜单的网络范围。进度仍走本人的既有全量/增量通道。 */
 public final class RsMonitorServer {
@@ -25,7 +26,7 @@ public final class RsMonitorServer {
     }
 
     public static void registerMenuExtractor() {
-        com.huanghuang.rsintegration.network.RSIntegrationNetwork.registerMenuNetworkExtractor(
+        RSIntegrationNetwork.registerMenuNetworkExtractor(
                 menu -> menu instanceof CraftingMonitorContainerMenu monitor ? network(monitor) : null);
     }
 
@@ -95,7 +96,7 @@ public final class RsMonitorServer {
         return noNativeTasks ? chains.get(0) : null;
     }
 
-    public static void cancel(ServerPlayer player, int containerId, java.util.UUID session, java.util.UUID craftId) {
+    public static void cancel(ServerPlayer player, int containerId, UUID session, UUID craftId) {
         if (!(player.containerMenu instanceof CraftingMonitorContainerMenu menu)
                 || menu.containerId != containerId
                 || !(menu instanceof MonitorMenuAccess access)) return;

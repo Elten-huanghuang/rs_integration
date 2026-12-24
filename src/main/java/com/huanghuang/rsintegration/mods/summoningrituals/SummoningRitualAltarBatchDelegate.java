@@ -33,6 +33,8 @@ import net.minecraftforge.items.IItemHandler;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.util.*;
+import java.util.function.IntFunction;
+import java.util.function.IntPredicate;
 
 /** Terminal delegate that prepares Summoning Rituals altar inventory via {@link ForgeCapabilities#ITEM_HANDLER}. */
 public final class SummoningRitualAltarBatchDelegate extends AbstractBatchDelegate {
@@ -340,8 +342,8 @@ public final class SummoningRitualAltarBatchDelegate extends AbstractBatchDelega
     }
 
     private static void deductExisting(IItemHandler handler, int catSlot, int count,
-                                       java.util.function.IntFunction<Ingredient> ingAt,
-                                       java.util.function.IntPredicate skipAt, long[] remaining) {
+                                       IntFunction<Ingredient> ingAt,
+                                       IntPredicate skipAt, long[] remaining) {
         for (int slot = 0; slot < catSlot; slot++) {
             ItemStack ex = SummoningRitualInventoryOps.stackInSlot(handler, slot);
             if (ex.isEmpty()) continue;

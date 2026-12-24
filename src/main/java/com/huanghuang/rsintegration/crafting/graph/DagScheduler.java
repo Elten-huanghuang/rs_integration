@@ -13,6 +13,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import java.util.Arrays;
 
 /** 服务端执行器使用的 DAG 节点状态。 */
 public final class DagScheduler {
@@ -107,7 +108,7 @@ public final class DagScheduler {
         int basePos = order.size();
         order.addAll(graph.topologicalOrder());
         if (stateByPos.length < order.size()) {
-            stateByPos = java.util.Arrays.copyOf(stateByPos, order.size());
+            stateByPos = Arrays.copyOf(stateByPos, order.size());
         }
         int pos = basePos;
         for (NodeId nodeId : graph.topologicalOrder()) {

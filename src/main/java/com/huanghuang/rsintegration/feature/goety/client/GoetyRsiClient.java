@@ -10,13 +10,14 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.MenuScreens;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
+import com.huanghuang.rsintegration.network.packet.ClientPacketBridge;
 
 public final class GoetyRsiClient {
     private GoetyRsiClient() {}
 
     @SubscribeEvent
     public static void setup(FMLClientSetupEvent event) {
-        com.huanghuang.rsintegration.network.packet.ClientPacketBridge.bind(
+        ClientPacketBridge.bind(
                 BrewNetwork.State.class, GoetyRsiClient::accept);
         event.enqueueWork(() -> MenuScreens.register(
                 GoetyRsiMenus.WITCH_CAULDRON.get(), WitchCauldronScreen::new));

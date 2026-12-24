@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.mods.tetra.client;
 
 import javax.annotation.Nullable;
 import net.minecraft.network.chat.Component;
+import com.huanghuang.rsintegration.util.Reflect;
 
 public record TetraMaterialSortData(
         String category,
@@ -37,7 +38,7 @@ public record TetraMaterialSortData(
 
     @Nullable
     private static Object readField(@Nullable Object target, String fieldName) {
-        return target == null ? null : com.huanghuang.rsintegration.util.Reflect.getField(target, fieldName).orElse(null);
+        return target == null ? null : Reflect.getField(target, fieldName).orElse(null);
     }
 
     public String categoryLabel() {

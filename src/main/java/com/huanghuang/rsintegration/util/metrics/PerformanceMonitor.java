@@ -7,6 +7,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicLongArray;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.Map;
+import java.util.function.Supplier;
 
 /**
  * Lightweight performance instrumentation.
@@ -123,9 +124,9 @@ public final class PerformanceMonitor {
         }
     }
 
-    private static volatile java.util.function.Supplier<String> executionMetricsSummary = () -> "graph=0";
+    private static volatile Supplier<String> executionMetricsSummary = () -> "graph=0";
 
-    public static void registerExecutionMetricsSummary(java.util.function.Supplier<String> supplier) {
+    public static void registerExecutionMetricsSummary(Supplier<String> supplier) {
         if (supplier != null) executionMetricsSummary = supplier;
     }
 

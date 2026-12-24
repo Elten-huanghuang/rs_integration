@@ -8,6 +8,7 @@ import com.huanghuang.rsintegration.network.machine.OpenBoundMachineGuiPacket;
 import com.huanghuang.rsintegration.network.machine.UnbindMachinePacket;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import net.minecraftforge.fml.ModList;
+import com.huanghuang.rsintegration.network.machine.RSBindingSyncRequestPacket;
 
 /** 机器快捷操作的统一发包出口；RS 与 Beyond Dimensions 共用同一套协议。 */
 final class MachineActionTransport {
@@ -39,9 +40,9 @@ final class MachineActionTransport {
 
     static void collect(BindingInfo info, boolean toNetwork) {
         if (info.bindingBookId() == null || info.endpointId() == null) {
-            if (net.minecraftforge.fml.ModList.get().isLoaded("refinedstorage")
-                    || net.minecraftforge.fml.ModList.get().isLoaded("beyonddimensions")) {
-                NetworkHandler.CHANNEL.sendToServer(new com.huanghuang.rsintegration.network.machine.RSBindingSyncRequestPacket());
+            if (ModList.get().isLoaded("refinedstorage")
+                    || ModList.get().isLoaded("beyonddimensions")) {
+                NetworkHandler.CHANNEL.sendToServer(new RSBindingSyncRequestPacket());
             }
             return;
         }

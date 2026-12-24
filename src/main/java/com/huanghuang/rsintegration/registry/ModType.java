@@ -8,6 +8,7 @@ import net.minecraft.world.item.crafting.SmithingTrimRecipe;
 import javax.annotation.Nullable;
 import java.util.*;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /**
@@ -29,6 +30,8 @@ public final class ModType {
     private static final Map<String, Function<Recipe<?>, ModType>> RECIPE_CLASSIFIERS =
             Collections.synchronizedMap(new LinkedHashMap<>());
     private static final Map<String, Function<String, ModType>> CLASS_NAME_CLASSIFIERS =
+            Collections.synchronizedMap(new LinkedHashMap<>());
+    private static final Map<String, Predicate<Recipe<?>>> RECIPE_EXCLUSIONS =
             Collections.synchronizedMap(new LinkedHashMap<>());
     private static volatile Supplier<? extends List<? extends String>> customGuiModsSupplier = List::of;
 
@@ -171,6 +174,13 @@ public final class ModType {
         CLASS_NAME_CLASSIFIERS.put(key, classifier);
     }
 
+    /** 注册配方排除规则：命中的配方跳过前缀归类，返回 null。 */
+    public static void registerRecipeExclusion(String key, Predicate<Recipe<?>> predicate) {
+        Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(predicate, "predicate");
+        RECIPE_EXCLUSIONS.put(key, predicate);
+    }
+
     public static void setCustomGuiModsSupplier(Supplier<? extends List<? extends String>> supplier) {
         customGuiModsSupplier = supplier == null ? List::of : supplier;
     }
@@ -271,8 +281,16 @@ public final class ModType {
                 }
             }
         }
+        synchronized (RECIPE_EXCLUSIONS) {
+            for (Predicate<Recipe<?>> exclusion : RECIPE_EXCLUSIONS.values()) {
+                try {
+                    if (exclusion.test(recipe)) return null;
+                } catch (RuntimeException e) {
+                    RsiCore.LOGGER.warn("Unable to evaluate recipe exclusion {}", recipe.getId(), e);
+                }
+            }
+        }
         String cn = recipe.getClass().getName();
-        if (cn.endsWith("ApplyModifierRecipe")) return null;
         if (recipe instanceof SmithingTransformRecipe
                 || recipe instanceof SmithingTrimRecipe) {
             return byId("smithing");

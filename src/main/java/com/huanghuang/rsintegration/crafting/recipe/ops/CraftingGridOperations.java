@@ -22,6 +22,7 @@ import javax.annotation.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraftforge.common.crafting.StrictNBTIngredient;
 
 /** 按实际投入或配方模板重建工作台，用于组装产物和获取余物。 */
 public final class CraftingGridOperations {
@@ -42,7 +43,7 @@ public final class CraftingGridOperations {
 
     public static Ingredient ingredientOf(ItemStack stack, boolean strictNbt) {
         if (strictNbt && stack.hasTag()) {
-            return net.minecraftforge.common.crafting.StrictNBTIngredient.of(stack.copy());
+            return StrictNBTIngredient.of(stack.copy());
         }
         if (stack.hasTag()) {
             return Ingredient.of(new ItemStack(stack.getItem()));
