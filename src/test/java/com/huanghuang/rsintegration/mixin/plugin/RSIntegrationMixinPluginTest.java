@@ -1,9 +1,13 @@
 package com.huanghuang.rsintegration.mixin.plugin;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import org.junit.jupiter.api.Test;
 
 import java.net.URL;
 import java.net.URLClassLoader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -50,6 +54,83 @@ class RSIntegrationMixinPluginTest {
         var mixin = "com.huanghuang.rsintegration.mixin.jei.FluidContainerRecipeGuiLogicMixin";
         assertTrue(plugin.shouldApplyMixin("mezz.jei.gui.recipes.RecipeGuiLogic", mixin));
         assertFalse(plugin.shouldApplyMixin("mezz.jei.gui.recipes.RecipesGui", mixin));
+    }
+
+    @Test
+    void allRegisteredOptionalModMixinsHaveMatchingRules() throws Exception {
+        List<Path> configs = List.of(
+                Path.of("src/main/resources/rs_integration.mixins.json"),
+                Path.of("src/main/resources/rs_integration.craftflow_compat.mixins.json"));
+        List<String> uncovered = new ArrayList<>();
+        for (Path config : configs) {
+            JsonObject json = JsonParser.parseString(Files.readString(config, StandardCharsets.UTF_8))
+                    .getAsJsonObject();
+            String pkg = json.get("package").getAsString();
+            for (String section : List.of("mixins", "client", "server")) {
+                if (!json.has(section)) continue;
+                for (JsonElement entry : json.getAsJsonArray(section)) {
+                    String full = pkg + "." + entry.getAsString();
+                    if (full.contains(".minecraft.") || full.contains(".core.")) continue;
+                    if (!RSIntegrationMixinPlugin.hasMatchingRule(full)) {
+                        uncovered.add(full);
+                    }
+                }
+            }
+        }
+        assertEquals(List.of(), uncovered, "以下可选模组 Mixin 缺少防护规则");
+    }
+
+    @Test
+    void specializedRefinedStorageRulesAreNotShadowedByWildcard() {
+        var plugin = new RSIntegrationMixinPlugin();
+        String base = "com.huanghuang.rsintegration.mixin.refinedstorage.";
+        // 目标类不含期望字段时必须由特化规则拦截，不能被宽泛 .refinedstorage. 规则放行。
+        assertFalse(plugin.shouldApplyMixin(getClass().getName(), base + "CraftingTaskAccessor"));
+        assertFalse(plugin.shouldApplyMixin(getClass().getName(), base + "GridTransferMessageAccessor"));
+        assertTrue(plugin.shouldApplyMixin(
+                "com.refinedmods.refinedstorage.network.grid.GridTransferMessage",
+                base + "GridTransferMessageAccessor"));
+        // yzzzfix 避让规则与 RS+JEI 联动规则同样需要校验目标类存在。
+        assertFalse(plugin.shouldApplyMixin("missing.Target", base + "CraftingGridBehaviorMixin"));
+        assertFalse(plugin.shouldApplyMixin("missing.Target", base + "IngredientTrackerMixin"));
+        assertFalse(plugin.shouldApplyMixin("missing.Target", base + "UnifiedGridIngredientTrackerMixin"));
+        assertFalse(plugin.shouldApplyMixin("missing.Target", base + "GridRecipeTransferSmithingMixin"));
+        assertTrue(plugin.shouldApplyMixin(
+                "com.refinedmods.refinedstorage.apiimpl.network.grid.CraftingGridBehavior",
+                base + "CraftingGridBehaviorMixin"));
+        assertTrue(plugin.shouldApplyMixin(
+                "com.refinedmods.refinedstorage.integration.jei.IngredientTracker",
+                base + "IngredientTrackerMixin"));
+        assertTrue(plugin.shouldApplyMixin(
+                "com.refinedmods.refinedstorage.integration.jei.IngredientTracker",
+                base + "UnifiedGridIngredientTrackerMixin"));
+        assertTrue(plugin.shouldApplyMixin(
+                "com.refinedmods.refinedstorage.integration.jei.GridRecipeTransferHandler",
+                base + "GridRecipeTransferSmithingMixin"));
+    }
+
+    @Test
+    void newlyProtectedOptionalMixinsRejectMissingTargets() {
+        var plugin = new RSIntegrationMixinPlugin();
+        String base = "com.huanghuang.rsintegration.mixin.";
+        for (String rel : List.of(
+                "wizardterracurios.BuffItemMixin",
+                "enigmaticaddons.AvariceRingMixin",
+                "enigmaticlegacy.SuperpositionHandlerMixin",
+                "enigmaticlegacy.AddonEventHandlerMixin",
+                "malum.AbstractSpiritListMalumRecipeMixin",
+                "malum.TouchOfDarknessHandlerMixin",
+                "malum.VoidConduitBlockEntityMixin",
+                "sophisticatedbackpacks.InventoryInteractionHelperMixin",
+                "reliquary.PyromancerStaffMixin",
+                "moonstone.NineSwordBooksMixin",
+                "yuusha.YuushaNineSwordBooksMixin",
+                "jei.AlchemistCauldronRecipeCategoryMixin",
+                "jei.RecipeBookmarkMixin",
+                "distantworlds.DistantWorldsItemHelperMixin",
+                "majruszsdifficulty.MajruszTreasureBagItemEntityMixin")) {
+            assertFalse(plugin.shouldApplyMixin("missing.Target", base + rel), rel);
+        }
     }
 
     @Test

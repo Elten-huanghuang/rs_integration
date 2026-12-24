@@ -100,11 +100,13 @@ public final class RSIntegrationMixinPlugin implements IMixinConfigPlugin {
             contains(".craftflow.", (t, m) -> allPresent(t, "com.ybm.craftflow.CraftFlow")),
             ends(".ironsspellbooks.SpellConfigManagerMixin", (t, m) -> hasMethod(t, "buildConfigManager", "(Ljava/util/Map;Z)Z")
                     && hasMethod("io.redspace.ironsspellbooks.api.spells.AbstractSpell", "resetRarityWeights", "()V")),
-            containsAny((t, m) -> hasResonanceBackend(), "malum.TouchOfDarknessHandlerMixin", "malum.VoidConduitBlockEntityMixin"),
+            containsAny((t, m) -> isClassPresent(t) && hasResonanceBackend(), "malum.TouchOfDarknessHandlerMixin", "malum.VoidConduitBlockEntityMixin"),
             ends(".malum.SpiritAltarParticleEffectsMixin", (t, m) -> isClassPresent(t) && hasMethod(t, "passiveSpiritAltarParticles")),
             ends(".malum.AltarCraftingHelperMixin", (t, m) -> hasMethods(t,
                     "capturePedestals:(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;)Ljava/util/List;",
                     "capturePedestals:(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;III)Ljava/util/List;")),
+            ends(".malum.AbstractSpiritListMalumRecipeMixin", (t, m) -> hasMethod(t, "doSpiritsMatch")
+                    && isClassPresent("com.sammy.malum.common.recipe.SpiritInfusionRecipe")),
             ends(".malum.SpiritCrucibleOutputMixin", (t, m) -> hasField(t, "recipe", "Lcom/sammy/malum/common/recipe/SpiritFocusingRecipe;")
                     && countEntitySpawns(t, "craft", "()V", "net/minecraft/world/level/Level", "addFreshEntity", "m_7967_", 2)),
             ends(".eidolon.BrazierOutputMixin", (t, m) -> hasMethod(t, "startBurning")),
@@ -121,11 +123,29 @@ public final class RSIntegrationMixinPlugin implements IMixinConfigPlugin {
             contains("farmandcharm.NativeRecipeBookWidgetMixin", (t, m) -> allPresent(t, "net.satisfy.farm_and_charm.client.recipebook.CookingPotRecipeBook")),
             contains("farmandcharm.NativeRecipeBookScreenMixin", (t, m) -> isClassPresent(t) && hasMethod(t, "m_88315_")),
             containsAny((t, m) -> isClassPresent(t) && hasMethod(t, "m_7856_"), "farmandcharm.CookingPotGuiMixin", "farmandcharm.RoasterGuiMixin"),
-            contains(".refinedstorage.", (t, m) -> isClassPresent(RS_NETWORK) && isClassPresent(t)),
             new Rule(RSIntegrationMixinPlugin::isYzzzOwnedRefinedStorageMixin, (t, m) -> {
                 String simple = m.substring(m.lastIndexOf('.') + 1);
-                return !isClassPresent("me.realseek.yzzzfix.mixin.refinedstorage." + simple);
+                boolean jeiReady = !m.endsWith(".refinedstorage.IngredientTrackerMixin")
+                        || isClassPresent("mezz.jei.api.gui.ingredient.IRecipeSlotView");
+                return jeiReady && isClassPresent(RS_NETWORK) && isClassPresent(t)
+                        && !isClassPresent("me.realseek.yzzzfix.mixin.refinedstorage." + simple);
             }),
+            endsAny((t, m) -> allPresent(RS_NETWORK, t, "mezz.jei.api.gui.ingredient.IRecipeSlotView"),
+                    ".refinedstorage.UnifiedGridIngredientTrackerMixin",
+                    ".refinedstorage.GridRecipeTransferSmithingMixin"),
+            ends(".refinedstorage.CraftingTaskAccessor", (t, m) -> allPresent(
+                    "com.refinedmods.refinedstorage.apiimpl.autocrafting.CraftingManager",
+                    "dev.ftb.mods.ftbquests.quest.ServerQuestFile", "dev.ftb.mods.ftbquests.quest.TeamData")
+                    && hasField(t, "network")),
+            containsAny((t, m) -> allPresent(
+                    "com.refinedmods.refinedstorage.apiimpl.autocrafting.CraftingManager",
+                    "dev.ftb.mods.ftbquests.quest.ServerQuestFile", "dev.ftb.mods.ftbquests.quest.TeamData")
+                    && isClassPresent(t),
+                    "refinedstorage.CraftingManagerMixin", "refinedstorage.CraftingTaskMixin",
+                    "refinedstorage.ItemGridHandlerMixin"),
+            ends(".refinedstorage.GridTransferMessageAccessor", (t, m) -> isClassPresent(RS_NETWORK)
+                    && hasField(t, "recipe")),
+            contains(".refinedstorage.", (t, m) -> isClassPresent(RS_NETWORK) && isClassPresent(t)),
             contains("goetydelight.BlockFinderCompatMixin", (t, m) -> allPresent("com.Polarice3.Goety.utils.BlockFinder", "net.v_black_cat.goetydelight.effect.ModEffects")),
             contains("goety.DarkAltarSoulSourceMixin", (t, m) -> isClassPresent(t) && hasMethod(t, "checkCage")),
             contains("goety.CursedCageSoulSourceMixin", (t, m) -> isClassPresent(t) && hasMethods(t, "getSouls", "decreaseSouls")),
@@ -135,6 +155,7 @@ public final class RSIntegrationMixinPlugin implements IMixinConfigPlugin {
             contains("goety.SEImpSoulGainMixin", (t, m) -> isClassPresent("com.Polarice3.Goety.common.capabilities.soulenergy.SEImp") && hasField(t, "soulEnergy") && hasMethod(t, "increaseSE")),
             containsAny((t, m) -> isClassPresent(t) && hasMethod(t, "findCandlesticks"), "goety.NecroBrazierVirtualCandleMixin", "goety.BrewCauldronVirtualCandleMixin"),
             contains("distantworlds.LithumCoreUpdateTickProcedureMixin", (t, m) -> isClassPresent("net.mcreator.distantworlds.procedures.LithumCoreUpdateTickProcedure")),
+            ends(".distantworlds.DistantWorldsItemHelperMixin", (t, m) -> isClassPresent("net.mcreator.distantworlds.block.LithumCoreBlock") && isClassPresent(t)),
             contains("apotheosis.EnchLibraryScreenMixin", (t, m) -> isClassPresent("dev.shadowsoffire.apotheosis.ench.library.EnchLibraryScreen") && hasField(t, "filter")),
             contains("apotheosis.ReforgingMenuRestockMixin", (t, m) -> isClassPresent("dev.shadowsoffire.apotheosis.adventure.affix.reforging.ReforgingMenu") && hasMethod(t, "m_6199_")),
             contains("placebo.PlaceboContainerMenuMixin", (t, m) -> isClassPresent("dev.shadowsoffire.placebo.menu.PlaceboContainerMenu") && hasField(t, "level")),
@@ -142,7 +163,7 @@ public final class RSIntegrationMixinPlugin implements IMixinConfigPlugin {
             contains("crockpot.CrockPotMenuMixin", (t, m) -> hasField(t, "blockEntity")),
             contains("ironfurnaces.BlockIronFurnaceTileBaseMixin", (t, m) -> isClassPresent("ironfurnaces.tileentity.furnaces.BlockIronFurnaceTileBase")),
             contains("itemcollectors.CollectorBlockEntityMixin", (t, m) -> isClassPresent("com.supermartijn642.itemcollectors.CollectorBlockEntity") && hasMethods(t, "update", "getAffectedArea")),
-            containsAny((t, m) -> allPresent(RS_NETWORK, "com.refinedmods.refinedstorage.api.util.Action"), "sophisticatedbackpacks.InventoryInteractionHelperMixin", "reliquary.PyromancerStaffMixin"),
+            containsAny((t, m) -> allPresent(t, RS_NETWORK, "com.refinedmods.refinedstorage.api.util.Action"), "sophisticatedbackpacks.InventoryInteractionHelperMixin", "reliquary.PyromancerStaffMixin"),
             contains("forbidden.ClibanoMainBlockEntityAccessor", (t, m) -> isClassPresent("com.stal111.forbidden_arcanus.common.block.entity.clibano.ClibanoMainBlockEntity") && hasMethod(t, "getBurnDuration")),
             contains("wizardsreborn.accessor.ArcaneWorkbenchBlockEntityAccessor", (t, m) -> isClassPresent("mod.maxbogomol.wizards_reborn.common.block.arcane_workbench.ArcaneWorkbenchBlockEntity")
                     && hasFields(t, "itemHandler", "itemOutputHandler", "startCraft", "wissenInCraft", "wissen") && hasMethod(t, "wissenWandFunction")),
@@ -171,9 +192,6 @@ public final class RSIntegrationMixinPlugin implements IMixinConfigPlugin {
             ends(".touhoulittlemaid.PersonalityVowExistenceMixin", (t, m) -> hasResonanceBackend()
                     && hasMethods(t, "stackContains:(Lnet/minecraft/world/item/ItemStack;Ljava/lang/String;)Z",
                     "foundInOnlinePlayer:(Lnet/minecraft/server/MinecraftServer;Ljava/lang/String;)Z")),
-            containsAny((t, m) -> allPresent("com.refinedmods.refinedstorage.apiimpl.autocrafting.CraftingManager",
-                    "dev.ftb.mods.ftbquests.quest.ServerQuestFile", "dev.ftb.mods.ftbquests.quest.TeamData"),
-                    "CraftingManagerMixin", "CraftingTaskMixin", "CraftingTaskAccessor", "ItemGridHandlerMixin"),
             contains("InventoryHelperExternalItemMixin", (t, m) -> hasMethod(t, "runPickupOnPickupResponseUpgrades")),
             contains("PlayerInventoryProviderMixin", (t, m) -> hasMethod(t, "runOnBackpacks")),
             contains("ftbquests.SubmitTaskMessageMixin", (t, m) -> isClassPresent("dev.ftb.mods.ftbquests.net.SubmitTaskMessage") && hasMethod(t, "handle")),
@@ -189,16 +207,17 @@ public final class RSIntegrationMixinPlugin implements IMixinConfigPlugin {
             contains("ftbquests.OtherButtonsPanelTopMixin", (t, m) -> allPresent("dev.ftb.mods.ftbquests.client.gui.quests.OtherButtonsPanelTop", "dev.ftb.mods.ftblibrary.icon.Icons") && hasMethod(t, "addWidgets")),
             contains("ftbquests.ClearRepeatCooldownMessageMixin", (t, m) -> isClassPresent("dev.ftb.mods.ftbquests.net.ClearRepeatCooldownMessage") && hasMethod(t, "lambda$handle$0")),
             contains("namelesstrinkets", (t, m) -> isClassPresent("com.cozary.nameless_trinkets.items.trinkets.SuperMagnet") && hasMethod(t, "curioTick")),
-            contains("YuushaNineSwordBooks", (t, m) -> isClassPresent("mods.flammpfeil.slashblade.item.ItemSlashBlade")),
+            contains("YuushaNineSwordBooks", (t, m) -> allPresent(t, "mods.flammpfeil.slashblade.item.ItemSlashBlade")),
             contains("slashblade.RecipeManagerMixin", (t, m) -> isClassPresent("mods.flammpfeil.slashblade.recipe.SlashBladeSmithingRecipe$Serializer")),
-            contains("slashblade.SlashBladeTEISRGridMixin", (t, m) -> isClassPresent("mods.flammpfeil.slashblade.client.renderer.SlashBladeTEISR") && hasMethods(t, "renderBlade", "renderIcon")),
-            contains("slashblade.BladeRenderStateGridMixin", (t, m) -> isClassPresent("mods.flammpfeil.slashblade.client.renderer.util.BladeRenderState") && hasMethod(t, "renderOverrided")),
-            contains("AddonEventHandler", (t, m) -> isClassPresent("com.aizistral.enigmaticlegacy.handlers.SuperpositionHandler")),
+            contains("AddonEventHandler", (t, m) -> allPresent(t, "com.aizistral.enigmaticlegacy.handlers.SuperpositionHandler")),
+            ends(".enigmaticlegacy.SuperpositionHandlerMixin", (t, m) -> hasResonanceBackend() && hasMethod(t, "hasItem")),
+            ends(".enigmaticaddons.AvariceRingMixin", (t, m) -> hasResonanceBackend() && hasMethod(t, "getDamageBoost")),
             contains("enigmaticaddons.ArtificialFlowerMixin", (t, m) -> isClassPresent("auviotre.enigmatic.addon.handlers.SuperAddonHandler")
                     && hasMethod(t, "onEffectApply") && hasMethod("auviotre.enigmatic.addon.handlers.SuperAddonHandler", "getAllItem")),
             ends(".enigmaticaddons.RevivalLeafMixin", (t, m) -> isClassPresent("auviotre.enigmatic.addon.contents.items.RevivalLeaf")
                     && hasMethods(t, "curioTick", "handleFlight")),
-            contains("moonstone.NineSwordBooks", (t, m) -> isClassPresent("top.theillusivec4.curios.api.SlotContext")),
+            ends(".wizardterracurios.BuffItemMixin", (t, m) -> hasResonanceBackend() && isClassPresent(t)),
+            contains("moonstone.NineSwordBooks", (t, m) -> allPresent(t, "top.theillusivec4.curios.api.SlotContext")),
             contains("terraequipment.AutoPotionTickerMixin", (t, m) -> allPresent("com.inolia_zaicek.terra_equipment.util.AutoPotionTicker",
                     "com.inolia_zaicek.terra_equipment.item.EffectPotionItem", "com.inolia_zaicek.terra_equipment.config.TEConfig") && hasMethod(t, "onPlayerTick")),
             contains("sophisticatedbackpacks.StorageContainerMenuBaseMixin", (t, m) -> hasMethod(t, "getOpenContainer")),
@@ -220,6 +239,10 @@ public final class RSIntegrationMixinPlugin implements IMixinConfigPlugin {
             contains("traderefresh.TradeRefreshTradeLockMixin", (t, m) -> isClassPresent("dev.xkmc.traderefresh.network.RefreshToServer") && hasMethod(t, "handle")),
             contains("jei.GuiIconToggleButtonAccessor", (t, m) -> hasField(t, "button")),
             contains("jei.RecipeGuiLayoutsMixin", (t, m) -> hasField(t, "recipeLayoutsWithButtons")),
+            ends(".jei.AlchemistCauldronRecipeCategoryMixin", (t, m) -> isClassPresent("mezz.jei.api.gui.builder.IRecipeSlotBuilder")
+                    && hasMethod(t, "setRecipe")),
+            ends(".jei.RecipeBookmarkMixin", (t, m) -> isClassPresent("mezz.jei.api.recipe.category.IRecipeCategory")
+                    && hasMethod(t, "create")),
             contains("jei.accessor.RecipesGuiMixin", (t, m) -> hasMethod(t, "updateLayout")),
             contains("jei.FluidContainerRecipeGuiLogicMixin", (t, m) -> hasField(t, "recipeManager", "Lmezz/jei/api/recipe/IRecipeManager;")
                     && hasField(t, "recipeTransferManager", "Lmezz/jei/api/recipe/transfer/IRecipeTransferManager;")
@@ -240,11 +263,8 @@ public final class RSIntegrationMixinPlugin implements IMixinConfigPlugin {
             containsAny((t, m) -> isClassPresent("mezz.jei.gui.search.IElementSearch")
                     && implementsInterface(t, "mezz/jei/gui/search/IElementSearch") && hasMethod(t, "getSearchResults"),
                     "jei.ElementSearchSolCarrotMixin", "jei.ElementSearchLowMemSolCarrotMixin"),
-            contains("jei.IngredientListRendererGridMixin", (t, m) -> isClassPresent("mezz.jei.gui.overlay.IngredientListRenderer") && hasMethod(t, "renderBatch")),
             containsAny((t, m) -> isClassPresent(t) && hasMethod(t, "render"),
                     "jei.IngredientListRendererNetworkOverlayMixin", "jei.IngredientListRendererLegacyNetworkOverlayMixin"),
-            contains("jei.ItemStackRendererGridMixin", (t, m) -> isClassPresent("mezz.jei.library.render.ItemStackRenderer") && hasMethod(t, "render")),
-            contains("refinedstorage.CraftingTaskAccessor", (t, m) -> hasField(t, "network")),
             contains("beyonddimensions.NetMagnetItemMixin", (t, m) -> isClassPresent("com.wintercogs.beyonddimensions.common.item.NetMagnetItem") && hasMethod(t, "workContent")),
             contains("beyonddimensions.DimensionsNetGuiAutoEatMixin", (t, m) -> !isModernBeyondDimensions()
                     && isClassPresent("com.wintercogs.beyonddimensions.client.gui.DimensionsNetGUI")
@@ -261,8 +281,8 @@ public final class RSIntegrationMixinPlugin implements IMixinConfigPlugin {
             contains("beyonddimensions.BdPageSelectionMixin", (t, m) -> isModernBeyondDimensions()
                     && isClassPresent("com.wintercogs.beyonddimensions.client.ui.base.BdPageSelection")
                     && hasMethod(t, "open", "(Ljava/lang/String;)V")),
-            contains("refinedstorage.GridTransferMessageAccessor", (t, m) -> hasField(t, "recipe")),
-            contains("majruszsdifficulty.MajruszItemHelperMixin", (t, m) -> isClassPresent("com.majruszlibrary.item.ItemHelper"))
+            contains("majruszsdifficulty.MajruszItemHelperMixin", (t, m) -> isClassPresent("com.majruszlibrary.item.ItemHelper")),
+            ends(".majruszsdifficulty.MajruszTreasureBagItemEntityMixin", (t, m) -> isClassPresent("com.majruszlibrary.item.ItemHelper") && isClassPresent(t))
     );
 
     private static Rule contains(String fragment, BiPredicate<String, String> allow) {
@@ -305,6 +325,15 @@ public final class RSIntegrationMixinPlugin implements IMixinConfigPlugin {
             }
         }
         return true;
+    }
+
+    static boolean hasMatchingRule(String mixinClassName) {
+        for (Rule rule : RULES) {
+            if (rule.match.test(mixinClassName)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     static boolean isYzzzOwnedRefinedStorageMixin(String mixinClassName) {
