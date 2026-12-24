@@ -20,9 +20,12 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.glfw.GLFW;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.*;
 
@@ -269,6 +272,126 @@ class MachineClientConsolidatedTest {
             assertTrue(MachinePreferenceClient.isBlocked(OVERWORLD, pos, blockKey));
             assertFalse(MachinePreferenceClient.isBlocked(
                     OVERWORLD, pos.offset(1, 0, 0), blockKey));
+        }
+    }
+
+    @Nested
+    class MachineHubPageIconCompatTest {
+        @Test
+        void allPageIconsMatch16x16PixelArtContract() {
+            for (String[] art : List.of(
+                    MachineHubPage.machineIconArt(),
+                    MachineHubPage.backpackIconArt(),
+                    MachineHubPage.monitorIconArt(),
+                    MachineHubPage.autoEatIconArt())) {
+                assertEquals(16, art.length);
+                for (String row : art) {
+                    assertEquals(16, row.length());
+                    assertTrue(row.chars().allMatch(c -> c == '#' || c == '.'));
+                }
+            }
+        }
+
+        @Test
+        void supportsLegacyBd08GetIconContract() throws Exception {
+            ClassLoader loader = MachineHubPageIconCompatTest.class.getClassLoader();
+            MachineHubPage.PageIconStrategy strategy = MachineHubPage.PageIconStrategy.resolve(
+                    loader, FakeLegacyPage.class,
+                    FakePixelIcon.class.getName(),
+                    FakeOrePixelArt.class.getName(),
+                    FakeOreIconKt.class.getName());
+            assertFalse(strategy.isComposable());
+
+            FakeLegacyPage page = (FakeLegacyPage) MachineHubPage.createPageProxy(
+                    loader, FakeLegacyPage.class, strategy, "rsi.machine_hub.page", MachineHubPage.machineIconArt());
+            FakePixelIcon icon = assertInstanceOf(FakePixelIcon.class, page.getIcon());
+            assertArrayEquals(MachineHubPage.machineIconArt(), icon.rows);
+        }
+
+        @Test
+        void supportsModernBd09ComposableIconContract() throws Exception {
+            FakeOreIconKt.reset();
+            ClassLoader loader = MachineHubPageIconCompatTest.class.getClassLoader();
+            MachineHubPage.PageIconStrategy strategy = MachineHubPage.PageIconStrategy.resolve(
+                    loader, FakeModernPage.class,
+                    FakePixelIcon.class.getName(),
+                    FakeOrePixelArt.class.getName(),
+                    FakeOreIconKt.class.getName());
+            assertTrue(strategy.isComposable());
+
+            FakeModernPage page = (FakeModernPage) MachineHubPage.createPageProxy(
+                    loader, FakeModernPage.class, strategy, "rsi.machine_hub.page", MachineHubPage.machineIconArt());
+            Object composer = new Object();
+            page.Icon(composer, 0);
+
+            FakeOrePixelArt rendered = assertInstanceOf(FakeOrePixelArt.class, FakeOreIconKt.lastArt);
+            assertArrayEquals(MachineHubPage.machineIconArt(), rendered.rows);
+            assertNull(FakeOreIconKt.lastModifier);
+            assertEquals(0L, FakeOreIconKt.lastColor);
+            assertNull(FakeOreIconKt.lastShadowColor);
+            assertSame(composer, FakeOreIconKt.lastComposer);
+            assertEquals(0, FakeOreIconKt.lastChanged);
+            assertEquals(0b1110, FakeOreIconKt.lastDefaultMask);
+        }
+
+        public interface FakeLegacyPage {
+            FakePixelIcon getIcon();
+        }
+
+        public interface FakeModernPage {
+            void Icon(Object composer, int changed);
+        }
+
+        public static final class FakePixelIcon {
+            final String[] rows;
+
+            public FakePixelIcon(String... rows) {
+                this.rows = rows;
+            }
+        }
+
+        public static final class FakeOrePixelArt {
+            final String[] rows;
+
+            public FakeOrePixelArt(String... rows) {
+                this.rows = rows;
+            }
+        }
+
+        public static final class FakeOreIconKt {
+            static FakeOrePixelArt lastArt;
+            static Object lastModifier;
+            static long lastColor;
+            static Object lastShadowColor;
+            static Object lastComposer;
+            static int lastChanged;
+            static int lastDefaultMask;
+
+            static void reset() {
+                lastArt = null;
+                lastModifier = null;
+                lastColor = -1L;
+                lastShadowColor = null;
+                lastComposer = null;
+                lastChanged = -1;
+                lastDefaultMask = -1;
+            }
+
+            public static void OreIcon(String unrelated, Object modifier, long color, Object shadow,
+                                       Object composer, int changed, int defaultMask) {
+                throw new AssertionError("不应匹配 String 首参重载");
+            }
+
+            public static void OreIcon(FakeOrePixelArt art, Object modifier, long color, Object shadow,
+                                       Object composer, int changed, int defaultMask) {
+                lastArt = art;
+                lastModifier = modifier;
+                lastColor = color;
+                lastShadowColor = shadow;
+                lastComposer = composer;
+                lastChanged = changed;
+                lastDefaultMask = defaultMask;
+            }
         }
     }
 

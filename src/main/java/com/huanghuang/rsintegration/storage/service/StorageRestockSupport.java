@@ -108,10 +108,18 @@ public final class StorageRestockSupport {
     }
 
     private static boolean isBeyondDimensionsTerminalMenu(ServerPlayer player) {
-        if (player.containerMenu == null) return false;
-        String name = player.containerMenu.getClass().getName();
-        return name.equals("com.wintercogs.beyonddimensions.common.menu.DimensionsCraftMenuTerminal")
-                || name.contains("beyonddimensions.common.menu.DimensionsCraftMenuTerminal");
+        return player.containerMenu != null
+                && isBeyondDimensionsTerminalMenuClass(player.containerMenu.getClass().getName());
+    }
+
+    /** 识别 BD 0.7（DimensionsCraftMenuTerminal）与 0.8/0.9（DimensionsNetMenu / DimensionsNetTerminalMenu）终端菜单。 */
+    public static boolean isBeyondDimensionsTerminalMenuClass(String className) {
+        if (className == null || !className.startsWith("com.wintercogs.beyonddimensions.common.menu.")) {
+            return false;
+        }
+        return className.endsWith("DimensionsCraftMenuTerminal")
+                || className.endsWith("DimensionsNetMenu")
+                || className.endsWith("DimensionsNetTerminalMenu");
     }
 
     private static OptionalInt beyondDimensionsNetworkId(ItemStack stack) {

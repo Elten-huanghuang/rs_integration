@@ -371,6 +371,20 @@ class StorageConsolidatedTest {
         }
 
         @Test
+        void recognizesBeyondDimensionsTerminalMenusAcrossVersions() {
+            assertTrue(StorageRestockSupport.isBeyondDimensionsTerminalMenuClass(
+                    "com.wintercogs.beyonddimensions.common.menu.DimensionsCraftMenuTerminal"));
+            assertTrue(StorageRestockSupport.isBeyondDimensionsTerminalMenuClass(
+                    "com.wintercogs.beyonddimensions.common.menu.DimensionsNetMenu"));
+            assertTrue(StorageRestockSupport.isBeyondDimensionsTerminalMenuClass(
+                    "com.wintercogs.beyonddimensions.common.menu.DimensionsNetTerminalMenu"));
+            assertFalse(StorageRestockSupport.isBeyondDimensionsTerminalMenuClass(
+                    "com.wintercogs.beyonddimensions.common.menu.NetFurnaceMenu"));
+            assertFalse(StorageRestockSupport.isBeyondDimensionsTerminalMenuClass(
+                    "net.minecraft.world.inventory.ChestMenu"));
+        }
+
+        @Test
         void refundUpdatesLastModifiedWithoutFeedingWaitingCraft() throws Exception {
             MinecraftServer server = mock(MinecraftServer.class);
             when(server.isSameThread()).thenReturn(true);

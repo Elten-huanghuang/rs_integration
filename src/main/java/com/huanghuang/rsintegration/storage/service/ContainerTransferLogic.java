@@ -421,6 +421,7 @@ public final class ContainerTransferLogic {
     public static boolean isBeyondDimensionsSelfStorageMenu(String menuClassName) {
         return menuClassName != null && menuClassName.startsWith(BD_STORAGE_MENU_PREFIX)
                 && (menuClassName.endsWith("DimensionsNetMenu")
+                || menuClassName.endsWith("DimensionsNetTerminalMenu")
                 || menuClassName.endsWith("DimensionsCraftMenu")
                 || menuClassName.endsWith("DimensionsCraftMenuTerminal"));
     }
@@ -432,6 +433,7 @@ public final class ContainerTransferLogic {
         }
         // 网络库存菜单由目标对应的自存检查处理。
         return !menuClassName.endsWith("DimensionsNetMenu")
+                && !menuClassName.endsWith("DimensionsNetTerminalMenu")
                 && !menuClassName.endsWith("DimensionsCraftMenu")
                 && !menuClassName.endsWith("DimensionsCraftMenuTerminal");
     }

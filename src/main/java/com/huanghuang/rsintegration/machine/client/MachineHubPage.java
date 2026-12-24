@@ -32,12 +32,22 @@ import org.slf4j.LoggerFactory;
  * 在当前存储界面上开关对应面板。点击拦截在 {@code BdPageSelection#open(String)} 的混入里完成。</p>
  *
  * <p>本类用动态代理实现 {@code BdPage}：0.7 里这些类型根本不存在，直接编译期引用会在
- * 加载类时抛 {@code NoClassDefFoundError}，因此所有 0.8 类型都按名字反射获取。</p>
+ * 加载类时抛 {@code NoClassDefFoundError}，因此所有 0.8+ 类型都按名字反射获取；
+ * 同时按 {@code BdPage} 的实际方法签名兼容 0.8（{@code getIcon() -> BdPixelIcon}）
+ * 与 0.9+（{@code @Composable Icon(Composer, int)} + ComPixel {@code OrePixelArt} / {@code OreIcon}）。</p>
  */
 @OnlyIn(Dist.CLIENT)
 public final class MachineHubPage {
     private static final Logger LOGGER = LoggerFactory.getLogger("rs_integration/bd-pages");
     private static final String MOD_PAGE_PACKAGE = "com.wintercogs.beyonddimensions.api.ui.page.";
+    private static final String LEGACY_ICON_CLASS = "com.wintercogs.beyonddimensions.client.ui.kit.BdPixelIcon";
+    private static final String COMPIXEL_PIXEL_ART_CLASS = "dev.compixel.ui.ore.display.OrePixelArt";
+    private static final String COMPIXEL_ICON_KT_CLASS = "dev.compixel.ui.ore.display.OreIconKt";
+    /**
+     * ComPixel {@code OreIcon(art, modifier, color, shadowColor)} 的默认参数掩码：
+     * 跳过 modifier(bit1)、color(bit2)、shadowColor(bit3)，沿用当前主题的默认内容色与阴影色。
+     */
+    private static final int ORE_ICON_DEFAULT_MASK = 0b1110;
     /**
      * 页签只挂到网络终端菜单上。BdPages 按 {@code menuClass.isInstance(menu)} 过滤，
      * 早先传 {@code AbstractContainerMenu} 会让机器中心出现在主网络切换器、能量/熔炉等所有 BD 界面里。
@@ -246,22 +256,102 @@ public final class MachineHubPage {
         return AUTO_EAT_ICON.clone();
     }
 
+    static String[] monitorIconArt() {
+        return MONITOR_ICON.clone();
+    }
+
     private static void registerPage(PageRegistrationContext ctx, ResourceLocation id, String titleKey, String[] art)
             throws ReflectiveOperationException {
-        Object icon = ctx.iconConstructor().newInstance((Object) art.clone());
-        PageHandler handler = new PageHandler(icon, titleKey);
-        Object page = Proxy.newProxyInstance(ctx.loader(), new Class<?>[] {ctx.pageType()}, handler);
+        Object page = createPageProxy(ctx.loader(), ctx.pageType(), ctx.iconStrategy(), titleKey, art);
         Object placement = ctx.createPlacement();
         ctx.registerMethod().invoke(ctx.registerTarget(), id, ctx.menuType(), page, placement);
         LOGGER.info("[RSI-bd] 已注册超越维度页签 {}", id);
     }
 
-    /** 一次解析四页共用的超越维度 0.8 反射句柄。 */
+    static Object createPageProxy(ClassLoader loader, Class<?> pageType, PageIconStrategy iconStrategy,
+                                  String titleKey, String[] art) throws ReflectiveOperationException {
+        Object icon = iconStrategy.createIcon(art);
+        PageHandler handler = new PageHandler(icon, iconStrategy, titleKey);
+        return Proxy.newProxyInstance(loader, new Class<?>[] {pageType}, handler);
+    }
+
+    /** 屏蔽 BD 0.8（BdPixelIcon）与 0.9+（ComPixel OrePixelArt + OreIcon）的图标接口差异。 */
+    record PageIconStrategy(Constructor<?> iconConstructor, Method composableIconMethod) {
+        static PageIconStrategy resolve(ClassLoader loader, Class<?> pageType)
+                throws ReflectiveOperationException {
+            return resolve(loader, pageType, LEGACY_ICON_CLASS, COMPIXEL_PIXEL_ART_CLASS, COMPIXEL_ICON_KT_CLASS);
+        }
+
+        static PageIconStrategy resolve(ClassLoader loader, Class<?> pageType,
+                                        String legacyIconClass, String pixelArtClass, String iconKtClass)
+                throws ReflectiveOperationException {
+            if (hasComposableIconMethod(pageType)) {
+                Class<?> artType = Class.forName(pixelArtClass, true, loader);
+                Constructor<?> artConstructor = artType.getConstructor(String[].class);
+                Class<?> iconKtType = Class.forName(iconKtClass, true, loader);
+                Method oreIcon = findOreIconMethod(iconKtType, artType);
+                if (oreIcon == null) {
+                    throw new NoSuchMethodException(iconKtClass + "#OreIcon(" + pixelArtClass + ", ...)");
+                }
+                oreIcon.setAccessible(true);
+                return new PageIconStrategy(artConstructor, oreIcon);
+            }
+            Class<?> legacyType = Class.forName(legacyIconClass, true, loader);
+            return new PageIconStrategy(legacyType.getConstructor(String[].class), null);
+        }
+
+        boolean isComposable() {
+            return composableIconMethod != null;
+        }
+
+        Object createIcon(String[] art) throws ReflectiveOperationException {
+            return iconConstructor.newInstance((Object) art.clone());
+        }
+
+        void renderComposableIcon(Object icon, Object composer) throws Throwable {
+            if (composableIconMethod == null || composer == null) return;
+            try {
+                composableIconMethod.invoke(null, icon, null, 0L, null, composer, 0, ORE_ICON_DEFAULT_MASK);
+            } catch (InvocationTargetException error) {
+                throw error.getCause();
+            }
+        }
+
+        private static boolean hasComposableIconMethod(Class<?> pageType) {
+            for (Method method : pageType.getMethods()) {
+                if ("Icon".equals(method.getName())
+                        && method.getParameterCount() == 2
+                        && method.getParameterTypes()[1] == int.class) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static Method findOreIconMethod(Class<?> iconKtType, Class<?> artType) {
+            for (Method method : iconKtType.getMethods()) {
+                String name = method.getName();
+                if (!Modifier.isStatic(method.getModifiers())) continue;
+                if (!"OreIcon".equals(name) && !name.startsWith("OreIcon-")) continue;
+                Class<?>[] params = method.getParameterTypes();
+                if (params.length == 7
+                        && params[0] == artType
+                        && params[2] == long.class
+                        && params[5] == int.class
+                        && params[6] == int.class) {
+                    return method;
+                }
+            }
+            return null;
+        }
+    }
+
+    /** 一次解析四页共用的超越维度 0.8+ 反射句柄。 */
     private record PageRegistrationContext(
             ClassLoader loader,
             Class<?> menuType,
             Class<?> pageType,
-            Constructor<?> iconConstructor,
+            PageIconStrategy iconStrategy,
             Method registerMethod,
             Object registerTarget,
             Method lastMethod,
@@ -271,9 +361,7 @@ public final class MachineHubPage {
                 throws ReflectiveOperationException {
             Class<?> pageType = Class.forName(MOD_PAGE_PACKAGE + "BdPage", true, loader);
             Class<?> pagesType = Class.forName(MOD_PAGE_PACKAGE + "BdPages", true, loader);
-            Class<?> iconType = Class.forName(
-                    "com.wintercogs.beyonddimensions.client.ui.kit.BdPixelIcon", true, loader);
-            Constructor<?> iconConstructor = iconType.getConstructor(String[].class);
+            PageIconStrategy iconStrategy = PageIconStrategy.resolve(loader, pageType);
             Object pagesInstance = instanceOf(pagesType);
             Method register = findMethod(pagesType, "register", 4);
             if (register == null) return null;
@@ -288,7 +376,7 @@ public final class MachineHubPage {
             } catch (ReflectiveOperationException | RuntimeException ignored) {
             }
             return new PageRegistrationContext(
-                    loader, menuType, pageType, iconConstructor, register, registerTarget, last, lastTarget);
+                    loader, menuType, pageType, iconStrategy, register, registerTarget, last, lastTarget);
         }
 
         Object createPlacement() {
@@ -403,10 +491,12 @@ public final class MachineHubPage {
      */
     private static final class PageHandler implements InvocationHandler {
         private final Object icon;
+        private final PageIconStrategy iconStrategy;
         private final String titleKey;
 
-        private PageHandler(Object icon, String titleKey) {
+        private PageHandler(Object icon, PageIconStrategy iconStrategy, String titleKey) {
             this.icon = icon;
+            this.iconStrategy = iconStrategy;
             this.titleKey = titleKey;
         }
 
@@ -415,6 +505,11 @@ public final class MachineHubPage {
             switch (method.getName()) {
                 case "getIcon":
                     return icon;
+                case "Icon":
+                    if (args != null && args.length >= 1) {
+                        iconStrategy.renderComposableIcon(icon, args[0]);
+                    }
+                    return null;
                 case "title":
                     return Component.translatable(titleKey);
                 case "appliesTo":

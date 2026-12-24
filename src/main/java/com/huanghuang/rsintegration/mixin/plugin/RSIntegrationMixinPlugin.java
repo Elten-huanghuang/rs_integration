@@ -265,7 +265,8 @@ public final class RSIntegrationMixinPlugin implements IMixinConfigPlugin {
                     "jei.ElementSearchSolCarrotMixin", "jei.ElementSearchLowMemSolCarrotMixin"),
             containsAny((t, m) -> isClassPresent(t) && hasMethod(t, "render"),
                     "jei.IngredientListRendererNetworkOverlayMixin", "jei.IngredientListRendererLegacyNetworkOverlayMixin"),
-            contains("beyonddimensions.NetMagnetItemMixin", (t, m) -> isClassPresent("com.wintercogs.beyonddimensions.common.item.NetMagnetItem") && hasMethod(t, "workContent")),
+            contains("beyonddimensions.NetMagnetItemMixin", (t, m) -> isClassPresent("com.wintercogs.beyonddimensions.common.item.NetMagnetItem")
+                    && (hasMethod(t, "workContent") || hasMethod(t, "pickUp"))),
             contains("beyonddimensions.DimensionsNetGuiAutoEatMixin", (t, m) -> !isModernBeyondDimensions()
                     && isClassPresent("com.wintercogs.beyonddimensions.client.gui.DimensionsNetGUI")
                     && !hasField(t, "leftButtonSidebar") && (hasMethod(t, "init") || hasMethod(t, "m_7856_"))),

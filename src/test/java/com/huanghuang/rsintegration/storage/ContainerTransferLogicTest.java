@@ -216,6 +216,8 @@ class ContainerTransferLogicTest extends BootstrapTest {
         assertTrue(ContainerTransferLogic.isBeyondDimensionsSelfStorageMenu(
                 "com.wintercogs.beyonddimensions.common.menu.DimensionsNetMenu"));
         assertTrue(ContainerTransferLogic.isBeyondDimensionsSelfStorageMenu(
+                "com.wintercogs.beyonddimensions.common.menu.DimensionsNetTerminalMenu"));
+        assertTrue(ContainerTransferLogic.isBeyondDimensionsSelfStorageMenu(
                 "com.wintercogs.beyonddimensions.common.menu.DimensionsCraftMenuTerminal"));
         assertFalse(ContainerTransferLogic.isBeyondDimensionsSelfStorageMenu(
                 "com.wintercogs.beyonddimensions.common.menu.NetFurnaceMenu"));
@@ -231,6 +233,8 @@ class ContainerTransferLogicTest extends BootstrapTest {
                 "com.wintercogs.beyonddimensions.common.menu.NetMagnetMenu"));
         assertTrue(ContainerTransferLogic.isBeyondDimensionsVirtualMenu(
                 "com.wintercogs.beyonddimensions.common.menu.NetRestockerMenu"));
+        assertFalse(ContainerTransferLogic.isBeyondDimensionsVirtualMenu(
+                "com.wintercogs.beyonddimensions.common.menu.DimensionsNetTerminalMenu"));
         assertFalse(ContainerTransferLogic.isBeyondDimensionsVirtualMenu(
                 "com.wintercogs.beyonddimensions.common.menu.DimensionsCraftMenuTerminal"));
         assertFalse(ContainerTransferLogic.isBeyondDimensionsVirtualMenu(

@@ -6,10 +6,13 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.huanghuang.rsintegration.machine.client.MachineHubPage;
 import com.huanghuang.rsintegration.mixin.plugin.RSIntegrationMixinPlugin;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import org.junit.jupiter.api.Test;
 
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
 import java.util.Set;
@@ -82,6 +85,25 @@ class BeyondDimensionsGuiMixinTest {
         // 新版界面混入只认 0.8 的屏幕类，不能落到旧版类上。
         assertFalse(plugin.shouldApplyMixin(LEGACY_SCREEN,
                 BDStorageScreenAutoEatMixin.class.getName()));
+    }
+
+    @Test
+    void magnetMixinCoversBothLegacyWorkContentAndModernStaticPickUp() {
+        boolean legacyInstanceHook = false;
+        boolean modernStaticHook = false;
+        for (Method method : NetMagnetItemMixin.class.getDeclaredMethods()) {
+            WrapOperation wrap = method.getAnnotation(WrapOperation.class);
+            if (wrap == null) continue;
+            Set<String> targets = Set.of(wrap.method());
+            if (targets.contains("workContent") && !Modifier.isStatic(method.getModifiers())) {
+                legacyInstanceHook = true;
+            }
+            if (targets.contains("pickUp") && Modifier.isStatic(method.getModifiers())) {
+                modernStaticHook = true;
+            }
+        }
+        assertTrue(legacyInstanceHook, "NetMagnetItemMixin 缺少针对 0.7 workContent 的实例包装器");
+        assertTrue(modernStaticHook, "NetMagnetItemMixin 缺少针对 0.8/0.9 静态 pickUp 的静态包装器");
     }
 
     private static Set<String> clientMixins() throws Exception {
