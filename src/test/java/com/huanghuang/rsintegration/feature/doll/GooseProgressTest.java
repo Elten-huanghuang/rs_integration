@@ -1,5 +1,8 @@
 package com.huanghuang.rsintegration.feature.doll;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.huanghuang.rsintegration.ModItems;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
@@ -310,6 +313,31 @@ class GooseProgressTest extends BootstrapTest {
         ClassLoader cl = getClass().getClassLoader();
         assertNotNull(cl.getResourceAsStream("data/rs_integration/recipes/goose_doll.json"));
         assertNotNull(cl.getResourceAsStream("data/rs_integration/advancements/doll/goose/theme_saved.json"));
+    }
+
+    @Test
+    void curiosDependentGooseAdvancementsDeclareCuriosCondition() throws Exception {
+        ClassLoader cl = getClass().getClassLoader();
+        for (String name : new String[]{"worn_24", "worn_100", "self_feed", "kills_10000"}) {
+            String path = "data/rs_integration/advancements/doll/goose/" + name + ".json";
+            try (var stream = cl.getResourceAsStream(path)) {
+                assertNotNull(stream, "缺少进度文件 " + path);
+                JsonObject root = JsonParser.parseReader(
+                        new InputStreamReader(stream, StandardCharsets.UTF_8)).getAsJsonObject();
+                JsonArray conditions = root.getAsJsonArray("conditions");
+                assertNotNull(conditions, path + " 缺少 curios 加载条件");
+                boolean hasCurios = false;
+                for (JsonElement element : conditions) {
+                    JsonObject cond = element.getAsJsonObject();
+                    if ("forge:mod_loaded".equals(cond.get("type").getAsString())
+                            && "curios".equals(cond.get("modid").getAsString())) {
+                        hasCurios = true;
+                        break;
+                    }
+                }
+                assertTrue(hasCurios, path + " 应声明 forge:mod_loaded(curios) 条件以匹配父进度 doll/family");
+            }
+        }
     }
 
     private static CraftingContainer makeGrid(Item center, Item[] outerEight) {

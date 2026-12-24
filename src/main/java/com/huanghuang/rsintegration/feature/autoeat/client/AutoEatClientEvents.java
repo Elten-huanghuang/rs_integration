@@ -94,7 +94,7 @@ public final class AutoEatClientEvents {
         if (!BeyondDimensionsVersion.isModernTerminalUi()) return;
         for (Object listener : screen.children()) {
             if (!(listener instanceof AutoEatButton button)) continue;
-            button.visible = modernControlsOpen;
+            setButtonVisible(button, button.role != Role.MENU && modernControlsOpen);
         }
     }
 
@@ -240,6 +240,7 @@ public final class AutoEatClientEvents {
         }
 
         boolean expanded = isMenuExpanded(screen);
+        boolean secondaryVisible = modern ? modernControlsOpen : expanded;
         // 0.8 的整包已删掉 textures/gui/sprites/widget/，沿用 BD 贴图会画出一片空白，改用纯色底。
         MenuStyle menuStyle = !beyondDimensions ? MenuStyle.RS
                 : BeyondDimensionsVersion.isModernTerminalUi() ? MenuStyle.MODERN : MenuStyle.BEYOND_DIMENSIONS;
@@ -255,7 +256,7 @@ public final class AutoEatClientEvents {
         menuBtn.setMenuStyle(menuStyle);
         if (modern) {
             // 0.8 用页签开关面板，这个图标没有存在的意义，连同旧实例一起收起来。
-            if (existingMenu != null) existingMenu.visible = false;
+            if (existingMenu != null) setButtonVisible(existingMenu, false);
         } else if (existingMenu == null) {
             adder.add(menuBtn);
         } else {
@@ -278,12 +279,12 @@ public final class AutoEatClientEvents {
                 btn -> NetworkHandler.CHANNEL.sendToServer(
                         new AutoEatPacket(ClientState.currentMode, ClientState.selectedItems))
         );
-        setButtonVisible(eatBtn, expanded);
+        setButtonVisible(eatBtn, secondaryVisible);
         if (existingEat == null) adder.add(eatBtn);
         else {
             existingEat.setX(secondaryX);
             existingEat.setY(secondaryY);
-            setButtonVisible(existingEat, expanded);
+            setButtonVisible(existingEat, secondaryVisible);
         }
 
         // Level 2, button 2: Select / Blacklist
@@ -293,14 +294,14 @@ public final class AutoEatClientEvents {
                 Tooltip.create(getSelectTooltip()),
                 btn -> openSelectScreen()
         );
-        setButtonVisible(selectBtn, expanded);
+        setButtonVisible(selectBtn, secondaryVisible);
         if (existingSelect == null) adder.add(selectBtn);
         else {
             existingSelect.setX(secondaryX);
             existingSelect.setY(secondaryY + BUTTON_HEIGHT + BUTTON_GAP);
             existingSelect.setMessage(getSelectLabel());
             existingSelect.setTooltip(Tooltip.create(getSelectTooltip()));
-            setButtonVisible(existingSelect, expanded);
+            setButtonVisible(existingSelect, secondaryVisible);
         }
 
         // Level 2, button 3: Mode switch
@@ -315,13 +316,13 @@ public final class AutoEatClientEvents {
                     selectBtn.setTooltip(Tooltip.create(getSelectTooltip()));
                 }
         );
-        setButtonVisible(modeBtn, expanded);
+        setButtonVisible(modeBtn, secondaryVisible);
         if (existingMode == null) adder.add(modeBtn);
         else {
             existingMode.setX(secondaryX);
             existingMode.setY(secondaryY + (BUTTON_HEIGHT + BUTTON_GAP) * 2);
             existingMode.setMessage(ClientState.currentMode.displayName());
-            setButtonVisible(existingMode, expanded);
+            setButtonVisible(existingMode, secondaryVisible);
         }
 
         // Sync blacklist from server (once per session)
@@ -343,7 +344,9 @@ public final class AutoEatClientEvents {
     /** Returns the bounds of the currently visible auto-eat controls for JEI avoidance. */
     public static List<Rect2i> getGuiExtraAreas(Screen screen) {
         if (screen == null || !isAutoEatEnabled() || !isStorageScreen(screen)) return List.of();
-        if (BeyondDimensionsVersion.isModernTerminalUi() && !modernControlsOpen) return List.of();
+        if (isBeyondDimensionsScreen(screen) && BeyondDimensionsVersion.isModernTerminalUi() && !modernControlsOpen) {
+            return List.of();
+        }
         // 每个按钮单独声明，避免把按钮之间的空隙也让给配方浏览器。
         List<Rect2i> areas = new ArrayList<>();
         for (Object listener : screen.children()) {

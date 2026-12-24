@@ -57,13 +57,15 @@ public final class ModBlocks {
                         .strength(3.0F, 6.0F)
                         .sound(SoundType.METAL)
                         .noOcclusion()
-                        .requiresCorrectToolForDrops()),
+                        .requiresCorrectToolForDrops()
+                        .noLootTable()),
                 () -> createSourceTankBlock(BlockBehaviour.Properties.of()
                         .mapColor(MapColor.COLOR_PURPLE)
                         .strength(3.0F, 6.0F)
                         .sound(SoundType.METAL)
                         .noOcclusion()
-                        .requiresCorrectToolForDrops()));
+                        .requiresCorrectToolForDrops()
+                        .noLootTable()));
         RsiBlocks.init(modBus);
     }
 }

@@ -12,6 +12,10 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.entity.BlockEntityTicker;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.storage.loot.LootParams;
+
+import java.util.List;
 
 /** 共振魔法方块的公共交互层；具体原生能量接口由可选实体实现。 */
 public class ResonantMagicBlock extends Block
@@ -65,6 +69,11 @@ public class ResonantMagicBlock extends Block
         return level.isClientSide ? null : (l, p, s, entity) -> {
             if (entity instanceof ResonantMagicStorage magic) magic.serverTick();
         };
+    }
+
+    @Override
+    public List<ItemStack> getDrops(BlockState state, LootParams.Builder builder) {
+        return ResonantMagicBlockMarker.selfDrop(state, builder);
     }
 
     @Override

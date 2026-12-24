@@ -1,5 +1,8 @@
 {
   "parent": "rs_integration:doll/goose/worn_24",
+  "conditions": [
+    { "type": "forge:mod_loaded", "modid": "curios" }
+  ],
   "display": {
     "icon": {
       "item": "rs_integration:goose_doll",
