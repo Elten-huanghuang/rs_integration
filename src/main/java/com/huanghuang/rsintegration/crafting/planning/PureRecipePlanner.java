@@ -292,6 +292,13 @@ public final class PureRecipePlanner {
                 status = Status.UNRESOLVABLE;
             } else {
                 boolean solved = search.solve(pending, normalizedRoots);
+                if (!solved && search.sourceBudget != null && search.provenShortage == null
+                        && search.preferredCuts > 0 && !search.stepLimitReached) {
+                    // 首选分支被截断且备选均失败。栈已完全回退，沿用剩余总额度和截止时间补搜。
+                    search.retryPreferred = true;
+                    search.preferredCuts = 0;
+                    solved = search.solve(pending, normalizedRoots);
+                }
                 status = solved ? Status.SUCCESS
                         : search.provenShortage != null ? Status.UNRESOLVABLE
                         : search.preferredCuts > 0 ? Status.SEARCH_LIMIT
@@ -314,9 +321,10 @@ public final class PureRecipePlanner {
             case STEP_LIMIT, SEARCH_LIMIT, TIME_LIMIT -> List.of();
         };
         PreviewTrace previewTrace = null;
+        boolean quotedDraft = search.sourceBudget != null && Feasibility.from(status) == Feasibility.UNKNOWN;
         boolean canPreview = sources.isEmpty()
                 ? status == Status.UNRESOLVABLE || status == Status.TIME_LIMIT && search.preferredCuts == 0
-                : status == Status.UNRESOLVABLE && search.sawMissingInputFailure;
+                : quotedDraft || status == Status.UNRESOLVABLE && search.sawMissingInputFailure;
         if (buildPartialPreview && canPreview
                 && !roots.isEmpty() && roots.stream().noneMatch(root -> root.slotBinding() != null)) {
             var diagnosticBudget = new DiagnosticBudget(search.limits.diagnosticMaxOperations());
@@ -330,7 +338,11 @@ public final class PureRecipePlanner {
                     forcedRecipes, preferences, search.limits, search.sourceBudget);
             try {
                 PartialTrace partial = partialBuilder.build(normalizedRoots);
-                if (!partial.missing().isEmpty()
+                if (quotedDraft) {
+                    // 仅用于只读展示。搜索未完成，不能把这条路线的缺口当成整单缺料。
+                    resultSteps = partial.steps();
+                    previewTrace = partial.trace();
+                } else if (!partial.missing().isEmpty()
                         && (!sources.isEmpty() || partialBuilder.usedRestockBoundary
                         || partial.steps().size() >= resultSteps.size())) {
                     missing = previewMissing(partial.missing(), provenMissing);
@@ -341,7 +353,7 @@ public final class PureRecipePlanner {
                 // 可行性已经确定；补充展示轨迹超时也须保留已有求解结果。
             } catch (DiagnosticLimitException ignored) {
                 PartialTrace partial = partialBuilder.snapshot();
-                if (!partial.missing().isEmpty()) {
+                if (!quotedDraft && !partial.missing().isEmpty()) {
                     missing = previewMissing(partial.missing(), provenMissing);
                     resultSteps = partial.steps();
                     previewTrace = partial.trace();
@@ -356,7 +368,7 @@ public final class PureRecipePlanner {
                         : search.deepestFailureReason
                 : FailureReason.NONE;
         CycleTrace cycleTrace = failureReason == FailureReason.CYCLE ? search.deepestCycleTrace : null;
-        MaterialFlow draft = status == Status.SEARCH_LIMIT && search.captureDraft
+        MaterialFlow draft = status == Status.SEARCH_LIMIT && search.captureDraft && previewTrace == null
                 ? search.draftFlow(normalizedRoots) : null;
         return new Result(Feasibility.from(status), resultSteps, missing, resultStock,
                 aggregateMagicCosts(graph, resultSteps), status,
@@ -865,6 +877,7 @@ public final class PureRecipePlanner {
         private StateMap<MaterialRef, Boolean> resolvingState = StateMap.empty();
         private final DeterministicRecipePlanner.CompilationCache compilationCache;
         @Nullable private FrozenMaterialBudget sourceBudget;
+        @Nullable private Map<MaterialRef, Long> proofStock;
         private DeterministicRecipePlanner.Prepared initialPreparation;
         private PersistentTaskQueue<Task> initialTasks;
         private int aggregationWork;
@@ -934,6 +947,7 @@ public final class PureRecipePlanner {
         private int memoHits;
         private SearchFrame preferredBranch;
         private int preferredCuts;
+        private boolean retryPreferred;
         private IngredientRef deepestFailure;
         private IngredientRef provenShortage;
         private TerminalReverseRecipePolicy terminalReverse;
@@ -1017,7 +1031,7 @@ public final class PureRecipePlanner {
         /** 每一帧只保存游标和本分支的撤销点，任务数量不再消耗 Java 调用栈。 */
         private boolean solve(PersistentTaskQueue<Task> pending, List<IngredientRef> roots) {
             ArrayDeque<SearchFrame> frames = new ArrayDeque<>();
-            boolean quantityProofChecked = sourceBudget != null;
+            boolean quantityProofChecked = retryPreferred;
             while (true) {
                 checkBudget();
                 try {
@@ -1052,8 +1066,15 @@ public final class PureRecipePlanner {
                         frames.pop();
                         if (!quantityProofChecked && !frames.isEmpty()) {
                             quantityProofChecked = true;
-                            var missing = PureSupplyProof.findQuantityShortage(graph, initialStock, roots,
-                                    Math.min(maxSearchStates, limits.diagnosticMaxOperations()), this::checkBudget);
+                            // 首次失败后才展开报价上界，直接供齐的请求无需额外扫描整份知识库。
+                            int work = Math.min(maxSearchStates, limits.diagnosticMaxOperations());
+                            var supply = proofStock();
+                            var missing = sourceBudget != null && roots.size() > 1
+                                    ? PureSupplyProof.findMissingRoot(graph, supply, roots, work, this::checkBudget)
+                                    : null;
+                            if (missing == null) {
+                                missing = PureSupplyProof.findQuantityShortage(graph, supply, roots, work, this::checkBudget);
+                            }
                             if (missing != null) {
                                 recordProvenShortage(missing);
                                 return false;
@@ -1079,10 +1100,16 @@ public final class PureRecipePlanner {
             sawMissingInputFailure = true;
         }
 
+        private Map<MaterialRef, Long> proofStock() {
+            if (sourceBudget == null) return initialStock;
+            if (proofStock == null) proofStock = sourceBudget.supplyUpperBound(initialStock, this::checkBudget);
+            return proofStock;
+        }
+
         private boolean proveSplitShortage(List<IngredientRef> roots) {
-            if (splitProofChecked || sourceBudget != null) return false;
+            if (splitProofChecked) return false;
             splitProofChecked = true;
-            var missing = PureSupplyProof.findSplitShortage(graph, initialStock, roots,
+            var missing = PureSupplyProof.findSplitShortage(graph, proofStock(), roots,
                     Math.min(maxSearchStates, limits.diagnosticMaxOperations()), this::checkBudget, terminalReverse);
             if (missing == null) return false;
             recordProvenShortage(missing);
@@ -1187,7 +1214,7 @@ public final class PureRecipePlanner {
             }
 
             private void startPreferredBranch(RecipeNode candidate) {
-                if (producers.size() < 2
+                if (retryPreferred || producers.size() < 2
                         || !candidate.recipeId().equals(preferences.preferredRecipe(wanted))) return;
                 checkPreferredBudget();
                 activePreferredRecipe = candidate;
