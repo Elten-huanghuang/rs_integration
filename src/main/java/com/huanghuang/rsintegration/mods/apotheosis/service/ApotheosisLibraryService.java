@@ -31,6 +31,7 @@ import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.registries.ForgeRegistries;
 import com.huanghuang.rsintegration.storage.StoragePermission;
 import com.huanghuang.rsintegration.storage.service.StorageRestockSupport;
+import com.huanghuang.rsintegration.util.PlayerRateLimiter;
 
 import javax.annotation.Nullable;
 import java.lang.reflect.Field;
@@ -71,7 +72,7 @@ public final class ApotheosisLibraryService {
 
     private static final AtomicLong NEXT_SNAPSHOT_ID = new AtomicLong(1L);
     private static final Map<UUID, Snapshot> SNAPSHOTS = new ConcurrentHashMap<>();
-    private static final Map<UUID, Long> LAST_REQUEST = new ConcurrentHashMap<>();
+    private static final PlayerRateLimiter REQUEST_RATE_LIMITER = new PlayerRateLimiter();
     private static final Set<GlobalPos> ACTIVE_IMPORTS = ConcurrentHashMap.newKeySet();
 
     private ApotheosisLibraryService() {}
@@ -147,12 +148,12 @@ public final class ApotheosisLibraryService {
 
     public static void clearPlayer(UUID playerId) {
         SNAPSHOTS.remove(playerId);
-        LAST_REQUEST.remove(playerId);
+        REQUEST_RATE_LIMITER.remove(playerId);
     }
 
     public static void clearServerState() {
         SNAPSHOTS.clear();
-        LAST_REQUEST.clear();
+        REQUEST_RATE_LIMITER.clear();
         ACTIVE_IMPORTS.clear();
     }
 
@@ -393,10 +394,8 @@ public final class ApotheosisLibraryService {
     }
 
     private static boolean allowRequest(ServerPlayer player) {
-        long now = System.currentTimeMillis();
-        Long previous = LAST_REQUEST.put(player.getUUID(), now);
-        LAST_REQUEST.entrySet().removeIf(entry -> now - entry.getValue() > SNAPSHOT_TTL_MS * 2);
-        return previous == null || now - previous >= REQUEST_COOLDOWN_MS;
+        return !REQUEST_RATE_LIMITER.isRateLimitedByAttempts(
+                player.getUUID(), System.currentTimeMillis(), REQUEST_COOLDOWN_MS);
     }
 
     private static boolean adapterReady() {

@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.feature.foodorder;
 import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderEntry;
 import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderSnapshot;
 
+import com.huanghuang.rsintegration.util.PlayerRateLimiter;
 import com.huanghuang.rsintegration.util.SharedText;
 import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.api.consumer.ConsumerCraftability;
@@ -60,7 +61,7 @@ public final class FoodOrderService {
             new ResourceLocation(RsiCore.MOD_ID, "food_order");
 
     private static final Map<UUID, Job> JOBS = new HashMap<>();
-    private static final Map<UUID, Long> LAST_ORDER = new HashMap<>();
+    private static final PlayerRateLimiter ORDER_RATE_LIMITER = new PlayerRateLimiter();
 
     private FoodOrderService() {}
 
@@ -93,12 +94,10 @@ public final class FoodOrderService {
             return;
         }
         long now = player.serverLevel().getGameTime();
-        Long last = LAST_ORDER.get(player.getUUID());
         int cooldown = Math.max(0, RSIntegrationConfig.FOOD_ORDER_ORDER_COOLDOWN_TICKS.get());
-        if (last != null && now - last < cooldown) {
+        if (ORDER_RATE_LIMITER.isRateLimited(player.getUUID(), now, cooldown)) {
             return;
         }
-        LAST_ORDER.put(player.getUUID(), now);
 
         Optional<RSICraftConsumerApi> maybeApi = RSICraftConsumerApi.get();
         if (maybeApi.isEmpty()) {
@@ -223,7 +222,7 @@ public final class FoodOrderService {
             return;
         }
         Job job = JOBS.remove(player.getUUID());
-        LAST_ORDER.remove(player.getUUID());
+        ORDER_RATE_LIMITER.remove(player.getUUID());
         if (job != null) {
             finish(job, player, RSICraftConsumerApi.get().orElse(null));
         }
@@ -231,7 +230,7 @@ public final class FoodOrderService {
 
     public static void clearPlayer(UUID playerId) {
         Job job = JOBS.remove(playerId);
-        LAST_ORDER.remove(playerId);
+        ORDER_RATE_LIMITER.remove(playerId);
         if (job != null) {
             job.plans.clear();
         }
@@ -239,7 +238,7 @@ public final class FoodOrderService {
 
     public static void clear() {
         JOBS.clear();
-        LAST_ORDER.clear();
+        ORDER_RATE_LIMITER.clear();
     }
 
     private static void start(ServerPlayer player, Job job, RSICraftConsumerApi api) {

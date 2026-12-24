@@ -21,7 +21,6 @@ import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
 import com.huanghuang.rsintegration.crafting.ui.PlanTooltips;
 import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
 import com.huanghuang.rsintegration.registry.ModType;
-import com.huanghuang.rsintegration.util.UIRenderer;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -640,7 +639,7 @@ public final class RecipeCandidatePanel {
         if (planWarnings.isEmpty()) lines.add(new DiagnosticLine("-", Color.DISABLED.value(), 8));
         else for (Component w : planWarnings) {
             String prefix = "· "; int contIndent = font.width(prefix);
-            List<String> wrapped = UIRenderer.wrapLines(font, ChatFormatting.stripFormatting(w.getString()), Math.max(1, width - 8 - contIndent));
+            List<String> wrapped = UiDraw.wrap(font, ChatFormatting.stripFormatting(w.getString()), Math.max(1, width - 8 - contIndent));
             for (int i = 0; i < wrapped.size(); i++) {
                 lines.add(new DiagnosticLine(i == 0 ? prefix + wrapped.get(i) : wrapped.get(i), Color.ERROR.value(), 8 + (i == 0 ? 0 : contIndent)));
             }

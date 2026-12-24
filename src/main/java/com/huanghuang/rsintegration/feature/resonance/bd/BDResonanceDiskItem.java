@@ -3,8 +3,8 @@ package com.huanghuang.rsintegration.feature.resonance.bd;
 import com.huanghuang.rsintegration.util.DiskNameStyle;
 import com.huanghuang.rsintegration.util.DiskTooltipEffects;
 import com.huanghuang.rsintegration.util.RsiChatNotifier;
+import com.huanghuang.rsintegration.util.SpecialItemTooltip;
 import net.minecraft.ChatFormatting;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -93,7 +93,7 @@ public final class BDResonanceDiskItem extends Item {
         UUID diskId = BDResonanceDiskAccess.getDiskId(stack);
         int networkId = BDResonanceDiskAccess.getNetworkId(stack);
 
-        if (!Screen.hasShiftDown()) {
+        if (!SpecialItemTooltip.isShiftDown()) {
             tooltip.add(DiskTooltipEffects.flow("rsi.resonance.bd.tooltip.intro",
                     DiskTooltipEffects.Theme.RESONANCE, DiskTooltipEffects.Tone.MAIN, 0.0F)
                     .copy().withStyle(ChatFormatting.BOLD));

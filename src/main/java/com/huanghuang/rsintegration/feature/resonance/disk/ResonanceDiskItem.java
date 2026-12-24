@@ -2,13 +2,13 @@ package com.huanghuang.rsintegration.feature.resonance.disk;
 
 import com.huanghuang.rsintegration.util.DiskNameStyle;
 import com.huanghuang.rsintegration.util.DiskTooltipEffects;
+import com.huanghuang.rsintegration.util.SpecialItemTooltip;
 import com.huanghuang.rsintegration.util.TextBuilder;
 import com.refinedmods.refinedstorage.api.IRSAPI;
 import com.refinedmods.refinedstorage.api.storage.disk.IStorageDisk;
 import com.refinedmods.refinedstorage.apiimpl.API;
 import com.refinedmods.refinedstorage.apiimpl.storage.ItemStorageType;
 import com.refinedmods.refinedstorage.item.StorageDiskItem;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
@@ -64,7 +64,7 @@ public final class ResonanceDiskItem extends StorageDiskItem {
         }
         tooltip.add(Component.empty());
 
-        if (!Screen.hasShiftDown()) {
+        if (!SpecialItemTooltip.isShiftDown()) {
             tooltip.add(DiskTooltipEffects.flow(
                     "item.rs_integration.resonance_storage_disk.tooltip",
                     DiskTooltipEffects.Theme.RESONANCE, DiskTooltipEffects.Tone.MAIN, 0.0F)

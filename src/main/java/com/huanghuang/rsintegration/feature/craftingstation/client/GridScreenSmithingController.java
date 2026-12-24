@@ -13,6 +13,7 @@ import com.huanghuang.rsintegration.network.craftingstation.CraftingStationModeP
 import com.huanghuang.rsintegration.network.craftingstation.StonecutterRecipeSelectPacket;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.refinedmods.refinedstorage.container.GridContainerMenu;
+import com.huanghuang.rsintegration.client.ui.UiRect;
 import com.huanghuang.rsintegration.client.widget.CreativeSideTab;
 import com.refinedmods.refinedstorage.screen.grid.GridScreen;
 import net.minecraft.client.Minecraft;
@@ -202,7 +203,7 @@ public final class GridScreenSmithingController {
             int stationY = screen.getTopHeight() + screen.getVisibleRows() * 18;
             double localX = mouseX - screen.getGuiLeft();
             double localY = mouseY - screen.getGuiTop();
-            if (inside(localX, localY, ANVIL_NAME_X, stationY + ANVIL_NAME_Y,
+            if (UiRect.contains(localX, localY, ANVIL_NAME_X, stationY + ANVIL_NAME_Y,
                     ANVIL_NAME_WIDTH, ANVIL_NAME_HEIGHT)) {
                 focusAnvilName(access, stationY, localX, localY - stationY);
                 return true;
@@ -219,7 +220,7 @@ public final class GridScreenSmithingController {
                 int relative = index - stonecutterStartIndex;
                 int recipeX = STONECUTTER_RECIPE_X + relative % 4 * 16;
                 int recipeY = stationTop + STONECUTTER_RECIPE_Y + relative / 4 * 18;
-                if (inside(stationX, stationY, recipeX, recipeY, 16, 18)) {
+                if (UiRect.contains(stationX, stationY, recipeX, recipeY, 16, 18)) {
                     stonecutter.selectRecipe(index);
                     NetworkHandler.CHANNEL.sendToServer(new StonecutterRecipeSelectPacket(index));
                     return true;
@@ -242,7 +243,7 @@ public final class GridScreenSmithingController {
         int buttonIndex = 0;
         for (CraftingStationMode candidate : MODE_ORDER) {
             if (!CraftingStationAvailability.isAvailable(candidate)) continue;
-            if (inside(relX, relY, BUTTON_X, y + buttonIndex * step)) {
+            if (UiRect.contains(relX, relY, BUTTON_X, y + buttonIndex * step, BUTTON_SIZE, BUTTON_SIZE)) {
                 mode = candidate;
                 break;
             }
@@ -289,7 +290,7 @@ public final class GridScreenSmithingController {
         int top = screen.getTopHeight() + screen.getVisibleRows() * 18;
         double relativeX = mouseX - screen.getGuiLeft();
         double relativeY = mouseY - screen.getGuiTop();
-        if (!inside(relativeX, relativeY, STONECUTTER_RECIPE_X, top + STONECUTTER_RECIPE_Y, 79, 54)
+        if (!UiRect.contains(relativeX, relativeY, STONECUTTER_RECIPE_X, top + STONECUTTER_RECIPE_Y, 79, 54)
                 || stonecutter.recipes().size() <= 12) {
             return false;
         }
@@ -305,16 +306,9 @@ public final class GridScreenSmithingController {
                                                CraftingStationMode mode, ItemStack icon) {
         if (!CraftingStationAvailability.isAvailable(mode)) return buttonIndex;
         int y = top + buttonIndex * (BUTTON_SIZE + BUTTON_GAP);
-        CreativeSideTab.draw(graphics, BUTTON_X, y, icon, selectedMode == mode, inside(mouseX, mouseY, BUTTON_X, y));
+        CreativeSideTab.draw(graphics, BUTTON_X, y, icon, selectedMode == mode,
+                UiRect.contains(mouseX, mouseY, BUTTON_X, y, BUTTON_SIZE, BUTTON_SIZE));
         return buttonIndex + 1;
-    }
-
-    private static boolean inside(double mouseX, double mouseY, int x, int y) {
-        return inside(mouseX, mouseY, x, y, BUTTON_SIZE, BUTTON_SIZE);
-    }
-
-    private static boolean inside(double mouseX, double mouseY, int x, int y, int width, int height) {
-        return mouseX >= x && mouseX < x + width && mouseY >= y && mouseY < y + height;
     }
 
     private void setAnvilName(AnvilTerminalState state, String name) {
@@ -414,7 +408,7 @@ public final class GridScreenSmithingController {
             int row = relative / 4;
             int buttonY = y + STONECUTTER_RECIPE_Y + row * 18;
             int sourceY = index == stonecutter.selectedRecipeIndex() ? 184
-                    : inside(mouseX, mouseY, x - guiLeft, buttonY - y, 16, 18) ? 202 : 166;
+                    : UiRect.contains(mouseX, mouseY, x - guiLeft, buttonY - y, 16, 18) ? 202 : 166;
             graphics.blit(STONECUTTER_TEXTURE, x, buttonY - 1, 0, sourceY, 16, 18, 256, 256);
             graphics.renderItem(stonecutter.recipes().get(index).getResultItem(
                     Minecraft.getInstance().level.registryAccess()), x, buttonY);

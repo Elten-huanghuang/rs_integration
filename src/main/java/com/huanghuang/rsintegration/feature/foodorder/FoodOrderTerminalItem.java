@@ -2,7 +2,6 @@ package com.huanghuang.rsintegration.feature.foodorder;
 
 import com.huanghuang.rsintegration.util.DiskTooltipEffects;
 import com.huanghuang.rsintegration.util.SpecialItemTooltip;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResultHolder;
@@ -47,6 +46,6 @@ public final class FoodOrderTerminalItem extends Item {
     @Override
     public void appendHoverText(ItemStack stack, @Nullable Level level,
                                 List<Component> tooltip, TooltipFlag flag) {
-        SpecialItemTooltip.appendFood(tooltip, Screen.hasShiftDown());
+        SpecialItemTooltip.appendFood(tooltip, SpecialItemTooltip.isShiftDown());
     }
 }

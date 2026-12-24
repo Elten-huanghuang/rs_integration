@@ -5,10 +5,22 @@ import net.minecraft.network.chat.Component;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.function.BooleanSupplier;
 
-/** 两种终端式物品的主题文字；展开状态由客户端传入，便于独立验证提示内容。 */
+/** 两种终端式物品的主题文字；展开状态由客户端注入或传入，避免公共物品类直接链接客户端 Screen。 */
 public final class SpecialItemTooltip {
+    private static volatile BooleanSupplier shiftDown = () -> false;
+
     private SpecialItemTooltip() {}
+
+    /** 由客户端引导阶段注册 Shift 键检测逻辑，专用服默认返回 false。 */
+    public static void registerShiftDown(BooleanSupplier supplier) {
+        if (supplier != null) shiftDown = supplier;
+    }
+
+    public static boolean isShiftDown() {
+        return shiftDown.getAsBoolean();
+    }
 
     public static void appendExperience(List<Component> tooltip, String modeName, int targetLevel,
                                         boolean mending, boolean expanded) {

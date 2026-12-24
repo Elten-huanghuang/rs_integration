@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.mods.apotheosis.client;
 
 
+import com.huanghuang.rsintegration.client.ui.UiDraw;
 import com.huanghuang.rsintegration.util.PinyinUtil;
 import com.huanghuang.rsintegration.mods.apotheosis.model.ApotheosisLibraryModels.EnchantmentInfo;
 import com.huanghuang.rsintegration.mods.apotheosis.model.ApotheosisLibraryModels.Entry;
@@ -183,7 +184,7 @@ public final class ApotheosisLibraryImportScreen {
         int countWidth = font.width(count);
         int textX = x + 25;
         int available = Math.max(20, right - textX - countWidth - 6);
-        String name = ellipsize(font, title.getString(), available);
+        String name = UiDraw.ellipsize(font, title.getString(), available);
         graphics.drawString(font, name, textX, y + 3,
                 entry.status() == EntryStatus.IMPORTABLE ? 0xFFE2C287 : 0xFF99918B, false);
         graphics.drawString(font, count, right - countWidth - 3, y + 3, 0xFFB8B0A8, false);
@@ -192,7 +193,7 @@ public final class ApotheosisLibraryImportScreen {
                 ? Component.translatable("rsi.apotheosis.library.entry.ready")
                 : Component.translatable("rsi.apotheosis.library.status."
                 + entry.status().name().toLowerCase(Locale.ROOT));
-        graphics.drawString(font, ellipsize(font, detail.getString(), right - textX - 4),
+        graphics.drawString(font, UiDraw.ellipsize(font, detail.getString(), right - textX - 4),
                 textX, y + 14, entry.status() == EntryStatus.IMPORTABLE ? 0xFF78B978 : 0xFFD18A62, false);
     }
 
@@ -311,12 +312,6 @@ public final class ApotheosisLibraryImportScreen {
             case 10 -> "X";
             default -> Integer.toString(level);
         };
-    }
-
-    private static String ellipsize(Font font, String text, int width) {
-        if (font.width(text) <= width) return text;
-        String suffix = "...";
-        return font.plainSubstrByWidth(text, Math.max(0, width - font.width(suffix))) + suffix;
     }
 
     private void updateBounds() {

@@ -4,6 +4,7 @@ import com.huanghuang.rsintegration.client.gui.style.ListScrollBar;
 import com.huanghuang.rsintegration.client.gui.style.ListScrollState;
 import com.huanghuang.rsintegration.client.gui.style.ScrollBarStyle;
 import com.huanghuang.rsintegration.client.ui.UiDraw;
+import com.huanghuang.rsintegration.client.ui.UiTextMatch;
 import com.huanghuang.rsintegration.client.widget.WidgetHighlight;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
@@ -32,7 +33,6 @@ import org.lwjgl.glfw.GLFW;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
 /** Unified RSI PlanSurface searchable mob-model bestiary for the Goose Doll. */
@@ -131,13 +131,12 @@ public final class GooseBookScreen extends GoosePlanScreen {
     }
 
     private void refresh() {
-        String query = search == null ? "" : search.getValue().toLowerCase(Locale.ROOT);
+        String query = search == null ? "" : search.getValue();
+        List<String> terms = UiTextMatch.splitTerms(query);
         filtered = latest.counts().keySet().stream().filter(id -> {
             long count = latest.counts().getOrDefault(id, 0L);
             if (filter == 1 && count == 0 || filter == 2 && count > 0) return false;
-            String name = entityName(id);
-            return query.isEmpty() || id.toString().toLowerCase(Locale.ROOT).contains(query)
-                    || name.toLowerCase(Locale.ROOT).contains(query);
+            return UiTextMatch.matchesAllTerms(terms, id.toString(), entityName(id));
         }).sorted(Comparator.comparing(GooseBookScreen::entityName)).toList();
 
         long collected = 0;

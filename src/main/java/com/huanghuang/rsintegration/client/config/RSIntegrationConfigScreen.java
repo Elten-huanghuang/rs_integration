@@ -5,6 +5,7 @@ import com.huanghuang.rsintegration.client.widget.WidgetHighlight;
 import com.huanghuang.rsintegration.client.ui.CloseToGame;
 import com.huanghuang.rsintegration.client.ui.UiDraw;
 import com.huanghuang.rsintegration.client.ui.UiRect;
+import com.huanghuang.rsintegration.client.ui.UiTextMatch;
 import com.huanghuang.rsintegration.config.ConfigEditorModel;
 import com.huanghuang.rsintegration.config.ConfigEditorModel.ConfigFile;
 import com.huanghuang.rsintegration.config.ConfigEditorModel.Option;
@@ -177,14 +178,14 @@ public final class RSIntegrationConfigScreen extends ConfigCanvas {
     }
 
     private List<Option> visibleEntries() {
-        String filter = query.trim().toLowerCase(Locale.ROOT);
+        List<String> terms = UiTextMatch.splitTerms(query);
         return model.entries().stream()
                 .filter(e -> e.file().equals(selectedFile))
                 .filter(e -> !changedOnly || e.isDirty())
                 .filter(e -> selectedCategory.isEmpty() || e.category().equals(selectedCategory))
-                .filter(e -> filter.isEmpty() || (e.path() + " " + e.displayName() + " "
-                        + selectedFile.categoryName(e.category()) + " " + e.description())
-                        .toLowerCase(Locale.ROOT).contains(filter))
+                .filter(e -> UiTextMatch.matchesAllTerms(terms,
+                        e.path(), e.displayName(),
+                        selectedFile.categoryName(e.category()), e.description()))
                 .toList();
     }
 

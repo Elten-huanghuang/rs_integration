@@ -2,7 +2,6 @@ package com.huanghuang.rsintegration.feature.experience;
 
 import com.huanghuang.rsintegration.util.DiskTooltipEffects;
 import com.huanghuang.rsintegration.util.SpecialItemTooltip;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -66,7 +65,7 @@ public final class ResonantExperienceWandItem extends Item {
                                List<Component> tooltip, TooltipFlag flag) {
         ExperienceWandSettings settings = ExperienceWandSettings.fromStack(stack);
         SpecialItemTooltip.appendExperience(tooltip, settings.mode().name(), settings.targetLevel(),
-                settings.mending(), Screen.hasShiftDown());
+                settings.mending(), SpecialItemTooltip.isShiftDown());
     }
 
     @Override

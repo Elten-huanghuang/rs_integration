@@ -1,20 +1,18 @@
 package com.huanghuang.rsintegration.mods.goety.magic;
 
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
+import com.huanghuang.rsintegration.util.PlayerRateLimiter;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraftforge.fml.ModList;
 
 import java.lang.reflect.Method;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.UUID;
 
 /** 灵魂方舟消耗后的 RS 反向补货入口。 */
 public final class GoetySoulRefill {
     static final long RETRY_COOLDOWN_TICKS = 20L;
 
-    private static final Map<UUID, Long> NEXT_ATTEMPT = new HashMap<>();
+    private static final PlayerRateLimiter REFILL_RATE_LIMITER = new PlayerRateLimiter();
     private static final ThreadLocal<Integer> SUPPRESSION_DEPTH =
             ThreadLocal.withInitial(() -> 0);
     private static final ThreadLocal<Integer> LOSS_BEFORE = new ThreadLocal<>();
@@ -41,10 +39,7 @@ public final class GoetySoulRefill {
         if (ModList.get() == null || !ModList.get().isLoaded("refinedstorage")) return;
 
         long now = player.serverLevel().getGameTime();
-        UUID playerId = player.getUUID();
-        Long nextAttempt = NEXT_ATTEMPT.get(playerId);
-        if (nextAttempt != null && now < nextAttempt) return;
-        NEXT_ATTEMPT.put(playerId, now + RETRY_COOLDOWN_TICKS);
+        if (REFILL_RATE_LIMITER.isRateLimited(player.getUUID(), now, RETRY_COOLDOWN_TICKS)) return;
 
         int requested = refillRequest(
                 GoetyPlayerSoulAccess.souls(player), GoetySoulOverflow.maxArcaSouls(), lostSouls);

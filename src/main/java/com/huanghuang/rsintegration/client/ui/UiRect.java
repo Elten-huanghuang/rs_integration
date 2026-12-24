@@ -9,6 +9,10 @@ public record UiRect(int x, int y, int w, int h) {
     public boolean isEmpty() { return w <= 0 || h <= 0; }
 
     public boolean contains(double mx, double my) {
+        return contains(mx, my, x, y, w, h);
+    }
+
+    public static boolean contains(double mx, double my, int x, int y, int w, int h) {
         return mx >= x && mx < x + w && my >= y && my < y + h;
     }
 

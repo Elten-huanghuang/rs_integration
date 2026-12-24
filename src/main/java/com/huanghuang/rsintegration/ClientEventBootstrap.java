@@ -34,8 +34,10 @@ import com.huanghuang.rsintegration.mods.distantworlds.client.DistantWorldsClien
 import com.huanghuang.rsintegration.mods.rs.monitor.RsMonitorNavigationClient;
 import com.huanghuang.rsintegration.mods.tetra.client.TetraWorkbenchMaterialState;
 import com.huanghuang.rsintegration.util.ModIds;
+import com.huanghuang.rsintegration.util.SpecialItemTooltip;
 import com.huanghuang.rsintegration.storage.disk.UnifiedDiskVisibility;
 import net.minecraft.client.gui.screens.MenuScreens;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
@@ -109,6 +111,7 @@ public final class ClientEventBootstrap {
                 com.huanghuang.rsintegration.feature.foodorder.client.FoodOrderClient::acceptResult);
         com.huanghuang.rsintegration.feature.foodorder.FoodOrderTerminalItem.registerClientOpener(
                 com.huanghuang.rsintegration.feature.foodorder.client.FoodOrderClient::openScreen);
+        SpecialItemTooltip.registerShiftDown(Screen::hasShiftDown);
         com.huanghuang.rsintegration.network.packet.ClientPacketBridge.bind(
                 com.huanghuang.rsintegration.feature.experience.ExperienceWandNetwork.StatePacket.class,
                 com.huanghuang.rsintegration.feature.experience.client.ResonantExperienceWandClient::accept);

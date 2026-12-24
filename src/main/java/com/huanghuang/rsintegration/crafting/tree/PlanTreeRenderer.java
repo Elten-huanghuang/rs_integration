@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.tree;
 
+import com.huanghuang.rsintegration.client.ui.UiDraw;
 import com.huanghuang.rsintegration.client.ui.UiRect;
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
@@ -540,7 +541,7 @@ public final class PlanTreeRenderer {
                 PlanControlIcon.STAR_FILLED.paint(gfx, nameRight + 6, y + (stroke == null ? 10 : 11),
                         9, Color.WARNING.value());
             }
-            String name = ellipsize(stack.getHoverName().getString(), nameRight - textX);
+            String name = UiDraw.ellipsize(font, stack.getHoverName().getString(), nameRight - textX);
             int nameColor = dimmed ? Color.MUTED.value() : Color.TEXT.value();
             if (stroke != null) PlanSurface.strong(gfx, font, name, textX, y + 7, nameColor);
             else gfx.drawString(font, name, textX, y + 6, nameColor, false);
@@ -568,7 +569,7 @@ public final class PlanTreeRenderer {
                     rowEnd = right - 13;
                 }
             }
-            String amount = ellipsize(quantity, rowEnd - textX);
+            String amount = UiDraw.ellipsize(font, quantity, rowEnd - textX);
             int qtyColor = directMissing ? Color.ERROR.value()
                     : node.depth == 0 ? Color.ACCENT.value() : Color.TEXT.value();
             if (stroke != null) PlanSurface.strong(gfx, font, amount, textX, rowY, qtyColor);
@@ -598,7 +599,7 @@ public final class PlanTreeRenderer {
             int pillColor = directMissing ? Color.ERROR.value() : Color.TEXT.value();
             if (node.step == null) {
                 int space = w + PlanTreeLayout.SIBLING_GAP - 8;
-                String fit = ellipsize(pillText, space);
+                String fit = UiDraw.ellipsize(font, pillText, space);
                 int pillW = font.width(fit) + 6;
                 int pillH = font.lineHeight + 2;
                 int px = box.itemCenterX() - pillW / 2;
@@ -612,11 +613,11 @@ public final class PlanTreeRenderer {
                 cy += pillH + 1;
             } else {
                 // 即使隐藏名称，也要为底部折叠按钮留出空间。
-                String fit = ellipsize(pillText, w - 6);
+                String fit = UiDraw.ellipsize(font, pillText, w - 6);
                 int numberX = x + w - 3 - font.width(fit);
                 gfx.drawString(font, fit, numberX, y + 24, pillColor, false);
                 if (node.step.modType() != null && numberX - x >= 16) {
-                    String label = ellipsize(resolveWorkstationName(node.step), numberX - x - 5);
+                    String label = UiDraw.ellipsize(font, resolveWorkstationName(node.step), numberX - x - 5);
                     gfx.drawString(font, label, x + 3, y + 24, Color.MUTED.value(), false);
                 }
                 cy = box.bottom();
@@ -687,7 +688,7 @@ public final class PlanTreeRenderer {
         }
         if (node.referenceOnly && stroke == null) drawReferenceBadge(gfx, sx + 2, sy + 2);
         String badge = compactBadge(node, stack);
-        badge = ellipsize(badge, size + PlanTreeLayout.ICON_LOD_SIBLING_GAP - 6);
+        badge = UiDraw.ellipsize(font, badge, size + PlanTreeLayout.ICON_LOD_SIBLING_GAP - 6);
         int bw = font.width(badge) + 4;
         int bx = sx + (size - bw) / 2;
         int by = sy + size - 12;
@@ -807,14 +808,6 @@ public final class PlanTreeRenderer {
             gfx.drawString(font, button.text(), x + 14,
                     PlanUiDraw.textCenterY(font, y, NodeButton.HEIGHT), ink, classic);
         }
-    }
-
-    private String ellipsize(String text, int maxWidth) {
-        if (text == null || text.isEmpty() || maxWidth <= 0) return "";
-        if (font.width(text) <= maxWidth) return text;
-        int ellipsisW = font.width("…");
-        if (maxWidth <= ellipsisW) return font.plainSubstrByWidth(text, maxWidth);
-        return font.plainSubstrByWidth(text, maxWidth - ellipsisW) + "…";
     }
 
     private static String plainQty(ItemStack stack, long amount) {
