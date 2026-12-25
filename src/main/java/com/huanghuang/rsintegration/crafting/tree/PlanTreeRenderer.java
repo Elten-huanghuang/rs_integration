@@ -23,15 +23,20 @@ import net.minecraft.world.item.ItemStack;
 import org.joml.Matrix4f;
 
 import javax.annotation.Nullable;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
 
 /**
- * 以树的逻辑坐标绘制节点和连线。节点按钮的绘制和命中共用同一组边界。
+ * 以树的逻辑坐标绘制节点和连线。采用 Pass 分层合批与三级 LOD，高密度大树下维持极少 DrawCall。
  */
 public final class PlanTreeRenderer {
 
     public static final double ICON_LOD_THRESHOLD = 0.65;
+    /** 宏观 LOD 阈值：极低缩放或视口可见节点过高时切为纯语义色块单批渲染。 */
+    public static final double MACRO_LOD_THRESHOLD = 0.28;
+    public static final int MACRO_LOD_VISIBLE_LIMIT = 400;
 
     public enum Shortcut {
         NONE(""), FAVORITE(""), ROUTE("rsi.plan.workspace.tree_route_tag"), LOCATE("rsi.plan.workspace.locate_short"),
@@ -103,8 +108,12 @@ public final class PlanTreeRenderer {
             var matrix = g.pose().last().pose();
             float aa = Math.min(pixel, radius * .65f);
             float inner = Math.max(0, radius - edge - aa / 2);
-            for (int i = 0; i < 4 * QUARTER; i++) {
-                float nx = COS[i], ny = SIN[i], mx = COS[i + 1], my = SIN[i + 1];
+            // 小圆点用步进 3（8 边形），大折叠钮用步进 2（12 边形），减少 50%~67% 顶点数且边缘依然圆滑。
+            int step = radius <= 2.5f ? 3 : 2;
+            int total = 4 * QUARTER;
+            for (int i = 0; i < total; i += step) {
+                int next = Math.min(total, i + step);
+                float nx = COS[i], ny = SIN[i], mx = COS[next], my = SIN[next];
                 // 屏幕坐标下角度递增时左法线朝内，交换端点以保持顶点绕序一致。
                 if (inner > 0) band(buf, matrix, x, y, x, y, mx, my, nx, ny, 0, inner, fill, fill);
                 float mid = Math.min(radius - aa / 2, inner + aa);
@@ -153,6 +162,11 @@ public final class PlanTreeRenderer {
     private Set<PlanTreeNode> missingChainNodes;
     @Nullable
     private Function<PlanStep, String> workstationNameResolver;
+    private final List<PlanTreeLayout.Box> visibleBoxes = new ArrayList<>();
+    private final List<DimVeilRect> pendingVeils = new ArrayList<>();
+
+    private record DimVeilRect(int x, int y, int w, int h, boolean hasFold,
+                               int foldCx, int foldTopY, int foldBottomY) {}
 
     public void setInspectedNode(@Nullable PlanTreeNode node) { inspectedNode = node; }
     public void setZoom(double zoom) { this.zoom = zoom; }
@@ -271,8 +285,13 @@ public final class PlanTreeRenderer {
     public void render(GuiGraphics gfx, PlanTreeLayout layout, SelectedPath path,
                        @Nullable PlanTreeNode hovered, int viewportLeft, int viewportTop,
                        int viewportRight, int viewportBottom) {
+        visibleBoxes.clear();
+        pendingVeils.clear();
+        layout.forEachVisibleBox(viewportLeft, viewportTop, viewportRight, viewportBottom, visibleBoxes::add);
+
+        boolean macroLod = zoom < MACRO_LOD_THRESHOLD || visibleBoxes.size() > MACRO_LOD_VISIBLE_LIMIT;
         int width = PlanUiConfig.connectorWidth();
-        stroke = PlanUiConfig.renderingMoonlight() && gfx instanceof PlanGraphics pg
+        stroke = !macroLod && PlanUiConfig.renderingMoonlight() && gfx instanceof PlanGraphics pg
                 ? new Stroke(pg.pixelScale() * (float) zoom, width) : null;
         boolean classic = CraftingUiTheme.current() == CraftingUiTheme.CLASSIC;
         int pad = stroke == null ? 0 : Stroke.TURN + 2;
@@ -283,9 +302,8 @@ public final class PlanTreeRenderer {
                 : classic && !path.isDirty() ? 0xFFE6E6E6
                 : stroke != null ? wire : PlanUiDraw.blend(wire, Color.BORDER.value(), 0.42f);
 
-        // 先绘制完整轮廓，让分叉处共用深色边线。
-        // 再按缺料、选中和等待状态绘制内部线段。
-        if (classic) {
+        // Pass 1：连线层（Macro LOD 跳过轮廓描边与抗锯齿弯头，全视口合为单一批处理）
+        if (classic && !macroLod) {
             int outline = filter ? 0x48202020 : 0xFF262626;
             int outer = width + 2;
             gfx.drawManaged(() -> layout.forEachVisibleStyledConnector(viewportLeft - pad, viewportTop - pad,
@@ -318,9 +336,81 @@ public final class PlanTreeRenderer {
             gfx.fill(g.left(width), y1, g.right(width), y2, color);
         }));
 
+        if (visibleBoxes.isEmpty()) return;
+
+        if (macroLod) {
+            renderMacroLod(gfx, hovered, filter);
+            return;
+        }
+
         boolean iconLod = layout.isIconLod();
-        layout.forEachVisibleBox(viewportLeft, viewportTop, viewportRight, viewportBottom, box -> {
-            drawNode(gfx, box, path, box.node() == hovered, layout.hasAlternatives(box.node()), iconLod);
+        // Pass 2：卡片底板合批层（全视口所有卡片九宫格合并为 1 次提交，消灭逐控件 endLastBatch()）
+        PlanSurface.beginBatch();
+        try {
+            gfx.drawManaged(() -> {
+                for (int i = 0, n = visibleBoxes.size(); i < n; i++) {
+                    PlanTreeLayout.Box box = visibleBoxes.get(i);
+                    PlanTreeNode node = box.node();
+                    boolean isHovered = node == hovered;
+                    boolean hasAlt = layout.hasAlternatives(node);
+                    if (iconLod) drawIconLodBackground(gfx, box, path, isHovered, hasAlt);
+                    else drawFullNodeBackground(gfx, box, path, isHovered, hasAlt);
+                }
+            });
+        } finally {
+            PlanSurface.endBatch(gfx);
+        }
+
+        // Pass 3 + 4：前景图标、文本、角标与折叠钮
+        for (int i = 0, n = visibleBoxes.size(); i < n; i++) {
+            PlanTreeLayout.Box box = visibleBoxes.get(i);
+            PlanTreeNode node = box.node();
+            boolean isHovered = node == hovered;
+            boolean hasAlt = layout.hasAlternatives(node);
+            boolean dimmed = !isHovered && isDimmed(node);
+            if (iconLod) drawIconLodForeground(gfx, box, isHovered, hasAlt, dimmed);
+            else drawFullNodeForeground(gfx, box, isHovered, hasAlt, dimmed);
+        }
+
+        // Pass 5：所有压暗遮罩统一在单一 flush + 单次 Z 偏移内提交
+        flushDimVeils(gfx);
+    }
+
+    /** 宏观 LOD：千级~万级节点全览时以单色语义块合批绘制，零 3D 物品与文本开销。 */
+    private void renderMacroLod(GuiGraphics gfx, @Nullable PlanTreeNode hovered, boolean filter) {
+        int errorColor = Color.ERROR.value();
+        int warnColor = Color.WARNING.value();
+        int craftColor = Color.ACCENT.value();
+        int readyColor = Color.READY.value();
+        int dimColor = PlanUiDraw.withAlpha(Color.SURFACE.value(), 0x80);
+        int highlightColor = Color.TEXT.value();
+        gfx.drawManaged(() -> {
+            for (int i = 0, n = visibleBoxes.size(); i < n; i++) {
+                PlanTreeLayout.Box box = visibleBoxes.get(i);
+                PlanTreeNode node = box.node();
+                boolean isHovered = node == hovered;
+                boolean inspected = node == inspectedNode;
+                boolean missingBranch = isOnMissingChain(node);
+                int fill;
+                if (filter && !missingBranch && !isHovered && !inspected) {
+                    fill = dimColor;
+                } else if (node.missingCount > 0 || node.prerequisiteBlocked || node.cycle) {
+                    fill = errorColor;
+                } else if (missingBranch) {
+                    fill = PlanUiDraw.blend(Color.SURFACE.value(), errorColor, 0.55f);
+                } else if (!node.warnings.isEmpty() || node.limited) {
+                    fill = warnColor;
+                } else if (node.step != null) {
+                    fill = craftColor;
+                } else {
+                    fill = readyColor;
+                }
+                int x = box.x(), y = box.y(), w = box.w(), h = box.h();
+                gfx.fill(x, y, x + w, y + h, fill);
+                if (isHovered || inspected || node.depth == 0) {
+                    gfx.renderOutline(x, y, w, h, highlightColor);
+                }
+            }
         });
     }
 
@@ -408,16 +498,9 @@ public final class PlanTreeRenderer {
                 && !isOnMissingChain(node);
     }
 
-    private void drawNode(GuiGraphics gfx, PlanTreeLayout.Box box, SelectedPath path,
-                          boolean hovered, boolean hasAlternatives, boolean iconLod) {
+    private void drawFullNodeBackground(GuiGraphics gfx, PlanTreeLayout.Box box, SelectedPath path,
+                                        boolean hovered, boolean hasAlternatives) {
         PlanTreeNode node = box.node();
-        boolean dimmed = !hovered && isDimmed(node);
-
-        if (iconLod) {
-            drawIconLodNode(gfx, box, path, hovered, hasAlternatives, dimmed);
-            return;
-        }
-
         int x = box.x(), y = box.y(), w = box.w(), h = box.h();
         boolean inspected = node == inspectedNode;
         boolean isSelected = path.isDirty() && hasAlternatives && path.isSelected(node.key);
@@ -429,51 +512,62 @@ public final class PlanTreeRenderer {
         boolean labeled = PlanTreeLayout.showsLabel(node);
         boolean lightTheme = PlanUiDraw.isLight(Color.PANEL.value());
 
-        gfx.drawManaged(() -> {
-            int border = inspected ? Color.ACCENT.value()
-                    : marketRecipe && !hovered && !isSelected ? Color.READY.value()
-                    : borderColor(node, hovered, isSelected, missingBranch);
-            int fill = fillTopColor(node, inspected, hovered, missingBranch, lightTheme);
-            boolean classic = labeled && CraftingUiTheme.current() == CraftingUiTheme.CLASSIC;
-            if (classic) {
-                boolean marked = inspected || hovered || isSelected || missingBranch || directMissing
-                        || marketRecipe || !node.warnings.isEmpty();
-                int rim = marked ? border : 0xFF373737;
-                // 阶梯边框和物品槽与连接线合批绘制。
-                gfx.fill(x + 1, y, x + w - 1, y + h, rim);
-                gfx.fill(x, y + 1, x + w, y + h - 1, rim);
-                gfx.fill(x + 1, y + 1, x + w - 1, y + h - 1, 0xFF555555);
-                gfx.fill(x + 1, y + 1, x + w - 2, y + h - 2, 0xFFFFFFFF);
-                gfx.fill(x + 2, y + 2, x + w - 2, y + h - 2, marked ? fill : 0xFFC6C6C6);
-                int slotX = box.itemCenterX() - PlanTreeLayout.ITEM_ICON_SIZE / 2 - 1;
-                int slotY = y + (h - PlanTreeLayout.ITEM_ICON_SIZE) / 2 - 1;
-                PlanUiDraw.slot(gfx, slotX, slotY, 18, 18);
-            } else if (labeled && gfx instanceof PlanGraphics) {
-                PlanSurface.card(gfx, x, y, w, h, fill, border, hovered || inspected || node.depth == 0);
-            } else if (!labeled || CraftingUiTheme.current().usesVanillaEdges() || (fill >>> 24) < 255) {
-                PlanUiDraw.card(gfx, x, y, w, h, fill, border, 0);
+        int border = inspected ? Color.ACCENT.value()
+                : marketRecipe && !hovered && !isSelected ? Color.READY.value()
+                : borderColor(node, hovered, isSelected, missingBranch);
+        int fill = fillTopColor(node, inspected, hovered, missingBranch, lightTheme);
+        boolean classic = labeled && CraftingUiTheme.current() == CraftingUiTheme.CLASSIC;
+        if (classic) {
+            boolean marked = inspected || hovered || isSelected || missingBranch || directMissing
+                    || marketRecipe || !node.warnings.isEmpty();
+            int rim = marked ? border : 0xFF373737;
+            // 阶梯边框和物品槽与连接线合批绘制。
+            gfx.fill(x + 1, y, x + w - 1, y + h, rim);
+            gfx.fill(x, y + 1, x + w, y + h - 1, rim);
+            gfx.fill(x + 1, y + 1, x + w - 1, y + h - 1, 0xFF555555);
+            gfx.fill(x + 1, y + 1, x + w - 2, y + h - 2, 0xFFFFFFFF);
+            gfx.fill(x + 2, y + 2, x + w - 2, y + h - 2, marked ? fill : 0xFFC6C6C6);
+            int slotX = box.itemCenterX() - PlanTreeLayout.ITEM_ICON_SIZE / 2 - 1;
+            int slotY = y + (h - PlanTreeLayout.ITEM_ICON_SIZE) / 2 - 1;
+            PlanUiDraw.slot(gfx, slotX, slotY, 18, 18);
+        } else if (labeled && gfx instanceof PlanGraphics) {
+            PlanSurface.card(gfx, x, y, w, h, fill, border, hovered || inspected || node.depth == 0);
+        } else if (!labeled || CraftingUiTheme.current().usesVanillaEdges() || (fill >>> 24) < 255) {
+            PlanUiDraw.card(gfx, x, y, w, h, fill, border, 0);
+        } else {
+            PlanUiDraw.rounded(gfx, x, y + 2, w, h, 4, PlanUiDraw.withAlpha(Color.SHADOW.value(), lightTheme ? 0x1A : 0x4A));
+            PlanUiDraw.rounded(gfx, x, y, w, h, 4, border);
+            int inset = inspected ? 2 : 1;
+            PlanUiDraw.rounded(gfx, x + inset, y + inset, w - 2 * inset, h - 2 * inset, 4 - inset, fill);
+        }
+        if (labeled && !classic && node.depth > 0) {
+            int cx = box.connectorX();
+            if (stroke != null) {
+                int pin = missingBranch ? Color.ERROR.value()
+                        : hovered || inspected ? Color.ACCENT.value() : 0xFF928AAE;
+                stroke.disc(gfx, cx, y, 2.1f, .75f, Color.PANEL.value(), pin);
             } else {
-                PlanUiDraw.rounded(gfx, x, y + 2, w, h, 4, PlanUiDraw.withAlpha(Color.SHADOW.value(), lightTheme ? 0x1A : 0x4A));
-                PlanUiDraw.rounded(gfx, x, y, w, h, 4, border);
-                int inset = inspected ? 2 : 1;
-                PlanUiDraw.rounded(gfx, x + inset, y + inset, w - 2 * inset, h - 2 * inset, 4 - inset, fill);
+                int pin = missingBranch ? Color.ERROR.value() : Color.NODE_BORDER.value();
+                gfx.fill(cx - 2, y - 1, cx + 2, y + 2, pin);
+                gfx.fill(cx - 1, y, cx + 1, y + 1, fill);
             }
-            if (labeled && !classic && node.depth > 0) {
-                int cx = box.connectorX();
-                if (stroke != null) {
-                    int pin = missingBranch ? Color.ERROR.value()
-                            : hovered || inspected ? Color.ACCENT.value() : 0xFF928AAE;
-                    stroke.disc(gfx, cx, y, 2.1f, .75f, Color.PANEL.value(), pin);
-                } else {
-                    int pin = missingBranch ? Color.ERROR.value() : Color.NODE_BORDER.value();
-                    gfx.fill(cx - 2, y - 1, cx + 2, y + 2, pin);
-                    gfx.fill(cx - 1, y, cx + 1, y + 1, fill);
-                }
-            }
-            if (node.referenceOnly && !labeled && stroke == null) {
-                gfx.fill(x + 2, y + 2, x + w - 2, y + h - 2, Color.REFERENCE_OVERLAY.value());
-            }
-        });
+        }
+        if (node.referenceOnly && !labeled && stroke == null) {
+            gfx.fill(x + 2, y + 2, x + w - 2, y + h - 2, Color.REFERENCE_OVERLAY.value());
+        }
+    }
+
+    private void drawFullNodeForeground(GuiGraphics gfx, PlanTreeLayout.Box box,
+                                        boolean hovered, boolean hasAlternatives, boolean dimmed) {
+        PlanTreeNode node = box.node();
+        int x = box.x(), y = box.y(), w = box.w(), h = box.h();
+        boolean inspected = node == inspectedNode;
+        boolean marketRecipe = node.step != null
+                && "farmingforblockheads".equals(node.step.recipeId().getNamespace())
+                && node.step.recipeId().getPath().startsWith("market/");
+        boolean directMissing = node.missingCount > 0 || node.prerequisiteBlocked;
+        boolean labeled = PlanTreeLayout.showsLabel(node);
+        boolean lightTheme = PlanUiDraw.isLight(Color.PANEL.value());
 
         int iconY = labeled ? y + (h - PlanTreeLayout.ITEM_ICON_SIZE) / 2 : y + 4;
         int contentStartX = x + PlanTreeLayout.NODE_PADDING;
@@ -630,51 +724,58 @@ public final class PlanTreeRenderer {
             drawFoldIndicator(gfx, box.connectorX(), box.bottom() + 1, node.expanded);
         }
 
-        // 严格贴合卡片本体 + 折叠钮突出下半部（9×6）绘制半透压暗幕布，避免卡片下方空白画布出现一整条白底
+        // 记录压暗区域，延后到 Pass 5 统一一次 flush 绘制，避免每节点 2 次 flush。
         if (dimmed) {
             int cardBottom = labeled ? box.bottom() : cy;
-            drawDimVeil(gfx, veilLeft, y, veilRight - veilLeft, cardBottom - y,
-                    hasFold, box.connectorX(), cardBottom, box.bottom() + 6);
+            pendingVeils.add(new DimVeilRect(veilLeft, y, veilRight - veilLeft, cardBottom - y,
+                    hasFold, box.connectorX(), cardBottom, box.bottom() + 6));
         }
     }
 
-    /** 缩放 < 65% 自动切换极简图标 LOD：高对比度状态框 + 深凹槽位 + 底部数量角标 + 可换路角点。 */
-    private void drawIconLodNode(GuiGraphics gfx, PlanTreeLayout.Box box, SelectedPath path,
-                                 boolean hovered, boolean hasAlternatives, boolean dimmed) {
+    /** 图标 LOD 底板 Pass（与所有可见节点一起合批提交）。 */
+    private void drawIconLodBackground(GuiGraphics gfx, PlanTreeLayout.Box box, SelectedPath path,
+                                       boolean hovered, boolean hasAlternatives) {
         PlanTreeNode node = box.node();
         int size = PlanTreeLayout.ICON_LOD_SIZE;
         int sx = box.connectorX() - size / 2;
         int sy = box.y() + (box.h() - size) / 2;
         boolean inspected = node == inspectedNode;
         boolean isSelected = path.isDirty() && hasAlternatives && path.isSelected(node.key);
-        boolean directMissing = node.missingCount > 0 || node.prerequisiteBlocked;
         boolean missingBranch = isOnMissingChain(node);
         boolean lightTheme = PlanUiDraw.isLight(Color.PANEL.value());
         int borderColor = inspected ? Color.ACCENT.value()
                 : borderColor(node, hovered, isSelected, missingBranch);
         int fill = fillTopColor(node, inspected, hovered, missingBranch, lightTheme);
 
-        gfx.drawManaged(() -> {
-            if (stroke != null) {
-                PlanSurface.card(gfx, sx, sy, size, size, fill, borderColor, inspected || hovered || node.depth == 0);
-                if (node.depth > 0) stroke.disc(gfx, sx + size / 2, sy, 2.1f, .75f, Color.PANEL.value(),
-                        missingBranch ? Color.ERROR.value() : 0xFF928AAE);
-                return;
-            }
-            PlanUiDraw.card(gfx, sx, sy, size, size, fill, borderColor, 0);
-            if (inspected || missingBranch) {
-                int ring = inspected ? Color.ACCENT.value() : Color.ERROR.value();
-                gfx.fill(sx + 1, sy + 1, sx + size - 1, sy + 2, ring);
-                gfx.fill(sx + 1, sy + size - 2, sx + size - 1, sy + size - 1, ring);
-                gfx.fill(sx + 1, sy + 1, sx + 2, sy + size - 1, ring);
-                gfx.fill(sx + size - 2, sy + 1, sx + size - 1, sy + size - 1, ring);
-            }
-            if (CraftingUiTheme.current() == CraftingUiTheme.CLASSIC) {
-                PlanUiDraw.slot(gfx, sx + 8, sy + 4, 18, 18);
-            } else {
-                PlanUiDraw.slot(gfx, sx + 7, sy + 3, 20, 20);
-            }
-        });
+        if (stroke != null) {
+            PlanSurface.card(gfx, sx, sy, size, size, fill, borderColor, inspected || hovered || node.depth == 0);
+            if (node.depth > 0) stroke.disc(gfx, sx + size / 2, sy, 2.1f, .75f, Color.PANEL.value(),
+                    missingBranch ? Color.ERROR.value() : 0xFF928AAE);
+            return;
+        }
+        PlanUiDraw.card(gfx, sx, sy, size, size, fill, borderColor, 0);
+        if (inspected || missingBranch) {
+            int ring = inspected ? Color.ACCENT.value() : Color.ERROR.value();
+            gfx.fill(sx + 1, sy + 1, sx + size - 1, sy + 2, ring);
+            gfx.fill(sx + 1, sy + size - 2, sx + size - 1, sy + size - 1, ring);
+            gfx.fill(sx + 1, sy + 1, sx + 2, sy + size - 1, ring);
+            gfx.fill(sx + size - 2, sy + 1, sx + size - 1, sy + size - 1, ring);
+        }
+        if (CraftingUiTheme.current() == CraftingUiTheme.CLASSIC) {
+            PlanUiDraw.slot(gfx, sx + 8, sy + 4, 18, 18);
+        } else {
+            PlanUiDraw.slot(gfx, sx + 7, sy + 3, 20, 20);
+        }
+    }
+
+    /** 图标 LOD 前景 Pass。 */
+    private void drawIconLodForeground(GuiGraphics gfx, PlanTreeLayout.Box box,
+                                       boolean hovered, boolean hasAlternatives, boolean dimmed) {
+        PlanTreeNode node = box.node();
+        int size = PlanTreeLayout.ICON_LOD_SIZE;
+        int sx = box.connectorX() - size / 2;
+        int sy = box.y() + (box.h() - size) / 2;
+        boolean directMissing = node.missingCount > 0 || node.prerequisiteBlocked;
         boolean largeIcon = stroke != null;
         int iconX = sx + 9;
         int iconY = sy + 5;
@@ -703,7 +804,6 @@ public final class PlanTreeRenderer {
         if (stroke != null) {
             PlanControlIcon state = hasAlternatives && !directMissing ? PlanControlIcon.SWAP : statusIcon(node);
             if (state != null) {
-                // 状态图标放在角落，避开数量和材料锁。
                 var pose = gfx.pose();
                 pose.pushPose();
                 try {
@@ -721,7 +821,7 @@ public final class PlanTreeRenderer {
             drawFoldIndicator(gfx, sx + size / 2, sy + size + 1, node.expanded);
         }
         if (dimmed) {
-            drawDimVeil(gfx, sx, sy, size, size, hasFold, sx + size / 2, sy + size, sy + size + 6);
+            pendingVeils.add(new DimVeilRect(sx, sy, size, size, hasFold, sx + size / 2, sy + size, sy + size + 6));
         }
     }
 
@@ -737,13 +837,17 @@ public final class PlanTreeRenderer {
         }
     }
 
-    private void drawDimVeil(GuiGraphics gfx, int x, int y, int w, int h,
-                             boolean hasFold, int foldCx, int foldTopY, int foldBottomY) {
+    /** 将本帧全部压暗节点合并在单次 Z 偏移与单次 flush 中绘制。 */
+    private void flushDimVeils(GuiGraphics gfx) {
+        if (pendingVeils.isEmpty()) return;
         int veilColor = PlanUiDraw.withAlpha(Color.BACKGROUND.value(), gfx.pose() == null ? 0xBA : 0xBC);
         if (gfx.pose() == null) {
-            gfx.fill(x, y, x + w, y + h, veilColor);
-            if (hasFold && foldBottomY > foldTopY) {
-                gfx.fill(foldCx - 4, foldTopY, foldCx + 5, foldBottomY, veilColor);
+            for (int i = 0, n = pendingVeils.size(); i < n; i++) {
+                DimVeilRect v = pendingVeils.get(i);
+                gfx.fill(v.x(), v.y(), v.x() + v.w(), v.y() + v.h(), veilColor);
+                if (v.hasFold() && v.foldBottomY() > v.foldTopY()) {
+                    gfx.fill(v.foldCx() - 4, v.foldTopY(), v.foldCx() + 5, v.foldBottomY(), veilColor);
+                }
             }
             return;
         }
@@ -751,9 +855,12 @@ public final class PlanTreeRenderer {
         gfx.pose().pushPose();
         gfx.pose().translate(0, 0, 220);
         try {
-            gfx.fill(x, y, x + w, y + h, veilColor);
-            if (hasFold && foldBottomY > foldTopY) {
-                gfx.fill(foldCx - 4, foldTopY, foldCx + 5, foldBottomY, veilColor);
+            for (int i = 0, n = pendingVeils.size(); i < n; i++) {
+                DimVeilRect v = pendingVeils.get(i);
+                gfx.fill(v.x(), v.y(), v.x() + v.w(), v.y() + v.h(), veilColor);
+                if (v.hasFold() && v.foldBottomY() > v.foldTopY()) {
+                    gfx.fill(v.foldCx() - 4, v.foldTopY(), v.foldCx() + 5, v.foldBottomY(), veilColor);
+                }
             }
         } finally {
             gfx.flush();

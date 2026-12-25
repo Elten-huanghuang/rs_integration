@@ -113,13 +113,19 @@ public final class PlanTreeMiniMap {
 
     public void render(GuiGraphics g, Font font, PlanTreeLayout layout, Rect viewport,
                        double panX, double panY, double zoom, PlanTreeNode selected) {
+        render(g, font, layout, viewport, panX, panY, zoom, selected, null);
+    }
+
+    public void render(GuiGraphics g, Font font, PlanTreeLayout layout, Rect viewport,
+                       double panX, double panY, double zoom, PlanTreeNode selected,
+                       @Nullable Set<PlanTreeNode> externalMissingChain) {
         if (project(viewport, layout.totalWidth(), layout.totalHeight(), panX, panY, zoom) == null) return;
         // 主树的原生物品绘制会抬高 Z；导航需要完整盖住下面的物品和文字。
         g.flush();
         g.pose().pushPose();
         g.pose().translate(0, 0, 300);
         try {
-            if (!folded) renderContents(g, font, layout, selected);
+            if (!folded) renderContents(g, font, layout, selected, externalMissingChain);
             Rect button = view.toggle;
             PlanWorkspaceChrome.panel(g, button, Color.BUTTON, Color.BORDER);
             int x = button.x() + BUTTON / 2, y = button.y() + BUTTON / 2;
@@ -128,7 +134,8 @@ public final class PlanTreeMiniMap {
         } finally { g.flush(); g.pose().popPose(); }
     }
 
-    private void renderContents(GuiGraphics g, Font font, PlanTreeLayout layout, PlanTreeNode selected) {
+    private void renderContents(GuiGraphics g, Font font, PlanTreeLayout layout, PlanTreeNode selected,
+                                @Nullable Set<PlanTreeNode> externalMissingChain) {
         Rect bounds = view.panel, canvas = view.canvas;
         PlanWorkspaceChrome.panel(g, bounds, Color.PANEL, Color.BORDER);
         if (view.toggle.y() == bounds.y()) {
@@ -138,7 +145,7 @@ public final class PlanTreeMiniMap {
         }
         if (cachedLayout != layout || cachedRevision != layout.revision()
                 || !canvas.equals(cachedCanvas)) {
-            cacheProjection(layout);
+            cacheProjection(layout, externalMissingChain);
             cachedLayout = layout;
             cachedRevision = layout.revision();
             cachedCanvas = canvas;
@@ -159,14 +166,15 @@ public final class PlanTreeMiniMap {
         } finally { g.disableScissor(); }
     }
 
-    /** 只在布局/尺寸或节点缺料状态变化时投影；缺货/阻断链路以醒目红色分层覆盖绘制，加工步骤为强调色。 */
-    private void cacheProjection(PlanTreeLayout layout) {
+    /** 只在布局/尺寸或节点缺料状态变化时投影；直接复用外部已算好的缺料链，消除二次全树扫描。 */
+    private void cacheProjection(PlanTreeLayout layout, @Nullable Set<PlanTreeNode> externalMissingChain) {
         BitSet[] edgePixels = pixels();
         BitSet[] readyPixels = pixels();
         BitSet[] stepPixels = pixels();
         BitSet[] warningPixels = pixels();
         BitSet[] missingPixels = pixels();
-        Set<PlanTreeNode> missingChain = layout.boxes().isEmpty() ? Set.of()
+        Set<PlanTreeNode> missingChain = externalMissingChain != null ? externalMissingChain
+                : layout.boxes().isEmpty() ? Set.of()
                 : PlanMaterialTableModel.collectMissingChain(layout.boxes().get(0).node());
         for (PlanTreeLayout.Box box : layout.boxes()) {
             for (PlanTreeNode child : box.node().children) {

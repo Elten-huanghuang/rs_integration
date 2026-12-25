@@ -130,6 +130,8 @@ public final class CraftingPlanScreen extends Screen {
     @Nullable private Rect machineAnchor;
     private String treeQuery = "", materialQuery = "";
     private int stepCount;
+    private long cachedMaxCraftable = -1L;
+    private int cachedMaxCraftableLimit = -1;
     private final PlanExtensionViewState planExtensions = new PlanExtensionViewState();
     private final PlanInventoryWatch inventoryWatch = new PlanInventoryWatch(PlanningRequestIds::next, p -> NetworkHandler.CHANNEL.sendToServer(p));
     private final Map<IngredientKey, List<PlanTreeNode>> inventoryNodes = new HashMap<>();
@@ -241,7 +243,7 @@ public final class CraftingPlanScreen extends Screen {
             }
         }
         this.plan = state.view();
-        if (!state.changed().isEmpty()) miniMap.invalidateStatus();
+        cachedMaxCraftable = -1L;
         boolean bindingChanged = false;
         for (IngredientKey k : state.changed()) {
             PlanResponse.Availability v = plan.materials().get(k);
@@ -251,14 +253,21 @@ public final class CraftingPlanScreen extends Screen {
                 bindingChanged |= treeModel.updateBindingWarning(n);
             }
         }
-        if (!state.changed().isEmpty()) refreshShortages();
+        int prevMissingCount = missingChain.size();
+        if (materialTable != null) {
+            materialTable.updateInventory(plan, treeModel == null ? null : treeModel.root, state.changed());
+        }
+        if (!state.changed().isEmpty()) {
+            refreshShortages();
+            // 仅当缺料链或绑定警告发生实质变化时才刷新小地图，过滤纯数量增量的高频无效重绘。
+            if (bindingChanged || missingChain.size() != prevMissingCount || !missingChain.isEmpty()) {
+                miniMap.invalidateStatus();
+            }
+        }
         JeiCraftingPlanContext.INSTANCE.updateMaterials(plan, state.changed());
         if (detailsPanel != null) {
             if (bindingChanged) detailsPanel.update(plan, executionPreview, treeModel.root, displayWarnings(plan));
             else detailsPanel.updateInventory(plan, state.changed());
-        }
-        if (materialTable != null) {
-            materialTable.updateInventory(plan, treeModel == null ? null : treeModel.root, state.changed());
         }
         if (externalRequest == null && !publishPlanExtensions && !responseRequests.waitingForPreview() && !state.changed().isEmpty()) {
             planExtensions.update(plan, materialSources, true, minecraft);
@@ -321,6 +330,7 @@ public final class CraftingPlanScreen extends Screen {
         MachineCandidateView prev = selectedMachineCandidate();
         this.embersInferMode = newPlan.embersInferenceSelected();
         this.plan = this.executionPreview = newPlan;
+        cachedMaxCraftable = -1L;
         if (newPlan.machineCandidates().isEmpty() && popovers.isOpen(Kind.MACHINES)) popovers.close();
         this.currentRepeat = clampRepeatCount(newPlan.repeatCount());
         previewRefresh.rememberCount(currentRepeat);
@@ -371,6 +381,7 @@ public final class CraftingPlanScreen extends Screen {
             q.addAll(n.children);
         }
         PlanTreeModel.applyCollapsedNodes(treeModel.root, collapsed);
+        treeNavigation.syncFoldState();
         refreshShortages();
         JeiSubtreeBuilder.enrichCarousels(treeModel.root, materialDisplayLocks());
         recipePreview.clear();
@@ -1257,7 +1268,12 @@ public final class CraftingPlanScreen extends Screen {
     }
 
     private long estimateMaxCraftable() {
-        return PlanQuantityControls.estimateMaxCraftable(plan, repeatCountLimit());
+        int limit = repeatCountLimit();
+        if (cachedMaxCraftable < 0L || cachedMaxCraftableLimit != limit) {
+            cachedMaxCraftableLimit = limit;
+            cachedMaxCraftable = PlanQuantityControls.estimateMaxCraftable(plan, limit);
+        }
+        return cachedMaxCraftable;
     }
 
     private void togglePreparationMode() {
@@ -1641,7 +1657,7 @@ public final class CraftingPlanScreen extends Screen {
 
         drawCamera(g, bar, expanded);
         miniMap.render(g, font, treeLayout, new Rect(treeViewLeft, treeContentTop, cw, Math.max(1, bottom - treeContentTop)),
-                treePanX, treePanY, treeZoom, inspected);
+                treePanX, treePanY, treeZoom, inspected, missingChain);
         Component hint = miniMap.hint(mx, my);
         if (hint != null) setTip(List.of(hint));
     }
@@ -1803,7 +1819,9 @@ public final class CraftingPlanScreen extends Screen {
     }
 
     private void refreshShortages() {
-        missingChain = PlanMaterialTableModel.collectMissingChain(treeModel.root);
+        missingChain = materialTable != null && materialTable.ownsTree(treeModel.root)
+                ? materialTable.missingChain()
+                : PlanMaterialTableModel.collectMissingChain(treeModel.root);
         if (onlyMissingTree) {
             if (missingChain.isEmpty()) filterTree(false);
             else treeNavigation.revealShortages(missingChain);
@@ -1874,6 +1892,14 @@ public final class CraftingPlanScreen extends Screen {
     }
 
     private double computeFitZoom(double availW, double availH, int padH, double minLodZoom) {
+        // 大树在标准卡片尺寸下必然低于图标 LOD 阈值，直接一步按 LOD 排布，避免连续执行两次全树布局。
+        boolean likelyLod = stepCount > 96 || (treeModel != null && treeModel.root.children.size() > 16);
+        if (likelyLod) {
+            treeLayout.setIconLod(true);
+            treeLayout.ensureLayout(treeModel.root);
+            double lod = Math.min(iconThreshold() - 0.01, Math.min(availW / Math.max(1, treeLayout.totalWidth()), availH / Math.max(1, treeLayout.totalHeight() + padH)));
+            return Math.max(minLodZoom, lod);
+        }
         treeLayout.setIconLod(false); treeLayout.ensureLayout(treeModel.root);
         double preferred = graphics == null ? 1.0 : Math.min(1.39, Math.max(1, 2.35 / graphics.pixelScale()));
         double std = Math.min(preferred, Math.min(availW / Math.max(1, treeLayout.totalWidth()), availH / Math.max(1, treeLayout.totalHeight() + padH)));

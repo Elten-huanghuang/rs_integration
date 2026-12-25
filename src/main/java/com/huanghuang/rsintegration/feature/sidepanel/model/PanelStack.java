@@ -45,9 +45,11 @@ public final class PanelStack {
 
     public PanelStack withQuantity(int count, long timestamp, boolean craftable) {        PanelStack next = new PanelStack(id, count > 0 ? stack.copyWithCount(count) : stack,
                 timestamp, craftable, count <= 0);
-        // 仅数量变化时身份不变。显示名称仍按新数量解析，兼容自定义物品实现。
+        // 仅数量变化时身份与模组归属不变，直接继承不可变缓存；显示名称仍按新数量解析以兼容自定义物品。
         next.cachedSearchKey = cachedSearchKey;
         next.cachedRegistryId = cachedRegistryId;
+        next.cachedModId = cachedModId;
+        next.cachedModName = cachedModName;
         return next;
     }
 

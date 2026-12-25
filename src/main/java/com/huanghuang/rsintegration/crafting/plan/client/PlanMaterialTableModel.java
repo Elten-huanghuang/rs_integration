@@ -43,27 +43,39 @@ final class PlanMaterialTableModel {
                 long needed, long available, long missing, long production, String machineLabel,
                 boolean blocked, boolean missingChild, boolean hasAlt, boolean hasUpstreamAlt,
                 int parallelWorkers, DemandRole role, boolean pendingRoot, boolean isRoot,
-                String name) {}
+                String name, int ordinal) {
+        Cell(Kind kind, IngredientKey key, ItemStack stack, @Nullable PlanTreeNode node,
+             long needed, long available, long missing, long production, String machineLabel,
+             boolean blocked, boolean missingChild, boolean hasAlt, boolean hasUpstreamAlt,
+             int parallelWorkers, DemandRole role, boolean pendingRoot, boolean isRoot,
+             String name) {
+            this(kind, key, stack, node, needed, available, missing, production, machineLabel,
+                    blocked, missingChild, hasAlt, hasUpstreamAlt, parallelWorkers, role,
+                    pendingRoot, isRoot, name, Integer.MAX_VALUE);
+        }
+    }
 
     private static final Comparator<Cell> BY_NAME = Comparator.comparing(Cell::name);
+    private static final Comparator<Cell> MATERIAL_STRICT_ORDER = BY_NAME.thenComparingInt(Cell::ordinal);
     private static final Comparator<Cell> CRAFT_ORDER = Comparator
             .comparing((Cell c) -> !c.isRoot())
             .thenComparing(c -> !c.blocked())
             .thenComparing(c -> !c.missingChild())
             .thenComparing(BY_NAME);
+    private static final Comparator<Cell> CRAFT_STRICT_ORDER = CRAFT_ORDER.thenComparingInt(Cell::ordinal);
+    /** 增量局部二分移位阈值：单次变更较少时做 O(log N) 有序插入/摘除，避免 O(N log N) 全表重排。 */
+    private static final int INCREMENTAL_SHIFT_THRESHOLD = 64;
 
-    private record MaterialReplacement(IngredientKey key, Cell next) {}
-    private record CraftReplacement(PlanTreeNode node, Cell next) {}
+    private record MaterialReplacement(Cell oldCell, Cell nextCell) {}
+    private record CraftReplacement(Cell oldCell, Cell nextCell) {}
 
     private final Function<PlanTreeNode, String> workstationLabelResolver;
     private final Supplier<Object> localeTokenSupplier;
     private final Map<IngredientKey, String> nameCache = new HashMap<>();
+    private final Map<IngredientKey, Integer> materialOrdinals = new HashMap<>();
     private final Map<IngredientKey, Cell> missingCells = new HashMap<>();
     private final Map<IngredientKey, Cell> stockCells = new HashMap<>();
     private final Map<PlanTreeNode, Cell> craftCells = new IdentityHashMap<>();
-    private final Map<IngredientKey, Integer> missingIndex = new HashMap<>();
-    private final Map<IngredientKey, Integer> stockIndex = new HashMap<>();
-    private final Map<PlanTreeNode, Integer> craftIndex = new IdentityHashMap<>();
 
     @Nullable private PlanResponse cachedPlan;
     @Nullable private PlanTreeNode cachedRoot;
@@ -94,6 +106,10 @@ final class PlanMaterialTableModel {
     List<Cell> stock() { return stockAll; }
     List<Cell> returns() { return returns; }
     boolean ownsTree(@Nullable PlanTreeNode root) { return cachedRoot == root; }
+    /** 复用已维护的增量缺料链集合，避免外层界面和小地图重复全树扫描。 */
+    Set<PlanTreeNode> missingChain() {
+        return cachedIndex == null ? Set.of() : cachedIndex.shortages.bad;
+    }
     List<Alternative> alternatives(IngredientKey key) {
         return cachedIndex == null ? List.of() : cachedIndex.alternatives.getOrDefault(key, List.of());
     }
@@ -118,6 +134,7 @@ final class PlanMaterialTableModel {
         cachedLocaleToken = localeTokenSupplier.get();
         workstationDirty = false;
         nameCache.clear();
+        materialOrdinals.clear();
         TreeIndex index = new TreeIndex(root);
         cachedIndex = index;
         incomplete = plan.outcome().incomplete();
@@ -127,7 +144,10 @@ final class PlanMaterialTableModel {
         List<Cell> stock = new ArrayList<>();
         var gaps = PlanMaterialBill.draftGaps(plan);
 
+        int[] nextMatOrd = {0};
         plan.materials().forEach((key, val) -> {
+            int ord = nextMatOrd[0]++;
+            materialOrdinals.put(key, ord);
             long miss = incomplete ? gaps.getOrDefault(key, 0L) : val.missingCount();
             boolean isMiss = miss > 0;
             long stockUse = stockToConsume(val);
@@ -136,36 +156,42 @@ final class PlanMaterialTableModel {
             Cell cell = new Cell(isMiss ? Kind.MISSING : Kind.STOCK, key, stack, index.firstNode.get(key),
                     isMiss ? val.needed() : stockUse, val.available(), miss, 0L, "", false, false, false,
                     isMiss && index.upstreamAlt.contains(key), 0,
-                    index.roles.getOrDefault(key, DemandRole.CONSUMED), false, false, nameOf(key, stack));
+                    index.roles.getOrDefault(key, DemandRole.CONSUMED), false, false, nameOf(key, stack), ord);
             (isMiss ? missing : stock).add(cell);
         });
         gaps.forEach((key, qty) -> {
             if (!plan.materials().containsKey(key) && qty > 0) {
+                int ord = nextMatOrd[0]++;
+                materialOrdinals.putIfAbsent(key, ord);
                 ItemStack stack = key.stack(1);
                 missing.add(new Cell(Kind.MISSING, key, stack, index.firstNode.get(key), 0L, -1L, qty, 0L, "",
                         false, false, false, index.upstreamAlt.contains(key), 0, DemandRole.CONSUMED, false, false,
-                        nameOf(key, stack)));
+                        nameOf(key, stack), ord));
             }
         });
         PlanMaterialBill.pendingRoots(plan).forEach((key, qty) -> {
             if (qty > 0) {
+                int ord = nextMatOrd[0]++;
+                materialOrdinals.putIfAbsent(key, ord);
                 ItemStack stack = key.stack(1);
                 stock.add(new Cell(Kind.STOCK, key, stack, index.firstNode.get(key), qty, -1L, 0L, 0L, "",
-                        false, false, false, false, 0, DemandRole.CONSUMED, true, false, nameOf(key, stack)));
+                        false, false, false, false, 0, DemandRole.CONSUMED, true, false, nameOf(key, stack), ord));
             }
         });
+        int nextCraftOrd = 0;
         for (PlanTreeNode sn : index.craftSteps.values()) {
+            int ord = nextCraftOrd++;
             var avail = plan.materials().get(sn.key);
             craft.add(new Cell(Kind.CRAFT, sn.key, sn.displayStack, sn, sn.amount,
                     avail != null ? avail.available() : sn.available, 0L,
                     sn.productionAmount > 0 ? sn.productionAmount : sn.amount, workstationLabelResolver.apply(sn),
                     sn.prerequisiteBlocked, index.shortages.missingChild.contains(sn), sn.hasRecipeChoices(), false,
                     sn.parallelPlan == null ? 0 : sn.parallelPlan.workerCount(), sn.demandRole, false, sn.depth == 0,
-                    nameOf(sn.key, sn.displayStack)));
+                    nameOf(sn.key, sn.displayStack), ord));
         }
-        missing.sort(BY_NAME);
-        craft.sort(CRAFT_ORDER);
-        stock.sort(BY_NAME);
+        missing.sort(MATERIAL_STRICT_ORDER);
+        craft.sort(CRAFT_STRICT_ORDER);
+        stock.sort(MATERIAL_STRICT_ORDER);
         missingAll = missing;
         craftAll = craft;
         stockAll = stock;
@@ -185,9 +211,6 @@ final class PlanMaterialTableModel {
         missingCells.clear();
         stockCells.clear();
         craftCells.clear();
-        missingIndex.clear();
-        stockIndex.clear();
-        craftIndex.clear();
         if (incomplete) {
             materialCacheComplete = false;
             cachedMaterialKeys = Set.of();
@@ -197,9 +220,6 @@ final class PlanMaterialTableModel {
             for (Cell cell : craft) {
                 if (cell.node() != null) craftCells.put(cell.node(), cell);
             }
-            reindex(missingAll, missingIndex);
-            reindex(stockAll, stockIndex);
-            reindexCraft();
             cachedMaterialKeys = Set.copyOf(plan.materials().keySet());
             materialCacheComplete = true;
         }
@@ -242,9 +262,11 @@ final class PlanMaterialTableModel {
 
         TreeIndex index = Objects.requireNonNull(cachedIndex);
         Set<PlanTreeNode> changedNodes = Collections.newSetFromMap(new IdentityHashMap<>());
-        List<MaterialReplacement> materialReplacements = new ArrayList<>();
-        boolean missingOrderDirty = false;
-        boolean stockOrderDirty = false;
+        List<MaterialReplacement> samePartitionMaterials = new ArrayList<>();
+        List<Cell> missingRemoves = new ArrayList<>();
+        List<Cell> missingAdds = new ArrayList<>();
+        List<Cell> stockRemoves = new ArrayList<>();
+        List<Cell> stockAdds = new ArrayList<>();
         for (IngredientKey key : changes) {
             List<PlanTreeNode> nodes = index.nodesByKey.get(key);
             if (nodes != null) changedNodes.addAll(nodes);
@@ -256,17 +278,17 @@ final class PlanMaterialTableModel {
                 if (next.kind() == Kind.MISSING) missingCells.put(key, next);
                 else stockCells.put(key, next);
             }
-            if (old == null || next == null || old.kind() != next.kind()) {
+            if (old != null && next != null && old.kind() == next.kind() && old.name().equals(next.name())) {
+                samePartitionMaterials.add(new MaterialReplacement(old, next));
+            } else {
                 if (old != null) {
-                    if (old.kind() == Kind.MISSING) missingOrderDirty = true;
-                    else stockOrderDirty = true;
+                    if (old.kind() == Kind.MISSING) missingRemoves.add(old);
+                    else stockRemoves.add(old);
                 }
                 if (next != null) {
-                    if (next.kind() == Kind.MISSING) missingOrderDirty = true;
-                    else stockOrderDirty = true;
+                    if (next.kind() == Kind.MISSING) missingAdds.add(next);
+                    else stockAdds.add(next);
                 }
-            } else {
-                materialReplacements.add(new MaterialReplacement(key, next));
             }
         }
 
@@ -276,43 +298,73 @@ final class PlanMaterialTableModel {
         }
         index.shortages.propagate(changedNodes, dirtyCraft);
 
-        List<CraftReplacement> craftReplacements = new ArrayList<>();
-        boolean craftOrderDirty = false;
+        List<CraftReplacement> sameOrderCrafts = new ArrayList<>();
+        List<CraftReplacement> movedCrafts = new ArrayList<>();
         for (PlanTreeNode node : dirtyCraft) {
             Cell old = craftCells.get(node);
             if (old == null) continue;
             Cell next = craftCell(plan, node, index, old);
             craftCells.put(node, next);
-            if (craftOrderChanged(old, next)) craftOrderDirty = true;
-            else craftReplacements.add(new CraftReplacement(node, next));
+            if (craftOrderChanged(old, next)) movedCrafts.add(new CraftReplacement(old, next));
+            else sameOrderCrafts.add(new CraftReplacement(old, next));
         }
 
-        for (MaterialReplacement replacement : materialReplacements) {
-            boolean missing = replacement.next().kind() == Kind.MISSING;
-            if (missing ? missingOrderDirty : stockOrderDirty) continue;
-            Integer position = (missing ? missingIndex : stockIndex).get(replacement.key());
-            if (position == null) {
-                if (missing) missingOrderDirty = true;
-                else stockOrderDirty = true;
-                continue;
+        for (MaterialReplacement rep : samePartitionMaterials) {
+            List<Cell> target = rep.nextCell().kind() == Kind.MISSING ? missingAll : stockAll;
+            int pos = Collections.binarySearch(target, rep.oldCell(), MATERIAL_STRICT_ORDER);
+            if (pos >= 0) target.set(pos, rep.nextCell());
+            else {
+                if (rep.nextCell().kind() == Kind.MISSING) missingAdds.add(rep.nextCell());
+                else stockAdds.add(rep.nextCell());
             }
-            (missing ? missingAll : stockAll).set(position, replacement.next());
         }
-        if (missingOrderDirty) rebuildMaterialPartition(plan, true);
-        if (stockOrderDirty) rebuildMaterialPartition(plan, false);
+        applyPartitionDelta(plan, true, missingRemoves, missingAdds);
+        applyPartitionDelta(plan, false, stockRemoves, stockAdds);
 
-        if (!craftOrderDirty) {
-            for (CraftReplacement replacement : craftReplacements) {
-                Integer position = craftIndex.get(replacement.node());
-                if (position == null) {
-                    craftOrderDirty = true;
-                    break;
-                }
-                craftAll.set(position, replacement.next());
-            }
+        for (CraftReplacement rep : sameOrderCrafts) {
+            int pos = Collections.binarySearch(craftAll, rep.oldCell(), CRAFT_STRICT_ORDER);
+            if (pos >= 0) craftAll.set(pos, rep.nextCell());
+            else movedCrafts.add(rep);
         }
-        if (craftOrderDirty) rebuildCraftList(index);
+        applyCraftDelta(index, movedCrafts);
         return true;
+    }
+
+    private void applyPartitionDelta(PlanResponse plan, boolean missing, List<Cell> removes, List<Cell> adds) {
+        if (removes.isEmpty() && adds.isEmpty()) return;
+        if (removes.size() + adds.size() > INCREMENTAL_SHIFT_THRESHOLD) {
+            rebuildMaterialPartition(plan, missing);
+            return;
+        }
+        List<Cell> list = missing ? missingAll : stockAll;
+        for (int i = 0, n = removes.size(); i < n; i++) {
+            int pos = Collections.binarySearch(list, removes.get(i), MATERIAL_STRICT_ORDER);
+            if (pos >= 0) list.remove(pos);
+        }
+        for (int i = 0, n = adds.size(); i < n; i++) {
+            Cell cell = adds.get(i);
+            int pos = Collections.binarySearch(list, cell, MATERIAL_STRICT_ORDER);
+            if (pos >= 0) list.set(pos, cell);
+            else list.add(-(pos + 1), cell);
+        }
+    }
+
+    private void applyCraftDelta(TreeIndex index, List<CraftReplacement> moved) {
+        if (moved.isEmpty()) return;
+        if (moved.size() > INCREMENTAL_SHIFT_THRESHOLD) {
+            rebuildCraftList(index);
+            return;
+        }
+        for (int i = 0, n = moved.size(); i < n; i++) {
+            int pos = Collections.binarySearch(craftAll, moved.get(i).oldCell(), CRAFT_STRICT_ORDER);
+            if (pos >= 0) craftAll.remove(pos);
+        }
+        for (int i = 0, n = moved.size(); i < n; i++) {
+            Cell cell = moved.get(i).nextCell();
+            int pos = Collections.binarySearch(craftAll, cell, CRAFT_STRICT_ORDER);
+            if (pos >= 0) craftAll.set(pos, cell);
+            else craftAll.add(-(pos + 1), cell);
+        }
     }
 
     /** 仅用于测试核对缓存实例是否被复用，不对外暴露内部结构。 */
@@ -343,10 +395,11 @@ final class PlanMaterialTableModel {
         if (!isMiss && stockUse == 0L) return null;
         ItemStack stack = old != null ? old.stack() : key.stack(1);
         String name = old != null ? old.name() : nameOf(key, stack);
+        int ord = old != null ? old.ordinal() : materialOrdinals.getOrDefault(key, Integer.MAX_VALUE);
         return new Cell(isMiss ? Kind.MISSING : Kind.STOCK, key, stack, index.firstNode.get(key),
                 isMiss ? value.needed() : stockUse, value.available(), miss, 0L, "", false, false, false,
                 isMiss && index.upstreamAlt.contains(key), 0,
-                index.roles.getOrDefault(key, DemandRole.CONSUMED), false, false, name);
+                index.roles.getOrDefault(key, DemandRole.CONSUMED), false, false, name, ord);
     }
 
     private static boolean craftOrderChanged(Cell old, Cell next) {
@@ -366,7 +419,7 @@ final class PlanMaterialTableModel {
                 node.productionAmount > 0 ? node.productionAmount : node.amount, old.machineLabel(),
                 node.prerequisiteBlocked, index.shortages.missingChild.contains(node), old.hasAlt(),
                 old.hasUpstreamAlt(), old.parallelWorkers(), old.role(), old.pendingRoot(),
-                old.isRoot(), old.name());
+                old.isRoot(), old.name(), old.ordinal());
     }
 
     private void rebuildMaterialPartition(PlanResponse plan, boolean missing) {
@@ -377,15 +430,10 @@ final class PlanMaterialTableModel {
                 Cell cell = source.get(key);
                 if (cell != null) list.add(cell);
             }
-            list.sort(BY_NAME);
+            list.sort(MATERIAL_STRICT_ORDER);
         }
-        if (missing) {
-            missingAll = list;
-            reindex(missingAll, missingIndex);
-        } else {
-            stockAll = list;
-            reindex(stockAll, stockIndex);
-        }
+        if (missing) missingAll = list;
+        else stockAll = list;
     }
 
     private void rebuildCraftList(TreeIndex index) {
@@ -394,22 +442,8 @@ final class PlanMaterialTableModel {
             Cell cell = craftCells.get(node);
             if (cell != null) craft.add(cell);
         }
-        craft.sort(CRAFT_ORDER);
+        craft.sort(CRAFT_STRICT_ORDER);
         craftAll = craft;
-        reindexCraft();
-    }
-
-    private static void reindex(List<Cell> list, Map<IngredientKey, Integer> index) {
-        index.clear();
-        for (int i = 0; i < list.size(); i++) index.put(list.get(i).key(), i);
-    }
-
-    private void reindexCraft() {
-        craftIndex.clear();
-        for (int i = 0; i < craftAll.size(); i++) {
-            PlanTreeNode node = craftAll.get(i).node();
-            if (node != null) craftIndex.put(node, i);
-        }
     }
 
     private String nameOf(IngredientKey key, ItemStack stack) {

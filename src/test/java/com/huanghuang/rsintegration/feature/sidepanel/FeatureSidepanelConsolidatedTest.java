@@ -40,8 +40,10 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import net.minecraft.core.NonNullList;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -182,6 +184,85 @@ class FeatureSidepanelConsolidatedTest {
             assertEquals(new PanelDataModel.Change(b, 8), fallback);
             assertEquals(12, model.getById(b).getCount());
             assertNull(model.getById(c));
+        }
+
+        @Test void inPlaceQuantityUpdatePublishesNewImmutableSnapshotWithoutMutatingPreviousOne() {
+            model.fullSync(List.of(first, second), 2, true, "rs");
+            var view = new DisplayListManager();
+            // 按名称升序：Dirt(b, 6), Stone(a, 3)
+            var before = view.project(model, "", 0, 0, true, true);
+            assertEquals(List.of(b, a), before.stream().map(PanelStack::getId).toList());
+            assertEquals(3, before.get(1).getCount());
+
+            // 仅数量变化触发增量槽位替换路径
+            model.applyDelta(a, new ItemStack(Items.STONE, 27), 40, true, 2, 1);
+            var after = view.project(model, "", 0, 0, true, true);
+            assertNotSame(before, after);
+            assertEquals(List.of(b, a), after.stream().map(PanelStack::getId).toList());
+            assertEquals(27, after.get(1).getCount());
+            // 此前对外发布的旧快照不得被后续增量更新静默改写
+            assertEquals(3, before.get(1).getCount());
+            assertThrows(UnsupportedOperationException.class, after::clear);
+        }
+
+        @Test void quantityDependentNameCanEnterTheCurrentSearchFromAHiddenSlot() {
+            model.fullSync(List.of(
+                    new PanelStack(a, quantityDependentStack(1), 0, false),
+                    new PanelStack(b, new ItemStack(Items.DIRT).setHoverName(Component.literal("matching")),
+                            0, false)), 2, true, "rs");
+            var view = new DisplayListManager();
+            assertEquals(List.of(b), view.project(model, "matching", 0, 0, true, true)
+                    .stream().map(PanelStack::getId).toList());
+
+            model.applyDelta(a, quantityDependentStack(9), 1, false, 2, 1);
+
+            assertEquals(Set.of(a, b), new HashSet<>(view.project(model, "matching", 0, 0, true, true)
+                    .stream().map(PanelStack::getId).toList()));
+        }
+
+        @Test void tooltipSearchUsesTheCurrentQuantityAndRechecksHiddenSlots() {
+            PanelStack dynamic = new PanelStack(a, quantityDependentStack(1), 0, false);
+            PanelStack alwaysMatches = new PanelStack(b, quantityDependentStack(9), 0, false);
+            assertEquals(1, DisplayListManager.refilter(List.of(dynamic), "#fewunits", 0).size());
+            assertEquals(1, DisplayListManager.refilter(List.of(dynamic.withQuantity(9, 1, false)),
+                    "#manyunits", 0).size());
+            model.fullSync(List.of(dynamic, alwaysMatches), 2, true, "rs");
+            var view = new DisplayListManager();
+            assertEquals(List.of(b), view.project(model, "#manyunits", 0, 0, true, true)
+                    .stream().map(PanelStack::getId).toList());
+
+            model.applyDelta(a, quantityDependentStack(9), 1, false, 2, 1);
+            assertEquals(2, view.project(model, "#manyunits", 0, 0, true, true).size());
+
+            model.applyDelta(a, quantityDependentStack(1), 2, false, 2, 2);
+            assertEquals(List.of(b), view.project(model, "#manyunits", 0, 0, true, true)
+                    .stream().map(PanelStack::getId).toList());
+        }
+
+        @Test void tooltipSearchRefreshesExternalContextWithoutChangingItemIdentity() {
+            ItemStack stack = quantityDependentStack(1);
+            var tooltip = new AtomicReference<>("before");
+            when(stack.getTooltipLines(any(), any()))
+                    .thenAnswer(call -> List.of(Component.literal(tooltip.get())));
+            PanelStack entry = new PanelStack(a, stack, 0, false);
+            assertEquals(1, DisplayListManager.refilter(List.of(entry), "#before", 0).size());
+
+            tooltip.set("after");
+
+            assertEquals(1, DisplayListManager.refilter(List.of(entry), "#after", 0).size());
+            assertTrue(DisplayListManager.refilter(List.of(entry), "#before", 0).isEmpty());
+        }
+
+        private ItemStack quantityDependentStack(int count) {
+            ItemStack stack = mock(ItemStack.class);
+            when(stack.copy()).thenReturn(stack);
+            when(stack.copyWithCount(anyInt())).thenAnswer(call -> quantityDependentStack(call.getArgument(0)));
+            when(stack.getItem()).thenReturn(Items.STONE);
+            when(stack.getCount()).thenReturn(count);
+            when(stack.getHoverName()).thenReturn(Component.literal(count > 5 ? "matching" : "hidden"));
+            when(stack.getTooltipLines(any(), any())).thenReturn(
+                    List.of(Component.literal(count > 5 ? "manyunits" : "fewunits")));
+            return stack;
         }
     }
 

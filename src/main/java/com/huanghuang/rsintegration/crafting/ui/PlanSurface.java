@@ -10,9 +10,29 @@ import net.minecraft.client.renderer.RenderType;
 import net.minecraft.resources.ResourceLocation;
 import org.joml.Matrix4f;
 
-/** 九宫格遮罩预先采样，绘制时只指定位置、尺寸和颜色。 */
+/** 九宫格遮罩预先采样，绘制时只指定位置、尺寸和颜色。支持分层合批提交以消除逐控件 DrawCall 打断。 */
 public final class PlanSurface {
+    private static int batchDepth;
+
     private PlanSurface() {}
+
+    /** 开启同层底板合批模式：延迟逐控件 endLastBatch()，待整层绘制结束后统一提交一次。 */
+    public static void beginBatch() {
+        batchDepth++;
+    }
+
+    /** 结束合批模式并在最外层统一提交当前缓冲区。 */
+    public static void endBatch(GuiGraphics g) {
+        if (batchDepth > 0 && --batchDepth == 0 && g != null && g.bufferSource() != null) {
+            g.bufferSource().endLastBatch();
+        }
+    }
+
+    private static void flushIfImmediate(GuiGraphics g) {
+        if (batchDepth == 0 && g != null && g.bufferSource() != null) {
+            g.bufferSource().endLastBatch();
+        }
+    }
 
     private static final class Texture {
         static final RenderType TYPE = RenderType.text(ResourceLocation.fromNamespaceAndPath(
@@ -96,8 +116,8 @@ public final class PlanSurface {
             return;
         }
         nativeSlice(g, NativeTextures.BUTTONS, x, y, w, h, v, 200, 20, 3);
-        // 先提交原版按钮底图，避免后续图标与底图之前的同图集图标合批。
-        g.bufferSource().endLastBatch();
+        // 非合批模式下立即提交原版按钮底图，避免后续同图集图标错序；合批模式在 endBatch 统一提交。
+        flushIfImmediate(g);
     }
 
     private static void nativeSlice(GuiGraphics g, RenderType texture, int x, int y, int w, int h,
@@ -173,7 +193,7 @@ public final class PlanSurface {
         if (g instanceof PlanGraphics pg && pg.squareCorners()) {
             if (fill >>> 24 != 0) g.fill(x, y, x + w, y + h, fill);
             if (stroke >>> 24 != 0) g.renderOutline(x, y, w, h, stroke);
-            g.bufferSource().endLastBatch();
+            flushIfImmediate(g);
             return;
         }
         if (CraftingUiTheme.current() == CraftingUiTheme.CLASSIC) {
@@ -188,9 +208,8 @@ public final class PlanSurface {
         if (h < 14 || w < 14) col = 3;
         if (fill >>> 24 != 0) slice(g, x, y, w, h, col, 0, fill);
         if (stroke >>> 24 != 0) slice(g, x, y, w, h, col, focus ? 3 : 1, stroke);
-        // 按纹理合批时，控件文字可能与更早的标题一起画在底色下方。
-        // 在绘制前景前提交底板，保留物品等固定缓冲区和连续文字的合批。
-        if (fill >>> 24 != 0) g.bufferSource().endLastBatch();
+        // 非合批模式下在前景前提交底板；合批模式由调用方在底板 Pass 末尾统一提交，将 N 次 DrawCall 降为 1 次。
+        if (fill >>> 24 != 0) flushIfImmediate(g);
     }
 
     /** 分隔线在不同 GUI 缩放下始终约为一个物理像素。 */

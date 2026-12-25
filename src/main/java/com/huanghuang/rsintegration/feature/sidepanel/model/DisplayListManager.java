@@ -4,98 +4,168 @@ import com.huanghuang.rsintegration.util.PinyinUtil;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.TooltipFlag;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
 import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
-/** 显示列表的筛选、排序与重建逻辑。 */
+/** 显示列表的筛选、排序与增量投影逻辑。 */
 @OnlyIn(Dist.CLIENT)
 public final class DisplayListManager {
 
     private long revision = -1;
+    private long structureRevision = -1;
     private Options lastOptions;
+    private ArrayList<PanelStack> orderedProjection = new ArrayList<>();
     private List<PanelStack> projection = List.of();
+    private final Map<UUID, Integer> indexById = new HashMap<>();
 
     private record Options(String search, int view, int sort, boolean ascending, boolean canSort) {}
 
     public List<PanelStack> project(PanelDataModel model, String search, int view, int sort, boolean ascending, boolean canSort) {
         Options options = new Options(search, view, sort, ascending, canSort);
-        if (revision != model.revision() || !options.equals(lastOptions)) {
-            List<PanelStack> list = refilter(model.entries(), search, view);
-            if (canSort) resort(list, sort, ascending);
-            projection = List.copyOf(list);
-            revision = model.revision();
-            lastOptions = options;
+        if (revision == model.revision() && options.equals(lastOptions)) {
+            return projection;
         }
+        // 结构未变、筛选排序未变、不按数量/时间戳排序时，
+        // 仅替换变动槽位再发布新的不可变快照，跳过全量筛选与 O(N log N) 重排。
+        boolean orderIndependentOfQuantity = !canSort || sort == 0 || sort == 2;
+        if (structureRevision == model.structureRevision() && options.equals(lastOptions)
+                && orderIndependentOfQuantity
+                && !indexById.isEmpty() && tryInPlaceQuantityUpdate(model)) {
+            projection = List.copyOf(orderedProjection);
+            revision = model.revision();
+            return projection;
+        }
+        List<PanelStack> list = refilterCollection(model.entryValues(), search, view);
+        if (canSort) resort(list, sort, ascending);
+        orderedProjection = list instanceof ArrayList<PanelStack> arrayList ? arrayList : new ArrayList<>(list);
+        projection = List.copyOf(orderedProjection);
+        rebuildIndex();
+        revision = model.revision();
+        structureRevision = model.structureRevision();
+        lastOptions = options;
+        model.clearDirtyQuantities();
         return projection;
+    }
+
+    private boolean tryInPlaceQuantityUpdate(PanelDataModel model) {
+        Collection<UUID> dirty = model.dirtyQuantityIds();
+        if (dirty.isEmpty()) return true;
+        if (dirty.size() > orderedProjection.size() / 2 + 16) return false;
+        int[] positions = new int[dirty.size()];
+        PanelStack[] replacements = new PanelStack[dirty.size()];
+        int count = 0;
+        for (UUID id : dirty) {
+            PanelStack next = model.getById(id);
+            if (next == null) return false;
+            Integer pos = indexById.get(id);
+            // 数量可能改变名称或 Tooltip，已隐藏的条目也必须重新判断是否进入当前筛选。
+            boolean matches = !refilterCollection(List.of(next), lastOptions.search(), lastOptions.view()).isEmpty();
+            if (pos == null) {
+                if (matches) return false;
+                continue;
+            }
+            if (!matches) return false;
+            PanelStack prev = orderedProjection.get(pos);
+            // 若自定义物品随数量改名，保守退回完整重排以保证顺序与搜索匹配 100% 准确。
+            if (!prev.getName().equals(next.getName())) return false;
+            positions[count] = pos;
+            replacements[count] = next;
+            count++;
+        }
+        for (int i = 0; i < count; i++) {
+            orderedProjection.set(positions[i], replacements[i]);
+        }
+        model.clearDirtyQuantities();
+        return true;
+    }
+
+    private void rebuildIndex() {
+        indexById.clear();
+        for (int i = 0, n = orderedProjection.size(); i < n; i++) {
+            indexById.put(orderedProjection.get(i).getId(), i);
+        }
     }
 
     public void clear() {
         revision = -1;
+        structureRevision = -1;
+        orderedProjection = new ArrayList<>();
         projection = List.of();
+        indexById.clear();
+    }
+
+    public static List<PanelStack> refilter(List<PanelStack> source, String searchText, int viewType) {
+        return refilterCollection(source, searchText, viewType);
     }
 
     @SuppressWarnings("resource")
-    public static List<PanelStack> refilter(List<PanelStack> source, String searchText, int viewType) {
-        List<PanelStack> list = new ArrayList<>(source);
+    private static List<PanelStack> refilterCollection(Collection<PanelStack> source, String searchText, int viewType) {
+        List<PanelStack> list = new ArrayList<>(source.size());
+        if (viewType == 0) {
+            list.addAll(source);
+        } else {
+            boolean wantCraftable = viewType != 1;
+            for (PanelStack ps : source) {
+                if (ps.craftable == wantCraftable) list.add(ps);
+            }
+        }
 
         if (!searchText.isEmpty()) {
             String query = searchText.trim();
             if (query.startsWith("@")) {
                 String mq = query.substring(1).toLowerCase(Locale.ROOT);
-                list.removeIf(ps -> {
-                    String modId = ps.getModId().toLowerCase(Locale.ROOT);
-                    if (modId.contains(mq)) return false;
-                    String modName = ps.getModName().toLowerCase(Locale.ROOT);
-                    return !modName.contains(mq);
-                });
+                list.removeIf(ps -> !ps.getModId().toLowerCase(Locale.ROOT).contains(mq)
+                        && !ps.getModName().toLowerCase(Locale.ROOT).contains(mq));
             } else if (query.startsWith("#")) {
                 String tq = query.substring(1).toLowerCase(Locale.ROOT);
                 var mc = Minecraft.getInstance();
-                list.removeIf(ps -> {
-                    for (Component line : ps.getStack().getTooltipLines(mc.player,
-                            mc.options.advancedItemTooltips
-                                    ? TooltipFlag.Default.ADVANCED
-                                    : TooltipFlag.Default.NORMAL)) {
-                        String text = ChatFormatting.stripFormatting(line.getString());
-                        if (text != null && text.toLowerCase(Locale.ROOT).contains(tq)) return false;
-                    }
-                    return true;
-                });
+                boolean advanced = mc != null && mc.options != null && mc.options.advancedItemTooltips;
+                TooltipFlag flag = advanced ? TooltipFlag.Default.ADVANCED : TooltipFlag.Default.NORMAL;
+                var player = mc == null ? null : mc.player;
+                list.removeIf(ps -> !matchesTooltip(ps, player, flag, tq));
             } else {
+                String lower = query.toLowerCase(Locale.ROOT);
                 try {
-                    Pattern p = Pattern.compile(query,
-                            Pattern.CASE_INSENSITIVE);
+                    Pattern p = Pattern.compile(query, Pattern.CASE_INSENSITIVE);
                     list.removeIf(ps -> {
-                        String name = ps.getName();
-                        if (p.matcher(name).find()) return false;
-                        return !matchesPinyin(name, query);
+                        if (p.matcher(ps.getName()).find()) return false;
+                        return !matchesPinyin(ps.getName(), lower);
                     });
                 } catch (PatternSyntaxException e) {
-                    String lower = query.toLowerCase(Locale.ROOT);
                     list.removeIf(ps -> {
-                        String name = ps.getName();
-                        if (name.toLowerCase(Locale.ROOT).contains(lower)) return false;
-                        if (matchesPinyin(name, lower)) return false;
+                        if (ps.getName().toLowerCase(Locale.ROOT).contains(lower)) return false;
+                        if (matchesPinyin(ps.getName(), lower)) return false;
                         var key = ForgeRegistries.ITEMS.getKey(ps.getStackView().getItem());
                         return key == null || !key.getPath().contains(lower);
                     });
                 }
             }
         }
-
-        if (viewType != 0) {
-            list.removeIf(ps -> viewType == 1 ? ps.craftable : !ps.craftable);
-        }
         return list;
+    }
+
+    private static boolean matchesTooltip(PanelStack ps, Player player, TooltipFlag flag, String query) {
+        // Tooltip 可依赖数量、玩家、语言和模组事件，按当前上下文生成并用副本隔离第三方回调。
+        // 库存增量只重新检查 dirty 条目，无需为整张列表缓存可能过期的文本。
+        for (Component line : ps.getStack().getTooltipLines(player, flag)) {
+            String text = ChatFormatting.stripFormatting(line.getString());
+            if (text != null && text.toLowerCase(Locale.ROOT).contains(query)) return true;
+        }
+        return false;
     }
 
     // 反向排序时 .thenComparing 的顺序也要反转，并用空安全的比较器保证排序稳定
@@ -138,9 +208,8 @@ public final class DisplayListManager {
     public static boolean matchesPinyin(String itemName, String query) {
         try {
             String lowerQuery = query.toLowerCase(Locale.ROOT);
-            if (PinyinUtil.toPinyin(itemName).contains(lowerQuery)) return true;
-            if (PinyinUtil.toPinyinInitials(itemName).contains(lowerQuery)) return true;
-            return false;
+            PinyinUtil.SearchForms forms = PinyinUtil.searchForms(itemName);
+            return forms.full().contains(lowerQuery) || forms.initials().contains(lowerQuery);
         } catch (Exception e) {
             return false;
         }

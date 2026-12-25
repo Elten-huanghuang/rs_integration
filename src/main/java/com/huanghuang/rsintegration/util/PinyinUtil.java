@@ -9,6 +9,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class PinyinUtil {
 
     static final int CACHE_LIMIT = 8192;
+    private static final int GENERATION_LIMIT = CACHE_LIMIT / 2;
     private static final int BMP_HAN_START = 0x4E00;
     private static final int BMP_HAN_END = 0xA000;
     // 懒加载 BMP 汉字到无声调拼音的平表（仅 ~20,992 槽，仍由 ICU Han-Latin 首次填充以保持 100% 语义等价）。
@@ -16,7 +17,10 @@ public final class PinyinUtil {
 
     private static final ThreadLocal<Transliterator> HAN_TO_LATIN =
             ThreadLocal.withInitial(() -> Transliterator.getInstance("Han-Latin"));
-    private static final ConcurrentHashMap<String, SearchForms> CACHE = new ConcurrentHashMap<>(256);
+    // 双代有界缓存：热代达上限时整体降为温代而非直接 clear()，彻底消除大整合包并发清零雪崩。
+    private static final Object ROTATE_LOCK = new Object();
+    private static volatile ConcurrentHashMap<String, SearchForms> hotCache = new ConcurrentHashMap<>(512);
+    private static volatile ConcurrentHashMap<String, SearchForms> warmCache = new ConcurrentHashMap<>(0);
 
     private PinyinUtil() {}
 
@@ -37,8 +41,15 @@ public final class PinyinUtil {
 
     private static SearchForms formsFor(String text) {
         if (text == null || text.isEmpty()) return SearchForms.EMPTY;
-        SearchForms cached = CACHE.get(text);
+        ConcurrentHashMap<String, SearchForms> hot = hotCache;
+        SearchForms cached = hot.get(text);
         if (cached != null) return cached;
+
+        SearchForms fromWarm = warmCache.get(text);
+        if (fromWarm != null) {
+            putBounded(text, fromWarm);
+            return fromWarm;
+        }
 
         SearchForms forms;
         try {
@@ -47,11 +58,21 @@ public final class PinyinUtil {
             String fallback = text.toLowerCase(Locale.ROOT);
             forms = new SearchForms(fallback, fallback);
         }
+        return putBounded(text, forms);
+    }
 
-        if (CACHE.size() >= CACHE_LIMIT) {
-            CACHE.clear();
+    private static SearchForms putBounded(String text, SearchForms forms) {
+        ConcurrentHashMap<String, SearchForms> hot = hotCache;
+        if (hot.size() >= GENERATION_LIMIT) {
+            synchronized (ROTATE_LOCK) {
+                if (hotCache.size() >= GENERATION_LIMIT) {
+                    warmCache = hotCache;
+                    hotCache = new ConcurrentHashMap<>(512);
+                }
+                hot = hotCache;
+            }
         }
-        SearchForms raced = CACHE.putIfAbsent(text, forms);
+        SearchForms raced = hot.putIfAbsent(text, forms);
         return raced != null ? raced : forms;
     }
 
@@ -241,11 +262,14 @@ public final class PinyinUtil {
     }
 
     static int cacheSizeForTesting() {
-        return CACHE.size();
+        return hotCache.size() + warmCache.size();
     }
 
     static void clearCacheForTesting() {
-        CACHE.clear();
+        synchronized (ROTATE_LOCK) {
+            hotCache.clear();
+            warmCache = new ConcurrentHashMap<>(0);
+        }
     }
 
     public record SearchForms(String full, String initials) {

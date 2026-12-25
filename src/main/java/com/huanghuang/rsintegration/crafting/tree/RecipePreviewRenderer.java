@@ -21,12 +21,12 @@ import mezz.jei.api.runtime.IJeiRuntime;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
@@ -342,8 +342,8 @@ public final class RecipePreviewRenderer {
         StringBuilder sb = new StringBuilder(id.toString()).append(' ').append(name);
         for (ItemStack in : inputs) {
             sb.append(' ').append(in.getHoverName().getString());
-            try { for (Component l : in.getTooltipLines(mc.player, TooltipFlag.Default.NORMAL)) sb.append(' ').append(l.getString()); }
-            catch (RuntimeException | LinkageError ignored) {}
+            ResourceLocation itemId = BuiltInRegistries.ITEM.getKey(in.getItem());
+            if (itemId != null) sb.append(' ').append(itemId);
         }
         sb.append(' ').append(output.getHoverName().getString()).append(" x").append(Math.max(1, output.getCount()));
         return new CandidateDetails(name, sb.toString(), Math.max(1, output.getCount()));

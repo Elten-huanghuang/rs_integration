@@ -11,11 +11,14 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.fluids.FluidStack;
 
+import java.util.AbstractList;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.HashMap;
+import java.util.RandomAccess;
+import java.util.function.Supplier;
 
 /** 仅消费已经同步的数据。RS 数量是材料量，RSI 节点数量是加工次数，两者不混用。 */
 public record MonitorStepEntry(String key, int elementIndex, ItemStack item, FluidStack fluid,
@@ -45,11 +48,6 @@ public record MonitorStepEntry(String key, int elementIndex, ItemStack item, Flu
             ChatFormatting accent = rank == 0 ? ChatFormatting.RED
                     : rank == 1 ? ChatFormatting.AQUA
                     : active ? ChatFormatting.GOLD : ChatFormatting.GREEN;
-            var tooltip = new ArrayList<Component>();
-            tooltip.add(title.copy().withStyle(accent));
-            tooltip.add(state.copy().withStyle(accent));
-            tooltip.add(counts.copy().withStyle(ChatFormatting.WHITE));
-            tooltip.add(Component.translatable("rsi.monitor.pending_operations", pending).withStyle(ChatFormatting.GRAY));
             String machineLabel = node.machineLabel();
             Component machineName = MachineDisplayNameResolver.displayName(node.modTypeId(), node.recipeId(), machineLabel);
             Component machine;
@@ -64,25 +62,35 @@ public record MonitorStepEntry(String key, int elementIndex, ItemStack item, Flu
                 machine = candidate ? Component.translatable("rsi.monitor.machine_candidate", machineName, position)
                         : SharedText.DETAIL_PAIR.text(machineName, position);
             }
-            tooltip.add(machine.copy().withStyle(ChatFormatting.GRAY));
-            if (!machineLabel.isBlank()) tooltip.add(location.copy().withStyle(ChatFormatting.GRAY));
-            Component detailText = CraftFailureUserReason.displayText(node.technicalDetail());
-            if (detailText != null) {
-                tooltip.add(detailText.copy()
-                        .withStyle(rank == 0 ? ChatFormatting.RED : ChatFormatting.GRAY));
-            }
-            for (var input : node.waitingInputs()) {
-                tooltip.add(MonitorDependencyDetails.waitingLabel(input).copy().withStyle(ChatFormatting.GOLD));
-            }
-            if (node.machineProgress().known()) {
-                tooltip.add(Component.translatable("rsi.monitor.cycle.progress", node.machineProgress().percent())
-                        .withStyle(ChatFormatting.AQUA));
-            }
-            tooltip.add(PlanTooltips.hint("rsi.monitor.wait.open_hint"));
+            // 仅在真正悬停读取时才构造多行 Tooltip，避免每次快照刷新为数千未悬停步骤分配上万 Component。
+            Component finalState = state;
+            List<Component> lazyTooltip = new LazyComponentList(() -> {
+                var tooltip = new ArrayList<Component>(8 + node.waitingInputs().size());
+                tooltip.add(title.copy().withStyle(accent));
+                tooltip.add(finalState.copy().withStyle(accent));
+                tooltip.add(counts.copy().withStyle(ChatFormatting.WHITE));
+                tooltip.add(Component.translatable("rsi.monitor.pending_operations", pending).withStyle(ChatFormatting.GRAY));
+                tooltip.add(machine.copy().withStyle(ChatFormatting.GRAY));
+                if (!machineLabel.isBlank()) tooltip.add(location.copy().withStyle(ChatFormatting.GRAY));
+                Component detailText = CraftFailureUserReason.displayText(node.technicalDetail());
+                if (detailText != null) {
+                    tooltip.add(detailText.copy()
+                            .withStyle(rank == 0 ? ChatFormatting.RED : ChatFormatting.GRAY));
+                }
+                for (var input : node.waitingInputs()) {
+                    tooltip.add(MonitorDependencyDetails.waitingLabel(input).copy().withStyle(ChatFormatting.GOLD));
+                }
+                if (node.machineProgress().known()) {
+                    tooltip.add(Component.translatable("rsi.monitor.cycle.progress", node.machineProgress().percent())
+                            .withStyle(ChatFormatting.AQUA));
+                }
+                tooltip.add(PlanTooltips.hint("rsi.monitor.wait.open_hint"));
+                return List.copyOf(tooltip);
+            });
             entries.add(new MonitorStepEntry("node:" + node.nodeId(), index, item, FluidStack.EMPTY,
-                    title, state, counts, machine, List.copyOf(tooltip), title.getString() + " " + node.recipeId()
+                    title, finalState, counts, machine, lazyTooltip, title.getString() + " " + node.recipeId()
                     + " " + node.modTypeId() + " " + machineName.getString() + " " + machineLabel + " " + location.getString()
-                    + " " + state.getString(), rank, active,
+                    + " " + finalState.getString(), rank, active,
                     node.totalOperations() > 0 ? (double) node.completedOperations() / node.totalOperations() : -1));
         }
         return List.copyOf(entries);
@@ -107,17 +115,34 @@ public record MonitorStepEntry(String key, int elementIndex, ItemStack item, Flu
 
     private static boolean matchesSearch(String rawText, String[] terms) {
         String lower = rawText == null ? "" : rawText.toLowerCase(Locale.ROOT);
-        String pinyin = null;
-        String initials = null;
+        PinyinUtil.SearchForms forms = null;
         for (String term : terms) {
             if (term.isEmpty() || lower.contains(term)) continue;
-            if (pinyin == null) {
-                pinyin = PinyinUtil.toPinyin(lower);
-                initials = PinyinUtil.toPinyinInitials(lower);
-            }
-            if (!pinyin.contains(term) && !initials.contains(term)) return false;
+            if (forms == null) forms = PinyinUtil.searchForms(lower);
+            if (!forms.full().contains(term) && !forms.initials().contains(term)) return false;
         }
         return true;
+    }
+
+    /** 惰性不可变提示列表：首次读取时才构造并缓存，避免批量快照分配未显示的 Tooltip。 */
+    private static final class LazyComponentList extends AbstractList<Component> implements RandomAccess {
+        private Supplier<List<Component>> factory;
+        private List<Component> resolved;
+
+        LazyComponentList(Supplier<List<Component>> factory) {
+            this.factory = factory;
+        }
+
+        private List<Component> resolve() {
+            if (resolved == null) {
+                resolved = factory.get();
+                factory = null;
+            }
+            return resolved;
+        }
+
+        @Override public Component get(int index) { return resolve().get(index); }
+        @Override public int size() { return resolve().size(); }
     }
 
     /** 首次按重要程度排列；后续状态更新保留旧位置，新步骤追加到末尾。 */

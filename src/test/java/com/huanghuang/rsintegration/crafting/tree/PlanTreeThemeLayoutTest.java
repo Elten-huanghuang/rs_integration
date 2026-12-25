@@ -349,6 +349,53 @@ class PlanTreeThemeLayoutTest extends BootstrapTest {
         verify(graphics, atLeastOnce()).fill(anyInt(), anyInt(), eq(clippedRight), anyInt(), eq(errColor));
     }
 
+    @Test
+    void deepTree1028LevelsIndexesAndLayoutsIterativelyWithoutStackOverflow() {
+        PlanTreeNode root = node();
+        PlanTreeNode cursor = root;
+        for (int depth = 1; depth < 1028; depth++) {
+            PlanTreeNode child = node();
+            cursor.children.add(child);
+            cursor = child;
+        }
+        cursor.cycle = true;
+
+        PlanTreeNode.indexTree(root);
+        assertNull(root.parent);
+        assertNotNull(cursor.parent);
+        assertTrue(root.containsCycle());
+        assertTrue(cursor.containsCycle());
+
+        PlanTreeLayout layout = new PlanTreeLayout();
+        layout.ensureLayout(root);
+        assertEquals(1028, layout.boxes().size());
+        assertNotNull(layout.boxFor(cursor));
+    }
+
+    @Test
+    void macroLodSkipsItemRenderingAtTinyZoom() {
+        PlanTreeNode root = node();
+        root.step = step(false);
+        for (int i = 0; i < 8; i++) {
+            PlanTreeNode child = node();
+            if (i % 2 == 0) child.missingCount = 1;
+            root.children.add(child);
+        }
+        PlanTreeLayout layout = new PlanTreeLayout();
+        layout.ensureLayout(root);
+
+        Font font = mock(Font.class);
+        GuiGraphics graphics = mock(GuiGraphics.class);
+        doAnswer(call -> { call.<Runnable>getArgument(0).run(); return null; }).when(graphics).drawManaged(any());
+
+        PlanTreeRenderer renderer = new PlanTreeRenderer(font);
+        renderer.setZoom(0.2f);
+        renderer.render(graphics, layout, new SelectedPath(), null, -100, -100, 2000, 1000);
+        // 宏观 LOD 应仅以色块绘制节点，不逐节点渲染物品模型
+        verify(graphics, never()).renderItem(any(ItemStack.class), anyInt(), anyInt());
+        verify(graphics, atLeastOnce()).fill(anyInt(), anyInt(), anyInt(), anyInt(), anyInt());
+    }
+
     private static PlanStep step(boolean alternatives) {
         return new PlanStep(new ResourceLocation("test:recipe"), new ItemStack(Items.IRON_INGOT), 1,
                 List.of(), List.of(), null, 0, alternatives);

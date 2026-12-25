@@ -43,6 +43,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -81,6 +82,11 @@ public final class PlanMaterialTable {
     private final Set<IngredientKey> favorites = new HashSet<>();
     private final Set<IngredientKey> favoriteView = Collections.unmodifiableSet(favorites);
     private final Set<IngredientKey> sessionBookmarks = new HashSet<>();
+    /** 按条目身份缓存 SearchText，避免每次按键或库存刷新重算全表 4,096 项的拼音与首字母。 */
+    private final Map<SearchCacheKey, MaterialSearchMatcher.SearchText> searchTextCache = new HashMap<>();
+
+    private record SearchCacheKey(Kind kind, IngredientKey key, String name, String machineLabel,
+                                  DemandRole role, boolean isRoot, @Nullable Object recipeId) {}
 
     @Nullable private Consumer<PlanTreeNode> inspectNode, locateNode, chooseRecipe, chooseMaterial;
     @Nullable private Consumer<List<ItemStack>> bookmarkMatches;
@@ -190,12 +196,17 @@ public final class PlanMaterialTable {
     public void update(PlanResponse plan) { update(plan, null); }
 
     public void update(PlanResponse plan, @Nullable PlanTreeNode root) {
+        searchTextCache.clear();
         model.update(plan, root);
         hasMachines = !plan.machineCandidates().isEmpty();
         hasEmbers = plan.embersCode() != null && plan.embersCode().length > 0
                 && plan.embersAspectNames() != null && plan.embersInputNames() != null;
         syncModelState();
     }
+
+    boolean ownsTree(@Nullable PlanTreeNode root) { return model.ownsTree(root); }
+
+    Set<PlanTreeNode> missingChain() { return model.missingChain(); }
 
     /**
      * 只有库存数量变化时增量更新材料表。调用方须先更新计划材料视图与对应树节点可用量，
@@ -278,24 +289,40 @@ public final class PlanMaterialTable {
         if (query.isEmpty()) return src;
         List<Cell> out = new ArrayList<>();
         for (Cell c : src) {
-            StringBuilder name = new StringBuilder(c.name()).append(' ').append(c.machineLabel());
-            if (c.isRoot()) name.append(' ').append(text("tag_final"));
-            if (c.role() == DemandRole.CATALYST) name.append(' ').append(text("tag_catalyst"));
-            if (c.role() == DemandRole.FUEL) name.append(' ').append(text("tag_fuel"));
-            if (extensions != null) {
-                for (MaterialNote note : extensions.notes(c.stack())) name.append(' ').append(note.note());
-            }
-            String registry = BuiltInRegistries.ITEM.getKey(c.stack().getItem()).toString();
-            if (FluidTokenItem.isToken(c.stack())) {
-                var fluid = FluidTokenItem.resource(c.stack());
-                if (fluid != null) registry += " " + fluid.id();
-            }
-            if (c.kind() == Kind.CRAFT && c.node() != null && c.node().step != null) {
-                registry += " " + c.node().step.recipeId();
-            }
-            if (MaterialSearchMatcher.matches(name.toString(), registry, query)) out.add(c);
+            if (searchTextFor(c).matches(query)) out.add(c);
         }
         return out;
+    }
+
+    private MaterialSearchMatcher.SearchText searchTextFor(Cell c) {
+        Object recipeId = c.kind() == Kind.CRAFT && c.node() != null && c.node().step != null
+                ? c.node().step.recipeId() : null;
+        // 含外部扩展注释时按扩展修订号区分，普通无扩展材料直接稳定命中缓存。
+        if (extensions != null && !extensions.notes(c.stack()).isEmpty()) {
+            return buildSearchText(c, recipeId, true);
+        }
+        SearchCacheKey cacheKey = new SearchCacheKey(c.kind(), c.key(), c.name(), c.machineLabel(),
+                c.role(), c.isRoot(), recipeId);
+        return searchTextCache.computeIfAbsent(cacheKey, ignored -> buildSearchText(c, recipeId, false));
+    }
+
+    private MaterialSearchMatcher.SearchText buildSearchText(Cell c, @Nullable Object recipeId, boolean includeNotes) {
+        StringBuilder name = new StringBuilder(c.name()).append(' ').append(c.machineLabel());
+        if (c.isRoot()) name.append(' ').append(text("tag_final"));
+        if (c.role() == DemandRole.CATALYST) name.append(' ').append(text("tag_catalyst"));
+        if (c.role() == DemandRole.FUEL) name.append(' ').append(text("tag_fuel"));
+        if (includeNotes && extensions != null) {
+            for (MaterialNote note : extensions.notes(c.stack())) name.append(' ').append(note.note());
+        }
+        String registry = BuiltInRegistries.ITEM.getKey(c.stack().getItem()).toString();
+        if (FluidTokenItem.isToken(c.stack())) {
+            var fluid = FluidTokenItem.resource(c.stack());
+            if (fluid != null) registry += " " + fluid.id();
+        }
+        if (recipeId != null) {
+            registry += " " + recipeId;
+        }
+        return MaterialSearchMatcher.prepare(name.toString(), registry);
     }
 
     private Map<Kind, List<Cell>> visibleGroups() {

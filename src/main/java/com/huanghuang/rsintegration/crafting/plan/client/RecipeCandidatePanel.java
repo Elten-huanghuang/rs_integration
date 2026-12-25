@@ -57,6 +57,7 @@ public final class RecipeCandidatePanel {
     private static final int CARD_FOOTER_HEIGHT = 21;
     private static final int CARD_GAP = 4;
     private static final int INPUT_HEIGHT = 19;
+    private static final int DEFAULT_PREVIEW_HEIGHT = 40;
     static final int MAX_PREVIEW_WIDTH = 116;
     static final int MAX_PREVIEW_HEIGHT = 112;
 
@@ -70,6 +71,7 @@ public final class RecipeCandidatePanel {
     private final Runnable onBookmarkAll;
     private final BooleanSupplier canBookmarkAll;
     private final Map<ResourceLocation, RecipePreviewRenderer.PreviewBounds> previewSizeCache = new LinkedHashMap<>();
+    private final Map<ResourceLocation, Long> previewRetryAt = new LinkedHashMap<>();
     private final Map<ResourceLocation, Optional<RecipeCandidateBatch>> comparisons = new LinkedHashMap<>();
     private final EditBox search;
     private final UiScroll cardScroller = new UiScroll();
@@ -84,7 +86,6 @@ public final class RecipeCandidatePanel {
     private Bounds bounds;
     private RecipeCandidateLayout toolbar;
     private boolean batchView, revealAfterLayout;
-    private long retryLayoutAt;
     private boolean embedded;
     private Set<String> boundMachines = Set.of();
     private int rowsTop, cardViewportTop, cardViewportBottom, preferredWidth;
@@ -230,7 +231,7 @@ public final class RecipeCandidatePanel {
         cardScroller.setOffset(preservedScroll);
         diagScroller.reset(); diagScroller.setMaxOffset(0);
         planMissing = List.of(); planWarnings = List.of();
-        cardHits.clear(); previewSizeCache.clear();
+        cardHits.clear(); previewSizeCache.clear(); previewRetryAt.clear();
         activeTab = Tab.NODE; lastOrderKey = orderKey;
         noRecipeRect = UiRect.EMPTY; forgetRect = UiRect.EMPTY; bookmarkAllRect = UiRect.EMPTY;
     }
@@ -265,7 +266,7 @@ public final class RecipeCandidatePanel {
         cardScroller.reset(); cardScroller.setMaxOffset(0);
         diagScroller.reset(); diagScroller.setMaxOffset(0);
         preferredWidth = 0; planMissing = List.of(); planWarnings = List.of();
-        cardHits.clear(); previewSizeCache.clear(); activeTab = Tab.NODE;
+        cardHits.clear(); previewSizeCache.clear(); previewRetryAt.clear(); activeTab = Tab.NODE;
         noRecipeRect = UiRect.EMPTY; forgetRect = UiRect.EMPTY; bookmarkAllRect = UiRect.EMPTY;
     }
 
@@ -654,15 +655,30 @@ public final class RecipeCandidatePanel {
             if (batch != null && !batch.inputs().isEmpty())
                 return CARD_HEADER_HEIGHT + batch.inputs().size() * INPUT_HEIGHT + CARD_FOOTER_HEIGHT;
         }
+        // 虚拟化布局：未进入过视口的卡片直接使用默认估算高度，绝不提前为视口外所有候选创建 JEI Drawable。
         var size = previewSizeCache.get(c.recipeId());
-        if (size == null || size.height() <= 1) {
-            size = constrainPreviewBounds(preview.previewBounds(c.recipeId()));
-            if (size.height() > 1) previewSizeCache.put(c.recipeId(), size);
-            else retryLayoutAt = System.nanoTime() + 1_000_000_000L;
-        }
+        int previewH = (size != null && size.height() > 1) ? size.height() : DEFAULT_PREVIEW_HEIGHT;
         int available = cardViewportBottom - cardViewportTop - CARD_HEADER_HEIGHT - CARD_FOOTER_HEIGHT;
-        int height = Math.max(18, Math.min(size.height(), Math.max(36, available)));
+        int height = Math.max(18, Math.min(previewH, Math.max(36, available)));
         return CARD_HEADER_HEIGHT + height + CARD_FOOTER_HEIGHT;
+    }
+
+    /** 仅对当前视口内实际渲染的候选卡片惰性测量真实预览尺寸，尺寸有变化时返回 true 以触发轻度重排。 */
+    boolean measureVisibleCard(Candidate c, long now) {
+        if (embedded && batchView) return false;
+        ResourceLocation id = c.recipeId();
+        if (previewSizeCache.containsKey(id)) return false;
+        Long retryAt = previewRetryAt.get(id);
+        if (retryAt != null && now < retryAt) return false;
+        var measured = constrainPreviewBounds(preview.previewBounds(id));
+        if (measured.height() <= 1) {
+            // 目录可能尚未同步完成，保留估算高度，每秒重试一次当前可见的候选。
+            previewRetryAt.put(id, now + 1_000_000_000L);
+            return false;
+        }
+        previewRetryAt.remove(id);
+        previewSizeCache.put(id, measured);
+        return measured.height() != DEFAULT_PREVIEW_HEIGHT;
     }
 
     @Nullable
@@ -698,14 +714,11 @@ public final class RecipeCandidatePanel {
             comparisons.clear();
             cardHits.clear();
         }
-        // JEI 图标可能延迟加载，未解析的尺寸每秒最多重试一次。
-        // 普通鼠标移动和滚动复用已有布局。
-        if (!cardHits.isEmpty() && (retryLayoutAt == 0 || System.nanoTime() < retryLayoutAt)) {
+        if (!cardHits.isEmpty()) {
             if (revealAfterLayout) revealCursorCard();
             revealAfterLayout = false;
             return;
         }
-        retryLayoutAt = 0L;
         int height = 0;
         cardHits.clear();
         List<Candidate> filtered = model.filtered();
@@ -718,6 +731,18 @@ public final class RecipeCandidatePanel {
         cardScroller.setExtent(Math.max(0, height - CARD_GAP), cardViewportBottom - cardViewportTop);
         if (revealAfterLayout) revealCursorCard();
         revealAfterLayout = false;
+    }
+
+    /** 二分定位首张底部进入视口的卡片，避免长列表每帧 O(K) 线性跳过顶部不可见项。 */
+    private int firstVisibleCardIndex() {
+        int scrollY = cardScroller.offset();
+        int low = 0, high = cardHits.size();
+        while (low < high) {
+            int mid = (low + high) >>> 1;
+            if (cardHits.get(mid).area().bottom() <= scrollY) low = mid + 1;
+            else high = mid;
+        }
+        return low;
     }
 
     private UiRect screenCard(CardHit hit) {
@@ -736,13 +761,15 @@ public final class RecipeCandidatePanel {
             return;
         }
         ResourceLocation activeId = displayedActiveRecipeId();
+        boolean heightChanged = false;
         g.enableScissor(x + 4, cardViewportTop, x + w - 4, cardViewportBottom);
         try {
-            for (CardHit hit : cardHits) {
+            for (int idx = firstVisibleCardIndex(), n = cardHits.size(); idx < n; idx++) {
+                CardHit hit = cardHits.get(idx);
                 UiRect card = screenCard(hit);
-                if (card.bottom() <= cardViewportTop) continue;
                 if (card.y() >= cardViewportBottom) break;
                 Candidate c = filtered.get(hit.index());
+                if (measureVisibleCard(c, System.nanoTime())) heightChanged = true;
                 boolean hover = card.contains(mx, my) && my >= cardViewportTop && my < cardViewportBottom;
                 if (hover) {
                     if (!keyboardNavigation) model.hover(hit.index());
@@ -752,6 +779,7 @@ public final class RecipeCandidatePanel {
                 renderCard(g, c, card, c.recipeId().equals(activeId), hover, focus, mx, my);
             }
         } finally { g.flush(); g.disableScissor(); }
+        if (heightChanged) cardHits.clear();
         UiDraw.scrollbar(g, cardScroller, x + w - 7, cardViewportTop, vpH, 2, 10, Color.SURFACE.value(), Color.ACCENT.value());
     }
 

@@ -10,7 +10,9 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
 
 import javax.annotation.Nullable;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -45,6 +47,9 @@ public final class PlanTreeNode {
     /** How this material is used by its parent recipe. */
     public final DemandRole demandRole;
     public final List<PlanTreeNode> children = new ArrayList<>();
+    /** 父节点指针（由 {@link #indexTree(PlanTreeNode)} 建立，用于 O(depth) 寻祖与高亮）。 */
+    @Nullable
+    public PlanTreeNode parent;
 
     /** Quantity carried by the producer edge that created this view reference. */
     public long edgeQuantity;
@@ -73,6 +78,9 @@ public final class PlanTreeNode {
 
     // ---- structural flags ----
     public boolean cycle;
+    /** 预计算的整棵子树环标记，配合 {@link #indexedChildCount} 使建树后的 {@link #containsCycle()} 达到 O(1)。 */
+    private boolean subtreeHasCycle;
+    private int indexedChildCount = -1;
     /** True when the node has more alternative recipes than the configured candidate cap (extras hidden). */
     public boolean limited;
     /** True when child nodes are hidden by the client tree depth/node display limits. */
@@ -152,17 +160,60 @@ public final class PlanTreeNode {
         return step != null && step.hasOrSiblings() && !containsCycle();
     }
 
-    /** 当前节点或其子树是否包含循环回边。 */
+    /** 当前节点或其子树是否包含循环回边（建树后 O(1)，未索引或结构动态变动时显式栈迭代，避免深树栈溢出与 O(N²)。） */
     public boolean containsCycle() {
         if (cycle) return true;
-        for (PlanTreeNode child : children) {
-            if (child.containsCycle()) return true;
+        if (indexedChildCount == children.size()) return subtreeHasCycle;
+        Deque<PlanTreeNode> stack = new ArrayDeque<>();
+        for (int i = children.size() - 1; i >= 0; i--) stack.push(children.get(i));
+        while (!stack.isEmpty()) {
+            PlanTreeNode cur = stack.pop();
+            if (cur.cycle) return true;
+            if (cur.indexedChildCount == cur.children.size()) {
+                if (cur.subtreeHasCycle) return true;
+                continue;
+            }
+            for (int i = cur.children.size() - 1; i >= 0; i--) stack.push(cur.children.get(i));
         }
         return false;
     }
 
     public PlanTreeNode markCycle() {
         this.cycle = true;
+        this.subtreeHasCycle = true;
+        for (PlanTreeNode p = this.parent; p != null && !p.subtreeHasCycle; p = p.parent) {
+            p.subtreeHasCycle = true;
+        }
         return this;
+    }
+
+    /** 单趟迭代后序建索引：一次性绑定全部 {@link #parent} 指针并预计算 {@link #subtreeHasCycle}。 */
+    public static void indexTree(@Nullable PlanTreeNode root) {
+        if (root == null) return;
+        List<PlanTreeNode> order = new ArrayList<>();
+        root.parent = null;
+        order.add(root);
+        for (int i = 0; i < order.size(); i++) {
+            PlanTreeNode cur = order.get(i);
+            for (int j = 0, n = cur.children.size(); j < n; j++) {
+                PlanTreeNode child = cur.children.get(j);
+                child.parent = cur;
+                order.add(child);
+            }
+        }
+        for (int i = order.size() - 1; i >= 0; i--) {
+            PlanTreeNode cur = order.get(i);
+            boolean hasCycle = cur.cycle;
+            if (!hasCycle) {
+                for (int j = 0, n = cur.children.size(); j < n; j++) {
+                    if (cur.children.get(j).subtreeHasCycle) {
+                        hasCycle = true;
+                        break;
+                    }
+                }
+            }
+            cur.subtreeHasCycle = hasCycle;
+            cur.indexedChildCount = cur.children.size();
+        }
     }
 }

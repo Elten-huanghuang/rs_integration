@@ -3,8 +3,10 @@ package com.huanghuang.rsintegration.crafting.tree;
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import com.huanghuang.rsintegration.config.PlanUiConfig;
 import javax.annotation.Nullable;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Deque;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.function.Consumer;
@@ -61,11 +63,9 @@ public final class PlanTreeLayout {
     record StyledConnector(Connector geometry, PlanTreeNode parent, @Nullable PlanTreeNode child,
                            int parentConnectorX, int busY, List<BusChild> busChildren) {}
 
-    /** 同层节点及横线互不重叠，按横坐标二分即可定位可见区。 */
+    /** 同层节点及横线互不重叠，按横坐标二分即可定位可见区。单一连线索引同时供样式绘制与几何查询使用。 */
     private static final class Level {
         private final List<Box> boxes = new ArrayList<>();
-        private final List<Connector> verticals = new ArrayList<>();
-        private final List<Connector> horizontals = new ArrayList<>();
         private final List<StyledConnector> styledVerticals = new ArrayList<>();
         private final List<StyledConnector> styledHorizontals = new ArrayList<>();
     }
@@ -187,12 +187,7 @@ public final class PlanTreeLayout {
 
     void forEachVisibleConnector(int left, int top, int right, int bottom, int width,
                                  Consumer<Connector> visitor) {
-        for (int row = levelIndex((long) top - levelGap() - width),
-                 end = levelIndex((long) bottom + width) + 1; row < Math.min(end, levels.size()); row++) {
-            Level level = levels.get(row);
-            visitConnectors(level.horizontals, left, top, right, bottom, width, visitor);
-            visitConnectors(level.verticals, left, top, right, bottom, width, visitor);
-        }
+        forEachVisibleStyledConnector(left, top, right, bottom, width, sc -> visitor.accept(sc.geometry()));
     }
 
     void forEachVisibleStyledConnector(int left, int top, int right, int bottom, int width,
@@ -236,21 +231,6 @@ public final class PlanTreeLayout {
         return low;
     }
 
-    private static void visitConnectors(List<Connector> candidates, int left, int top, int right,
-                                        int bottom, int width, Consumer<Connector> visitor) {
-        int low = 0, high = candidates.size();
-        while (low < high) {
-            int mid = (low + high) >>> 1;
-            if (candidates.get(mid).right(width) <= left) low = mid + 1;
-            else high = mid;
-        }
-        for (int i = low; i < candidates.size(); i++) {
-            Connector connector = candidates.get(i);
-            if (connector.left(width) >= right) break;
-            if (connector.bottom(width) > top && connector.top(width) < bottom) visitor.accept(connector);
-        }
-    }
-
     boolean hasAlternatives(PlanTreeNode node) {
         return node.listsRecipeChoices() && !cycleCache.getOrDefault(node, node.cycle);
     }
@@ -285,23 +265,18 @@ public final class PlanTreeLayout {
                 minX = Math.min(minX, box.connectorX());
                 maxX = Math.max(maxX, box.connectorX());
                 Connector childVert = new Connector(box.connectorX(), busY, box.connectorX(), box.y());
-                level.verticals.add(childVert);
                 level.styledVerticals.add(new StyledConnector(childVert, node, child, parent.connectorX(), busY, List.of()));
             }
             if (busChildren.isEmpty()) continue;
             Connector parentStem = new Connector(parent.connectorX(), parent.bottom(), parent.connectorX(), busY);
-            level.verticals.add(parentStem);
             level.styledVerticals.add(new StyledConnector(parentStem, node, null, parent.connectorX(), busY, List.of()));
             if (maxX > minX) {
                 Connector bus = new Connector(minX, busY, maxX, busY);
-                level.horizontals.add(bus);
                 level.styledHorizontals.add(new StyledConnector(bus, node, null, parent.connectorX(), busY,
                         List.copyOf(busChildren)));
             }
         }
         for (Level level : levels) {
-            level.verticals.sort(Comparator.comparingInt(Connector::x1));
-            level.horizontals.sort(Comparator.comparingInt(Connector::x1));
             level.styledVerticals.sort(Comparator.comparingInt(c -> c.geometry().x1()));
             level.styledHorizontals.sort(Comparator.comparingInt(c -> c.geometry().x1()));
         }
@@ -385,41 +360,66 @@ public final class PlanTreeLayout {
         }
     }
 
-    private Contour measure(PlanTreeNode node) {
-        int w = nodeWidth(node), cx = connectorOffset(node, w);
-        Contour row = new Contour(-cx, w - cx);
-        List<PlanTreeNode> visible = visibleChildren(node);
-        int last = 0;
-        for (PlanTreeNode child : visible) {
-            Contour contour = measure(child);
-            if (row.next == null) row.next = contour;
-            else last = row.next.append(contour, siblingGap());
-            childOffsets.put(child, last);
+    /** 迭代后序轮廓测量，消除深树（> 1024 层）递归栈溢出风险。 */
+    private Contour measure(PlanTreeNode root) {
+        List<PlanTreeNode> order = new ArrayList<>();
+        order.add(root);
+        for (int i = 0; i < order.size(); i++) {
+            order.addAll(visibleChildren(order.get(i)));
         }
-        // 主干落在首尾子节点之间，避免相邻分支的横线相交。
-        row.nextOffset = -(last / 2);
-        for (PlanTreeNode child : visible) {
-            childOffsets.put(child, childOffsets.get(child) + row.nextOffset);
+        IdentityHashMap<PlanTreeNode, Contour> contours = new IdentityHashMap<>(order.size());
+        int gap = siblingGap();
+        for (int i = order.size() - 1; i >= 0; i--) {
+            PlanTreeNode node = order.get(i);
+            int w = nodeWidth(node), cx = connectorOffset(node, w);
+            Contour row = new Contour(-cx, w - cx);
+            List<PlanTreeNode> visible = visibleChildren(node);
+            int last = 0;
+            for (PlanTreeNode child : visible) {
+                Contour contour = contours.remove(child);
+                if (row.next == null) row.next = contour;
+                else last = row.next.append(contour, gap);
+                childOffsets.put(child, last);
+            }
+            // 主干落在首尾子节点之间，避免相邻分支的横线相交。
+            row.nextOffset = -(last / 2);
+            for (PlanTreeNode child : visible) {
+                childOffsets.put(child, childOffsets.get(child) + row.nextOffset);
+            }
+            contours.put(node, row);
         }
-        return row;
+        return contours.get(root);
     }
 
-    private void layout(PlanTreeNode node, int connector, int y) {
-        int pitch = levelGap();
-        int nodeW = nodeWidth(node);
-        int nodeH = nodeHeight(node);
-        int x = connector - connectorOffset(node, nodeW);
-        int itemCenterX = x + itemCenterOffset(node);
-        Box box = new Box(node, x, y, nodeW, nodeH, itemCenterX);
-        boxes.add(box);
-        boxByNode.put(node, box);
-        int level = y / pitch;
-        while (levels.size() <= level) levels.add(new Level());
-        levels.get(level).boxes.add(box);
-        totalHeight = Math.max(totalHeight, box.bottom() + (iconLod || showsLabel(node) || node.step != null ? 0 : 12));
+    private record PlaceFrame(PlanTreeNode node, int connector, int y) {}
 
-        for (PlanTreeNode child : visibleChildren(node)) {
-            layout(child, connector + childOffsets.get(child), y + pitch);
+    /** 迭代前序放置节点，保持与原 DFS 相同的前序 Box 顺序且无深栈风险。 */
+    private void layout(PlanTreeNode root, int rootConnector, int rootY) {
+        int pitch = levelGap();
+        Deque<PlaceFrame> stack = new ArrayDeque<>();
+        stack.push(new PlaceFrame(root, rootConnector, rootY));
+        while (!stack.isEmpty()) {
+            PlaceFrame frame = stack.pop();
+            PlanTreeNode node = frame.node();
+            int connector = frame.connector();
+            int y = frame.y();
+            int nodeW = nodeWidth(node);
+            int nodeH = nodeHeight(node);
+            int x = connector - connectorOffset(node, nodeW);
+            int itemCenterX = x + itemCenterOffset(node);
+            Box box = new Box(node, x, y, nodeW, nodeH, itemCenterX);
+            boxes.add(box);
+            boxByNode.put(node, box);
+            int level = y / pitch;
+            while (levels.size() <= level) levels.add(new Level());
+            levels.get(level).boxes.add(box);
+            totalHeight = Math.max(totalHeight, box.bottom() + (iconLod || showsLabel(node) || node.step != null ? 0 : 12));
+
+            List<PlanTreeNode> visible = visibleChildren(node);
+            for (int i = visible.size() - 1; i >= 0; i--) {
+                PlanTreeNode child = visible.get(i);
+                stack.push(new PlaceFrame(child, connector + childOffsets.get(child), y + pitch));
+            }
         }
     }
 }

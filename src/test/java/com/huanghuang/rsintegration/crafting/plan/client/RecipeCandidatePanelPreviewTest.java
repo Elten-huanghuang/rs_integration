@@ -35,6 +35,8 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 class RecipeCandidatePanelPreviewTest extends BootstrapTest {
@@ -231,6 +233,29 @@ class RecipeCandidatePanelPreviewTest extends BootstrapTest {
 
     private static ResourceLocation id(String path) {
         return new ResourceLocation("test", path);
+    }
+
+    @Test
+    void unresolvedVisiblePreviewRetriesAfterCatalogBecomesReady() {
+        RecipePreviewRenderer preview = mock(RecipePreviewRenderer.class);
+        when(preview.previewBounds(CURRENT)).thenReturn(
+                new RecipePreviewRenderer.PreviewBounds(1, 1),
+                new RecipePreviewRenderer.PreviewBounds(100, 100));
+        RecipeCandidatePanel panel = new RecipeCandidatePanel(mock(Font.class), preview,
+                (node, recipe) -> {}, (node, recipe) -> {}, node -> {}, node -> {},
+                tempDir.resolve("delayed-preview.json"), () -> {}, () -> false);
+        var candidate = new RecipeCandidatePickerModel.Candidate(CURRENT, "generic", "current", "", "");
+
+        assertFalse(panel.measureVisibleCard(candidate, 0));
+        assertFalse(panel.measureVisibleCard(candidate, 500_000_000L));
+        verify(preview, times(1)).previewBounds(CURRENT);
+        assertTrue(panel.measureVisibleCard(candidate, 1_000_000_000L));
+        assertFalse(panel.measureVisibleCard(candidate, 2_000_000_000L));
+        verify(preview, times(2)).previewBounds(CURRENT);
+
+        panel.close();
+        assertTrue(panel.measureVisibleCard(candidate, 3_000_000_000L));
+        verify(preview, times(3)).previewBounds(CURRENT);
     }
 
     @Test

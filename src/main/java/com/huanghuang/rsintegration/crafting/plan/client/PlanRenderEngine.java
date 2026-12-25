@@ -184,20 +184,29 @@ public final class PlanRenderEngine {
             String more = I18n.get("rsi.plan.materials_scroll");
             gfx.drawString(font, more, left + contentW - font.width(more) - 8, top + 4, CraftingUiStyle.muted(), false);
         }
-        var entries = materials.entrySet().stream().toList();
-        // 固定列宽，空白单元格也画到可见区域底部。
+        // 固定列宽，直接按视口行区间迭代可见切片，避免每帧全量拷贝 materials.entrySet()。
         int firstRow = scrollOffset / rowStride;
         int lastRow = (scrollOffset + visibleGridH + rowStride - 1) / rowStride;
+        int firstIndex = firstRow * cols;
+        int visibleSlots = Math.max(0, (lastRow - firstRow) * cols);
+        var visibleEntries = new ArrayList<Map.Entry<IngredientKey, PlanResponse.Availability>>(
+                Math.min(visibleSlots, Math.max(0, materials.size() - firstIndex)));
+        int skipped = 0;
+        for (var e : materials.entrySet()) {
+            if (skipped++ < firstIndex) continue;
+            visibleEntries.add(e);
+            if (visibleEntries.size() >= visibleSlots) break;
+        }
         gfx.enableScissor(left + 1, gridTop, left + contentW - 6, gridBottom);
         try {
             for (int row = firstRow; row < lastRow; row++) for (int col = 0; col < cols; col++) {
                 int cx = left + 8 + col * cellW;
                 int cy = gridTop + row * rowStride - scrollOffset;
-                int index = row * cols + col;
+                int localIndex = (row - firstRow) * cols + col;
                 gfx.fill(cx, cy, cx + cellW, cy + rowStride, CraftingUiStyle.border());
                 gfx.fill(cx + 1, cy + 1, cx + cellW - 1, cy + rowStride - 1, CraftingUiStyle.canvas());
-                if (index >= entries.size()) continue;
-                var entry = entries.get(index);
+                if (localIndex >= visibleEntries.size()) continue;
+                var entry = visibleEntries.get(localIndex);
                 long needed = entry.getValue().needed();
                 long have = entry.getValue().available();
                 long missing = entry.getValue().missingCount();

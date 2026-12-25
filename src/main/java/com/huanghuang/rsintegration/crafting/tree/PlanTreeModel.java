@@ -14,6 +14,8 @@ import net.minecraft.world.item.ItemStack;
 import java.util.ArrayList;
 
 import javax.annotation.Nullable;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -71,12 +73,18 @@ public final class PlanTreeModel {
             if (id != null) model.bindingWarnings.putIfAbsent(id, diagnostic.clientMessage());
         }
         if (!model.bindingWarnings.isEmpty()) model.attachBindingWarnings(model.root);
+        PlanTreeNode.indexTree(model.root);
         return model;
     }
 
-    private void attachBindingWarnings(PlanTreeNode node) {
-        updateBindingWarning(node);
-        for (var child : node.children) attachBindingWarnings(child);
+    private void attachBindingWarnings(PlanTreeNode root) {
+        Deque<PlanTreeNode> stack = new ArrayDeque<>();
+        stack.push(root);
+        while (!stack.isEmpty()) {
+            PlanTreeNode node = stack.pop();
+            updateBindingWarning(node);
+            for (int i = node.children.size() - 1; i >= 0; i--) stack.push(node.children.get(i));
+        }
     }
 
     /** 现货补足后不再需要这台机器，但固定预览仍须由服务端重算才能执行。 */
@@ -89,9 +97,15 @@ public final class PlanTreeModel {
         return true;
     }
 
-    private static void attachRecipeOptions(PlanTreeNode node, PlanGraphView graph) {
-        node.recipeOptions = graph.recipeOptions().getOrDefault(node.key, List.of());
-        for (PlanTreeNode child : node.children) attachRecipeOptions(child, graph);
+    private static void attachRecipeOptions(PlanTreeNode root, PlanGraphView graph) {
+        Map<IngredientKey, List<PlanGraphView.RecipeOption>> options = graph.recipeOptions();
+        Deque<PlanTreeNode> stack = new ArrayDeque<>();
+        stack.push(root);
+        while (!stack.isEmpty()) {
+            PlanTreeNode node = stack.pop();
+            node.recipeOptions = options.getOrDefault(node.key, List.of());
+            for (int i = node.children.size() - 1; i >= 0; i--) stack.push(node.children.get(i));
+        }
     }
 
     /**
@@ -102,29 +116,24 @@ public final class PlanTreeModel {
      */
     private static void markReferenceNodes(PlanTreeNode root) {
         Set<Object> expanded = new HashSet<>();
-        collectExpandedProducers(root, expanded);
-        applyReferenceFlags(root, expanded);
-    }
-
-    private static void collectExpandedProducers(PlanTreeNode node, Set<Object> expanded) {
-        if (node.step != null && !node.children.isEmpty()) {
-            if (node.producerNodeIds.isEmpty()) expanded.add(node.step);
-            else node.producerNodeIds.forEach(id -> expanded.add("graph:" + id));
+        List<PlanTreeNode> order = new ArrayList<>();
+        order.add(root);
+        for (int i = 0; i < order.size(); i++) {
+            PlanTreeNode node = order.get(i);
+            if (node.step != null && !node.children.isEmpty()) {
+                if (node.producerNodeIds.isEmpty()) expanded.add(node.step);
+                else node.producerNodeIds.forEach(id -> expanded.add("graph:" + id));
+            }
+            order.addAll(node.children);
         }
-        for (PlanTreeNode child : node.children) {
-            collectExpandedProducers(child, expanded);
-        }
-    }
-
-    private static void applyReferenceFlags(PlanTreeNode node, Set<Object> expanded) {
-        // 显示上限截断的节点同样没有子节点，但那不是"成本已在别处展开"，不应画引用角标。
-        if (node.step != null && node.children.isEmpty() && !node.viewTruncated
-                && (node.producerNodeIds.isEmpty() ? expanded.contains(node.step)
-                : node.producerNodeIds.stream().allMatch(id -> expanded.contains("graph:" + id)))) {
-            node.referenceOnly = true;
-        }
-        for (PlanTreeNode child : node.children) {
-            applyReferenceFlags(child, expanded);
+        for (int i = 0, n = order.size(); i < n; i++) {
+            PlanTreeNode node = order.get(i);
+            // 显示上限截断的节点同样没有子节点，但那不是"成本已在别处展开"，不应画引用角标。
+            if (node.step != null && node.children.isEmpty() && !node.viewTruncated
+                    && (node.producerNodeIds.isEmpty() ? expanded.contains(node.step)
+                    : node.producerNodeIds.stream().allMatch(id -> expanded.contains("graph:" + id)))) {
+                node.referenceOnly = true;
+            }
         }
     }
 
@@ -769,11 +778,13 @@ public final class PlanTreeModel {
     }
 
     @Nullable
-    private static PlanTreeNode findByKey(PlanTreeNode node, IngredientKey key) {
-        if (node.key.equals(key)) return node;
-        for (PlanTreeNode child : node.children) {
-            PlanTreeNode hit = findByKey(child, key);
-            if (hit != null) return hit;
+    private static PlanTreeNode findByKey(PlanTreeNode root, IngredientKey key) {
+        Deque<PlanTreeNode> stack = new ArrayDeque<>();
+        stack.push(root);
+        while (!stack.isEmpty()) {
+            PlanTreeNode node = stack.pop();
+            if (node.key.equals(key)) return node;
+            for (int i = node.children.size() - 1; i >= 0; i--) stack.push(node.children.get(i));
         }
         return null;
     }
@@ -793,16 +804,21 @@ public final class PlanTreeModel {
         if (!collapsed.isEmpty()) reconcileFolds(node, collapsed, new HashMap<>(), true);
     }
 
-    private static void reconcileFolds(PlanTreeNode node, Set<CollapseKey> folds,
+    private static void reconcileFolds(PlanTreeNode root, Set<CollapseKey> folds,
                                        Map<IngredientKey, Integer> occurrences, boolean restore) {
-        if (node.children.isEmpty()) return;
-        int occurrence = node.graphNodeId == null ? occurrences.merge(node.key, 1, Integer::sum) : 0;
-        if (restore || !node.expanded) {
-            var key = new CollapseKey(node.graphNodeId, node.key, occurrence);
-            if (restore) {
-                if (folds.contains(key)) node.expanded = false;
-            } else folds.add(key);
+        Deque<PlanTreeNode> stack = new ArrayDeque<>();
+        stack.push(root);
+        while (!stack.isEmpty()) {
+            PlanTreeNode node = stack.pop();
+            if (node.children.isEmpty()) continue;
+            int occurrence = node.graphNodeId == null ? occurrences.merge(node.key, 1, Integer::sum) : 0;
+            if (restore || !node.expanded) {
+                var key = new CollapseKey(node.graphNodeId, node.key, occurrence);
+                if (restore) {
+                    if (folds.contains(key)) node.expanded = false;
+                } else folds.add(key);
+            }
+            for (int i = node.children.size() - 1; i >= 0; i--) stack.push(node.children.get(i));
         }
-        for (var child : node.children) reconcileFolds(child, folds, occurrences, restore);
     }
 }
