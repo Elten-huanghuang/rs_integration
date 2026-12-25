@@ -134,6 +134,30 @@ class RSMagnetUpgradeTest extends BootstrapTest {
             }
         }
 
+        @Test
+        void allFourRsUpgradesAreTaggedForSophisticatedBackpacks324() throws Exception {
+            try (var input = getClass().getClassLoader()
+                    .getResourceAsStream("data/sophisticatedbackpacks/tags/items/upgrade.json")) {
+                assertNotNull(input, "缺少精妙背包 3.24+ 要求的 sophisticatedbackpacks:upgrade 物品标签");
+                var root = JsonParser.parseReader(new InputStreamReader(input, StandardCharsets.UTF_8))
+                        .getAsJsonObject();
+                assertFalse(root.get("replace").getAsBoolean(), "标签不能覆盖精妙背包或其他模组条目");
+                var ids = new ArrayList<String>();
+                for (var element : root.getAsJsonArray("values")) {
+                    var entry = element.getAsJsonObject();
+                    assertFalse(entry.get("required").getAsBoolean(),
+                            "未安装精妙背包时升级物品不存在，标签项必须标记为 optional");
+                    ids.add(entry.get("id").getAsString());
+                }
+                assertTrue(ids.containsAll(List.of(
+                        "rs_integration:rs_pickup_upgrade",
+                        "rs_integration:rs_magnet_upgrade",
+                        "rs_integration:rs_refill_upgrade",
+                        "rs_integration:rs_feeding_upgrade")),
+                        "全部 4 个 RS 背包升级都必须加入 #sophisticatedbackpacks:upgrade，实际: " + ids);
+            }
+        }
+
         private UpgradeHandler upgradeHandler() {
             return new UpgradeHandler(1, mock(IStorageWrapper.class), new CompoundTag(), () -> {}, () -> {});
         }

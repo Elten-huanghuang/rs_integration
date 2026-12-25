@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    { "id": "rs_integration:rs_pickup_upgrade", "required": false },
+    { "id": "rs_integration:rs_magnet_upgrade", "required": false },
+    { "id": "rs_integration:rs_refill_upgrade", "required": false },
+    { "id": "rs_integration:rs_feeding_upgrade", "required": false }
+  ]
+}
