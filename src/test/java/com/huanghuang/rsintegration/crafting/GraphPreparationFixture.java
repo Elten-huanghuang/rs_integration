@@ -84,7 +84,7 @@ final class GraphPreparationFixture implements AutoCloseable {
     private final ServerPlayer player;
     private final MethodHandle prepare;
     private final MethodHandle prepared;
-    private final MethodHandle delegate;
+    private final MethodHandle releaseAll;
     private final MockedStatic<AltarBindingRegistry> bindings;
     private final MockedStatic<ProtectionChecker> protection;
 
@@ -138,10 +138,10 @@ final class GraphPreparationFixture implements AutoCloseable {
         preparedMethod.setAccessible(true);
         prepared = MethodHandles.lookup().unreflect(preparedMethod).asType(
                 MethodType.methodType(Object.class, Object.class));
-        Method delegateMethod = preparedMethod.getReturnType().getDeclaredMethod("delegate");
-        delegateMethod.setAccessible(true);
-        delegate = MethodHandles.lookup().unreflect(delegateMethod).asType(
-                MethodType.methodType(IBatchDelegate.class, Object.class));
+        Method releaseAllMethod = preparedMethod.getReturnType().getDeclaredMethod("releaseAll");
+        releaseAllMethod.setAccessible(true);
+        releaseAll = MethodHandles.lookup().unreflect(releaseAllMethod).asType(
+                MethodType.methodType(void.class, Object.class));
         bindings = mockStatic(AltarBindingRegistry.class, withSettings().stubOnly()
                 .defaultAnswer(call -> call.getMethod().getName().equals("getBoundMachinesForRecipe")
                         ? machines : RETURNS_DEFAULTS.answer(call)));
@@ -159,8 +159,7 @@ final class GraphPreparationFixture implements AutoCloseable {
     void release(Object result) throws Throwable {
         Object node = (Object) prepared.invokeExact(result);
         if (node != null) {
-            IBatchDelegate selected = (IBatchDelegate) delegate.invokeExact(node);
-            selected.releasePreparationResources();
+            releaseAll.invokeExact(node);
         }
     }
 

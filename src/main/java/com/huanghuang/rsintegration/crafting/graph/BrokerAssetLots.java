@@ -129,6 +129,22 @@ public final class BrokerAssetLots {
         return bucket == null ? 0L : bucket.availableTotal;
     }
 
+    /** 直接累加各来源桶的 O(1) 可用总量，避免线性遍历历史上所有已耗尽的 Lot。 */
+    @SuppressWarnings("unchecked")
+    long totalAvailable() {
+        long total = 0L;
+        for (Object slot : bySource.values()) {
+            if (slot instanceof Bucket single) {
+                total = saturatingAdd(total, single.availableTotal);
+            } else {
+                for (Bucket bucket : ((Map<MaterialKey, Bucket>) slot).values()) {
+                    total = saturatingAdd(total, bucket.availableTotal);
+                }
+            }
+        }
+        return total;
+    }
+
     boolean hasRanges() {
         return hasRanges;
     }

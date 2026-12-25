@@ -7,6 +7,7 @@ import com.huanghuang.rsintegration.crafting.progress.model.CraftProgressTiming;
 import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftFailureContext;
 import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftFailureHistory;
 import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftFailureReport;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.FailureReportFinding;
 import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftOutputProgress;
 import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot;
 
@@ -308,6 +309,11 @@ class CraftFailureDiagnosticsTest extends BootstrapTest {
             var json = JsonParser.parseString(Files.readString(Path.of(
                     "src/main/resources/assets/rs_integration/lang/" + locale + ".json"))).getAsJsonObject();
             for (Reason reason : Reason.values()) assertTrue(json.has(CraftFailureReport.hintKey(reason)));
+            for (FailureReportFinding finding : FailureReportFinding.values()) {
+                assertTrue(json.has(finding.key()), locale + " missing " + finding.key());
+                assertTrue(json.has(finding.hint()), locale + " missing " + finding.hint());
+            }
+            assertTrue(json.has("rsi.diagnostic.section.feedback"), locale + " missing rsi.diagnostic.section.feedback");
             assertTrue(json.has("rsi.diagnostic.machine_unknown"));
             assertTrue(json.has("rsi.diagnostic.no_step"));
             String logGuidance = json.get("rsi.diagnostic.attach_logs").getAsString();
@@ -315,6 +321,10 @@ class CraftFailureDiagnosticsTest extends BootstrapTest {
         }
         assertEquals("rsi.diagnostic.hint.timeout", CraftFailureReport.hintKey(Reason.TIMEOUT));
         assertEquals("rsi.diagnostic.hint.unknown", CraftFailureReport.hintKey(Reason.UNKNOWN));
+        assertEquals(FailureReportFinding.EXECUTION_CONTEXT_CHANGED,
+                FailureReportFinding.from("Graph step 2 failed: execution context changed at BlockPos{x=92, y=165, z=223}"));
+        assertEquals(FailureReportFinding.DISPATCH_STOPPED,
+                FailureReportFinding.from("dispatch stopped by graph scheduler"));
     }
 
     @Test

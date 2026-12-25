@@ -8,7 +8,9 @@ import com.huanghuang.rsintegration.crafting.matcher.MaterialMatcher;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 
+import javax.annotation.Nullable;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -93,8 +95,10 @@ public final class MaterialBroker {
 
     private final BrokerAssetLots lots = new BrokerAssetLots();
     private final Map<MaterialKey, Predicate<ItemStack>> outputMatchers = new HashMap<>();
-    // 令牌从零连续发放且不复用。只有 RELEASED 移除明细，其他状态始终有记录。
+    // 令牌从零连续发放且不复用。终态（RELEASED/SETTLED/REFUNDED）仅保留位图标记并立即释放 Reservation/Claim/Lot 引用。
     private final Map<ReservationToken, Reservation> reservations = new HashMap<>();
+    private final BitSet settledTokens = new BitSet();
+    private final BitSet refundedTokens = new BitSet();
     private final Set<MaterialSource> increasedSources = new HashSet<>();
     private final Thread ownerThread = Thread.currentThread();
     private long nextLotId;
@@ -364,7 +368,8 @@ public final class MaterialBroker {
             lot.committed -= claim.quantity;
             lot.settled += claim.quantity;
         }
-        reservation.state = ReservationState.SETTLED;
+        reservations.remove(token);
+        recordTerminalToken(settledTokens, token);
     }
 
     /** 将已提交的指定实物移交给其他所有者；后续结算或退款不能再次处理它们。 */
@@ -398,7 +403,25 @@ public final class MaterialBroker {
             lot.changeAvailable(claim.quantity);
             if (claim.quantity > 0L) markAvailabilityIncreased(lot.source);
         }
-        reservation.state = ReservationState.REFUNDED;
+        reservations.remove(token);
+        recordTerminalToken(refundedTokens, token);
+    }
+
+    private static void recordTerminalToken(BitSet set, ReservationToken token) {
+        long id = token.value();
+        if (id >= 0L && id <= Integer.MAX_VALUE) set.set((int) id);
+    }
+
+    @Nullable
+    private ReservationState terminalState(ReservationToken token) {
+        if (!issued(token)) return null;
+        long id = token.value();
+        if (id >= 0L && id <= Integer.MAX_VALUE) {
+            int bit = (int) id;
+            if (settledTokens.get(bit)) return ReservationState.SETTLED;
+            if (refundedTokens.get(bit)) return ReservationState.REFUNDED;
+        }
+        return ReservationState.RELEASED;
     }
 
     /**
@@ -566,7 +589,7 @@ public final class MaterialBroker {
         requireOwnerThread();
         Reservation reservation = reservations.get(token);
         if (reservation != null) return reservation.state;
-        return issued(token) ? ReservationState.RELEASED : null;
+        return terminalState(token);
     }
 
     public long available(MaterialSource source, MaterialKey material) {
@@ -686,11 +709,7 @@ public final class MaterialBroker {
 
     public long totalAvailable() {
         requireOwnerThread();
-        long total = 0L;
-        for (Publication publication : lots.order()) {
-            total = saturatingAdd(total, publication.available());
-        }
-        return total;
+        return lots.totalAvailable();
     }
 
     private static long saturatingAdd(long left, long right) {
@@ -712,7 +731,8 @@ public final class MaterialBroker {
         Objects.requireNonNull(token, "token");
         Reservation reservation = reservations.get(token);
         if (reservation != null) return reservation;
-        if (issued(token)) throw new IllegalStateException("reservation " + token.value() + " is RELEASED");
+        ReservationState terminal = terminalState(token);
+        if (terminal != null) throw new IllegalStateException("reservation " + token.value() + " is " + terminal);
         throw new IllegalArgumentException("unknown reservation token " + token.value());
     }
 

@@ -266,6 +266,19 @@ public final class ExtractionLedger implements AutoCloseable {
     private static Map<MaterialKey, Long> selectAccountMaterials(
             Map<StackKey, Long> available, Ingredient ingredient,
             @Nullable ItemStack exact, int count, boolean strict) {
+        // 精确身份快路径：直接按 StackKey O(1) 命中账户余额，避免万级账户全表线性扫描。
+        if (exact != null && !exact.isEmpty()) {
+            StackKey exactKey = StackKey.of(exact, strict);
+            Long exactAvail = available.get(exactKey);
+            if (exactAvail != null && exactAvail >= count) {
+                ItemStack stack = exactKey.toStack();
+                if (IngredientMatcher.test(ingredient, stack) && matchesIdentity(exact, stack, strict)) {
+                    Map<MaterialKey, Long> selected = new LinkedHashMap<>(2);
+                    selected.put(MaterialKey.of(stack), (long) count);
+                    return selected;
+                }
+            }
+        }
         Map<MaterialKey, Long> selected = new LinkedHashMap<>();
         int remaining = count;
         for (var candidate : available.entrySet()) {

@@ -612,6 +612,36 @@ class MaterialBrokerTest extends BootstrapTest {
     private static void assertSingle(List<ItemStack> stacks, int count) { assertEquals(1, stacks.size()); assertEquals(count, stacks.get(0).getCount()); }
     private void publishDiamonds(int count) { broker.publish(initDiamond, diamond, count); }
     private ReservationToken res(int node, long qty) { return res(node, initDiamond, diamond, qty); }
+    @Test void settledAndRefundedTokensKeepTerminalStateAndAccurateTotalAvailable() {
+        publishDiamonds(2048);
+        var settledTokens = new ArrayList<ReservationToken>();
+        var refundedTokens = new ArrayList<ReservationToken>();
+        for (int i = 0; i < 512; i++) {
+            var s = res(i, 1);
+            broker.commit(s);
+            broker.settle(s);
+            settledTokens.add(s);
+
+            var r = res(i + 1000, 1);
+            broker.commit(r);
+            broker.refund(r);
+            refundedTokens.add(r);
+        }
+        assertEquals(2048 - 512, broker.totalAvailable());
+        for (var s : settledTokens) {
+            assertEquals(ReservationState.SETTLED, broker.state(s));
+            assertThrows(IllegalStateException.class, () -> broker.settle(s));
+            assertThrows(IllegalStateException.class, () -> broker.refund(s));
+            assertThrows(IllegalStateException.class, () -> broker.checkout(s));
+        }
+        for (var r : refundedTokens) {
+            assertEquals(ReservationState.REFUNDED, broker.state(r));
+            assertThrows(IllegalStateException.class, () -> broker.refund(r));
+            assertThrows(IllegalStateException.class, () -> broker.settle(r));
+            assertThrows(IllegalStateException.class, () -> broker.release(r));
+        }
+    }
+
     private ReservationToken res(int node, MaterialSource s, MaterialKey k, long qty) { return broker.reserve(nid(node), reqs(s, k, qty)); }
     private void commitSettle(ReservationToken t) { broker.commit(t); broker.settle(t); }
     private void assertRevAdvances(Runnable action) { long rev = broker.availabilityRevision(); action.run(); assertTrue(broker.availabilityRevision() > rev); }

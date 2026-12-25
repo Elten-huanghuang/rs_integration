@@ -135,7 +135,9 @@ class AsyncCraftChainPreparationTest {
             assertEquals(fixture.machines, component(prepared, "machines"));
             assertEquals(3, component(prepared, "operationCost"));
             assertTrue((boolean) component(prepared, "parallelGroup"));
+            assertEquals(8, ((List<?>) component(prepared, "preparedDelegates")).size());
             assertEquals(0, fixture.delegates.get(1).releases);
+            assertEquals(0, fixture.delegates.get(8).releases);
             assertEquals(9, fixture.delegates.size());
             fixture.release(result);
             assertTrue(fixture.delegates.stream().allMatch(instance -> instance.releases == 1));

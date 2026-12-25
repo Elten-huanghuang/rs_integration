@@ -405,6 +405,55 @@ class ParallelCraftGroupSchedulingTest extends BootstrapTest {
                 decoded.rawTechnicalDetail());
     }
 
+    @Test
+    void stalePreparedDelegateRetriesWhenMachineIsBusyInsteadOfAbortingGroup() {
+        ServerPlayer player = Mockito.mock(ServerPlayer.class);
+        ServerLevel level = Mockito.mock(ServerLevel.class);
+        long[] tick = {100L};
+        Mockito.when(player.serverLevel()).thenReturn(level);
+        Mockito.when(level.getGameTime()).thenAnswer(ignored -> tick[0]);
+
+        boolean[] busy = {true};
+        int[] freshPrepares = {0};
+        int[] starts = {0};
+        int[] staleReleases = {0};
+        IBatchDelegate stalePrepared = new StaleBusyDelegate(busy, staleReleases, null, null);
+        AltarBindingRegistry.BoundMachine machine = new AltarBindingRegistry.BoundMachine(
+                new ResourceLocation("minecraft", "overworld"),
+                new BlockPos(92, 165, 223),
+                ModType.CUSTOM_GUI,
+                "iron_furnace");
+        ParallelCraftGroup group = new ParallelCraftGroup(
+                List.of(machine), ModType.CUSTOM_GUI,
+                new ResourceLocation("refinedstorage", "silicon"),
+                player, 1, false, null, null, 1,
+                ignored -> new StaleBusyDelegate(busy, null, freshPrepares, starts), stalePrepared);
+
+        // 首次启动时陈旧准备态遇到机器正忙，必须释放陈旧准备态并退避重试，而不是判整个并行组失败。
+        assertTrue(group.start(OperationStartContext.delegateExtracted(player, ExtractionLedger.external())));
+        assertEquals(1, staleReleases[0]);
+        assertEquals(0, starts[0]);
+        assertEquals(MachineOperation.CraftPhase.WORKING, group.observe(level).phase());
+
+        // 退避到期但机器仍忙，走新鲜 prepare 返回 RETRY，仍不失败。
+        tick[0] += 10L;
+        group.outputSource().transferAvailable(level);
+        group.advance(level);
+        assertEquals(1, freshPrepares[0]);
+        assertEquals(0, starts[0]);
+        assertEquals(MachineOperation.CraftPhase.WORKING, group.observe(level).phase());
+
+        // 机器空闲后重试成功启动并完成。
+        busy[0] = false;
+        tick[0] += 20L;
+        group.outputSource().transferAvailable(level);
+        group.advance(level);
+        assertEquals(1, starts[0]);
+        group.outputSource().transferAvailable(level);
+        group.advance(level);
+        assertEquals(MachineOperation.CraftPhase.DONE, group.observe(level).phase());
+    }
+
     private static final class PollFailingDelegate implements IBatchDelegate, MachineOperation {
         private final ServerPlayer owner;
         private final ServerPlayer otherPlayer;
@@ -471,5 +520,41 @@ class ParallelCraftGroupSchedulingTest extends BootstrapTest {
         @Override public void recover(ServerPlayer player, String reason) { failureCleanups++; }
         @Override public void cleanup(ServerPlayer player) {}
         @Override public BlockPos getMachinePos() { return BlockPos.ZERO; }
+    }
+
+    private static final class StaleBusyDelegate implements IBatchDelegate, MachineOperation {
+        private final boolean[] busy;
+        private final int[] releases;
+        private final int[] prepares;
+        private final int[] starts;
+
+        StaleBusyDelegate(boolean[] busy, int[] releases, int[] prepares, int[] starts) {
+            this.busy = busy;
+            this.releases = releases;
+            this.prepares = prepares;
+            this.starts = starts;
+        }
+
+        @Override public MachineOperation machineOperation() { return this; }
+        @Override public PreparationResult prepare(ServerPlayer p, ResourceLocation r, ResourceLocation d, BlockPos pos) {
+            if (prepares != null) prepares[0]++;
+            return busy[0] ? PreparationResult.retry("Iron Furnace is actively cooking") : PreparationResult.ready();
+        }
+        @Override public boolean validateAndInit(ServerPlayer p, ResourceLocation r, ResourceLocation d, BlockPos pos) {
+            return prepare(p, r, d, pos).state() == PreparationState.READY;
+        }
+        @Override public boolean validateExecutionContext(ServerPlayer p) { return !busy[0]; }
+        @Override public boolean start(OperationStartContext context) {
+            if (starts != null) starts[0]++;
+            return true;
+        }
+        @Override public CraftObservation observe(ServerLevel level) { return new CraftObservation(CraftPhase.DONE); }
+        @Override public OperationOutputSource outputSource() {
+            return OperationOutputSource.single(player -> ItemStack.EMPTY, outputContract());
+        }
+        @Override public void releasePreparationResources() { if (releases != null) releases[0]++; }
+        @Override public void recover(ServerPlayer player, String reason) {}
+        @Override public void cleanup(ServerPlayer player) {}
+        @Override public BlockPos getMachinePos() { return new BlockPos(92, 165, 223); }
     }
 }

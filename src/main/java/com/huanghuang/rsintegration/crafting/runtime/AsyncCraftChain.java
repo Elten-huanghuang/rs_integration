@@ -293,6 +293,9 @@ public final class AsyncCraftChain {
     @Nullable
     private ConcurrentNodeExecutor graphExecutor;
     private final Map<NodeId, CraftNodeRuntime> nodeRuntimes = new HashMap<>();
+    /** 节点步骤投影与独占判定缓存，避免每 tick 调度重试时反复投影或构造探测 delegate。 */
+    private final Map<NodeId, ResolutionStep> graphStepCache = new HashMap<>();
+    private final Map<NodeId, Boolean> nodeExclusiveCache = new HashMap<>();
     private final Map<NodeId, TargetNodeProduction> productionAttempts = new HashMap<>();
     private final Map<NodeId, SupplementalSearch> supplementalSearches = new HashMap<>();
     /** 累计真实发布的产物；最终交付或取消清理不能使 HUD 的已完成数量倒退。 */
@@ -1533,8 +1536,13 @@ public final class AsyncCraftChain {
      * reach this oracle.
      */
     private boolean isNodeExclusive(NodeId nodeId) {
+        Boolean cached = nodeExclusiveCache.get(nodeId);
+        if (cached != null) return cached;
         ResolutionStep step = graphStep(nodeId);
-        if (step.recipeId().equals(ResolutionStep.TAINT_EARTH_HEART_STEP)) return true;
+        if (step.recipeId().equals(ResolutionStep.TAINT_EARTH_HEART_STEP)) {
+            nodeExclusiveCache.put(nodeId, Boolean.TRUE);
+            return true;
+        }
         IBatchDelegate probe = createStepDelegate(step, null,
                 InferenceModeHooks.shouldUseInference(graphNodes.get(nodeId)));
         GraphConcurrencyPolicy.Decision decision = concurrencyDecision(step, probe);
@@ -1550,7 +1558,9 @@ public final class AsyncCraftChain {
                     nodeId, step.recipeId(), step.modType().id(),
                     probe.getClass().getSimpleName(), decision.capabilities());
         }
-        return decision.exclusive();
+        boolean exclusive = decision.exclusive();
+        nodeExclusiveCache.put(nodeId, exclusive);
+        return exclusive;
     }
 
     private GraphConcurrencyPolicy.Decision concurrencyDecision(
@@ -1633,10 +1643,20 @@ public final class AsyncCraftChain {
     private record PreparedGraphNode(ResolutionStep step,
                                      IBatchDelegate delegate,
                                      List<BoundMachine> machines,
+                                     List<IBatchDelegate> preparedDelegates,
                                      int operationCost,
                                      boolean parallelGroup) {
+        private PreparedGraphNode(ResolutionStep step,
+                                  IBatchDelegate delegate,
+                                  List<BoundMachine> machines,
+                                  int operationCost,
+                                  boolean parallelGroup) {
+            this(step, delegate, machines, List.of(delegate), operationCost, parallelGroup);
+        }
+
         public PreparedGraphNode {
             machines = List.copyOf(machines);
+            preparedDelegates = List.copyOf(preparedDelegates);
             if (machines.isEmpty()) throw new IllegalArgumentException("graph node needs a machine");
             if (operationCost <= 0 || operationCost > machines.size()) {
                 throw new IllegalArgumentException("invalid operation cost");
@@ -1647,6 +1667,12 @@ public final class AsyncCraftChain {
         }
 
         public BoundMachine machine() { return machines.get(0); }
+
+        public void releaseAll() {
+            for (IBatchDelegate prepared : preparedDelegates) {
+                releasePreparationQuietly(prepared);
+            }
+        }
     }
 
     private ConcurrentNodeExecutor.StartResult startAdmittedGraphNode(
@@ -1742,7 +1768,7 @@ public final class AsyncCraftChain {
                 nodeId, graphRequests.getOrDefault(nodeId, List.of()));
         NodeAdmissionCoordinator.Admission admission = graphAdmissions.tryAdmitClaimed(candidate);
         if (admission == null) {
-            releasePreparationQuietly(prepared.delegate());
+            prepared.releaseAll();
             return graphRetry(nodeId, "material admission unavailable", candidate.materialRequests(), Reason.WAITING_MATERIALS);
         }
 
@@ -1856,6 +1882,16 @@ public final class AsyncCraftChain {
         var existing = graphMonitorDiagnostics.get(nodeId);
         graphMonitorDiagnostics.put(nodeId, new NodeDiagnostic(reason, detail,
                 existing == null ? "" : existing.machineLabel()));
+    }
+
+    /** 节点运行结束或失败移除 runtime 前保留其机器位置，避免终态失败报告显示“未记录机器位置”。 */
+    private void rememberGraphMachineLabel(NodeId nodeId, @Nullable String machineLabel) {
+        if (machineLabel == null || machineLabel.isBlank()) return;
+        var existing = graphMonitorDiagnostics.get(nodeId);
+        graphMonitorDiagnostics.put(nodeId, new NodeDiagnostic(
+                existing == null ? Reason.NONE : existing.reason(),
+                existing == null ? "" : existing.detail(),
+                machineLabel));
     }
 
     /**
@@ -2041,6 +2077,8 @@ public final class AsyncCraftChain {
         IBatchDelegate availabilityDelegate = delegate;
         delegate = null;
         List<BoundMachine> eligible = new ArrayList<>(single ? 1 : machines.size());
+        // 保留全部通过 prepare 的 delegate，交给 ParallelCraftGroup 直接复用，消除多机二次 prepare。
+        List<IBatchDelegate> preparedDelegates = new ArrayList<>(single ? 1 : machines.size());
         boolean anyAvailable = false;
         boolean anyLoaded = false;
         boolean validationThrew = false;
@@ -2109,9 +2147,10 @@ public final class AsyncCraftChain {
                         }
                         if (eligible.isEmpty()) {
                             delegate = candidate;
-                            retained = true;
                         }
+                        retained = true;
                         eligible.add(machine);
+                        preparedDelegates.add(candidate);
                         // 单次加工只使用首台成功的机器，无需继续准备其他候选。
                         if (single) break;
                     } else if (result.state() == IBatchDelegate.PreparationState.RETRY) {
@@ -2188,7 +2227,7 @@ public final class AsyncCraftChain {
                 step.recipeId(), machines.size(), eligible.size(), desiredOperations,
                 bufferedNode, concurrencySafe, operationCost, workerReusable);
         return PreparationResult.ready(
-                new PreparedGraphNode(step, delegate, eligible, operationCost, operationGroup));
+                new PreparedGraphNode(step, delegate, eligible, preparedDelegates, operationCost, operationGroup));
     }
 
     public void configureNodeTarget(NodeId id, AbstractBatchDelegate delegate) {
@@ -2365,7 +2404,7 @@ public final class AsyncCraftChain {
             }
             plannedLayout = new MaterialPlan(layout);
         }
-        // 从初始化起沿用图中已冻结的布局，避免代理重新扫描库存并求解同一份材料。
+        // 从初始化起沿用图中已冻结的布局，并直接复用所有已 prepare 的 delegate，避免多机二次扫描。
         ParallelCraftGroup group = new ParallelCraftGroup(prepared.machines(), step.modType(),
                 step.recipeId(), online, materialOperations, useInference, capability,
                 storageEndpoint, atomicBatch ? 1 : prepared.operationCost(),
@@ -2374,7 +2413,7 @@ public final class AsyncCraftChain {
                             createStepDelegate(step, machine.type(), useInference), node.physicalRun());
                     if (child instanceof AbstractBatchDelegate delegate) configureGraphDurabilityReturn(node, delegate);
                     return child;
-                }, prepared.delegate(), materialAccess, plannedLayout);
+                }, prepared.preparedDelegates(), materialAccess, plannedLayout);
         if (atomicBatch) group.setAtomicBatchOperations(step.executions());
         group.setMachineServer(server);
         group.setMachineLeases(machineLeases);
@@ -2469,7 +2508,8 @@ public final class AsyncCraftChain {
                 if (nodeLedger.isCommitted()) refundCommitted(nodeLedger, online);
                 else nodeLedger.rollback(online);
                 nodeLedger.close();
-                releasePreparationQuietly(group == null ? prepared.delegate() : group);
+                if (group != null) releasePreparationQuietly(group);
+                else prepared.releaseAll();
             }
         }
     }
@@ -2646,6 +2686,9 @@ public final class AsyncCraftChain {
     private void recordGraphRuntimeFailure(NodeId nodeId, ConcurrentNodeExecutor.Worker worker) {
         String detail = worker instanceof CraftNodeRuntime runtime ? runtime.failureReason() : null;
         if (detail == null || detail.isBlank()) detail = "runtime worker failed without detail";
+        if (worker instanceof CraftNodeRuntime runtime) {
+            rememberGraphMachineLabel(nodeId, runtime.machineLabel());
+        }
         graphFailureDetails.put(nodeId, detail);
         graphFailureCodes.put(nodeId, worker instanceof CraftNodeRuntime runtime
                 ? runtime.failureCode() : CraftFailureCode.UNKNOWN);
@@ -2696,6 +2739,7 @@ public final class AsyncCraftChain {
                 CraftFailureCode code = shortTarget
                         ? CraftFailureCode.PRODUCTION_TARGET_UNMET : CraftFailureCode.OUTPUT_MISSING;
                 runtime.markCompletionFailed(detail, code);
+                rememberGraphMachineLabel(nodeId, runtime.machineLabel());
                 graphFailureDetails.put(nodeId, detail);
                 graphFailureCodes.put(nodeId, code);
                 RsiCore.LOGGER.warn(ctx.format("Graph node {} completion failed: {}"),
@@ -2716,6 +2760,7 @@ public final class AsyncCraftChain {
                     + (message == null || message.isBlank()
                     ? exception.getClass().getSimpleName() : message);
             runtime.markCompletionFailed(detail, CraftFailureCode.INTERNAL_ERROR);
+            rememberGraphMachineLabel(nodeId, runtime.machineLabel());
             graphFailureDetails.put(nodeId, detail);
             graphFailureCodes.put(nodeId, CraftFailureCode.INTERNAL_ERROR);
             RsiCore.LOGGER.error(ctx.format("Failed to settle graph node {}"), nodeId, exception);
@@ -3091,9 +3136,13 @@ public final class AsyncCraftChain {
     }
 
     private ResolutionStep graphStep(NodeId nodeId) {
+        ResolutionStep cached = graphStepCache.get(nodeId);
+        if (cached != null) return cached;
         CraftNode node = graphNodes.get(nodeId);
         if (node == null) throw new IllegalArgumentException("Unknown graph node " + nodeId);
-        return ExecutionEquivalence.projectStep(node);
+        ResolutionStep step = ExecutionEquivalence.projectStep(node);
+        graphStepCache.put(nodeId, step);
+        return step;
     }
 
     public boolean isDone() { return state == State.COMPLETED || state == State.ABORTED; }
@@ -3704,9 +3753,21 @@ public final class AsyncCraftChain {
      * been removed. On abort we roll back to this baseline and flush it.
      */
     private void snapshotCommittedVirtual() {
-        committedVirtual.clear();
-        for (ItemStack vi : virtualInventory) {
-            if (!vi.isEmpty()) committedVirtual.add(vi.copy());
+        int write = 0;
+        for (int i = 0, n = virtualInventory.size(); i < n; i++) {
+            ItemStack vi = virtualInventory.get(i);
+            if (vi.isEmpty()) continue;
+            if (write < committedVirtual.size()) {
+                if (!ItemStack.matches(committedVirtual.get(write), vi)) {
+                    committedVirtual.set(write, vi.copy());
+                }
+            } else {
+                committedVirtual.add(vi.copy());
+            }
+            write++;
+        }
+        if (committedVirtual.size() > write) {
+            committedVirtual.subList(write, committedVirtual.size()).clear();
         }
     }
 

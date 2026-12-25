@@ -189,6 +189,7 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
         int dispatchedFirst;
         int dispatchedCount;
         boolean pristineDelegate = true;
+        boolean preparationReleased;
         boolean hasStartedOperation;
         boolean startAttempted;
         boolean reusableDispatched;
@@ -325,6 +326,19 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
                               @Nullable Function<BoundMachine, IBatchDelegate> delegateFactory,
                               @Nullable IBatchDelegate preparedDelegate, MaterialAccess materialAccess,
                               @Nullable MaterialPlan plannedLayout) {
+        this(machines, modType, recipeId, player, totalOperations, inferMode, concurrencyCapabilities,
+                storageEndpoint, maxWorkers, delegateFactory,
+                preparedDelegate == null ? null : List.of(preparedDelegate), materialAccess, plannedLayout);
+    }
+
+    public ParallelCraftGroup(List<BoundMachine> machines, ModType modType,
+                              ResourceLocation recipeId, ServerPlayer player,
+                              int totalOperations, boolean inferMode,
+                              @Nullable BatchConcurrencyCapabilities concurrencyCapabilities,
+                              @Nullable CraftStorageEndpoint storageEndpoint, int maxWorkers,
+                              @Nullable Function<BoundMachine, IBatchDelegate> delegateFactory,
+                              @Nullable List<IBatchDelegate> preparedDelegates, MaterialAccess materialAccess,
+                              @Nullable MaterialPlan plannedLayout) {
         this.delegateExtractedLedger = materialAccess.newLedger();
         this.plannedLayout = plannedLayout;
         this.modType = modType;
@@ -337,29 +351,52 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
         this.operations = new OperationQueue(totalOperations);
         this.safelyRecoverableVirtual = new OperationRangeSet(totalOperations);
         this.unsettledOperations = new OperationRangeSet(totalOperations);
-        int workerId = 0;
-        for (BoundMachine machine : machines) {
-            if (!needsMoreWorkers(workers.size(), maxWorkers, totalOperations)) break;
-            ChildPreparation preparation = preparedDelegate != null && workers.isEmpty()
-                    ? ChildPreparation.ready(preparedDelegate) : prepareChildDelegate(machine, player);
-            preparedDelegate = null;
-            if (preparation.state() != ChildPreparationState.READY || preparation.delegate() == null) {
-                if (preparation.detail() != null && !preparation.detail().isBlank()) this.failureDetail = preparation.detail();
-                if (preparation.state() == ChildPreparationState.FATAL) {
-                    RsiCore.LOGGER.warn("[RSI-ParallelGroup] Rejecting worker {}: {}", machine.pos(), preparation.detail());
-                }
-                continue;
-            }
-            workers.add(new WorkerSlot(workerId++, machine, preparation.delegate()));
-            if (representativePos.equals(BlockPos.ZERO)) representativePos = machine.pos();
-        }
-        this.plannedShares = balancedShares(totalOperations, workers.size());
-        this.assignedShares = new int[workers.size()];
+        int preparedCount = preparedDelegates == null ? 0 : preparedDelegates.size();
+        boolean[] consumedPrepared = preparedCount > 0 ? new boolean[preparedCount] : null;
         try {
+            int workerId = 0;
+            for (int i = 0, n = machines.size(); i < n; i++) {
+                BoundMachine machine = machines.get(i);
+                if (!needsMoreWorkers(workers.size(), maxWorkers, totalOperations)) break;
+                IBatchDelegate prebuilt = i < preparedCount ? preparedDelegates.get(i) : null;
+                ChildPreparation preparation;
+                if (prebuilt != null) {
+                    consumedPrepared[i] = true;
+                    preparation = ChildPreparation.ready(prebuilt);
+                } else {
+                    preparation = prepareChildDelegate(machine, player);
+                }
+                if (preparation.state() != ChildPreparationState.READY || preparation.delegate() == null) {
+                    if (preparation.detail() != null && !preparation.detail().isBlank()) this.failureDetail = preparation.detail();
+                    if (preparation.state() == ChildPreparationState.FATAL) {
+                        RsiCore.LOGGER.warn("[RSI-ParallelGroup] Rejecting worker {}: {}", machine.pos(), preparation.detail());
+                    }
+                    continue;
+                }
+                workers.add(new WorkerSlot(workerId++, machine, preparation.delegate()));
+                if (representativePos.equals(BlockPos.ZERO)) representativePos = machine.pos();
+            }
+            this.plannedShares = balancedShares(totalOperations, workers.size());
+            this.assignedShares = new int[workers.size()];
             refreshMaterialSpecs();
         } catch (RuntimeException exception) {
             releasePreparationResources();
             throw exception;
+        } finally {
+            if (consumedPrepared != null) {
+                for (int i = 0; i < preparedCount; i++) {
+                    if (!consumedPrepared[i]) {
+                        IBatchDelegate unused = preparedDelegates.get(i);
+                        if (unused != null) {
+                            BoundMachine machine = i < machines.size() ? machines.get(i) : null;
+                            if (machine != null) releasePreparationQuietly(unused, machine);
+                            else {
+                                try { unused.releasePreparationResources(); } catch (RuntimeException ignored) {}
+                            }
+                        }
+                    }
+                }
+            }
         }
         RsiCore.LOGGER.debug("[RSI-ParallelGroup] Created {}/{} workers for {} operations of {}",
                 workers.size(), machines.size(), totalOperations, recipeId);
@@ -656,6 +693,14 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
         }
         if (!worker.retry.ready(currentTick) || startProbes >= MAX_START_PROBES_PER_TICK
                 || !dispatchAllowed.getAsBoolean()) return false;
+        // 物理机器已被其他并发步骤租用时直接退避并释放陈旧准备态，避免拿过期 delegate 误判上下文异常或占住工厂槽位。
+        if (!modType.isVirtual() && machineLeases != null
+                && machineLeases.isLeased(worker.machine.dim(), worker.machine.pos(), modType.id())) {
+            releasePristineDelegate(worker);
+            lastStartFailure = "machine " + worker.machine.pos() + " is leased by another operation";
+            worker.retry.defer(currentTick);
+            return false;
+        }
         startProbes++;
 
         boolean reusingPreparedDelegate = worker.pristineDelegate;
@@ -710,7 +755,15 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
             delegate.prepareGraphBatch(Math.multiplyExact(batchSize, logicalOperationsPerStart));
             delegate.prepareOperationCount(getTotalOperations());
             if (!delegate.validateExecutionContext(player)) {
-                if (!reusingPreparedDelegate) releasePreparationQuietly(delegate, worker.machine);
+                if (reusingPreparedDelegate) {
+                    // 复用早期预准备的 delegate 发现机器状态已变化（如期间被并发步骤占用或刚收尾），
+                    // 释放陈旧准备态并退避，下次走 prepareChildDelegate 由适配器权威区分 RETRY 与 FATAL。
+                    releasePristineDelegate(worker);
+                    lastStartFailure = "machine " + worker.machine.pos() + " prepared context expired";
+                    worker.retry.defer(currentTick);
+                    return false;
+                }
+                releasePreparationQuietly(delegate, worker.machine);
                 beginDraining("execution context changed at " + worker.machine.pos());
                 return false;
             }
@@ -731,7 +784,8 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
             RsiCore.LOGGER.warn("[RSI-ParallelGroup] Worker resource preparation threw at {}", worker.machine.pos(), exception);
         }
         if (!acquired) {
-            if (!reusingPreparedDelegate) releasePreparationQuietly(delegate, worker.machine);
+            if (reusingPreparedDelegate) releasePristineDelegate(worker);
+            else releasePreparationQuietly(delegate, worker.machine);
             lastStartFailure = "machine " + worker.machine.pos() + " could not acquire operation resources";
             worker.retry.defer(currentTick);
             return false;
@@ -759,6 +813,7 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
             throw new IllegalStateException("operation queue changed during resource acquisition");
         }
         worker.pristineDelegate = false;
+        worker.preparationReleased = false;
         worker.retry.reset();
         worker.observedCapturedCount = 0;
         worker.observedCompletedWork = 0L;
@@ -1512,8 +1567,20 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
     public void releasePreparationResources() {
         for (WorkerSlot worker : workers) {
             closeOperationResources(worker);
-            if (worker.delegate != null) releasePreparationQuietly(worker.delegate, worker.machine);
+            if (worker.delegate != null && !worker.preparationReleased) {
+                releasePreparationQuietly(worker.delegate, worker.machine);
+                worker.preparationReleased = true;
+            }
         }
+    }
+
+    private static void releasePristineDelegate(WorkerSlot worker) {
+        if (!worker.pristineDelegate) return;
+        if (worker.delegate != null && !worker.preparationReleased) {
+            releasePreparationQuietly(worker.delegate, worker.machine);
+        }
+        worker.pristineDelegate = false;
+        worker.preparationReleased = true;
     }
 
     @Override

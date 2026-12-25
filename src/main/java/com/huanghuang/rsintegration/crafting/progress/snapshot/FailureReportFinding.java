@@ -23,7 +23,11 @@ public enum FailureReportFinding {
     BATCH_EXECUTION("batch_execution", "batch_unconfirmed",
             "(?:Vanilla batch execution failed|synchronous vanilla execution failed before producing outputs)"),
     LEGACY_BATCH_WAIT("legacy_batch_wait", "materials",
-            "Vanilla batch deferred without progress: [^\\s]+: requested=\\d+ available=\\d+(?: bottleneck=[^\\s]+)?");
+            "Vanilla batch deferred without progress: [^\\s]+: requested=\\d+ available=\\d+(?: bottleneck=[^\\s]+)?"),
+    EXECUTION_CONTEXT_CHANGED("execution_context_changed", "execution_context_changed",
+            "execution context changed(?: (?:at .+|before .+|during .+))?"),
+    DISPATCH_STOPPED("dispatch_stopped", "dispatch_stopped",
+            "dispatch stopped by graph scheduler");
 
     private static final Pattern GRAPH_PREFIX = Pattern.compile("^Graph (?:node|step) [0-9]+ failed: ");
     private static final Pattern LEGACY_COUNTS = Pattern.compile(" requested=([0-9]{1,19}) available=([0-9]{1,19})");
