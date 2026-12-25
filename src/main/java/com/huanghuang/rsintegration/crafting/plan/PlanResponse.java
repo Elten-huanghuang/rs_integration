@@ -236,6 +236,17 @@ public record PlanResponse(
                 storageNetworks, outcome, diagnostics);
     }
 
+    /** 仅更新重复次数，保持已求解的任务预览结果不变。 */
+    public PlanResponse withRepeatCount(int updatedRepeatCount) {
+        return new PlanResponse(success, targetName, targetResult, steps, materials, missing,
+                recipeId, executionModTypeId, executionDim, executionPosX, executionPosY,
+                executionPosZ, modWarnings, updatedRepeatCount, embersCode, embersAspectNames,
+                embersInputNames, embersSeed, embersCanInfer, embersCodeFromCache,
+                executionMachineSupportsGui, baseItem, boundMachineTypes, leftovers, clickedOutput,
+                graph, executionBlocked, machineCandidates, stepIssues, storageReference,
+                storageNetworks, outcome, diagnostics);
+    }
+
     /** 保留本次完整计算结果，明确告知实时库存仍在变化。 */
     public PlanResponse withInventoryChangeNotice() {
         List<Component> warnings = new ArrayList<>(modWarnings);

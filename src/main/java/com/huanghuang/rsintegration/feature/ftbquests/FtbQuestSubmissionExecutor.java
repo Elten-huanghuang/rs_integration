@@ -98,7 +98,7 @@ public final class FtbQuestSubmissionExecutor {
                 if (task == null) return Result.FAILED;
                 int remaining = Math.toIntExact(requirement.remaining());
                 // 展示列表不能完整表达 NBT、标签和自定义条件，扣料必须使用 FTB 原生匹配器。
-                var ingredient = new QuestTaskIngredient(task, List.of(requirement.displayStack()));
+                var ingredient = QuestTaskIngredient.forTask(task, List.of(requirement.displayStack()));
                 boolean reserved = directPlan == null
                         ? escrow.reserve(requirement.taskId(), ingredient, remaining)
                         : escrow.reservePlanned(requirement.taskId(), ingredient, remaining,

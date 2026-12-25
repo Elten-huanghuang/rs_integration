@@ -42,7 +42,16 @@ public final class IngredientMatcher {
     private IngredientMatcher() {}
 
     /** 由外部系统验证的匹配器，不适用 RSI 的物品语义补偿。 */
-    public interface AuthoritativePredicate {}
+    public interface AuthoritativePredicate {
+        /**
+         * 若该谓词只可能接受固定集合内的物品类型，返回非空集合以缩小规划与提取扫描范围；
+         * 返回 {@code null} 表示可能接受任意物品（如物品过滤器），必须全量扫描。
+         */
+        @Nullable
+        default Set<Item> candidateItemTypes() {
+            return null;
+        }
+    }
 
     public static boolean hasCompleteItemList(Ingredient ingredient) {
         Class<?> type = ingredient.getClass();
@@ -59,6 +68,9 @@ public final class IngredientMatcher {
 
     /** Null means the predicate may match outside its display items; never filter those ingredients. */
     public static Set<Item> itemTypesForMatching(Ingredient ingredient) {
+        if (ingredient instanceof AuthoritativePredicate predicate) {
+            return predicate.candidateItemTypes();
+        }
         if (!hasCompleteItemList(ingredient)) return null;
         ItemStack[] templates = ingredient.getItems();
         if (templates.length == 1) {

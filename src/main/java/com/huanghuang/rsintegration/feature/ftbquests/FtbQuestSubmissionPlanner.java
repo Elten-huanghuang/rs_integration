@@ -8,22 +8,15 @@ import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.service.CraftPlanningApplicationService;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.crafting.catalog.RecipeIndex;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
-import dev.ftb.mods.ftbquests.integration.item_filtering.ItemMatchingSystem;
 import dev.ftb.mods.ftbquests.quest.ServerQuestFile;
 import dev.ftb.mods.ftbquests.quest.task.ItemTask;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 public final class FtbQuestSubmissionPlanner {
 
@@ -45,7 +38,6 @@ public final class FtbQuestSubmissionPlanner {
         var quote = supply.quote();
         List<IngredientSpec> specs = new ArrayList<>();
         List<String> overflow = new ArrayList<>();
-        Set<StackKey> filterProbes = null;
         for (QuestItemRequirement requirement : snapshot.requirements()) {
             if (!(file.getTask(requirement.taskId()) instanceof ItemTask task)) {
                 throw new IllegalStateException("FTB item task no longer exists: " + requirement.taskId());
@@ -54,25 +46,8 @@ public final class FtbQuestSubmissionPlanner {
                     requirement.displayStack().getDescriptionId());
             if (remaining <= 0) continue;
             ItemStack configured = task.getItemStack();
-            List<ItemStack> candidates = List.of(configured);
-            if (ItemMatchingSystem.INSTANCE.isItemFilter(configured)) {
-                if (filterProbes == null) {
-                    // 只读服务端已有的产物索引，不触发创造模式标签页或重新遍历配方。
-                    Set<StackKey> probes = new LinkedHashSet<>(available.keySet());
-                    probes.addAll(quote.variants());
-                    for (Item item : RecipeIndex.get(level).keySet()) {
-                        probes.add(new StackKey(item, null));
-                    }
-                    for (var output : ImmutableRecipeGraphProjector.capture(level).recipesByOutput().keySet()) {
-                        if (!output.isItem() || output.runtimeNbt()) continue;
-                        BuiltInRegistries.ITEM.getOptional(output.itemId()).ifPresent(item ->
-                                probes.add(new StackKey(item, output.nbt())));
-                    }
-                    filterProbes = probes;
-                }
-                candidates = QuestTaskIngredient.matchingCandidates(configured, task, filterProbes.stream());
-            }
-            var ingredient = new QuestTaskIngredient(task, candidates);
+            // 过滤器任务的真实候选集合由 FrozenMaterialPlanning 在冻结阶段统一扫描一次，不在此重复扫全服配方。
+            var ingredient = QuestTaskIngredient.forTask(task, List.of(configured));
             specs.add(new IngredientSpec(ingredient, remaining));
         }
 

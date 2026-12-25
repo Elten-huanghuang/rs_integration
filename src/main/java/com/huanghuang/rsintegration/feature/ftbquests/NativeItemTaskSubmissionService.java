@@ -209,7 +209,7 @@ public final class NativeItemTaskSubmissionService {
             ItemTask task, TeamData data, ServerPlayer player,
             @Nullable CraftStorageEndpoint endpoint, int count, ItemStack display) {
         try (QuestSubmissionEscrow escrow = new QuestSubmissionEscrow(player, endpoint)) {
-            var ingredient = new QuestTaskIngredient(task, List.of(display));
+            var ingredient = QuestTaskIngredient.forTask(task, List.of(display));
             long taskId = FtbQuestObjectId.getId(task);
             int reserved = escrow.reserveNative(taskId, ingredient, count);
             if (reserved <= 0) {

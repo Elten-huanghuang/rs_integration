@@ -20,6 +20,7 @@ import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 /** 在各目标结算前暂存从库存提取的任务物品。 */
@@ -116,7 +117,8 @@ public final class QuestSubmissionEscrow implements AutoCloseable {
                 continue;
             }
             var exact = new QuestTaskIngredient(stack -> stack.is(key.item())
-                    && key.equals(MaterialKey.of(stack)) && ingredient.test(stack), List.of(template));
+                    && key.equals(MaterialKey.of(stack)) && ingredient.test(stack),
+                    List.of(template), Set.of(key.item()));
             int amount = Math.toIntExact(allocation.quantity());
             if (reservePhysical(exact, amount, true, coins) != amount) return false;
         }

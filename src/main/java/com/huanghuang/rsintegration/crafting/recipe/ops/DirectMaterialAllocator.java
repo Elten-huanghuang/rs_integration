@@ -160,14 +160,12 @@ public final class DirectMaterialAllocator {
         Set<Item> relevantItems = new LinkedHashSet<>();
         boolean requiresFullScan = false;
         for (IndexedDemand demand : demands) {
-            ItemStack[] candidates = candidateItems(demand.ingredient());
-            if (candidates.length == 0) {
+            Set<Item> types = candidateTypes(demand.ingredient());
+            if (types == null) {
                 requiresFullScan = true;
                 break;
             }
-            for (ItemStack candidate : candidates) {
-                if (!candidate.isEmpty()) relevantItems.add(candidate.getItem());
-            }
+            relevantItems.addAll(types);
         }
         final boolean scanEveryItem = requiresFullScan;
         List<Map.Entry<StackKey, Long>> supplies = available.entrySet().stream()
@@ -195,15 +193,12 @@ public final class DirectMaterialAllocator {
             Edge sourceEdge = flow.addEdge(source, demandNode, indexed.count());
             List<AllocationEdge> allocations = new ArrayList<>();
             Set<Integer> candidateSupplyIndices = new LinkedHashSet<>();
-            ItemStack[] candidates = candidateItems(indexed.ingredient());
-            if (candidates.length == 0) {
+            Set<Item> types = candidateTypes(indexed.ingredient());
+            if (types == null) {
                 for (int j = 0; j < supplies.size(); j++) candidateSupplyIndices.add(j);
             } else {
-                for (ItemStack candidate : candidates) {
-                    if (!candidate.isEmpty()) {
-                        candidateSupplyIndices.addAll(supplyIndicesByItem.getOrDefault(
-                                candidate.getItem(), List.of()));
-                    }
+                for (Item type : types) {
+                    candidateSupplyIndices.addAll(supplyIndicesByItem.getOrDefault(type, List.of()));
                 }
             }
             List<Integer> orderedSupplyIndices = new ArrayList<>(candidateSupplyIndices);
@@ -252,6 +247,19 @@ public final class DirectMaterialAllocator {
             }
         }
         return new Result(true, List.copyOf(result), -1, 0);
+    }
+
+    private static Set<Item> candidateTypes(Ingredient ingredient) {
+        if (ingredient instanceof IngredientMatcher.AuthoritativePredicate predicate) {
+            return predicate.candidateItemTypes();
+        }
+        ItemStack[] candidates = candidateItems(ingredient);
+        if (candidates.length == 0) return null;
+        Set<Item> types = new LinkedHashSet<>();
+        for (ItemStack candidate : candidates) {
+            if (!candidate.isEmpty()) types.add(candidate.getItem());
+        }
+        return types;
     }
 
     private static ItemStack[] candidateItems(Ingredient ingredient) {

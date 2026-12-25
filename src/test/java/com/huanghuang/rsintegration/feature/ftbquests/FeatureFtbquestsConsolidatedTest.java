@@ -26,6 +26,7 @@ import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
+import com.huanghuang.rsintegration.crafting.MaterialSourceSelection;
 import com.huanghuang.rsintegration.crafting.service.CraftPlanningApplicationService;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
@@ -52,6 +53,7 @@ import com.huanghuang.rsintegration.storage.StoredItem;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import io.netty.buffer.Unpooled;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Stream;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
@@ -75,6 +77,8 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -415,6 +419,50 @@ class FeatureFtbquestsConsolidatedTest {
             assertFalse(failure.targetName().isBlank());
             assertFalse(failure.modWarnings().isEmpty());
         }
+
+        @Test
+        void repeatChangeReusesCachedPreviewWithoutReplanningAndSchedulesNextTick() {
+            var emerald = new ItemStack(Items.EMERALD_BLOCK);
+            var requirement = new QuestItemRequirement(10L, emerald, List.of(emerald), 32L, 0L,
+                    true, false, false, false);
+            var snapshot = new QuestSubmissionSnapshot(99L, "绿宝石提交", emerald, true, false,
+                    QuestSubmissionEligibility.ELIGIBLE, List.of(requirement), List.of(), 0, false);
+            var changedSnapshot = new QuestSubmissionSnapshot(99L, "绿宝石提交", emerald, true, false,
+                    QuestSubmissionEligibility.ELIGIBLE,
+                    List.of(new QuestItemRequirement(10L, emerald, List.of(emerald), 32L, 16L,
+                            true, false, false, false)),
+                    List.of(), 0, false);
+            var graph = new CraftPlanGraph(CraftPlanGraph.CURRENT_VERSION, List.of(), List.of(),
+                    List.of(new RootDemand(new QuestTaskIngredient(stack -> stack.is(Items.EMERALD_BLOCK),
+                            List.of(emerald), Set.of(Items.EMERALD_BLOCK)), 32L, 0L, emerald, List.of())),
+                    List.of(), List.of());
+            var direct = new QuestSubmissionPlan.Direct(snapshot, List.of(List.of()),
+                    StockSnapshot.EMPTY, graph.planningRevision());
+            var plan = new QuestSubmissionPlan.Prepared(snapshot, graph, Map.of(), List.of(), StockSnapshot.EMPTY)
+                    .preview();
+            var response = QuestSubmissionPreviewResponse.create(plan, Map.of(), 1);
+            var quote = new FtbQuestSubmissionService.Quote(99L, 1, MaterialSourceSelection.current(),
+                    Map.of(), direct, graph.planningRevision(), 100, snapshot, response);
+
+            // 有效期内修改 repeatCount 直接复用，保留 direct 并更新 repeatCount。
+            var reused = FtbQuestSubmissionService.reusePreviewForRepeatChange(quote, snapshot, 11, 140);
+            assertNotNull(reused);
+            assertEquals(11, reused.repeats());
+            assertEquals(11, reused.response().repeatCount());
+            assertSame(direct, reused.direct());
+            assertTrue(reused.matches(99L, 11));
+
+            // 相同 repeatCount（刷新或重开）、超时、快照变化、来源切换都必须重新规划。
+            assertNull(FtbQuestSubmissionService.reusePreviewForRepeatChange(reused, snapshot, 11, 141));
+            assertNull(FtbQuestSubmissionService.reusePreviewForRepeatChange(
+                    quote, snapshot, 10, 100 + FtbQuestSubmissionService.PREVIEW_REUSE_TICKS + 1));
+            assertNull(FtbQuestSubmissionService.reusePreviewForRepeatChange(quote, changedSnapshot, 10, 140));
+            var reducedSources = new MaterialSourceSelection(false, true, false);
+            try (var ignored = reducedSources.enter()) {
+                assertNull(FtbQuestSubmissionService.reusePreviewForRepeatChange(quote, snapshot, 10, 140));
+            }
+            assertEquals(101, FtbQuestSubmissionService.nextIterationTick(100));
+        }
     }
 
     @Nested
@@ -498,6 +546,101 @@ class FeatureFtbquestsConsolidatedTest {
                 assertEquals(1, planned.nodes().size());
                 assertTrue(ItemStack.isSameItemSameTags(wanted,
                         planned.rootDemands().get(0).allocations().get(0).material().toStack(1)));
+            } finally {
+                ImmutableRecipeGraphProjector.clearCache();
+            }
+        }
+
+        @Test
+        void narrowedAuthoritativePredicateSkipsUnrelatedOutputsAndStock() {
+            if (!RSIntegrationConfig.SERVER_SPEC.isLoaded()) {
+                var config = CommentedConfig.inMemory();
+                RSIntegrationConfig.SERVER_SPEC.correct(config);
+                RSIntegrationConfig.SERVER_SPEC.setConfig(config);
+            }
+            ItemStack wanted = namedVariant("wanted");
+            var wantedRef = ImmutableRecipeGraphProjector.material(wanted, true);
+            var unrelatedGold = ImmutableRecipeGraphProjector.material(new ItemStack(Items.GOLD_INGOT), true);
+            var unrelatedDiamond = ImmutableRecipeGraphProjector.material(new ItemStack(Items.DIAMOND), true);
+            var coalInput = new IngredientRef(
+                    List.of(ImmutableRecipeGraphProjector.material(new ItemStack(Items.COAL), true)),
+                    1, NbtMatchMode.ANY);
+            var graph = new ImmutableRecipeGraph(Map.of(
+                    wantedRef, List.of(new RecipeNode(ResourceLocation.parse("test:tagged_iron"), wantedRef, 1, List.of(coalInput))),
+                    unrelatedGold, List.of(new RecipeNode(ResourceLocation.parse("test:gold"), unrelatedGold, 1, List.of(coalInput))),
+                    unrelatedDiamond, List.of(new RecipeNode(ResourceLocation.parse("test:diamond"), unrelatedDiamond, 1, List.of(coalInput)))
+            ));
+            var manager = mock(RecipeManager.class);
+            var level = mock(Level.class);
+            when(level.getRecipeManager()).thenReturn(manager);
+            var server = mock(MinecraftServer.class);
+            when(server.isSameThread()).thenReturn(true);
+            var ingredient = new QuestTaskIngredient(stack -> {
+                if (!stack.is(Items.IRON_INGOT)) {
+                    fail("单物品收窄谓词不应测试无关物品: " + stack.getItem());
+                }
+                return ItemStack.isSameItemSameTags(wanted, stack);
+            }, List.of(wanted), Set.of(Items.IRON_INGOT));
+            assertEquals(Set.of(Items.IRON_INGOT), IngredientMatcher.itemTypesForMatching(ingredient));
+
+            try (var lifecycle = mockStatic(ServerLifecycleHooks.class)) {
+                lifecycle.when(ServerLifecycleHooks::getCurrentServer).thenReturn(server);
+                ImmutableRecipeGraphProjector.publishCompiled(manager, CraftPlanningRevision.current(), graph, 0);
+                var missing = new ArrayList<String>();
+                var planned = CraftPlanningApplicationService.planMaterials(
+                        List.of(new IngredientSpec(ingredient, 1)),
+                        Map.of(StackKey.plain(Items.COAL), 1L, StackKey.plain(Items.DIAMOND), 99L,
+                                StackKey.plain(Items.GOLD_INGOT), 99L),
+                        level, null, null, missing, 5000);
+                assertTrue(missing.isEmpty(), missing.toString());
+                assertEquals(1, planned.nodes().size());
+                assertTrue(ItemStack.isSameItemSameTags(wanted,
+                        planned.rootDemands().get(0).allocations().get(0).material().toStack(1)));
+            } finally {
+                ImmutableRecipeGraphProjector.clearCache();
+            }
+        }
+
+        @Test
+        void unrestrictedFilterPredicateMatchesAcrossItemTypesAndSuppliesMissingDisplay() {
+            if (!RSIntegrationConfig.SERVER_SPEC.isLoaded()) {
+                var config = CommentedConfig.inMemory();
+                RSIntegrationConfig.SERVER_SPEC.correct(config);
+                RSIntegrationConfig.SERVER_SPEC.setConfig(config);
+            }
+            var diamondRef = ImmutableRecipeGraphProjector.material(new ItemStack(Items.DIAMOND), true);
+            var coalInput = new IngredientRef(
+                    List.of(ImmutableRecipeGraphProjector.material(new ItemStack(Items.COAL), true)),
+                    1, NbtMatchMode.ANY);
+            var graph = new ImmutableRecipeGraph(Map.of(
+                    diamondRef, List.of(new RecipeNode(ResourceLocation.parse("test:coal_to_diamond"),
+                            diamondRef, 1, List.of(coalInput)))
+            ));
+            var manager = mock(RecipeManager.class);
+            var level = mock(Level.class);
+            when(level.getRecipeManager()).thenReturn(manager);
+            var server = mock(MinecraftServer.class);
+            when(server.isSameThread()).thenReturn(true);
+            // 模拟 FTB 过滤器任务：展示物是占位符，candidateItemTypes 为 null，必须跨物品匹配。
+            var filter = new QuestTaskIngredient(stack -> stack.is(Items.DIAMOND), List.of(new ItemStack(Items.PAPER)));
+            assertNull(IngredientMatcher.itemTypesForMatching(filter));
+
+            try (var lifecycle = mockStatic(ServerLifecycleHooks.class)) {
+                lifecycle.when(ServerLifecycleHooks::getCurrentServer).thenReturn(server);
+                ImmutableRecipeGraphProjector.publishCompiled(manager, CraftPlanningRevision.current(), graph, 0);
+                var missing = new ArrayList<String>();
+                var blocked = CraftPlanningApplicationService.planMaterials(
+                        List.of(new IngredientSpec(filter, 1)), Map.of(), level, null, null, missing, 5000);
+                assertEquals(1, blocked.rootDemands().get(0).unresolvedQuantity());
+                assertTrue(blocked.rootDemands().get(0).displayHint().is(Items.DIAMOND));
+
+                missing.clear();
+                var planned = CraftPlanningApplicationService.planMaterials(
+                        List.of(new IngredientSpec(filter, 1)), Map.of(StackKey.plain(Items.COAL), 1L),
+                        level, null, null, missing, 5000);
+                assertTrue(missing.isEmpty(), missing.toString());
+                assertEquals(1, planned.nodes().size());
+                assertTrue(planned.rootDemands().get(0).allocations().get(0).material().toStack(1).is(Items.DIAMOND));
             } finally {
                 ImmutableRecipeGraphProjector.clearCache();
             }

@@ -33,8 +33,10 @@ import com.huanghuang.rsintegration.crafting.planning.model.PlanningThreadContex
 import com.huanghuang.rsintegration.crafting.planning.PurePlanGraphAdapter;
 import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
 import com.huanghuang.rsintegration.crafting.support.CraftingText;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 
@@ -95,7 +97,7 @@ public final class FrozenMaterialPlanning {
         var searchable = roots.stream().filter(Objects::nonNull).toList();
         if (searchable.isEmpty()) {
             budget.checkRevision(revision);
-            return withoutDraft(missingRoots(empty(List.of()), specs, new long[specs.size()]));
+            return withoutDraft(missingRoots(empty(List.of()), specs, new long[specs.size()], roots));
         }
         // 标记仅用于裁剪依赖，决不能作为生产候选进入搜索或执行图。
         var marker = new MaterialRef(ROOT, "");
@@ -160,7 +162,7 @@ public final class FrozenMaterialPlanning {
         }
         CraftPlanGraph replay = accepted == null ? empty(List.of())
                 : PurePlanGraphAdapter.toInputGraph(accepted, available, secured);
-        var result = missingRoots(replay, specs, quantities);
+        var result = missingRoots(replay, specs, quantities, roots);
         var draft = plan.previewTrace() == null || searchable.size() != roots.size()
                 ? null : PlanGraphProjection.fromPureDraft(plan, usable);
         budget.checkRevision(revision);
@@ -259,10 +261,14 @@ public final class FrozenMaterialPlanning {
     @Nullable
     private static IngredientRef freezeAuthoritative(ScaledIngredientSpec spec,
             Map<StackKey, ? extends Number> available, StockSnapshot sources, ImmutableRecipeGraph graph, Budget budget) {
+        Set<Item> allowedTypes = spec.ingredient() instanceof IngredientMatcher.AuthoritativePredicate predicate
+                ? predicate.candidateItemTypes() : null;
+        if (allowedTypes != null && allowedTypes.isEmpty()) return null;
         Set<MaterialRef> accepted = new LinkedHashSet<>();
         for (var entry : available.entrySet()) {
             budget.check();
             if (entry.getValue().longValue() <= 0) continue;
+            if (allowedTypes != null && !allowedTypes.contains(entry.getKey().item())) continue;
             var stack = entry.getKey().toStack();
             if (IngredientMatcher.test(spec.ingredient(), stack)) {
                 accepted.add(ImmutableRecipeGraphProjector.material(stack, true));
@@ -270,21 +276,84 @@ public final class FrozenMaterialPlanning {
         }
         for (var key : sources.variants()) {
             budget.check();
+            if (allowedTypes != null && !allowedTypes.contains(key.item())) continue;
             if (IngredientMatcher.test(spec.ingredient(), key)) {
                 accepted.add(ImmutableRecipeGraphProjector.material(key.toStack(), true));
             }
         }
         // 展示列表不是证据；只接受在实际库存或确定性产物上运行任务谓词的结果。
-        var outputs = new LinkedHashSet<>(graph.recipesByOutput().keySet());
-        graph.coProductsByItem().values().forEach(outputs::addAll);
-        graph.frozenVariants().forEach(node -> outputs.addAll(node.guaranteedOutputs().keySet()));
-        for (var output : outputs) {
-            budget.check();
-            if (!output.isItem() || output.runtimeNbt() || output.constrainedNbt()) continue;
-            if (IngredientMatcher.test(spec.ingredient(), PurePlanGraphAdapter.displayStack(output))) accepted.add(output);
+        Set<ResourceLocation> allowedIds = allowedTypes == null ? null : allowedItemIds(allowedTypes);
+        if (allowedIds == null || !allowedIds.isEmpty()) {
+            collectMatchingOutputs(spec.ingredient(), graph, allowedIds, accepted, budget);
         }
         return accepted.isEmpty() ? null : new IngredientRef(List.copyOf(accepted),
                 spec.count(), NbtMatchMode.STACK_IDENTITY, spec.role());
+    }
+
+    private static Set<ResourceLocation> allowedItemIds(Set<Item> allowedTypes) {
+        Set<ResourceLocation> ids = new HashSet<>(Math.max(4, allowedTypes.size() * 2));
+        for (Item item : allowedTypes) {
+            ResourceLocation id = BuiltInRegistries.ITEM.getKey(item);
+            if (id != null) ids.add(id);
+        }
+        return ids;
+    }
+
+    private static void collectMatchingOutputs(Ingredient ingredient, ImmutableRecipeGraph graph,
+                                               @Nullable Set<ResourceLocation> allowedIds,
+                                               Set<MaterialRef> accepted, Budget budget) {
+        budget.check();
+        if (allowedIds != null && !graph.hasTaggedOutputs()) {
+            for (ResourceLocation id : allowedIds) {
+                var plain = new MaterialRef(id, "");
+                if (graph.recipesByOutput().containsKey(plain)) {
+                    testAuthoritativeOutput(ingredient, plain, accepted, budget);
+                }
+                var coProducts = graph.coProductsByItem().get(id);
+                if (coProducts != null) {
+                    for (var output : coProducts) testAuthoritativeOutput(ingredient, output, accepted, budget);
+                }
+            }
+            for (var node : graph.frozenVariants()) {
+                for (var output : node.guaranteedOutputs().keySet()) {
+                    if (allowedIds.contains(output.itemId())) {
+                        testAuthoritativeOutput(ingredient, output, accepted, budget);
+                    }
+                }
+            }
+            return;
+        }
+        for (var output : graph.recipesByOutput().keySet()) {
+            if (allowedIds == null || allowedIds.contains(output.itemId())) {
+                testAuthoritativeOutput(ingredient, output, accepted, budget);
+            }
+        }
+        if (allowedIds != null) {
+            for (ResourceLocation id : allowedIds) {
+                var coProducts = graph.coProductsByItem().get(id);
+                if (coProducts != null) {
+                    for (var output : coProducts) testAuthoritativeOutput(ingredient, output, accepted, budget);
+                }
+            }
+        } else {
+            for (var coProducts : graph.coProductsByItem().values()) {
+                for (var output : coProducts) testAuthoritativeOutput(ingredient, output, accepted, budget);
+            }
+        }
+        for (var node : graph.frozenVariants()) {
+            for (var output : node.guaranteedOutputs().keySet()) {
+                if (allowedIds == null || allowedIds.contains(output.itemId())) {
+                    testAuthoritativeOutput(ingredient, output, accepted, budget);
+                }
+            }
+        }
+    }
+
+    private static void testAuthoritativeOutput(Ingredient ingredient, MaterialRef output,
+                                                Set<MaterialRef> accepted, Budget budget) {
+        budget.check();
+        if (!output.isItem() || output.runtimeNbt() || output.constrainedNbt() || accepted.contains(output)) return;
+        if (IngredientMatcher.test(ingredient, PurePlanGraphAdapter.displayStack(output))) accepted.add(output);
     }
 
     private static Map<ResourceLocation, ResourceLocation> preferredOverrides(ImmutableRecipeGraph graph,
@@ -314,14 +383,25 @@ public final class FrozenMaterialPlanning {
         return result;
     }
 
-    private static CraftPlanGraph missingRoots(CraftPlanGraph graph, List<ScaledIngredientSpec> specs, long[] counts) {
+    private static CraftPlanGraph missingRoots(CraftPlanGraph graph, List<ScaledIngredientSpec> specs,
+                                               long[] counts, List<IngredientRef> frozenRoots) {
         var secured = graph.rootDemands().iterator();
         List<RootDemand> roots = new ArrayList<>();
         for (int i = 0; i < counts.length; i++) {
             var spec = specs.get(i);
             var root = counts[i] == 0 ? null : secured.next();
-            var display = root == null ? PlanGraphProjection.pendingRoot(
-                    spec.ingredient(), spec.count(), spec.role()).display() : root.displayHint();
+            ItemStack display;
+            if (root != null) {
+                display = root.displayHint();
+            } else if (spec.ingredient() instanceof IngredientMatcher.AuthoritativePredicate predicate
+                    && predicate.candidateItemTypes() == null
+                    && i < frozenRoots.size() && frozenRoots.get(i) != null
+                    && !frozenRoots.get(i).alternatives().isEmpty()) {
+                display = PurePlanGraphAdapter.displayStack(frozenRoots.get(i).alternatives().get(0));
+            } else {
+                display = PlanGraphProjection.pendingRoot(
+                        spec.ingredient(), spec.count(), spec.role()).display();
+            }
             roots.add(new RootDemand(root == null ? spec.ingredient() : root.ingredient(), spec.count(),
                     spec.count() - counts[i], display, root == null ? List.of() : root.allocations(),
                     spec.role(), root == null ? null : root.slotBinding()));

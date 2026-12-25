@@ -27,11 +27,15 @@ import java.util.WeakHashMap;
 
 public final class FtbQuestSubmissionService {
 
-    // 每人仅保存最近一次可用预览的报价和零步分配，确认时取走。值不持有玩家、网络或配方图。
+    static final int PREVIEW_REUSE_TICKS = 600;
+
+    // 每人仅保存最近一次可用预览的报价、响应快照和零步分配，确认时取走。值不持有玩家、网络或配方图。
     private static final Map<ServerPlayer, Quote> PREVIEWS = new WeakHashMap<>();
 
-    private record Quote(long questId, int repeats, MaterialSourceSelection sources,
-                         Map<QuotedVariant, Long> amounts, @Nullable QuestSubmissionPlan.Direct direct) {
+    record Quote(long questId, int repeats, MaterialSourceSelection sources,
+                 Map<QuotedVariant, Long> amounts, @Nullable QuestSubmissionPlan.Direct direct,
+                 long revision, int createdTick,
+                 @Nullable QuestSubmissionSnapshot snapshot, @Nullable PlanResponse response) {
         boolean matches(long id, int remaining) {
             return questId == id && remaining <= repeats && sources.equals(MaterialSourceSelection.current());
         }
@@ -39,6 +43,23 @@ public final class FtbQuestSubmissionService {
         boolean covers(long id, int remaining, Map<QuotedVariant, Long> requested) {
             return matches(id, remaining) && requested.entrySet().stream()
                     .allMatch(entry -> entry.getValue() <= amounts.getOrDefault(entry.getKey(), 0L));
+        }
+
+        boolean reusableForRepeatChange(QuestSubmissionSnapshot current, int requestedRepeat, int currentTick) {
+            return response != null
+                    && snapshot != null
+                    && questId == current.questId()
+                    && requestedRepeat != repeats
+                    && sources.equals(MaterialSourceSelection.current())
+                    && CraftPlanningRevision.isCurrent(revision)
+                    && currentTick >= createdTick
+                    && currentTick - createdTick <= PREVIEW_REUSE_TICKS
+                    && snapshot.contentEquals(current);
+        }
+
+        Quote withRepeatCount(int updatedRepeat) {
+            return new Quote(questId, updatedRepeat, sources, amounts, direct, revision, createdTick,
+                    snapshot, response == null ? null : response.withRepeatCount(updatedRepeat));
         }
     }
 
@@ -49,7 +70,7 @@ public final class FtbQuestSubmissionService {
     }
 
     public static void preview(ServerPlayer player, long questId, int repeatCount) {
-        PREVIEWS.remove(player);
+        Quote previous = PREVIEWS.remove(player);
         QuestSubmissionSnapshot snapshot = FtbQuestSubmissionScanner.findServer(player, questId);
         if (snapshot == null || !snapshot.eligible()) {
             RsiCore.LOGGER.warn("[RSI-FTBQuests] Preview rejected player={} quest={} reason={}",
@@ -57,6 +78,14 @@ public final class FtbQuestSubmissionService {
                     snapshot == null ? "quest-or-team-unavailable" : snapshot.eligibility());
             sendPreviewFailure(player, questId, repeatCount, snapshot,
                     Component.translatable("rsi.ftb_quest.error.not_eligible"));
+            return;
+        }
+        int clampedRepeat = RSIntegrationConfig.clampServerRepeatCount(repeatCount);
+        int currentTick = player.getServer().getTickCount();
+        Quote reused = reusePreviewForRepeatChange(previous, snapshot, clampedRepeat, currentTick);
+        if (reused != null) {
+            PREVIEWS.put(player, reused);
+            PlanResponsePublisher.send(player, reused.response(), 0L, 0L, MaterialSourceSelection.current());
             return;
         }
         CraftStorageEndpoint endpoint = StorageRestockSupport.resolve(player).orElse(null);
@@ -71,6 +100,15 @@ public final class FtbQuestSubmissionService {
         sendPreview(player, prepared, repeatCount, prepared.feasible() ? prepared.quotedAmounts() : Map.of());
     }
 
+    @Nullable
+    static Quote reusePreviewForRepeatChange(@Nullable Quote previous, QuestSubmissionSnapshot snapshot,
+                                             int requestedRepeat, int currentTick) {
+        if (previous == null || !previous.reusableForRepeatChange(snapshot, requestedRepeat, currentTick)) {
+            return null;
+        }
+        return previous.withRepeatCount(requestedRepeat);
+    }
+
     private static void sendPreview(ServerPlayer player, QuestSubmissionPlan.Prepared prepared, int repeatCount,
                                     Map<QuotedVariant, Long> amounts) {
         var questPlan = prepared.preview();
@@ -82,12 +120,10 @@ public final class FtbQuestSubmissionService {
                 "[RSI-FTBQuests] Preview ready player={} quest={} feasible={} steps={} missing={}",
                 player.getGameProfile().getName(), Long.toHexString(questId),
                 feasible, plan.steps().size(), questPlan.missing().size());
-        if (feasible) {
-            var direct = questPlan.graph().nodes().isEmpty() ? prepared.direct(amounts) : null;
-            if (direct != null || !amounts.isEmpty()) {
-                PREVIEWS.put(player, new Quote(questId, plan.repeatCount(), MaterialSourceSelection.current(), amounts, direct));
-            }
-        }
+        var direct = feasible && questPlan.graph().nodes().isEmpty() ? prepared.direct(amounts) : null;
+        Map<QuotedVariant, Long> quoted = feasible ? amounts : Map.of();
+        PREVIEWS.put(player, new Quote(questId, plan.repeatCount(), MaterialSourceSelection.current(),
+                quoted, direct, questPlan.graph().planningRevision(), player.getServer().getTickCount(), snapshot, plan));
         PlanResponsePublisher.send(player, plan, 0L, 0L, MaterialSourceSelection.current());
     }
 
@@ -178,17 +214,21 @@ public final class FtbQuestSubmissionService {
     private static void continueIfNeeded(ServerPlayer player, long questId,
                                          CraftStorageEndpoint endpoint, int remaining, @Nullable Quote confirmed) {
         if (remaining > 1) {
-            // 下一轮另行调度，既避免堆积调用栈，也让 FTB 先重置任务状态。
+            // 下一轮安排到下一刻，避免多轮提交或规划挤在同一刻掉帧，也让 FTB 先重置任务状态。
             var server = player.getServer();
             var playerId = player.getUUID();
             var sources = MaterialSourceSelection.current();
-            server.tell(new TickTask(server.getTickCount(), () -> {
+            server.tell(new TickTask(nextIterationTick(server.getTickCount()), () -> {
                 ServerPlayer current = server.getPlayerList().getPlayer(playerId);
                 try (var ignored = sources.enter()) {
                     if (current != null) executeIteration(current, questId, endpoint, remaining - 1, confirmed);
                 }
             }));
         }
+    }
+
+    static int nextIterationTick(int currentTick) {
+        return currentTick + 1;
     }
 
     /** 所有预览分支都必须返回结果，不能只发聊天消息后结束请求。 */
