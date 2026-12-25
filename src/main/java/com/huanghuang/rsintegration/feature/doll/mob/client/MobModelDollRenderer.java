@@ -4,11 +4,12 @@ import com.huanghuang.rsintegration.feature.doll.DollDisplayStyle;
 import com.huanghuang.rsintegration.feature.doll.MobModelDollItem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.math.Axis;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.BlockEntityWithoutLevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.entity.EntityRenderer;
+import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -17,45 +18,244 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
 import net.minecraftforge.registries.ForgeRegistries;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import javax.annotation.Nullable;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.function.Function;
+import java.util.Objects;
+import java.util.function.ToLongFunction;
 
 /**
  * Renders a temporary, client-only entity instance for both item icons and placed figurine pedestals.
- * Instances are never added to the level or ticked, and the small LRU cache is discarded on level change
- * or resource reload.
+ * High-volume contexts (GUI, ground, item frames, distant pedestals) replay single-pass baked static 3D
+ * meshes when available, while held items, nearby pedestals, and active showcase previews stay live.
+ * Instances and baked meshes are discarded on level change, logout, or resource reload.
  */
 public final class MobModelDollRenderer extends BlockEntityWithoutLevelRenderer {
     private static final Logger LOGGER = LoggerFactory.getLogger("RSIntegration/MobModelDoll");
     private static final int CACHE_LIMIT = 256;
+    private static final int FAILED_CACHE_LIMIT = 512;
+    /** Global heap budget across all cached baked static 3D meshes (item + placed variants). */
+    static final long MAX_BAKED_MESH_BYTES = 24L * 1024L * 1024L;
+    static final int MAX_BAKED_MESH_ENTRIES = 1024;
+    private static final int PREVIEW_TICK_OFFSET = 100;
+    private static final int MAX_EMPTY_PROBE_ATTEMPTS = 2;
     private static final float ITEM_YAW = 25.0F;
     private static final ResourceLocation FALLBACK_TEXTURE = ResourceLocation.fromNamespaceAndPath(
             "rs_integration", "textures/item/mob_model_doll.png");
 
     private static Level cacheLevel;
     private static boolean rendering;
-    private static final MobModelPreviewCache<Entity> ENTITIES = new MobModelPreviewCache<>(CACHE_LIMIT, 4);
+    private static int liveItemPreviewDepth;
+    private static final MobModelBoundsCollector BOUNDS_COLLECTOR = new MobModelBoundsCollector();
+    private static final MobModelPreviewCache<CachedPreview> ENTITIES = new MobModelPreviewCache<>(CACHE_LIMIT, 4);
+    private static final BakedMeshCache<BakedEntry> MESH_CACHE =
+            new BakedMeshCache<>(MAX_BAKED_MESH_BYTES, MAX_BAKED_MESH_ENTRIES,
+                    entry -> entry.mesh().estimatedBytes());
     private static final Map<ResourceLocation, Boolean> FAILED_ENTITIES = new LinkedHashMap<>(16, .75F, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<ResourceLocation, Boolean> eldest) {
-            return size() > 512;
+            return size() > FAILED_CACHE_LIMIT;
         }
     };
+    private static final Map<MeshKey, Boolean> FAILED_MESHES = new LinkedHashMap<>(16, .75F, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<MeshKey, Boolean> eldest) {
+            return size() > FAILED_CACHE_LIMIT;
+        }
+    };
+
+    record MeshKey(ResourceLocation entityId, boolean placed) {}
+
+    record BakedEntry(MobModelMesh mesh, MobModelPreview.Bounds bounds, float bbWidth, float bbHeight) {}
+
+    private record ProbeOutcome(@Nullable MobModelPreview.Bounds bounds, @Nullable MobModelMesh mesh) {
+        static final ProbeOutcome EMPTY = new ProbeOutcome(null, null);
+    }
+
+    /**
+     * Access-order LRU cache bounded by both approximate heap bytes and entry count.
+     * All mutations update {@code totalBytes} centrally so eviction/removal never drifts.
+     */
+    static final class BakedMeshCache<T> {
+        private final long maxBytes;
+        private final int maxEntries;
+        private final ToLongFunction<T> sizeEstimator;
+        private final LinkedHashMap<MeshKey, T> entries = new LinkedHashMap<>(64, 0.75F, true);
+        private long totalBytes;
+
+        BakedMeshCache(long maxBytes, int maxEntries, ToLongFunction<T> sizeEstimator) {
+            this.maxBytes = Math.max(0L, maxBytes);
+            this.maxEntries = Math.max(0, maxEntries);
+            this.sizeEstimator = Objects.requireNonNull(sizeEstimator, "sizeEstimator");
+        }
+
+        @Nullable
+        T get(MeshKey key) {
+            return entries.get(key);
+        }
+
+        boolean put(MeshKey key, T value) {
+            Objects.requireNonNull(key, "key");
+            Objects.requireNonNull(value, "value");
+            long bytes = sanitizedBytes(value);
+            if (maxBytes <= 0L || maxEntries <= 0 || bytes > maxBytes) {
+                remove(key);
+                return false;
+            }
+            T previous = entries.remove(key);
+            if (previous != null) {
+                totalBytes -= sanitizedBytes(previous);
+                if (totalBytes < 0L) totalBytes = 0L;
+            }
+            Iterator<Map.Entry<MeshKey, T>> iterator = entries.entrySet().iterator();
+            while ((bytes > maxBytes - totalBytes || entries.size() >= maxEntries) && iterator.hasNext()) {
+                T evicted = iterator.next().getValue();
+                iterator.remove();
+                totalBytes -= sanitizedBytes(evicted);
+                if (totalBytes < 0L) totalBytes = 0L;
+            }
+            if (bytes > maxBytes - totalBytes || entries.size() >= maxEntries) {
+                return false;
+            }
+            entries.put(key, value);
+            totalBytes += bytes;
+            return true;
+        }
+
+        @Nullable
+        T remove(MeshKey key) {
+            T removed = entries.remove(key);
+            if (removed != null) {
+                totalBytes -= sanitizedBytes(removed);
+                if (totalBytes < 0L) totalBytes = 0L;
+            }
+            return removed;
+        }
+
+        void removeEntity(ResourceLocation id) {
+            remove(new MeshKey(id, false));
+            remove(new MeshKey(id, true));
+        }
+
+        void clear() {
+            entries.clear();
+            totalBytes = 0L;
+        }
+
+        long totalBytes() {
+            return totalBytes;
+        }
+
+        int size() {
+            return entries.size();
+        }
+
+        private long sanitizedBytes(T value) {
+            long raw = sizeEstimator.applyAsLong(value);
+            return Math.max(0L, raw);
+        }
+    }
+
+    private static final class CachedPreview {
+        final Entity entity;
+        @Nullable MobModelPreview.Bounds itemBounds;
+        int itemProbeAttempts;
+        long itemLastProbeTick = Long.MIN_VALUE;
+        @Nullable MobModelPreview.Bounds placedBounds;
+        int placedProbeAttempts;
+        long placedLastProbeTick = Long.MIN_VALUE;
+
+        CachedPreview(Entity entity) {
+            this.entity = entity;
+        }
+
+        @Nullable
+        MobModelPreview.Bounds bounds(boolean placed) {
+            return placed ? placedBounds : itemBounds;
+        }
+
+        void setBounds(boolean placed, MobModelPreview.Bounds bounds) {
+            if (placed) {
+                placedBounds = bounds;
+            } else {
+                itemBounds = bounds;
+            }
+        }
+
+        boolean canAttemptProbe(boolean placed, long gameTime) {
+            if (placed) {
+                return placedBounds == null
+                        && placedProbeAttempts < MAX_EMPTY_PROBE_ATTEMPTS
+                        && placedLastProbeTick != gameTime;
+            }
+            return itemBounds == null
+                    && itemProbeAttempts < MAX_EMPTY_PROBE_ATTEMPTS
+                    && itemLastProbeTick != gameTime;
+        }
+
+        void recordProbe(boolean placed, long gameTime, @Nullable MobModelPreview.Bounds bounds) {
+            if (placed) {
+                placedProbeAttempts++;
+                placedLastProbeTick = gameTime;
+                placedBounds = bounds;
+            } else {
+                itemProbeAttempts++;
+                itemLastProbeTick = gameTime;
+                itemBounds = bounds;
+            }
+        }
+    }
 
     public MobModelDollRenderer() {
         super(Minecraft.getInstance().getBlockEntityRenderDispatcher(),
                 Minecraft.getInstance().getEntityModels());
     }
 
+    /**
+     * Forces live entity rendering for item previews inside a {@code try / finally} scope
+     * (used by showcase UIs such as GooseBookScreen's rotating right-hand gallery).
+     */
+    public static void pushLiveItemPreview() {
+        liveItemPreviewDepth++;
+    }
+
+    /** Ends a live-preview scope opened by {@link #pushLiveItemPreview()}. */
+    public static void popLiveItemPreview() {
+        if (liveItemPreviewDepth > 0) {
+            liveItemPreviewDepth--;
+        }
+    }
+
+    static boolean isLiveItemPreviewActive() {
+        return liveItemPreviewDepth > 0;
+    }
+
+    static boolean shouldUseBakedMeshForItem(@Nullable ItemDisplayContext context, boolean forceLivePreview) {
+        if (forceLivePreview || context == null) {
+            return false;
+        }
+        return switch (context) {
+            case GUI, GROUND, FIXED -> true;
+            default -> false;
+        };
+    }
+
+    static int resolveReplayOverlay(int packedOverlay) {
+        return packedOverlay == 0 ? OverlayTexture.NO_OVERLAY : packedOverlay;
+    }
+
     static void clearCache() {
         ENTITIES.clear();
+        MESH_CACHE.clear();
         FAILED_ENTITIES.clear();
+        FAILED_MESHES.clear();
+        BOUNDS_COLLECTOR.reset();
         cacheLevel = null;
     }
 
@@ -69,9 +269,9 @@ public final class MobModelDollRenderer extends BlockEntityWithoutLevelRenderer 
             drawFallback(poses, buffers, packedLight, packedOverlay);
             return;
         }
-        if (renderEntity(minecraft, level, id, ITEM_YAW,
-                entity -> MobModelPreview.pose(poses, entity.getBbWidth(), entity.getBbHeight()),
-                buffers, packedLight)) {
+        boolean preferBakedMesh = shouldUseBakedMeshForItem(context, isLiveItemPreviewActive());
+        if (renderEntity(minecraft, level, id, ITEM_YAW, false, preferBakedMesh, null, poses,
+                buffers, packedLight, packedOverlay)) {
             return;
         }
         drawFallback(poses, buffers, packedLight, packedOverlay);
@@ -80,51 +280,97 @@ public final class MobModelDollRenderer extends BlockEntityWithoutLevelRenderer 
     /** Renders a placed miniature figurine standing on top of its pedestal (origin at pedestal center). */
     static void renderPlaced(@Nullable ResourceLocation id, DollDisplayStyle style, PoseStack poses,
                              MultiBufferSource buffers, int packedLight, int packedOverlay) {
+        renderPlaced(id, style, false, poses, buffers, packedLight, packedOverlay);
+    }
+
+    /** Renders a placed miniature figurine, optionally replaying a baked static mesh for distant pedestals. */
+    static void renderPlaced(@Nullable ResourceLocation id, DollDisplayStyle style, boolean preferBakedMesh,
+                             PoseStack poses, MultiBufferSource buffers, int packedLight, int packedOverlay) {
         Minecraft minecraft = Minecraft.getInstance();
         Level level = minecraft.level;
         if (rendering || id == null || level == null || !MobModelDollItem.isSupported(id)) {
             drawPlacedFallback(poses, buffers, packedLight, packedOverlay);
             return;
         }
-        if (renderEntity(minecraft, level, id, 0.0F, entity -> {
-            PoseStack preview = new PoseStack();
-            preview.last().pose().set(poses.last().pose());
-            preview.last().normal().set(poses.last().normal());
-            float scale = MobModelPreview.scaleForBounds(entity.getBbWidth(), entity.getBbHeight()) * style.scale();
-            float visibleHeight = Float.isFinite(entity.getBbHeight()) ? Math.max(0.0F, entity.getBbHeight()) * scale : 0.0F;
-            if (style == DollDisplayStyle.UPSIDE_DOWN) {
-                preview.translate(0.0F, visibleHeight, 0.0F);
-                preview.mulPose(Axis.ZP.rotationDegrees(180.0F));
-            }
-            preview.scale(scale, scale, scale);
-            return preview;
-        }, buffers, packedLight)) {
+        if (renderEntity(minecraft, level, id, 0.0F, true, preferBakedMesh, style, poses,
+                buffers, packedLight, packedOverlay)) {
             return;
         }
         drawPlacedFallback(poses, buffers, packedLight, packedOverlay);
     }
 
     private static boolean renderEntity(Minecraft minecraft, Level level, ResourceLocation id, float yaw,
-                                        Function<Entity, PoseStack> poseBuilder,
-                                        MultiBufferSource buffers, int packedLight) {
+                                        boolean placed, boolean preferBakedMesh,
+                                        @Nullable DollDisplayStyle style, PoseStack poses,
+                                        MultiBufferSource buffers, int packedLight, int packedOverlay) {
         if (cacheLevel != level) {
             clearCache();
             cacheLevel = level;
         }
         if (FAILED_ENTITIES.containsKey(id)) return false;
+        int replayOverlay = resolveReplayOverlay(packedOverlay);
         rendering = true;
         try {
-            Entity entity = ENTITIES.get(id, level.getGameTime(), () -> create(id, level));
-            if (entity == null) return false;
-            entity.tickCount = (int) (level.getGameTime() % 12_000L);
+            MeshKey meshKey = preferBakedMesh ? new MeshKey(id, placed) : null;
+            if (meshKey != null) {
+                BakedEntry baked = MESH_CACHE.get(meshKey);
+                if (baked != null) {
+                    PoseStack preview = buildPreviewPose(poses, baked.bounds(), baked.bbWidth(), baked.bbHeight(), placed, style);
+                    if (tryReplayMesh(meshKey, baked.mesh(), preview, buffers, packedLight, replayOverlay, MESH_CACHE, FAILED_MESHES)) {
+                        return true;
+                    }
+                }
+            }
+
+            long gameTime = level.getGameTime();
+            CachedPreview cached = ENTITIES.get(id, gameTime, () -> createPreview(id, level));
+            if (cached == null) return false;
+            Entity entity = cached.entity;
+            entity.tickCount = PREVIEW_TICK_OFFSET + Math.floorMod(gameTime, 12_000);
             applyYaw(entity, yaw);
-            PoseStack preview = poseBuilder.apply(entity);
+            float partialTick = minecraft.getFrameTime();
+            EntityRenderer<? super Entity> renderer = minecraft.getEntityRenderDispatcher().getRenderer(entity);
+
+            MobModelPreview.Bounds measured = cached.bounds(placed);
+            MobModelMesh freshlyBaked = null;
+            MeshKey probeKey = null;
+            if (measured == null) {
+                probeKey = meshKey != null ? meshKey : new MeshKey(id, placed);
+                BakedEntry existingBaked = preferBakedMesh ? null : MESH_CACHE.get(probeKey);
+                if (existingBaked != null) {
+                    measured = existingBaked.bounds();
+                    cached.setBounds(placed, measured);
+                } else if (cached.canAttemptProbe(placed, gameTime)) {
+                    boolean captureMesh = !FAILED_MESHES.containsKey(probeKey);
+                    ProbeOutcome outcome = probe(renderer, entity, yaw, partialTick, captureMesh);
+                    cached.recordProbe(placed, gameTime, outcome.bounds());
+                    measured = outcome.bounds();
+                    if (outcome.mesh() != null && measured != null) {
+                        BakedEntry entry = new BakedEntry(outcome.mesh(), measured, entity.getBbWidth(), entity.getBbHeight());
+                        if (MESH_CACHE.put(probeKey, entry)) {
+                            freshlyBaked = outcome.mesh();
+                        }
+                    }
+                }
+            }
+
+            MobModelPreview.Bounds bounds = MobModelPreview.resolveBounds(
+                    measured, entity.getBbWidth(), entity.getBbHeight(),
+                    measured == null ? safeCullingBox(entity) : null);
+            PoseStack preview = buildPreviewPose(poses, bounds, entity.getBbWidth(), entity.getBbHeight(), placed, style);
+            if (preferBakedMesh && freshlyBaked != null) {
+                MeshKey replayKey = probeKey != null ? probeKey : new MeshKey(id, placed);
+                if (tryReplayMesh(replayKey, freshlyBaked, preview, buffers, packedLight, replayOverlay, MESH_CACHE, FAILED_MESHES)) {
+                    return true;
+                }
+                preview = buildPreviewPose(poses, bounds, entity.getBbWidth(), entity.getBbHeight(), placed, style);
+            }
             // Render the model only. Dispatcher world shadows and debug boxes do not belong in a doll.
-            minecraft.getEntityRenderDispatcher().getRenderer(entity).render(entity, yaw,
-                    minecraft.getFrameTime(), preview, buffers, packedLight);
+            renderer.render(entity, yaw, partialTick, preview, buffers, packedLight);
             return true;
         } catch (RuntimeException | LinkageError exception) {
             ENTITIES.remove(id);
+            MESH_CACHE.removeEntity(id);
             if (FAILED_ENTITIES.putIfAbsent(id, Boolean.TRUE) == null) {
                 LOGGER.warn("Could not render mob model doll {}. Showing its fallback icon.", id, exception);
             }
@@ -132,6 +378,56 @@ public final class MobModelDollRenderer extends BlockEntityWithoutLevelRenderer 
             rendering = false;
         }
         return false;
+    }
+
+    private static PoseStack buildPreviewPose(PoseStack source, MobModelPreview.Bounds bounds,
+                                              double bbWidth, double bbHeight,
+                                              boolean placed, @Nullable DollDisplayStyle style) {
+        return placed
+                ? MobModelPreview.placedPose(source, bounds, bbWidth, bbHeight,
+                        style != null ? style : DollDisplayStyle.NORMAL)
+                : MobModelPreview.itemPose(source, bounds, bbWidth, bbHeight);
+    }
+
+    static boolean tryReplayMesh(MeshKey key, MobModelMesh mesh, PoseStack preview,
+                                 MultiBufferSource buffers, int packedLight, int packedOverlay,
+                                 BakedMeshCache<?> meshCache, Map<MeshKey, Boolean> failedMeshes) {
+        try {
+            mesh.render(preview, buffers, packedLight, packedOverlay);
+            return true;
+        } catch (RuntimeException | LinkageError exception) {
+            meshCache.remove(key);
+            if (failedMeshes.putIfAbsent(key, Boolean.TRUE) == null) {
+                LOGGER.warn("Could not replay baked mesh for mob model doll {} (placed={}). Falling back to live render.",
+                        key.entityId(), key.placed(), exception);
+            }
+            return false;
+        }
+    }
+
+    private static ProbeOutcome probe(EntityRenderer<? super Entity> renderer, Entity entity,
+                                      float yaw, float partialTick, boolean captureMesh) {
+        BOUNDS_COLLECTOR.reset(captureMesh);
+        try {
+            renderer.render(entity, yaw, partialTick, new PoseStack(), BOUNDS_COLLECTOR,
+                    MobModelBoundsCollector.PROBE_LIGHT);
+            MobModelPreview.Bounds bounds = BOUNDS_COLLECTOR.build();
+            MobModelMesh mesh = bounds != null ? BOUNDS_COLLECTOR.buildMesh() : null;
+            return new ProbeOutcome(bounds, mesh);
+        } catch (RuntimeException | LinkageError ignored) {
+            return ProbeOutcome.EMPTY;
+        } finally {
+            BOUNDS_COLLECTOR.reset();
+        }
+    }
+
+    @Nullable
+    private static AABB safeCullingBox(Entity entity) {
+        try {
+            return entity.getBoundingBoxForCulling();
+        } catch (RuntimeException | LinkageError ignored) {
+            return null;
+        }
     }
 
     private static void applyYaw(Entity entity, float yaw) {
@@ -143,6 +439,12 @@ public final class MobModelDollRenderer extends BlockEntityWithoutLevelRenderer 
             living.yBodyRotO = yaw;
             living.yHeadRotO = yaw;
         }
+    }
+
+    @Nullable
+    private static CachedPreview createPreview(ResourceLocation id, Level level) {
+        Entity entity = create(id, level);
+        return entity == null ? null : new CachedPreview(entity);
     }
 
     @Nullable
