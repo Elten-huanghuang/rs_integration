@@ -120,7 +120,7 @@ public final class DiskTooltipBackground {
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onTooltipPre(RenderTooltipEvent.Pre event) {
-        Theme theme = themeFor(event.getItemStack());
+        Theme theme = themeFor(event.getItemStack(), event.getComponents());
         if (theme != null && theme.artwork() == Artwork.RESONANCE) {
             ResonanceTooltipArt.reserveFrameSpace(event);
         } else if (theme != null && theme.artwork() == Artwork.GUIXU) {
@@ -136,7 +136,7 @@ public final class DiskTooltipBackground {
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onTooltipColor(RenderTooltipEvent.Color event) {
-        Theme theme = themeFor(event.getItemStack());
+        Theme theme = themeFor(event.getItemStack(), event.getComponents());
         if (theme == null || event.getComponents().isEmpty()) return;
 
         int width = tooltipWidth(event.getFont(), event.getComponents());
@@ -192,9 +192,27 @@ public final class DiskTooltipBackground {
         return id == null ? null : themeFor(id);
     }
 
+    /** 兜底识别未写入 GuiGraphics.tooltipStack 的场景（如 RS 网格直接调用 renderTooltipInternal）。 */
+    static Theme themeFor(ItemStack stack, List<ClientTooltipComponent> components) {
+        Theme byStack = themeFor(stack);
+        if (byStack != null) return byStack;
+        if (components == null || components.isEmpty()
+                || !RSIntegrationConfig.enabled(RSIntegrationConfig.CLIENT_SPEC,
+                        RSIntegrationConfig.TOOLTIP_CUSTOM_BACKGROUNDS)) {
+            return null;
+        }
+        if (GooseTooltipPanel.find(components) != null) return GOOSE_DOLL;
+        if (LovinTooltipPanel.find(components) != null) return LOVIN_DOLL;
+        return null;
+    }
+
     /** 让提示框美化模组避开已经由 RSI 绘制底板的物品。 */
     public static boolean hasCustomBackground(Item item) {
         return item != null && themeFor(ForgeRegistries.ITEMS.getKey(item)) != null;
+    }
+
+    public static boolean hasCustomBackground(ItemStack stack, List<ClientTooltipComponent> components) {
+        return themeFor(stack, components) != null;
     }
 
     static Theme themeFor(ResourceLocation id) {

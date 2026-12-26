@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.client.storage;
 
+import com.electronwill.nightconfig.core.CommentedConfig;
+import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.mojang.datafixers.util.Either;
 import net.minecraft.client.StringSplitter;
 import net.minecraft.client.gui.Font;
@@ -144,5 +146,38 @@ class LovinTooltipPanelTest {
         assertEquals(304, compact.textWidth());
         assertTrue(compact.getHeight() <= 206);
         assertTrue(compact.bottomArt() > 0);
+    }
+
+    @Test
+    void detectsGooseAndLovinThemeFromPanelsWhenTooltipStackIsEmpty() {
+        CommentedConfig config = CommentedConfig.inMemory();
+        RSIntegrationConfig.CLIENT_SPEC.correct(config);
+        RSIntegrationConfig.CLIENT_SPEC.acceptConfig(config);
+        try {
+            var goosePanel = new GooseTooltipPanel(
+                    List.of(Component.translatable("item.rs_integration.goose_doll.ability.title")), 640, 360);
+            var lovinPanel = new LovinTooltipPanel(
+                    List.of(Component.translatable(KEY + "lore.title")), 640, 360);
+
+            var gooseTheme = DiskTooltipBackground.themeFor(null, List.of(goosePanel));
+            assertNotNull(gooseTheme);
+            assertEquals(DiskTooltipFrame.Artwork.GOOSE_STORY, gooseTheme.artwork());
+            assertTrue(DiskTooltipBackground.hasCustomBackground(null, List.of(goosePanel)));
+
+            var lovinTheme = DiskTooltipBackground.themeFor(null, List.of(lovinPanel));
+            assertNotNull(lovinTheme);
+            assertEquals(DiskTooltipFrame.Artwork.LOVIN_STORY, lovinTheme.artwork());
+            assertTrue(DiskTooltipBackground.hasCustomBackground(null, List.of(lovinPanel)));
+
+            assertNull(DiskTooltipBackground.themeFor(null, List.of()));
+            assertFalse(DiskTooltipBackground.hasCustomBackground(null, List.of()));
+
+            RSIntegrationConfig.TOOLTIP_CUSTOM_BACKGROUNDS.set(false);
+            assertNull(DiskTooltipBackground.themeFor(null, List.of(goosePanel)));
+            assertFalse(DiskTooltipBackground.hasCustomBackground(null, List.of(goosePanel)));
+        } finally {
+            RSIntegrationConfig.TOOLTIP_CUSTOM_BACKGROUNDS.set(true);
+            RSIntegrationConfig.CLIENT_SPEC.acceptConfig(null);
+        }
     }
 }

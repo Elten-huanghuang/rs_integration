@@ -167,6 +167,7 @@
     "modernui.LovinBitmapFontMixin",
     "modernui.LovinTextLayoutMixin",
     "obscuretooltips.ObscureTooltipConfigMixin",
+    "obscuretooltips.ObscureTooltipLegacyStyleMixin",
     "taxfreelevels.TaxFreeAnvilScreenMixin",
     "malum.SpiritAltarParticleEffectsMixin",
     "farmandcharm.NativeRecipeBookScreenMixin",

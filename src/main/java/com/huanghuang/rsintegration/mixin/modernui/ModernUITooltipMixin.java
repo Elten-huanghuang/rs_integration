@@ -2,7 +2,6 @@ package com.huanghuang.rsintegration.mixin.modernui;
 
 import com.huanghuang.rsintegration.client.storage.DiskTooltipBackground;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.client.event.RenderTooltipEvent;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
@@ -21,8 +20,7 @@ public abstract class ModernUITooltipMixin {
     private void rsi$keepCustomBackground(RenderTooltipEvent.Pre event, CallbackInfo ci) {
         if (!RSIntegrationConfig.enabled(RSIntegrationConfig.CLIENT_SPEC,
                 RSIntegrationConfig.TOOLTIP_MODERN_UI_COMPAT)) return;
-        ItemStack stack = event.getItemStack();
-        if (!stack.isEmpty() && DiskTooltipBackground.hasCustomBackground(stack.getItem())) {
+        if (DiskTooltipBackground.hasCustomBackground(event.getItemStack(), event.getComponents())) {
             ci.cancel();
         }
     }

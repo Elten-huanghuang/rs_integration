@@ -276,28 +276,44 @@ class GooseProgressTest extends BootstrapTest {
     }
 
     @Test
-    void gooseCopyRecipeRequiresEightDistinctWoolColorsAroundCenterDoll() throws Exception {
+    void gooseCopyRecipeAcceptsAnyEightWoolAroundCenterDoll() throws Exception {
         Item dummyDoll = Items.NETHER_STAR;
         GooseCopyRecipe recipe = new GooseCopyRecipe(
                 ResourceLocation.fromNamespaceAndPath("rs_integration", "goose_doll"), dummyDoll, false);
         assertFalse(recipe.isSpecial(), "Copy recipe should be visible in JEI/EMI");
 
-        Item[] eightDistinct = {
+        // 外圈 8 格统一暴露 minecraft:wool 标签，中心格匹配大鹅玩偶
+        var ingredients = recipe.getIngredients();
+        assertEquals(9, ingredients.size());
+        for (int i = 0; i < 9; i++) {
+            if (i == 4) {
+                assertTrue(ingredients.get(i).test(new ItemStack(dummyDoll)));
+            } else {
+                assertEquals("{\"tag\":\"minecraft:wool\"}", ingredients.get(i).toJson().toString());
+            }
+        }
+
+        // 同色 8 个羊毛可直接复制
+        Item[] sameColor = {
+                Items.WHITE_WOOL, Items.WHITE_WOOL, Items.WHITE_WOOL, Items.WHITE_WOOL,
+                Items.WHITE_WOOL, Items.WHITE_WOOL, Items.WHITE_WOOL, Items.WHITE_WOOL
+        };
+        CraftingContainer sameColorGrid = makeGrid(dummyDoll, sameColor);
+        assertTrue(recipe.matches(sameColorGrid, null));
+        ItemStack sameOut = recipe.assemble(sameColorGrid, RegistryAccess.EMPTY);
+        assertEquals(dummyDoll, sameOut.getItem());
+        assertEquals(2, sameOut.getCount());
+
+        // 混色 8 个羊毛同样可复制
+        Item[] mixed = {
                 Items.WHITE_WOOL, Items.ORANGE_WOOL, Items.MAGENTA_WOOL, Items.LIGHT_BLUE_WOOL,
                 Items.YELLOW_WOOL, Items.LIME_WOOL, Items.PINK_WOOL, Items.CYAN_WOOL
         };
-        CraftingContainer validGrid = makeGrid(dummyDoll, eightDistinct);
-        assertTrue(recipe.matches(validGrid, null));
-        ItemStack out = recipe.assemble(validGrid, RegistryAccess.EMPTY);
+        CraftingContainer mixedGrid = makeGrid(dummyDoll, mixed);
+        assertTrue(recipe.matches(mixedGrid, null));
+        ItemStack out = recipe.assemble(mixedGrid, RegistryAccess.EMPTY);
         assertEquals(dummyDoll, out.getItem());
         assertEquals(2, out.getCount());
-
-        // Duplicate wool color must be rejected
-        Item[] duplicate = {
-                Items.WHITE_WOOL, Items.WHITE_WOOL, Items.MAGENTA_WOOL, Items.LIGHT_BLUE_WOOL,
-                Items.YELLOW_WOOL, Items.LIME_WOOL, Items.PINK_WOOL, Items.CYAN_WOOL
-        };
-        assertFalse(recipe.matches(makeGrid(dummyDoll, duplicate), null));
 
         // Non-wool item must be rejected
         Item[] nonWool = {
@@ -307,7 +323,7 @@ class GooseProgressTest extends BootstrapTest {
         assertFalse(recipe.matches(makeGrid(dummyDoll, nonWool), null));
 
         // Wrong center item must be rejected
-        assertFalse(recipe.matches(makeGrid(Items.DIAMOND, eightDistinct), null));
+        assertFalse(recipe.matches(makeGrid(Items.DIAMOND, sameColor), null));
 
         // Verify recipe and theme advancement JSON resources exist
         ClassLoader cl = getClass().getClassLoader();

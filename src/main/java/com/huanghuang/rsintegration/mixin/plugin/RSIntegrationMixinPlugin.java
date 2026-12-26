@@ -56,6 +56,8 @@ public final class RSIntegrationMixinPlugin implements IMixinConfigPlugin {
                     && hasResonanceBackend()),
             contains(".tacz.", (t, m) -> isClassPresent(t) && isClassPresent("com.tacz.guns.api.item.IAmmo") && hasResonanceBackend()),
             contains(".aetherworks.", (t, m) -> isClassPresent(t)),
+            ends(".obscuretooltips.ObscureTooltipLegacyStyleMixin",
+                    (t, m) -> hasMethod(t, "getStyleFor", "(Lnet/minecraft/world/item/ItemStack;)Ljava/util/Optional;")),
             contains(".obscuretooltips.", (t, m) -> hasMethod(t, "isIgnored", "(Lnet/minecraft/world/item/Item;)Z")),
             contains(".modernui.LovinBitmap", (t, m) -> lovinBitmapFontPresent()),
             ends(".modernui.LovinTextLayoutMixin", (t, m) -> lovinBitmapFontPresent()

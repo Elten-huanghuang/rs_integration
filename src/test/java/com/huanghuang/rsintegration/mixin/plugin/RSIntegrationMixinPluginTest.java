@@ -3,6 +3,8 @@ package com.huanghuang.rsintegration.mixin.plugin;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import org.junit.jupiter.api.Test;
 
 import java.net.URL;
@@ -12,6 +14,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.jar.JarFile;
 import java.util.stream.Stream;
 
@@ -114,6 +117,8 @@ class RSIntegrationMixinPluginTest {
         var plugin = new RSIntegrationMixinPlugin();
         String base = "com.huanghuang.rsintegration.mixin.";
         for (String rel : List.of(
+                "obscuretooltips.ObscureTooltipConfigMixin",
+                "obscuretooltips.ObscureTooltipLegacyStyleMixin",
                 "wizardterracurios.BuffItemMixin",
                 "enigmaticaddons.AvariceRingMixin",
                 "enigmaticlegacy.SuperpositionHandlerMixin",
@@ -130,6 +135,28 @@ class RSIntegrationMixinPluginTest {
                 "distantworlds.DistantWorldsItemHelperMixin",
                 "majruszsdifficulty.MajruszTreasureBagItemEntityMixin")) {
             assertFalse(plugin.shouldApplyMixin("missing.Target", base + rel), rel);
+        }
+        assertTrue(plugin.shouldApplyMixin(LegacyObscureStyleStub.class.getName(),
+                base + "obscuretooltips.ObscureTooltipLegacyStyleMixin"));
+        assertFalse(plugin.shouldApplyMixin(ModernObscureConfigStub.class.getName(),
+                base + "obscuretooltips.ObscureTooltipLegacyStyleMixin"));
+        assertTrue(plugin.shouldApplyMixin(ModernObscureConfigStub.class.getName(),
+                base + "obscuretooltips.ObscureTooltipConfigMixin"));
+        assertFalse(plugin.shouldApplyMixin(LegacyObscureStyleStub.class.getName(),
+                base + "obscuretooltips.ObscureTooltipConfigMixin"));
+    }
+
+    private static final class LegacyObscureStyleStub {
+        @SuppressWarnings("unused")
+        public static Optional<?> getStyleFor(ItemStack stack) {
+            return Optional.empty();
+        }
+    }
+
+    private static final class ModernObscureConfigStub {
+        @SuppressWarnings("unused")
+        public static boolean isIgnored(Item item) {
+            return false;
         }
     }
 

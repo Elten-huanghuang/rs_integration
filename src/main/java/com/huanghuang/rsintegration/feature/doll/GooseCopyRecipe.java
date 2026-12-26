@@ -21,23 +21,20 @@ import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.registries.DeferredRegister;
 import net.minecraftforge.registries.ForgeRegistries;
 
-import java.util.HashSet;
 import java.util.Set;
 
 /**
- * 3x3 copy recipe for the Goose Doll: 8 distinct wool colors surrounding 1 Goose Doll -> 2 Goose Dolls.
- * Uses rotated vanilla wool ingredients so JEI/EMI always previews 8 different colors at once while
- * still accepting any 8 distinct items in {@link ItemTags#WOOL}.
+ * 大鹅玩偶 3×3 复制配方：中心 1 个大鹅玩偶、外圈任意 8 个 {@link ItemTags#WOOL} 羊毛 → 2 个大鹅玩偶。
+ * 外圈统一使用羊毛标签，保证手动摆放、JEI/RS 填料、模组羊毛与自动合成一致通过。
  */
 final class GooseCopyRecipe extends ShapedRecipe {
     private static final Serializer SERIALIZER = new Serializer();
-    private static final Item[] WOOL_COLORS = {
+    private static final Set<Item> VANILLA_WOOL = Set.of(
             Items.WHITE_WOOL, Items.ORANGE_WOOL, Items.MAGENTA_WOOL, Items.LIGHT_BLUE_WOOL,
             Items.YELLOW_WOOL, Items.LIME_WOOL, Items.PINK_WOOL, Items.GRAY_WOOL,
             Items.LIGHT_GRAY_WOOL, Items.CYAN_WOOL, Items.PURPLE_WOOL, Items.BLUE_WOOL,
             Items.BROWN_WOOL, Items.GREEN_WOOL, Items.RED_WOOL, Items.BLACK_WOOL
-    };
-    private static final Set<Item> VANILLA_WOOL = Set.of(WOOL_COLORS);
+    );
 
     private final boolean client;
     private final Item doll;
@@ -55,21 +52,8 @@ final class GooseCopyRecipe extends ShapedRecipe {
     }
 
     private static NonNullList<Ingredient> ingredients(Item doll) {
-        NonNullList<Ingredient> result = NonNullList.withSize(9, Ingredient.EMPTY);
-        int outer = 0;
-        for (int slot = 0; slot < 9; slot++) {
-            if (slot == 4) {
-                result.set(slot, Ingredient.of(doll));
-                continue;
-            }
-            ItemStack[] rotated = new ItemStack[WOOL_COLORS.length];
-            int shift = outer * 2;
-            for (int j = 0; j < WOOL_COLORS.length; j++) {
-                rotated[j] = new ItemStack(WOOL_COLORS[(shift + j) % WOOL_COLORS.length]);
-            }
-            result.set(slot, Ingredient.of(rotated));
-            outer++;
-        }
+        NonNullList<Ingredient> result = NonNullList.withSize(9, Ingredient.of(ItemTags.WOOL));
+        result.set(4, Ingredient.of(doll));
         return result;
     }
 
@@ -83,16 +67,11 @@ final class GooseCopyRecipe extends ShapedRecipe {
 
     private boolean accepts(CraftingContainer input) {
         if (!active() || input.getWidth() != 3 || input.getHeight() != 3) return false;
-        Set<Item> seen = new HashSet<>(8);
         for (int i = 0; i < 9; i++) {
             ItemStack stack = input.getItem(i);
-            if (i == 4) {
-                if (stack.isEmpty() || !stack.is(doll)) return false;
-            } else {
-                if (!isWool(stack) || !seen.add(stack.getItem())) return false;
-            }
+            if (i == 4 ? stack.isEmpty() || !stack.is(doll) : !isWool(stack)) return false;
         }
-        return seen.size() == 8;
+        return true;
     }
 
     @Override
