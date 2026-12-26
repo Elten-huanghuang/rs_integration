@@ -1458,8 +1458,13 @@ class GenericCraftPacketTest extends BootstrapTest {
             RSIntegrationConfig.REQUIRE_RS_NETWORK_FOR_RECIPE_TREE.set(false);
             RecipeIndex.warmUpBlocking(ctx.env.level());
             long requestId = 35L;
-            requestPlan(player, recipeId, 1, requestId, CraftPlanningRuntime.planRequests().begin(playerId), false, sink, locks);
-            runPlanningUntil(player, ctx.callbacks, () -> preview.get() != null);
+            var cache = spy(CraftPlanningRuntime.planCache());
+            try (var runtime = mockStatic(CraftPlanningRuntime.class, CALLS_REAL_METHODS)) {
+                runtime.when(CraftPlanningRuntime::planCache).thenReturn(cache);
+                requestPlan(player, recipeId, 1, requestId, CraftPlanningRuntime.planRequests().begin(playerId), false, sink, locks);
+                runPlanningUntil(player, ctx.callbacks, () -> preview.get() != null);
+                verify(cache, never()).findForReplan(any());
+            }
             assertTrue(preview.get().canConfirmExecution());
             CraftPlanningRuntime.planCache().retainForRequest(playerId, requestId, snapshot.get());
             var confirmed = CraftPlanningApplicationService.findValidatedExecutionPlan(player, recipeId, Map.of(), 1,
