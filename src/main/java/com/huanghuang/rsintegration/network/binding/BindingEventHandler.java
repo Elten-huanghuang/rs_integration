@@ -35,6 +35,8 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.common.ForgeConfigSpec;
@@ -862,21 +864,7 @@ public final class BindingEventHandler {
         if (blockKey != null) {
             switch (blockKey.toString()) {
                 case "irons_spellbooks:inscription_table" -> {
-                    BlockState state = level.getBlockState(pos);
-                    Direction facing = null;
-                    String part = null;
-                    for (var property : state.getProperties()) {
-                        Object value = state.getValue(property);
-                        if ("facing".equals(property.getName()) && value instanceof Direction dir) facing = dir;
-                        else if ("type".equals(property.getName())) part = String.valueOf(value);
-                    }
-                    if ("left".equals(part) && facing != null) {
-                        BlockPos rightPos = pos.relative(facing.getClockWise());
-                        if (blockKey.equals(ForgeRegistries.BLOCKS.getKey(level.getBlockState(rightPos).getBlock()))) {
-                            return rightPos;
-                        }
-                    }
-                    return pos;
+                    return resolveInscriptionTableRootPos(level, pos, blockKey);
                 }
                 case "ars_nouveau:scribes_table" -> {
                     BlockEntity clickedTile = level.getBlockEntity(pos);
@@ -916,6 +904,28 @@ public final class BindingEventHandler {
                     }
                 }
             }
+        }
+        return pos;
+    }
+
+    static BlockPos resolveInscriptionTableRootPos(Level level, BlockPos pos, ResourceLocation blockKey) {
+        BlockState state = level.getBlockState(pos);
+        if (!state.hasProperty(BlockStateProperties.HORIZONTAL_FACING)
+                || !state.hasProperty(BlockStateProperties.CHEST_TYPE)
+                || state.getValue(BlockStateProperties.CHEST_TYPE) != ChestType.LEFT) {
+            return pos;
+        }
+        Direction facing = state.getValue(BlockStateProperties.HORIZONTAL_FACING);
+        // 铁魔法 InscriptionTableBlock.setPlacedBy 把 RIGHT 放在基准格、LEFT 放在 facing.getClockWise()，
+        // 从 LEFT 找回 RIGHT 主格的方向应为 facing.getCounterClockWise()（与 getNeighbourDirection 一致）。
+        BlockPos rightPos = pos.relative(facing.getCounterClockWise());
+        BlockState rightState = level.getBlockState(rightPos);
+        if (blockKey.equals(ForgeRegistries.BLOCKS.getKey(rightState.getBlock()))
+                && rightState.hasProperty(BlockStateProperties.CHEST_TYPE)
+                && rightState.getValue(BlockStateProperties.CHEST_TYPE) == ChestType.RIGHT
+                && rightState.hasProperty(BlockStateProperties.HORIZONTAL_FACING)
+                && rightState.getValue(BlockStateProperties.HORIZONTAL_FACING) == facing) {
+            return rightPos;
         }
         return pos;
     }

@@ -11,8 +11,10 @@ import com.huanghuang.rsintegration.machine.MachineInteractionCheckEvent;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.huanghuang.rsintegration.util.ModIds;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -23,14 +25,19 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.fml.ModList;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
+import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.server.ServerLifecycleHooks;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 
@@ -216,5 +223,56 @@ class BindingInteractionTest extends BootstrapTest {
         assertTrue(BindingStorage.hasBinding(player.server, connector, Level.OVERWORLD.location(), MACHINE));
         assertNotNull(MachineBindingService.bookId(connector));
         assertEquals(1, data.size(MachineBindingService.bookId(connector)));
+    }
+
+    @Nested
+    class InscriptionTableRootResolutionTests {
+        @Test
+        void leftHalfResolvesToRightRootAcrossAllHorizontalFacings() {
+            ResourceLocation blockKey = ForgeRegistries.BLOCKS.getKey(Blocks.CHEST);
+            for (Direction facing : Direction.Plane.HORIZONTAL) {
+                BlockPos rightPos = new BlockPos(481, 63, -296);
+                // 与铁魔法 InscriptionTableBlock.setPlacedBy 一致：LEFT 位于 RIGHT 的 facing.getClockWise() 方向。
+                BlockPos leftPos = rightPos.relative(facing.getClockWise());
+                BlockState rightState = Blocks.CHEST.defaultBlockState()
+                        .setValue(BlockStateProperties.HORIZONTAL_FACING, facing)
+                        .setValue(BlockStateProperties.CHEST_TYPE, ChestType.RIGHT);
+                BlockState leftState = Blocks.CHEST.defaultBlockState()
+                        .setValue(BlockStateProperties.HORIZONTAL_FACING, facing)
+                        .setValue(BlockStateProperties.CHEST_TYPE, ChestType.LEFT);
+                ServerLevel testLevel = mock(ServerLevel.class);
+                when(testLevel.getBlockState(rightPos)).thenReturn(rightState);
+                when(testLevel.getBlockState(leftPos)).thenReturn(leftState);
+
+                assertEquals(rightPos, BindingEventHandler.resolveInscriptionTableRootPos(testLevel, leftPos, blockKey),
+                        "facing=" + facing + " 时左半格应归并到右半格主坐标");
+                assertEquals(rightPos, BindingEventHandler.resolveInscriptionTableRootPos(testLevel, rightPos, blockKey),
+                        "facing=" + facing + " 时右半格应保持为主坐标");
+            }
+        }
+
+        @Test
+        void adjacentTableWithDifferentFacingOrSamePartIsNotMerged() {
+            ResourceLocation blockKey = ForgeRegistries.BLOCKS.getKey(Blocks.CHEST);
+            BlockPos leftPos = new BlockPos(481, 63, -297);
+            BlockPos neighbourPos = leftPos.relative(Direction.NORTH.getCounterClockWise());
+            BlockState leftNorth = Blocks.CHEST.defaultBlockState()
+                    .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH)
+                    .setValue(BlockStateProperties.CHEST_TYPE, ChestType.LEFT);
+            BlockState neighbourSouthRight = Blocks.CHEST.defaultBlockState()
+                    .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.SOUTH)
+                    .setValue(BlockStateProperties.CHEST_TYPE, ChestType.RIGHT);
+            ServerLevel testLevel = mock(ServerLevel.class);
+            when(testLevel.getBlockState(leftPos)).thenReturn(leftNorth);
+            when(testLevel.getBlockState(neighbourPos)).thenReturn(neighbourSouthRight);
+
+            assertEquals(leftPos, BindingEventHandler.resolveInscriptionTableRootPos(testLevel, leftPos, blockKey));
+
+            BlockState neighbourNorthLeft = Blocks.CHEST.defaultBlockState()
+                    .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH)
+                    .setValue(BlockStateProperties.CHEST_TYPE, ChestType.LEFT);
+            when(testLevel.getBlockState(neighbourPos)).thenReturn(neighbourNorthLeft);
+            assertEquals(leftPos, BindingEventHandler.resolveInscriptionTableRootPos(testLevel, leftPos, blockKey));
+        }
     }
 }
