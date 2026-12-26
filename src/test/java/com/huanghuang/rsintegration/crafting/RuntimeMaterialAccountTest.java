@@ -1002,7 +1002,8 @@ class RuntimeMaterialAccountTest extends BootstrapTest {
 
     private MockedStatic<RegisteredMaterialSources> mockSources(
             Context ctx, Plan plan, RegisteredMaterialSources.StockSnapshot offers) {
-        var sources = mockStatic(RegisteredMaterialSources.class);
+        // 只替换外部材料源交互，报价上限与共享额度仍按真实逻辑计算。
+        var sources = mockStatic(RegisteredMaterialSources.class, CALLS_REAL_METHODS);
         sources.when(() -> RegisteredMaterialSources.hasEnabled(any())).thenReturn(true);
         sources.when(() -> RegisteredMaterialSources.context(eq(player), eq(endpoint), any(), anySet(),
                 eq(Phase.TASK), plan == null ? isNull() : eq(plan), any())).thenReturn(ctx);
