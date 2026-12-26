@@ -23,6 +23,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.SmithingTransformRecipe;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 import java.util.*;
@@ -1480,5 +1481,222 @@ class PureRecipePlannerTest extends BootstrapTest {
         var p = new RecipeNode(id("dynamic_producer"), ro, 1, List.of(req(raw, 1)), "generic", ResourceLocation.fromNamespaceAndPath("minecraft", "crafting"), List.of(), false, true);
         var r = PureRecipePlanner.resolve(graph(p), Map.of(raw, 1), List.of(new IngredientRef(List.of(et), 1, NbtMatchMode.EXACT)), 20);
         assertTrue(r.feasible(), r.toString()); assertEquals(List.of(step("dynamic_producer", 1)), r.steps());
+    }
+
+    @Nested
+    class CatalystAndSupplyProofRegressionTests {
+        @Test void supplyProofBudgetExhaustionStaysUnknownAndCancellationPropagates() {
+            var missing = cat(m("budget_missing"), 1);
+            Map<MaterialRef, Long> stock = new LinkedHashMap<>();
+            for (int i = 0; i < 128; i++) stock.put(m("budget_unrelated_" + i), 1L);
+            for (var inventory : List.of(stock, StockViews.copyPositive(stock))) {
+                var g = graph();
+                assertNull(PureSupplyProof.findMissingRoot(g, inventory, List.of(missing), 16, () -> {}));
+                assertEquals(missing, PureSupplyProof.findMissingRoot(
+                        g, inventory, List.of(missing), 1000, () -> {}));
+                assertThrows(CancellationException.class, () -> PureSupplyProof.findMissingRoot(
+                        g, inventory, List.of(missing), 1000, () -> { throw new CancellationException(); }));
+            }
+            List<IngredientRef> inputs = new ArrayList<>(Collections.nCopies(128, req(m("budget_input"), 1)));
+            inputs.add(new IngredientRef(List.of(m("budget_vessel")), 1, NbtMatchMode.EXACT,
+                    DemandRole.CONSUMED, true, null, List.of(), new FrozenInputTransition.Replace(null)));
+            var transitions = graph(new RecipeNode(id("budget_transition"), m("budget_output"), 1, inputs));
+            assertNull(PureSupplyProof.findMissingRoot(
+                    transitions, Map.of(), List.of(missing), 16, () -> {}));
+            assertEquals(missing, PureSupplyProof.findMissingRoot(
+                    transitions, Map.of(), List.of(missing), 1000, () -> {}));
+        }
+
+        @Test void unproducibleStrictNbtCatalystRootStillFailsFastWhenEarlierRootsExceedProducerIndexBudget() {
+            MaterialRef base = m("imbuement_base"), catA = m("imbuement_cat_a"), raw = m("imbuement_raw");
+            MaterialRef plainBlood = m("unholy_blood");
+            MaterialRef pureBlood = new MaterialRef(id("unholy_blood"), "{Pure:1b}");
+            List<MaterialRef> wideTag = new ArrayList<>(300);
+            for (int i = 0; i < 300; i++) wideTag.add(m("wide_tag_" + i));
+            // 构造大量带宽标签输入的噪声配方，使全图 RecipeProducerIndex 边数超过局部诊断预算 32768。
+            Map<MaterialRef, List<RecipeNode>> byOut = new LinkedHashMap<>();
+            byOut.put(catA, List.of(rec("make_cat_a", catA, 1, req(raw, 1))));
+            for (int i = 0; i < 120; i++) {
+                MaterialRef noise = m("noise_out_" + i);
+                byOut.put(noise, List.of(rec("noise_rec_" + i, noise, 1, new IngredientRef(wideTag, 1, NbtMatchMode.ANY))));
+            }
+            var g = new ImmutableRecipeGraph(byOut);
+            var missingRoot = cat(pureBlood, 1);
+            var r = PureRecipePlanner.resolve(g,
+                    Map.of(base, 1, raw, 1, plainBlood, 5),
+                    List.of(req(base, 1), cat(catA, 1), missingRoot),
+                    32, 65536, 256);
+            assertFalse(r.feasible());
+            assertEquals(Status.UNRESOLVABLE, r.status());
+            assertEquals(FailureReason.MISSING_INPUTS, r.failureReason());
+            assertEquals(0, r.expandedStates());
+            assertEquals(List.of(missingRoot), r.missing());
+        }
+
+        @Test void untaggedReplaceTransitionDoesNotHideMissingStrictNbtRoot() {
+            MaterialRef base = m("replace_base"), cloth = m("replace_cloth"), fiber = m("replace_fiber");
+            MaterialRef plainBlood = m("replace_blood");
+            MaterialRef pureBlood = new MaterialRef(id("replace_blood"), "{Pure:1b}");
+            var containerInput = new IngredientRef(List.of(plainBlood), 1, NbtMatchMode.ANY, DemandRole.CONSUMED,
+                    true, null, List.of(), new FrozenInputTransition.Replace(new FrozenInputTransition.Remainder(plainBlood, 1)));
+            var g = graph(rec("make_cloth", cloth, 1, req(fiber, 1), containerInput));
+            var missingRoot = cat(pureBlood, 1);
+            var r = PureRecipePlanner.resolve(g,
+                    Map.of(base, 1, fiber, 1, plainBlood, 1),
+                    List.of(req(base, 1), req(cloth, 1), missingRoot),
+                    20, 256, 256);
+            assertFalse(r.feasible());
+            assertEquals(Status.UNRESOLVABLE, r.status());
+            assertEquals(FailureReason.MISSING_INPUTS, r.failureReason());
+            assertEquals(0, r.expandedStates());
+            assertEquals(List.of(missingRoot), r.missing());
+        }
+
+        @Test void matchingReplaceTransitionOutputIsNotFalseMissing() {
+            MaterialRef vessel = m("pure_vessel"), relic = m("pure_relic");
+            MaterialRef pureBlood = new MaterialRef(id("trans_blood"), "{Pure:1b}");
+            var producePure = new IngredientRef(List.of(vessel), 1, NbtMatchMode.EXACT, DemandRole.CONSUMED,
+                    true, null, List.of(), new FrozenInputTransition.Replace(new FrozenInputTransition.Remainder(pureBlood, 1)));
+            var g = graph(rec("extract_pure", relic, 1, producePure));
+            var r = PureRecipePlanner.resolve(g,
+                    Map.of(vessel, 1),
+                    List.of(req(relic, 1), cat(pureBlood, 1)),
+                    20, 256, 256);
+            assertTrue(r.feasible(), r.toString());
+            assertEquals(List.of(step("extract_pure", 1)), r.steps());
+        }
+
+        @Test void wearTransitionOutputIsNotFalseMissing() {
+            MaterialRef plank = m("wear_plank"), log = m("wear_log");
+            MaterialRef freshAxe = m("wear_axe");
+            MaterialRef wornAxe = new MaterialRef(id("wear_axe"), "{Damage:1}");
+            var wear = new FrozenInputTransition.Wear(1, Map.of(freshAxe.itemId(), 10), false);
+            var wearInput = new IngredientRef(List.of(freshAxe), 1, NbtMatchMode.ANY, DemandRole.CONSUMED,
+                    true, null, List.of(), wear);
+            var g = graph(rec("strip_log", plank, 1, req(log, 1), wearInput));
+            var r = PureRecipePlanner.resolve(g,
+                    Map.of(log, 1, freshAxe, 1),
+                    List.of(req(plank, 1), cat(wornAxe, 1)),
+                    20, 256, 256);
+            assertTrue(r.feasible(), r.toString());
+            assertEquals(List.of(step("strip_log", 1)), r.steps());
+        }
+
+        @Test void rootCatalystLoansKeepFailureMemoizationActiveAcrossDiamondBranches() {
+            MaterialRef rootCat = m("diamond_root_cat"), pool = m("diamond_pool"), sink = m("diamond_sink");
+            Map<MaterialRef, List<RecipeNode>> byOut = new LinkedHashMap<>();
+            // 连续 7 个可双路合成的催化剂根，每条路线都消耗 1 份共享库存 pool 并产生相同的 steps/flow 增量；
+            // 最后一个根同样需要 pool 但库存只够前 7 个根，无失败记忆化时需穷举 2^7 组合而触发 SEARCH_LIMIT。
+            List<IngredientRef> roots = new ArrayList<>();
+            roots.add(cat(rootCat, 1));
+            for (int i = 0; i < 7; i++) {
+                MaterialRef branch = m("diamond_branch_" + i);
+                byOut.put(branch, List.of(
+                        rec("branch_a_" + i, branch, 1, req(pool, 1)),
+                        rec("branch_b_" + i, branch, 1, req(pool, 1))));
+                roots.add(cat(branch, 1));
+            }
+            byOut.put(sink, List.of(
+                    rec("sink_a", sink, 1, req(pool, 1)),
+                    rec("sink_b", sink, 1, req(pool, 1))));
+            roots.add(cat(sink, 1));
+            var g = new ImmutableRecipeGraph(byOut);
+            var r = PureRecipePlanner.resolve(g,
+                    Map.of(rootCat, 1, pool, 7),
+                    roots,
+                    32, 200, 1024);
+            assertFalse(r.feasible());
+            assertEquals(Status.UNRESOLVABLE, r.status());
+            assertTrue(r.memoHits() > 0, "根催化剂借用不应关闭失败记忆化，实际 result=" + r);
+        }
+
+        @Test void pendingSubRecipeCatalystLoanDoesNotPoisonMemoization() {
+            // 消耗 c1、借用 c2 与消耗 c2、借用 c1 的库存相同，但完成后归还的材料不同。
+            // helper 是第二个催化剂端口，确保它的分支发生在第一个子配方催化剂尚未归还期间。
+            MaterialRef c1 = m("sub_cat_1"), c2 = m("sub_cat_2"), mid = m("sub_mid"), helper = m("sub_helper");
+            var anyCat = new IngredientRef(List.of(c1, c2), 1, NbtMatchMode.EXACT, DemandRole.CATALYST);
+            var consumed = new IngredientRef(List.of(c1, c2), 1, NbtMatchMode.EXACT, DemandRole.CONSUMED,
+                    true, null, List.of(), new FrozenInputTransition.Replace(null));
+            var makeMid = rec("make_sub_mid", mid, 1, consumed, anyCat, cat(helper, 1));
+            var makeHelper1 = rec("make_helper_1", helper, 1);
+            var makeHelper2 = rec("make_helper_2", helper, 1);
+            var g = graph(makeMid, makeHelper1, makeHelper2);
+            for (MaterialRef returned : List.of(c1, c2)) {
+                var r = PureRecipePlanner.resolve(g, Map.of(c1, 1, c2, 1),
+                        List.of(cat(mid, 1), cat(returned, 1)), 20, 512, 512);
+                assertTrue(r.feasible(), r.toString());
+                assertTrue(r.steps().contains(step("make_sub_mid", 1)));
+                assertEquals(1L, r.remaining().get(returned));
+            }
+        }
+
+        @Test void pendingWearReturnsParticipateInFailureMemoization() {
+            MaterialRef rootCat = m("wear_root_cat"), product = m("wear_product"), helper = m("wear_helper");
+            MaterialRef fresh = new MaterialRef(id("memo_tool"), "{Damage:0}");
+            MaterialRef once = new MaterialRef(id("memo_tool"), "{Damage:1}");
+            MaterialRef twice = new MaterialRef(id("memo_tool"), "{Damage:2}");
+            var wear1 = new IngredientRef(List.of(fresh), 1, NbtMatchMode.ANY, DemandRole.CONSUMED,
+                    true, null, List.of(), new FrozenInputTransition.Wear(1, Map.of(fresh.itemId(), 10), false));
+            var wear2 = new IngredientRef(List.of(fresh), 1, NbtMatchMode.ANY, DemandRole.CONSUMED,
+                    true, null, List.of(), new FrozenInputTransition.Wear(2, Map.of(fresh.itemId(), 10), false));
+            var g = graph(rec("wear_product_recipe", product, 1, wear1, wear2, req(helper, 1)),
+                    rec("wear_helper_a", helper, 1), rec("wear_helper_b", helper, 1));
+            Map<MaterialRef, Long> inventory = new LinkedHashMap<>();
+            inventory.put(rootCat, 1L);
+            inventory.put(fresh, 1L);
+            inventory.put(once, 1L);
+            var roots = List.of(cat(rootCat, 1), cat(product, 1), cat(twice, 2));
+            for (int memoLimit : List.of(0, 1024)) {
+                var r = PureRecipePlanner.resolve(g, inventory, roots, 20, 4096, memoLimit);
+                assertTrue(r.feasible(), r.toString());
+                assertEquals(2L, r.remaining().get(twice));
+                assertEquals(1L, r.remaining().get(rootCat));
+            }
+        }
+
+        @Test void forcedRecipeOverlayIncludesNewTransitionProducer() {
+            MaterialRef product = m("forced_product"), vessel = m("forced_vessel");
+            MaterialRef pure = new MaterialRef(id("forced_blood"), "{Pure:1b}");
+            var input = new IngredientRef(List.of(vessel), 1, NbtMatchMode.EXACT, DemandRole.CONSUMED,
+                    true, null, List.of(), new FrozenInputTransition.Replace(new FrozenInputTransition.Remainder(pure, 1)));
+            var fallback = rec("forced_fallback", product, 1);
+            var selected = rec("forced_selected", product, 1, input);
+            var base = new ImmutableRecipeGraph(Map.of(product, List.of(fallback)),
+                    Map.of(fallback.recipeId(), fallback, selected.recipeId(), selected));
+            var overlay = ForcedRecipeGraphProjector.apply(base, Map.of(product.itemId(), selected.recipeId()));
+            assertNotNull(overlay);
+            var rebuilt = new ImmutableRecipeGraph(overlay.recipesByOutput(), overlay.recipesById(), overlay.coProductsByItem());
+            assertEquals(overlay, rebuilt);
+            assertEquals(rebuilt.transitionRecipes(), overlay.transitionRecipes());
+            assertTrue(base.transitionRecipes().isEmpty());
+            var roots = List.of(req(product, 1), cat(pure, 1));
+            for (ImmutableRecipeGraph candidate : List.of(overlay, rebuilt)) {
+                var r = PureRecipePlanner.resolve(candidate, Map.of(vessel, 1), roots, 20, 4096, 1024);
+                assertTrue(r.feasible(), r.toString());
+                assertEquals(List.of(step("forced_selected", 1)), r.steps());
+                assertEquals(1L, r.remaining().get(pure));
+            }
+        }
+
+        @Test void replaceTransitionIndexUsesEachNbtModeAndResourceKind() {
+            MaterialRef vessel = m("index_vessel"), product = m("index_product");
+            MaterialRef plain = m("index_blood");
+            MaterialRef pure = new MaterialRef(plain.resourceId(), "{Pure:1b}");
+            MaterialRef tagged = new MaterialRef(plain.resourceId(), "{Pure:1b,Extra:1b}");
+            var input = new IngredientRef(List.of(vessel), 1, NbtMatchMode.EXACT, DemandRole.CONSUMED,
+                    true, null, List.of(), new FrozenInputTransition.Replace(new FrozenInputTransition.Remainder(tagged, 1)));
+            var index = RecipeProducerIndex.build(graph(rec("indexed_replace", product, 1, input)));
+            assertTrue(index.mayProduceTransitionOutput(tagged, NbtMatchMode.EXACT));
+            assertTrue(index.mayProduceTransitionOutput(tagged, NbtMatchMode.STACK_IDENTITY));
+            assertTrue(index.mayProduceTransitionOutput(pure, NbtMatchMode.PARTIAL));
+            assertTrue(index.mayProduceTransitionOutput(plain, NbtMatchMode.ANY));
+            assertFalse(index.mayProduceTransitionOutput(pure, NbtMatchMode.EXACT));
+            assertFalse(index.mayProduceTransitionOutput(pure, NbtMatchMode.STACK_IDENTITY));
+            assertFalse(index.mayProduceTransitionOutput(MaterialRef.fluid(plain.resourceId()), NbtMatchMode.ANY));
+            assertTrue(index.mayProduceTransitionOutput(
+                    new MaterialRef(plain.resourceId(), "", true), NbtMatchMode.EXACT));
+            assertTrue(index.mayProduceTransitionOutput(
+                    new MaterialRef(plain.resourceId(), "{Pure:1b}", false, true), NbtMatchMode.EXACT));
+        }
     }
 }

@@ -609,6 +609,20 @@ public final class AsyncPurePlanningService {
         public List<MaterialRef> variantsByItem(ResourceLocation itemId) {
             return materialize().variantsByItem(itemId);
         }
+
+        @Override
+        public List<MaterialRef> variantsByItem(ResourceLocation itemId, Runnable budgetCheck) {
+            StockViews.IndexedStockMap ready = materialized;
+            if (ready == null) {
+                // 投影完整完成后再发布，局部预算耗尽不会留下部分库存。
+                Map<MaterialRef, Long> projected =
+                        ImmutableRecipeGraphProjector.projectAvailability(sourceItems, budgetCheck);
+                ready = projected instanceof StockViews.IndexedStockMap indexed
+                        ? indexed : StockViews.copyPositive(projected);
+                materialized = ready;
+            }
+            return ready.variantsByItem(itemId, budgetCheck);
+        }
     }
 
     public record RoutedPlan(PlanningSnapshot snapshot, RouteInputs routing,

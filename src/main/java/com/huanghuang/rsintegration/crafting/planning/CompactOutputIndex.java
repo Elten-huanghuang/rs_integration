@@ -16,12 +16,26 @@ public final class CompactOutputIndex {
     private final int[] heads;
 
     CompactOutputIndex(Set<MaterialRef> source) {
-        outputs = source.toArray(MaterialRef[]::new);
+        this(source, null);
+    }
+
+    CompactOutputIndex(Set<MaterialRef> source, Runnable budgetCheck) {
+        if (budgetCheck == null) {
+            outputs = source.toArray(MaterialRef[]::new);
+        } else {
+            outputs = new MaterialRef[source.size()];
+            int position = 0;
+            for (MaterialRef output : source) {
+                budgetCheck.run();
+                outputs[position++] = output;
+            }
+        }
         next = new int[outputs.length];
         heads = new int[bucketCount(outputs.length)];
         Arrays.fill(heads, -1);
         // 倒序挂链，使查询顺序与原始输出映射的迭代顺序一致。
         for (int index = outputs.length - 1; index >= 0; index--) {
+            if (budgetCheck != null) budgetCheck.run();
             if ((index & 1023) == 0) PlanningThreadContext.throwIfCancelled();
             int bucket = bucket(outputs[index].itemId());
             next[index] = heads[bucket];
@@ -30,9 +44,14 @@ public final class CompactOutputIndex {
     }
 
     List<MaterialRef> find(ResourceLocation itemId) {
+        return find(itemId, null);
+    }
+
+    List<MaterialRef> find(ResourceLocation itemId, Runnable budgetCheck) {
         List<MaterialRef> matches = null;
         int inspected = 0;
         for (int index = heads[bucket(itemId)]; index >= 0; index = next[index]) {
+            if (budgetCheck != null) budgetCheck.run();
             if ((inspected++ & 1023) == 0) PlanningThreadContext.throwIfCancelled();
             MaterialRef output = outputs[index];
             if (!output.itemId().equals(itemId)) continue;

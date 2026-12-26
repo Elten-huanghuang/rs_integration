@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.crafting.planning;
 
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.ResourceKind;
+import com.huanghuang.rsintegration.crafting.planning.model.PlanningThreadContext;
 import net.minecraft.resources.ResourceLocation;
 
 import javax.annotation.Nullable;
@@ -42,6 +43,18 @@ public final class StockViews {
 
         /** 按 itemId 返回正库存变体列表（惰性建索引，支持 O(1) 物品族查询）。 */
         List<MaterialRef> variantsByItem(ResourceLocation itemId);
+
+        /** 局部证明使用可中止查询，冷索引的扫描也计入调用方预算。 */
+        default List<MaterialRef> variantsByItem(ResourceLocation itemId, Runnable budgetCheck) {
+            List<MaterialRef> selected = new ArrayList<>();
+            for (Entry<MaterialRef, Long> entry : entrySet()) {
+                budgetCheck.run();
+                if (entry.getValue() > 0L && entry.getKey().itemId().equals(itemId)) {
+                    selected.add(entry.getKey());
+                }
+            }
+            return List.copyOf(selected);
+        }
 
         /** 按 (kind, resourceId) 返回正库存变体列表。 */
         default List<MaterialRef> variantsOf(ResourceKind kind, ResourceLocation resourceId) {
@@ -121,9 +134,14 @@ public final class StockViews {
 
         @Override
         public List<MaterialRef> variantsByItem(ResourceLocation itemId) {
+            return variantsByItem(itemId, PlanningThreadContext::throwIfCancelled);
+        }
+
+        @Override
+        public List<MaterialRef> variantsByItem(ResourceLocation itemId, Runnable budgetCheck) {
             Map<ResourceLocation, List<MaterialRef>> index = byItem;
             if (index == null) {
-                index = buildByItem(delegate.keySet());
+                index = buildByItem(delegate.keySet(), budgetCheck);
                 byItem = index;
             }
             return index.getOrDefault(itemId, List.of());
@@ -143,9 +161,11 @@ public final class StockViews {
             return positions;
         }
 
-        private static Map<ResourceLocation, List<MaterialRef>> buildByItem(Set<MaterialRef> keys) {
+        private static Map<ResourceLocation, List<MaterialRef>> buildByItem(
+                Set<MaterialRef> keys, Runnable budgetCheck) {
             Map<ResourceLocation, List<MaterialRef>> index = new HashMap<>(Math.max(4, keys.size() * 4 / 3 + 1));
             for (MaterialRef material : keys) {
+                budgetCheck.run();
                 index.computeIfAbsent(material.itemId(), ignored -> new ArrayList<>(1)).add(material);
             }
             return index;
@@ -159,14 +179,17 @@ public final class StockViews {
     static final class DeltaStockMap extends AbstractMap<MaterialRef, Long> implements FrozenStockMap {
         private final Map<MaterialRef, Long> base;
         private final Map<MaterialRef, Long> delta;
+        private final Map<ResourceLocation, List<MaterialRef>> positiveDeltaByItem;
         private final int deltaSizeDiff;
         private volatile int cachedSize = -1;
         private volatile Map<ResourceLocation, List<MaterialRef>> byItem;
 
-        private DeltaStockMap(Map<MaterialRef, Long> base, Map<MaterialRef, Long> delta, int deltaSizeDiff) {
+        private DeltaStockMap(Map<MaterialRef, Long> base, Map<MaterialRef, Long> delta, int deltaSizeDiff,
+                              Map<ResourceLocation, List<MaterialRef>> positiveDeltaByItem) {
             this.base = base;
             this.delta = delta;
             this.deltaSizeDiff = deltaSizeDiff;
+            this.positiveDeltaByItem = positiveDeltaByItem;
         }
 
         Map<MaterialRef, Long> base() {
@@ -179,7 +202,7 @@ public final class StockViews {
 
         /** 仅在所有变更键的原始数量均已逐一核对后使用，余量和正数键数差均不变。 */
         DeltaStockMap withVerifiedBase(Map<MaterialRef, Long> verified) {
-            return new DeltaStockMap(verified, delta, deltaSizeDiff);
+            return new DeltaStockMap(verified, delta, deltaSizeDiff, positiveDeltaByItem);
         }
 
         /** 根据不可变（或大只读）底座与变更集合构建不可变余料视图。 */
@@ -187,9 +210,10 @@ public final class StockViews {
             if (edits.isEmpty()) {
                 if (base instanceof FrozenStockMap) return base;
                 if (StockViews.estimatedSize(base) <= 512) return copyPositive(base);
-                return new DeltaStockMap(base, Map.of(), 0);
+                return new DeltaStockMap(base, Map.of(), 0, Map.of());
             }
             Map<MaterialRef, Long> clean = new HashMap<>(Math.max(4, edits.size() * 4 / 3 + 1));
+            Map<ResourceLocation, List<MaterialRef>> positiveByItem = new HashMap<>();
             int diff = 0;
             for (Entry<MaterialRef, Long> entry : edits.entrySet()) {
                 MaterialRef key = entry.getKey();
@@ -202,15 +226,16 @@ public final class StockViews {
                     if (before > 0L) diff--;
                 } else {
                     clean.put(key, after);
+                    positiveByItem.computeIfAbsent(key.itemId(), ignored -> new ArrayList<>(1)).add(key);
                     if (before == 0L) diff++;
                 }
             }
             if (clean.isEmpty()) {
                 if (base instanceof FrozenStockMap) return base;
                 if (StockViews.estimatedSize(base) <= 512) return copyPositive(base);
-                return new DeltaStockMap(base, Map.of(), 0);
+                return new DeltaStockMap(base, Map.of(), 0, Map.of());
             }
-            return new DeltaStockMap(base, Collections.unmodifiableMap(clean), diff);
+            return new DeltaStockMap(base, Collections.unmodifiableMap(clean), diff, positiveByItem);
         }
 
         @Override
@@ -340,6 +365,32 @@ public final class StockViews {
                 byItem = built;
             }
             return index.getOrDefault(itemId, List.of());
+        }
+
+        @Override
+        public List<MaterialRef> variantsByItem(ResourceLocation itemId, Runnable budgetCheck) {
+            Map<ResourceLocation, List<MaterialRef>> ready = byItem;
+            if (ready != null) return ready.getOrDefault(itemId, List.of());
+            List<MaterialRef> selected = new ArrayList<>();
+            // 直接查询底座，避免覆盖视图的迭代器在跳过大量删除项时隐式扫描。
+            if (base instanceof FrozenStockMap frozen) {
+                for (MaterialRef material : frozen.variantsByItem(itemId, budgetCheck)) {
+                    budgetCheck.run();
+                    if (!delta.containsKey(material)) selected.add(material);
+                }
+            } else {
+                for (Entry<MaterialRef, Long> entry : base.entrySet()) {
+                    budgetCheck.run();
+                    MaterialRef material = entry.getKey();
+                    if (positiveCount(entry.getValue()) > 0L && material.itemId().equals(itemId)
+                            && !delta.containsKey(material)) selected.add(material);
+                }
+            }
+            for (MaterialRef material : positiveDeltaByItem.getOrDefault(itemId, List.of())) {
+                budgetCheck.run();
+                selected.add(material);
+            }
+            return List.copyOf(selected);
         }
     }
 

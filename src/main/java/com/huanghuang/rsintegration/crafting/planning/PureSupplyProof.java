@@ -42,6 +42,10 @@ public final class PureSupplyProof {
         if (roots.isEmpty()) return null;
         var proof = new RootProof(graph, stock, work, check);
         try {
+            // 先对所有根做零索引浅检，避免前面复杂根在构建全图生产者索引或深递归时耗光预算，漏掉后面明显无产出的根。
+            for (IngredientRef root : roots) {
+                if (proof.directUnproducible(root)) return root;
+            }
             for (IngredientRef root : roots) {
                 var missing = proof.shortage(root, 0);
                 if (missing != null) return missing;
@@ -93,6 +97,10 @@ public final class PureSupplyProof {
         private final Set<RecipeNode> visiting = Collections.newSetFromMap(new IdentityHashMap<>());
         private final Set<RecipeNode> possible = Collections.newSetFromMap(new IdentityHashMap<>());
         private RecipeProducerIndex producers;
+        private boolean transitionsIndexed;
+        private Map<ResourceLocation, Set<MaterialRef>> replaceTransitions;
+        private Set<ResourceLocation> wearTransitions;
+        private boolean hasUnknownTransition;
 
         private RootProof(ImmutableRecipeGraph graph, Map<MaterialRef, Long> stock, int work, Runnable check) {
             this.graph = graph;
@@ -114,7 +122,7 @@ public final class PureSupplyProof {
 
         private List<MaterialRef> stockVariants(ResourceLocation resourceId) {
             if (stock instanceof StockViews.FrozenStockMap frozen) {
-                return frozen.variantsByItem(resourceId);
+                return inventory.computeIfAbsent(resourceId, id -> frozen.variantsByItem(id, this::tick));
             }
             ensureInventoryIndexed();
             return inventory.getOrDefault(resourceId, List.of());
@@ -286,11 +294,51 @@ public final class PureSupplyProof {
             return producers;
         }
 
-        @Nullable
-        private IngredientRef shortage(IngredientRef demand, int depth) {
-            tick();
-            if (depth >= MAX_DEPTH) return null;
-            if (!examined.add(demand)) return proven.get(demand);
+        private boolean mayProduceTransition(MaterialRef wanted, NbtMatchMode mode) {
+            if (producers != null) return producers.mayProduceTransitionOutput(wanted, mode, this::tick);
+            if (!transitionsIndexed) {
+                transitionsIndexed = true;
+                var transitionRecipes = graph.transitionRecipes();
+                if (!transitionRecipes.isEmpty()) {
+                    replaceTransitions = new HashMap<>();
+                    wearTransitions = new HashSet<>();
+                    for (RecipeNode recipe : transitionRecipes) {
+                        tick();
+                        for (IngredientRef input : recipe.inputs()) {
+                            tick();
+                            var transition = input.transition();
+                            if (transition == null) continue;
+                            if (transition instanceof FrozenInputTransition.Replace replace) {
+                                if (replace.replacement() != null) {
+                                    MaterialRef replacement = replace.replacement().material();
+                                    replaceTransitions.computeIfAbsent(replacement.resourceId(),
+                                            ignored -> new HashSet<>()).add(replacement);
+                                }
+                            } else if (transition instanceof FrozenInputTransition.Wear) {
+                                for (MaterialRef alt : input.alternatives()) {
+                                    tick();
+                                    wearTransitions.add(alt.resourceId());
+                                }
+                            } else {
+                                hasUnknownTransition = true;
+                            }
+                        }
+                    }
+                }
+            }
+            if (hasUnknownTransition) return true;
+            if (wearTransitions != null && wearTransitions.contains(wanted.resourceId())) return true;
+            if (replaceTransitions == null) return false;
+            Set<MaterialRef> replacements = replaceTransitions.get(wanted.resourceId());
+            if (replacements == null) return false;
+            for (MaterialRef output : replacements) {
+                tick();
+                if (possibleSupply(output, wanted, mode)) return true;
+            }
+            return false;
+        }
+
+        private boolean hasStock(IngredientRef demand) {
             long left = demand.count();
             var counted = new HashSet<MaterialRef>();
             for (int i = 0; i < demand.alternatives().size(); i++) {
@@ -300,11 +348,48 @@ public final class PureSupplyProof {
                     tick();
                     if (possibleSupply(variant, wanted, demand.modeAt(i)) && counted.add(variant)) {
                         long count = stock.get(variant);
-                        if (count >= left) return null;
+                        if (count >= left) return true;
                         left -= count;
                     }
                 }
             }
+            return false;
+        }
+
+        /** 不构建全图生产者索引，快速判定单根是否既缺库存又无任何主产物/副产物/转换余物可产出。 */
+        private boolean directUnproducible(IngredientRef demand) {
+            tick();
+            if (hasStock(demand)) return false;
+            for (int i = 0; i < demand.alternatives().size(); i++) {
+                tick();
+                var wanted = demand.alternatives().get(i);
+                var mode = demand.modeAt(i);
+                if (mayProduceTransition(wanted, mode)) return false;
+                for (var coProduct : graph.coProductsByItem().getOrDefault(wanted.resourceId(), Set.of())) {
+                    tick();
+                    if (coProduct.kind() == wanted.kind()) return false;
+                }
+                for (var output : PlanningLookupCache.outputVariants(graph, wanted.resourceId(), this::tick)) {
+                    tick();
+                    if (output.kind() != wanted.kind()) continue;
+                    for (var recipe : graph.recipesByOutput().getOrDefault(output, List.of())) {
+                        tick();
+                        boolean dynamic = recipe.dynamicIdentityTargetable() || recipe.outputNbtCopy() != null
+                                || recipe.output().runtimeNbt() || recipe.output().constrainedNbt()
+                                || "smithing".equals(recipe.modTypeId());
+                        if (dynamic || possibleSupply(output, wanted, mode)) return false;
+                    }
+                }
+            }
+            return true;
+        }
+
+        @Nullable
+        private IngredientRef shortage(IngredientRef demand, int depth) {
+            tick();
+            if (depth >= MAX_DEPTH) return null;
+            if (!examined.add(demand)) return proven.get(demand);
+            if (hasStock(demand)) return null;
 
             producerIndex();
             IngredientRef common = null;
@@ -313,7 +398,7 @@ public final class PureSupplyProof {
                 tick();
                 var wanted = demand.alternatives().get(i);
                 var mode = demand.modeAt(i);
-                if (producers.hasTransitionOutput(wanted.resourceId())) return null;
+                if (producers.mayProduceTransitionOutput(wanted, mode, this::tick)) return null;
                 // 允许所有图内配方和副产物参与供给上界；忽略配方锁、槽位及库存竞争。
                 for (var bucket : List.of(producers.producers(wanted.resourceId()),
                         producers.coProductProducers(wanted.resourceId()))) {

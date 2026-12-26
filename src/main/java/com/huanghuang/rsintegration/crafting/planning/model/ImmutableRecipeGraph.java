@@ -9,6 +9,7 @@ import javax.annotation.Nullable;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Collections;
@@ -30,6 +31,7 @@ public final class ImmutableRecipeGraph {
     private final List<RecipeNode> frozenVariants;
     private final boolean hasStatefulRecipes;
     private final boolean hasTaggedOutputs;
+    private final List<RecipeNode> transitionRecipes;
     @Nullable
     private final ImmutableRecipeGraph outputKeyParent;
 
@@ -59,6 +61,7 @@ public final class ImmutableRecipeGraph {
                                 boolean requestLocal, List<RecipeNode> frozenVariants) {
         int outCap = Math.max(4, recipesByOutput.size() * 4 / 3 + 1);
         Map<MaterialRef, List<RecipeNode>> copiedOutputs = new HashMap<>(outCap);
+        List<RecipeNode> transitions = new ArrayList<>();
         boolean stateful = false;
         boolean taggedOut = false;
         for (Map.Entry<MaterialRef, List<RecipeNode>> entry : recipesByOutput.entrySet()) {
@@ -68,12 +71,13 @@ public final class ImmutableRecipeGraph {
             }
             List<RecipeNode> list = List.copyOf(entry.getValue());
             copiedOutputs.put(outKey, list);
-            if (!stateful) {
-                for (int i = 0, n = list.size(); i < n; i++) {
-                    if (list.get(i).outputNbtCopy() != null) {
-                        stateful = true;
-                        break;
-                    }
+            for (int i = 0, n = list.size(); i < n; i++) {
+                RecipeNode candidate = list.get(i);
+                if (!stateful && candidate.outputNbtCopy() != null) {
+                    stateful = true;
+                }
+                if (candidate.hasInputTransitions()) {
+                    transitions.add(candidate);
                 }
             }
         }
@@ -97,11 +101,12 @@ public final class ImmutableRecipeGraph {
         this.requestLocal = requestLocal;
         this.hasStatefulRecipes = stateful;
         this.hasTaggedOutputs = taggedOut;
+        this.transitionRecipes = List.copyOf(transitions);
         this.outputKeyParent = null;
     }
 
     private ImmutableRecipeGraph(Map<MaterialRef, List<RecipeNode>> recipesByOutput,
-                                 ImmutableRecipeGraph parent) {
+                                 ImmutableRecipeGraph parent, List<RecipeNode> transitionRecipes) {
         this.recipesByOutput = recipesByOutput;
         this.recipesById = parent.recipesById;
         this.coProductsByItem = parent.coProductsByItem;
@@ -109,6 +114,7 @@ public final class ImmutableRecipeGraph {
         this.frozenVariants = parent.frozenVariants;
         this.hasStatefulRecipes = parent.hasStatefulRecipes;
         this.hasTaggedOutputs = parent.hasTaggedOutputs;
+        this.transitionRecipes = transitionRecipes;
         this.outputKeyParent = parent.outputKeySource();
     }
 
@@ -117,7 +123,7 @@ public final class ImmutableRecipeGraph {
         return outputKeyParent != null ? outputKeyParent : this;
     }
 
-    /** O(k) zero-copy overlay that only reorders candidate lists for existing output keys. */
+    /** 覆盖已有输出桶的候选列表，纯重排复用转换索引，增删候选时同步更新。 */
     public ImmutableRecipeGraph withReorderedOutputs(Map<MaterialRef, List<RecipeNode>> overrides) {
         if (overrides.isEmpty()) return this;
         Map<MaterialRef, List<RecipeNode>> immutableOverrides = new HashMap<>(Math.max(4, overrides.size() * 4 / 3 + 1));
@@ -127,7 +133,38 @@ public final class ImmutableRecipeGraph {
             }
             immutableOverrides.put(entry.getKey(), List.copyOf(entry.getValue()));
         }
-        return new ImmutableRecipeGraph(new ReorderedOutputMap(this.recipesByOutput, immutableOverrides), this);
+        return new ImmutableRecipeGraph(new ReorderedOutputMap(this.recipesByOutput, immutableOverrides), this,
+                updatedTransitionRecipes(immutableOverrides));
+    }
+
+    private List<RecipeNode> updatedTransitionRecipes(Map<MaterialRef, List<RecipeNode>> overrides) {
+        // 同一节点可能出现在多个输出桶中，按出现次数扣除覆盖桶，避免误删其他桶仍可执行的转换。
+        Map<RecipeNode, Integer> removed = new IdentityHashMap<>();
+        for (MaterialRef output : overrides.keySet()) {
+            for (RecipeNode recipe : recipesByOutput.get(output)) {
+                if (recipe.hasInputTransitions()) removed.merge(recipe, 1, Integer::sum);
+            }
+        }
+        List<RecipeNode> added = new ArrayList<>();
+        for (List<RecipeNode> recipes : overrides.values()) {
+            for (RecipeNode recipe : recipes) {
+                if (!recipe.hasInputTransitions()) continue;
+                Integer count = removed.get(recipe);
+                if (count == null) added.add(recipe);
+                else if (count == 1) removed.remove(recipe);
+                else removed.put(recipe, count - 1);
+            }
+        }
+        if (removed.isEmpty() && added.isEmpty()) return transitionRecipes;
+        List<RecipeNode> updated = new ArrayList<>(transitionRecipes.size() + added.size());
+        for (RecipeNode recipe : transitionRecipes) {
+            Integer count = removed.get(recipe);
+            if (count == null) updated.add(recipe);
+            else if (count == 1) removed.remove(recipe);
+            else removed.put(recipe, count - 1);
+        }
+        updated.addAll(added);
+        return List.copyOf(updated);
     }
 
     private static final class ReorderedOutputMap extends AbstractMap<MaterialRef, List<RecipeNode>> {
@@ -185,6 +222,11 @@ public final class ImmutableRecipeGraph {
 
     public List<RecipeNode> frozenVariants() {
         return frozenVariants;
+    }
+
+    /** 含输入转换规则（容器返还/耐久损耗）的配方列表，供缺料预检按需检查余物供给。 */
+    public List<RecipeNode> transitionRecipes() {
+        return transitionRecipes;
     }
 
     public boolean hasStatefulRecipes() {        return hasStatefulRecipes;

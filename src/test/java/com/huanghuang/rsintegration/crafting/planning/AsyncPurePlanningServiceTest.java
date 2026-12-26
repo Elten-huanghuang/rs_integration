@@ -12,19 +12,49 @@ import net.minecraft.world.item.Items;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class AsyncPurePlanningServiceTest extends BootstrapTest {
+    @Test
+    void lazyProjectedStockHonorsBudgetAndCanRetryAfterInterruptedProjection() {
+        Map<StackKey, Long> items = new LinkedHashMap<>();
+        for (int i = 0; i < 128; i++) {
+            items.put(StackKey.fromCanonical(Items.STONE, "{variant:" + i + "}"), 1L);
+        }
+        var routing = AsyncPurePlanningService.RouteInputs.fromItems(
+                Map.copyOf(items), 100, Set.of(), Set.of(), Set.of());
+        var stock = (StockViews.FrozenStockMap) routing.available();
+        ResourceLocation stone = new ResourceLocation("minecraft", "stone");
+        AtomicInteger work = new AtomicInteger();
+        assertThrows(CancellationException.class, () -> stock.variantsByItem(stone, () -> {
+            if (work.incrementAndGet() > 16) throw new CancellationException();
+        }));
+        assertEquals(17, work.get());
+        work.set(0);
+        assertEquals(128, stock.variantsByItem(stone, work::incrementAndGet).size());
+        assertEquals(256, work.get(), "重试须完成库存投影和变体索引的两次扫描");
+        work.set(0);
+        assertEquals(128, stock.variantsByItem(stone, work::incrementAndGet).size());
+        assertEquals(0, work.get());
+        var empty = (StockViews.FrozenStockMap) AsyncPurePlanningService.RouteInputs.fromItems(
+                Map.of(), 100, Set.of(), Set.of(), Set.of()).available();
+        assertTrue(empty.variantsByItem(stone, work::incrementAndGet).isEmpty());
+    }
+
     @Test
     void stockedInputCannotHideAnUnprojectableSelectedProducer() {
         MaterialRef pearl = new MaterialRef(id("divine_pearl"), "");

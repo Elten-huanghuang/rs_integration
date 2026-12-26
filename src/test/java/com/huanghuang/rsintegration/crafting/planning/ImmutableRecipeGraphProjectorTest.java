@@ -54,6 +54,34 @@ class ImmutableRecipeGraphProjectorTest extends BootstrapTest {
         assertSame(graph, reordered.outputKeySource());
     }
 
+    @Test
+    void transitionRecipesFollowOverriddenBucketsAndKeepOtherOccurrences() {
+        MaterialRef output = testMat("transition_output"), alias = testMat("transition_alias");
+        MaterialRef vessel = testMat("transition_vessel"), remainder = testMat("transition_remainder");
+        var input = new IngredientRef(List.of(vessel), 1).withTransition(
+                new FrozenInputTransition.Replace(new FrozenInputTransition.Remainder(remainder, 1)),
+                DemandRole.CONSUMED);
+        var transition = new RecipeNode(id("transition"), output, 1, List.of(input));
+        var plain = new RecipeNode(id("plain"), output, 1, List.of());
+        var graph = new ImmutableRecipeGraph(Map.of(
+                output, List.of(transition, plain), alias, List.of(transition)));
+        assertEquals(2, graph.transitionRecipes().size());
+
+        var reordered = graph.withReorderedOutputs(Map.of(output, List.of(plain, transition)));
+        assertSame(graph.transitionRecipes(), reordered.transitionRecipes());
+        var removedOnce = reordered.withReorderedOutputs(Map.of(output, List.of(plain)));
+        assertEquals(List.of(transition), removedOnce.transitionRecipes());
+        var removedAll = removedOnce.withReorderedOutputs(Map.of(alias, List.of()));
+        assertTrue(removedAll.transitionRecipes().isEmpty());
+        var restored = removedAll.withReorderedOutputs(Map.of(output, List.of(plain, transition)));
+        assertEquals(List.of(transition), restored.transitionRecipes());
+        assertEquals(2, graph.transitionRecipes().size());
+
+        assertTrue(restored.withFilteredOutputs(Map.of(output, List.of(plain))).transitionRecipes().isEmpty());
+        assertEquals(List.of(transition),
+                restored.withFilteredOutputs(Map.of(output, List.of(transition))).transitionRecipes());
+    }
+
     @Nested class RequestPredicates {
         @Test void displaylessInputUsesOnlyVerifiedStockAndGuaranteedOutputs() {
             var pred = new Ingredient(Stream.empty()) {

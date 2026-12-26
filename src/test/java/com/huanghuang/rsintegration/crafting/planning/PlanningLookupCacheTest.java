@@ -459,6 +459,92 @@ class PlanningLookupCacheTest extends BootstrapTest {
         }
     }
 
+    @Test void outputIndexConstructionAndFallbackHonorBudgetWithoutPublishingPartialResults() {
+        for (int unrelated : List.of(128, 5000)) {
+            for (var limits : List.of(UNCACHED, PlanningLookupCache.DEFAULT_LIMITS)) {
+                var graph = lookupGraph(unrelated);
+                var expected = graph.recipesByOutput().keySet().stream()
+                        .filter(output -> output.itemId().equals(TOOL)).toList();
+                PlanningLookupCache.run(limits, () -> {
+                    AtomicInteger work = new AtomicInteger();
+                    assertThrows(CancellationException.class,
+                            () -> PlanningLookupCache.outputVariants(graph, TOOL, () -> {
+                                if (work.incrementAndGet() > 16) throw new CancellationException();
+                            }));
+                    assertEquals(17, work.get());
+                    assertEquals(0, PlanningLookupCache.currentStats().outputIndexBuilds());
+                    assertEquals(expected, PlanningLookupCache.outputVariants(graph, TOOL));
+                    return null;
+                });
+            }
+        }
+    }
+
+    @Test void compactIndexLinkingAndCachedBucketTraversalHonorBudget() {
+        var graph = lookupGraph(5000);
+        PlanningLookupCache.run(() -> {
+            AtomicInteger work = new AtomicInteger();
+            int collectionWork = graph.recipesByOutput().size();
+            assertThrows(CancellationException.class,
+                    () -> PlanningLookupCache.outputVariants(graph, TOOL, () -> {
+                        if (work.incrementAndGet() > collectionWork + 16) throw new CancellationException();
+                    }));
+            assertEquals(collectionWork + 17, work.get());
+            assertEquals(0, PlanningLookupCache.currentStats().outputIndexBuilds());
+            var expected = PlanningLookupCache.outputVariants(graph, TOOL);
+            assertFalse(expected.isEmpty());
+            assertThrows(CancellationException.class,
+                    () -> PlanningLookupCache.outputVariants(graph, TOOL, () -> {
+                        throw new CancellationException();
+                    }));
+            assertEquals(expected, PlanningLookupCache.outputVariants(graph, TOOL));
+            return null;
+        });
+    }
+
+    @Test void frozenStockBudgetStopsColdIndexesAndDeletedBaseScansWithoutLosingVariants() {
+        Map<MaterialRef, Long> base = new LinkedHashMap<>();
+        for (int i = 0; i < 600; i++) base.put(mat("stock_budget_" + i), 1L);
+        MaterialRef first = mat(TOOL, "{variant:1}"), removed = mat(TOOL, "{variant:2}");
+        MaterialRef added = mat(TOOL, "{variant:3}");
+        base.put(first, 1L);
+        base.put(removed, 1L);
+        Map<MaterialRef, Long> edits = new LinkedHashMap<>();
+        base.keySet().forEach(material -> edits.put(material, 0L));
+        edits.remove(first);
+        edits.put(added, 2L);
+        var indexed = new StockViews.IndexedStockMap(new LinkedHashMap<>(base), null);
+        var frozenDelta = (StockViews.FrozenStockMap) StockViews.DeltaStockMap.of(
+                new StockViews.IndexedStockMap(new LinkedHashMap<>(base), null), edits);
+        var rawDelta = (StockViews.FrozenStockMap) StockViews.DeltaStockMap.of(
+                Collections.unmodifiableMap(base), edits);
+        for (var stock : List.of(indexed, frozenDelta, rawDelta)) {
+            AtomicInteger work = new AtomicInteger();
+            assertThrows(CancellationException.class, () -> stock.variantsByItem(TOOL, () -> {
+                if (work.incrementAndGet() > 16) throw new CancellationException();
+            }));
+            assertEquals(17, work.get());
+            Set<MaterialRef> expected = stock == indexed ? Set.of(first, removed) : Set.of(first, added);
+            assertEquals(expected, new HashSet<>(stock.variantsByItem(TOOL, work::incrementAndGet)));
+            assertEquals(expected, new HashSet<>(stock.variantsByItem(TOOL)));
+        }
+    }
+
+    @Test void boundedDeltaQueriesOnlyVisitTheRequestedFamilyAfterConstruction() {
+        MaterialRef first = mat(TOOL, "{variant:1}"), added = mat(TOOL, "{variant:2}");
+        Map<MaterialRef, Long> edits = new LinkedHashMap<>();
+        for (int i = 0; i < 1000; i++) edits.put(mat("delta_budget_" + i), 1L);
+        edits.put(added, 2L);
+        var stock = (StockViews.FrozenStockMap) StockViews.DeltaStockMap.of(
+                new StockViews.IndexedStockMap(Map.of(first, 1L), null), edits);
+        AtomicInteger work = new AtomicInteger();
+        assertEquals(Set.of(first, added), new HashSet<>(stock.variantsByItem(TOOL, work::incrementAndGet)));
+        assertEquals(3, work.get(), "仅扫描一个底座项、一个匹配变体和一个新增变体");
+        work.set(0);
+        assertTrue(stock.variantsByItem(id("delta_missing"), work::incrementAndGet).isEmpty());
+        assertEquals(0, work.get());
+    }
+
     @Test void graphIndexesAreIdentityScopedAndDoNotSurviveTheRequest() {
         var g = lookupGraph(1); var eq = new ImmutableRecipeGraph(g.recipesByOutput(), g.recipesById()); assertEquals(g, eq);
         PlanningLookupCache.run(() -> { PlanningLookupCache.outputVariants(g, TOOL); PlanningLookupCache.outputVariants(eq, TOOL); assertEquals(2, PlanningLookupCache.currentStats().outputIndexBuilds()); return null; });

@@ -3,6 +3,7 @@ import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph
 import com.huanghuang.rsintegration.crafting.planning.model.PlanningThreadContext;
 
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.NbtMatchMode;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
 import net.minecraft.resources.ResourceLocation;
 
@@ -26,6 +27,9 @@ public final class RecipeProducerIndex {
     private final Map<ResourceLocation, List<MaterialRef>> additionalOutputs;
     private final Map<ResourceLocation, List<RecipeNode>> coProductProducers;
     private final Set<ResourceLocation> transitionOutputs;
+    private final Map<ResourceLocation, Set<MaterialRef>> replaceTransitionOutputs;
+    private final Set<ResourceLocation> wearTransitionOutputs;
+    private final boolean hasUnknownTransition;
     private final long indexedEdges;
 
     private RecipeProducerIndex(Map<ResourceLocation, List<RecipeNode>> byItem,
@@ -33,7 +37,10 @@ public final class RecipeProducerIndex {
                                 Map<ResourceLocation, List<RecipeNode>> coProductProducers,
                                 Map<ResourceLocation, List<InputRef>> dependents,
                                 List<RecipeNode> inputFree, boolean uncertainOutputs,
-                                Set<ResourceLocation> transitionOutputs, long indexedEdges) {
+                                Set<ResourceLocation> transitionOutputs,
+                                Map<ResourceLocation, Set<MaterialRef>> replaceTransitionOutputs,
+                                Set<ResourceLocation> wearTransitionOutputs,
+                                boolean hasUnknownTransition, long indexedEdges) {
         this.byItem = Map.copyOf(byItem);
         this.additionalOutputs = Map.copyOf(additionalOutputs);
         this.coProductProducers = Map.copyOf(coProductProducers);
@@ -41,6 +48,9 @@ public final class RecipeProducerIndex {
         this.inputFree = List.copyOf(inputFree);
         this.uncertainOutputs = uncertainOutputs;
         this.transitionOutputs = Set.copyOf(transitionOutputs);
+        this.replaceTransitionOutputs = Map.copyOf(replaceTransitionOutputs);
+        this.wearTransitionOutputs = Set.copyOf(wearTransitionOutputs);
+        this.hasUnknownTransition = hasUnknownTransition;
         this.indexedEdges = indexedEdges;
         byItem.values().forEach(nodes::addAll);
     }
@@ -55,6 +65,9 @@ public final class RecipeProducerIndex {
         Map<ResourceLocation, List<RecipeNode>> coProducts = new HashMap<>();
         Map<ResourceLocation, List<InputRef>> dependents = new HashMap<>();
         Set<ResourceLocation> transitionOutputs = new LinkedHashSet<>();
+        Map<ResourceLocation, Set<MaterialRef>> replaceTransitionOutputs = new HashMap<>();
+        Set<ResourceLocation> wearTransitionOutputs = new LinkedHashSet<>();
+        boolean hasUnknownTransition = false;
         List<RecipeNode> inputFree = new ArrayList<>();
         boolean uncertainOutputs = false;
         long edges = 0;
@@ -66,17 +79,25 @@ public final class RecipeProducerIndex {
                 if (node.outputNbtCopy() != null) uncertainOutputs = true;
                 for (int port = 0; port < node.inputs().size(); port++) {
                     var input = node.inputs().get(port);
-                    if (input.transition() instanceof FrozenInputTransition.Replace replace
-                            && replace.replacement() != null) {
-                        transitionOutputs.add(replace.replacement().material().resourceId());
+                    var transition = input.transition();
+                    if (transition instanceof FrozenInputTransition.Replace replace) {
+                        if (replace.replacement() != null) {
+                            MaterialRef replacement = replace.replacement().material();
+                            transitionOutputs.add(replacement.resourceId());
+                            replaceTransitionOutputs.computeIfAbsent(replacement.resourceId(),
+                                    ignored -> new LinkedHashSet<>()).add(replacement);
+                        }
+                    } else if (transition != null && !(transition instanceof FrozenInputTransition.Wear)) {
+                        hasUnknownTransition = true;
                     }
                     // 去重范围只在同一个端口内。单选端口无重复候选，百万目录无需为每条边分配哈希表。
                     Set<ResourceLocation> items = input.alternatives().size() > 1 ? new LinkedHashSet<>() : null;
                     for (MaterialRef alternative : input.alternatives()) {
                         budgetCheck.run();
                         if (alternative.runtimeNbt() || alternative.constrainedNbt()) uncertainOutputs = true;
-                        if (input.transition() instanceof FrozenInputTransition.Wear) {
+                        if (transition instanceof FrozenInputTransition.Wear) {
                             transitionOutputs.add(alternative.resourceId());
+                            wearTransitionOutputs.add(alternative.resourceId());
                         }
                         if (items == null || items.add(alternative.itemId())) {
                             dependents.computeIfAbsent(alternative.itemId(), ignored -> new ArrayList<>())
@@ -107,8 +128,10 @@ public final class RecipeProducerIndex {
         variants.forEach((recipeId, outputs) -> additionalOutputs.put(recipeId, List.copyOf(outputs)));
         coProducts.replaceAll((ignored, nodes) -> List.copyOf(nodes));
         dependents.replaceAll((ignored, refs) -> List.copyOf(refs));
+        replaceTransitionOutputs.replaceAll((ignored, refs) -> Set.copyOf(refs));
         return new RecipeProducerIndex(byItem, additionalOutputs, coProducts, dependents, inputFree,
-                uncertainOutputs, transitionOutputs, edges);
+                uncertainOutputs, transitionOutputs, replaceTransitionOutputs, wearTransitionOutputs,
+                hasUnknownTransition, edges);
     }
 
     long indexedEdges() { return indexedEdges; }
@@ -126,6 +149,27 @@ public final class RecipeProducerIndex {
     boolean uncertainOutputs() { return uncertainOutputs; }
     boolean hasTransitionOutput(ResourceLocation id) { return transitionOutputs.contains(id); }
     Set<ResourceLocation> transitionOutputs() { return transitionOutputs; }
+
+    /** 按 NBT 精确/部分匹配判断固定替换余物是否可能满足需求，耐久损耗或未知转换保守放行。 */
+    boolean mayProduceTransitionOutput(MaterialRef wanted, NbtMatchMode mode) {
+        return mayProduceTransitionOutput(wanted, mode, PlanningThreadContext::throwIfCancelled);
+    }
+
+    boolean mayProduceTransitionOutput(MaterialRef wanted, NbtMatchMode mode, Runnable budgetCheck) {
+        if (hasUnknownTransition || wearTransitionOutputs.contains(wanted.resourceId())) return true;
+        Set<MaterialRef> replacements = replaceTransitionOutputs.get(wanted.resourceId());
+        if (replacements == null) return false;
+        for (MaterialRef output : replacements) {
+            budgetCheck.run();
+            if (output.kind() == wanted.kind()
+                    && (wanted.runtimeNbt() || wanted.constrainedNbt()
+                    || output.runtimeNbt() || output.constrainedNbt()
+                    || ImmutableRecipeGraphProjector.matchesAlternative(output, wanted, mode))) {
+                return true;
+            }
+        }
+        return false;
+    }
     boolean contains(RecipeNode node) { return nodes.contains(node); }
 
     List<MaterialRef> additionalOutputs(ResourceLocation recipeId) {

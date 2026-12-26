@@ -281,9 +281,15 @@ public final class ImmutableRecipeGraphProjector {
 
     public static Map<MaterialRef, Long> projectAvailability(
             Map<StackKey, ? extends Number> available) {
+        return projectAvailability(available, PlanningThreadContext::throwIfCancelled);
+    }
+
+    static Map<MaterialRef, Long> projectAvailability(
+            Map<StackKey, ? extends Number> available, Runnable budgetCheck) {
         if (available.isEmpty()) return Map.of();
         Map<MaterialRef, Long> projected = new LinkedHashMap<>(Math.max(4, available.size() * 4 / 3 + 1));
         for (Map.Entry<StackKey, ? extends Number> entry : available.entrySet()) {
+            budgetCheck.run();
             Number rawCount = entry.getValue();
             if (rawCount == null) continue;
             long count = rawCount.longValue();

@@ -371,11 +371,17 @@ public final class PlanningLookupCache {
     }
 
     static List<MaterialRef> outputVariants(ImmutableRecipeGraph graph, ResourceLocation itemId) {
+        return outputVariants(graph, itemId, null);
+    }
+
+    static List<MaterialRef> outputVariants(ImmutableRecipeGraph graph, ResourceLocation itemId,
+                                          Runnable budgetCheck) {
         ImmutableRecipeGraph keySource = graph.outputKeySource();
         List<MaterialRef> published = PublishedProjectionStore.publishedOutputVariants(keySource, itemId);
         if (published != null) return published;
         PlanningLookupCache cache = CURRENT.get();
-        return cache == null ? scanOutputs(keySource, itemId) : cache.findOutputs(keySource, itemId);
+        return cache == null ? scanOutputs(keySource, itemId, budgetCheck)
+                : cache.findOutputs(keySource, itemId, budgetCheck);
     }
 
     static List<ImmutableRecipeGraph.RecipeNode> producers(
@@ -469,7 +475,8 @@ public final class PlanningLookupCache {
         }
     }
 
-    private List<MaterialRef> findOutputs(ImmutableRecipeGraph graph, ResourceLocation itemId) {
+    private List<MaterialRef> findOutputs(ImmutableRecipeGraph graph, ResourceLocation itemId,
+                                        Runnable budgetCheck) {
         PlanningThreadContext.throwIfCancelled();
         Map<ResourceLocation, List<MaterialRef>> indexed = outputIndexes.get(graph);
         CompactOutputIndex compact = compactOutputIndexes.get(graph);
@@ -488,7 +495,7 @@ public final class PlanningLookupCache {
                 || outputCount > limits.maxOutputVariants() - indexedVariants)) {
             long bytes = CompactOutputIndex.estimatedBytes(outputCount);
             if (bytes <= limits.maxCompactIndexBytes() - compactIndexBytes) {
-                compact = new CompactOutputIndex(graph.recipesByOutput().keySet());
+                compact = new CompactOutputIndex(graph.recipesByOutput().keySet(), budgetCheck);
                 compactOutputIndexes.put(graph, compact);
                 compactIndexBytes += bytes;
                 outputScans += outputCount;
@@ -500,6 +507,7 @@ public final class PlanningLookupCache {
                 && outputCount <= limits.maxOutputVariants() - indexedVariants) {
             Map<ResourceLocation, List<MaterialRef>> building = new HashMap<>();
             for (MaterialRef output : graph.recipesByOutput().keySet()) {
+                if (budgetCheck != null) budgetCheck.run();
                 PlanningThreadContext.throwIfCancelled();
                 outputScans++;
                 building.computeIfAbsent(output.itemId(), ignored -> new ArrayList<>()).add(output);
@@ -512,10 +520,10 @@ public final class PlanningLookupCache {
         }
         List<MaterialRef> selected;
         if (compact != null) {
-            selected = compact.find(itemId);
+            selected = compact.find(itemId, budgetCheck);
         } else if (indexed == null) {
             outputScans += graph.recipesByOutput().size();
-            selected = scanOutputs(graph, itemId);
+            selected = scanOutputs(graph, itemId, budgetCheck);
         } else {
             selected = indexed.getOrDefault(itemId, List.of());
         }
@@ -523,10 +531,12 @@ public final class PlanningLookupCache {
         return selected;
     }
 
-    private static List<MaterialRef> scanOutputs(ImmutableRecipeGraph graph, ResourceLocation itemId) {
+    private static List<MaterialRef> scanOutputs(ImmutableRecipeGraph graph, ResourceLocation itemId,
+                                                Runnable budgetCheck) {
         List<MaterialRef> selected = new ArrayList<>();
         int inspected = 0;
         for (MaterialRef output : graph.recipesByOutput().keySet()) {
+            if (budgetCheck != null) budgetCheck.run();
             if ((inspected++ & 1023) == 0) PlanningThreadContext.throwIfCancelled();
             if (output.itemId().equals(itemId)) selected.add(output);
         }

@@ -773,6 +773,7 @@ public final class PureRecipePlanner {
     }
     private record FailureKey(PersistentTaskQueue<Task> pending, StateMap<MaterialRef, Long> stockChanges,
                               StateMap<MaterialRef, Boolean> resolving, StateMap<QueueRef, Boolean> advanced,
+                              StateMap<Integer, Map<Integer, FrozenInputTransition.Remainder>> transitionReturns,
                               int stepCount, int flowCount) {}
 
     /** 压缩哈希前缀树：快照仅保留根，更新只复制路径；碰撞仍逐键比较，绝不靠指纹判等。 */
@@ -918,8 +919,13 @@ public final class PureRecipePlanner {
         private final Map<MaterialRef, Integer> producerDepthCache = new HashMap<>();
         private final Set<MaterialRef> producerDepthVisiting = new HashSet<>();
         private final Map<CandidateLookup, List<RecipeNode>> candidateCache = new HashMap<>();
-        private final Map<Integer, Map<Integer, FrozenInputTransition.Remainder>> transitionReturns = new HashMap<>();
+        private StateMap<Integer, Map<Integer, FrozenInputTransition.Remainder>> transitionReturns = StateMap.empty();
         private final Map<Integer, Map<Integer, Map<MaterialRef, Long>>> catalystLoans = new HashMap<>();
+
+        private boolean hasPendingRecipeCatalystLoans() {
+            // 根催化剂（consumer == -1）只在整单求解成功后统一归还，搜索期内不会回流库存，状态已完整体现在 stockChanges 中。
+            return catalystLoans.size() > (catalystLoans.containsKey(-1) ? 1 : 0);
+        }
 
         private Map<MaterialRef, Long> remainingAfterRootReturns() {
             var loans = catalystLoans.get(-1);
@@ -1182,15 +1188,16 @@ public final class PureRecipePlanner {
                 this.pending = pending;
                 this.rest = pending.tail();
                 this.task = pending.head();
-                // 报价预算未纳入状态键；有报价时不缓存失败。
-                boolean branching = maxMemoizedFailures > 0 && catalystLoans.isEmpty() && task instanceof DemandTask demand
+                // 报价预算未纳入状态键；有报价或存在待归还的子配方催化剂时不缓存失败。
+                boolean branching = maxMemoizedFailures > 0 && !hasPendingRecipeCatalystLoans() && task instanceof DemandTask demand
                         && (demand.ingredient().slotBinding() != null
                         || demand.ingredient().alternatives().size() > 1
                         || candidates(demand.ingredient().alternatives().get(0),
                                 demand.ingredient().nbtMatchMode()).size() > 1);
                 key = maxMemoizedFailures == 0 || !branching ? null
-                        // 材料事件数用于判断延后后的进展，不能复用不同进度的失败结论。
-                        : new FailureKey(pending, stockChanges, resolvingState, advancedDemands, steps.size(), flow.size());
+                        // 待归还余物决定配方完成后的库存；材料事件数决定延后进展，两者均参与失败判等。
+                        : new FailureKey(pending, stockChanges, resolvingState, advancedDemands,
+                                transitionReturns, steps.size(), flow.size());
             }
 
             private void rollback() {
@@ -1263,12 +1270,14 @@ public final class PureRecipePlanner {
                                     shares.get(0).key().tag());
                     var remainder = ((FrozenInputTransition) demand.ingredient().transition()).remainder(input);
                     if (remainder != null) {
-                        transitionReturns.computeIfAbsent(demand.consumer(), ignored -> new HashMap<>())
-                                .put(demand.port(), remainder);
+                        var previousReturns = transitionReturns;
+                        var returns = transitionReturns.get(demand.consumer());
+                        Map<Integer, FrozenInputTransition.Remainder> updated =
+                                returns == null ? new HashMap<>() : new HashMap<>(returns);
+                        updated.put(demand.port(), remainder);
+                        transitionReturns = transitionReturns.with(demand.consumer(), Map.copyOf(updated));
                         undo = () -> {
-                            var returns = transitionReturns.get(demand.consumer());
-                            returns.remove(demand.port());
-                            if (returns.isEmpty()) transitionReturns.remove(demand.consumer());
+                            transitionReturns = previousReturns;
                             restore.run();
                         };
                         return rest;
@@ -1914,8 +1923,8 @@ public final class PureRecipePlanner {
                 long afterProduction = produced.get(completed.output());
                 if (afterProduction < completed.consumeCount()) return null;
                 produced.put(completed.output(), afterProduction - completed.consumeCount());
-                Map<Integer, FrozenInputTransition.Remainder> remainders =
-                        transitionReturns.getOrDefault(completed.node(), Map.of());
+                Map<Integer, FrozenInputTransition.Remainder> remainders = transitionReturns.get(completed.node());
+                if (remainders == null) remainders = Map.of();
                 var loans = catalystLoans.get(completed.node());
                 try {
                     for (var remainder : remainders.values()) {
@@ -1936,6 +1945,8 @@ public final class PureRecipePlanner {
                     return null;
                 }
                 catalystLoans.remove(completed.node());
+                var previousReturns = transitionReturns;
+                transitionReturns = transitionReturns.with(completed.node(), null);
                 setResolving(completed.resolvingMaterial(), false);
                 produced.forEach(Search.this::setStock);
                 RecipeNode source = graph.recipesById().get(completed.recipeId());
@@ -1949,6 +1960,7 @@ public final class PureRecipePlanner {
                         completed.output(), demanded, remainders));
                 undo = () -> {
                     if (loans != null) catalystLoans.put(completed.node(), loans);
+                    transitionReturns = previousReturns;
                     previous.forEach(Search.this::setStock);
                     setResolving(completed.resolvingMaterial(), true);
                 };
