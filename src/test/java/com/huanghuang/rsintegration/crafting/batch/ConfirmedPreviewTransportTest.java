@@ -11,6 +11,7 @@ import com.huanghuang.rsintegration.crafting.OutputDestination;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponsePacket;
+import com.huanghuang.rsintegration.crafting.tree.PlanTreeModel;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.PlanCache;
 import com.huanghuang.rsintegration.crafting.planning.PlanningSnapshot;
@@ -226,6 +227,42 @@ class ConfirmedPreviewTransportTest extends BootstrapTest {
             confirmation.targetOutput().getOrCreateTag().putInt("level", 4);
             assertTrue(fixture.confirm(confirmation).rejected());
             assertNotNull(fixture.cache.peekForRequest(fixture.key, 10));
+        }
+    }
+
+    @Test
+    void clientDisplayAndTreeRenderingDefaultNbtMutationDoesNotInvalidateConfirmation() {
+        ItemStack target = new ItemStack(Items.DIAMOND_SWORD);
+        target.setTag(null);
+        ResourceLocation recipe = ResourceLocation.parse("constructionwand:diamond_wand");
+        try (Fixture fixture = new Fixture(target, false, recipe)) {
+            FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
+            try {
+                new PlanResponsePacket(fixture.plan, 10).encode(buffer);
+                var received = PlanResponsePacket.decode(buffer);
+                PlanResponse displayed = received.plan();
+                CompoundTag initialTag = displayed.targetResult().getTag() == null
+                        ? null : displayed.targetResult().getTag().copy();
+                // 模拟模组在客户端取名、树节点图标渲染或悬停提示时原地写入默认 NBT（如 {Damage:0, wand_options:{}}）。
+                ItemStack nameCopy = displayed.displayTargetResult();
+                nameCopy.getOrCreateTag().putInt("Damage", 0);
+                nameCopy.getOrCreateTag().put("wand_options", new CompoundTag());
+                PlanTreeModel tree = PlanTreeModel.from(displayed);
+                tree.root.displayStack.getOrCreateTag().putInt("Damage", 0);
+                tree.root.displayStack.getOrCreateTag().put("wand_options", new CompoundTag());
+
+                assertEquals(initialTag, displayed.targetResult().getTag(), "展示副本写入默认 NBT 不得污染确认目标");
+                var packet = new GenericCraftPacket(recipe, false, Map.of(), null, null, 1,
+                        false, null, displayed.targetResult().copy(), 20, OutputDestination.RS_NETWORK)
+                        .withConfirmedPreview(received.requestId());
+                buffer.clear();
+                packet.encode(buffer);
+                var confirmation = GenericCraftPacketCodec.read(buffer);
+                assertEquals(initialTag, confirmation.targetOutput().getTag());
+                fixture.assertAccepted(confirmation);
+            } finally {
+                buffer.release();
+            }
         }
     }
 

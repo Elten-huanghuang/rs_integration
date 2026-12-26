@@ -230,11 +230,12 @@ public final class PlanningTasksScreen extends ControlCenterScreen {
             int issues = safeIssueCount(plan, st);
             String rid = plan.recipeId() == null ? "" : plan.recipeId();
             String name = plan.targetName();
+            ItemStack displayTarget = plan.displayTargetResult();
             if (name == null || name.isBlank() || name.equals(rid)) {
-                name = plan.targetResult() == null || plan.targetResult().isEmpty() ? rid : plan.targetResult().getHoverName().getString();
+                name = displayTarget.isEmpty() ? rid : displayTarget.getHoverName().getString();
             }
             result.put(id, new Row(id, name, rid, st, true, true,
-                    plan.targetResult() == null ? ItemStack.EMPTY : plan.targetResult(),
+                    displayTarget,
                     Math.max(1, plan.repeatCount()), plan.steps() == null ? 0 : plan.steps().size(), issues,
                     networkLabel(plan.storageReference()), statusTagText(st, issues, 0L), "", 0L));
             cachedRows.put(id, new CachedRow(plan, result.get(id)));

@@ -82,7 +82,7 @@ public final class PlanResponseClientPacketHandler {
         List<String> missing = localizeItemNames(plan.missing());
         String targetName = plan.isQuestSubmission() || plan.targetResult().isEmpty()
                 ? plan.targetName()
-                : plan.targetResult().getHoverName().getString();
+                : plan.displayTargetResult().getHoverName().getString();
         PlanResponse localized = new PlanResponse(
                 plan.success(), targetName, plan.targetResult(), plan.steps(), plan.materials(), missing,
                 plan.recipeId(), plan.executionModTypeId(), plan.executionDim(), plan.executionPosX(),
@@ -222,7 +222,7 @@ public final class PlanResponseClientPacketHandler {
         if (!PlanBackgroundClient.capture(requestId, plan)) return false;
         Component targetName = plan.targetResult().isEmpty()
                 ? Component.literal(plan.targetName())
-                : plan.targetResult().getHoverName();
+                : plan.displayTargetResult().getHoverName();
         CraftClientChat.sendRaw(PlanBackgroundClient.readyMessage(targetName, requestId));
         RsiCore.LOGGER.debug(
                 "[RSI-PlanPkt] cached background plan: request={} recipe={}",

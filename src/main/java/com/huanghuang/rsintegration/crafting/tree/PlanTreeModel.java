@@ -175,7 +175,7 @@ public final class PlanTreeModel {
     }
 
     private static PlanTreeModel fromTrace(PlanResponse plan, BuildBudget budget) {
-        ItemStack target = plan.targetResult();
+        ItemStack target = plan.displayTargetResult();
         List<PlanStep> cards = plan.standaloneSteps();
         int terminal = cards.size() - 1;
         for (; terminal >= 0; terminal--) {
@@ -201,7 +201,7 @@ public final class PlanTreeModel {
         PlanGraphView graph = plan.graph();
         GraphViewIndex index = GraphViewIndex.from(graph);
 
-        ItemStack target = plan.targetResult();
+        ItemStack target = plan.displayTargetResult();
         PlanStep targetStep = null;
         if (plan.recipeId() != null) {
             for (PlanStep step : plan.standaloneSteps()) {

@@ -203,7 +203,7 @@ public final class CraftingPlanScreen extends Screen {
     public CraftingPlanScreen(PlanResponse plan, long requestId, RequestHandler externalRequest, Runnable returnToParent) {
         super(plan.isQuestSubmission()
                 ? Component.translatable("rsi.ftb_quest.plan_title", plan.targetName())
-                : Component.translatable("rsi.plan.title", plan.targetResult().getHoverName().getString()));
+                : Component.translatable("rsi.plan.title", plan.displayTargetResult().getHoverName().getString()));
         this.plan = this.executionPreview = plan;
         this.embersInferMode = plan.embersInferenceSelected();
         this.externalRequest = externalRequest;
@@ -525,7 +525,7 @@ public final class CraftingPlanScreen extends Screen {
         if (selectedPath.isDirty()) return Component.translatable("rsi.plan.confirm_branches");
         if (externalRequest == null && conf == Confirmation.EXECUTE && treeModel.root.amount > 0) {
             String output = PlanRenderEngine.formatCompact(treeModel.root.amount);
-            Component full = workspaceText("craft_product", plan.targetResult().getHoverName().getString(), output);
+            Component full = workspaceText("craft_product", plan.displayTargetResult().getHoverName().getString(), output);
             if (font.width(full) <= confirmButton.getWidth() - 6) return full;
             return workspaceText("craft_count", output);
         }
@@ -1197,7 +1197,7 @@ public final class CraftingPlanScreen extends Screen {
             chrome.label(g, stText, pos, midY - 4, cursor - pos, stCol);
         }
         if (new Rect(lx, r.y(), availW, r.height()).contains(mouseX, mouseY)) {
-            String name = plan.isQuestSubmission() ? plan.targetName() : plan.targetResult().getHoverName().getString();
+            String name = plan.isQuestSubmission() ? plan.targetName() : plan.displayTargetResult().getHoverName().getString();
             String steps = workspaceText("footer_steps", stepCount).getString();
             setTip(List.of(Component.literal(name + " · " + steps), Component.literal(stText + " · " + stDetail),
                     PlanTooltips.body(plan.outcome().incomplete() ? "rsi.plan.tooltip.draft_snapshot" : "rsi.plan.workspace.live_inventory")));

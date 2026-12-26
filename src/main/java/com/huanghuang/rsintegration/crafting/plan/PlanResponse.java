@@ -75,6 +75,11 @@ public record PlanResponse(
         }
     }
 
+    /** 返回用于客户端名称、图标和提示展示的副本，避免模组渲染或提示原地写入默认 NBT 污染确认目标。 */
+    public ItemStack displayTargetResult() {
+        return targetResult == null || targetResult.isEmpty() ? ItemStack.EMPTY : targetResult.copy();
+    }
+
     /** 草稿只汇总已分配的外部材料，不把未结算的需求提示当成缺料。 */
     static Map<IngredientKey, Availability> completedAllocations(
             @Nullable PlanGraphView graph, Map<StackKey, Long> snapshotStock) {
