@@ -22,6 +22,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraftforge.common.crafting.StrictNBTIngredient;
 import net.minecraftforge.fluids.FluidStack;
@@ -106,6 +107,33 @@ class BeyondDimensionsFluidSessionTest extends BootstrapTest {
         assertTrue(session.insert(player, extracted, false).complete());
         assertEquals(2000, count(water));
         assertTrue(storage.getStorage().stream().allMatch(entry -> entry.key() instanceof FluidStackKey));
+    }
+
+    @Test void matchingMultipleTokenIdentitiesUsesFreshSnapshotsAndExactReceipts() {
+        FluidStack first = water("first", 1);
+        FluidStack second = water("second", 1);
+        storage.insert(new FluidStackKey(first), 13, false);
+        storage.insert(new FluidStackKey(second), 29, false);
+        Ingredient allTokens = Ingredient.of(tokenItem);
+
+        var simulated = session.extractMatching(player, allTokens, 42, true);
+        assertTrue(simulated.complete());
+        assertEquals(13, count(first));
+        assertEquals(29, count(second));
+
+        var extracted = session.extractMatching(player, allTokens, 42, false);
+        assertTrue(extracted.complete());
+        assertEquals(13, extracted.extractedStacks().stream()
+                .filter(stack -> first.isFluidEqual(FluidTokenItem.fluid(stack))).mapToLong(ItemStack::getCount).sum());
+        assertEquals(29, extracted.extractedStacks().stream()
+                .filter(stack -> second.isFluidEqual(FluidTokenItem.fluid(stack))).mapToLong(ItemStack::getCount).sum());
+        assertEquals(0, count(first));
+        assertEquals(0, count(second));
+
+        // 同一服务端调用周期内修改库存，下一次提取必须看到新数据。
+        storage.insert(new FluidStackKey(second), 7, false);
+        assertTrue(session.extractExact(player, session.itemKey(FluidTokenItem.token(second)), 7, false).complete());
+        assertEquals(0, count(second));
     }
 
     @Test void partialExtractionAndPartialCapacityPreserveKnownFluidRemainders() {

@@ -102,6 +102,12 @@ public final class StorageSnapshot {
 
     public long revision() { return revision; }
 
+    /** 返回快照中首个同身份的键，保留其原始重建数据；若不存在则返回请求键。 */
+    public StorageItemKey storedKeyOrRequested(StorageItemKey requested) {
+        StoredItem item = exactItems.get(Objects.requireNonNull(requested, "requested"));
+        return item == null ? requested : item.key();
+    }
+
     public long countExact(StorageItemKey key) {
         Objects.requireNonNull(key, "key");
         StoredItem item = exactItems.get(key);
