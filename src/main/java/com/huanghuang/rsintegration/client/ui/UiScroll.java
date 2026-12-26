@@ -6,7 +6,8 @@ public final class UiScroll {
     private int maxOffset;
     private UiRect dragTrack;
     private int dragThumbHeight;
-    private double dragGrab;
+    private double dragStartY;
+    private int dragStartOffset;
 
     public int offset() { return offset; }
     public int maxOffset() { return maxOffset; }
@@ -37,16 +38,17 @@ public final class UiScroll {
     public boolean wheel(double delta, int step) {
         if (maxOffset <= 0 || delta == 0.0) return false;
         int before = offset;
-        int shift = (int) Math.round(delta * Math.max(1, step));
+        long shift = Math.round(delta * Math.max(1, step));
         if (shift == 0) shift = delta > 0 ? 1 : -1;
-        offset = clamp(offset - shift);
+        offset = clamp(offset - Math.max(-maxOffset, Math.min(maxOffset, shift)));
         return offset != before;
     }
 
     public void ensureVisible(int itemTop, int itemHeight, int viewportHeight) {
+        long itemBottom = (long) itemTop + itemHeight;
         if (itemTop < offset) offset = clamp(itemTop);
-        else if (itemTop + itemHeight > offset + viewportHeight) {
-            offset = clamp(itemTop + itemHeight - viewportHeight);
+        else if (itemBottom > (long) offset + viewportHeight) {
+            offset = clamp(itemBottom - viewportHeight);
         }
     }
 
@@ -58,18 +60,20 @@ public final class UiScroll {
     /** Exclusive last visible row index for fixed-height virtualized lists. */
     public int lastVisibleRow(int rowStride, int viewportHeight, int totalRows) {
         if (rowStride <= 0 || totalRows <= 0) return 0;
-        return Math.min(totalRows, (offset + Math.max(0, viewportHeight) + rowStride - 1) / rowStride);
+        long end = (long) offset + Math.max(0, viewportHeight);
+        return (int) Math.min(totalRows, (end + rowStride - 1) / rowStride);
     }
 
     /** Scrollbar thumb [y, height] for track [trackTop, trackHeight]. */
     public int thumbHeight(int trackHeight, int minThumb) {
         if (maxOffset <= 0 || trackHeight <= minThumb) return trackHeight;
-        return Math.min(trackHeight, Math.max(minThumb, trackHeight * trackHeight / (trackHeight + maxOffset)));
+        long height = trackHeight;
+        return Math.min(trackHeight, Math.max(minThumb, (int) (height * height / (height + maxOffset))));
     }
 
     public int thumbY(int trackTop, int trackHeight, int thumbHeight) {
         if (maxOffset <= 0) return trackTop;
-        return trackTop + (trackHeight - thumbHeight) * offset / maxOffset;
+        return trackTop + (int) ((long) (trackHeight - thumbHeight) * offset / maxOffset);
     }
 
     /** 命中轨道后抓取滑块，点击空轨道时将滑块移到指针中央。 */
@@ -78,9 +82,15 @@ public final class UiScroll {
         if (!canScroll() || !track.contains(mouseX, mouseY) || track.h() <= 1) return false;
         dragThumbHeight = Math.max(1, Math.min(track.h() - 1, thumbHeight));
         dragTrack = track;
-        dragGrab = mouseY - thumbY(track.y(), track.h(), dragThumbHeight);
-        if (dragGrab < 0 || dragGrab >= dragThumbHeight) {
-            dragGrab = dragThumbHeight / 2.0;
+        double grab = mouseY - thumbY(track.y(), track.h(), dragThumbHeight);
+        if (grab >= 0 && grab < dragThumbHeight) {
+            // 绘制坐标已取整，必须从实际抓取的偏移开始，避免滑块在同一像素内跳动。
+            dragStartY = mouseY;
+            dragStartOffset = offset;
+        } else {
+            // 点击空轨道仍按滑块中心定位，不继承抓取时的像素舍入余量。
+            dragStartY = track.y() + dragThumbHeight / 2.0;
+            dragStartOffset = 0;
             drag(mouseY);
         }
         return true;
@@ -89,8 +99,14 @@ public final class UiScroll {
     /** 抓取后允许指针移出轨道，偏移始终钳制在有效范围。 */
     public boolean drag(double mouseY) {
         if (dragTrack == null) return false;
-        double progress = (mouseY - dragTrack.y() - dragGrab) / (dragTrack.h() - dragThumbHeight);
-        setOffset((int) Math.round(Math.max(0, Math.min(1, progress)) * maxOffset));
+        if (mouseY < dragTrack.y()) {
+            offset = 0;
+        } else if (mouseY >= (long) dragTrack.y() + dragTrack.h()) {
+            offset = maxOffset;
+        } else {
+            double shift = (mouseY - dragStartY) * maxOffset / (dragTrack.h() - dragThumbHeight);
+            offset = clamp(Math.round(dragStartOffset + shift));
+        }
         return true;
     }
 
@@ -102,7 +118,7 @@ public final class UiScroll {
 
     public boolean isDragging() { return dragTrack != null; }
 
-    private int clamp(int value) {
-        return Math.max(0, Math.min(maxOffset, value));
+    private int clamp(long value) {
+        return (int) Math.max(0, Math.min(maxOffset, value));
     }
 }
