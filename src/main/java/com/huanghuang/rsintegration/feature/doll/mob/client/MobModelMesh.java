@@ -22,11 +22,11 @@ import java.util.Objects;
  *
  * <p>重放路径零每顶点堆分配、零 OpenGL 状态调用、零 FBO：
  * <ul>
- *   <li>对于 {@code NEW_ENTITY} / {@code BLOCK} / {@code POSITION_TEX} 等与标准 14 参顺序一致的顶点格式，
+ *   <li>对于与标准 6 项 {@code NEW_ENTITY}（POSITION/COLOR/UV0/UV1/UV2/NORMAL）布局完全一致的顶点格式，
  *       直接调用 14 参 {@link VertexConsumer#vertex(float, float, float, float, float, float, float, float, float, int, int, float, float, float)}
  *       热路径（与原版、GeckoLib、Embeddium 及 Oculus/Iris 光影管线 100% 兼容）。</li>
- *   <li>对于 {@code POSITION_TEX_COLOR} / {@code PARTICLE} 等属性顺序不同的标准顶点格式，
- *       按格式元素顺序逐项提交并调用 {@link VertexConsumer#endVertex()}，避免 {@code BufferBuilder} 抛出缺项异常。</li>
+ *   <li>对于子集或属性顺序不同的标准顶点格式（如 {@code BLOCK} / {@code POSITION_TEX} / {@code POSITION_TEX_COLOR} / {@code PARTICLE}），
+ *       严格按格式元素顺序逐项提交并调用 {@link VertexConsumer#endVertex()}，避免向第三方/光影包装器写入该格式不存在的属性。</li>
  * </ul>
  *
  * <p>光照与覆盖层约定：
@@ -110,9 +110,11 @@ final class MobModelMesh {
     /**
      * 检查 {@link VertexFormat} 的属性顺序：
      * <ul>
-     *   <li>返回 {@code null}：兼容 14 参 {@code VertexConsumer.vertex(...)} 快路径；</li>
-     *   <li>返回非空 {@code byte[]}：标准元素但顺序与 14 参不同，重放时按该顺序提交；</li>
-     *   <li>返回 {@link #UNSUPPORTED_FORMAT}：包含未知/泛型属性，不能安全烘焙。</li>
+     *   <li>返回 {@code null}：与标准 6 项 {@code NEW_ENTITY}（POSITION/COLOR/UV0/UV1/UV2/NORMAL）布局完全一致，
+     *       可直接走 14 参 {@code VertexConsumer.vertex(...)} 快路径；</li>
+     *   <li>返回非空 {@code byte[]}：标准元素但为子集或顺序不同，重放时严格按格式元素逐项提交，
+     *       避免向第三方/光影 {@code VertexConsumer} 包装器写入该格式不存在的属性；</li>
+     *   <li>返回 {@link #UNSUPPORTED_FORMAT}：包含未知/泛型或重复属性，不能安全烘焙。</li>
      * </ul>
      */
     @Nullable
@@ -124,6 +126,7 @@ final class MobModelMesh {
         byte[] scratch = new byte[elements.size()];
         int len = 0;
         int prevRank = -1;
+        int seenMask = 0;
         boolean monotonic = true;
         boolean hasPosition = false;
         for (int i = 0; i < elements.size(); i++) {
@@ -151,6 +154,11 @@ final class MobModelMesh {
                     return UNSUPPORTED_FORMAT;
                 }
             }
+            int bit = 1 << code;
+            if ((seenMask & bit) != 0) {
+                return UNSUPPORTED_FORMAT;
+            }
+            seenMask |= bit;
             if (code <= prevRank) {
                 monotonic = false;
             }
@@ -160,7 +168,7 @@ final class MobModelMesh {
         if (!hasPosition || len == 0) {
             return UNSUPPORTED_FORMAT;
         }
-        if (monotonic) {
+        if (monotonic && len == 6) {
             return null;
         }
         byte[] order = new byte[len];

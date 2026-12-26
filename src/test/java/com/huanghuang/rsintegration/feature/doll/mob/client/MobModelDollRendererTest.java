@@ -532,6 +532,52 @@ class MobModelDollRendererTest {
     }
 
     @Test
+    void evictedBakedMeshCanRebakeWithPerTickThrottleAndMarksUnbakeableOnce() {
+        ResourceLocation id = ResourceLocation.fromNamespaceAndPath("test", "evicted_boss");
+        MobModelDollRenderer.MeshKey itemKey = new MobModelDollRenderer.MeshKey(id, false);
+        MobModelDollRenderer.CachedPreview cached = new MobModelDollRenderer.CachedPreview(null);
+        MobModelPreview.Bounds bounds = new MobModelPreview.Bounds(-1.0, 0.0, -1.0, 1.0, 2.0, 1.0);
+        cached.recordProbe(false, 10L, bounds);
+        Map<MobModelDollRenderer.MeshKey, Boolean> failed = new LinkedHashMap<>();
+
+        // 静态网格被 LRU 淘汰后，在 preferBakedMesh 场景允许按需重烘，且同刻仅允许一次
+        assertFalse(MobModelDollRenderer.shouldRebakeEvictedMesh(false, itemKey, cached, false, 11L, failed));
+        assertTrue(MobModelDollRenderer.shouldRebakeEvictedMesh(true, itemKey, cached, false, 11L, failed));
+        cached.recordRebakeAttempt(false, 11L);
+        assertFalse(MobModelDollRenderer.shouldRebakeEvictedMesh(true, itemKey, cached, false, 11L, failed),
+                "同一游戏刻内不得对多个槽位反复触发重烘");
+        assertTrue(MobModelDollRenderer.shouldRebakeEvictedMesh(true, itemKey, cached, false, 12L, failed),
+                "下一游戏刻允许再次尝试重烘");
+
+        // 烘焙返回 null 或超出缓存上限时，写入 failedMeshes 阻止后续反复探针
+        MobModelDollRenderer.BakedMeshCache<MobModelDollRenderer.BakedEntry> tinyCache =
+                new MobModelDollRenderer.BakedMeshCache<>(16L, 4, e -> e.mesh().estimatedBytes());
+        assertNull(MobModelDollRenderer.cacheBakedMesh(itemKey, null, bounds, 1.0F, 2.0F, tinyCache, failed));
+        assertTrue(failed.containsKey(itemKey));
+        assertFalse(MobModelDollRenderer.shouldRebakeEvictedMesh(true, itemKey, cached, false, 13L, failed));
+
+        // 有效网格超出全局字节上限时同样标记为不可烘焙，不污染缓存
+        MobModelBoundsCollector collector = new MobModelBoundsCollector(true);
+        RenderType rt = testQuadRenderType("RenderType[entity_solid:oversized]");
+        emitLitQuad(collector.getBuffer(rt), 0F, 0F, 1F, 1F, MobModelBoundsCollector.PROBE_LIGHT);
+        MobModelMesh mesh = collector.buildMesh();
+        assertNotNull(mesh);
+        MobModelDollRenderer.MeshKey placedKey = new MobModelDollRenderer.MeshKey(id, true);
+        assertNull(MobModelDollRenderer.cacheBakedMesh(placedKey, mesh, bounds, 1.0F, 2.0F, tinyCache, failed));
+        assertTrue(failed.containsKey(placedKey));
+        assertEquals(0, tinyCache.size());
+
+        // 预算充足时重烘入库成功并返回可回放网格
+        MobModelDollRenderer.BakedMeshCache<MobModelDollRenderer.BakedEntry> normalCache =
+                new MobModelDollRenderer.BakedMeshCache<>(MobModelDollRenderer.MAX_BAKED_MESH_BYTES, 16,
+                        e -> e.mesh().estimatedBytes());
+        Map<MobModelDollRenderer.MeshKey, Boolean> freshFailed = new LinkedHashMap<>();
+        assertSame(mesh, MobModelDollRenderer.cacheBakedMesh(itemKey, mesh, bounds, 1.0F, 2.0F, normalCache, freshFailed));
+        assertNotNull(normalCache.get(itemKey));
+        assertTrue(freshFailed.isEmpty());
+    }
+
+    @Test
     void singlePassProbeAndReplayPreserveEmissiveLightingAndBoundsUnderItemAndUpsideDownPlacedPoses() {
         MobModelBoundsCollector collector = new MobModelBoundsCollector(true);
         RenderType body = testQuadRenderType("RenderType[entity_cutout_no_cull:boss_body]");

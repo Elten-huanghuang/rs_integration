@@ -640,6 +640,47 @@ class MobModelMeshTest extends BootstrapTest {
         assertEquals(4.0, genericBounds.maxY(), 1e-4);
         assertTrue(genericCollector.isMeshAborted());
         assertNull(genericCollector.buildMesh());
+
+        // 仅完整 6 项 NEW_ENTITY 走 14 参快路径；子集格式严格按格式元素提交，重复元素拒绝烘焙
+        assertNull(MobModelMesh.resolveElementOrder(DefaultVertexFormat.NEW_ENTITY));
+        byte[] posTexOrder = MobModelMesh.resolveElementOrder(DefaultVertexFormat.POSITION_TEX);
+        assertNotNull(posTexOrder);
+        assertEquals(2, posTexOrder.length);
+        assertEquals(MobModelMesh.ELEM_POSITION, posTexOrder[0]);
+        assertEquals(MobModelMesh.ELEM_UV0, posTexOrder[1]);
+
+        byte[] blockOrder = MobModelMesh.resolveElementOrder(DefaultVertexFormat.BLOCK);
+        assertNotNull(blockOrder);
+        assertEquals(5, blockOrder.length);
+
+        VertexFormat duplicateUsageFormat = new VertexFormat(ImmutableMap.of(
+                "Position", DefaultVertexFormat.ELEMENT_POSITION,
+                "Position2", DefaultVertexFormat.ELEMENT_POSITION
+        ));
+        assertTrue(MobModelMesh.resolveElementOrder(duplicateUsageFormat) == MobModelMesh.UNSUPPORTED_FORMAT);
+
+        // 验证 POSITION_TEX 重放不会向 VertexConsumer 写入该格式不存在的 color/overlay/uv2/normal
+        MobModelBoundsCollector posTexCollector = new MobModelBoundsCollector(true);
+        RenderType posTexRt = stubRenderType("RenderType[position_tex:strict]",
+                DefaultVertexFormat.POSITION_TEX, VertexFormat.Mode.QUADS, false);
+        emitSimpleQuad(posTexCollector.getBuffer(posTexRt), 0F, 0F, 1F, 1F, MobModelBoundsCollector.PROBE_LIGHT);
+        MobModelMesh posTexMesh = posTexCollector.buildMesh();
+        assertNotNull(posTexMesh);
+        List<String> strictCalls = new ArrayList<>();
+        VertexConsumer strictConsumer = new VertexConsumer() {
+            @Override public VertexConsumer vertex(double x, double y, double z) { strictCalls.add("pos"); return this; }
+            @Override public VertexConsumer color(int r, int g, int b, int a) { throw new AssertionError("不应调用 color"); }
+            @Override public VertexConsumer uv(float u, float v) { strictCalls.add("uv0"); return this; }
+            @Override public VertexConsumer overlayCoords(int u, int v) { throw new AssertionError("不应调用 overlayCoords"); }
+            @Override public VertexConsumer uv2(int u, int v) { throw new AssertionError("不应调用 uv2"); }
+            @Override public VertexConsumer normal(float x, float y, float z) { throw new AssertionError("不应调用 normal"); }
+            @Override public void endVertex() { strictCalls.add("end"); }
+            @Override public void defaultColor(int r, int g, int b, int a) {}
+            @Override public void unsetDefaultColor() {}
+        };
+        posTexMesh.render(new PoseStack(), requested -> strictConsumer, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY);
+        assertEquals(12, strictCalls.size());
+        assertEquals(List.of("pos", "uv0", "end"), strictCalls.subList(0, 3));
     }
 
     private static void emitSimpleQuad(VertexConsumer vc, float x0, float y0, float x1, float y1, int light) {

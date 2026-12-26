@@ -162,14 +162,16 @@ public final class MobModelDollRenderer extends BlockEntityWithoutLevelRenderer 
         }
     }
 
-    private static final class CachedPreview {
+    static final class CachedPreview {
         final Entity entity;
         @Nullable MobModelPreview.Bounds itemBounds;
         int itemProbeAttempts;
         long itemLastProbeTick = Long.MIN_VALUE;
+        long itemLastRebakeTick = Long.MIN_VALUE;
         @Nullable MobModelPreview.Bounds placedBounds;
         int placedProbeAttempts;
         long placedLastProbeTick = Long.MIN_VALUE;
+        long placedLastRebakeTick = Long.MIN_VALUE;
 
         CachedPreview(Entity entity) {
             this.entity = entity;
@@ -208,6 +210,18 @@ public final class MobModelDollRenderer extends BlockEntityWithoutLevelRenderer 
                 itemProbeAttempts++;
                 itemLastProbeTick = gameTime;
                 itemBounds = bounds;
+            }
+        }
+
+        boolean canRebakeMesh(boolean placed, long gameTime) {
+            return placed ? placedLastRebakeTick != gameTime : itemLastRebakeTick != gameTime;
+        }
+
+        void recordRebakeAttempt(boolean placed, long gameTime) {
+            if (placed) {
+                placedLastRebakeTick = gameTime;
+            } else {
+                itemLastRebakeTick = gameTime;
             }
         }
     }
@@ -342,16 +356,26 @@ public final class MobModelDollRenderer extends BlockEntityWithoutLevelRenderer 
                     cached.setBounds(placed, measured);
                 } else if (cached.canAttemptProbe(placed, gameTime)) {
                     boolean captureMesh = !FAILED_MESHES.containsKey(probeKey);
-                    ProbeOutcome outcome = probe(renderer, entity, yaw, partialTick, captureMesh);
+                    ProbeOutcome outcome = probe(renderer, entity, yaw, captureMesh);
                     cached.recordProbe(placed, gameTime, outcome.bounds());
                     measured = outcome.bounds();
-                    if (outcome.mesh() != null && measured != null) {
-                        BakedEntry entry = new BakedEntry(outcome.mesh(), measured, entity.getBbWidth(), entity.getBbHeight());
-                        if (MESH_CACHE.put(probeKey, entry)) {
-                            freshlyBaked = outcome.mesh();
-                        }
+                    if (measured != null && captureMesh) {
+                        freshlyBaked = cacheBakedMesh(probeKey, outcome.mesh(), measured,
+                                entity.getBbWidth(), entity.getBbHeight(), MESH_CACHE, FAILED_MESHES);
                     }
                 }
+            } else if (shouldRebakeEvictedMesh(preferBakedMesh, meshKey, cached, placed, gameTime, FAILED_MESHES)) {
+                // MESH_CACHE 因全局字节/条目上限淘汰后，允许按需重烘静态网格（每刻最多一次），避免永久退化回实时渲染。
+                probeKey = meshKey;
+                cached.recordRebakeAttempt(placed, gameTime);
+                ProbeOutcome outcome = probe(renderer, entity, yaw, true);
+                MobModelPreview.Bounds effectiveBounds = outcome.bounds() != null ? outcome.bounds() : measured;
+                if (outcome.bounds() != null) {
+                    measured = outcome.bounds();
+                    cached.setBounds(placed, measured);
+                }
+                freshlyBaked = cacheBakedMesh(probeKey, outcome.mesh(), effectiveBounds,
+                        entity.getBbWidth(), entity.getBbHeight(), MESH_CACHE, FAILED_MESHES);
             }
 
             MobModelPreview.Bounds bounds = MobModelPreview.resolveBounds(
@@ -405,11 +429,39 @@ public final class MobModelDollRenderer extends BlockEntityWithoutLevelRenderer 
         }
     }
 
+    static boolean shouldRebakeEvictedMesh(boolean preferBakedMesh, @Nullable MeshKey meshKey,
+                                           CachedPreview cached, boolean placed, long gameTime,
+                                           Map<MeshKey, Boolean> failedMeshes) {
+        return preferBakedMesh
+                && meshKey != null
+                && !failedMeshes.containsKey(meshKey)
+                && cached.canRebakeMesh(placed, gameTime);
+    }
+
+    @Nullable
+    static MobModelMesh cacheBakedMesh(MeshKey key, @Nullable MobModelMesh mesh, MobModelPreview.Bounds bounds,
+                                       float bbWidth, float bbHeight,
+                                       BakedMeshCache<BakedEntry> meshCache, Map<MeshKey, Boolean> failedMeshes) {
+        if (mesh == null) {
+            failedMeshes.putIfAbsent(key, Boolean.TRUE);
+            return null;
+        }
+        BakedEntry entry = new BakedEntry(mesh, bounds, bbWidth, bbHeight);
+        if (meshCache.put(key, entry)) {
+            return mesh;
+        }
+        failedMeshes.putIfAbsent(key, Boolean.TRUE);
+        return null;
+    }
+
     private static ProbeOutcome probe(EntityRenderer<? super Entity> renderer, Entity entity,
-                                      float yaw, float partialTick, boolean captureMesh) {
+                                      float yaw, boolean captureMesh) {
+        int previousTickCount = entity.tickCount;
+        // 探测与静态网格烘焙固定在确定性时间帧，避免随首次探测时刻定格在动画极值姿态。
+        entity.tickCount = PREVIEW_TICK_OFFSET;
         BOUNDS_COLLECTOR.reset(captureMesh);
         try {
-            renderer.render(entity, yaw, partialTick, new PoseStack(), BOUNDS_COLLECTOR,
+            renderer.render(entity, yaw, 0.0F, new PoseStack(), BOUNDS_COLLECTOR,
                     MobModelBoundsCollector.PROBE_LIGHT);
             MobModelPreview.Bounds bounds = BOUNDS_COLLECTOR.build();
             MobModelMesh mesh = bounds != null ? BOUNDS_COLLECTOR.buildMesh() : null;
@@ -417,6 +469,7 @@ public final class MobModelDollRenderer extends BlockEntityWithoutLevelRenderer 
         } catch (RuntimeException | LinkageError ignored) {
             return ProbeOutcome.EMPTY;
         } finally {
+            entity.tickCount = previousTickCount;
             BOUNDS_COLLECTOR.reset();
         }
     }
