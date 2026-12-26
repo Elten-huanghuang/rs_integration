@@ -9,6 +9,7 @@ import com.huanghuang.rsintegration.storage.disk.rs.UnifiedDiskAmountResolver;
 import com.huanghuang.rsintegration.storage.disk.rs.IndexedStackList;
 import com.huanghuang.rsintegration.storage.disk.rs.InfiniteDisk;
 import com.huanghuang.rsintegration.storage.StoragePermission;
+import com.huanghuang.rsintegration.storage.StorageIdentityChangeListener;
 import com.huanghuang.rsintegration.storage.StorageItemChangeListener;
 import com.huanghuang.rsintegration.storage.StorageItemSubscription;
 import com.refinedmods.refinedstorage.api.network.INetwork;
@@ -337,8 +338,12 @@ public final class NativeRefinedStorageDriver implements RefinedStorageDriver {
                 if (result == null || result.getStack() == null || result.getStack().isEmpty()) return;
                 ItemStack changed = result.getStack();
                 if (FluidTokenItem.isToken(changed)) return; // 流体增量由流体缓存单独发布。
-                long absolute = 0L;
                 try {
+                    if (listener instanceof StorageIdentityChangeListener identities) {
+                        identities.onItemIdentityChanged(changed.copyWithCount(1));
+                        return;
+                    }
+                    long absolute = 0L;
                     var list = cache.getList();
                     if (list != null) {
                         ItemStack cached = result.getId() == null ? null : list.get(result.getId());
@@ -373,6 +378,10 @@ public final class NativeRefinedStorageDriver implements RefinedStorageDriver {
                 FluidStack changed = result.getStack().copy();
                 changed.setAmount(1);
                 try {
+                    if (listener instanceof StorageIdentityChangeListener identities) {
+                        identities.onFluidIdentityChanged(changed);
+                        return;
+                    }
                     long amount = availableFluidAmount(changed, cachedFluidAmount(changed));
                     listener.onFluidChanged(changed, Math.max(0L, amount));
                 } catch (RuntimeException | LinkageError failure) {
