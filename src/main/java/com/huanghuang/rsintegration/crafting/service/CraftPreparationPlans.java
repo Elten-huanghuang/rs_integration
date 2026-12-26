@@ -101,7 +101,7 @@ public final class CraftPreparationPlans {
             }
             var plan = FrozenMaterialPlanning.plan(narrowed, stock.counts(), player.serverLevel(), player,
                     request.timeout(), forced, locks, preferences, quote, id, ports);
-            var graph = pruneBlocked(plan.graph());
+            var graph = pruneValidatedPlan(plan.graph());
             var stillMissing = summarizePreparationMissing(plan.graph());
             if (plan.diagnostic() != null && !plan.diagnostic().missing().isEmpty()) {
                 stillMissing = CraftFailureMessages.pureMissingSummary(plan.diagnostic().missing());
@@ -131,6 +131,14 @@ public final class CraftPreparationPlans {
     public static boolean isExecutable(CraftPlanGraph graph) {
         return graph != null && !graph.nodes().isEmpty()
                 && graph.unresolvedDemands().isEmpty();
+    }
+
+    /** 冻结规划器已验证节点、端口和顺序；只有根缺料时，不需要过滤任何图边。 */
+    @Nullable
+    static CraftPlanGraph pruneValidatedPlan(CraftPlanGraph graph) {
+        if (!graph.unresolvedDemands().isEmpty()) return pruneBlocked(graph);
+        if (graph.nodes().isEmpty()) return null;
+        return withPreparedRoots(graph, graph.nodes(), graph.allocations(), graph.topologicalOrder());
     }
 
     @Nullable
@@ -177,6 +185,12 @@ public final class CraftPreparationPlans {
                 .filter(retained::contains)
                 .toList();
 
+        return withPreparedRoots(graph, nodes, allocations, topologicalOrder);
+    }
+
+    @Nullable
+    private static CraftPlanGraph withPreparedRoots(CraftPlanGraph graph, List<CraftNode> nodes,
+            List<MaterialAllocation> allocations, List<NodeId> topologicalOrder) {
         Map<OutputPortId, Long> internallyConsumed = new HashMap<>();
         for (var allocation : allocations) {
             if (allocation.source() instanceof MaterialSource.ProducerOutput producer) {
