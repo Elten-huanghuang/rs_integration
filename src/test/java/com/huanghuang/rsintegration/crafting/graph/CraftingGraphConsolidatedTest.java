@@ -31,6 +31,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** 合并同包小型回归测试，减少碎片测试类数量。 */
 class CraftingGraphConsolidatedTest {
+    @Test
+    void nodeAndOutputPortKeepRecordDiagnosticText() {
+        NodeId zero = new NodeId(0);
+        NodeId maximum = new NodeId(Integer.MAX_VALUE);
+        assertEquals("NodeId[value=0]", zero.toString());
+        assertEquals("NodeId[value=2147483647]", maximum.toString());
+        assertEquals("OutputPortId[nodeId=NodeId[value=0], index=2147483647]",
+                new OutputPortId(zero, Integer.MAX_VALUE).toString());
+        assertEquals("OutputPortId[nodeId=NodeId[value=2147483647], index=0]",
+                new OutputPortId(maximum, 0).toString());
+    }
+
     @Nested
     class CraftPlanGraphMagicCostTest extends BootstrapTest {
 
