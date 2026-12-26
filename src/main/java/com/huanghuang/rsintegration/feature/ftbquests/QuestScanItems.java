@@ -18,7 +18,7 @@ public final class QuestScanItems {
     static List<Entry> fromStorage(StorageSnapshot snapshot) {
         List<Entry> items = new ArrayList<>(snapshot.items().size());
         for (StoredItem stored : snapshot.items()) {
-            items.add(new Entry(stored.stack(), stored.amount()));
+            items.add(Entry.fromStorage(stored));
         }
         return List.copyOf(items);
     }
@@ -60,14 +60,31 @@ public final class QuestScanItems {
         return total;
     }
 
-    record Entry(ItemStack stack, long amount) {
-        Entry {
-            if (stack == null || stack.isEmpty()) throw new IllegalArgumentException("empty scan item");
-            if (amount <= 0) throw new IllegalArgumentException("scan amount must be positive");
-            stack = stack.copyWithCount(1);
+    static final class Entry {
+        private final ItemStack stack;
+        private final long amount;
+
+        Entry(ItemStack stack, long amount) {
+            this(stack, amount, false);
         }
 
-        @Override
+        private static Entry fromStorage(StoredItem stored) {
+            // StoredItem.stack() 返回独立副本，接管它不会暴露仓储键里的展示栈。
+            return new Entry(stored.stack(), stored.amount(), true);
+        }
+
+        private Entry(ItemStack stack, long amount, boolean owned) {
+            if (stack == null || stack.isEmpty()) throw new IllegalArgumentException("empty scan item");
+            if (amount <= 0) throw new IllegalArgumentException("scan amount must be positive");
+            this.stack = owned ? stack : stack.copy();
+            this.stack.setCount(1);
+            this.amount = amount;
+        }
+
+        public long amount() {
+            return amount;
+        }
+
         public ItemStack stack() {
             return stack.copy();
         }
