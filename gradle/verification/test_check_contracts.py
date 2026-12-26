@@ -85,7 +85,11 @@ class PacketContracts(unittest.TestCase):
                 self.assertNotEqual(0, result.returncode)
                 self.assertIn(diagnostic, result.stderr)
 
+    def test_retired_range_allows_spaces_around_the_dash(self):
+        self.assertEqual({201, 202, 203, 204}, retired_ids(source("// @retired 201 - 204：旧包")))
+
     def test_retired_marker_must_have_valid_nonoverlapping_range(self):
-        for marker in ["// @retired 3-2", "// @retired 256", "// @retired nope", "// @retired 3"]:
+        for marker in ["// @retired 3-2", "// @retired 256", "// @retired nope", "// @retired 3",
+                       "// @retired 201 - ?", "// @retired 201 204：旧包", "// @retired 201 - 204 - 207"]:
             with self.subTest(marker=marker), self.assertRaises(ValueError):
                 retired_ids(source(self.live, self.entry, marker))

@@ -41,7 +41,7 @@ def retired_ids(source):
     for line in source.splitlines():
         if not re.match(r"\s*//\s*@retired\b", line):
             continue
-        match = re.fullmatch(r"\s*//\s*@retired\s+(\d+)(?:-(\d+))?(?:[:：\s].*)?", line)
+        match = re.fullmatch(r"\s*//\s*@retired\s+([0-9]+)(?:\s*-\s*([0-9]+))?\s*(?:[:：].*)?", line)
         if not match:
             raise ValueError(f"无效退役标记：{line.strip()}")
         start, end = int(match[1]), int(match[2] or match[1])
