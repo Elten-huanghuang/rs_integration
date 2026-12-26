@@ -47,6 +47,8 @@ import java.util.function.LongSupplier;
 /** 只依赖冻结配方及库存值的有界回溯。 */
 public final class PureRecipePlanner {
     private static final int MAX_REPORTED_MISSING = 64;
+    // 小诊断直接复制：额外的延迟快照对象可能比省下的短数组更大。
+    private static final int EAGER_FAILURE_STEP_LIMIT = 32;
     private static final int REACHABILITY_PRECHECK_MIN_CANDIDATES = 5;
     private static final int MAX_MATCHING_ITEM_INDEX_UNITS = 8_192;
     private static final int PARTIAL_CAPACITY_PROBE_WORK = 64;
@@ -318,7 +320,7 @@ public final class PureRecipePlanner {
                 ? List.of() : List.of(unresolved);
         List<PlannedStep> resultSteps = switch (status) {
             case SUCCESS -> search.steps;
-            case UNRESOLVABLE -> search.bestFailureSteps == null ? List.of() : search.bestFailureSteps;
+            case UNRESOLVABLE -> search.bestFailureSteps;
             case STEP_LIMIT, SEARCH_LIMIT, TIME_LIMIT -> List.of();
         };
         PreviewTrace previewTrace = null;
@@ -371,6 +373,8 @@ public final class PureRecipePlanner {
         CycleTrace cycleTrace = failureReason == FailureReason.CYCLE ? search.deepestCycleTrace : null;
         MaterialFlow draft = status == Status.SEARCH_LIMIT && search.captureDraft && previewTrace == null
                 ? search.draftFlow(normalizedRoots) : null;
+        // 部分预览若已覆盖失败诊断，不必再物化；否则直接发布已经冻结的不可变步骤。
+        if (resultSteps instanceof FailureStepSnapshot snapshot) resultSteps = snapshot.freeze();
         return new Result(Feasibility.from(status), resultSteps, missing, resultStock,
                 aggregateMagicCosts(graph, resultSteps), status,
                 search.expandedStates, search.backtracks, search.memoHits,
@@ -961,8 +965,7 @@ public final class PureRecipePlanner {
         private boolean splitProofChecked;
         private int bestFailureDepth = -1;
         private int bestFailureStepCount = -1;
-        @Nullable
-        private FailureStepSnapshot bestFailureSteps;
+        private List<PlannedStep> bestFailureSteps = List.of();
         private FailureReason deepestFailureReason = FailureReason.MISSING_INPUTS;
         @Nullable
         private CycleTrace deepestCycleTrace;
@@ -1210,7 +1213,7 @@ public final class PureRecipePlanner {
                 undo.run();
                 undo = null;
                 flow.subList(flowMark, flow.size()).clear();
-                if (bestFailureSteps != null) bestFailureSteps.beforeRollback(stepMark);
+                if (bestFailureSteps instanceof FailureStepSnapshot snapshot) snapshot.beforeRollback(stepMark);
                 steps.subList(stepMark, steps.size()).clear();
                 nextFlowNode = nodeMark;
                 backtracks++;
@@ -2185,17 +2188,24 @@ public final class PureRecipePlanner {
             int partialSize = steps.size() + pendingRecipeCount;
             if (depth == bestFailureDepth && partialSize <= bestFailureStepCount) return;
             if (captureDraft && flow.size() > bestDraft.size()) bestDraft = List.copyOf(flow);
-            List<PlannedStep> completions = new ArrayList<>(pendingRecipeCount);
+            boolean deferPrefix = partialSize > EAGER_FAILURE_STEP_LIMIT;
+            List<PlannedStep> partial = deferPrefix ? new ArrayList<>(pendingRecipeCount) : new ArrayList<>(steps);
             for (Task task : pending) {
                 if (task instanceof CompleteRecipeTask completion) {
-                    completions.add(new PlannedStep(completion.recipeId(), completion.batches(),
+                    partial.add(new PlannedStep(completion.recipeId(), completion.batches(),
                             completion.output().constrainedNbt() ? completion.output()
                                     : completion.recipe().executionOutput()));
                 }
             }
             bestFailureDepth = depth;
-            if (bestFailureSteps == null) bestFailureSteps = new FailureStepSnapshot(steps);
-            bestFailureSteps.capture(completions);
+            if (deferPrefix) {
+                var snapshot = bestFailureSteps instanceof FailureStepSnapshot previous
+                        ? previous : new FailureStepSnapshot(steps);
+                snapshot.capture(partial);
+                bestFailureSteps = snapshot;
+            } else {
+                bestFailureSteps = List.copyOf(partial);
+            }
             bestFailureStepCount = bestFailureSteps.size();
             deepestFailure = demand.ingredient();
             deepestFailureReason = reason;

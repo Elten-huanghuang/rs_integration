@@ -319,8 +319,8 @@ class PureRecipePlannerTest extends BootstrapTest {
         for (int[] s : new int[][]{{2, 0, 2}, {1, 8, 5}, {2, 0, 1}, {2, 2, 1}, {2, 1, 2}, {3, 0, 1}}) {
             resolving.clear(); for (int i = 0; i < s[0]; i++) resolving.add(m("diagnostic_ancestor_" + i));
             // 这个夹具直接切换分支；与真实搜索一样，在截断前保全旧诊断。
-            FailureStepSnapshot previous = RsiTestKit.getField(search, "bestFailureSteps");
-            if (previous != null) previous.beforeRollback(0);
+            List<PlannedStep> previous = RsiTestKit.getField(search, "bestFailureSteps");
+            if (previous instanceof FailureStepSnapshot snapshot) snapshot.beforeRollback(0);
             steps.clear(); for (int i = 0; i < s[1]; i++) steps.add(step("done_" + ci + "_" + i, 1));
             List<Object> tasks = new ArrayList<>(); List<PlannedStep> partial = new ArrayList<>(steps);
             for (int i = 0; i < s[2]; i++) {
@@ -359,6 +359,37 @@ class PureRecipePlannerTest extends BootstrapTest {
                 step(makePanel, 1), step(makeTool, 1)), result.steps());
     }
 
+    @Test void deepCatalystShortageRetainsEveryCompletedStepAfterBacktracking() {
+        MaterialRef pool = m("snapshot_pool");
+        int branches = 128;
+        Map<MaterialRef, List<RecipeNode>> recipes = new LinkedHashMap<>();
+        List<IngredientRef> roots = new ArrayList<>();
+        List<PlannedStep> expected = new ArrayList<>();
+        MaterialRef borrowed = m("snapshot_borrowed");
+        roots.add(cat(borrowed, 1));
+        for (int i = 0; i <= branches; i++) {
+            MaterialRef branch = m("snapshot_branch_" + i);
+            RecipeNode first = rec("snapshot_a_" + i, branch, 1, req(pool, 1));
+            RecipeNode second = rec("snapshot_b_" + i, branch, 1, req(pool, 1));
+            recipes.put(branch, List.of(first, second));
+            roots.add(cat(branch, 1));
+            if (i < branches) expected.add(step(first, 1));
+        }
+        var graph = new ImmutableRecipeGraph(recipes);
+        var stock = Map.of(borrowed, 1L, pool, (long) branches);
+        var result = PureRecipePlanner.resolve(graph, stock, roots, 4096, 65_536, 8192,
+                Long.MAX_VALUE, System::nanoTime, Set.of(), Map.of(), PlanningPreferences.empty(), false);
+        assertEquals(Status.UNRESOLVABLE, result.status());
+        assertEquals(List.of(roots.get(roots.size() - 1)), result.missing());
+        assertEquals(expected, result.steps());
+        assertTrue(result.backtracks() > branches);
+        var preview = PureRecipePlanner.resolve(graph, stock, roots, 4096, 65_536, 8192,
+                Long.MAX_VALUE, System::nanoTime, Set.of(), Map.of(), PlanningPreferences.empty(), true);
+        assertEquals(Status.UNRESOLVABLE, preview.status());
+        assertNotNull(preview.previewTrace());
+        assertEquals(branches + 1, preview.steps().size());
+    }
+
     @Test void failureStepSnapshotsMatchEagerCopiesAcrossAppendsAndRollbacks() {
         var random = new Random(0x534E4150L);
         List<PlannedStep> completed = new ArrayList<>();
@@ -381,6 +412,24 @@ class PureRecipePlannerTest extends BootstrapTest {
             }
             assertEquals(expected, snapshot);
         }
+    }
+
+    @Test void frozenFailureStepsAreImmutableAndReusableForPublication() {
+        var done = step("done", 1);
+        var pending = step("pending", 1);
+        List<PlannedStep> completed = new ArrayList<>(List.of(done));
+        var snapshot = new FailureStepSnapshot(completed);
+        snapshot.capture(List.of(pending));
+        snapshot.beforeRollback(0);
+        completed.clear();
+        var published = snapshot.freeze();
+        assertEquals(List.of(done, pending), published);
+        assertSame(published, snapshot.freeze());
+        assertThrows(UnsupportedOperationException.class, published::clear);
+
+        snapshot.capture(List.of(done));
+        assertEquals(List.of(done), snapshot.freeze());
+        assertEquals(List.of(done, pending), published);
     }
 
     @Test void untargetedCoProductCanWaitForAnExistingLaterDemandInEitherOrder() {
