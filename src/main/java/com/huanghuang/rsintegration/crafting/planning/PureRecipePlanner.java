@@ -374,7 +374,7 @@ public final class PureRecipePlanner {
         MaterialFlow draft = status == Status.SEARCH_LIMIT && search.captureDraft && previewTrace == null
                 ? search.draftFlow(normalizedRoots) : null;
         // 部分预览若已覆盖失败诊断，不必再物化；否则直接发布已经冻结的不可变步骤。
-        if (resultSteps instanceof FailureStepSnapshot snapshot) resultSteps = snapshot.freeze();
+        if (resultSteps instanceof FailureStepSnapshot<PlannedStep> snapshot) resultSteps = snapshot.freeze();
         return new Result(Feasibility.from(status), resultSteps, missing, resultStock,
                 aggregateMagicCosts(graph, resultSteps), status,
                 search.expandedStates, search.backtracks, search.memoHits,
@@ -1213,7 +1213,7 @@ public final class PureRecipePlanner {
                 undo.run();
                 undo = null;
                 flow.subList(flowMark, flow.size()).clear();
-                if (bestFailureSteps instanceof FailureStepSnapshot snapshot) snapshot.beforeRollback(stepMark);
+                if (bestFailureSteps instanceof FailureStepSnapshot<?> snapshot) snapshot.beforeRollback(stepMark);
                 steps.subList(stepMark, steps.size()).clear();
                 nextFlowNode = nodeMark;
                 backtracks++;
@@ -2199,8 +2199,8 @@ public final class PureRecipePlanner {
             }
             bestFailureDepth = depth;
             if (deferPrefix) {
-                var snapshot = bestFailureSteps instanceof FailureStepSnapshot previous
-                        ? previous : new FailureStepSnapshot(steps);
+                var snapshot = bestFailureSteps instanceof FailureStepSnapshot<PlannedStep> previous
+                        ? previous : new FailureStepSnapshot<>(steps);
                 snapshot.capture(partial);
                 bestFailureSteps = snapshot;
             } else {

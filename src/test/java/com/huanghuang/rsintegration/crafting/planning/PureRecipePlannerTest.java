@@ -320,7 +320,7 @@ class PureRecipePlannerTest extends BootstrapTest {
             resolving.clear(); for (int i = 0; i < s[0]; i++) resolving.add(m("diagnostic_ancestor_" + i));
             // 这个夹具直接切换分支；与真实搜索一样，在截断前保全旧诊断。
             List<PlannedStep> previous = RsiTestKit.getField(search, "bestFailureSteps");
-            if (previous instanceof FailureStepSnapshot snapshot) snapshot.beforeRollback(0);
+            if (previous instanceof FailureStepSnapshot<?> snapshot) snapshot.beforeRollback(0);
             steps.clear(); for (int i = 0; i < s[1]; i++) steps.add(step("done_" + ci + "_" + i, 1));
             List<Object> tasks = new ArrayList<>(); List<PlannedStep> partial = new ArrayList<>(steps);
             for (int i = 0; i < s[2]; i++) {
@@ -393,7 +393,7 @@ class PureRecipePlannerTest extends BootstrapTest {
     @Test void failureStepSnapshotsMatchEagerCopiesAcrossAppendsAndRollbacks() {
         var random = new Random(0x534E4150L);
         List<PlannedStep> completed = new ArrayList<>();
-        var snapshot = new FailureStepSnapshot(completed);
+        var snapshot = new FailureStepSnapshot<>(completed);
         List<PlannedStep> expected = List.of();
         for (int i = 0; i < 500; i++) {
             switch (random.nextInt(3)) {
@@ -418,7 +418,7 @@ class PureRecipePlannerTest extends BootstrapTest {
         var done = step("done", 1);
         var pending = step("pending", 1);
         List<PlannedStep> completed = new ArrayList<>(List.of(done));
-        var snapshot = new FailureStepSnapshot(completed);
+        var snapshot = new FailureStepSnapshot<>(completed);
         snapshot.capture(List.of(pending));
         snapshot.beforeRollback(0);
         completed.clear();
