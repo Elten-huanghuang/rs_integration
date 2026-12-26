@@ -3,7 +3,6 @@ import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph
 import com.huanghuang.rsintegration.crafting.planning.model.PlanningThreadContext;
 
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
-import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.NbtMatchMode;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
 import net.minecraft.resources.ResourceLocation;
 
@@ -150,26 +149,15 @@ public final class RecipeProducerIndex {
     boolean hasTransitionOutput(ResourceLocation id) { return transitionOutputs.contains(id); }
     Set<ResourceLocation> transitionOutputs() { return transitionOutputs; }
 
-    /** 按 NBT 精确/部分匹配判断固定替换余物是否可能满足需求，耐久损耗或未知转换保守放行。 */
-    boolean mayProduceTransitionOutput(MaterialRef wanted, NbtMatchMode mode) {
-        return mayProduceTransitionOutput(wanted, mode, PlanningThreadContext::throwIfCancelled);
+    /** 索引只暴露候选，不反向调用依赖本索引的 NBT 匹配与投影缓存。 */
+    boolean hasUncertainTransitionOutput(ResourceLocation id) {
+        return hasUnknownTransition || wearTransitionOutputs.contains(id);
     }
 
-    boolean mayProduceTransitionOutput(MaterialRef wanted, NbtMatchMode mode, Runnable budgetCheck) {
-        if (hasUnknownTransition || wearTransitionOutputs.contains(wanted.resourceId())) return true;
-        Set<MaterialRef> replacements = replaceTransitionOutputs.get(wanted.resourceId());
-        if (replacements == null) return false;
-        for (MaterialRef output : replacements) {
-            budgetCheck.run();
-            if (output.kind() == wanted.kind()
-                    && (wanted.runtimeNbt() || wanted.constrainedNbt()
-                    || output.runtimeNbt() || output.constrainedNbt()
-                    || ImmutableRecipeGraphProjector.matchesAlternative(output, wanted, mode))) {
-                return true;
-            }
-        }
-        return false;
+    Set<MaterialRef> replacementOutputs(ResourceLocation id) {
+        return replaceTransitionOutputs.getOrDefault(id, Set.of());
     }
+
     boolean contains(RecipeNode node) { return nodes.contains(node); }
 
     List<MaterialRef> additionalOutputs(ResourceLocation recipeId) {

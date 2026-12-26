@@ -29,6 +29,7 @@ import org.junit.jupiter.api.Test;
 import java.util.*;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BiPredicate;
 import java.util.function.LongSupplier;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -1782,17 +1783,19 @@ class PureRecipePlannerTest extends BootstrapTest {
             var input = new IngredientRef(List.of(vessel), 1, NbtMatchMode.EXACT, DemandRole.CONSUMED,
                     true, null, List.of(), new FrozenInputTransition.Replace(new FrozenInputTransition.Remainder(tagged, 1)));
             var index = RecipeProducerIndex.build(graph(rec("indexed_replace", product, 1, input)));
-            assertTrue(index.mayProduceTransitionOutput(tagged, NbtMatchMode.EXACT));
-            assertTrue(index.mayProduceTransitionOutput(tagged, NbtMatchMode.STACK_IDENTITY));
-            assertTrue(index.mayProduceTransitionOutput(pure, NbtMatchMode.PARTIAL));
-            assertTrue(index.mayProduceTransitionOutput(plain, NbtMatchMode.ANY));
-            assertFalse(index.mayProduceTransitionOutput(pure, NbtMatchMode.EXACT));
-            assertFalse(index.mayProduceTransitionOutput(pure, NbtMatchMode.STACK_IDENTITY));
-            assertFalse(index.mayProduceTransitionOutput(MaterialRef.fluid(plain.resourceId()), NbtMatchMode.ANY));
-            assertTrue(index.mayProduceTransitionOutput(
-                    new MaterialRef(plain.resourceId(), "", true), NbtMatchMode.EXACT));
-            assertTrue(index.mayProduceTransitionOutput(
-                    new MaterialRef(plain.resourceId(), "{Pure:1b}", false, true), NbtMatchMode.EXACT));
+            var checks = new AtomicLong();
+            BiPredicate<MaterialRef, NbtMatchMode> canSupply = (wanted, mode) ->
+                    PureSupplyProof.mayProduceTransitionOutput(index, wanted, mode, checks::incrementAndGet);
+            assertTrue(canSupply.test(tagged, NbtMatchMode.EXACT));
+            assertTrue(canSupply.test(tagged, NbtMatchMode.STACK_IDENTITY));
+            assertTrue(canSupply.test(pure, NbtMatchMode.PARTIAL));
+            assertTrue(canSupply.test(plain, NbtMatchMode.ANY));
+            assertFalse(canSupply.test(pure, NbtMatchMode.EXACT));
+            assertFalse(canSupply.test(pure, NbtMatchMode.STACK_IDENTITY));
+            assertFalse(canSupply.test(MaterialRef.fluid(plain.resourceId()), NbtMatchMode.ANY));
+            assertTrue(canSupply.test(new MaterialRef(plain.resourceId(), "", true), NbtMatchMode.EXACT));
+            assertTrue(canSupply.test(new MaterialRef(plain.resourceId(), "{Pure:1b}", false, true), NbtMatchMode.EXACT));
+            assertEquals(9L, checks.get(), "每次检查固定余物都应消耗预算");
         }
     }
 }

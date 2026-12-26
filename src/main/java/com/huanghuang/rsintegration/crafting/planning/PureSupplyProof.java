@@ -84,6 +84,22 @@ public final class PureSupplyProof {
         return null;
     }
 
+    /** 耐久与未知转换保守放行，固定替换余物沿用库存和配方产物的匹配规则。 */
+    static boolean mayProduceTransitionOutput(RecipeProducerIndex index, MaterialRef wanted,
+                                              NbtMatchMode mode, Runnable budgetCheck) {
+        if (index.hasUncertainTransitionOutput(wanted.resourceId())) return true;
+        for (MaterialRef output : index.replacementOutputs(wanted.resourceId())) {
+            budgetCheck.run();
+            if (possibleSupply(output, wanted, mode)) return true;
+        }
+        return false;
+    }
+
+    private static boolean possibleSupply(MaterialRef supply, MaterialRef wanted, NbtMatchMode mode) {
+        return supply.kind() == wanted.kind() && (wanted.runtimeNbt() || wanted.constrainedNbt()
+                || possible(supply, wanted, mode));
+    }
+
     private static final class RootProof {
         private static final int MAX_DEPTH = 64;
         private final ImmutableRecipeGraph graph;
@@ -295,7 +311,7 @@ public final class PureSupplyProof {
         }
 
         private boolean mayProduceTransition(MaterialRef wanted, NbtMatchMode mode) {
-            if (producers != null) return producers.mayProduceTransitionOutput(wanted, mode, this::tick);
+            if (producers != null) return mayProduceTransitionOutput(producers, wanted, mode, this::tick);
             if (!transitionsIndexed) {
                 transitionsIndexed = true;
                 var transitionRecipes = graph.transitionRecipes();
@@ -398,7 +414,7 @@ public final class PureSupplyProof {
                 tick();
                 var wanted = demand.alternatives().get(i);
                 var mode = demand.modeAt(i);
-                if (producers.mayProduceTransitionOutput(wanted, mode, this::tick)) return null;
+                if (mayProduceTransition(wanted, mode)) return null;
                 // 允许所有图内配方和副产物参与供给上界；忽略配方锁、槽位及库存竞争。
                 for (var bucket : List.of(producers.producers(wanted.resourceId()),
                         producers.coProductProducers(wanted.resourceId()))) {
@@ -441,11 +457,6 @@ public final class PureSupplyProof {
             IngredientRef missing = common == null || demand.alternatives().size() != 1 ? demand : common;
             proven.put(demand, missing);
             return missing;
-        }
-
-        private static boolean possibleSupply(MaterialRef supply, MaterialRef wanted, NbtMatchMode mode) {
-            return supply.kind() == wanted.kind() && (wanted.runtimeNbt() || wanted.constrainedNbt()
-                    || possible(supply, wanted, mode));
         }
     }
 
