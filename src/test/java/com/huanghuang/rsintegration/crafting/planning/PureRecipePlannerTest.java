@@ -29,6 +29,7 @@ import org.junit.jupiter.api.Test;
 import java.util.*;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BiPredicate;
 import java.util.function.LongSupplier;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -318,6 +319,9 @@ class PureRecipePlannerTest extends BootstrapTest {
         int bestD = -1, bestS = -1, ci = 0; IngredientRef expMiss = null; List<PlannedStep> expSteps = List.of(); FailureReason expReason = null;
         for (int[] s : new int[][]{{2, 0, 2}, {1, 8, 5}, {2, 0, 1}, {2, 2, 1}, {2, 1, 2}, {3, 0, 1}}) {
             resolving.clear(); for (int i = 0; i < s[0]; i++) resolving.add(m("diagnostic_ancestor_" + i));
+            // 这个夹具直接切换分支；与真实搜索一样，在截断前保全旧诊断。
+            List<PlannedStep> previous = RsiTestKit.getField(search, "bestFailureSteps");
+            if (previous instanceof FailureStepSnapshot<?> snapshot) snapshot.beforeRollback(0);
             steps.clear(); for (int i = 0; i < s[1]; i++) steps.add(step("done_" + ci + "_" + i, 1));
             List<Object> tasks = new ArrayList<>(); List<PlannedStep> partial = new ArrayList<>(steps);
             for (int i = 0; i < s[2]; i++) {
@@ -334,6 +338,99 @@ class PureRecipePlannerTest extends BootstrapTest {
             assertEquals(expReason, RsiTestKit.getField(search, "deepestFailureReason"));
         }
         assertTrue((boolean) RsiTestKit.getField(search, "sawMissingInputFailure"));
+    }
+
+    @Test void unresolvedPlanKeepsCompletedStepsOfTheWinningRolledBackBranch() {
+        var ore = m("ore");
+        var ingot = m("ingot");
+        var part = m("part");
+        var panel = m("panel");
+        var tool = m("tool");
+        var fromOre = rec("a_part_from_ore", part, 1, req(ore, 2));
+        var fromIngot = rec("b_part_from_ingot", part, 1, req(ingot, 1));
+        var makePanel = rec("make_panel", panel, 1, req(part, 2), req(part, 1));
+        var makeTool = rec("make_tool", tool, 1, req(ingot, 1));
+        var stock = Map.of(ingot, 2, ore, 1);
+        var result = PureRecipePlanner.resolve(graph(fromOre, fromIngot, makePanel, makeTool),
+                stock, List.of(req(panel, 1), req(tool, 1)), 100, 10_000, 64, Long.MAX_VALUE,
+                System::nanoTime, Set.of(), Map.of(), PlanningPreferences.empty(), false);
+        assertEquals(Status.UNRESOLVABLE, result.status());
+        assertEquals(List.of(req(ore, 2)), result.missing());
+        assertEquals(List.of(step(fromIngot, 1), step(fromIngot, 1), step(fromOre, 1),
+                step(makePanel, 1), step(makeTool, 1)), result.steps());
+    }
+
+    @Test void deepCatalystShortageRetainsEveryCompletedStepAfterBacktracking() {
+        MaterialRef pool = m("snapshot_pool");
+        int branches = 128;
+        Map<MaterialRef, List<RecipeNode>> recipes = new LinkedHashMap<>();
+        List<IngredientRef> roots = new ArrayList<>();
+        List<PlannedStep> expected = new ArrayList<>();
+        MaterialRef borrowed = m("snapshot_borrowed");
+        roots.add(cat(borrowed, 1));
+        for (int i = 0; i <= branches; i++) {
+            MaterialRef branch = m("snapshot_branch_" + i);
+            RecipeNode first = rec("snapshot_a_" + i, branch, 1, req(pool, 1));
+            RecipeNode second = rec("snapshot_b_" + i, branch, 1, req(pool, 1));
+            recipes.put(branch, List.of(first, second));
+            roots.add(cat(branch, 1));
+            if (i < branches) expected.add(step(first, 1));
+        }
+        var graph = new ImmutableRecipeGraph(recipes);
+        var stock = Map.of(borrowed, 1L, pool, (long) branches);
+        var result = PureRecipePlanner.resolve(graph, stock, roots, 4096, 65_536, 8192,
+                Long.MAX_VALUE, System::nanoTime, Set.of(), Map.of(), PlanningPreferences.empty(), false);
+        assertEquals(Status.UNRESOLVABLE, result.status());
+        assertEquals(List.of(roots.get(roots.size() - 1)), result.missing());
+        assertEquals(expected, result.steps());
+        assertTrue(result.backtracks() > branches);
+        var preview = PureRecipePlanner.resolve(graph, stock, roots, 4096, 65_536, 8192,
+                Long.MAX_VALUE, System::nanoTime, Set.of(), Map.of(), PlanningPreferences.empty(), true);
+        assertEquals(Status.UNRESOLVABLE, preview.status());
+        assertNotNull(preview.previewTrace());
+        assertEquals(branches + 1, preview.steps().size());
+    }
+
+    @Test void failureStepSnapshotsMatchEagerCopiesAcrossAppendsAndRollbacks() {
+        var random = new Random(0x534E4150L);
+        List<PlannedStep> completed = new ArrayList<>();
+        var snapshot = new FailureStepSnapshot<>(completed);
+        List<PlannedStep> expected = List.of();
+        for (int i = 0; i < 500; i++) {
+            switch (random.nextInt(3)) {
+                case 0 -> completed.add(step("done_" + i, 1));
+                case 1 -> {
+                    int retained = random.nextInt(completed.size() + 1);
+                    snapshot.beforeRollback(retained);
+                    completed.subList(retained, completed.size()).clear();
+                }
+                default -> {
+                    List<PlannedStep> pending = i % 2 == 0 ? List.of(step("pending_" + i, 1)) : List.of();
+                    snapshot.capture(pending);
+                    expected = new ArrayList<>(completed);
+                    expected.addAll(pending);
+                }
+            }
+            assertEquals(expected, snapshot);
+        }
+    }
+
+    @Test void frozenFailureStepsAreImmutableAndReusableForPublication() {
+        var done = step("done", 1);
+        var pending = step("pending", 1);
+        List<PlannedStep> completed = new ArrayList<>(List.of(done));
+        var snapshot = new FailureStepSnapshot<>(completed);
+        snapshot.capture(List.of(pending));
+        snapshot.beforeRollback(0);
+        completed.clear();
+        var published = snapshot.freeze();
+        assertEquals(List.of(done, pending), published);
+        assertSame(published, snapshot.freeze());
+        assertThrows(UnsupportedOperationException.class, published::clear);
+
+        snapshot.capture(List.of(done));
+        assertEquals(List.of(done), snapshot.freeze());
+        assertEquals(List.of(done, pending), published);
     }
 
     @Test void untargetedCoProductCanWaitForAnExistingLaterDemandInEitherOrder() {
@@ -1686,17 +1783,19 @@ class PureRecipePlannerTest extends BootstrapTest {
             var input = new IngredientRef(List.of(vessel), 1, NbtMatchMode.EXACT, DemandRole.CONSUMED,
                     true, null, List.of(), new FrozenInputTransition.Replace(new FrozenInputTransition.Remainder(tagged, 1)));
             var index = RecipeProducerIndex.build(graph(rec("indexed_replace", product, 1, input)));
-            assertTrue(index.mayProduceTransitionOutput(tagged, NbtMatchMode.EXACT));
-            assertTrue(index.mayProduceTransitionOutput(tagged, NbtMatchMode.STACK_IDENTITY));
-            assertTrue(index.mayProduceTransitionOutput(pure, NbtMatchMode.PARTIAL));
-            assertTrue(index.mayProduceTransitionOutput(plain, NbtMatchMode.ANY));
-            assertFalse(index.mayProduceTransitionOutput(pure, NbtMatchMode.EXACT));
-            assertFalse(index.mayProduceTransitionOutput(pure, NbtMatchMode.STACK_IDENTITY));
-            assertFalse(index.mayProduceTransitionOutput(MaterialRef.fluid(plain.resourceId()), NbtMatchMode.ANY));
-            assertTrue(index.mayProduceTransitionOutput(
-                    new MaterialRef(plain.resourceId(), "", true), NbtMatchMode.EXACT));
-            assertTrue(index.mayProduceTransitionOutput(
-                    new MaterialRef(plain.resourceId(), "{Pure:1b}", false, true), NbtMatchMode.EXACT));
+            var checks = new AtomicLong();
+            BiPredicate<MaterialRef, NbtMatchMode> canSupply = (wanted, mode) ->
+                    PureSupplyProof.mayProduceTransitionOutput(index, wanted, mode, checks::incrementAndGet);
+            assertTrue(canSupply.test(tagged, NbtMatchMode.EXACT));
+            assertTrue(canSupply.test(tagged, NbtMatchMode.STACK_IDENTITY));
+            assertTrue(canSupply.test(pure, NbtMatchMode.PARTIAL));
+            assertTrue(canSupply.test(plain, NbtMatchMode.ANY));
+            assertFalse(canSupply.test(pure, NbtMatchMode.EXACT));
+            assertFalse(canSupply.test(pure, NbtMatchMode.STACK_IDENTITY));
+            assertFalse(canSupply.test(MaterialRef.fluid(plain.resourceId()), NbtMatchMode.ANY));
+            assertTrue(canSupply.test(new MaterialRef(plain.resourceId(), "", true), NbtMatchMode.EXACT));
+            assertTrue(canSupply.test(new MaterialRef(plain.resourceId(), "{Pure:1b}", false, true), NbtMatchMode.EXACT));
+            assertEquals(9L, checks.get(), "每次检查固定余物都应消耗预算");
         }
     }
 }
