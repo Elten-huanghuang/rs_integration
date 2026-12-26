@@ -11,6 +11,7 @@ import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
 import com.huanghuang.rsintegration.feature.doll.GooseBook;
 import com.huanghuang.rsintegration.feature.doll.GooseState;
 import com.huanghuang.rsintegration.feature.doll.MobModelDollItem;
+import com.huanghuang.rsintegration.feature.doll.mob.client.MobModelDollRenderer;
 import com.huanghuang.rsintegration.network.packet.PacketRegistrar;
 import com.mojang.blaze3d.platform.Lighting;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -225,14 +226,22 @@ public final class GooseBookScreen extends GoosePlanScreen {
             Lighting.setupFor3DItems();
             PoseStack pose = g.pose();
             pose.pushPose();
-            pose.translate((px0 + px1) * 0.5F, (py0 + py1) * 0.5F, 150F);
-            pose.scale(96F, -96F, 96F);
-            pose.mulPose(Axis.YP.rotationDegrees(yaw));
-            Minecraft mc = Minecraft.getInstance();
-            mc.getItemRenderer().renderStatic(cachedStack(preview), ItemDisplayContext.GUI,
-                    0xF000F0, OverlayTexture.NO_OVERLAY, pose, g.bufferSource(), mc.level, 0);
-            g.flush();
-            pose.popPose();
+            try {
+                pose.translate((px0 + px1) * 0.5F, (py0 + py1) * 0.5F, 150F);
+                pose.scale(96F, -96F, 96F);
+                pose.mulPose(Axis.YP.rotationDegrees(yaw));
+                Minecraft mc = Minecraft.getInstance();
+                MobModelDollRenderer.pushLiveItemPreview();
+                try {
+                    mc.getItemRenderer().renderStatic(cachedStack(preview), ItemDisplayContext.GUI,
+                            0xF000F0, OverlayTexture.NO_OVERLAY, pose, g.bufferSource(), mc.level, 0);
+                    g.flush();
+                } finally {
+                    MobModelDollRenderer.popLiveItemPreview();
+                }
+            } finally {
+                pose.popPose();
+            }
         }
     }
 
