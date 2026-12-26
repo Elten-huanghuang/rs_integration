@@ -108,9 +108,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", help="PR 目标提交；传入时同时校验历史编号")
     args = parser.parse_args()
+    if args.base is not None and not args.base.strip():
+        parser.error("--base 不得为空")
     count = compare_languages(ROOT / LANG)
     previous = (subprocess.check_output(["git", "show", f"{args.base}:{SOURCE.as_posix()}"],
-                                        cwd=ROOT, encoding="utf-8") if args.base else None)
+                                        cwd=ROOT, encoding="utf-8") if args.base is not None else None)
     active, retired = check_ids((ROOT / SOURCE).read_text(encoding="utf-8"), previous)
     print(f"双语键 {count} 个；活跃编号 {active} 个；退役编号 {retired} 个。")
 

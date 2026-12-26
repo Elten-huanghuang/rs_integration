@@ -1,3 +1,5 @@
+import subprocess
+import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -72,6 +74,16 @@ class PacketContracts(unittest.TestCase):
         old = source("public static final int A=1, B=2;")
         with self.assertRaisesRegex(ValueError, "稳定编号"):
             check_ids(source("public static final int A=2, B=1;"), old)
+
+    def test_explicit_empty_or_missing_base_fails_in_cli(self):
+        entrypoint = ROOT / "gradle/verification/check_contracts.py"
+        for base, diagnostic in [("", "--base 不得为空"), ("   ", "--base 不得为空"),
+                                  ("0000000000000000000000000000000000000000", "non-zero exit status")]:
+            with self.subTest(base=base):
+                result = subprocess.run([sys.executable, str(entrypoint), "--base", base],
+                                        cwd=ROOT, capture_output=True, encoding="utf-8")
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn(diagnostic, result.stderr)
 
     def test_retired_marker_must_have_valid_nonoverlapping_range(self):
         for marker in ["// @retired 3-2", "// @retired 256", "// @retired nope", "// @retired 3"]:
