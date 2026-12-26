@@ -318,6 +318,9 @@ class PureRecipePlannerTest extends BootstrapTest {
         int bestD = -1, bestS = -1, ci = 0; IngredientRef expMiss = null; List<PlannedStep> expSteps = List.of(); FailureReason expReason = null;
         for (int[] s : new int[][]{{2, 0, 2}, {1, 8, 5}, {2, 0, 1}, {2, 2, 1}, {2, 1, 2}, {3, 0, 1}}) {
             resolving.clear(); for (int i = 0; i < s[0]; i++) resolving.add(m("diagnostic_ancestor_" + i));
+            // 这个夹具直接切换分支；与真实搜索一样，在截断前保全旧诊断。
+            FailureStepSnapshot previous = RsiTestKit.getField(search, "bestFailureSteps");
+            if (previous != null) previous.beforeRollback(0);
             steps.clear(); for (int i = 0; i < s[1]; i++) steps.add(step("done_" + ci + "_" + i, 1));
             List<Object> tasks = new ArrayList<>(); List<PlannedStep> partial = new ArrayList<>(steps);
             for (int i = 0; i < s[2]; i++) {
@@ -334,6 +337,50 @@ class PureRecipePlannerTest extends BootstrapTest {
             assertEquals(expReason, RsiTestKit.getField(search, "deepestFailureReason"));
         }
         assertTrue((boolean) RsiTestKit.getField(search, "sawMissingInputFailure"));
+    }
+
+    @Test void unresolvedPlanKeepsCompletedStepsOfTheWinningRolledBackBranch() {
+        var ore = m("ore");
+        var ingot = m("ingot");
+        var part = m("part");
+        var panel = m("panel");
+        var tool = m("tool");
+        var fromOre = rec("a_part_from_ore", part, 1, req(ore, 2));
+        var fromIngot = rec("b_part_from_ingot", part, 1, req(ingot, 1));
+        var makePanel = rec("make_panel", panel, 1, req(part, 2), req(part, 1));
+        var makeTool = rec("make_tool", tool, 1, req(ingot, 1));
+        var stock = Map.of(ingot, 2, ore, 1);
+        var result = PureRecipePlanner.resolve(graph(fromOre, fromIngot, makePanel, makeTool),
+                stock, List.of(req(panel, 1), req(tool, 1)), 100, 10_000, 64, Long.MAX_VALUE,
+                System::nanoTime, Set.of(), Map.of(), PlanningPreferences.empty(), false);
+        assertEquals(Status.UNRESOLVABLE, result.status());
+        assertEquals(List.of(req(ore, 2)), result.missing());
+        assertEquals(List.of(step(fromIngot, 1), step(fromIngot, 1), step(fromOre, 1),
+                step(makePanel, 1), step(makeTool, 1)), result.steps());
+    }
+
+    @Test void failureStepSnapshotsMatchEagerCopiesAcrossAppendsAndRollbacks() {
+        var random = new Random(0x534E4150L);
+        List<PlannedStep> completed = new ArrayList<>();
+        var snapshot = new FailureStepSnapshot(completed);
+        List<PlannedStep> expected = List.of();
+        for (int i = 0; i < 500; i++) {
+            switch (random.nextInt(3)) {
+                case 0 -> completed.add(step("done_" + i, 1));
+                case 1 -> {
+                    int retained = random.nextInt(completed.size() + 1);
+                    snapshot.beforeRollback(retained);
+                    completed.subList(retained, completed.size()).clear();
+                }
+                default -> {
+                    List<PlannedStep> pending = i % 2 == 0 ? List.of(step("pending_" + i, 1)) : List.of();
+                    snapshot.capture(pending);
+                    expected = new ArrayList<>(completed);
+                    expected.addAll(pending);
+                }
+            }
+            assertEquals(expected, snapshot);
+        }
     }
 
     @Test void untargetedCoProductCanWaitForAnExistingLaterDemandInEitherOrder() {

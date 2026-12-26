@@ -318,7 +318,7 @@ public final class PureRecipePlanner {
                 ? List.of() : List.of(unresolved);
         List<PlannedStep> resultSteps = switch (status) {
             case SUCCESS -> search.steps;
-            case UNRESOLVABLE -> search.bestFailureSteps;
+            case UNRESOLVABLE -> search.bestFailureSteps == null ? List.of() : search.bestFailureSteps;
             case STEP_LIMIT, SEARCH_LIMIT, TIME_LIMIT -> List.of();
         };
         PreviewTrace previewTrace = null;
@@ -961,7 +961,8 @@ public final class PureRecipePlanner {
         private boolean splitProofChecked;
         private int bestFailureDepth = -1;
         private int bestFailureStepCount = -1;
-        private List<PlannedStep> bestFailureSteps = List.of();
+        @Nullable
+        private FailureStepSnapshot bestFailureSteps;
         private FailureReason deepestFailureReason = FailureReason.MISSING_INPUTS;
         @Nullable
         private CycleTrace deepestCycleTrace;
@@ -1209,6 +1210,7 @@ public final class PureRecipePlanner {
                 undo.run();
                 undo = null;
                 flow.subList(flowMark, flow.size()).clear();
+                if (bestFailureSteps != null) bestFailureSteps.beforeRollback(stepMark);
                 steps.subList(stepMark, steps.size()).clear();
                 nextFlowNode = nodeMark;
                 backtracks++;
@@ -2183,17 +2185,18 @@ public final class PureRecipePlanner {
             int partialSize = steps.size() + pendingRecipeCount;
             if (depth == bestFailureDepth && partialSize <= bestFailureStepCount) return;
             if (captureDraft && flow.size() > bestDraft.size()) bestDraft = List.copyOf(flow);
-            List<PlannedStep> partial = new ArrayList<>(steps);
+            List<PlannedStep> completions = new ArrayList<>(pendingRecipeCount);
             for (Task task : pending) {
                 if (task instanceof CompleteRecipeTask completion) {
-                    partial.add(new PlannedStep(completion.recipeId(), completion.batches(),
+                    completions.add(new PlannedStep(completion.recipeId(), completion.batches(),
                             completion.output().constrainedNbt() ? completion.output()
                                     : completion.recipe().executionOutput()));
                 }
             }
             bestFailureDepth = depth;
-            bestFailureStepCount = partial.size();
-            bestFailureSteps = List.copyOf(partial);
+            if (bestFailureSteps == null) bestFailureSteps = new FailureStepSnapshot(steps);
+            bestFailureSteps.capture(completions);
+            bestFailureStepCount = bestFailureSteps.size();
             deepestFailure = demand.ingredient();
             deepestFailureReason = reason;
             deepestCycleTrace = reason == FailureReason.CYCLE
