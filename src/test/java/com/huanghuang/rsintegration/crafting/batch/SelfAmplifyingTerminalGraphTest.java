@@ -15,6 +15,7 @@ import com.huanghuang.rsintegration.crafting.graph.MaterialBroker;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.crafting.graph.MaterialSource;
 import com.huanghuang.rsintegration.crafting.graph.NodeId;
+import com.huanghuang.rsintegration.crafting.graph.MaterialAllocation;
 import com.huanghuang.rsintegration.crafting.graph.OutputDeclaration;
 import com.huanghuang.rsintegration.crafting.model.OutputKind;
 import com.huanghuang.rsintegration.crafting.graph.OutputPortId;
@@ -39,11 +40,13 @@ import net.minecraft.world.item.crafting.ShapelessRecipe;
 import net.minecraft.world.level.Level;
 import net.minecraftforge.common.crafting.StrictNBTIngredient;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.MockedStatic;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
@@ -229,6 +232,107 @@ class SelfAmplifyingTerminalGraphTest extends BootstrapTest {
                 .add(CountedOperationMaterials.Origin.INITIAL, new ItemStack(Items.SLIME_BALL), 1);
         assertThrows(IllegalArgumentException.class, () -> new CountedOperationMaterials.Builder(11, 1)
                 .add(MaterialPlan.graphSlot(0, new IngredientSpec(Ingredient.of(Items.SLIME_BALL), 1)), pool));
+    }
+
+    @Nested
+    class PortLookup {
+        private static final ResourceLocation RECIPE = ResourceLocation.parse("test:copy");
+
+        @Test
+        void inheritedIdentityChecksEverySparseProducerPortAndPreservesSeedOrder() {
+            ItemStack seed = new ItemStack(Items.SLIME_BALL);
+            seed.getOrCreateTag().putString("variant", "upstream");
+            MaterialKey material = MaterialKey.of(seed);
+            int lots = 24;
+            int operations = 17;
+            var nodes = new ArrayList<CraftNode>();
+            var order = new ArrayList<NodeId>();
+            var stock = new ArrayList<RootAllocation>();
+            for (int i = 0; i < lots; i++) {
+                NodeId id = new NodeId(i * 3 + 11);
+                var port = new OutputPortId(id, i + 17);
+                order.add(id);
+                nodes.add(producer(id, OutputDeclaration.item(port, material, 1, OutputKind.PRIMARY)));
+                stock.add(new RootAllocation(new MaterialSource.ProducerOutput(port), material, 1));
+            }
+            Collections.reverse(nodes); // 节点列表顺序与拓扑顺序和 ID 顺序不同
+            var inputs = List.of(new RootDemand(StrictNBTIngredient.of(seed), lots, 0, seed, stock));
+            var step = new ResolutionStep(RECIPE, ModType.GENERIC, null, List.of(), List.of(), false, operations);
+            var output = TerminalOutput.item(MaterialKey.of(new ItemStack(Items.SLIME_BALL)), lots + 1,
+                    OutputKind.PRIMARY, OutputProbability.guaranteed(), true);
+            var base = new CraftPlanGraph(1, nodes, List.of(), inputs, List.of(), order);
+            var plan = SelfAmplifyingTerminalGraphComposer.tryCompose(base, step, List.of(output), 0);
+            assertNotNull(plan);
+            var graph = plan.graph();
+            CraftPlanValidator.validate(graph);
+            assertEquals(material, plan.outputs().get(0).material());
+            assertFalse(plan.outputs().get(0).dynamicIdentity());
+            assertEquals(operations, plan.stages().size());
+            assertEquals(lots + operations, graph.rootDemands().get(0).quantity());
+            assertEquals(order, graph.topologicalOrder().subList(0, lots));
+            assertEquals(new NodeId(order.get(lots - 1).value() + 1), graph.topologicalOrder().get(lots));
+            assertEquals(stock.stream().map(RootAllocation::source).toList(), graph.allocations().stream()
+                    .limit(lots).map(MaterialAllocation::source).toList());
+
+            // 前面的种子全部静态，也不能忽略最后一批仍不确定的生产身份。
+            var lastPort = ((MaterialSource.ProducerOutput) stock.get(lots - 1).source()).outputPort();
+            nodes.set(0, producer(lastPort.nodeId(), OutputDeclaration.item(lastPort, material, 1,
+                    OutputKind.PRIMARY, 1, 1, OutputProbability.guaranteed(), true, null)));
+            var uncertain = new CraftPlanGraph(1, nodes, List.of(), inputs, List.of(), order);
+            assertThrows(IllegalArgumentException.class, () ->
+                    SelfAmplifyingTerminalGraphComposer.tryCompose(uncertain, step, List.of(output), 0));
+        }
+
+        @Test
+        void fragmentedCatalystReturnsRetainPortNumbersAndFeedTheNextStage() {
+            ItemStack seed = new ItemStack(Items.SLIME_BALL);
+            ItemStack tool = new ItemStack(Items.BUCKET);
+            var material = MaterialKey.of(tool);
+            var inputs = List.of(root(seed, DemandRole.CONSUMED, 1), root(tool, DemandRole.CATALYST, 2, 3),
+                    root(tool, DemandRole.CATALYST, 4, 5));
+            var base = new CraftPlanGraph(1, List.of(), List.of(), inputs, List.of(), List.of());
+            var outputs = List.of(TerminalOutput.item(MaterialKey.of(seed), 2, OutputKind.PRIMARY),
+                    returned(material, 2), returned(material, 1));
+            var step = new ResolutionStep(RECIPE, ModType.GENERIC, null, List.of(), List.of(), false, 3);
+            var plan = SelfAmplifyingTerminalGraphComposer.tryCompose(base, step, outputs, null);
+            assertNotNull(plan);
+            var graph = plan.graph();
+            CraftPlanValidator.validate(graph);
+            assertEquals(2, graph.nodes().size());
+            for (CraftNode node : graph.nodes()) {
+                // 删除末尾声明后复用端口 2，随后删除端口 1 留出空洞。
+                assertEquals(List.of(0, 2, 3, 4, 5), node.outputs().stream().map(o -> o.id().index()).toList());
+                var returns = node.outputs().subList(1, 5);
+                assertEquals(List.of(1, 1, 2, 2), returns.stream().map(o -> o.sourceInput().index()).toList());
+                assertEquals(List.of(2L, 3L, 4L, 5L), returns.stream().map(OutputDeclaration::quantity).toList());
+            }
+            var first = graph.nodes().get(0);
+            var second = graph.nodes().get(1);
+            assertEquals(first.outputs().subList(1, 5).stream().map(o -> new MaterialSource.ProducerOutput(o.id())).toList(),
+                    graph.allocations().stream().filter(a -> a.consumer().nodeId().equals(second.id()) && a.consumer().index() > 0)
+                            .map(MaterialAllocation::source).toList());
+        }
+
+        private static CraftNode producer(NodeId id, OutputDeclaration output) {
+            return new CraftNode(id, RECIPE, ModType.GENERIC.id(), null, 1, List.of(), List.of(), false,
+                    null, null, List.of(), List.of(output));
+        }
+
+        private static RootDemand root(ItemStack stack, DemandRole role, long... lots) {
+            var key = MaterialKey.of(stack);
+            var allocations = new ArrayList<RootAllocation>();
+            long quantity = 0;
+            for (long lot : lots) {
+                allocations.add(new RootAllocation(new MaterialSource.InitialPool(key), key, lot));
+                quantity += lot;
+            }
+            return new RootDemand(StrictNBTIngredient.of(stack), quantity, 0, stack, allocations, role);
+        }
+
+        private static TerminalOutput returned(MaterialKey material, int slot) {
+            return TerminalOutput.item(material, 1, 1, 1, OutputKind.CATALYST_RETURN,
+                    OutputProbability.guaranteed(), false, slot);
+        }
     }
 
     private static CraftPlanGraph compose(CraftPlanGraph input, ItemStack output, int operations, ModType type) {

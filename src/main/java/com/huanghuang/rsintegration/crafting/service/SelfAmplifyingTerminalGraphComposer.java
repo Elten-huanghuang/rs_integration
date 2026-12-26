@@ -29,6 +29,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
+import java.util.Map;
 
 /** 将只预备一份种子的复制终端拆成有真实产物回流边的阶段。 */
 public final class SelfAmplifyingTerminalGraphComposer {
@@ -122,8 +123,9 @@ public final class SelfAmplifyingTerminalGraphComposer {
             CraftPlanGraph stageBase = new CraftPlanGraph(base.version(), graph.nodes(), graph.allocations(),
                     stageInputs, List.of(), graph.topologicalOrder(), base.planningRevision());
             graph = TerminalGraphComposer.compose(stageBase, stage, outputs);
-            NodeId id = graph.topologicalOrder().get(graph.topologicalOrder().size() - 1);
-            CraftNode node = graph.nodesById().get(id);
+            // compose 同时把新阶段追加到 nodes 和 topologicalOrder，无需按 ID 重新建表。
+            CraftNode node = graph.nodes().get(graph.nodes().size() - 1);
+            NodeId id = node.id();
             List<OutputDeclaration> stageOutputs = new ArrayList<>(node.outputs());
             for (int i = 0; i < stageInputs.size(); i++) {
                 RootDemand input = stageInputs.get(i);
@@ -132,10 +134,11 @@ public final class SelfAmplifyingTerminalGraphComposer {
                 // 催化剂同样沿返回边交给下一阶段，不能重复承诺最初的同一份库存。
                 stageOutputs.removeIf(output -> output.kind() == OutputKind.CATALYST_RETURN
                         && port.equals(output.sourceInput()));
+                // 删除旧声明后再取最大端口号：刚删除的有可能正好是最后一个。
+                int nextIndex = stageOutputs.stream().mapToInt(output -> output.id().index())
+                        .max().orElse(-1) + 1;
                 for (RootAllocation borrowed : input.allocations()) {
-                    int nextIndex = stageOutputs.stream().mapToInt(output -> output.id().index())
-                            .max().orElse(-1) + 1;
-                    OutputPortId returned = new OutputPortId(id, nextIndex);
+                    OutputPortId returned = new OutputPortId(id, nextIndex++);
                     stageOutputs.add(OutputDeclaration.item(returned, borrowed.material(), borrowed.quantity(),
                             OutputKind.CATALYST_RETURN, borrowed.quantity(), borrowed.quantity(),
                             OutputProbability.guaranteed(), false, port));
@@ -178,10 +181,12 @@ public final class SelfAmplifyingTerminalGraphComposer {
         if (seed.tag() != null) output.setTag(seed.toStack(1).getTag().copy());
         if (!SelfAmplifyingRecipePolicy.isSelfInput(source.ingredient(), output)) return null;
         // 只有来源的精确身份已经确定时才能冻结 NBT，不能把未知的上游产物当成现货。
+        Map<NodeId, CraftNode> producers = null;
         for (RootAllocation allocation : source.allocations()) {
             if (!seed.equals(allocation.material())) return null;
             if (allocation.source() instanceof MaterialSource.ProducerOutput producer) {
-                CraftNode node = base.nodesById().get(producer.outputPort().nodeId());
+                if (producers == null) producers = base.nodesById();
+                CraftNode node = producers.get(producer.outputPort().nodeId());
                 if (node == null || node.outputs().stream().noneMatch(declared ->
                         declared.id().equals(producer.outputPort()) && !declared.dynamicIdentity())) return null;
             }
