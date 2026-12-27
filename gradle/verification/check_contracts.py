@@ -95,6 +95,9 @@ def check_ids(source, previous=None):
         for value, name in prior_active.items():
             if name in current_numbers and current_numbers[name] != value:
                 raise ValueError(f"{name} 的稳定编号从 {value} 变为 {current_numbers[name]}")
+            # 同一次变更中删除旧包再分配给新包，编号集合不变，也必须拒绝。
+            if value in active and active[value] != name:
+                raise ValueError(f"稳定编号 {value} 不得从 {name} 直接转给 {active[value]}")
         lost = (prior_active.keys() | prior_retired) - active.keys() - retired
         if lost:
             raise ValueError(f"丢失历史编号，请补退役标记：{sorted(lost)}")

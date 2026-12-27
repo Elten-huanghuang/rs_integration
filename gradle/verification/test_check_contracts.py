@@ -1,3 +1,4 @@
+import os
 import subprocess
 import sys
 import unittest
@@ -70,6 +71,13 @@ class PacketContracts(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "丢失历史编号"):
             check_ids(source(self.live), previous)
 
+    def test_replacing_a_packet_cannot_reuse_its_id_in_the_same_change(self):
+        previous = source(self.live, "public static final int OLD=3;")
+        with self.assertRaisesRegex(ValueError, "稳定编号 3.*OLD.*NEW"):
+            check_ids(source(self.live, "public static final int NEW=3;"), previous)
+        current = source(self.live, "// @retired 3", "public static final int NEW=4;")
+        self.assertEqual((2, 1), check_ids(current, previous))
+
     def test_swapping_active_numbers_is_not_a_compatible_change(self):
         old = source("public static final int A=1, B=2;")
         with self.assertRaisesRegex(ValueError, "稳定编号"):
@@ -81,7 +89,8 @@ class PacketContracts(unittest.TestCase):
                                   ("0000000000000000000000000000000000000000", "non-zero exit status")]:
             with self.subTest(base=base):
                 result = subprocess.run([sys.executable, str(entrypoint), "--base", base],
-                                        cwd=ROOT, capture_output=True, encoding="utf-8")
+                                        cwd=ROOT, capture_output=True, encoding="utf-8",
+                                        env={**os.environ, "PYTHONIOENCODING": "utf-8"})
                 self.assertNotEqual(0, result.returncode)
                 self.assertIn(diagnostic, result.stderr)
 
