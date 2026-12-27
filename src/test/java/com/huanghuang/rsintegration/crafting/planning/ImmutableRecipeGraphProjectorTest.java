@@ -11,9 +11,15 @@ import com.huanghuang.rsintegration.crafting.service.PreviewBindingCapture;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.inventory.CraftingContainer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.CraftingBookCategory;
+import net.minecraft.world.item.crafting.CustomRecipe;
 import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.item.crafting.RecipeSerializer;
+import net.minecraft.world.level.Level;
+import net.minecraft.core.RegistryAccess;
 import net.minecraftforge.common.crafting.StrictNBTIngredient;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -366,6 +372,21 @@ class ImmutableRecipeGraphProjectorTest extends BootstrapTest {
             assertTrue(assertThrows(DynamicTargetRecipeProvider.FreezeLimit.class, () -> b.runNative(() -> { b.checkpoint(); return null; })).getMessage().contains("扫描工作量"));
             assertTrue(assertThrows(DynamicTargetRecipeProvider.FreezeLimit.class, () -> b.runNative(() -> time.addAndGet(100_000_000L))).getMessage().contains("主线程耗时"));
         }
+    }
+
+    @Test void rejectsInputFreeCraftingRecipeEvenWhenResultItemIsNonEmpty() {
+        var rid = id("recraft_boat_plate");
+        var custom = new CustomRecipe(rid, CraftingBookCategory.MISC) {
+            @Override public boolean matches(CraftingContainer container, Level level) { return false; }
+            @Override public ItemStack assemble(CraftingContainer container, RegistryAccess registries) { return ItemStack.EMPTY; }
+            @Override public ItemStack getResultItem(RegistryAccess registries) { return new ItemStack(Items.STRIPPED_SPRUCE_LOG, 5); }
+            @Override public boolean canCraftInDimensions(int width, int height) { return true; }
+            @Override public RecipeSerializer<?> getSerializer() { return RecipeSerializer.SHAPELESS_RECIPE; }
+        };
+        assertNull(ImmutableRecipeGraphProjector.projectCraftingRecipe(custom, custom.getResultItem(RegistryAccess.EMPTY)));
+        assertNull(ImmutableRecipeGraphProjector.projectRecipe(
+                rid, new ItemStack(Items.STRIPPED_SPRUCE_LOG, 5), List.of(), "generic",
+                ResourceLocation.parse("minecraft:crafting")));
     }
 
     @Test void publishedDependencyGraphsAndIndexesAreReusedOnlyWithinOneGeneration() {

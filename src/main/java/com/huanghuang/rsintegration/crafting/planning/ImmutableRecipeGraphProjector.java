@@ -227,6 +227,8 @@ public final class ImmutableRecipeGraphProjector {
             }
             inputs.add(input);
         }
+        // 既无物品/流体输入又无魔法资源消耗的配方不得进入纯图，避免规划成无限免费来源。
+        if (inputs.isEmpty() && magicCosts.isEmpty()) return null;
         MaterialRef outputRef = includeOutputNbt ? material(output, output.hasTag())
                 : new MaterialRef(BuiltInRegistries.ITEM.getKey(output.getItem()), "", true);
         outputRef = RecipeOutputNbtSpecializer.freezeOutput(modTypeId, outputRef, output, specs);

@@ -17,6 +17,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.*;
+import net.minecraft.world.level.Level;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -259,6 +260,45 @@ class StableRecipeBatchTest extends BootstrapTest {
         assertEquals(StableRecipeBatch.Outcome.SUCCESS, exec(f, rid, 100, inv)); assertEquals(2, inv.size());
         assertTrue(inv.stream().anyMatch(s -> s.is(Items.STONE) && s.getCount() == 100));
         assertTrue(inv.stream().anyMatch(s -> s.is(Items.COBBLESTONE) && s.getCount() == 200));
+    }
+
+    @Test void flatExecutorRejectsInputFreeCustomRecipeWithoutDuplicatingResultItem() {
+        ResourceLocation rid = id("input_free_boat_plate");
+        var custom = new CustomRecipe(rid, CraftingBookCategory.MISC) {
+            @Override public boolean matches(CraftingContainer c, Level l) { return false; }
+            @Override public ItemStack assemble(CraftingContainer c, RegistryAccess r) { return ItemStack.EMPTY; }
+            @Override public ItemStack getResultItem(RegistryAccess r) { return new ItemStack(Items.STRIPPED_SPRUCE_LOG, 5); }
+            @Override public boolean canCraftInDimensions(int w, int h) { return true; }
+            @Override public RecipeSerializer<?> getSerializer() { return RecipeSerializer.SHAPELESS_RECIPE; }
+        };
+        var f = fixture(Map.of(rid, custom));
+        var inv = bag();
+        var res = FlatCraftExecutor.executeDetailed(step(rid, 103), f.player(), inv,
+                ctx(f, rid, rid, null, mock(FlatCraftExecutor.Host.class), Map.of()));
+        assertEquals(FlatCraftExecutor.Status.FAILURE, res.status());
+        assertEquals(CraftFailureCode.CONTRACT_INCOMPATIBLE, res.failureCode());
+        assertTrue(inv.isEmpty());
+    }
+
+    @Test void flatExecutorRejectsUnmatchedOrEmptyAssemblyWithoutResultFallback() {
+        ResourceLocation unmatchedId = id("unmatched_custom_crafting");
+        var unmatched = new ShapelessRecipe(unmatchedId, "", CraftingBookCategory.MISC,
+                new ItemStack(Items.STRIPPED_SPRUCE_LOG, 5), NonNullList.of(Ingredient.EMPTY, Ingredient.of(Items.OAK_LOG))) {
+            @Override public boolean matches(CraftingContainer c, Level l) { return false; }
+        };
+        ResourceLocation emptyAssembleId = id("empty_assemble_custom_crafting");
+        var emptyAssemble = new ShapelessRecipe(emptyAssembleId, "", CraftingBookCategory.MISC,
+                new ItemStack(Items.STRIPPED_SPRUCE_LOG, 5), NonNullList.of(Ingredient.EMPTY, Ingredient.of(Items.OAK_LOG))) {
+            @Override public ItemStack assemble(CraftingContainer c, RegistryAccess r) { return ItemStack.EMPTY; }
+        };
+        var f = fixture(Map.of(unmatchedId, unmatched, emptyAssembleId, emptyAssemble));
+        for (ResourceLocation rid : List.of(unmatchedId, emptyAssembleId)) {
+            var inv = bag(new ItemStack(Items.OAK_LOG, 1));
+            var res = FlatCraftExecutor.executeDetailed(step(rid, 1), f.player(), inv,
+                    ctx(f, rid, rid, null, mock(FlatCraftExecutor.Host.class), Map.of()));
+            assertEquals(FlatCraftExecutor.Status.FAILURE, res.status());
+            assertSingle(inv, Items.OAK_LOG, 1);
+        }
     }
 
     private static final class OptedInRecipe extends ShapelessRecipe implements StableBatchRecipe {

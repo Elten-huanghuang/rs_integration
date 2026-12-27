@@ -91,7 +91,6 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.crafting.CraftingRecipe;
-import net.minecraft.world.item.crafting.CustomRecipe;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.ShapedRecipe;
@@ -783,11 +782,9 @@ public final class CraftPlanningApplicationService {
         } else if (recipe instanceof CraftingRecipe cr) {
             List<Ingredient> raw = cr.getIngredients();
             List<IngredientSpec> extractedSpecs = CraftIngredientPlanMath.extractPlanIngredientSpecs(cr);
-            if (cr instanceof CustomRecipe
-                    && extractedSpecs.stream().allMatch(IngredientSpec::isEmpty)) {
-                // 特殊配方（CustomRecipe 及其子类）不提供 getIngredients() 数据，
-                // 例如 Farmer's Delight 的 wheat_dough_from_water。这类配方既没有可推导
-                // 的材料，也绝不能按空材料放行（否则会变成免材料合成），只能如实说明原因。
+            if (extractedSpecs.stream().allMatch(IngredientSpec::isEmpty)) {
+                // 特殊配方（CustomRecipe 或未声明静态原料的自定义 CraftingRecipe）不提供
+                // getIngredients() 数据，绝不能按空材料放行（否则会变成免材料合成）。
                 sink.error(PlanOutcome.NO_RECIPE,
                         IntegrationDiagnostic.error(IntegrationDiagnosticCode.NO_INGREDIENT_DATA,
                                 recipeId.toString()));

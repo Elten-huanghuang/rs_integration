@@ -156,6 +156,12 @@ public final class FlatCraftExecutor {
         if (context.catalystState() != null) {
             specs = bindRecordedTransitions(specs, context.catalystState().transitionInputs());
         }
+        // 工作台配方必须至少声明一项非空输入，避免空规格配方免材料刷物。
+        if (specs.stream().allMatch(IngredientSpec::isEmpty)) {
+            return new ExecutionResult(Status.FAILURE,
+                    CraftFailureCode.CONTRACT_INCOMPATIBLE,
+                    "crafting recipe has no ingredients " + stepId);
+        }
         if (targetedSpecs != null) {
             for (int execution = 0; execution < executions; execution++) {
                 var prepared = TargetedCraftExecution.prepare(
@@ -182,8 +188,8 @@ public final class FlatCraftExecutor {
                     stepId + ": " + stableBatch.detail());
         }
         for (int execution = 0; execution < executions; execution++) {
-            if (!executeCraftingOnce(recipe, specs, stepId, online, workingInventory, registryAccess, context)) {
-                return ExecutionResult.failure("ingredient reservation failed for " + stepId);
+            if (!executeCraftingOnce(recipe, specs, stepId, online, workingInventory, context)) {
+                return ExecutionResult.failure("ingredient reservation or grid match failed for " + stepId);
             }
         }
         return ExecutionResult.success();
@@ -228,7 +234,6 @@ public final class FlatCraftExecutor {
                                                ResourceLocation stepId,
                                                ServerPlayer online,
                                                List<ItemStack> workingInventory,
-                                               RegistryAccess registryAccess,
                                                Context context) {
         Map<Integer, ItemStack> modifiedSlots = new HashMap<>();
         ItemStack[] consumed = new ItemStack[Math.min(specs.size(), 9)];
@@ -257,8 +262,13 @@ public final class FlatCraftExecutor {
             return false;
         }
 
-        ItemStack result = CraftingGridOperations.assembleCraftingOutput(recipe, consumed, online);
-        if (result.isEmpty()) result = ModRecipeHandlers.tryGetResultItem(recipe, registryAccess);
+        // 必须通过真实工作台匹配并产出非空装配结果，严禁回退模板 getResultItem 凭空造物。
+        ItemStack result = CraftingGridOperations.assembleMatchingCraftingOutput(
+                recipe, consumed, online, context.level());
+        if (result.isEmpty()) {
+            modifiedSlots.forEach((index, original) -> workingInventory.set(index, original));
+            return false;
+        }
         publishOutput(result, online, workingInventory, context);
         publishRemainders(specs, consumed, CraftingGridOperations.getRecipeRemaindersBySpec(recipe, consumed),
                 workingInventory, context);

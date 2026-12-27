@@ -31,8 +31,10 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.inventory.CraftingContainer;
 import net.minecraft.world.item.*;
 import net.minecraft.world.item.crafting.*;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraftforge.common.util.LazyOptional;
 import net.minecraftforge.fluids.*;
@@ -611,6 +613,33 @@ class RecipeIndexBuildSessionTest extends BootstrapTest {
                     repeats, Runnable::run, depth, steps, search, timeoutMs, answer::complete, answer::completeExceptionally);
             return answer.get(15, TimeUnit.SECONDS);
         }
+    }
+
+    @Test void inputFreeCustomCraftingRecipeIsExcludedFromIndexAndRecursiveStickPlanning() throws Exception {
+        withServer((level, manager) -> {
+            var boatPlate = new CustomRecipe(id("recraft_boat_plate"), CraftingBookCategory.MISC) {
+                @Override public boolean matches(CraftingContainer container, Level lvl) { return false; }
+                @Override public ItemStack assemble(CraftingContainer container, RegistryAccess registries) { return ItemStack.EMPTY; }
+                @Override public ItemStack getResultItem(RegistryAccess registries) { return new ItemStack(Items.STRIPPED_SPRUCE_LOG, 5); }
+                @Override public boolean canCraftInDimensions(int width, int height) { return true; }
+                @Override public RecipeSerializer<?> getSerializer() { return RecipeSerializer.SHAPELESS_RECIPE; }
+            };
+            var planks = shapeless("spruce_planks", new ItemStack(Items.SPRUCE_PLANKS, 4), Ingredient.of(Items.STRIPPED_SPRUCE_LOG));
+            var sticks = shapeless("sticks", new ItemStack(Items.STICK, 4), Ingredient.of(Items.SPRUCE_PLANKS), Ingredient.of(Items.SPRUCE_PLANKS));
+            doReturn(List.of(boatPlate, planks, sticks)).when(manager).getRecipes();
+
+            BuildResult result = buildSession(level, new VirtualRecipeCatalogs());
+            assertFalse(result.index().containsKey(Items.STRIPPED_SPRUCE_LOG));
+            assertFalse(result.graph().recipesById().containsKey(boatPlate.getId()));
+            assertTrue(result.graph().recipesById().containsKey(planks.getId()));
+            assertTrue(result.graph().recipesById().containsKey(sticks.getId()));
+
+            // 只有 2 个去皮云杉原木时，下单 1024 根木棍绝不能借助空原料特殊配方凑齐。
+            var stock = Map.of(ImmutableRecipeGraphProjector.material(new ItemStack(Items.STRIPPED_SPRUCE_LOG), false), 2L);
+            var demand = List.of(new IngredientRef(
+                    List.of(ImmutableRecipeGraphProjector.material(new ItemStack(Items.STICK), false)), 1024L));
+            assertFalse(PureRecipePlanner.resolve(result.graph(), stock, demand, 30).feasible());
+        });
     }
 
     private static IronSpellBooksRecipe ironRecipe(String path) {

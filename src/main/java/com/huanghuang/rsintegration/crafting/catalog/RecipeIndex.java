@@ -696,6 +696,11 @@ public final class RecipeIndex {
         List<IngredientSpec> craftingSpecs = null;
         if (!result.isEmpty() && recipe instanceof CraftingRecipe crafting) {
             craftingSpecs = RecipeIngredients.extractCraftingIngredientSpecs(crafting);
+            // 未提供静态原料的特殊工作台配方不能进入索引和递归图，否则会被当成零消耗产线。
+            if (type == ModType.GENERIC && resourceNodes == null
+                    && craftingSpecs.stream().allMatch(IngredientSpec::isEmpty)) {
+                return IndexOutcome.EMPTY_RESULT;
+            }
             if (craftingSpecs.stream().anyMatch(spec -> spec.role() == DemandRole.CATALYST)) {
                 catalyst = new ReusableCatalystRoute(recipe.getId(), result, craftingSpecs);
             }

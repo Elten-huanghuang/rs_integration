@@ -275,8 +275,8 @@ public final class NativeRecipeCatalogCache {
         writeSize(buffer, nodes.size());
         for (RecipeNode node : nodes) {
             // 超出当前静态配方子集的节点必须重建，不能只保存部分语义。
-            if (node.hasInputTransitions() || node.outputNbtCopy() != null || node.boundExecutionOutput()
-                    || !node.magicCosts().isEmpty() || node.hasFluidOutputs()
+            if (node.inputs().isEmpty() || node.hasInputTransitions() || node.outputNbtCopy() != null
+                    || node.boundExecutionOutput() || !node.magicCosts().isEmpty() || node.hasFluidOutputs()
                     || node.dynamicIdentityTargetable() || node.guaranteedOutputs().size() != 1) return false;
             writeMaterial(buffer, node.output());
             buffer.writeVarLong(node.outputCount());
@@ -318,6 +318,7 @@ public final class NativeRecipeCatalogCache {
             String mod = buffer.readUtf();
             ResourceLocation type = buffer.readResourceLocation();
             int inputCount = readSize(buffer);
+            if (inputCount <= 0) throw new IllegalArgumentException("配方缓存节点缺少输入");
             List<IngredientRef> inputs = new ArrayList<>(inputCount);
             for (int j = 0; j < inputCount; j++) {
                 long count = buffer.readVarLong();

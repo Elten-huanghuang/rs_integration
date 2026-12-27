@@ -60,6 +60,19 @@ public final class CraftingGridOperations {
                 ? recipe.assemble(container, level.registryAccess()) : ItemStack.EMPTY;
     }
 
+    /** 带玩家上下文验证工作台匹配并组装，禁止在匹配或阶段校验失败时返回产物。 */
+    public static ItemStack assembleMatchingCraftingOutput(CraftingRecipe recipe,
+                                                           ItemStack[] consumed,
+                                                           @Nullable ServerPlayer player,
+                                                           Level level) {
+        if (!KubeJsCraftingSemantics.hasRequiredStage(recipe, player)) return ItemStack.EMPTY;
+        AbstractContainerMenu menu = player != null && player.inventoryMenu != null
+                ? player.inventoryMenu : dummyMenu();
+        var container = buildContainer(recipe, consumed, menu);
+        return recipe.matches(container, level)
+                ? recipe.assemble(container, level.registryAccess()) : ItemStack.EMPTY;
+    }
+
     private static AbstractContainerMenu dummyMenu() {
         return new AbstractContainerMenu(null, -1) {
             @Override public ItemStack quickMoveStack(Player p, int i) { return ItemStack.EMPTY; }
