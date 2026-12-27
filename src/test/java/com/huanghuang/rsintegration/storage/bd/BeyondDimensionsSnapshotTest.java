@@ -126,6 +126,31 @@ class BeyondDimensionsSnapshotTest extends BootstrapTest {
     }
 
     @Test
+    void nativePayloadLookupUsesFirstValidAliasInEachFreshSnapshot() throws Exception {
+        ItemStack bare = new ItemStack(Items.REDSTONE_BLOCK);
+        ItemStack tagged = bare.copy();
+        tagged.setTag(new CompoundTag());
+        ItemStack invalid = bare.copy();
+        invalid.getOrCreateTag().putDouble("invalid", Double.NaN);
+        var request = BeyondDimensionsItemKeys.fromStack(BACKEND, bare);
+        List<ItemStack> skipped = new ArrayList<>();
+
+        var first = BeyondDimensionsSession.readItemSnapshot(BACKEND,
+                List.of(entry(invalid, 5), entry(bare, 0), entry(tagged, 17), entry(bare, 2)),
+                Set.of(Items.REDSTONE_BLOCK), (stack, failure) -> skipped.add(stack));
+        assertEquals(19, first.countExact(request));
+        assertTrue(first.storedKeyOrRequested(request).backendPayload().contains("tag"));
+        assertEquals(1, skipped.size());
+
+        var changed = BeyondDimensionsSession.readItemSnapshot(BACKEND,
+                List.of(entry(bare, 2), entry(tagged, 17)), Set.of(Items.REDSTONE_BLOCK),
+                (stack, failure) -> fail(failure));
+        assertEquals(19, changed.countExact(request));
+        assertFalse(changed.storedKeyOrRequested(request).backendPayload().contains("tag"));
+        assertTrue(first.storedKeyOrRequested(request).backendPayload().contains("tag"));
+    }
+
+    @Test
     void filteredMatchingEqualsFullSnapshotForOrdinaryStrictAndPartialIngredients() throws Exception {
         ItemStack first = new ItemStack(Items.IRON_INGOT);
         first.getOrCreateTag().putString("variant", "first");

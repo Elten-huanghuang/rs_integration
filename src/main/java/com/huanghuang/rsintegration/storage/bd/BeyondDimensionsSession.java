@@ -350,7 +350,7 @@ public final class BeyondDimensionsSession implements StorageSession {
             nativeStorage = storage();
             StorageItemKey storedKey = snapshotForExtraction(player,
                     Set.of(BuiltInRegistries.ITEM.get(key.itemType()))).snapshot()
-                    .map(snapshot -> storedPayloadKey(snapshot, key))
+                    .map(snapshot -> snapshot.storedKeyOrRequested(key))
                     .orElse(key);
             ItemStack template = ItemStack.of(storedKey.backendPayload());
             nativeKey = FluidTokenItem.isToken(template)
@@ -671,14 +671,6 @@ public final class BeyondDimensionsSession implements StorageSession {
             remaining -= count;
         }
         return stacks;
-    }
-
-    static StorageItemKey storedPayloadKey(StorageSnapshot snapshot, StorageItemKey requested) {
-        for (StoredItem item : snapshot.items()) {
-            StorageItemKey candidate = item.key();
-            if (requested.equals(candidate)) return candidate;
-        }
-        return requested;
     }
 
     private static StorageSnapshotResult snapshotFailure(StoragePermissionResult permission) {
