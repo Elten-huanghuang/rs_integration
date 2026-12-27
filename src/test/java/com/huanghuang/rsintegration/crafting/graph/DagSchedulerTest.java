@@ -6,6 +6,7 @@ import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
+import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -151,6 +152,72 @@ class DagSchedulerTest extends BootstrapTest {
     }
 
     @Test
+    void neitherMaterialRefreshCanBypassPhysicalRunOrder() {
+        NodeId previous = new NodeId(0);
+        NodeId consumer = new NodeId(2);
+        DagScheduler scheduler = new DagScheduler(forkJoinGraph(true));
+        scheduler.claimReady(2);
+
+        scheduler.refreshBlocked(consumer::equals);
+        assertEquals(DagScheduler.NodeState.BLOCKED, scheduler.state(consumer));
+        BitSet candidates = new BitSet();
+        candidates.set(2);
+        scheduler.refreshBlocked(candidates, consumer::equals);
+        assertEquals(DagScheduler.NodeState.BLOCKED, scheduler.state(consumer));
+
+        // Without a material gate, completing the previous run alone proves nothing about the other input.
+        scheduler.succeed(previous);
+        assertEquals(DagScheduler.NodeState.BLOCKED, scheduler.state(consumer));
+        scheduler.refreshBlocked(candidates, consumer::equals);
+        assertEquals(List.of(consumer), scheduler.claimReady(1));
+    }
+
+    @Test
+    void finishingPhysicalPredecessorRechecksAlreadyPublishedMaterials() {
+        NodeId previous = new NodeId(0);
+        NodeId otherProducer = new NodeId(1);
+        NodeId consumer = new NodeId(2);
+        DagScheduler scheduler = new DagScheduler(forkJoinGraph(true), ignored -> {}, consumer::equals);
+        scheduler.claimReady(2);
+
+        // Materials are reservable before the other producer terminates. No new publication follows.
+        scheduler.succeed(previous);
+
+        assertEquals(List.of(consumer), scheduler.claimReady(1));
+        assertEquals(DagScheduler.NodeState.RUNNING, scheduler.state(otherProducer));
+    }
+
+    @Test
+    void physicalCompletionDoesNotAssumeUnpublishedInputsAreReady() {
+        NodeId consumer = new NodeId(2);
+        DagScheduler scheduler = new DagScheduler(forkJoinGraph(true));
+        scheduler.claimReady(2);
+
+        scheduler.succeed(new NodeId(0), ignored -> false);
+        assertEquals(DagScheduler.NodeState.BLOCKED, scheduler.state(consumer));
+        scheduler.refreshBlocked(consumer::equals);
+        assertEquals(List.of(consumer), scheduler.claimReady(1));
+    }
+
+    @Test
+    void retryOfStreamingConsumerStillWaitsForSupplementalRoot() {
+        NodeId consumer = new NodeId(2);
+        DagScheduler scheduler = new DagScheduler(forkJoinGraph(true), ignored -> {}, consumer::equals);
+        scheduler.claimReady(2);
+        scheduler.succeed(new NodeId(0));
+        scheduler.claim(consumer);
+
+        scheduler.appendForRetry(consumer, SupplementalGraph.relocate(forkJoinGraph(), 3));
+        scheduler.releaseClaim(consumer);
+        scheduler.refreshBlocked(consumer::equals);
+        assertEquals(DagScheduler.NodeState.BLOCKED, scheduler.state(consumer));
+        scheduler.claimReady(2).forEach(scheduler::succeed);
+        scheduler.claimReady(1).forEach(scheduler::succeed);
+        assertEquals(List.of(consumer), scheduler.claimReady(1));
+        assertEquals(DagScheduler.NodeState.RUNNING, scheduler.state(new NodeId(1)));
+    }
+
+    @Test
     void notifiesWhenBlockedNodesBecomeReadyThroughMaterialsOrDependencies() {
         CraftPlanGraph graph = forkJoinGraph();
         List<NodeId> materialTransitions = new ArrayList<>();
@@ -240,6 +307,10 @@ class DagSchedulerTest extends BootstrapTest {
     }
 
     private static CraftPlanGraph forkJoinGraph() {
+        return forkJoinGraph(false);
+    }
+
+    private static CraftPlanGraph forkJoinGraph(boolean physicalOrder) {
         NodeId leftId = new NodeId(0);
         NodeId rightId = new NodeId(1);
         NodeId joinId = new NodeId(2);
@@ -262,6 +333,14 @@ class DagSchedulerTest extends BootstrapTest {
                         new InputDemand(joinRight, Ingredient.of(Items.GOLD_INGOT), 1,
                                 DemandRole.CONSUMED, new ItemStack(Items.GOLD_INGOT))),
                 List.of(OutputDeclaration.item(joinOutput, result, 1, OutputKind.PRIMARY)));
+
+        if (physicalOrder) {
+            record MachineState() implements CraftNode.MachineState {}
+            var target = new CraftNode.MachineTarget(new ResourceLocation("minecraft", "overworld"),
+                    BlockPos.ZERO, new MachineState());
+            left = left.withPhysicalRun(new CraftNode.PhysicalRun(target, null));
+            join = join.withPhysicalRun(new CraftNode.PhysicalRun(target, leftId));
+        }
 
         return new CraftPlanGraph(1, List.of(left, right, join), List.of(
                 new MaterialAllocation(new AllocationId(0), joinLeft,

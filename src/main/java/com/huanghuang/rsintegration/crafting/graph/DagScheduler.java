@@ -33,7 +33,9 @@ public final class DagScheduler {
     private final Map<NodeId, Set<NodeId>> retryDependencies = new HashMap<>();
     private final Consumer<NodeId> nodeBecameReady;
     private final Map<NodeId, NodeState> states = new HashMap<>();
-    private final Map<NodeId, Set<NodeId>> dependencies = new HashMap<>();
+    private final Map<NodeId, Set<NodeId>> materialProducers = new HashMap<>();
+    private final Map<NodeId, NodeId> previousPhysicalRun = new HashMap<>();
+    private final Predicate<NodeId> publishedMaterialsReady;
     private final Map<NodeId, Set<NodeId>> dependents = new HashMap<>();
     private final LinkedHashSet<NodeId> ready = new LinkedHashSet<>();
     private long succeededCount;
@@ -53,7 +55,14 @@ public final class DagScheduler {
 
     /** 节点首次从 BLOCKED 转为 READY 时调用监听器。 */
     public DagScheduler(CraftPlanGraph graph, Consumer<NodeId> nodeBecameReady) {
+        this(graph, nodeBecameReady, ignored -> false);
+    }
+
+    /** 硬前驱完成时可复查已发布的材料，无须等待下一次库存变化。 */
+    public DagScheduler(CraftPlanGraph graph, Consumer<NodeId> nodeBecameReady,
+                        Predicate<NodeId> publishedMaterialsReady) {
         this.nodeBecameReady = Objects.requireNonNull(nodeBecameReady, "nodeBecameReady");
+        this.publishedMaterialsReady = Objects.requireNonNull(publishedMaterialsReady, "publishedMaterialsReady");
         CraftPlanValidator.validate(graph);
         register(graph);
     }
@@ -96,13 +105,13 @@ public final class DagScheduler {
         // 校验已经确认所有端口均有效。先按消费者归并重复的材料边，再按拓扑顺序登记反向边。
         for (MaterialAllocation allocation : graph.allocations()) {
             if (allocation.source() instanceof MaterialSource.ProducerOutput source) {
-                dependencies.computeIfAbsent(allocation.consumer().nodeId(), ignored -> new HashSet<>())
+                materialProducers.computeIfAbsent(allocation.consumer().nodeId(), ignored -> new HashSet<>())
                         .add(source.outputPort().nodeId());
             }
         }
         for (CraftNode node : graph.nodes()) {
             if (node.physicalRun() != null && node.physicalRun().previous() != null) {
-                dependencies.computeIfAbsent(node.id(), ignored -> new HashSet<>()).add(node.physicalRun().previous());
+                previousPhysicalRun.put(node.id(), node.physicalRun().previous());
             }
         }
         int basePos = order.size();
@@ -112,13 +121,17 @@ public final class DagScheduler {
         }
         int pos = basePos;
         for (NodeId nodeId : graph.topologicalOrder()) {
-            Set<NodeId> nodeDependencies = dependencies.getOrDefault(nodeId, Set.of());
-            NodeState initial = nodeDependencies.isEmpty() ? NodeState.READY : NodeState.BLOCKED;
+            Set<NodeId> producers = materialProducers.getOrDefault(nodeId, Set.of());
+            NodeId previous = previousPhysicalRun.get(nodeId);
+            NodeState initial = producers.isEmpty() && previous == null ? NodeState.READY : NodeState.BLOCKED;
             orderPositions.put(nodeId, pos);
             stateByPos[pos++] = initial;
             states.put(nodeId, initial);
-            if (nodeDependencies.isEmpty()) ready.add(nodeId);
-            for (NodeId dependency : nodeDependencies) {
+            if (initial == NodeState.READY) ready.add(nodeId);
+            if (previous != null) {
+                dependents.computeIfAbsent(previous, ignored -> new LinkedHashSet<>()).add(nodeId);
+            }
+            for (NodeId dependency : producers) {
                 dependents.computeIfAbsent(dependency, ignored -> new LinkedHashSet<>()).add(nodeId);
             }
         }
@@ -194,12 +207,16 @@ public final class DagScheduler {
     }
 
     public void succeed(NodeId nodeId) {
-        succeed(nodeId, ignored -> true);
+        complete(nodeId, ignored -> true, publishedMaterialsReady);
     }
 
     /** Complete a node and unlock only dependents whose material gate is ready. */
     public void succeed(NodeId nodeId, Predicate<NodeId> readiness) {
         Objects.requireNonNull(readiness, "readiness");
+        complete(nodeId, readiness, readiness);
+    }
+
+    private void complete(NodeId nodeId, Predicate<NodeId> completionGate, Predicate<NodeId> streamingGate) {
         requireState(nodeId, NodeState.RUNNING);
         setState(nodeId, NodeState.SUCCEEDED);
         succeededCount++;
@@ -208,19 +225,16 @@ public final class DagScheduler {
         if (deps == null || deps.isEmpty()) return;
         for (NodeId dependent : deps) {
             if (states.get(dependent) != NodeState.BLOCKED) continue;
-            boolean allSucceeded = true;
-            Set<NodeId> reqs = dependencies.get(dependent);
-            if (reqs != null) {
-                for (NodeId dependency : reqs) {
-                    if (states.get(dependency) != NodeState.SUCCEEDED) {
-                        allSucceeded = false;
-                        break;
-                    }
+            if (!hardDependenciesMet(dependent)) continue;
+            Predicate<NodeId> materialGate = completionGate;
+            if (!materialProducersSucceeded(dependent)) {
+                // 补料或前炉结束可能是最后一次通知：已发布的材料不需要等普通生产者收尾。
+                if (!nodeId.equals(previousPhysicalRun.get(dependent)) && !retryDependencies.containsKey(dependent)) {
+                    continue;
                 }
+                materialGate = streamingGate;
             }
-            if (allSucceeded && retryDependenciesMet(dependent) && readiness.test(dependent)) {
-                markReady(dependent);
-            }
+            if (materialGate.test(dependent)) markReady(dependent);
         }
     }
 
@@ -232,7 +246,7 @@ public final class DagScheduler {
         for (int i = 0; i < n; i++) {
             if (stateByPos[i] != NodeState.BLOCKED) continue;
             NodeId nodeId = order.get(i);
-            if (retryDependenciesMet(nodeId) && readiness.test(nodeId)) {
+            if (hardDependenciesMet(nodeId) && readiness.test(nodeId)) {
                 markReady(nodeId);
             }
         }
@@ -250,7 +264,7 @@ public final class DagScheduler {
              index = candidates.nextSetBit(index + 1)) {
             if (stateByPos[index] != NodeState.BLOCKED) continue;
             NodeId nodeId = order.get(index);
-            if (retryDependenciesMet(nodeId) && readiness.test(nodeId)) {
+            if (hardDependenciesMet(nodeId) && readiness.test(nodeId)) {
                 markReady(nodeId);
             }
         }
@@ -261,6 +275,19 @@ public final class DagScheduler {
         setState(nodeId, NodeState.READY);
         ready.add(nodeId);
         nodeBecameReady.accept(nodeId);
+    }
+
+    private boolean materialProducersSucceeded(NodeId nodeId) {
+        for (NodeId producer : materialProducers.getOrDefault(nodeId, Set.of())) {
+            if (states.get(producer) != NodeState.SUCCEEDED) return false;
+        }
+        return true;
+    }
+
+    private boolean hardDependenciesMet(NodeId nodeId) {
+        NodeId previous = previousPhysicalRun.get(nodeId);
+        return (previous == null || states.get(previous) == NodeState.SUCCEEDED)
+                && retryDependenciesMet(nodeId);
     }
 
     private boolean retryDependenciesMet(NodeId nodeId) {

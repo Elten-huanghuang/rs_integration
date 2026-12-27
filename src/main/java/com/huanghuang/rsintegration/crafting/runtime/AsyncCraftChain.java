@@ -620,7 +620,7 @@ public final class AsyncCraftChain {
         catch (Exception e) { globalTimeoutSeconds = 900; }
         this.graphProgressWatchdog = new ProgressWatchdog(
                 Math.max(1, globalTimeoutSeconds) * 20);
-        this.graphScheduler = new DagScheduler(graph, graphMaterialWakeIndex::unsubscribe);
+        this.graphScheduler = new DagScheduler(graph, graphMaterialWakeIndex::unsubscribe, graphMaterialReadiness);
         this.graphMaterials = new MaterialBroker();
         this.graphAdmissions = new NodeAdmissionCoordinator(graphScheduler, graphMaterials);
         initialiseGraphMaterialFlow(graph);
