@@ -14,15 +14,8 @@ import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import com.huanghuang.rsintegration.feature.resonance.api.ResonanceStackRules;
-import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
 
 public class ResonanceBackpackContainer extends AbstractContainerMenu implements ResonanceStorageMenu {
-    /** 仅在确认 Refined Storage 存在后调用，避免无 RS 环境触发 RSIntegrationNetwork 类加载。 */
-    public static void registerAuthenticatedMenuCheck() {
-        RSIntegrationNetwork.registerAuthenticatedMenuCheck(
-                menu -> menu instanceof ResonanceBackpackContainer backpack && backpack.usesBackend("refinedstorage"));
-    }
-
     static final int DISK_SLOTS = 36;
     private static final int DISK_ROWS = 4;
     private static final int INV_SLOTS = 36;
@@ -54,6 +47,11 @@ public class ResonanceBackpackContainer extends AbstractContainerMenu implements
 
     public boolean usesBackend(String backendId) {
         return disk != null && disk.backendId().equals(backendId);
+    }
+
+    /** 背包只证明正在展示这块磁盘，不授权整个网络，也不向外暴露磁盘。 */
+    public boolean displaysDisk(ResonanceStorageView candidate) {
+        return candidate != null && disk == candidate;
     }
 
     private void layoutSlots(Inventory playerInv, boolean serverSide) {

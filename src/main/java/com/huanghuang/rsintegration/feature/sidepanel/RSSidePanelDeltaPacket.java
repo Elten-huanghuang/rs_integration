@@ -27,6 +27,7 @@ public final class RSSidePanelDeltaPacket {
 
     /** 与全量快照一样限制增量批次大小。 */
     public static final int MAX_ENTRIES = 120;
+    private static final int REMOVE = 0, FULL = 1, QUANTITY = 2;
     /** 批次中的单条增量。 */
     public static final class Entry {
         public final UUID stackId;
@@ -34,9 +35,15 @@ public final class RSSidePanelDeltaPacket {
         public final long timestamp;
         public final boolean craftable;
         public final long operationId;
-        private final ItemStack identityStack;
-        // 同一条目可发给多个订阅者，编码结果仅随本次增量存活，不维护全局缓存。
-        private volatile byte[] encoded;
+        private final int count;
+        private final int kind;
+        public int count() { return count; }
+        public boolean quantityOnly() { return kind == QUANTITY; }
+
+        public static Entry quantity(UUID id, int count, long time, boolean craft, long operation) {
+            if (count <= 0) throw new IllegalArgumentException("数量更新必须为正");
+            return new Entry(id, ItemStack.EMPTY, count, time, craft, operation, QUANTITY);
+        }
         public Entry(UUID stackId, ItemStack stack, long timestamp, boolean craftable) {
             this(stackId, stack, timestamp, craftable, 0L);
         }
@@ -47,46 +54,91 @@ public final class RSSidePanelDeltaPacket {
 
         Entry(UUID stackId, ItemStack stack, int count, long timestamp,
               boolean craftable, long operationId) {
+            this(stackId, stack, count, timestamp, craftable, operationId,
+                    count > 0 && stack != null && !stack.isEmpty() ? FULL : REMOVE);
+        }
+
+        private Entry(UUID stackId, ItemStack stack, int count, long timestamp,
+                      boolean craftable, long operationId, int kind) {
+            this(stackId, stack, count, timestamp, craftable, operationId, kind, false);
+        }
+
+        private Entry(UUID stackId, ItemStack stack, int count, long timestamp, boolean craftable,
+                      long operationId, int kind, boolean shareTemplate) {
             this.stackId = stackId;
-            // 仅在数量归零时额外保留 count=1 的物品身份，正数量条目直接复用 stack，避免构造期双份深拷贝 NBT。
-            if (count <= 0 || stack == null || stack.isEmpty()) {
-                this.stack = ItemStack.EMPTY;
-                this.identityStack = (stack == null || stack.isEmpty())
-                        ? ItemStack.EMPTY : stack.copyWithCount(1);
-            } else {
-                this.stack = stack.copyWithCount(count);
-                this.identityStack = null;
-            }
+            this.kind = kind;
+            this.count = kind == REMOVE ? 0 : count;
+            this.stack = kind == FULL ? (shareTemplate ? stack : stack.copyWithCount(count)) : ItemStack.EMPTY;
             this.timestamp = timestamp;
             this.craftable = craftable;
             this.operationId = operationId;
         }
 
-        private byte[] encoded() {
-            byte[] result = encoded;
-            if (result != null) return result;
-            synchronized (this) {
-                if (encoded != null) return encoded;
-                FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
-                try {
-                    ItemStack wireIdentity = identityStack != null
-                            ? identityStack
-                            : (stack.getCount() == 1 ? stack : stack.copyWithCount(1));
-                    buffer.writeUUID(stackId);
-                    buffer.writeItem(wireIdentity);
-                    buffer.writeVarInt(stack.getCount());
-                    buffer.writeVarLong(timestamp);
-                    buffer.writeBoolean(craftable);
-                    buffer.writeVarLong(operationId);
-                    result = new byte[buffer.readableBytes()];
-                    buffer.readBytes(result);
-                    encoded = result;
-                    return result;
-                } finally {
-                    buffer.release();
+        private int size = -1;
+
+        // 原生读取预算依赖标签结构，不等于序列化长度；每个新身份仅校验一次，数量变化复用。
+        int wireSize() {
+            if (size >= 0) return size;
+            var tmp = new FriendlyByteBuf(Unpooled.buffer(256, SidePanelWireLimits.MAX_ROW_BYTES));
+            try {
+                write(tmp);
+                int length = tmp.readableBytes();
+                if (kind == FULL) {
+                    tmp.skipBytes(16 + 1); // UUID 与种类之后是完整 Forge ItemStack。
+                    if (tmp.readItem().isEmpty()) return size = Integer.MAX_VALUE;
                 }
-            }
+                return size = length;
+            } catch (RuntimeException invalid) {
+                return size = Integer.MAX_VALUE;
+            } finally { tmp.release(); }
         }
+
+        /** 同一原生身份只改绝对数量或标记；不为一次计数复制整个 NBT。 */
+        Entry withMetadata(int nextCount, long time, boolean craft) {
+            var result = new Entry(stackId, stack, nextCount, time, craft, 0, FULL, true);
+            result.reuseIdentitySize(this);
+            return result;
+        }
+
+        ItemStack snapshotStack() {
+            return stack.getCount() == count ? stack : stack.copyWithCount(count);
+        }
+
+        private void reuseIdentitySize(Entry previous) {
+            if (previous.size <= 0 || previous.size > SidePanelWireLimits.MAX_ROW_BYTES) return;
+            size = previous.size + FriendlyByteBuf.getVarIntSize(count) - FriendlyByteBuf.getVarIntSize(previous.count)
+                    + varLongBytes(timestamp) - varLongBytes(previous.timestamp)
+                    + varLongBytes(operationId) - varLongBytes(previous.operationId);
+        }
+
+        private static int varLongBytes(long value) {
+            int n = 1;
+            while ((value & ~127L) != 0) { value >>>= 7; n++; }
+            return n;
+        }
+
+        private void write(FriendlyByteBuf buffer) {
+            buffer.writeUUID(stackId);
+            buffer.writeByte(kind);
+            if (kind != REMOVE) {
+                if (kind == FULL) buffer.writeItem(stack.getCount() == 1 ? stack : stack.copyWithCount(1));
+                buffer.writeVarInt(count);
+                buffer.writeVarLong(timestamp);
+                buffer.writeBoolean(craftable);
+            }
+            buffer.writeVarLong(operationId);
+        }
+
+        byte[] uncachedBytes() {
+            var buffer = new FriendlyByteBuf(Unpooled.buffer(256, SidePanelWireLimits.MAX_ROW_BYTES));
+            try {
+                write(buffer);
+                byte[] data = new byte[buffer.readableBytes()];
+                buffer.readBytes(data);
+                return data;
+            } finally { buffer.release(); }
+        }
+
     }
 
     public final List<Entry> entries;
@@ -120,7 +172,8 @@ public final class RSSidePanelDeltaPacket {
         }
         buf.writeVarInt(entries.size());
         for (Entry e : entries) {
-            buf.writeBytes(e.encoded());
+            if (e.kind == FULL) SidePanelWireCache.write(e, buf, e::write);
+            else e.write(buf);
         }
     }
 
@@ -130,16 +183,19 @@ public final class RSSidePanelDeltaPacket {
             throw new DecoderException("side-panel delta entry count out of bounds: " + count);
         }
         List<Entry> entries = new ArrayList<>(count);
-        for (int i = 0; i < count; i++) {
-            UUID id = buf.readUUID();
-            ItemStack stack = buf.readItem();
-            int realCount = buf.readVarInt();
-            long timestamp = buf.readVarLong();
-            boolean craftable = buf.readBoolean();
-            long operationId = buf.isReadable() ? buf.readVarLong() : 0L;
-            entries.add(new Entry(id, stack, realCount, timestamp, craftable, operationId));
-        }
+        for (int i = 0; i < count; i++) entries.add(decodeRow(buf));
         return new RSSidePanelDeltaPacket(entries);
+    }
+
+    public static Entry decodeRow(FriendlyByteBuf buf) {
+        UUID id = buf.readUUID();
+        int kind = buf.readUnsignedByte();
+        if (kind == REMOVE) return new Entry(id, ItemStack.EMPTY, 0, 0L, false, buf.readVarLong(), REMOVE);
+        if (kind != FULL && kind != QUANTITY) throw new DecoderException("unknown side-panel delta kind");
+        ItemStack stack = kind == FULL ? buf.readItem() : ItemStack.EMPTY;
+        int count = buf.readVarInt();
+        if (count <= 0 || (kind == FULL && stack.isEmpty())) throw new DecoderException("invalid positive side-panel delta");
+        return new Entry(id, stack, count, buf.readVarLong(), buf.readBoolean(), buf.readVarLong(), kind);
     }
 
     @SuppressWarnings("resource")

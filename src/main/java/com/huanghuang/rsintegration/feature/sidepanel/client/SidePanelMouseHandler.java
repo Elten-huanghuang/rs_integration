@@ -3,15 +3,15 @@ package com.huanghuang.rsintegration.feature.sidepanel.client;
 import com.huanghuang.rsintegration.client.input.GuiNavStack;
 import com.huanghuang.rsintegration.client.ui.UiRect;
 import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelClickPacket;
-import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelRequestPacket;
 import com.huanghuang.rsintegration.feature.sidepanel.model.PanelStack;
 import com.huanghuang.rsintegration.machine.client.data.BindingCache;
 import com.huanghuang.rsintegration.network.machine.OpenBoundMachineGuiPacket;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
+import com.huanghuang.rsintegration.util.RsiChatNotifier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.world.item.ItemStack;
-import net.minecraftforge.client.event.InputEvent;
 import net.minecraftforge.client.event.ScreenEvent;
 import org.lwjgl.glfw.GLFW;
 
@@ -28,169 +28,116 @@ public final class SidePanelMouseHandler {
     public static void onScreenMousePressed(ScreenEvent.MouseButtonPressed.Pre event) {
         var mc = Minecraft.getInstance();
         if (!SidePanelState.panelVisible || mc.player == null) return;
-        if (mc.screen != null && SidePanelState.RS_SCREEN_CLASSES.contains(mc.screen.getClass().getName())) return;
-
         double mx = event.getMouseX(), my = event.getMouseY();
         int btn = event.getButton();
-
-        if (SidePanelState.panelHidden) {
-            UiRect collapsed = new UiRect(SidePanelState.panelX, SidePanelState.panelY,
-                    SidePanelState.GRID_W, SidePanelLayout.TITLE_H);
-            if (collapsed.contains(mx, my)) {
-                if (btn == GLFW.GLFW_MOUSE_BUTTON_LEFT) beginPanelMove(mx, my);
-                else if (btn == GLFW.GLFW_MOUSE_BUTTON_RIGHT) expandPanel();
-                event.setCanceled(true);
-            }
+        if (!SidePanelState.anyPanelContains(mx, my)) {
+            SearchController.onSearchBlur();
             return;
         }
-
-        if (!SidePanelState.anyPanelContains(mx, my)) return;
+        SidePanelState.captureButton(btn);
         event.setCanceled(true);
-
-        // 搜索框
+        if (btn != GLFW.GLFW_MOUSE_BUTTON_LEFT && btn != GLFW.GLFW_MOUSE_BUTTON_RIGHT) return;
+        if (SidePanelState.panelHidden) {
+            if (btn == GLFW.GLFW_MOUSE_BUTTON_LEFT) beginPanelMove(mx, my);
+            else expandPanel();
+            return;
+        }
         if (SidePanelState.searchBarContains(mx, my)) {
             if (!SearchController.searchFocused) SearchController.searchChangedSinceBlur = false;
             SearchController.searchFocused = true;
+            var widget = SearchController.ensureWidget(mc);
+            widget.setFocused(true);
             if (btn == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
-                SearchController.searchWidget.setValue("");
-                SidePanelState.searchText = "";
-            } else {
-                SearchController.searchWidget.mouseClicked(mx, my, btn);
-            }
+                widget.setValue("");
+                SearchController.pushJeiFilter();
+            } else widget.mouseClicked(mx, my, btn);
             return;
         }
-
+        SearchController.onSearchBlur();
         for (int i = 0; i < 3; i++) {
-            if (SidePanelLayout.filter(SidePanelState.panelX, SidePanelState.panelY, i).contains(mx, my)) {
+            if (SidePanelState.grid().filter(SidePanelState.panelX, SidePanelState.panelY, i).contains(mx, my)) {
                 if (btn == GLFW.GLFW_MOUSE_BUTTON_LEFT && SidePanelState.viewType != i) {
                     SidePanelState.viewType = i;
                     SidePanelState.scrollRow = 0;
                     SidePanelState.savePanelPreferences();
                 }
-                SearchController.onSearchBlur();
                 return;
             }
         }
-
-        // 折叠按钮
-        UiRect fold = new UiRect(SidePanelState.panelX + SidePanelState.panelWidth() - 16,
-                SidePanelState.panelY + 2, 14, 14);
-        if (fold.contains(mx, my)) {
-            SidePanelState.panelHidden = true;
-            SidePanelState.savePosition();
-            SearchController.onSearchBlur();
-            RSSidePanelRequestPacket.sendCloseRequest();
-            return;
-        }
-
-        // 标题栏拖动
-        if (btn == GLFW.GLFW_MOUSE_BUTTON_LEFT && SidePanelState.headerContains(mx, my)) {
-            beginPanelMove(mx, my);
-            SearchController.onSearchBlur();
-            return;
-        }
-
-        // 侧按钮
         if (btn == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
-            int i = SidePanelInputHandler.sideButtonIndex(mx, my, SidePanelState.panelX, SidePanelState.panelY);
-            if (i >= 0) {
-                handleSideButtonClick(i);
-                SearchController.onSearchBlur();
+            UiRect fold = new UiRect(SidePanelState.panelX + SidePanelState.panelWidth() - 16,
+                    SidePanelState.panelY + 2, 14, 14);
+            if (fold.contains(mx, my)) {
+                SidePanelState.panelHidden = true;
+                SidePanelState.savePosition();
+                SyncHandler.setViewActive(false);
                 return;
             }
+            if (SidePanelState.headerContains(mx, my)) { beginPanelMove(mx, my); return; }
+            int i = SidePanelInputHandler.sideButtonIndex(mx, my, SidePanelState.panelX, SidePanelState.panelY);
+            if (i >= 0) { handleSideButtonClick(i); return; }
         }
-
-        SearchController.onSearchBlur();
         if (!SidePanelState.dataModel.networkAvailable()) return;
-
-        // 滚动条
-        UiRect scrollbar = new UiRect(SidePanelState.panelX + SidePanelState.SCROLLBAR_X,
-                SidePanelState.panelY + SidePanelState.HEADER_H, 12,
-                SidePanelState.visibleRows * SidePanelState.SLOT_SIZE);
-        if (SidePanelState.needsScrollbar() && scrollbar.contains(mx, my)) {
-            SidePanelState.scrolling = true;
-            SidePanelState.updateScrollFromMouse(my);
+        UiRect track = SidePanelState.grid().scrollTrack(SidePanelState.panelX, SidePanelState.panelY, SidePanelState.visibleRows);
+        if (btn == GLFW.GLFW_MOUSE_BUTTON_LEFT && track.contains(mx, my)) {
+            SidePanelState.beginScroll(track, mx, my);
             return;
         }
-
-        // 网格槽位
         UiRect grid = gridRect();
         if (!grid.contains(mx, my)) return;
+        long generation = SyncHandler.appliedGeneration();
+        if (generation <= 0) return;
         int col = ((int) mx - grid.x()) / SidePanelState.SLOT_SIZE;
         int row = ((int) my - grid.y()) / SidePanelState.SLOT_SIZE;
-
-        // Ctrl+拖拽多选
-        if (Screen.hasControlDown() && (btn == GLFW.GLFW_MOUSE_BUTTON_LEFT || btn == GLFW.GLFW_MOUSE_BUTTON_RIGHT)) {
-            PanelStack ps = slotAt(col, row);
-            if (ps != null && !ps.zeroed && !ps.getStack().isEmpty()) {
-                SidePanelState.gridDragging = true;
-                SidePanelState.gridDragButton = btn;
-                SidePanelState.gridDragKeys.clear();
-                SidePanelState.gridDragCrossedSlots = false;
-                SidePanelState.gridDragKeys.add(ps.getId());
-                return;
-            }
+        ItemStack carried = mc.player.containerMenu.getCarried();
+        if (!carried.isEmpty()) {
+            handleInsert(carried, btn, generation);
+            return;
         }
-
-        // 点击 GUI 小图标打开绑定机器
-        if (btn == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
-            UiRect guiIcon = SidePanelLayout.machineIcon(grid.x() + col * SidePanelState.SLOT_SIZE,
+        PanelStack ps = slotAt(col, row);
+        if (Screen.hasControlDown() && canExtract(ps)) {
+            SidePanelState.gridDragging = true;
+            SidePanelState.gridDragButton = btn;
+            SidePanelState.gridDragGeneration = generation;
+            SidePanelState.gridDragKeys.clear();
+            SidePanelState.gridDragCrossedSlots = false;
+            SidePanelState.gridDragKeys.add(ps.getId());
+            return;
+        }
+        if (btn == GLFW.GLFW_MOUSE_BUTTON_LEFT && ps != null) {
+            UiRect icon = SidePanelLayout.machineIcon(grid.x() + col * SidePanelState.SLOT_SIZE,
                     grid.y() + row * SidePanelState.SLOT_SIZE);
-            if (guiIcon.contains(mx, my)) {
-                PanelStack ps = slotAt(col, row);
-                if (ps != null) {
-                    String itemKey = ps.searchKey();
-                    var info = BindingCache.getInstance().getBinding(itemKey);
-                    if (info != null) {
-                        GuiNavStack.pushCurrent();
-                        NetworkHandler.CHANNEL.sendToServer(
-                                new OpenBoundMachineGuiPacket(info.dim(), info.pos(), itemKey));
-                        return;
-                    }
+            if (icon.contains(mx, my)) {
+                String key = ps.getRegistryId();
+                var info = BindingCache.getInstance().getBinding(key);
+                if (info != null) {
+                    GuiNavStack.pushCurrent();
+                    NetworkHandler.CHANNEL.sendToServer(new OpenBoundMachineGuiPacket(info.dim(), info.pos(), key));
+                    return;
                 }
             }
         }
-
-        // 手持物品时存入，否则从槽位取出
-        ItemStack carried = mc.player.containerMenu.getCarried();
-        if (!carried.isEmpty()) handleInsert(carried, btn, mc);
-        else handleExtract(col, row, btn);
+        handleExtract(ps, btn, generation);
     }
 
-    private static void handleInsert(ItemStack carried, int btn, Minecraft mc) {
-        if (btn != GLFW.GLFW_MOUSE_BUTTON_LEFT && btn != GLFW.GLFW_MOUSE_BUTTON_RIGHT) return;
-        boolean single = btn == GLFW.GLFW_MOUSE_BUTTON_RIGHT;
-        ItemStack inserted = carried.copy();
-        RSSidePanelClickPacket.sendInsert(carried, single);
-        if (single) {
-            carried.shrink(1);
-            if (carried.isEmpty()) mc.player.containerMenu.setCarried(ItemStack.EMPTY);
-        } else {
-            mc.player.containerMenu.setCarried(ItemStack.EMPTY);
-        }
-        SidePanelState.dataModel.predictInsert(inserted, single ? 1 : inserted.getCount(), System.currentTimeMillis());
+    private static void handleInsert(ItemStack carried, int btn, long generation) {
+        // 部分接收或拒绝都由服务端同步真实光标和网络数量，不在本地伪扣。
+        RSSidePanelClickPacket.sendInsert(carried, btn == GLFW.GLFW_MOUSE_BUTTON_RIGHT, generation);
     }
 
-    private static void handleExtract(int col, int row, int btn) {
-        PanelStack ps = slotAt(col, row);
-        if (ps == null || ps.zeroed || ps.getStack().isEmpty()) return;
+    private static boolean canExtract(@Nullable PanelStack stack) {
+        return stack != null && stack.getCount() > 0 && !stack.getStackView().isEmpty();
+    }
 
-        ItemStack item = ps.getStack();
+    private static void handleExtract(@Nullable PanelStack ps, int btn, long generation) {
+        if (!canExtract(ps)) return;
+        ItemStack item = ps.getStackView();
         boolean shift = Screen.hasShiftDown();
-        byte action;
-        int extractCount;
-        if (shift) {
-            action = RSSidePanelClickPacket.ACTION_EXTRACT_MAX;
-            extractCount = Math.min(item.getMaxStackSize(), ps.getCount());
-        } else if (btn == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
-            action = RSSidePanelClickPacket.ACTION_EXTRACT_ONE;
-            extractCount = 1;
-        } else {
-            action = RSSidePanelClickPacket.ACTION_EXTRACT_STACK;
-            extractCount = Math.max(1, ps.getCount() / 2);
-        }
-        long operationId = RSSidePanelClickPacket.sendClick(item, action, shift, ps.getId());
-        predictExtraction(operationId, ps, extractCount);
+        byte action = shift ? RSSidePanelClickPacket.ACTION_EXTRACT_MAX
+                : btn == GLFW.GLFW_MOUSE_BUTTON_LEFT ? RSSidePanelClickPacket.ACTION_EXTRACT_ONE
+                : RSSidePanelClickPacket.ACTION_EXTRACT_STACK;
+        long op = RSSidePanelClickPacket.sendClick(action, shift, ps.getId(), generation);
+        predictExtraction(op, ps, RSSidePanelClickPacket.plannedExtraction(action, ps.getCount(), item.getMaxStackSize()));
     }
 
     public static void predictExtraction(long operationId, PanelStack clickedPs, int extractCount) {
@@ -199,62 +146,61 @@ public final class SidePanelMouseHandler {
 
     @SuppressWarnings("resource")
     public static void onScreenMouseReleased(ScreenEvent.MouseButtonReleased.Pre event) {
-        var mc = Minecraft.getInstance();
-        if (mc.player == null) return;
-
-        if (SidePanelState.movingPanel) {
+        if (Minecraft.getInstance().player == null || !SidePanelState.releaseButton(event.getButton())) return;
+        event.setCanceled(true);
+        if (event.getButton() == GLFW.GLFW_MOUSE_BUTTON_LEFT && SidePanelState.movingPanel) {
             SidePanelState.movingPanel = false;
-            if (SidePanelState.panelHidden
+            SidePanelState.dock.reset();
+            if (SidePanelState.panelHidden && !SidePanelState.panelMoved
                     && Math.abs((int) event.getMouseX() - SidePanelState.moveStartMouseX) < 3
-                    && Math.abs((int) event.getMouseY() - SidePanelState.moveStartMouseY) < 3) {
-                expandPanel();
-            }
+                    && Math.abs((int) event.getMouseY() - SidePanelState.moveStartMouseY) < 3) expandPanel();
             SidePanelState.savePosition();
-            event.setCanceled(true);
             return;
         }
-        if (SidePanelState.scrolling) {
-            SidePanelState.scrolling = false;
-            event.setCanceled(true);
-            return;
-        }
-        if (SidePanelState.gridDragging) {
+        if (event.getButton() == GLFW.GLFW_MOUSE_BUTTON_LEFT && SidePanelState.scrolling) {
+            SidePanelState.endScroll();
+        } else if (SidePanelState.gridDragging && event.getButton() == SidePanelState.gridDragButton) {
             finishGridDrag();
-            event.setCanceled(true);
-            return;
-        }
-        if (SidePanelState.panelVisible && !SidePanelState.panelHidden
-                && SidePanelState.anyPanelContains(event.getMouseX(), event.getMouseY())) {
-            event.setCanceled(true);
         }
     }
 
     static void finishGridDrag() {
         if (!SidePanelState.gridDragging) return;
-        handleDragRelease();
-        SidePanelState.gridDragging = false;
-        SidePanelState.gridDragButton = -1;
-        SidePanelState.gridDragKeys.clear();
-        SidePanelState.gridDragCrossedSlots = false;
+        try {
+            var player = Minecraft.getInstance().player;
+            long generation = SyncHandler.appliedGeneration();
+            if (generation > 0 && generation == SidePanelState.gridDragGeneration && player != null
+                    && player.containerMenu.getCarried().isEmpty() && SidePanelState.dataModel.networkAvailable()) {
+                handleDragRelease(generation);
+            }
+        } finally {
+            SidePanelState.cancelGridDrag();
+        }
     }
 
-    private static void handleDragRelease() {
+    private static void handleDragRelease(long generation) {
         if (SidePanelState.gridDragKeys.size() > 1 || SidePanelState.gridDragCrossedSlots) {
-            List<ItemStack> dragItems = new ArrayList<>();
+            // 整次操作要么提交，要么取消；不能只发前若干行却预测全部库存。
+            if (SidePanelState.gridDragKeys.size() > RSSidePanelClickPacket.MAX_DRAG_ITEMS) {
+                Minecraft.getInstance().player.displayClientMessage(RsiChatNotifier.formatBody(
+                        RsiChatNotifier.Level.WARN, "rsi.side_panel.drag_too_many", RSSidePanelClickPacket.MAX_DRAG_ITEMS), true);
+                return;
+            }
+            List<UUID> ids = new ArrayList<>(SidePanelState.gridDragKeys.size());
             for (UUID key : SidePanelState.gridDragKeys) {
                 PanelStack ps = SidePanelState.dataModel.getById(key);
-                if (ps != null && ps.getCount() > 0) dragItems.add(ps.getStack());
+                if (canExtract(ps)) ids.add(key);
             }
-            if (!dragItems.isEmpty()) {
-                long opId = RSSidePanelClickPacket.sendDragDistribute(dragItems);
-                SidePanelState.dataModel.predictDistribution(opId, SidePanelState.gridDragKeys, System.currentTimeMillis());
+            if (!ids.isEmpty()) {
+                long opId = RSSidePanelClickPacket.sendDragDistribute(ids, generation);
+                SidePanelState.dataModel.predictDistribution(opId, ids, System.currentTimeMillis());
             }
         } else if (!SidePanelState.gridDragKeys.isEmpty()) {
             PanelStack ps = SidePanelState.dataModel.getById(SidePanelState.gridDragKeys.iterator().next());
-            if (ps != null) {
-                int extractCount = Math.min(ps.getStack().getMaxStackSize(), ps.getCount());
-                long opId = RSSidePanelClickPacket.sendClick(ps.getStack(),
-                        RSSidePanelClickPacket.ACTION_EXTRACT_MAX, false, ps.getId());
+            if (canExtract(ps)) {
+                int extractCount = Math.min(ps.getStackView().getMaxStackSize(), ps.getCount());
+                long opId = RSSidePanelClickPacket.sendClick(
+                        RSSidePanelClickPacket.ACTION_EXTRACT_MAX, false, ps.getId(), generation);
                 predictExtraction(opId, ps, extractCount);
             }
         }
@@ -267,27 +213,33 @@ public final class SidePanelMouseHandler {
         if (mc.player == null) return;
 
         double mx = event.getMouseX(), my = event.getMouseY();
-        if (!(SidePanelState.movingPanel || SidePanelState.scrolling
-                || SidePanelState.gridDragging || SidePanelState.anyPanelContains(mx, my))) return;
+        int btn = event.getMouseButton();
+        if (!SidePanelState.ownsButton(btn)) return;
         event.setCanceled(true);
 
-        if (SidePanelState.movingPanel) {
+        if (btn == GLFW.GLFW_MOUSE_BUTTON_LEFT && SidePanelState.movingPanel) {
             int sw = mc.getWindow().getGuiScaledWidth(), sh = mc.getWindow().getGuiScaledHeight();
-            SidePanelState.panelX = SidePanelState.moveStartPanelX + ((int) mx - SidePanelState.moveStartMouseX);
-            SidePanelState.panelY = SidePanelState.moveStartPanelY + ((int) my - SidePanelState.moveStartMouseY);
-            SidePanelState.clampPanelToScreen(sw, sh);
+            int dx = (int) mx - SidePanelState.moveStartMouseX;
+            int dy = (int) my - SidePanelState.moveStartMouseY;
+            SidePanelState.panelMoved |= Math.abs(dx) >= 3 || Math.abs(dy) >= 3;
+            if (!SidePanelState.panelMoved) return;
+            UiRect host = event.getScreen() instanceof AbstractContainerScreen<?> container
+                    ? new UiRect(container.getGuiLeft(), container.getGuiTop(), container.getXSize(), container.getYSize())
+                    : UiRect.EMPTY;
+            SidePanelState.dragPanelTo(SidePanelState.moveStartPanelX + dx,
+                    SidePanelState.moveStartPanelY + dy, sw, sh, host);
             return;
         }
-        if (SidePanelState.scrolling) {
+        if (btn == GLFW.GLFW_MOUSE_BUTTON_LEFT && SidePanelState.scrolling) {
             SidePanelState.updateScrollFromMouse(my);
             return;
         }
-        if (SidePanelState.gridDragging) {
+        if (SidePanelState.gridDragging && btn == SidePanelState.gridDragButton) {
             UiRect grid = gridRect();
             if (!grid.contains(mx, my)) return;
             PanelStack ps = slotAt(((int) mx - grid.x()) / SidePanelState.SLOT_SIZE,
                     ((int) my - grid.y()) / SidePanelState.SLOT_SIZE);
-            if (ps != null && !ps.getStack().isEmpty()) {
+            if (canExtract(ps) && SidePanelState.gridDragKeys.size() <= RSSidePanelClickPacket.MAX_DRAG_ITEMS) {
                 if (SidePanelState.gridDragKeys.add(ps.getId())) SidePanelState.gridDragCrossedSlots = true;
             }
         }
@@ -300,16 +252,7 @@ public final class SidePanelMouseHandler {
         if (mc.player == null || mc.screen == null) return;
         if (!SidePanelState.anyPanelContains(event.getMouseX(), event.getMouseY())) return;
         event.setCanceled(true);
-        applyScrollDelta(event.getScrollDelta());
-    }
-
-    @SuppressWarnings("resource")
-    public static void onInputMouseScrolled(InputEvent.MouseScrollingEvent event) {
-        var mc = Minecraft.getInstance();
-        if (mc.player == null || mc.screen != null || !SidePanelState.panelVisible || SidePanelState.panelHidden) return;
-        if (!SidePanelState.anyPanelContains(SidePanelState.lastMouseX, SidePanelState.lastMouseY)) return;
-        event.setCanceled(true);
-        applyScrollDelta(event.getScrollDelta());
+        if (SidePanelState.dataModel.networkAvailable()) applyScrollDelta(event.getScrollDelta());
     }
 
     private static void applyScrollDelta(double delta) {
@@ -338,7 +281,9 @@ public final class SidePanelMouseHandler {
     }
 
     private static void beginPanelMove(double mx, double my) {
+        SidePanelState.dock.reset();
         SidePanelState.movingPanel = true;
+        SidePanelState.panelMoved = false;
         SidePanelState.moveStartMouseX = (int) mx;
         SidePanelState.moveStartMouseY = (int) my;
         SidePanelState.moveStartPanelX = SidePanelState.panelX;
@@ -348,23 +293,17 @@ public final class SidePanelMouseHandler {
     private static void expandPanel() {
         SidePanelState.panelHidden = false;
         SidePanelState.savePosition();
-        SidePanelState.searchText = "";
-        if (SearchController.searchWidget != null) SearchController.searchWidget.setValue("");
         SearchController.searchFocused = false;
-        SidePanelState.scrollRow = 0;
-        RSSidePanelRequestPacket.sendRequestSync();
+        SyncHandler.setViewActive(true);
     }
 
     private static UiRect gridRect() {
-        return new UiRect(SidePanelState.panelX + SidePanelState.GRID_ITEM_X,
-                SidePanelState.panelY + SidePanelState.HEADER_H,
-                SidePanelState.COLUMNS * SidePanelState.SLOT_SIZE,
-                SidePanelState.visibleRows * SidePanelState.SLOT_SIZE);
+        return SidePanelState.grid().items(SidePanelState.panelX, SidePanelState.panelY, SidePanelState.visibleRows);
     }
 
     @Nullable
     private static PanelStack slotAt(int col, int row) {
-        int dIdx = (SidePanelState.scrollRow + row) * SidePanelState.COLUMNS + col;
+        int dIdx = (SidePanelState.scrollRow + row) * SidePanelState.grid().columns() + col;
         var list = SidePanelState.displayList();
         return dIdx >= 0 && dIdx < list.size() ? list.get(dIdx) : null;
     }

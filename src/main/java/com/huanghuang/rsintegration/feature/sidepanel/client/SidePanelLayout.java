@@ -16,12 +16,31 @@ public final class SidePanelLayout {
     public static final int GRID_W           = 193;
     public static final int TITLE_H          = 19;
     public static final int HEADER_H         = 57;
-    static UiRect search(int x, int y) { return new UiRect(x + 7, y + TITLE_H, 179, 16); }
-    static UiRect filter(int x, int y, int index) {
-        return new UiRect(x + 7 + index * 60, y + 37, 58, 16);
-    }
     public static final int BOTTOM_H         = 7;
     public static final int GRID_ITEM_X      = 8;
+    static final int SCROLL_THUMB_H = 15;
+    static final int HANDLE_W = 52, HANDLE_H = 18;
+    static final Grid NORMAL = new Grid(COLUMNS), SMALL = new Grid(4);
+
+    static Grid grid(int size) { return size == 1 ? SMALL : NORMAL; }
+
+    /** 让绘制、点击、滚动和悬浮提示使用同一列数与同一可用宽度。 */
+    record Grid(int columns) {
+        int width() { return GRID_W - (COLUMNS - columns) * SLOT_SIZE; }
+        UiRect search(int x, int y) { return new UiRect(x + 7, y + TITLE_H, width() - 14, 16); }
+        UiRect filter(int x, int y, int index) {
+            int span = width() - 13;
+            return new UiRect(x + 7 + index * span / 3, y + 37,
+                    (index + 1) * span / 3 - index * span / 3 - 2, 16);
+        }
+        UiRect scrollTrack(int x, int y, int rows) {
+            return new UiRect(x + width() - 19, y + HEADER_H + 2, 12, rows * SLOT_SIZE - 4);
+        }
+        UiRect items(int x, int y, int rows) {
+            return new UiRect(x + GRID_ITEM_X, y + HEADER_H, columns * SLOT_SIZE, rows * SLOT_SIZE);
+        }
+    }
+
     public static final int SCROLLBAR_X      = 174;
     public static final int SIDE_BTN_SIZE    = 18;
     public static final int SIDE_BTN_GAP     = 2;

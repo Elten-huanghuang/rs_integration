@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.feature.sidepanel;
 import com.huanghuang.rsintegration.feature.sidepanel.client.RSSidePanelClient;
+import com.huanghuang.rsintegration.feature.sidepanel.client.RSSidePanelClientPacketHandler;
 import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelDeltaPacket;
 import com.huanghuang.rsintegration.feature.sidepanel.client.SidePanelLayout;
 import com.huanghuang.rsintegration.feature.sidepanel.client.SidePanelMouseHandler;
@@ -14,6 +15,11 @@ import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.huanghuang.rsintegration.util.PlayerRateLimiter;
+import com.huanghuang.rsintegration.util.RsiChatNotifier;
+import io.netty.buffer.Unpooled;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.protocol.game.ClientboundCustomPayloadPacket;
+import net.minecraft.resources.ResourceLocation;
 import com.refinedmods.refinedstorage.api.autocrafting.ICraftingManager;
 import com.refinedmods.refinedstorage.api.autocrafting.ICraftingPattern;
 import com.refinedmods.refinedstorage.api.network.INetwork;
@@ -25,10 +31,13 @@ import com.refinedmods.refinedstorage.api.util.IStackList;
 import com.refinedmods.refinedstorage.api.util.StackListResult;
 import com.refinedmods.refinedstorage.api.util.StackListEntry;
 import com.refinedmods.refinedstorage.apiimpl.util.ItemStackList;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.players.PlayerList;
 import net.minecraftforge.event.TickEvent;
 import org.mockito.ArgumentCaptor;
+import org.mockito.MockedStatic;
 import java.util.List;
 import java.util.Map;
 import java.util.LinkedHashMap;
@@ -114,6 +123,42 @@ class FeatureSidepanelConsolidatedTest {
         private final PanelStack first = new PanelStack(a, new ItemStack(Items.STONE, 3), 30, true);
         private final PanelStack second = new PanelStack(b, new ItemStack(Items.DIRT, 6), 20, false);
 
+        @Test void dragKeepsPressedCellOrderUntilReleaseDespiteIncomingInventoryChanges() {
+            model.fullSync(List.of(first, second), 2, true, "rs");
+            var view = new DisplayListManager();
+            // 存储顺序 Stone、Dirt，数量降序显示 Dirt、Stone。Ctrl 按下后命中的第二格仍须是 Stone。
+            var visible = view.project(model, "", 0, 1, false, true);
+            assertEquals(List.of(b, a), visible.stream().map(PanelStack::getId).toList());
+            assertSame(visible, view.project(model, "", 0, 1, false, false));
+
+            // 拖选期间原第一格被移除，新物品与新搜索也不能把另一个物品换到指针下。
+            UUID apple = UUID.randomUUID();
+            model.applyDelta(b, ItemStack.EMPTY, 31L, false, 31L);
+            model.applyDelta(apple, new ItemStack(Items.APPLE, 17), 32L, false, 32L);
+            model.applyDelta(a, new ItemStack(Items.STONE, 2), 33L, true, 33L);
+            var held = view.project(model, "apple", 0, 1, false, false);
+            assertSame(visible, held);
+            assertNull(model.getById(held.get(0).getId()));
+            assertEquals(2, model.getById(held.get(1).getId()).getCount());
+
+            var after = view.project(model, "apple", 0, 1, false, true);
+            assertEquals(List.of(apple), after.stream().map(PanelStack::getId).toList());
+            view.clear();
+            model.fullSync(List.of(first), 1, true, "other");
+            assertEquals(List.of(first), view.project(model, "", 0, 0, true, false));
+        }
+
+        @Test void qualifiedItemIdFindsRenamedStacksWithoutLosingRegexOrPinyinSearch() {
+            var renamed = new PanelStack(a, new ItemStack(Items.STONE)
+                    .setHoverName(Component.literal("苹果[样本]")), 0, false);
+            var source = List.of(renamed, second);
+            assertEquals(List.of(renamed), DisplayListManager.refilter(source, "MINECRAFT:stone", 0));
+            assertEquals(List.of(), DisplayListManager.refilter(source, "missing:stone", 0));
+            assertEquals(List.of(renamed), DisplayListManager.refilter(source, "^苹.*样本", 0));
+            assertEquals(List.of(renamed), DisplayListManager.refilter(source, "pingguo", 0));
+            assertEquals(List.of(renamed), DisplayListManager.refilter(source, "[", 0));
+        }
+
         @Test void dragAcrossSortedSlotsKeepsIdsAndRestoresOnlyUnconfirmedItems() {
             model.fullSync(List.of(first, second), 10, true, "rs");
             var view = new DisplayListManager();
@@ -123,7 +168,7 @@ class FeatureSidepanelConsolidatedTest {
             var filtered = view.project(model, "", 2, 1, false, true);
             assertEquals(List.of(a), filtered.stream().map(PanelStack::getId).toList());
             assertEquals(2, filtered.get(0).getCount());
-            var delta = model.applyDelta(UUID.randomUUID(), new ItemStack(Items.STONE, 7), 200, true, 2, 200);
+            var delta = model.applyDelta(a, new ItemStack(Items.STONE, 7), 200, true, 200);
             assertEquals(new PanelDataModel.Change(a, 5), delta);
             assertEquals(3, first.getCount());
             assertTrue(model.tick(20, 301, 200));
@@ -142,7 +187,7 @@ class FeatureSidepanelConsolidatedTest {
             assertEquals(List.of(dirt, stone), view.project(model, "", 0, 0, true, true)
                     .stream().map(PanelStack::getId).toList());
 
-            model.applyDelta(apple, new ItemStack(Items.APPLE, 1), 1L, false, 256, 1L);
+            model.applyDelta(apple, new ItemStack(Items.APPLE, 1), 1L, false, 1L);
 
             assertEquals(List.of(apple, dirt, stone), view.project(model, "", 0, 0, true, true)
                     .stream().map(PanelStack::getId).toList());
@@ -165,25 +210,30 @@ class FeatureSidepanelConsolidatedTest {
             var list = model.entries();
             assertThrows(UnsupportedOperationException.class, list::clear);
             list.get(0).getStack().setCount(99);
-            model.applyDelta(b, new ItemStack(Items.STONE, 8), 2, true, 2, 3);
+            model.applyDelta(b, new ItemStack(Items.STONE, 8), 2, true, 3);
             assertEquals(3, model.getById(a).getCount());
             assertEquals(8, model.getById(b).getCount());
-            model.applyDelta(a, ItemStack.EMPTY, 3, false, 2, 4);
+            model.applyDelta(a, ItemStack.EMPTY, 3, false, 4);
             assertNull(model.getById(a));
             assertEquals(1, model.getTotalSlotCount());
             assertEquals(b, model.entries().get(0).getId());
         }
 
-        @Test void keyIndexFallbackStaysConsistentAfterRepresentativeRemovalAndDuplicateKeys() {
+        @Test void sameLookingSlotsFollowOnlyTheAuthoritativeUuidAndExactCounts() {
             UUID c = UUID.randomUUID();
             model.fullSync(List.of(first, new PanelStack(b, new ItemStack(Items.STONE, 4), 1, false)),
                     2, true, "rs");
-            // 首条 Stone（a）被移除后，keyIndex 仍须通过次条（b）匹配相同物料键的新未知 ID。
-            model.applyDelta(a, ItemStack.EMPTY, 2, false, 4, 2);
-            var fallback = model.applyDelta(c, new ItemStack(Items.STONE, 12), 3, false, 4, 3);
-            assertEquals(new PanelDataModel.Change(b, 8), fallback);
-            assertEquals(12, model.getById(b).getCount());
-            assertNull(model.getById(c));
+            // 先到新增后到旧槽删除，不能把未知但长得一样的槽位合并进旧 UUID。
+            assertEquals(new PanelDataModel.Change(c, Integer.MAX_VALUE), model.applyDelta(c,
+                    new ItemStack(Items.STONE, Integer.MAX_VALUE), 2, false, 2));
+            assertEquals(3, model.getById(a).getCount());
+            assertEquals(4, model.getById(b).getCount());
+            assertEquals(Integer.MAX_VALUE, model.getById(c).getCount());
+            model.applyDelta(a, ItemStack.EMPTY, 3, false, 3);
+            model.applyDelta(c, new ItemStack(Items.STONE, 12), 4, false, 4);
+            assertEquals(12, model.getById(c).getCount());
+            assertNull(model.applyDelta(a, ItemStack.EMPTY, 5, false, 5));
+            assertEquals(2, model.getTotalSlotCount());
         }
 
         @Test void inPlaceQuantityUpdatePublishesNewImmutableSnapshotWithoutMutatingPreviousOne() {
@@ -195,7 +245,7 @@ class FeatureSidepanelConsolidatedTest {
             assertEquals(3, before.get(1).getCount());
 
             // 仅数量变化触发增量槽位替换路径
-            model.applyDelta(a, new ItemStack(Items.STONE, 27), 40, true, 2, 1);
+            model.applyDelta(a, new ItemStack(Items.STONE, 27), 40, true, 1);
             var after = view.project(model, "", 0, 0, true, true);
             assertNotSame(before, after);
             assertEquals(List.of(b, a), after.stream().map(PanelStack::getId).toList());
@@ -214,7 +264,7 @@ class FeatureSidepanelConsolidatedTest {
             assertEquals(List.of(b), view.project(model, "matching", 0, 0, true, true)
                     .stream().map(PanelStack::getId).toList());
 
-            model.applyDelta(a, quantityDependentStack(9), 1, false, 2, 1);
+            model.applyDelta(a, quantityDependentStack(9), 1, false, 1);
 
             assertEquals(Set.of(a, b), new HashSet<>(view.project(model, "matching", 0, 0, true, true)
                     .stream().map(PanelStack::getId).toList()));
@@ -231,10 +281,10 @@ class FeatureSidepanelConsolidatedTest {
             assertEquals(List.of(b), view.project(model, "#manyunits", 0, 0, true, true)
                     .stream().map(PanelStack::getId).toList());
 
-            model.applyDelta(a, quantityDependentStack(9), 1, false, 2, 1);
+            model.applyDelta(a, quantityDependentStack(9), 1, false, 1);
             assertEquals(2, view.project(model, "#manyunits", 0, 0, true, true).size());
 
-            model.applyDelta(a, quantityDependentStack(1), 2, false, 2, 2);
+            model.applyDelta(a, quantityDependentStack(1), 2, false, 2);
             assertEquals(List.of(b), view.project(model, "#manyunits", 0, 0, true, true)
                     .stream().map(PanelStack::getId).toList());
         }
@@ -313,10 +363,12 @@ class FeatureSidepanelConsolidatedTest {
     class SidePanelPredictionTest extends BootstrapTest {
         private final UUID id = UUID.randomUUID();
         private final AtomicInteger requests = new AtomicInteger();
+        private long nextGeneration;
 
         @BeforeEach
         void start() {
             RSIntegrationConfig.SERVER_SPEC.setConfig(CommentedConfig.inMemory());
+            SyncHandler.openView();
             fullSync(8);
         }
 
@@ -329,7 +381,7 @@ class FeatureSidepanelConsolidatedTest {
         private void fullSync(int count) {
             SyncHandler.onSyncReceived(new RSSidePanelSyncPacket(List.of(id),
                     List.of(new ItemStack(Items.STONE, count)), List.of(42L), List.of(true),
-                    1, true, "test"));
+                    1, true, "test", 0, 1, ++nextGeneration));
         }
 
         private PanelStack entry() {
@@ -375,7 +427,7 @@ class FeatureSidepanelConsolidatedTest {
                 }
                 SyncHandler.onSyncReceived(chunk(8, 1, new UUID(1, 2), 10));
                 request.verify(RSSidePanelRequestPacket::sendRequestSync);
-                assertEquals(10, entry().getCount());
+                assertNull(entry(), "已知不完整的目录不能交付或继续点击");
             }
         }
 
@@ -389,11 +441,228 @@ class FeatureSidepanelConsolidatedTest {
             assertEquals(10, RSSidePanelClient.dataModel.getById(second).getCount());
             SyncHandler.onSyncReceived(chunk(5, 1, second, 33));
             RSSidePanelClient.clearOnLogout();
+            SyncHandler.openView();
             SyncHandler.onSyncReceived(chunk(1, 0, id, 7));
             assertNull(entry());
             SyncHandler.onSyncReceived(chunk(1, 1, second, 8));
             assertEquals(7, entry().getCount());
             assertEquals(8, RSSidePanelClient.dataModel.getById(second).getCount());
+        }
+
+        @Test void completeCatalogBeyondLocalLimitAcceptsNewRowsAndIgnoresReplayedSnapshot() {
+            int rows = 1157;
+            int chunkSize = RSSidePanelSyncPacket.CHUNK_SIZE;
+            int chunks = (rows + chunkSize - 1) / chunkSize;
+            var packets = new ArrayList<RSSidePanelSyncPacket>();
+            for (int from = 0; from < rows; from += chunkSize) {
+                var ids = new ArrayList<UUID>();
+                var items = new ArrayList<ItemStack>();
+                var times = new ArrayList<Long>();
+                var flags = new ArrayList<Boolean>();
+                for (int i = from; i < Math.min(rows, from + chunkSize); i++) {
+                    ids.add(new UUID(0, i));
+                    items.add(new ItemStack(Items.STONE, i + 1));
+                    times.add((long) i);
+                    flags.add(false);
+                }
+                packets.add(new RSSidePanelSyncPacket(ids, items, times, flags, rows, true,
+                        "rs", from / chunkSize, chunks, 9));
+            }
+            var model = RSSidePanelClient.dataModel;
+            var display = new DisplayListManager();
+            long beforeRevision = model.structureRevision();
+            var beforeView = display.project(model, "", 0, 1, false, true);
+            for (int i = 1; i < chunks; i++) {
+                SyncHandler.onSyncReceived(packets.get(i));
+                assertEquals(beforeRevision, model.structureRevision());
+                assertSame(beforeView, display.project(model, "", 0, 1, false, true),
+                        "尚未发布的分片不应触发整库重排");
+            }
+            assertEquals(8, entry().getCount(), "拼装期间不对外发布半张表");
+            assertEquals(0L, SyncHandler.appliedGeneration());
+            assertEquals(chunks - 1, SyncHandler.receivedSnapshotChunks());
+            SyncHandler.onSyncReceived(packets.get(0));
+            assertEquals(beforeRevision + 1, model.structureRevision(), "整代快照只发布一次");
+            assertEquals(rows, display.project(model, "", 0, 1, false, true).size());
+            assertEquals(rows, model.entries().size());
+            assertEquals(9L, SyncHandler.appliedGeneration());
+            assertNull(entry());
+            UUID first = new UUID(0, 0), last = new UUID(0, rows - 1), extra = new UUID(0, rows);
+            assertEquals(rows, model.getById(last).getCount());
+            SyncHandler.onDeltaReceived(new RSSidePanelDeltaPacket.Entry(first, ItemStack.EMPTY, 1, false));
+            SyncHandler.onDeltaReceived(new RSSidePanelDeltaPacket.Entry(extra,
+                    new ItemStack(Items.STONE, Integer.MAX_VALUE), 2, false));
+            packets.forEach(SyncHandler::onSyncReceived);
+            assertNull(model.getById(first));
+            assertEquals(Integer.MAX_VALUE, model.getById(extra).getCount());
+            assertEquals(rows, model.getTotalSlotCount());
+        }
+
+        @Test void revocationAndCloseBarriersNeverRepublishAnOldDirectory() {
+            SyncHandler.closeView();
+            SyncHandler.openView();
+            var old = chunk(3, 0, id, 99);
+            SyncHandler.onSyncReceived(old);
+            SyncHandler.onSyncReceived(chunk(3, 1, UUID.randomUUID(), 22));
+            assertNull(entry());
+            SyncHandler.onSyncReceived(emptySnapshot(4, 0)); // 普通撤权不能冒充 close 确认
+            SyncHandler.onSyncReceived(chunk(5, 0, id, 99));
+            assertEquals(0, SyncHandler.expectedSnapshotChunks());
+            SyncHandler.onSyncReceived(emptySnapshot(6, RSSidePanelSyncPacket.CLOSED_SESSION));
+            UUID other = UUID.randomUUID();
+            SyncHandler.onSyncReceived(chunk(7, 0, id, 4));
+            SyncHandler.onSyncReceived(chunk(7, 1, other, 2));
+            assertEquals(4, entry().getCount());
+            assertEquals(7L, SyncHandler.appliedGeneration());
+            SyncHandler.onSyncReceived(emptySnapshot(8, 0));
+            SyncHandler.onSyncReceived(chunk(7, 0, id, 99));
+            SyncHandler.onDeltaReceived(new RSSidePanelDeltaPacket.Entry(id, new ItemStack(Items.STONE, 44), 3, false));
+            assertNull(entry());
+            assertFalse(RSSidePanelClient.dataModel.networkAvailable());
+            assertEquals(0L, SyncHandler.appliedGeneration());
+            assertEquals(0, RSSidePanelClient.dataModel.getTotalSlotCount());
+        }
+
+        @Test void disabledPacketBridgeStillConsumesCloseAndRevocationButNeverInventory() {
+            Minecraft game = mock(Minecraft.class);
+            game.player = mock(LocalPlayer.class);
+            try (var minecraft = mockStatic(Minecraft.class); var flag = mockStatic(RSSidePanelFeatureFlag.class)) {
+                minecraft.when(Minecraft::getInstance).thenReturn(game);
+                SyncHandler.closeView();
+                SyncHandler.openView();
+                RSSidePanelClientPacketHandler.onSync(emptySnapshot(3, RSSidePanelSyncPacket.CLOSED_SESSION));
+                var online = new RSSidePanelSyncPacket(List.of(id), List.of(new ItemStack(Items.STONE, 19)),
+                        List.of(1L), List.of(false), 1, true, "new", 0, 1, 4L);
+                RSSidePanelClientPacketHandler.onSync(online);
+                assertNull(entry(), "禁用时不接收库存");
+                flag.when(RSSidePanelFeatureFlag::isEnabled).thenReturn(true);
+                RSSidePanelClientPacketHandler.onSync(online);
+                assertEquals(19, entry().getCount(), "关闭确认已消费，重新启用无需重连");
+                flag.when(RSSidePanelFeatureFlag::isEnabled).thenReturn(false);
+                RSSidePanelClientPacketHandler.onSync(emptySnapshot(5, 0));
+                assertNull(entry(), "撤权必须清除旧目录");
+            }
+        }
+
+        private RSSidePanelSyncPacket emptySnapshot(long generation, int count) {
+            return new RSSidePanelSyncPacket(List.of(), List.of(), List.of(), List.of(),
+                    count, false, "", 0, 1, generation);
+        }
+
+        @Test void compactCountsKeepIdentityAfterZeroPredictionAndAfterBufferedInsertion() {
+            extract(8);
+            SyncHandler.onDeltaReceived(RSSidePanelDeltaPacket.Entry.quantity(id, Integer.MAX_VALUE, 5, true, 0));
+            assertEquals(Integer.MAX_VALUE, entry().getCount());
+            assertTrue(entry().getStackView().is(Items.STONE));
+
+            UUID other = UUID.randomUUID(), added = UUID.randomUUID();
+            SyncHandler.onSyncReceived(chunk(3, 0, id, 4));
+            SyncHandler.onDeltaReceived(new RSSidePanelDeltaPacket.Entry(added, new ItemStack(Items.APPLE, 4), 1, false));
+            SyncHandler.onDeltaReceived(RSSidePanelDeltaPacket.Entry.quantity(added, 2, 2, true, 0));
+            SyncHandler.onDeltaReceived(new RSSidePanelDeltaPacket.Entry(id, ItemStack.EMPTY, 2, false));
+            SyncHandler.onDeltaReceived(new RSSidePanelDeltaPacket.Entry(id, new ItemStack(Items.DIRT, 3), 3, false));
+            SyncHandler.onSyncReceived(chunk(3, 1, other, 8));
+            var incoming = RSSidePanelClient.dataModel.getById(added);
+            assertEquals(2, incoming.getCount());
+            assertTrue(incoming.getStackView().is(Items.APPLE));
+            assertTrue(incoming.craftable);
+            assertEquals(3, entry().getCount());
+            assertTrue(entry().getStackView().is(Items.DIRT));
+        }
+
+        @Test void unknownCompactRowRequestsOnlyOneRecoveryEvenDuringReplay() {
+            UUID unknown = UUID.randomUUID(), other = UUID.randomUUID();
+            var missing = RSSidePanelDeltaPacket.Entry.quantity(unknown, 12, 2, false, 0);
+            try (var request = mockStatic(RSSidePanelRequestPacket.class)) {
+                SyncHandler.onSyncReceived(chunk(2, 0, id, 5));
+                SyncHandler.onDeltaReceived(missing);
+                SyncHandler.onSyncReceived(chunk(2, 1, other, 4));
+                SyncHandler.onDeltaReceived(missing);
+                request.verify(RSSidePanelRequestPacket::sendRequestSync);
+                assertEquals(0L, SyncHandler.appliedGeneration());
+                assertTrue(SyncHandler.waitingForFirstSnapshot());
+                assertNull(entry());
+                SyncHandler.onSyncReceived(chunk(3, 0, id, 7));
+                SyncHandler.onSyncReceived(chunk(3, 1, other, 8));
+                assertEquals(3L, SyncHandler.appliedGeneration());
+                SyncHandler.onDeltaReceived(missing);
+                SyncHandler.onDeltaReceived(missing);
+                request.verify(RSSidePanelRequestPacket::sendRequestSync, times(2));
+                assertNull(entry());
+            }
+        }
+
+        @Test void firstVerifiedPageProvidesBoundedReadOnlyPreviewWithoutInstallingHalfTheCatalog() {
+            SyncHandler.onSyncReceived(emptySnapshot(2, 0));
+            var ids = new ArrayList<UUID>();
+            var items = new ArrayList<ItemStack>();
+            var times = new ArrayList<Long>();
+            var flags = new ArrayList<Boolean>();
+            for (int i = 0; i < 80; i++) {
+                ids.add(new UUID(13, i));
+                items.add(new ItemStack(Items.STONE, 3 + i));
+                times.add(1L);
+                flags.add(false);
+            }
+            var page = new RSSidePanelSyncPacket(ids, items, times, flags, 81, true, "rs", 1, 2, 3);
+            SyncHandler.onSyncReceived(page);
+            var preview = SyncHandler.previewRows();
+            assertEquals(36, preview.size());
+            assertThrows(UnsupportedOperationException.class, preview::clear);
+            assertEquals(ids.get(35), preview.get(35).getId());
+            assertNull(RSSidePanelClient.dataModel.getById(ids.get(35)));
+            assertEquals(0L, SyncHandler.appliedGeneration());
+            SyncHandler.onSyncReceived(page);
+            assertSame(preview, SyncHandler.previewRows());
+            var first = new RSSidePanelSyncPacket(List.of(id), List.of(new ItemStack(Items.APPLE, 1)),
+                    List.of(0L), List.of(false), 81, true, "rs", 0, 2, 3);
+            SyncHandler.onSyncReceived(first);
+            assertTrue(SyncHandler.previewRows().isEmpty());
+            assertSame(preview.get(35), RSSidePanelClient.dataModel.getById(ids.get(35)),
+                    "预览引用已验证的真实行，不再深拷贝物品");
+            assertEquals(81, RSSidePanelClient.dataModel.getTotalSlotCount());
+            assertEquals(3L, SyncHandler.appliedGeneration());
+            SyncHandler.onSyncReceived(chunk(4, 0, id, 5));
+            assertTrue(SyncHandler.previewRows().isEmpty(), "同网刷新时已有完整目录，不用局部预览覆盖");
+            SyncHandler.onSyncReceived(emptySnapshot(5, 0));
+            SyncHandler.onSyncReceived(chunk(6, 0, id, 6));
+            assertFalse(SyncHandler.previewRows().isEmpty());
+            SyncHandler.onSyncReceived(emptySnapshot(7, 0));
+            assertTrue(SyncHandler.previewRows().isEmpty(), "撤权立即丢弃预览");
+        }
+
+        @Test void fragmentOfFirstPageLocksOldActionsAndPreservesEarlyDelta() {
+            UUID other = UUID.randomUUID();
+            assertTrue(SyncHandler.acceptsFragment(2, true));
+            SyncHandler.fragmentProgress(2, true, System.currentTimeMillis());
+            assertEquals(0L, SyncHandler.appliedGeneration());
+            assertFalse(SyncHandler.acceptsFragment(1, false));
+            SyncHandler.onDeltaReceived(RSSidePanelDeltaPacket.Entry.quantity(id, 13, 8, false, 0));
+            SyncHandler.onSyncReceived(chunk(2, 0, id, 7));
+            SyncHandler.onSyncReceived(chunk(2, 1, other, 4));
+            assertEquals(13, entry().getCount());
+            assertEquals(2L, SyncHandler.appliedGeneration());
+            assertFalse(SyncHandler.acceptsFragment(2, true));
+            assertTrue(SyncHandler.acceptsFragment(2, false));
+            SyncHandler.closeView();
+            assertFalse(SyncHandler.acceptsFragment(3, true));
+            assertFalse(SyncHandler.acceptsFragment(2, false));
+        }
+
+        @Test void stalledSnapshotRequestsRecoveryWithoutInstallingOrRevivingPartialRows() {
+            try (var request = mockStatic(RSSidePanelRequestPacket.class)) {
+                UUID other = UUID.randomUUID();
+                SyncHandler.onSyncReceived(chunk(10, 0, id, 50));
+                SyncHandler.checkSnapshotTimeout(System.currentTimeMillis() + 20_000);
+                request.verify(RSSidePanelRequestPacket::sendRequestSync);
+                SyncHandler.onSyncReceived(chunk(10, 1, other, 8));
+                assertNull(entry());
+                assertTrue(SyncHandler.waitingForFirstSnapshot());
+                SyncHandler.onSyncReceived(chunk(11, 0, id, 6));
+                SyncHandler.onSyncReceived(chunk(11, 1, other, 7));
+                assertEquals(6, entry().getCount());
+                assertFalse(SyncHandler.waitingForFirstSnapshot());
+            }
         }
 
         @Test
@@ -508,198 +777,6 @@ class FeatureSidepanelConsolidatedTest {
     }
 
     @Nested
-    class SidePanelDeltaPolicyTest extends BootstrapTest {
-        private RSSidePanelDeltaPacket.Entry entry(UUID id, int count, long timestamp) {
-            return new RSSidePanelDeltaPacket.Entry(id, new ItemStack(Items.STONE, count),
-                    timestamp, false);
-        }
-
-        @Test
-        void removalsPrecedeUpdatesAndAdditions() {
-            UUID a = UUID.randomUUID(), b = UUID.randomUUID(), c = UUID.randomUUID();
-            Map<UUID, Long> tracked = new java.util.LinkedHashMap<>();
-            tracked.put(a, 10L);
-            tracked.put(b, 20L);
-            Map<UUID, RSSidePanelDeltaPacket.Entry> pending = new java.util.LinkedHashMap<>();
-            pending.put(a, entry(a, 5, 11L));
-            pending.put(b, entry(b, 0, 12L));
-            pending.put(c, entry(c, 7, 13L));
-
-            var plan = SidePanelDeltaPolicy.plan(pending, tracked, 2,
-                    id -> new ItemStack(Items.STONE));
-
-            assertEquals(List.of(b, a, c),
-                    plan.entries().stream().map(e -> e.stackId).toList());
-            assertEquals(11L, plan.tracked().get(a));
-            assertFalse(plan.tracked().containsKey(b));
-            assertEquals(13L, plan.tracked().get(c));
-            assertEquals(2, plan.tracked().size());
-        }
-
-        @Test
-        void newEntryEvictsOldestTrackedWhenFull() {
-            UUID old = UUID.randomUUID(), middle = UUID.randomUUID();
-            UUID recent = UUID.randomUUID(), added = UUID.randomUUID();
-            Map<UUID, Long> tracked = new java.util.LinkedHashMap<>();
-            tracked.put(old, 1L);
-            tracked.put(middle, 2L);
-            tracked.put(recent, 3L);
-            Map<UUID, RSSidePanelDeltaPacket.Entry> pending = new java.util.LinkedHashMap<>();
-            pending.put(added, entry(added, 4, 4L));
-
-            var plan = SidePanelDeltaPolicy.plan(pending, tracked, 3,
-                    id -> new ItemStack(Items.DIRT));
-
-            assertEquals(List.of(old, added),
-                    plan.entries().stream().map(e -> e.stackId).toList());
-            assertEquals(0, plan.entries().get(0).stack.getCount());
-            assertEquals(4, plan.entries().get(1).stack.getCount());
-            assertFalse(plan.tracked().containsKey(old));
-            assertTrue(plan.tracked().containsKey(added));
-        }
-
-        @Test
-        void updatedTrackedEntryIsKeptOverUnchangedOlderEntry() {
-            UUID updated = UUID.randomUUID(), unchanged = UUID.randomUUID();
-            UUID added = UUID.randomUUID();
-            Map<UUID, Long> tracked = new java.util.LinkedHashMap<>();
-            tracked.put(updated, 1L);
-            tracked.put(unchanged, 10L);
-            Map<UUID, RSSidePanelDeltaPacket.Entry> pending = new java.util.LinkedHashMap<>();
-            pending.put(updated, entry(updated, 5, 100L));
-            pending.put(added, entry(added, 6, 101L));
-
-            var plan = SidePanelDeltaPolicy.plan(pending, tracked, 2,
-                    id -> new ItemStack(Items.DIRT));
-
-            assertFalse(plan.tracked().containsKey(unchanged));
-            assertTrue(plan.tracked().containsKey(updated));
-            assertTrue(plan.tracked().containsKey(added));
-        }
-
-        @Test
-        void largeNewBatchSelectsNewestEntriesWithoutFullRefresh() {
-            Map<UUID, Long> tracked = new java.util.LinkedHashMap<>();
-            Map<UUID, RSSidePanelDeltaPacket.Entry> pending = new java.util.LinkedHashMap<>();
-            for (int i = 0; i < 1024; i++) {
-                UUID id = UUID.randomUUID();
-                pending.put(id, entry(id, 1, i));
-            }
-
-            var plan = SidePanelDeltaPolicy.plan(pending, tracked, 256,
-                    id -> ItemStack.EMPTY);
-
-            assertEquals(256, plan.entries().size());
-            assertEquals(256, plan.tracked().size());
-            assertTrue(plan.tracked().values().stream().allMatch(time -> time >= 768));
-        }
-
-        @Test
-        void equalTimestampAdditionsUseStableIdOrder() {
-            Map<UUID, RSSidePanelDeltaPacket.Entry> pending = new java.util.LinkedHashMap<>();
-            for (int i = 8; i >= 0; i--) {
-                UUID id = new UUID(0, i);
-                pending.put(id, entry(id, 1, 42L));
-            }
-
-            var plan = SidePanelDeltaPolicy.plan(pending, Map.of(), 3,
-                    id -> ItemStack.EMPTY);
-
-            assertEquals(List.of(new UUID(0, 0), new UUID(0, 1), new UUID(0, 2)),
-                    plan.entries().stream().map(e -> e.stackId).toList());
-            assertEquals(List.of(new UUID(0, 0), new UUID(0, 1), new UUID(0, 2)),
-                    List.copyOf(plan.tracked().keySet()));
-        }
-
-        @Test
-        void fullUpdatedWindowKeepsBothNewEntriesAndMatchesClient() {
-            Map<UUID, Long> tracked = new LinkedHashMap<>();
-            Map<UUID, RSSidePanelDeltaPacket.Entry> pending = new LinkedHashMap<>();
-            PanelDataModel client = new PanelDataModel();
-            var initial = new ArrayList<PanelStack>();
-            for (int i = 0; i < 36; i++) {
-                UUID id = new UUID(0, i);
-                tracked.put(id, (long) i);
-                pending.put(id, entry(id, 2, 100 + i));
-                initial.add(new PanelStack(id, identifiedStack(i, 1), i, false));
-            }
-            client.fullSync(initial, 36, true, "rs");
-            UUID newest = new UUID(1, 1), next = new UUID(1, 2);
-            pending.put(newest, new RSSidePanelDeltaPacket.Entry(newest, identifiedStack(100, 1), 300, false));
-            pending.put(next, new RSSidePanelDeltaPacket.Entry(next, identifiedStack(101, 1), 299, false));
-            var plan = SidePanelDeltaPolicy.plan(pending, tracked, 36, id -> ItemStack.EMPTY);
-            for (var delta : plan.entries()) {
-                client.applyDelta(delta.stackId, delta.stack, delta.timestamp, delta.craftable, 36, 0);
-            }
-            assertTrue(plan.tracked().keySet().containsAll(List.of(newest, next)));
-            assertEquals(plan.tracked().keySet(), new HashSet<>(client.entries().stream().map(PanelStack::getId).toList()));
-        }
-
-        @Test
-        void randomizedBatchesKeepServerAndClientInAgreement() {
-            Random random = new Random(14);
-            Map<UUID, Long> tracked = new LinkedHashMap<>();
-            PanelDataModel client = new PanelDataModel();
-            for (int round = 0; round < 300; round++) {
-                Map<UUID, RSSidePanelDeltaPacket.Entry> pending = new LinkedHashMap<>();
-                for (int i = 0; i < 150; i++) {
-                    int key = random.nextInt(500);
-                    UUID id = new UUID(0, key);
-                    pending.put(id, new RSSidePanelDeltaPacket.Entry(id,
-                            identifiedStack(key, random.nextInt(5)), round * 1000L + i, false));
-                }
-                int limit = round % 3 == 0 ? 36 : 64;
-                var plan = SidePanelDeltaPolicy.plan(pending, tracked, limit, id -> ItemStack.EMPTY);
-                for (var delta : plan.entries()) {
-                    client.applyDelta(delta.stackId, delta.stack, delta.timestamp, delta.craftable, limit, round);
-                }
-                tracked = plan.tracked();
-                assertTrue(tracked.size() <= limit);
-                assertEquals(tracked.keySet(), new HashSet<>(client.entries().stream().map(PanelStack::getId).toList()), "round " + round);
-                for (var delta : pending.values()) {
-                    if (tracked.containsKey(delta.stackId)) {
-                        assertEquals(delta.stack.getCount(), client.getById(delta.stackId).getCount());
-                    }
-                }
-            }
-        }
-
-        private ItemStack identifiedStack(int key, int count) {
-            ItemStack stack = new ItemStack(Items.STONE, count);
-            stack.getOrCreateTag().putInt("identity", key);
-            return stack;
-        }
-
-        @Test
-        void untrackedZeroEntryIsIgnored() {
-            UUID id = UUID.randomUUID();
-            Map<UUID, RSSidePanelDeltaPacket.Entry> pending = new java.util.LinkedHashMap<>();
-            pending.put(id, entry(id, 0, 1L));
-
-            var plan = SidePanelDeltaPolicy.plan(pending, new java.util.LinkedHashMap<>(),
-                    256, ignored -> ItemStack.EMPTY);
-
-            assertTrue(plan.entries().isEmpty());
-            assertTrue(plan.tracked().isEmpty());
-        }
-
-        @Test
-        void shrinkingLimitWithEmptyPendingEvictsExcessTrackedEntries() {
-            Map<UUID, Long> tracked = new LinkedHashMap<>();
-            for (int i = 0; i < 6; i++) {
-                tracked.put(new UUID(0, i), 100L + i);
-            }
-
-            var plan = SidePanelDeltaPolicy.plan(Map.of(), tracked, 2,
-                    id -> new ItemStack(Items.STONE));
-
-            assertEquals(4, plan.entries().size());
-            assertTrue(plan.entries().stream().allMatch(e -> e.stack.getCount() == 0));
-            assertEquals(Set.of(new UUID(0, 4), new UUID(0, 5)), plan.tracked().keySet());
-        }
-    }
-
-    @Nested
     class SidePanelChangeBufferTest extends BootstrapTest {
         @Test
         void burstResolvesOnlyFinalStateAndPreservesZero() {
@@ -724,11 +801,13 @@ class FeatureSidepanelConsolidatedTest {
     @Nested
     class SidePanelLayoutTest extends BootstrapTest {
         @Test
-        void floatingButtonColumnStaysInsideTheScreen() {
+        void expandedButtonsStayInsideWhileCollapsedHandleCanDockFlush() {
             int oldX = SidePanelState.panelX;
             int oldY = SidePanelState.panelY;
             int oldRows = SidePanelState.visibleRows;
+            boolean oldHidden = SidePanelState.panelHidden;
             try {
+                SidePanelState.panelHidden = false;
                 SidePanelState.panelX = 0;
                 SidePanelState.panelY = 10_000;
                 SidePanelState.visibleRows = 3;
@@ -737,7 +816,15 @@ class FeatureSidepanelConsolidatedTest {
 
                 assertTrue(SidePanelState.panelX >= SidePanelLayout.SIDE_BTN_LEFT_MARGIN);
                 assertTrue(SidePanelState.panelY + SidePanelLayout.SIDE_BTN_COLUMN_H <= 600);
+
+                SidePanelState.panelHidden = true;
+                SidePanelState.panelX = -100;
+                SidePanelState.panelY = 10_000;
+                SidePanelState.clampPanelToScreen(800, 600);
+                assertEquals(0, SidePanelState.panelX);
+                assertEquals(600 - SidePanelState.panelHeight(), SidePanelState.panelY);
             } finally {
+                SidePanelState.panelHidden = oldHidden;
                 SidePanelState.panelX = oldX;
                 SidePanelState.panelY = oldY;
                 SidePanelState.visibleRows = oldRows;
@@ -760,445 +847,355 @@ class FeatureSidepanelConsolidatedTest {
 
     @Nested
     class SharedStorageListenerTest extends BootstrapTest {
-        @Test
-        @SuppressWarnings("unchecked")
-        void zeroAfterQueuedAdditionDoesNotReappearAndRefreshKeepsNewestIds() {
+        @BeforeEach void configure() {
             RSIntegrationConfig.SERVER_SPEC.setConfig(CommentedConfig.inMemory());
             RSIntegrationConfig.RS_SIDE_PANEL_MAX_SLOTS.set(36);
-            ServerPlayer player = mock(ServerPlayer.class);
-            MinecraftServer server = mock(MinecraftServer.class);
-            PlayerList players = mock(PlayerList.class);
-            UUID playerId = UUID.randomUUID();
-            when(player.getUUID()).thenReturn(playerId);
-            when(player.getServer()).thenReturn(server);
-            when(server.getPlayerList()).thenReturn(players);
-            when(players.getPlayer(playerId)).thenReturn(player);
-            when(server.getTickCount()).thenReturn(1);
-            INetwork network = mock(INetwork.class);
-            IStorageCache<ItemStack> cache = mock(IStorageCache.class);
-            IStackList<ItemStack> list = mock(IStackList.class);
-            Map<UUID, ItemStack> stored = new LinkedHashMap<>();
-            when(network.getItemStorageCache()).thenReturn(cache);
-            when(cache.getList()).thenReturn(list);
-            when(list.get(any(UUID.class))).thenAnswer(inv -> stored.get(inv.getArgument(0)));
-            when(list.getStacks()).thenAnswer(inv -> stored.entrySet().stream()
-                    .map(e -> new StackListEntry<>(e.getKey(), e.getValue())).toList());
-            var listener = ArgumentCaptor.forClass(IStorageCacheListener.class);
-            try (var flag = mockStatic(RSSidePanelFeatureFlag.class);
-                 var networks = mockStatic(RSIntegrationNetwork.class);
-                 var packets = mockStatic(RSSidePanelDeltaPacket.class)) {
-                flag.when(RSSidePanelFeatureFlag::isEnabled).thenReturn(true);
-                networks.when(() -> RSIntegrationNetwork.resolveCurrentNetworkFromPlayer(player)).thenReturn(network);
-                RSSidePanelNetworkHandler.registerListener(player, network);
-                verify(cache).addListener(listener.capture());
-                UUID temporary = UUID.randomUUID();
-                stored.put(temporary, new ItemStack(Items.APPLE, 5));
-                listener.getValue().onChanged(new StackListResult<>(stored.get(temporary), temporary, 5));
-                RSSidePanelNetworkHandler.onServerTickEnd(new TickEvent.ServerTickEvent(
-                        TickEvent.Phase.END, () -> true, server));
-                stored.remove(temporary);
-                listener.getValue().onChanged(new StackListResult<>(new ItemStack(Items.APPLE), temporary, -5));
-                assertTrue(RSSidePanelNetworkHandler.prepareRefresh(playerId, 36).isEmpty());
-                RSSidePanelNetworkHandler.clearPendingDeltas(playerId);
+        }
 
-                var newIds = new HashSet<UUID>();
-                for (int i = 0; i < 101; i++) {
-                    UUID id = new UUID(1, i);
-                    ItemStack stack = new ItemStack(Items.STONE, 1);
-                    stack.getOrCreateTag().putInt("identity", i);
-                    stored.put(id, stack);
-                    listener.getValue().onChanged(new StackListResult<>(stack, id, 1));
-                    newIds.add(id);
-                }
-                assertTrue(RSSidePanelRequestPacket.refreshOnServerThread(player, true));
-                try (var handler = mockStatic(RSSidePanelNetworkHandler.class,
-                        org.mockito.Mockito.CALLS_REAL_METHODS)) {
-                    handler.when(() -> RSSidePanelNetworkHandler.sendSync(any(), any(), any(), any(),
-                            any(), org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.anyBoolean(), any()))
-                            .thenAnswer(inv -> {
-                                List<UUID> ids = inv.getArgument(1);
-                                assertEquals(36, ids.size());
-                                assertTrue(newIds.containsAll(ids));
-                                return null;
-                            });
-                    RSSidePanelRequestPacket.advanceRefreshTasks(server);
-                    handler.verify(() -> RSSidePanelNetworkHandler.sendSync(any(), any(), any(), any(),
-                            any(), org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.anyBoolean(), any()));
-                }
-            } finally {
-                RSSidePanelRequestPacket.cancelAllRefreshTasks();
-                RSSidePanelNetworkHandler.unregisterListener(playerId);
-                RSIntegrationConfig.SERVER_SPEC.setConfig(null);
+        @AfterEach void resetConfig() {
+            RSSidePanelNetworkHandler.clearServerState();
+            RSIntegrationConfig.SERVER_SPEC.setConfig(null);
+        }
+
+        /** 真实 RS 列表、监听器、同步调度；只替换玩家连接和数据包出口。 */
+        private final class Fixture implements AutoCloseable {
+            final MinecraftServer server = mock(MinecraftServer.class);
+            final PlayerList online = mock(PlayerList.class);
+            final INetwork network = mock(INetwork.class);
+            final IStorageCache<ItemStack> cache = mock(IStorageCache.class);
+            final ItemStackList list = new ItemStackList();
+            final Map<UUID, ServerPlayer> connections = new LinkedHashMap<>();
+            final Map<UUID, List<RSSidePanelSyncPacket>> packets = new LinkedHashMap<>();
+            final Map<UUID, List<RSSidePanelDeltaPacket.Entry>> deltas = new LinkedHashMap<>();
+            final AtomicInteger tick = new AtomicInteger(1);
+            final MockedStatic<RSSidePanelFeatureFlag> flag = mockStatic(RSSidePanelFeatureFlag.class);
+            final MockedStatic<RSIntegrationNetwork> access = mockStatic(RSIntegrationNetwork.class);
+            final MockedStatic<RSSidePanelNetworkHandler> handler = mockStatic(RSSidePanelNetworkHandler.class, CALLS_REAL_METHODS);
+            final MockedStatic<RSSidePanelDeltaPacket> delta = mockStatic(RSSidePanelDeltaPacket.class, CALLS_REAL_METHODS);
+            Fixture() {
+                flag.when(RSSidePanelFeatureFlag::isEnabled).thenReturn(true);
+                when(server.getPlayerList()).thenReturn(online);
+                when(server.getTickCount()).thenAnswer(inv -> tick.get());
+                when(online.getPlayer(any(UUID.class))).thenAnswer(inv -> connections.get(inv.getArgument(0)));
+                when(network.getItemStorageCache()).thenReturn(cache);
+                when(network.canRun()).thenReturn(true);
+                when(cache.getList()).thenReturn(list);
+                handler.when(() -> RSSidePanelNetworkHandler.sendChunk(any(), any())).thenAnswer(inv -> {
+                    ServerPlayer player = inv.getArgument(0);
+                    packets.get(player.getUUID()).add(inv.getArgument(1));
+                    return null;
+                });
+                handler.when(() -> RSSidePanelNetworkHandler.sendMachineState(any())).thenAnswer(inv -> null);
+                delta.when(() -> RSSidePanelDeltaPacket.sendBatch(any(), any())).thenAnswer(inv -> {
+                    ServerPlayer player = inv.getArgument(0);
+                    deltas.get(player.getUUID()).addAll(inv.getArgument(1));
+                    return null;
+                });
+            }
+            ServerPlayer open() {
+                var player = mock(ServerPlayer.class);
+                UUID id = UUID.randomUUID();
+                when(player.getUUID()).thenReturn(id);
+                when(player.getServer()).thenReturn(server);
+                connections.put(id, player);
+                packets.put(id, new ArrayList<>());
+                deltas.put(id, new ArrayList<>());
+                access.when(() -> RSIntegrationNetwork.resolveSidePanelAccess(player)).thenReturn(network);
+                assertTrue(RSSidePanelNetworkHandler.startRefresh(player, true));
+                return player;
+            }
+            IStorageCacheListener<ItemStack> listener() {
+                var capture = ArgumentCaptor.forClass(IStorageCacheListener.class);
+                verify(cache, times(1)).addListener(capture.capture());
+                return capture.getValue();
+            }
+            void step() {
+                tick.incrementAndGet();
+                RSSidePanelNetworkHandler.onServerTickEnd(new TickEvent.ServerTickEvent(TickEvent.Phase.END, () -> true, server));
+            }
+            void drain() {
+                for (int i = 0; RSSidePanelNetworkHandler.hasPendingWork() && i < 10000; i++) step();
+                assertFalse(RSSidePanelNetworkHandler.hasPendingWork(), "每个订阅者都必须在预算内完成");
+            }
+            List<RSSidePanelSyncPacket> pages(ServerPlayer player) { return packets.get(player.getUUID()); }
+            @Override public void close() {
+                try { RSSidePanelNetworkHandler.clearServerState(); }
+                finally { delta.close(); handler.close(); access.close(); flag.close(); }
             }
         }
 
-        @Test
-        @SuppressWarnings("unchecked")
-        void playersOnSameNetworkShareOneCacheListener() {
-            ServerPlayer first = mock(ServerPlayer.class);
-            ServerPlayer second = mock(ServerPlayer.class);
-            UUID firstId = UUID.randomUUID();
-            UUID secondId = UUID.randomUUID();
-            when(first.getUUID()).thenReturn(firstId);
-            when(second.getUUID()).thenReturn(secondId);
-            INetwork network = mock(INetwork.class);
-            IStorageCache<ItemStack> cache = mock(IStorageCache.class);
-            when(network.getItemStorageCache()).thenReturn(cache);
-
-            try (var flag = mockStatic(RSSidePanelFeatureFlag.class);
-                 var networks = mockStatic(RSIntegrationNetwork.class)) {
-                flag.when(RSSidePanelFeatureFlag::isEnabled).thenReturn(true);
-                try {
-                    assertTrue(RSSidePanelNetworkHandler.registerListener(first, network));
-                    assertTrue(RSSidePanelNetworkHandler.registerListener(second, network));
-                    assertTrue(RSSidePanelNetworkHandler.hasListener(firstId));
-                    assertTrue(RSSidePanelNetworkHandler.hasListener(secondId));
-                    verify(cache, times(1)).addListener(any());
-
-                    RSSidePanelNetworkHandler.unregisterListener(firstId);
-                    verify(cache, times(0)).removeListener(any());
-                } finally {
-                    RSSidePanelNetworkHandler.unregisterListener(firstId);
-                    RSSidePanelNetworkHandler.unregisterListener(secondId);
+        @Test void entireCatalogSharedWithIndependentReadersAndSilentHeartbeat() {
+            try (var f = new Fixture()) {
+                var expected = new LinkedHashMap<UUID, Integer>();
+                for (int i = 0; i < 3357; i++) {
+                    ItemStack stack = new ItemStack(Items.STONE, 129 + i);
+                    stack.getOrCreateTag().putInt("kind", i);
+                    expected.put(f.list.add(stack).getId(), 129 + i);
                 }
+                var viewers = List.of(f.open(), f.open(), f.open());
+                f.listener();
+                f.drain();
+                for (var viewer : viewers) {
+                    var pages = f.pages(viewer);
+                    var received = new LinkedHashMap<UUID, Integer>();
+                    long gen = pages.get(0).generation;
+                    assertTrue(RSSidePanelNetworkHandler.matchesSubscription(viewer.getUUID(), f.network, gen));
+                    for (int i = 0; i < pages.size(); i++) {
+                        var page = pages.get(i);
+                        assertEquals(gen, page.generation);
+                        assertEquals(i, page.chunkIndex);
+                        assertEquals(pages.size(), page.totalChunks);
+                        assertEquals(expected.size(), page.totalSlotCount);
+                        assertTrue(page.ids.size() <= 36);
+                        for (int j = 0; j < page.ids.size(); j++)
+                            received.put(page.ids.get(j), page.items.get(j).getCount());
+                    }
+                    assertEquals(expected, received);
+                    pages.clear();
+                    assertTrue(RSSidePanelNetworkHandler.startRefresh(viewer, false));
+                }
+                f.drain();
+                assertTrue(f.packets.values().stream().allMatch(List::isEmpty));
+                assertTrue(f.deltas.values().stream().allMatch(List::isEmpty));
             }
-            verify(cache, times(1)).removeListener(any());
         }
 
-        @Test
-        @SuppressWarnings("unchecked")
-        void largeBurstBoundsPerPlayerPendingAndRespectsSingleTickBudget() {
-            RSIntegrationConfig.SERVER_SPEC.setConfig(CommentedConfig.inMemory());
-            RSIntegrationConfig.RS_SIDE_PANEL_MAX_SLOTS.set(36);
-            MinecraftServer server = mock(MinecraftServer.class);
-            PlayerList players = mock(PlayerList.class);
-            when(server.getPlayerList()).thenReturn(players);
-            AtomicInteger tick = new AtomicInteger(1);
-            when(server.getTickCount()).thenAnswer(inv -> tick.get());
-
-            INetwork network = mock(INetwork.class);
-            IStorageCache<ItemStack> cache = mock(IStorageCache.class);
-            ItemStackList list = new ItemStackList();
-            when(network.getItemStorageCache()).thenReturn(cache);
-            when(network.canRun()).thenReturn(true);
-            when(cache.getList()).thenReturn(list);
-
-            // 模拟带固定时间延迟的 Tracker，验证单 tick 预算能真正把 2000 项批量解析拆分为多 tick。
-            IStorageTracker<ItemStack> slowTracker = mock(IStorageTracker.class);
-            Map<ItemStack, Long> tsByStack = new java.util.IdentityHashMap<>();
-            when(network.getItemStorageTracker()).thenReturn(slowTracker);
-            when(slowTracker.get(any())).thenAnswer(inv -> {
-                long t0 = System.nanoTime();
-                while (System.nanoTime() - t0 < 5_000L) {
-                    // 约 5 微秒自旋，2000 项约需 10 ms，确保超出单 tick 1.4ms 预算
+        @Test void deletionAndReinsertDuringSnapshotReplayForBothReaders() {
+            try (var f = new Fixture()) {
+                for (int i = 0; i < 90; i++) {
+                    var s = new ItemStack(Items.STONE, 3);
+                    s.getOrCreateTag().putInt("kind", i);
+                    f.list.add(s);
                 }
-                Long ts = tsByStack.get(inv.getArgument(0));
-                return ts == null ? null : new StorageTrackerEntry(ts, "p");
-            });
-
-            List<ServerPlayer> playerObjs = new ArrayList<>();
-            Map<UUID, ServerPlayer> playerMap = new ConcurrentHashMap<>();
-            for (int p = 0; p < 10; p++) {
-                ServerPlayer sp = mock(ServerPlayer.class);
-                UUID pid = new UUID(2, p);
-                when(sp.getUUID()).thenReturn(pid);
-                when(sp.getServer()).thenReturn(server);
-                playerObjs.add(sp);
-                playerMap.put(pid, sp);
+                var first = f.open();
+                var second = f.open();
+                var listener = f.listener();
+                for (int i = 0; i < 200 && (f.pages(first).isEmpty() || f.pages(second).isEmpty()); i++) f.step();
+                var p = f.pages(first).get(0);
+                UUID old = p.ids.get(0);
+                assertFalse(RSSidePanelNetworkHandler.matchesSubscription(first.getUUID(), f.network, p.generation));
+                ItemStack item = f.list.get(old).copy();
+                listener.onChanged(f.list.remove(item, 3));
+                var added = f.list.add(item.copyWithCount(55));
+                listener.onChanged(added);
+                f.drain();
+                for (var viewer : List.of(first, second)) {
+                    var seen = new LinkedHashMap<UUID, Integer>();
+                    for (var page : f.pages(viewer)) for (int i = 0; i < page.ids.size(); i++)
+                        seen.put(page.ids.get(i), page.items.get(i).getCount());
+                    for (var entry : f.deltas.get(viewer.getUUID())) {
+                        if (entry.count() <= 0) seen.remove(entry.stackId);
+                        else seen.put(entry.stackId, entry.count());
+                    }
+                    assertEquals(90, seen.size());
+                    assertEquals(55, seen.get(added.getId()));
+                    if (!old.equals(added.getId())) assertFalse(seen.containsKey(old));
+                }
             }
-            when(players.getPlayer(any())).thenAnswer(inv -> playerMap.get(inv.getArgument(0)));
+        }
 
-            var listenerCaptor = ArgumentCaptor.forClass(IStorageCacheListener.class);
-            Map<UUID, Map<UUID, Integer>> clientViews = new ConcurrentHashMap<>();
-            try (var flag = mockStatic(RSSidePanelFeatureFlag.class);
-                 var networks = mockStatic(RSIntegrationNetwork.class);
-                 var handler = mockStatic(RSSidePanelNetworkHandler.class, CALLS_REAL_METHODS);
-                 var deltaPkt = mockStatic(RSSidePanelDeltaPacket.class, CALLS_REAL_METHODS)) {
-                flag.when(RSSidePanelFeatureFlag::isEnabled).thenReturn(true);
-                handler.when(() -> RSSidePanelNetworkHandler.dispatchSyncPackets(
-                        any(), any(), any(), any(), any(), anyInt(), anyBoolean(), any()))
-                        .thenAnswer(inv -> {
-                            ServerPlayer sp = inv.getArgument(0);
-                            List<UUID> ids = inv.getArgument(1);
-                            List<ItemStack> items = inv.getArgument(2);
-                            Map<UUID, Integer> view = new LinkedHashMap<>();
-                            for (int i = 0; i < ids.size(); i++) view.put(ids.get(i), items.get(i).getCount());
-                            clientViews.put(sp.getUUID(), view);
-                            return null;
-                        });
-                deltaPkt.when(() -> RSSidePanelDeltaPacket.sendBatch(any(), any())).thenAnswer(inv -> {
-                    ServerPlayer sp = inv.getArgument(0);
-                    List<RSSidePanelDeltaPacket.Entry> entries = inv.getArgument(1);
-                    Map<UUID, Integer> view = clientViews.computeIfAbsent(sp.getUUID(), ignored -> new LinkedHashMap<>());
-                    for (var entry : entries) {
-                        if (entry.stack.getCount() <= 0) view.remove(entry.stackId);
-                        else view.put(entry.stackId, entry.stack.getCount());
+        @Test void revokedContextCannotAuthorizeOldChunksOrClicksAndClosingAlwaysReplies() {
+            try (var f = new Fixture()) {
+                f.list.add(new ItemStack(Items.DIAMOND, 12));
+                var player = f.open();
+                f.access.when(() -> RSIntegrationNetwork.resolveSidePanelAccess(player)).thenReturn(null);
+                f.drain();
+                var pages = f.pages(player);
+                assertEquals(1, pages.size());
+                assertFalse(pages.get(0).networkAvailable);
+                assertEquals(0, pages.get(0).totalSlotCount);
+                assertFalse(RSSidePanelNetworkHandler.matchesSubscription(player.getUUID(), f.network, pages.get(0).generation));
+                f.flag.when(RSSidePanelFeatureFlag::isEnabled).thenReturn(false);
+                RSSidePanelNetworkHandler.closeSession(player);
+                assertEquals(RSSidePanelSyncPacket.CLOSED_SESSION, pages.get(1).totalSlotCount);
+                assertTrue(pages.get(1).generation > pages.get(0).generation);
+                verify(f.cache).removeListener(any());
+            }
+        }
+
+        @Test void changingBindingRevokesTheOldGenerationBeforeFirstNewChunk() {
+            try (var f = new Fixture()) {
+                f.list.add(new ItemStack(Items.APPLE, 7));
+                var player = f.open();
+                f.drain();
+                var before = f.pages(player).get(0);
+                var other = mock(INetwork.class);
+                var otherCache = mock(IStorageCache.class);
+                var otherList = new ItemStackList();
+                otherList.add(new ItemStack(Items.DIAMOND, 33));
+                when(other.canRun()).thenReturn(true);
+                when(other.getItemStorageCache()).thenReturn(otherCache);
+                when(otherCache.getList()).thenReturn(otherList);
+                f.access.when(() -> RSIntegrationNetwork.resolveSidePanelAccess(player)).thenReturn(other);
+                assertTrue(RSSidePanelNetworkHandler.startRefresh(player, false));
+                assertFalse(f.pages(player).get(1).networkAvailable);
+                assertFalse(RSSidePanelNetworkHandler.matchesSubscription(player.getUUID(), other, before.generation));
+                f.drain();
+                var after = f.pages(player).get(2);
+                assertTrue(after.generation > before.generation);
+                assertEquals(33, after.items.get(0).getCount());
+                assertTrue(RSSidePanelNetworkHandler.matchesSubscription(player.getUUID(), other, after.generation));
+            }
+        }
+
+        @Test void lateReaderAndReopenReceiveCurrentCountsFromFrozenSmallAndFragmentedRows() {
+            try (var f = new Fixture(); var physical = mockStatic(RSSidePanelFragmentPacket.class, CALLS_REAL_METHODS)) {
+                var small = new ItemStack(Items.IRON_INGOT, 10);
+                var giant = new ItemStack(Items.WRITTEN_BOOK, 10);
+                giant.getOrCreateTag().putByteArray("volume", new byte[300_000]);
+                UUID idSmall = f.list.add(small).getId(), idBig = f.list.add(giant).getId();
+                var raw = new LinkedHashMap<UUID, byte[]>();
+                var bigObserved = new LinkedHashMap<UUID, List<Integer>>();
+                physical.when(() -> RSSidePanelFragmentPacket.send(any(), any())).thenAnswer(inv -> {
+                    ServerPlayer viewer = inv.getArgument(0);
+                    RSSidePanelFragmentPacket packet = inv.getArgument(1);
+                    assertTrue(packet.snapshot);
+                    var body = raw.computeIfAbsent(viewer.getUUID(), ignored -> new byte[packet.size]);
+                    packet.copyPart(body);
+                    if (packet.offset + packet.length() == packet.size) {
+                        var buf = new FriendlyByteBuf(Unpooled.wrappedBuffer(body));
+                        try {
+                            var row = RSSidePanelDeltaPacket.decodeRow(buf);
+                            assertEquals(idBig, row.stackId);
+                            bigObserved.computeIfAbsent(viewer.getUUID(), ignored -> new ArrayList<>()).add(row.count());
+                        } finally { buf.release(); raw.remove(viewer.getUUID()); }
                     }
                     return null;
                 });
-
-                List<StackListResult<ItemStack>> initEvents = new ArrayList<>();
-                for (int i = 0; i < 20; i++) {
-                    ItemStack s = new ItemStack(Items.STONE, i + 1);
-                    s.getOrCreateTag().putInt("k", i);
-                    var res = list.add(s);
-                    tsByStack.put(res.getStack(), 10L + i);
-                    initEvents.add(res);
+                var viewer = f.open();
+                var listener = f.listener();
+                f.drain();
+                var frozen = f.pages(viewer).get(0);
+                assertEquals(List.of(10), bigObserved.get(viewer.getUUID()));
+                listener.onChanged(f.list.remove(small, 3));
+                listener.onChanged(f.list.remove(giant, 3));
+                f.drain();
+                assertTrue(f.deltas.get(viewer.getUUID()).stream().allMatch(x -> x.count() == 7 && x.quantityOnly()));
+                assertEquals(2, f.deltas.get(viewer.getUUID()).size());
+                // 已完全消费旧日志，后来者没有可用的修正增量可掩盖错误快照。
+                f.step();
+                var late = f.open();
+                f.drain();
+                assertTrue(f.deltas.get(late.getUUID()).isEmpty());
+                assertEquals(List.of(7), bigObserved.get(late.getUUID()));
+                RSSidePanelNetworkHandler.startRefresh(viewer, true);
+                f.drain();
+                assertEquals(List.of(10, 7), bigObserved.get(viewer.getUUID()));
+                for (var check : List.of(frozen, f.pages(late).get(0), f.pages(viewer).get(f.pages(viewer).size()-1))) {
+                    var buf = new FriendlyByteBuf(Unpooled.buffer());
+                    try {
+                        check.encode(buf);
+                        var wire = RSSidePanelSyncPacket.decode(buf);
+                        assertEquals(List.of(idSmall), wire.ids);
+                        assertEquals(check == frozen ? 10 : 7, wire.items.get(0).getCount());
+                    } finally { buf.release(); }
                 }
-                for (ServerPlayer sp : playerObjs) {
-                    RSSidePanelNetworkHandler.registerListener(sp, network);
-                    RSSidePanelNetworkHandler.sendSync(sp,
-                            initEvents.stream().map(StackListResult::getId).toList(),
-                            initEvents.stream().map(StackListResult::getStack).toList(),
-                            initEvents.stream().map(e -> tsByStack.get(e.getStack())).toList(),
-                            java.util.Collections.nCopies(20, false), 20, true, "rs");
-                }
-                verify(cache).addListener(listenerCaptor.capture());
-
-                // 插入 2000 种新物品，验证单 tick 预算将其拆分且每名玩家 pendingDeltaCount 始终严格有界。
-                for (int i = 0; i < 2000; i++) {
-                    ItemStack s = new ItemStack(Items.DIRT, 5);
-                    s.getOrCreateTag().putInt("burst", i);
-                    var res = list.add(s);
-                    tsByStack.put(res.getStack(), 1000L + i);
-                    listenerCaptor.getValue().onChanged(res);
-                }
-
-                RSSidePanelNetworkHandler.onServerTickEnd(new TickEvent.ServerTickEvent(
-                        TickEvent.Phase.END, () -> true, server));
-                assertTrue(RSSidePanelNetworkHandler.hasPendingWork(), "首个 tick 后应受时间预算约束留待后续 tick");
-                for (ServerPlayer sp : playerObjs) {
-                    assertTrue(RSSidePanelNetworkHandler.pendingDeltaCount(sp.getUUID()) <= 72,
-                            "玩家待发队列不应积压全量 2000 条");
-                }
-
-                int guard = 0;
-                while (RSSidePanelNetworkHandler.hasPendingWork() && guard++ < 200) {
-                    tick.incrementAndGet();
-                    RSSidePanelNetworkHandler.onServerTickEnd(new TickEvent.ServerTickEvent(
-                            TickEvent.Phase.END, () -> true, server));
-                    for (ServerPlayer sp : playerObjs) {
-                        assertTrue(RSSidePanelNetworkHandler.pendingDeltaCount(sp.getUUID()) <= 72);
-                    }
-                }
-                assertFalse(RSSidePanelNetworkHandler.hasPendingWork());
-                for (ServerPlayer sp : playerObjs) {
-                    assertEquals(36, clientViews.get(sp.getUUID()).size());
-                    assertEquals(RSSidePanelNetworkHandler.trackedStackIds(sp.getUUID()),
-                            clientViews.get(sp.getUUID()).keySet());
-                }
-            } finally {
-                RSSidePanelNetworkHandler.clearServerState();
-                RSIntegrationConfig.SERVER_SPEC.setConfig(null);
             }
         }
 
-        @Test
-        @SuppressWarnings("unchecked")
-        void concurrentRefreshOfManyPlayersRespectsTickBudgetAndPreservesPostCaptureDeltas() {
-            RSIntegrationConfig.SERVER_SPEC.setConfig(CommentedConfig.inMemory());
-            RSIntegrationConfig.RS_SIDE_PANEL_MAX_SLOTS.set(300);
-            MinecraftServer server = mock(MinecraftServer.class);
-            PlayerList players = mock(PlayerList.class);
-            when(server.getPlayerList()).thenReturn(players);
-            AtomicInteger tick = new AtomicInteger(1);
-            when(server.getTickCount()).thenAnswer(inv -> tick.get());
-
-            INetwork network = mock(INetwork.class);
-            IStorageCache<ItemStack> cache = mock(IStorageCache.class);
-            ItemStackList list = new ItemStackList();
-            when(network.getItemStorageCache()).thenReturn(cache);
-            when(network.canRun()).thenReturn(true);
-            when(cache.getList()).thenReturn(list);
-
-            List<StackListResult<ItemStack>> storedItems = new ArrayList<>();
-            for (int i = 0; i < 400; i++) {
-                ItemStack s = new ItemStack(Items.STONE, 10);
-                s.getOrCreateTag().putInt("id", i);
-                storedItems.add(list.add(s));
-            }
-
-            List<ServerPlayer> playerObjs = new ArrayList<>();
-            Map<UUID, ServerPlayer> playerMap = new ConcurrentHashMap<>();
-            for (int p = 0; p < 10; p++) {
-                ServerPlayer sp = mock(ServerPlayer.class);
-                UUID pid = new UUID(3, p);
-                when(sp.getUUID()).thenReturn(pid);
-                when(sp.getServer()).thenReturn(server);
-                playerObjs.add(sp);
-                playerMap.put(pid, sp);
-            }
-            when(players.getPlayer(any())).thenAnswer(inv -> playerMap.get(inv.getArgument(0)));
-
-            var listenerCaptor = ArgumentCaptor.forClass(IStorageCacheListener.class);
-            Map<UUID, Integer> syncCounts = new ConcurrentHashMap<>();
-            Map<UUID, Map<UUID, Integer>> clientViews = new ConcurrentHashMap<>();
-            try (var flag = mockStatic(RSSidePanelFeatureFlag.class);
-                 var networks = mockStatic(RSIntegrationNetwork.class);
-                 var handler = mockStatic(RSSidePanelNetworkHandler.class, CALLS_REAL_METHODS);
-                 var deltaPkt = mockStatic(RSSidePanelDeltaPacket.class, CALLS_REAL_METHODS)) {
-                flag.when(RSSidePanelFeatureFlag::isEnabled).thenReturn(true);
-                for (ServerPlayer sp : playerObjs) {
-                    networks.when(() -> RSIntegrationNetwork.resolveCurrentNetworkFromPlayer(sp)).thenReturn(network);
-                }
-                handler.when(() -> RSSidePanelNetworkHandler.dispatchSyncPackets(
-                        any(), any(), any(), any(), any(), anyInt(), anyBoolean(), any()))
-                        .thenAnswer(inv -> {
-                            ServerPlayer sp = inv.getArgument(0);
-                            List<UUID> ids = inv.getArgument(1);
-                            List<ItemStack> items = inv.getArgument(2);
-                            syncCounts.merge(sp.getUUID(), 1, Integer::sum);
-                            Map<UUID, Integer> view = new LinkedHashMap<>();
-                            for (int i = 0; i < ids.size(); i++) view.put(ids.get(i), items.get(i).getCount());
-                            clientViews.put(sp.getUUID(), view);
-                            return null;
-                        });
-                deltaPkt.when(() -> RSSidePanelDeltaPacket.sendBatch(any(), any())).thenAnswer(inv -> {
-                    ServerPlayer sp = inv.getArgument(0);
-                    List<RSSidePanelDeltaPacket.Entry> entries = inv.getArgument(1);
-                    Map<UUID, Integer> view = clientViews.computeIfAbsent(sp.getUUID(), ignored -> new LinkedHashMap<>());
-                    for (var entry : entries) {
-                        if (entry.stack.getCount() <= 0) view.remove(entry.stackId);
-                        else view.put(entry.stackId, entry.stack.getCount());
-                    }
+        @Test void largeIdentityChangesAreSplitAndDecodeOnTheRealTransport() {
+            try (var f = new Fixture()) {
+                RSIntegrationConfig.RS_SIDE_PANEL_MAX_SLOTS.set(256);
+                var viewer = f.open();
+                var listener = f.listener();
+                f.drain();
+                var expected = new LinkedHashMap<UUID, Integer>();
+                var received = new LinkedHashMap<UUID, Integer>();
+                var sizes = new ArrayList<Integer>();
+                f.delta.when(() -> RSSidePanelDeltaPacket.sendBatch(any(), any())).thenAnswer(inv -> {
+                    List<RSSidePanelDeltaPacket.Entry> batch = inv.getArgument(1);
+                    var out = new FriendlyByteBuf(Unpooled.buffer());
+                    try {
+                        new RSSidePanelDeltaPacket(batch).encode(out);
+                        new ClientboundCustomPayloadPacket(ResourceLocation.tryParse("rs_integration:test"), out);
+                        sizes.add(out.readableBytes());
+                        var decoded = RSSidePanelDeltaPacket.decode(out);
+                        for (var row : decoded.entries) {
+                            assertFalse(row.quantityOnly());
+                            assertEquals(11400, row.stack.getTag().getString("content").length());
+                            assertEquals(row.count(), row.stack.getTag().getInt("volume"));
+                            received.put(row.stackId, row.count());
+                        }
+                    } finally { out.release(); }
                     return null;
                 });
-
-                for (ServerPlayer sp : playerObjs) {
-                    RSSidePanelRequestPacket.refreshOnServerThread(sp, true);
+                for (int i = 1; i <= 120; i++) {
+                    var s = new ItemStack(Items.WRITTEN_BOOK, i);
+                    s.getOrCreateTag().putString("content", "r".repeat(11400));
+                    s.getOrCreateTag().putInt("volume", i);
+                    var added = f.list.add(s);
+                    expected.put(added.getId(), i);
+                    listener.onChanged(added);
                 }
-                verify(cache).addListener(listenerCaptor.capture());
-
-                // 单 tick 内受 MAX_REFRESH_ENTRIES_PER_TICK=512 约束，不可能把 10 名玩家 * 300 槽一次全部完成。
-                RSSidePanelRequestPacket.advanceRefreshTasks(server);
-                assertTrue(syncCounts.size() < 10, "单 tick 应限制并发完成的玩家刷新数量");
-
-                int rounds = 0;
-                while (playerObjs.stream().anyMatch(sp -> RSSidePanelRequestPacket.hasRefresh(sp.getUUID()))
-                        && rounds++ < 30) {
-                    tick.incrementAndGet();
-                    RSSidePanelRequestPacket.advanceRefreshTasks(server);
-                }
-                assertEquals(10, syncCounts.size());
-
-                // 再验证跨 tick 捕获后的归零/修改不会被 completeRefreshWindow 误清，且取消刷新不丢未发增量。
-                ServerPlayer p0 = playerObjs.get(0);
-                List<UUID> p0Ids = List.copyOf(RSSidePanelNetworkHandler.trackedStackIds(p0.getUUID()));
-                UUID victimId = p0Ids.get(0);
-                ItemStack victimStack = list.get(victimId).copy();
-                RSSidePanelRequestPacket.refreshOnServerThread(p0, true);
-                // 推进第 1 个切片（256 < 300，p0 任务停在跨 tick 在途状态）。
-                RSSidePanelRequestPacket.advanceRefreshTasks(server);
-                assertTrue(RSSidePanelRequestPacket.hasRefresh(p0.getUUID()));
-
-                // 捕获后、sendSync 前发生归零移除，并扇出进 pendingDeltas，然后取消刷新。
-                var removed = list.remove(victimStack, victimStack.getCount());
-                listenerCaptor.getValue().onChanged(removed);
-                RSSidePanelNetworkHandler.fanOutNetworkDeltas();
-                RSSidePanelRequestPacket.cancelRefresh(p0.getUUID());
-                int flushRounds = 0;
-                while (RSSidePanelNetworkHandler.hasPendingWork() && flushRounds++ < 20) {
-                    tick.addAndGet(2);
-                    RSSidePanelNetworkHandler.onServerTickEnd(new TickEvent.ServerTickEvent(
-                            TickEvent.Phase.END, () -> true, server));
-                }
-                assertFalse(clientViews.get(p0.getUUID()).containsKey(victimId),
-                        "取消刷新后，先前在途的归零增量必须完整送达客户端");
-
-                // 场景二：跨 tick 刷新未取消并最终 sendSync 完成，捕获之后发生的归零增量不得被误清。
-                UUID victim2Id = p0Ids.get(1);
-                ItemStack victim2Stack = list.get(victim2Id).copy();
-                RSSidePanelRequestPacket.refreshOnServerThread(p0, true);
-                RSSidePanelRequestPacket.advanceRefreshTasks(server);
-                assertTrue(RSSidePanelRequestPacket.hasRefresh(p0.getUUID()));
-                var removed2 = list.remove(victim2Stack, victim2Stack.getCount());
-                listenerCaptor.getValue().onChanged(removed2);
-                RSSidePanelNetworkHandler.fanOutNetworkDeltas();
-                // 第 2 次推进触发 sendSync（包含旧快照）并调用 completeRefreshWindow。
-                RSSidePanelRequestPacket.advanceRefreshTasks(server);
-                assertFalse(RSSidePanelRequestPacket.hasRefresh(p0.getUUID()));
-                assertTrue(clientViews.get(p0.getUUID()).containsKey(victim2Id));
-                // 紧接其后的 tick 应把捕获后的归零补发给客户端，不留下幽灵物品。
-                flushRounds = 0;
-                while (RSSidePanelNetworkHandler.hasPendingWork() && flushRounds++ < 20) {
-                    tick.addAndGet(2);
-                    RSSidePanelNetworkHandler.onServerTickEnd(new TickEvent.ServerTickEvent(
-                            TickEvent.Phase.END, () -> true, server));
-                }
-                assertFalse(clientViews.get(p0.getUUID()).containsKey(victim2Id),
-                        "快照捕获后发生的归零增量不得被 completeRefreshWindow 清掉");
-            } finally {
-                RSSidePanelNetworkHandler.clearServerState();
-                RSIntegrationConfig.SERVER_SPEC.setConfig(null);
+                f.drain();
+                assertEquals(expected, received);
+                assertTrue(sizes.size() > 1);
+                assertTrue(sizes.stream().allMatch(n -> n <= SidePanelWireLimits.PAGE_BYTES + 2048));
+                assertEquals(1, f.pages(viewer).size());
             }
         }
 
-        @Test
-        @SuppressWarnings("unchecked")
-        void craftableChangesWhilePanelStaysOpenPropagateViaTickRefresh() {
-            RSIntegrationConfig.SERVER_SPEC.setConfig(CommentedConfig.inMemory());
-            RSIntegrationConfig.RS_SIDE_PANEL_MAX_SLOTS.set(36);
-            MinecraftServer server = mock(MinecraftServer.class);
-            PlayerList players = mock(PlayerList.class);
-            when(server.getPlayerList()).thenReturn(players);
-            AtomicInteger tick = new AtomicInteger(1);
-            when(server.getTickCount()).thenAnswer(inv -> tick.get());
+        @Test void unencodableItemDoesNotSuppressOtherRowsOrStartARefreshLoop() {
+            try (var f = new Fixture(); var chat = mockStatic(RsiChatNotifier.class)) {
+                var giant = new ItemStack(Items.WRITTEN_BOOK, 1);
+                giant.getOrCreateTag().putByteArray("giant", new byte[SidePanelWireLimits.MAX_ROW_BYTES + 1]);
+                var rejected = f.list.add(giant);
+                var visible = f.list.add(new ItemStack(Items.IRON_INGOT, 12));
+                var player = f.open();
+                var listener = f.listener();
+                f.drain();
+                var pages = f.pages(player);
+                assertEquals(1, pages.size());
+                assertEquals(List.of(visible.getId()), pages.get(0).ids);
+                assertEquals(1, pages.get(0).totalSlotCount);
+                assertFalse(pages.get(0).ids.contains(rejected.getId()));
+                assertTrue(RSSidePanelNetworkHandler.startRefresh(player, false));
+                f.drain();
+                assertEquals(1, pages.size());
+                chat.verify(() -> RsiChatNotifier.sendWarn(player, RsiChatNotifier.Channel.STORAGE,
+                        "rsi.sidepanel.oversized_rows", 1), times(1));
+                listener.onChanged(f.list.remove(giant, 1));
+                var shortBook = new ItemStack(Items.WRITTEN_BOOK, 3);
+                shortBook.getOrCreateTag().putString("title", "short");
+                var fixed = f.list.add(shortBook);
+                listener.onChanged(fixed);
+                f.drain();
+                var rows = f.deltas.get(player.getUUID());
+                assertEquals(1, rows.size());
+                assertEquals(fixed.getId(), rows.get(0).stackId);
+                assertEquals(3, rows.get(0).count());
+            }
+        }
 
-            INetwork network = mock(INetwork.class);
-            IStorageCache<ItemStack> cache = mock(IStorageCache.class);
-            ItemStackList list = new ItemStackList();
-            ICraftingManager craftingManager = mock(ICraftingManager.class);
-            when(network.getItemStorageCache()).thenReturn(cache);
-            when(network.getCraftingManager()).thenReturn(craftingManager);
-            when(network.canRun()).thenReturn(true);
-            when(cache.getList()).thenReturn(list);
-
-            List<ICraftingPattern> patterns = new ArrayList<>();
-            when(craftingManager.getPatterns()).thenReturn(patterns);
-
-            ServerPlayer player = mock(ServerPlayer.class);
-            UUID pid = UUID.randomUUID();
-            when(player.getUUID()).thenReturn(pid);
-            when(player.getServer()).thenReturn(server);
-            when(players.getPlayer(pid)).thenReturn(player);
-
-            var added = list.add(new ItemStack(Items.DIAMOND, 4));
-            List<RSSidePanelDeltaPacket.Entry> sent = new ArrayList<>();
-
-            try (var flag = mockStatic(RSSidePanelFeatureFlag.class);
-                 var networks = mockStatic(RSIntegrationNetwork.class);
-                 var handler = mockStatic(RSSidePanelNetworkHandler.class, CALLS_REAL_METHODS);
-                 var deltaPkt = mockStatic(RSSidePanelDeltaPacket.class, CALLS_REAL_METHODS)) {
-                flag.when(RSSidePanelFeatureFlag::isEnabled).thenReturn(true);
-                handler.when(() -> RSSidePanelNetworkHandler.dispatchSyncPackets(
-                        any(), any(), any(), any(), any(), anyInt(), anyBoolean(), any()))
-                        .thenAnswer(inv -> null);
-                deltaPkt.when(() -> RSSidePanelDeltaPacket.sendBatch(any(), any())).thenAnswer(inv -> {
-                    sent.addAll(inv.getArgument(1));
-                    return null;
+        @Test void patternReattachmentUpdatesOnlyTheMatchingNbtVariant() {
+            try (var f = new Fixture()) {
+                var manager = mock(ICraftingManager.class);
+                when(f.network.getCraftingManager()).thenReturn(manager);
+                var red = new ItemStack(Items.POTION, 4);
+                var blue = new ItemStack(Items.POTION, 4);
+                red.getOrCreateTag().putString("Potion", "minecraft:healing");
+                blue.getOrCreateTag().putString("Potion", "minecraft:water");
+                var redRow = f.list.add(red);
+                var blueRow = f.list.add(blue);
+                var viewer = f.open();
+                var listener = f.listener();
+                f.drain();
+                assertTrue(f.pages(viewer).get(0).craftableFlags.stream().noneMatch(Boolean::booleanValue));
+                var pattern = mock(ICraftingPattern.class);
+                when(manager.getPattern(any(ItemStack.class))).thenAnswer(inv -> {
+                    ItemStack actual = inv.getArgument(0);
+                    return ItemStack.isSameItemSameTags(actual, red) ? pattern : null;
                 });
-
-                RSSidePanelNetworkHandler.registerListener(player, network);
-                RSSidePanelNetworkHandler.sendSync(player, List.of(added.getId()),
-                        List.of(added.getStack()), List.of(1L), List.of(false), 1, true, "rs");
-
-                // 20 tick 后加入钻石合成样板，无需重开侧栏即可由 tick 刷新推送 craftable=true。
-                ICraftingPattern diamondPattern = mock(ICraftingPattern.class);
-                when(diamondPattern.getOutputs()).thenReturn(
-                        NonNullList.of(ItemStack.EMPTY, new ItemStack(Items.DIAMOND)));
-                patterns.add(diamondPattern);
-                tick.set(25);
-                RSSidePanelNetworkHandler.onServerTickEnd(new TickEvent.ServerTickEvent(
-                        TickEvent.Phase.END, () -> true, server));
-
-                assertEquals(1, sent.size());
-                assertEquals(added.getId(), sent.get(0).stackId);
-                assertTrue(sent.get(0).craftable);
-            } finally {
-                RSSidePanelNetworkHandler.clearServerState();
-                RSIntegrationConfig.SERVER_SPEC.setConfig(null);
+                listener.onAttached();
+                f.drain();
+                var deltas = f.deltas.get(viewer.getUUID());
+                assertEquals(1, deltas.size());
+                assertEquals(redRow.getId(), deltas.get(0).stackId);
+                assertNotEquals(blueRow.getId(), deltas.get(0).stackId);
+                assertEquals(4, deltas.get(0).count());
+                assertTrue(deltas.get(0).quantityOnly());
+                assertTrue(deltas.get(0).craftable);
             }
         }
     }
-
 }

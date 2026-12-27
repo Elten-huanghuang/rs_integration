@@ -1,12 +1,10 @@
 package com.huanghuang.rsintegration.feature.sidepanel.client;
 
 import com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge;
+import com.huanghuang.rsintegration.client.ui.UiRect;
 
-import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.util.Mth;
-import org.lwjgl.glfw.GLFW;
 
-/** 侧栏输入工具：命中测试、键盘字符转换与滚动条计算。 */
+/** 侧栏输入工具：命中测试与滚动条计算。 */
 public final class SidePanelInputHandler {
 
     // 转发命中测试使用的布局常量，供调用方与渲染器统一引用。
@@ -27,22 +25,11 @@ public final class SidePanelInputHandler {
     // ── 命中测试 ──────────────────────────────────────────────
 
     /** 屏幕坐标是否位于面板交互区域。 */
-    public static boolean anyPanelContains(double mx, double my,
-                                            int panelX, int panelY,
-                                            int visibleRows, boolean panelHidden) {
-        if (panelHidden) return mx >= panelX && mx < panelX + GRID_W
-                && my >= panelY && my < panelY + SidePanelLayout.TITLE_H;
-        int pw = GRID_W;
-        int rows = visibleRows > 0 ? visibleRows : 5;
-        int ph = HEADER_H + rows * SLOT_SIZE + BOTTOM_H;
-        if (mx >= panelX && mx < panelX + pw
-                && my >= panelY && my < panelY + ph)
-            return true;
-        if (mx >= panelX + SIDE_BTN_FLOAT_X && mx < panelX
-                && my >= panelY
-                && my < panelY + SidePanelLayout.SIDE_BTN_COLUMN_H)
-            return true;
-        return false;
+    public static boolean anyPanelContains(double mx, double my, int x, int y, int rows,
+                                           boolean hidden, SidePanelLayout.Grid grid) {
+        if (hidden) return UiRect.contains(mx, my, x, y, SidePanelLayout.HANDLE_W, SidePanelLayout.HANDLE_H);
+        return UiRect.contains(mx, my, x, y, grid.width(), HEADER_H + Math.max(1, rows) * SLOT_SIZE + BOTTOM_H)
+                || sideButtonIndex(mx, my, x, y) >= 0;
     }
 
     /** 坐标是否位于左侧悬浮按钮列。 */
@@ -67,43 +54,7 @@ public final class SidePanelInputHandler {
         return -1;
     }
 
-    /** 坐标是否位于搜索框。 */
-    public static boolean searchBarContains(double mx, double my,
-                                             int panelX, int panelY) {
-        return SidePanelLayout.search(panelX, panelY).contains(mx, my);
-    }
-
-    /** 坐标是否位于标题栏（搜索框之外的区域）。 */
-    public static boolean headerContains(double mx, double my,
-                                          int panelX, int panelY) {
-        return mx >= panelX && mx < panelX + GRID_W
-                && my >= panelY && my < panelY + HEADER_H;
-    }
-
     // ── 滚动条辅助 ────────────────────────────────────────
-
-    /**
-     * 根据鼠标在滚动条轨道内的 Y 坐标计算新的滚动行。
-     *
-     * @param my            鼠标 Y 坐标（GUI 缩放后）
-     * @param panelY        面板顶部 Y
-     * @param visibleRows   可见行数
-     * @param totalRows     内容总行数
-     * @param currentScroll 当前滚动行
-     * @return 限幅后的新滚动行
-     */
-    public static int updateScrollFromMouse(double my, int panelY,
-                                             int visibleRows, int totalRows,
-                                             int currentScroll) {
-        int maxScroll = Math.max(0, totalRows - visibleRows);
-        if (maxScroll <= 0) return 0;
-        int trackY = panelY + HEADER_H;
-        int trackH = visibleRows * SLOT_SIZE;
-        double t = (my - trackY) / Math.max(1, trackH);
-        t = Mth.clamp(t, 0, 1);
-        int scrollRow = (int) Math.round(t * maxScroll);
-        return clampScroll(scrollRow, totalRows, visibleRows);
-    }
 
     /** 将滚动行限制在有效范围。 */
     public static int clampScroll(int scrollRow, int totalRows, int visibleRows) {
@@ -111,34 +62,6 @@ public final class SidePanelInputHandler {
         if (scrollRow < 0) scrollRow = 0;
         if (scrollRow > max) scrollRow = max;
         return scrollRow;
-    }
-
-    // ── 键盘辅助 ─────────────────────────────────────────
-
-    /** 将 GLFW 按键与扫描码转换为文本输入字符；不产生字符时返回 null。 */
-    public static String glfwKeyToChar(int key, int scanCode) {
-        String cn = GLFW.glfwGetKeyName(key, scanCode);
-        if (cn != null && cn.length() == 1)
-            return Screen.hasShiftDown() ? cn.toUpperCase() : cn;
-        if (key >= GLFW.GLFW_KEY_A && key <= GLFW.GLFW_KEY_Z) {
-            char c = (char) ('a' + (key - GLFW.GLFW_KEY_A));
-            return String.valueOf(Screen.hasShiftDown() ? Character.toUpperCase(c) : c);
-        }
-        if (key >= GLFW.GLFW_KEY_0 && key <= GLFW.GLFW_KEY_9 && !Screen.hasShiftDown())
-            return String.valueOf((char) ('0' + (key - GLFW.GLFW_KEY_0)));
-        if (key == GLFW.GLFW_KEY_SPACE) return " ";
-        if (key == GLFW.GLFW_KEY_MINUS) return Screen.hasShiftDown() ? "_" : "-";
-        if (key == GLFW.GLFW_KEY_PERIOD) return ".";
-        if (key == GLFW.GLFW_KEY_SLASH) return Screen.hasShiftDown() ? "?" : "/";
-        if (key == GLFW.GLFW_KEY_EQUAL) return Screen.hasShiftDown() ? "+" : "=";
-        if (key == GLFW.GLFW_KEY_APOSTROPHE) return Screen.hasShiftDown() ? "\"" : "'";
-        if (key == GLFW.GLFW_KEY_COMMA) return Screen.hasShiftDown() ? "<" : ",";
-        if (key == GLFW.GLFW_KEY_SEMICOLON) return Screen.hasShiftDown() ? ":" : ";";
-        if (key == GLFW.GLFW_KEY_LEFT_BRACKET) return Screen.hasShiftDown() ? "{" : "[";
-        if (key == GLFW.GLFW_KEY_RIGHT_BRACKET) return Screen.hasShiftDown() ? "}" : "]";
-        if (key == GLFW.GLFW_KEY_BACKSLASH) return Screen.hasShiftDown() ? "|" : "\\";
-        if (key == GLFW.GLFW_KEY_GRAVE_ACCENT) return Screen.hasShiftDown() ? "~" : "`";
-        return null;
     }
 
     /**

@@ -1,5 +1,9 @@
 package com.huanghuang.rsintegration.feature.sidepanel;
 
+import com.huanghuang.rsintegration.network.packet.NetworkPacketIds;
+import net.minecraftforge.network.NetworkDirection;
+import java.util.Optional;
+
 
 public final class RSSidePanelModule {
     private static boolean packetsRegistered;
@@ -14,6 +18,9 @@ public final class RSSidePanelModule {
         if (!packetsRegistered) {
             packetsRegistered = true;
             var ch = com.huanghuang.rsintegration.network.packet.NetworkHandler.CHANNEL;
+            ch.registerMessage(NetworkPacketIds.SIDE_PANEL_ITEM_FRAGMENT, RSSidePanelFragmentPacket.class,
+                    RSSidePanelFragmentPacket::encode, RSSidePanelFragmentPacket::decode,
+                    RSSidePanelFragmentPacket::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
             ch.registerMessage(com.huanghuang.rsintegration.network.packet.NetworkPacketIds.SIDE_PANEL_REQUEST,
                     RSSidePanelRequestPacket.class, RSSidePanelRequestPacket::encode, RSSidePanelRequestPacket::decode,
                     RSSidePanelRequestPacket::handle, java.util.Optional.of(net.minecraftforge.network.NetworkDirection.PLAY_TO_SERVER));
@@ -48,12 +55,7 @@ public final class RSSidePanelModule {
                     com.huanghuang.rsintegration.network.gui.PlaceboRemoteMenuSnapshotPacket::decode,
                     com.huanghuang.rsintegration.network.gui.PlaceboRemoteMenuSnapshotPacket::handle,
                     java.util.Optional.of(net.minecraftforge.network.NetworkDirection.PLAY_TO_CLIENT));
-            RSSidePanelNetworkHandler.registerRefreshHooks(
-                    RSSidePanelRequestPacket::advanceRefreshTasks,
-                    RSSidePanelRequestPacket::refreshOnServerThread,
-                    RSSidePanelRequestPacket::cancelRefresh,
-                    RSSidePanelRequestPacket::cancelAllRefreshTasks,
-                    RSSidePanelRequestPacket::hasRefresh);
+
         }
         RSSidePanelNetworkHandler.registerEvents();
     }

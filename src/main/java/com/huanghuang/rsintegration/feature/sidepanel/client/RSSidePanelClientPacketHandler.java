@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.feature.sidepanel.client;
 
 import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelDeltaPacket;
+import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelFragmentPacket;
 import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelFeatureFlag;
 import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelOperationResultPacket;
 import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelSyncPacket;
@@ -15,6 +16,10 @@ public final class RSSidePanelClientPacketHandler {
     private RSSidePanelClientPacketHandler() {}
 
     public static void register() {
+        ClientPacketBridge.bind(RSSidePanelFragmentPacket.class, packet -> {
+            if (RSSidePanelFeatureFlag.isEnabled() && Minecraft.getInstance().player != null)
+                SyncHandler.onFragmentReceived(packet);
+        });
         ClientPacketBridge.bind(
                 RSSidePanelSyncPacket.class, RSSidePanelClientPacketHandler::onSync);
         ClientPacketBridge.bind(
@@ -24,7 +29,8 @@ public final class RSSidePanelClientPacketHandler {
     }
 
     public static void onSync(RSSidePanelSyncPacket packet) {
-        if (!RSSidePanelFeatureFlag.isEnabled()) return;
+        // 禁用时仍须消费关闭确认和撤权通知，否则重新启用后会一直等待旧会话。
+        if (packet.networkAvailable && !RSSidePanelFeatureFlag.isEnabled()) return;
         if (Minecraft.getInstance().player == null) return;
         RSSidePanelClient.onSyncReceived(packet);
     }

@@ -36,20 +36,41 @@ public final class RSDragQueue {
     public enum Outcome { COMPLETE, PARTIAL, EMPTY, BUSY, DENIED, FAILED }
     public record Result(Outcome outcome, int actual) {}
 
+    private interface Targets {
+        int size();
+        ItemStack at(INetwork network, int index);
+    }
+
+    private record Stacks(List<ItemStack> items) implements Targets {
+        public int size() { return items.size(); }
+        public ItemStack at(INetwork network, int index) { return items.get(index); }
+    }
+
+    /** 侧栏行身份在实际处理该项时解析，收包时不复制上千个带 NBT 的展示栈。 */
+    private record Rows(List<UUID> ids) implements Targets {
+        public int size() { return ids.size(); }
+        public ItemStack at(INetwork network, int index) {
+            var cache = network.getItemStorageCache();
+            var list = cache == null ? null : cache.getList();
+            var row = list == null ? null : list.get(ids.get(index));
+            return row == null ? ItemStack.EMPTY : row;
+        }
+    }
+
     private static final class DragJob {
         final Key key;
         final INetwork network;
-        final List<ItemStack> items;
+        final Targets items;
         final Function<ServerPlayer, INetwork> resolve;
         final BiConsumer<ServerPlayer, Result> reply;
         int index;
         int actual;
 
-        DragJob(Key key, INetwork network, List<ItemStack> items,
+        DragJob(Key key, INetwork network, Targets items,
                 Function<ServerPlayer, INetwork> resolve, BiConsumer<ServerPlayer, Result> reply) {
             this.key = key;
             this.network = network;
-            this.items = List.copyOf(items);
+            this.items = items;
             this.resolve = resolve;
             this.reply = reply;
         }
@@ -57,12 +78,22 @@ public final class RSDragQueue {
 
     public void submit(ServerPlayer player, List<ItemStack> items, Function<ServerPlayer, INetwork> resolve,
                        BiConsumer<ServerPlayer, Result> reply) {
+        submit(player, new Stacks(List.copyOf(items)), resolve, reply);
+    }
+
+    public void submitRows(ServerPlayer player, List<UUID> rows, Function<ServerPlayer, INetwork> resolve,
+                           BiConsumer<ServerPlayer, Result> reply) {
+        submit(player, new Rows(List.copyOf(rows)), resolve, reply);
+    }
+
+    private void submit(ServerPlayer player, Targets items, Function<ServerPlayer, INetwork> resolve,
+                        BiConsumer<ServerPlayer, Result> reply) {
         Key key = new Key(this, player.getUUID());
         if (DRAG_JOBS.containsKey(key)) {
             reply.accept(player, new Result(Outcome.BUSY, 0));
             return;
         }
-        if (items.isEmpty() || items.size() > MAX_ITEMS) {
+        if (items.size() == 0 || items.size() > MAX_ITEMS) {
             reply.accept(player, new Result(Outcome.EMPTY, 0));
             return;
         }
@@ -162,7 +193,7 @@ public final class RSDragQueue {
         int start = job.index;
         while (job.index < to) {
             if (job.index > start && System.nanoTime() >= deadlineNanos) break;
-            ItemStack req = job.items.get(job.index++).copyWithCount(1);
+            ItemStack req = job.items.at(network, job.index++).copyWithCount(1);
             if (req.isEmpty()) continue;
             ItemStack sim = CraftStorageEndpoints.extractExact(endpoint, player, req, 1, true);
             if (sim.isEmpty()) continue;

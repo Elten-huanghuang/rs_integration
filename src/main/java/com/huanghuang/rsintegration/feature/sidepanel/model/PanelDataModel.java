@@ -13,9 +13,7 @@ import java.util.UUID;
 
 /** 所有入口均由客户端主线程调用。库存与预测以稳定的槽位 ID 为准。 */
 public final class PanelDataModel {
-    private final Map<UUID, PanelStack> entries = new LinkedHashMap<>();
-    private final Map<String, UUID> keyIndex = new HashMap<>();
-    private boolean keyIndexDirty;
+    private Map<UUID, PanelStack> entries = new LinkedHashMap<>();
     private final Map<UUID, Pending> pending = new HashMap<>();
     private final Map<Long, UUID> operations = new HashMap<>();
     private final Map<UUID, SlotAnim> animations = new HashMap<>();
@@ -45,14 +43,18 @@ public final class PanelDataModel {
     public SlotAnim animation(UUID id) { return animations.get(id); }
 
     public void fullSync(List<PanelStack> incoming, int slots, boolean available, String name) {
+        var snapshot = new LinkedHashMap<UUID, PanelStack>();
+        for (PanelStack entry : incoming) snapshot.put(entry.getId(), entry);
+        installSnapshot(snapshot, slots, available, name);
+    }
+
+    /** 接管已经完整组装的快照。调用者交出该表，之后不能再修改它。 */
+    public void installSnapshot(LinkedHashMap<UUID, PanelStack> snapshot, int slots,
+                                boolean available, String name) {
         networkAvailable = available;
-        networkName = name;
-        if (SidePanelSyncPolicy.shouldRetainCurrentEntries(entries.size(), incoming.size(), available)) return;
-        entries.clear();
-        keyIndex.clear();
-        keyIndexDirty = true;
-        for (PanelStack entry : incoming) entries.put(entry.getId(), entry);
-        totalSlotCount = slots;
+        networkName = available ? name : "";
+        entries = available ? snapshot : new LinkedHashMap<>();
+        totalSlotCount = available ? slots : 0;
         pending.clear();
         operations.clear();
         animations.clear();
@@ -62,10 +64,11 @@ public final class PanelDataModel {
     }
 
     public void predictExtraction(long operation, UUID id, int quantity, long now) {
-        if (deduct(id, quantity, now)) operations.put(operation, id);
+        if (operation > 0 && deduct(id, quantity, now)) operations.put(operation, id);
     }
 
     public void predictDistribution(long operation, Collection<UUID> ids, long now) {
+        if (operation <= 0) return;
         for (UUID id : ids) {
             if (deduct(id, 1, now)) operations.putIfAbsent(operation, id);
         }
@@ -81,27 +84,26 @@ public final class PanelDataModel {
         return true;
     }
 
-    public void predictInsert(ItemStack item, int quantity, long now) {
-        if (quantity <= 0 || item.isEmpty()) return;
-        PanelStack entry = findByKey(PanelStack.searchKeyOf(item));
-        if (entry != null) change(entry, entry.getCount() + quantity, now, entry.craftable, now);
-    }
-
     // 成功和失败回执都只结束操作跟踪；库存由 delta、全量同步或超时决定。
     public UUID acknowledge(long operation) { return operations.remove(operation); }
 
-    public Change applyDelta(UUID id, ItemStack stack, long timestamp, boolean craftable, int limit, long now) {
+    /** 已知 UUID 的紧凑更新不携带物品身份；未知时必须重新请求目录而不是猜测。 */
+    public Change applyQuantity(UUID id, int count, long timestamp, boolean craftable, long now) {
+        PanelStack target = entries.get(id);
+        if (target == null || count <= 0) return null;
+        forgetPrediction(id);
+        return change(target, count, timestamp, craftable, now);
+    }
+
+    public Change applyDelta(UUID id, ItemStack stack, long timestamp, boolean craftable, long now) {
         if (id == null || stack == null) return null;
         int count = stack.getCount();
         PanelStack target = entries.get(id);
-        if (target == null && !stack.isEmpty() && !entries.isEmpty()) {
-            target = findByKey(PanelStack.searchKeyOf(stack));
-        }
+        // 相同物品及文本 NBT 仍可能对应不同 RS 槽位；增删和确认都只按服务端 UUID。
         if (target == null) {
-            if (count <= 0 || entries.size() >= limit) return null;
+            if (count <= 0) return null;
             PanelStack added = new PanelStack(id, stack, timestamp, craftable);
             entries.put(id, added);
-            if (!keyIndexDirty) keyIndex.putIfAbsent(added.searchKey(), id);
             totalSlotCount++;
             structureRevision++;
             dirtyQuantityIds.clear();
@@ -109,33 +111,26 @@ public final class PanelDataModel {
         }
         UUID targetId = target.getId();
         forgetPrediction(targetId);
-        if (count > 0) return change(target, count, timestamp, craftable, now);
-        entries.remove(targetId);
-        if (!keyIndexDirty && targetId.equals(keyIndex.get(target.searchKey()))) {
-            keyIndexDirty = true;
+        if (count > 0) {
+            if (ItemStack.isSameItemSameTags(target.getStackView(), stack)) {
+                return change(target, count, timestamp, craftable, now);
+            }
+            // 完整条目还可能纠正物品身份，名称、模组及 Tooltip 均须失效。
+            entries.put(id, new PanelStack(id, stack, timestamp, craftable));
+            structureRevision++;
+            dirtyQuantityIds.clear();
+            return changed(id, count - target.getCount(), now);
         }
+        entries.remove(targetId);
         totalSlotCount = Math.max(0, totalSlotCount - 1);
         structureRevision++;
         dirtyQuantityIds.clear();
         return changed(targetId, -target.getCount(), now);
     }
 
-    private PanelStack findByKey(String key) {
-        if (key == null || key.isEmpty()) return null;
-        if (keyIndexDirty) {
-            keyIndex.clear();
-            for (PanelStack entry : entries.values()) {
-                keyIndex.putIfAbsent(entry.searchKey(), entry.getId());
-            }
-            keyIndexDirty = false;
-        }
-        UUID matchedId = keyIndex.get(key);
-        return matchedId == null ? null : entries.get(matchedId);
-    }
-
     private void forgetPrediction(UUID id) {
         pending.remove(id);
-        operations.values().removeIf(id::equals);
+        if (!operations.isEmpty()) operations.values().removeIf(id::equals);
     }
 
     private Change change(PanelStack before, int count, long timestamp, boolean craftable, long now) {
@@ -176,7 +171,6 @@ public final class PanelDataModel {
                 structureRevision++;
                 dirtyQuantityIds.clear();
                 changed(id, p.before.getCount() - previousCount, now);
-                if (!keyIndexDirty) keyIndex.putIfAbsent(p.before.searchKey(), id);
                 operations.values().removeIf(id::equals);
                 it.remove();
             }
@@ -185,7 +179,6 @@ public final class PanelDataModel {
     }
 
     public void clear() {
-        entries.clear();
         fullSync(List.of(), 0, false, "");
     }
 }

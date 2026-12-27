@@ -7,7 +7,7 @@ import java.util.function.BooleanSupplier;
 public final class RefinedStoragePermissionRules {
     private RefinedStoragePermissionRules() {}
 
-    static boolean canView(BooleanSupplier canInsert, BooleanSupplier canExtract,
+    public static boolean canView(BooleanSupplier canInsert, BooleanSupplier canExtract,
                            BooleanSupplier canAutocraft) {
         Objects.requireNonNull(canInsert, "canInsert");
         Objects.requireNonNull(canExtract, "canExtract");

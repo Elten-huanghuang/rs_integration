@@ -32,16 +32,19 @@ public final class DisplayListManager {
     private List<PanelStack> projection = List.of();
     private final Map<UUID, Integer> indexById = new HashMap<>();
 
-    private record Options(String search, int view, int sort, boolean ascending, boolean canSort) {}
+    private record Options(String search, int view, int sort, boolean ascending) {}
 
     public List<PanelStack> project(PanelDataModel model, String search, int view, int sort, boolean ascending, boolean canSort) {
-        Options options = new Options(search, view, sort, ascending, canSort);
+        // Ctrl 拖选从已经显示的槽位开始；整个手势沿用该快照，避免增删、数量排序
+        // 或 JEI 搜索同步把另一个物品移到指针下。释放时鼠标处理器按当前 UUID 取货。
+        if (!canSort && lastOptions != null) return projection;
+        Options options = new Options(search, view, sort, ascending);
         if (revision == model.revision() && options.equals(lastOptions)) {
             return projection;
         }
         // 结构未变、筛选排序未变、不按数量/时间戳排序时，
         // 仅替换变动槽位再发布新的不可变快照，跳过全量筛选与 O(N log N) 重排。
-        boolean orderIndependentOfQuantity = !canSort || sort == 0 || sort == 2;
+        boolean orderIndependentOfQuantity = sort == 0 || sort == 2;
         if (structureRevision == model.structureRevision() && options.equals(lastOptions)
                 && orderIndependentOfQuantity
                 && !indexById.isEmpty() && tryInPlaceQuantityUpdate(model)) {
@@ -50,7 +53,7 @@ public final class DisplayListManager {
             return projection;
         }
         List<PanelStack> list = refilterCollection(model.entryValues(), search, view);
-        if (canSort) resort(list, sort, ascending);
+        resort(list, sort, ascending);
         orderedProjection = list instanceof ArrayList<PanelStack> arrayList ? arrayList : new ArrayList<>(list);
         projection = List.copyOf(orderedProjection);
         rebuildIndex();
@@ -101,6 +104,7 @@ public final class DisplayListManager {
     }
 
     public void clear() {
+        lastOptions = null;
         revision = -1;
         structureRevision = -1;
         orderedProjection = new ArrayList<>();
@@ -141,10 +145,16 @@ public final class DisplayListManager {
                 String lower = query.toLowerCase(Locale.ROOT);
                 try {
                     Pattern p = Pattern.compile(query, Pattern.CASE_INSENSITIVE);
-                    list.removeIf(ps -> {
-                        if (p.matcher(ps.getName()).find()) return false;
-                        return !matchesPinyin(ps.getName(), lower);
-                    });
+                    if (lower.indexOf(':') >= 0) {
+                        // 命名空间注册名不依赖当前语言或物品的自定义显示名。
+                        list.removeIf(ps -> !ps.getRegistryId().contains(lower)
+                                && !p.matcher(ps.getName()).find() && !matchesPinyin(ps.getName(), lower));
+                    } else {
+                        list.removeIf(ps -> {
+                            if (p.matcher(ps.getName()).find()) return false;
+                            return !matchesPinyin(ps.getName(), lower);
+                        });
+                    }
                 } catch (PatternSyntaxException e) {
                     list.removeIf(ps -> {
                         if (ps.getName().toLowerCase(Locale.ROOT).contains(lower)) return false;

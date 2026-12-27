@@ -1,28 +1,33 @@
 package com.huanghuang.rsintegration.feature.sidepanel;
 
+import com.huanghuang.rsintegration.api.FingerprintCodec;
 import com.huanghuang.rsintegration.core.RsiCore;
-import com.huanghuang.rsintegration.feature.rsdrag.RSDragQueue;
-import com.huanghuang.rsintegration.network.packet.PacketRegistrar;
-import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelOperationResultPacket.ErrorCode;
 import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftStorageEndpoints;
+import com.huanghuang.rsintegration.feature.rsdrag.RSDragQueue;
+import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelOperationResultPacket.ErrorCode;
 import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
+import com.huanghuang.rsintegration.network.packet.PacketRegistrar;
 import com.huanghuang.rsintegration.storage.transfer.TrackedNetworkInsertion;
 import com.refinedmods.refinedstorage.RS;
 import com.refinedmods.refinedstorage.api.network.INetwork;
 import com.refinedmods.refinedstorage.api.network.security.Permission;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraftforge.common.util.FakePlayer;
+import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.ItemHandlerHelper;
 import net.minecraftforge.items.wrapper.PlayerMainInvWrapper;
 import net.minecraftforge.network.NetworkEvent;
-import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
-import net.minecraftforge.common.util.FakePlayer;
-import net.minecraftforge.items.IItemHandler;
 
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
-import java.util.Collections;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
@@ -34,23 +39,23 @@ public final class RSSidePanelClickPacket {
         return CLIENT_OPERATION_IDS.getAndUpdate(current -> current == Long.MAX_VALUE ? 1L : current + 1L);
     }
 
-    public static long sendClick(ItemStack targetItem, byte action, boolean isShift, UUID panelId) {
-        long operationId = nextOperationId();
-        RSSidePanelClickPacket packet = new RSSidePanelClickPacket(
-                targetItem, action, isShift, panelId, operationId);
+    public static long sendClick(byte action, boolean isShift, UUID panelId, long generation) {
+        if (generation <= 0 || panelId == null) return 0L;
+        var packet = new RSSidePanelClickPacket(action, isShift, panelId, nextOperationId(), generation);
         PacketRegistrar.sendToServer(packet);
         return packet.operationId;
     }
 
-    public static long sendDragDistribute(List<ItemStack> items) {
-        long operationId = nextOperationId();
-        RSSidePanelClickPacket packet = new RSSidePanelClickPacket(items, operationId);
+    public static long sendDragDistribute(List<UUID> rows, long generation) {
+        if (generation <= 0 || rows.isEmpty() || rows.size() > MAX_DRAG_ITEMS) return 0L;
+        var packet = new RSSidePanelClickPacket(rows, nextOperationId(), generation);
         PacketRegistrar.sendToServer(packet);
         return packet.operationId;
     }
 
-    public static long sendInsert(ItemStack carried, boolean isRightClick) {
-        RSSidePanelClickPacket packet = new RSSidePanelClickPacket(carried, isRightClick, nextOperationId());
+    public static long sendInsert(ItemStack carried, boolean isRightClick, long generation) {
+        if (generation <= 0 || carried.isEmpty()) return 0L;
+        var packet = new RSSidePanelClickPacket(carried, isRightClick, nextOperationId(), generation);
         PacketRegistrar.sendToServer(packet);
         return packet.operationId;
     }
@@ -60,113 +65,138 @@ public final class RSSidePanelClickPacket {
     public static final byte ACTION_EXTRACT_MAX = 2;
     public static final byte ACTION_DRAG_DISTRIBUTE = 3;
     public static final byte ACTION_INSERT = 4;
-    static final int MAX_DRAG_ITEMS = RSDragQueue.MAX_ITEMS;
+    public static final int MAX_DRAG_ITEMS = RSDragQueue.MAX_ITEMS;
     private static final RSDragQueue DRAGS = new RSDragQueue();
 
     final byte action;
     final boolean isShift;
-    final ItemStack targetItem;
-    final List<ItemStack> dragItems;
-    final ItemStack carriedItem;
-    final UUID panelId; // 对应 RS onExtract(player, UUID id, ...)
+    final List<UUID> dragRows;
+    private final CursorIdentity cursor;
+    final UUID panelId;
     final long operationId;
+    final long generation;
 
-    public RSSidePanelClickPacket(ItemStack targetItem, byte action, boolean isShift,
-                                  UUID panelId, long operationId) {
-        if (operationId < 0) throw new IllegalArgumentException("operationId must be non-negative");
+    RSSidePanelClickPacket(byte action, boolean shift, UUID row, long operationId, long generation) {
+        this(action, shift, Objects.requireNonNull(row), List.of(), null, operationId, generation);
+        if (action < ACTION_EXTRACT_ONE || action > ACTION_EXTRACT_MAX)
+            throw new IllegalArgumentException("invalid side-panel click");
+    }
+
+    RSSidePanelClickPacket(List<UUID> rows, long operationId, long generation) {
+        this(ACTION_DRAG_DISTRIBUTE, false, null, List.copyOf(rows), null, operationId, generation);
+    }
+
+    RSSidePanelClickPacket(ItemStack carried, boolean rightClick, long operationId, long generation) {
+        this(ACTION_INSERT, rightClick, null, List.of(), CursorIdentity.of(carried), operationId, generation);
+    }
+
+    private RSSidePanelClickPacket(byte action, boolean shift, UUID row, List<UUID> rows,
+                                  CursorIdentity cursor, long operationId, long generation) {
+        if (operationId < 0 || generation <= 0) throw new IllegalArgumentException("invalid side-panel operation");
         this.action = action;
-        this.isShift = isShift;
-        this.targetItem = targetItem.copy();
-        this.dragItems = Collections.emptyList();
-        this.carriedItem = ItemStack.EMPTY;
-        this.panelId = panelId;
+        this.isShift = shift;
+        this.panelId = row;
+        this.dragRows = rows;
+        this.cursor = cursor;
         this.operationId = operationId;
-    }
-
-    public RSSidePanelClickPacket(ItemStack targetItem, byte action, boolean isShift, UUID panelId) {
-        this(targetItem, action, isShift, panelId, 0L);
-    }
-
-    public RSSidePanelClickPacket(List<ItemStack> dragItems, long operationId) {
-        if (operationId < 0) throw new IllegalArgumentException("operationId must be non-negative");
-        this.action = ACTION_DRAG_DISTRIBUTE;
-        this.isShift = false;
-        this.targetItem = ItemStack.EMPTY;
-        this.dragItems = new ArrayList<>(dragItems);
-        this.carriedItem = ItemStack.EMPTY;
-        this.panelId = null;
-        this.operationId = operationId;
-    }
-
-    public RSSidePanelClickPacket(List<ItemStack> dragItems) { this(dragItems, 0L); }
-
-    public RSSidePanelClickPacket(ItemStack carriedItem, boolean isRightClick, long operationId) {
-        if (operationId < 0) throw new IllegalArgumentException("operationId must be non-negative");
-        this.action = ACTION_INSERT;
-        this.isShift = isRightClick;
-        this.targetItem = ItemStack.EMPTY;
-        this.dragItems = Collections.emptyList();
-        this.carriedItem = carriedItem.copy();
-        this.panelId = null;
-        this.operationId = operationId;
-    }
-
-    public RSSidePanelClickPacket(ItemStack carriedItem, boolean isRightClick) {
-        this(carriedItem, isRightClick, 0L);
+        this.generation = generation;
     }
 
     void encode(FriendlyByteBuf buf) {
         buf.writeByte(action);
         buf.writeVarLong(operationId);
+        buf.writeVarLong(generation);
         if (action == ACTION_DRAG_DISTRIBUTE) {
-            if (dragItems.size() > MAX_DRAG_ITEMS) {
-                throw new IllegalArgumentException("too many drag items");
-            }
-            buf.writeVarInt(dragItems.size());
-            for (ItemStack stack : dragItems) writeStack(buf, stack);
+            if (dragRows.size() > MAX_DRAG_ITEMS) throw new IllegalArgumentException("too many drag rows");
+            buf.writeVarInt(dragRows.size());
+            for (UUID row : dragRows) buf.writeUUID(row);
         } else if (action == ACTION_INSERT) {
-            writeStack(buf, carriedItem);
             buf.writeBoolean(isShift);
+            cursor.write(buf);
         } else {
-            writeStack(buf, targetItem);
             buf.writeBoolean(isShift);
-            buf.writeBoolean(panelId != null);
-            if (panelId != null) buf.writeUUID(panelId);
+            buf.writeUUID(panelId);
         }
     }
 
     static RSSidePanelClickPacket decode(FriendlyByteBuf buf) {
         byte action = buf.readByte();
         long operationId = buf.readVarLong();
-        if (operationId < 0) throw new IllegalArgumentException("negative operationId");
+        long generation = buf.readVarLong();
+        RSSidePanelClickPacket packet;
         if (action == ACTION_DRAG_DISTRIBUTE) {
             int count = buf.readVarInt();
-            if (count < 0 || count > MAX_DRAG_ITEMS) throw new IllegalArgumentException("invalid drag item count");
-            List<ItemStack> items = new ArrayList<>(count);
-            for (int i = 0; i < count; i++) items.add(readStack(buf));
-            if (buf.readableBytes() != 0) throw new IllegalArgumentException("trailing side-panel drag bytes");
-            return new RSSidePanelClickPacket(items, operationId);
-        }
-        if (action == ACTION_INSERT) {
-            RSSidePanelClickPacket packet = new RSSidePanelClickPacket(readStack(buf), buf.readBoolean(), operationId);
-            if (buf.readableBytes() != 0) throw new IllegalArgumentException("trailing side-panel insert bytes");
-            return packet;
-        }
-        if (action < ACTION_EXTRACT_ONE || action > ACTION_EXTRACT_MAX)
+            if (count < 0 || count > MAX_DRAG_ITEMS || buf.readableBytes() != 16 * count)
+                throw new IllegalArgumentException("invalid drag rows");
+            List<UUID> rows = new ArrayList<>(count);
+            for (int i = 0; i < count; i++) rows.add(buf.readUUID());
+            packet = new RSSidePanelClickPacket(rows, operationId, generation);
+        } else if (action == ACTION_INSERT) {
+            boolean rightClick = buf.readBoolean();
+            packet = new RSSidePanelClickPacket(action, rightClick, null, List.of(),
+                    CursorIdentity.read(buf), operationId, generation);
+        } else if (action >= ACTION_EXTRACT_ONE && action <= ACTION_EXTRACT_MAX) {
+            boolean shift = buf.readBoolean();
+            packet = new RSSidePanelClickPacket(action, shift, buf.readUUID(), operationId, generation);
+        } else {
             throw new IllegalArgumentException("invalid side-panel action: " + action);
-        ItemStack item = readStack(buf);
-        boolean shift = buf.readBoolean();
-        UUID id = buf.readBoolean() ? buf.readUUID() : null;
-        if (buf.readableBytes() != 0) throw new IllegalArgumentException("trailing side-panel click bytes");
-        return new RSSidePanelClickPacket(item, action, shift, id, operationId);
+        }
+        if (buf.readableBytes() != 0) throw new IllegalArgumentException("trailing side-panel bytes");
+        return packet;
     }
 
-    private static void writeStack(FriendlyByteBuf buf, ItemStack stack) {
-        buf.writeItem(stack);
-    }
+    /** 仅用于拒绝过时光标，不是权限或取物凭据。数量和服务端私有数据始终以真实光标为准。 */
+    private record CursorIdentity(int itemId, byte[] publicTag) {
+        static CursorIdentity of(ItemStack stack) {
+            if (stack.isEmpty()) throw new IllegalArgumentException("empty side-panel cursor");
+            int id = Item.getId(stack.getItem());
+            // getShareTag 可改写传入的栈，只在独立副本上执行。与 Forge writeItem 一样过滤非共享数据。
+            var unit = stack.copyWithCount(1);
+            if (!unit.getItem().isDamageable(unit) && !unit.getItem().shouldOverrideMultiplayerNbt())
+                return new CursorIdentity(id, null);
+            var tag = unit.getShareTag();
+            if (tag == null || tag.isEmpty()) return new CursorIdentity(id, null);
+            var encoded = new StringBuilder();
+            FingerprintCodec.appendTag(encoded, tag);
+            try {
+                var hash = MessageDigest.getInstance("SHA-256");
+                // 按 Java 原始 UTF-16 码元编码，不能用有替换字符的文本编码丢失标签内容。
+                int used = 0;
+                byte[] bytes = new byte[Math.min(encoded.length(), 512) * 2];
+                for (int i = 0; i < encoded.length(); i++) {
+                    char c = encoded.charAt(i);
+                    bytes[used++] = (byte) (c >>> 8);
+                    bytes[used++] = (byte) c;
+                    if (used == bytes.length) {
+                        hash.update(bytes);
+                        used = 0;
+                    }
+                }
+                if (used > 0) hash.update(bytes, 0, used);
+                return new CursorIdentity(id, hash.digest());
+            } catch (NoSuchAlgorithmException ex) {
+                throw new IllegalStateException("SHA-256 unavailable", ex);
+            }
+        }
 
-    private static ItemStack readStack(FriendlyByteBuf buf) {
-        return buf.readItem();
+        boolean matches(ItemStack actual) {
+            return !actual.isEmpty() && itemId == Item.getId(actual.getItem())
+                    && Arrays.equals(publicTag, of(actual).publicTag);
+        }
+
+        void write(FriendlyByteBuf buf) {
+            buf.writeVarInt(itemId);
+            buf.writeBoolean(publicTag != null);
+            if (publicTag != null) buf.writeBytes(publicTag);
+        }
+
+        static CursorIdentity read(FriendlyByteBuf buf) {
+            int id = buf.readVarInt();
+            if (!buf.readBoolean()) return new CursorIdentity(id, null);
+            var digest = new byte[32];
+            buf.readBytes(digest);
+            return new CursorIdentity(id, digest);
+        }
     }
 
     static void handle(RSSidePanelClickPacket packet, Supplier<NetworkEvent.Context> contextSupplier) {
@@ -188,10 +218,14 @@ public final class RSSidePanelClickPacket {
             }
             OperationResult result;
             try {
-                if (packet.action == ACTION_INSERT) {
-                    result = executeInsert(player, packet.isShift, packet.carriedItem);
+                INetwork network = resolveSubscribedNetwork(player, packet.generation);
+                if (network == null) {
+                    syncCursorSlot(player);
+                    result = OperationResult.failure(packet.panelId, ErrorCode.NO_NETWORK);
+                } else if (packet.action == ACTION_INSERT) {
+                    result = executeInsert(network, player, packet.isShift, packet.cursor);
                 } else {
-                    result = executeSingleClick(player, packet.targetItem, packet.action,
+                    result = executeSingleClick(network, player, packet.action,
                             packet.isShift, packet.panelId);
                 }
             } catch (Exception e) {
@@ -206,21 +240,36 @@ public final class RSSidePanelClickPacket {
         context.setPacketHandled(true);
     }
 
-    // ── 与 RS IItemGridHandler 对齐的取物标志 ──────────────
-    private static final int EXTRACT_HALF  = 1;
-    private static final int EXTRACT_SHIFT = 4;
+    /** 订阅标识正在看的快照；每次操作仍须有当前的真实访问路径。 */
+    private static INetwork resolveSubscribedNetwork(ServerPlayer player, long generation) {
+        if (generation <= 0) return null;
+        INetwork network = RSIntegrationNetwork.resolveSidePanelAccess(player);
+        return network != null && RSSidePanelNetworkHandler.matchesSubscription(player.getUUID(), network, generation)
+                ? network : null;
+    }
 
-    private static OperationResult executeSingleClick(ServerPlayer player, ItemStack targetItem,
+    /** 服务端仍须核对光标空间、权限和实际提取结果。 */
+    public static int plannedExtraction(byte action, int available, int maxStack) {
+        if (available <= 0 || maxStack <= 0) return 0;
+        return switch (action) {
+            case ACTION_EXTRACT_ONE -> 1;
+            case ACTION_EXTRACT_STACK -> Math.max(1, Math.min(available / 2, maxStack / 2));
+            case ACTION_EXTRACT_MAX -> Math.min(available, maxStack);
+            default -> 0;
+        };
+    }
+
+    private static OperationResult executeSingleClick(INetwork network, ServerPlayer player,
                                                        byte action, boolean isShift, UUID panelId) {
-        ItemStack extracted = handleSingleClick(player, targetItem, action, isShift, panelId);
+        ItemStack extracted = handleSingleClick(network, player, action, isShift, panelId);
         return !extracted.isEmpty()
                 ? OperationResult.success(panelId, extracted.getCount())
                 : OperationResult.failure(panelId, ErrorCode.NOTHING_TRANSFERRED);
     }
 
-    private static OperationResult executeInsert(ServerPlayer player, boolean rightClick, ItemStack carried) {
+    private static OperationResult executeInsert(INetwork network, ServerPlayer player, boolean rightClick, CursorIdentity carried) {
         int before = player.containerMenu.getCarried().getCount();
-        handleInsert(player, rightClick, carried);
+        handleInsert(network, player, rightClick, carried);
         int actual = Math.max(0, before - player.containerMenu.getCarried().getCount());
         return actual > 0
                 ? OperationResult.success(null, actual)
@@ -233,8 +282,8 @@ public final class RSSidePanelClickPacket {
             RSSidePanelOperationResultPacket.send(player, id, false, null, 0, ErrorCode.INVALID_REQUEST);
             return;
         }
-        DRAGS.submit(player, packet.dragItems, current -> RSSidePanelFeatureFlag.isEnabled()
-                ? RSIntegrationNetwork.resolveNetworkFromPlayer(current) : null, (current, result) -> {
+        DRAGS.submitRows(player, packet.dragRows, current -> RSSidePanelFeatureFlag.isEnabled()
+                ? resolveSubscribedNetwork(current, packet.generation) : null, (current, result) -> {
             ErrorCode code = switch (result.outcome()) {
                 case COMPLETE -> ErrorCode.NONE;
                 case PARTIAL -> ErrorCode.PARTIAL_TRANSFER;
@@ -260,10 +309,10 @@ public final class RSSidePanelClickPacket {
         }
     }
 
-    private static ItemStack handleSingleClick(ServerPlayer player, ItemStack targetItem,
+    private static ItemStack handleSingleClick(INetwork network, ServerPlayer player,
                                                 byte action, boolean isShift, UUID panelId) {
         try {
-            return handleSingleClickImpl(player, targetItem, action, isShift, panelId);
+            return handleSingleClickImpl(network, player, action, isShift, panelId);
         } catch (Exception e) {
             RsiCore.LOGGER.warn("[RSI] handleSingleClick failed for {}", player.getGameProfile().getName(), e);
             return ItemStack.EMPTY;
@@ -272,11 +321,8 @@ public final class RSSidePanelClickPacket {
         }
     }
 
-    private static ItemStack handleSingleClickImpl(ServerPlayer player, ItemStack targetItem,
+    private static ItemStack handleSingleClickImpl(INetwork network, ServerPlayer player,
                                                     byte action, boolean isShift, UUID panelId) {
-        if (targetItem.isEmpty()) return ItemStack.EMPTY;
-        INetwork network = RSIntegrationNetwork.resolveNetworkFromPlayer(player);
-        if (network == null) return ItemStack.EMPTY;
 
         if (network.getSecurityManager() != null
                 && !network.getSecurityManager().hasPermission(Permission.EXTRACT, player)) {
@@ -290,50 +336,15 @@ public final class RSSidePanelClickPacket {
         var list = cache.getList();
         if (list == null) return ItemStack.EMPTY;
 
-        // 优先使用客户端提供的 UUID（对应 RS onExtract(player, UUID, ...)），
-        // 旧客户端或未知条目再回退到 ItemStack 查找。
+        // 侧栏只发送当前代际中的原生行 UUID，不回传物品、更不接受客户端指定模板。
         UUID stackId = panelId;
-        ItemStack stored;
-        if (stackId != null) {
-            stored = list.get(stackId);
-            if (stored == null || stored.isEmpty()) stackId = null;
-        } else {
-            stored = null;
-        }
-        if (stackId == null) {
-            var entry = list.getEntry(targetItem, 1);
-            if (entry == null) {
-                forceSyncZero(player, targetItem, panelId);
-                return ItemStack.EMPTY;
-            }
-            stackId = entry.getId();
-            stored = list.get(stackId);
-        }
+        ItemStack stored = list.get(stackId);
         if (stored == null || stored.isEmpty()) {
-            forceSyncZero(player, targetItem, stackId);
+            RSSidePanelNetworkHandler.sendDeltaImmediate(player, stackId, ItemStack.EMPTY,
+                    System.currentTimeMillis(), false);
             return ItemStack.EMPTY;
         }
-
-        int available = stored.getCount();
-        int maxStack = stored.getMaxStackSize();
-
-        int count;
-        switch (action) {
-            case ACTION_EXTRACT_ONE:
-                count = 1;
-                break;
-            case ACTION_EXTRACT_STACK:
-                count = available / 2;
-                if (maxStack > 1 && count > maxStack / 2) count = maxStack / 2;
-                if (count < 1) count = 1;
-                break;
-            case ACTION_EXTRACT_MAX:
-                count = maxStack;
-                break;
-            default:
-                return ItemStack.EMPTY;
-        }
-        count = Math.min(count, available);
+        int count = plannedExtraction(action, stored.getCount(), stored.getMaxStackSize());
         if (count <= 0) return ItemStack.EMPTY;
 
         // 光标合并检查，与 RS ItemGridHandler.onExtract 一致。
@@ -342,7 +353,8 @@ public final class RSSidePanelClickPacket {
         // ClientboundContainerSetSlotPacket，服务端光标无法同步到客户端。
         // 因此创造模式取物始终直接送入玩家背包（即 isShift 路径）。
         ItemStack cursor = player.containerMenu.getCarried();
-        if (!isShift && !player.isCreative()) {
+        boolean toInventory = isShift || player.isCreative();
+        if (!toInventory) {
             if (!cursor.isEmpty()) {
                 if (!ItemHandlerHelper.canItemStacksStack(cursor, stored)) {
                     return ItemStack.EMPTY; // 光标上是不同物品，拒绝取出
@@ -358,10 +370,8 @@ public final class RSSidePanelClickPacket {
 
         // 先模拟提取，与 RS ItemGridHandler.onExtract 一致
         ItemStack simulated = extractExact(network, player, extractTemplate, count, true);
-        if (simulated.isEmpty()) {
-            forceSyncZero(player, targetItem, stackId);
-            return ItemStack.EMPTY;
-        }
+        // 存储中可见但此刻不可提取（例如只进不出），不等于库存已清零。
+        if (simulated.isEmpty()) return ItemStack.EMPTY;
 
         // 提取前记录修改时间，与 RS 在 extract 前调用 tracker.changed() 一致
         var tracker = network.getItemStorageTracker();
@@ -373,13 +383,10 @@ public final class RSSidePanelClickPacket {
         ItemStack extracted = extractExact(network, player, extractTemplate, count, false);
         if (extracted.isEmpty()) return ItemStack.EMPTY;
 
-        if (isShift || (player.isCreative() && action == ACTION_EXTRACT_MAX)) {
+        if (toInventory) {
             ItemStack remainder = ItemHandlerHelper.insertItemStacked(
                     playerFullInv(player), extracted, false);
             if (!remainder.isEmpty()) player.drop(remainder, false);
-            if (player.isCreative()) {
-                player.containerMenu.setCarried(ItemStack.EMPTY);
-            }
         } else {
             if (cursor.isEmpty()) {
                 player.containerMenu.setCarried(extracted);
@@ -387,8 +394,6 @@ public final class RSSidePanelClickPacket {
                 cursor.grow(extracted.getCount());
             }
         }
-        syncCursorSlot(player);
-
         // 无线网格取物扣能，与 RS onExtract 一致
         try {
             var nim = network.getNetworkItemManager();
@@ -412,10 +417,8 @@ public final class RSSidePanelClickPacket {
                 player, template, amount, simulate);
     }
 
-    private static void handleInsert(ServerPlayer player, boolean isRightClick, ItemStack clientCarried) {
+    private static void handleInsert(INetwork network, ServerPlayer player, boolean isRightClick, CursorIdentity clientCarried) {
         try {
-            INetwork network = RSIntegrationNetwork.resolveNetworkFromPlayer(player);
-            if (network == null) return;
 
             // 权限检查，与 RS ItemGridHandler.onInsert 一致
             if (network.getSecurityManager() != null
@@ -427,12 +430,8 @@ public final class RSSidePanelClickPacket {
 
             ItemStack serverCarried = player.containerMenu.getCarried();
 
-            if (serverCarried.isEmpty()) {
-                // 光标不同步：服务端没有手持物品，客户端却声称有。
-                // 不信任客户端，同步服务端状态并拒绝。
-                syncCursorSlot(player, ItemStack.EMPTY);
-                return;
-            }
+            // 到包时光标上的物品可能已换成另一种，必须拒绝而不是存入新物品。
+            if (!clientCarried.matches(serverCarried)) return;
 
             ItemStack template = serverCarried.copy();
 
@@ -474,28 +473,15 @@ public final class RSSidePanelClickPacket {
         }
     }
 
-    /** 玩家完整背包：主背包（36 格）、护甲（4 格）和副手（1 格）。
-     *  与 RS 原生 {@code ItemGridHandler} 的 Shift 取物行为一致。 */
+    /** Shift / 创造取物投递到主背包，不触碰护甲、副手或现有光标。 */
     private static IItemHandler playerFullInv(ServerPlayer player) {
         return new PlayerMainInvWrapper(player.getInventory());
-    }
-
-    private static void forceSyncZero(ServerPlayer player, ItemStack targetItem, UUID panelId) {
-        ItemStack zeroStack = targetItem.copy();
-        zeroStack.setCount(0);
-        RSSidePanelNetworkHandler.sendDeltaImmediate(player,
-                panelId != null ? panelId : UUID.randomUUID(),
-                zeroStack, System.currentTimeMillis(), false);
     }
 
     /** 向客户端同步光标槽位。客户端在插入/取物前会乐观清空，
      *  因此服务端所有路径（包括提前返回）都必须发送光标同步，避免客户端物品丢失。 */
     private static void syncCursorSlot(ServerPlayer player) {
-        syncCursorSlot(player, player.containerMenu.getCarried());
-    }
-
-    private static void syncCursorSlot(ServerPlayer player, ItemStack stack) {
         player.connection.send(new ClientboundContainerSetSlotPacket(
-                -1, player.containerMenu.getStateId(), -1, stack));
+                -1, player.containerMenu.getStateId(), -1, player.containerMenu.getCarried()));
     }
 }

@@ -18,6 +18,12 @@ public final class SidePanelDeltaBuffer {
             overflowed = true;
             return false;
         }
+        var previous = entries.get(entry.stackId);
+        if (entry.quantityOnly() && previous != null && !previous.stack.isEmpty()) {
+            // 组装中收到的新增身份不能被同 UUID 的轻量数量包覆盖。
+            entry = new RSSidePanelDeltaPacket.Entry(entry.stackId, previous.stack, entry.count(),
+                    entry.timestamp, entry.craftable, entry.operationId);
+        }
         entries.put(entry.stackId, entry);
         return true;
     }

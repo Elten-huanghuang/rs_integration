@@ -7,6 +7,8 @@ import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelFeatureFlag;
 import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelNetworkHandler;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.refinedmods.refinedstorage.api.network.INetwork;
+import com.refinedmods.refinedstorage.api.storage.cache.IStorageCache;
+import com.refinedmods.refinedstorage.apiimpl.util.ItemStackList;
 import com.refinedmods.refinedstorage.api.network.grid.GridType;
 import com.refinedmods.refinedstorage.api.network.grid.INetworkAwareGrid;
 import com.refinedmods.refinedstorage.container.GridContainerMenu;
@@ -102,6 +104,40 @@ class RSGridSwipePacketTest extends BootstrapTest {
             verify(player).displayClientMessage(argThat(message ->
                     message.getContents() instanceof TranslatableContents text
                             && text.getKey().equals("rsi.swipe.failed")), eq(true));
+        }
+    }
+
+    @Test
+    void sidebarRowsResolveFromCurrentNetworkAtTheirTurnWithoutRebindingMissingIds() {
+        var list = new ItemStackList();
+        var stock = new ItemStack(Items.IRON_PICKAXE, 1024);
+        stock.getOrCreateTag().putInt("variant", 7);
+        var id = list.add(stock).getId();
+        @SuppressWarnings("unchecked")
+        IStorageCache<ItemStack> cache = mock(IStorageCache.class);
+        when(cache.getList()).thenReturn(list);
+        when(network.getItemStorageCache()).thenReturn(cache);
+        var reply = new ArrayList<RSDragQueue.Result>();
+        var queue = new RSDragQueue();
+        try (var storage = mockStatic(CraftStorageEndpoints.class)) {
+            var endpoint = mock(CraftStorageEndpoint.class);
+            storage.when(() -> CraftStorageEndpoints.fromResolvedNetwork(network)).thenReturn(endpoint);
+            storage.when(() -> CraftStorageEndpoints.extractExact(eq(endpoint), eq(player),
+                    argThat(template -> template != null && template.getCount() == 1
+                            && ItemStack.isSameItemSameTags(template, stock)), eq(1), anyBoolean()))
+                    .thenAnswer(call -> stock.copyWithCount(1));
+            queue.submitRows(player, List.of(UUID.randomUUID(), id), current -> network,
+                    (current, outcome) -> reply.add(outcome));
+            for (int i = 0; i < 2 && reply.isEmpty(); i++) RSDragQueue.advanceDragJobs(server);
+            assertEquals(1, inventory.countItem(Items.IRON_PICKAXE));
+            assertEquals(List.of(new RSDragQueue.Result(RSDragQueue.Outcome.PARTIAL, 1)), reply);
+            var authorized = new boolean[]{true};
+            queue.submitRows(player, List.of(id), current -> authorized[0] ? network : null,
+                    (current, outcome) -> reply.add(outcome));
+            authorized[0] = false;
+            RSDragQueue.advanceDragJobs(server);
+            assertEquals(1, inventory.countItem(Items.IRON_PICKAXE));
+            assertEquals(new RSDragQueue.Result(RSDragQueue.Outcome.EMPTY, 0), reply.get(1));
         }
     }
 

@@ -109,8 +109,9 @@ public final class RSInventoryTransferPacket {
             return;
         }
 
-        INetwork network = RSIntegrationNetwork.resolveNetworkFromPlayer(player);
-        if (network == null) {
+        // JEI / EMI 的加号无须已展开侧栏，但不能操作已经关闭的旧终端。
+        INetwork network = RSIntegrationNetwork.resolveSidePanelAccess(player);
+        if (network == null || !network.canRun()) {
             RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.STORAGE,
                     "rsi.side_panel.transfer_no_network");
             return;

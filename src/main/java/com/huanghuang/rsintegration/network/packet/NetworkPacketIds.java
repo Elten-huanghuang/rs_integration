@@ -179,4 +179,5 @@ public final class NetworkPacketIds {
     public static final int GOOSE_BOOK_REQUEST = 198;
     public static final int GOOSE_BOOK = 199;
     public static final int GOOSE_THEME_SAVED = 200;
+    public static final int SIDE_PANEL_ITEM_FRAGMENT = 201;
 }

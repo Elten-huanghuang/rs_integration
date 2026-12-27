@@ -1,4 +1,5 @@
 {
+  "rsi.sidepanel.oversized_rows": "有 %s 种物品的共享数据超出侧栏或原版网络解码上限，未显示；其余库存可照常使用。请在存储终端处理这些物品后重新打开侧栏。",
   "rsi.autoeat.only_marked": "仅看已标记",
   "rsi.autoeat.show_all": "显示全部",
   "advancement.rs_integration.skip_life.title": "跳过人生",
@@ -1186,6 +1187,11 @@
   "rsi.world_pick.extracted": "已从存储网络取出 %s ×%s",
   "rsi.world_pick.bookmarked": "存储网络中没有 %s，已加入收藏",
   "rsi.world_pick.bookmark_unavailable": "存储网络中没有 %s，收藏不可用",
+  "rsi.side_panel.folded_hint": "单击展开 RS 侧栏；拖近屏幕或容器边缘可吸附。",
+  "rsi.side_panel.drag_too_many": "每次最多拖选 %s 项；本次未取出物品。",
+  "rsi.side_panel.preview": "只读预览",
+  "rsi.side_panel.preview_hint": "正在同步完整库存。当前物品仅供预览，同步完成后可搜索和操作。",
+  "rsi.side_panel.syncing": "正在同步库存",
   "rsi.side_panel.no_network": "无 存储网络",
   "rsi.side_panel.search.prefix_mod": "@模组名  按模组搜索",
   "rsi.side_panel.search.prefix_tooltip": "#关键词  按物品提示搜索",
