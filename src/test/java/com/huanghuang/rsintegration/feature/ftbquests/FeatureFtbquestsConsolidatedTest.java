@@ -43,6 +43,7 @@ import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponsePacket;
 import com.huanghuang.rsintegration.storage.StorageBackendId;
+import com.huanghuang.rsintegration.storage.StorageItemKey;
 import com.huanghuang.rsintegration.storage.StorageOperationMode;
 import com.huanghuang.rsintegration.storage.StorageOperationResult;
 import com.huanghuang.rsintegration.storage.StorageReference;
@@ -55,6 +56,7 @@ import io.netty.buffer.Unpooled;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -91,6 +93,50 @@ import static org.mockito.Mockito.when;
 
 /** 合并同包小型回归测试，减少碎片测试类数量。 */
 class FeatureFtbquestsConsolidatedTest {
+    @Nested
+    class QuestScanItemsTest extends BootstrapTest {
+        @Test
+        void storageScanOwnsItsSingleCountStackWithoutChangingTheKey() {
+            var backend = new StorageBackendId("test");
+            var display = new ItemStack(Items.PAPER, 17);
+            display.getOrCreateTagElement("quest").putString("variant", "original");
+            var identity = display.save(new CompoundTag());
+            var key = StorageItemKey.withOwnedCanonicalIdentity(backend, identity, identity, display);
+            var snapshot = new StorageSnapshot(backend, List.of(new StoredItem(key, Long.MAX_VALUE)));
+
+            var entries = QuestScanItems.fromStorage(snapshot);
+            assertEquals(Long.MAX_VALUE, entries.get(0).amount());
+            assertEquals(1, entries.get(0).stack().getCount());
+            assertEquals(17, key.displayStack().getCount());
+            entries.get(0).stack().getTagElement("quest").putString("variant", "changed");
+            assertEquals(8L, QuestScanItems.countMatching(entries,
+                    stack -> "original".equals(stack.getTagElement("quest").getString("variant")), 8L));
+
+            // 即使第三方匹配器误改传入的栈，也不能污染仓储键或下一次扫描。
+            QuestScanItems.countMatching(entries, stack -> {
+                stack.getTagElement("quest").putString("variant", "mutated");
+                return false;
+            }, 1L);
+            assertEquals("original", key.displayStack().getTagElement("quest").getString("variant"));
+            assertEquals(1L, QuestScanItems.countMatching(QuestScanItems.fromStorage(snapshot),
+                    stack -> "original".equals(stack.getTagElement("quest").getString("variant")), 1L));
+        }
+
+        @Test
+        void borrowedStackAndItsTagRemainIndependentOfTheScanEntry() {
+            var borrowed = new ItemStack(Items.PAPER, 5);
+            borrowed.getOrCreateTagElement("quest").putInt("id", 42);
+            var entry = new QuestScanItems.Entry(borrowed, 5L);
+            assertEquals(5, borrowed.getCount());
+            borrowed.getTagElement("quest").putInt("id", 7);
+            assertEquals(42, entry.stack().getTagElement("quest").getInt("id"));
+            assertEquals(1, entry.stack().getCount());
+            assertEquals(5L, entry.amount());
+            assertThrows(IllegalArgumentException.class, () -> new QuestScanItems.Entry(ItemStack.EMPTY, 1));
+            assertThrows(IllegalArgumentException.class, () -> new QuestScanItems.Entry(borrowed, 0));
+        }
+    }
+
     @Nested
     class NativeSubmissionRecoveryPolicyTest {
         @Test
