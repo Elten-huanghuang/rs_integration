@@ -1263,8 +1263,9 @@ public final class CraftPlanningApplicationService {
             var routing = AsyncPurePlanningService.RouteInputs.fromItems(
                     planningSnapshot.availableItems(), demandMaxNodes,
                     reusableCatalystOutputIds, reusableCatalystRecipeIds, pureIncompatibleOutputIds);
-            PlanCache.Entry previous = CraftPlanningRuntime.planCache().findForReplan(cacheKey);
-            if (materialLocks.isEmpty() && previous != null && !requiresContextualPreview(previewModType, previous.plan())) {
+            PlanCache.Entry previous = materialLocks.isEmpty()
+                    ? CraftPlanningRuntime.planCache().findForReplan(cacheKey) : null;
+            if (previous != null && !requiresContextualPreview(previewModType, previous.plan())) {
                 routing = routing.withPreviousRoute(PlanningRouteHint.from(previous));
             }
             CraftPlanningRuntime.planRequests().submitRouted(planningSnapshot, routing, repeatCount, player.getServer()::execute,
