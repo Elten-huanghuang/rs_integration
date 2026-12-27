@@ -7,6 +7,7 @@ import com.huanghuang.rsintegration.crafting.runtime.RuntimeMaterialAccount;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
+import com.huanghuang.rsintegration.storage.StorageIdentityChangeListener;
 import com.huanghuang.rsintegration.storage.StorageItemChangeListener;
 import com.huanghuang.rsintegration.storage.StorageItemSubscription;
 import com.huanghuang.rsintegration.storage.StorageSession;
@@ -34,6 +35,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyMap;
@@ -96,6 +98,29 @@ class AsyncCraftChainMaterialAdmissionTest extends BootstrapTest {
         assertFalse(acquire());
         verify(account, times(2)).ensure(anyMap(), anyList(), anyMap(), eq(player));
         verify(subscription, never()).close();
+    }
+
+    @Test
+    void identityOnlyDeliveryKeepsNbtMatchingAndCoalescesSameTickRetries() throws Exception {
+        ItemStack required = new ItemStack(Items.IRON_INGOT);
+        required.getOrCreateTag().putString("grade", "A");
+        set("initialMaterialPlan", new InitialMaterialPlan(Map.of(MaterialKey.of(required), 2L), List.of()));
+        var wake = assertInstanceOf(StorageIdentityChangeListener.class, listener.get());
+        assertFalse(acquire());
+        tick.set(1);
+        wake.onItemIdentityChanged(new ItemStack(Items.IRON_INGOT));
+        assertFalse(acquire());
+        verify(account, times(1)).ensure(anyMap(), anyList(), anyMap(), eq(player));
+
+        // 仍通过绝对数量回调的后端，也可通知等待者库存已清零。
+        listener.get().onChanged(required, 0L);
+        wake.onItemIdentityChanged(required);
+        assertFalse(acquire());
+        assertFalse(acquire());
+        verify(account, times(2)).ensure(anyMap(), anyList(), anyMap(), eq(player));
+        tick.set(2);
+        assertFalse(acquire());
+        verify(account, times(2)).ensure(anyMap(), anyList(), anyMap(), eq(player));
     }
 
     @Test

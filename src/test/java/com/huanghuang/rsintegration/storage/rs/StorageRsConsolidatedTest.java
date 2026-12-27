@@ -4,6 +4,7 @@ import com.huanghuang.rsintegration.ModItems;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.storage.StorageDiagnosticCode;
+import com.huanghuang.rsintegration.storage.StorageIdentityChangeListener;
 import com.huanghuang.rsintegration.storage.StorageItemChangeListener;
 import com.huanghuang.rsintegration.storage.StorageSnapshotStatus;
 import com.huanghuang.rsintegration.storage.disk.core.FrozenKey;
@@ -201,6 +202,75 @@ class StorageRsConsolidatedTest {
             cap.getValue().onChanged(ch); verify(l).onFluidChanged(any(), eq(0L)); verify(l, never()).onInvalidated();
             assertTrue(sub.isValid()); sub.close(); sub.close(); assertFalse(sub.isValid());
             verify(net.getFluidStorageCache()).removeListener(cap.getValue()); verify(net.getItemStorageCache()).removeListener(any());
+        }
+    }
+
+    @Nested class NativeRefinedStorageMaterialWakeTest extends BootstrapTest {
+        @Test
+        void wakeupsSkipBalancesWithoutChangingTheOtherSubscribersOnTheSameNetwork() {
+            INetwork network = mock(INetwork.class, RETURNS_DEEP_STUBS);
+            when(network.canRun()).thenReturn(true);
+            var items = network.getItemStorageCache();
+            var fluids = network.getFluidStorageCache();
+            var driver = new NativeRefinedStorageDriver(network);
+            var wake = mock(StorageIdentityChangeListener.class);
+            var counts = mock(StorageItemChangeListener.class);
+            var subscription = driver.subscribeItemChanges(wake).orElseThrow();
+            var counted = driver.subscribeItemChanges(counts).orElseThrow();
+            var itemCallbacks = listeners(items);
+            var fluidCallbacks = listeners(fluids);
+
+            ItemStack iron = new ItemStack(Items.IRON_INGOT, 16);
+            iron.getOrCreateTag().putString("grade", "A");
+            FluidStack water = new FluidStack(Fluids.WATER, 250);
+            water.getOrCreateTag().putString("grade", "B");
+            var add = new StackListResult<>(iron, null, 16);
+            var remove = new StackListResult<>(iron, null, -16);
+            var legacyToken = FluidTokenItem.token(InkFluidTestFixtures.tokenItem(), water);
+            var delta = new StackListResult<>(water, null, -250);
+            when(items.getList().getEntry(same(iron), anyInt()))
+                    .thenReturn(new StackListEntry<>(iron)).thenReturn(null);
+            clearInvocations(items, fluids);
+
+            try (var amounts = mockStatic(UnifiedDiskAmountResolver.class)) {
+                long wide = 50_000_000_000L;
+                amounts.when(() -> UnifiedDiskAmountResolver.itemAmount(network, iron, 16L)).thenReturn(wide);
+
+                itemCallbacks.get(0).onChangedBulk(List.of(add, remove, new StackListResult<>(legacyToken, null, 1)));
+                fluidCallbacks.get(0).onChanged(delta);
+                itemCallbacks.get(0).onInvalidated();
+                fluidCallbacks.get(0).onInvalidated();
+                verify(wake, times(2)).onItemIdentityChanged(argThat(s ->
+                        s != iron && s.getCount() == 1 && ItemStack.isSameItemSameTags(s, iron)));
+                verify(wake).onFluidIdentityChanged(argThat(s ->
+                        s != water && s.getAmount() == 1 && s.isFluidEqual(water)));
+                verify(wake, times(2)).onInvalidated();
+                verifyNoMoreInteractions(wake);
+                verify(items, never()).getList();
+                verify(fluids, never()).getList();
+                amounts.verifyNoInteractions();
+
+                // 同一网络里需要数量的订阅者仍能收到精确的 long，以及删空后的零。
+                itemCallbacks.get(1).onChangedBulk(List.of(add, remove));
+                verify(counts).onChanged(any(), eq(wide));
+                verify(counts).onChanged(any(), eq(0L));
+                verify(items, times(2)).getList();
+            }
+
+            assertTrue(subscription.isValid());
+            subscription.close();
+            subscription.close();
+            assertFalse(subscription.isValid());
+            verify(items).removeListener(itemCallbacks.get(0));
+            verify(fluids).removeListener(fluidCallbacks.get(0));
+            assertTrue(counted.isValid());
+            counted.close();
+        }
+
+        private static <T> List<IStorageCacheListener<T>> listeners(IStorageCache<T> cache) {
+            ArgumentCaptor<IStorageCacheListener<T>> captor = ArgumentCaptor.captor();
+            verify(cache, times(2)).addListener(captor.capture());
+            return captor.getAllValues();
         }
     }
 

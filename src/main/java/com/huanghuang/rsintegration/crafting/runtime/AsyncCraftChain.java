@@ -66,7 +66,7 @@ import com.huanghuang.rsintegration.crafting.batch.CraftProgressPublisher;
 import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftExecutionClock;
 import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot.Reason;
 import com.huanghuang.rsintegration.storage.StorageReference;
-import com.huanghuang.rsintegration.storage.StorageItemChangeListener;
+import com.huanghuang.rsintegration.storage.StorageIdentityChangeListener;
 import com.huanghuang.rsintegration.storage.StorageItemSubscription;
 import com.huanghuang.rsintegration.storage.StorageOperationStatus;
 import com.huanghuang.rsintegration.crafting.batch.CraftStartedPacket;
@@ -418,14 +418,14 @@ public final class AsyncCraftChain {
         if (storageEndpoint == null) return;
         try {
             materialStorageSubscription = storageEndpoint.session().subscribeItemChanges(
-                    new StorageItemChangeListener() {
-                        @Override public void onChanged(ItemStack stack, long amount) {
+                    new StorageIdentityChangeListener() {
+                        @Override public void onItemIdentityChanged(ItemStack stack) {
                             if (stack == null || stack.isEmpty()) return;
                             MaterialKey key = MaterialKey.of(stack);
                             if (materialWakeKeys.contains(key)) signalMaterialStorageChange();
                         }
 
-                        @Override public void onFluidChanged(FluidStack stack, long amount) {
+                        @Override public void onFluidIdentityChanged(FluidStack stack) {
                             if (stack != null && !stack.isEmpty()) {
                                 try {
                                     if (fluidWakeKeys.contains(TaskFluidKey.of(stack))) {
