@@ -110,7 +110,7 @@ public final class RSSidePanelNetworkHandler {
 
     static void requestSnapshot(UUID id) {
         var sub = players.get(id);
-        if (sub != null) sub.requested = true;
+        if (sub != null) { sub.requested = true; sub.opening = false; sub.shelf = null; }
     }
 
     static boolean hasRefresh(UUID id) {
@@ -120,8 +120,19 @@ public final class RSSidePanelNetworkHandler {
 
     public static boolean matchesSubscription(UUID id, INetwork network, long generation) {
         var sub = players.get(id);
-        return generation > 0 && sub != null && !sub.requested && sub.snapshot == null
+        return generation > 0 && sub != null && !sub.requested && !sub.opening && !sub.view.needsReload && sub.snapshot == null
                 && sub.generation == generation && sub.view.network == network && sub.view.cache == network.getItemStorageCache();
+    }
+
+    /** 未完成的快照只允许刚刚发给该连接的少量普通点击；不能开放通用订阅检验。 */
+    static boolean matchesSingle(UUID player, INetwork network, long generation, UUID rowId) {
+        var sub = players.get(player);
+        if (generation <= 0 || sub == null || sub.generation != generation || sub.shelf == null
+                || sub.view.needsReload || network != sub.view.network || rowId == null
+                || network.getItemStorageCache() != sub.view.cache || sub.requested && !sub.opening) return false;
+        int i = sub.shelf.ids.indexOf(rowId);
+        var live = i < 0 ? null : sub.view.cache.getList().get(rowId);
+        return live != null && !live.isEmpty() && ItemStack.isSameItemSameTags(live, sub.shelf.items.get(i));
     }
 
     static void deferOpen(ServerPlayer player) {
@@ -191,7 +202,7 @@ public final class RSSidePanelNetworkHandler {
         int budget = Math.max(1, RSIntegrationConfig.serverInt(RSIntegrationConfig.RS_SIDE_PANEL_MAX_SLOTS));
         long start = System.nanoTime();
         advanceViews(tick, budget, start + SIDE_PANEL_TICK_BUDGET_NANOS / 2);
-        flushPlayers(server, budget, start + SIDE_PANEL_TICK_BUDGET_NANOS);
+        flushPlayers(server, budget, start + SIDE_PANEL_TICK_BUDGET_NANOS, tick);
     }
 
     private static void advanceViews(long tick, int budget, long deadline) {
@@ -228,21 +239,27 @@ public final class RSSidePanelNetworkHandler {
         }
     }
 
-    private static void flushPlayers(MinecraftServer server, int budget, long deadline) {
+    private static void flushPlayers(MinecraftServer server, int budget, long deadline, long tick) {
         var active = new ArrayList<>(players.values());
         var wire = new WireBudget();
         int start = Math.floorMod(nextPlayer, Math.max(1, active.size()));
-        for (int i = 0; i < active.size() && budget > 0 && (i == 0 || System.nanoTime() < deadline); i++) {
+        int idle = 0;
+        for (int i = 0; idle < active.size() && budget > 0 && (i == 0 || System.nanoTime() < deadline); i++) {
+            idle++;
             int index = (start + i) % active.size();
             var sub = active.get(index);
             nextPlayer = (index + 1) % active.size();
-            if (players.get(sub.id) != sub) continue;
+            if (players.get(sub.id) != sub || sub.lastLargePageTick == tick) continue;
             var player = server.getPlayerList().getPlayer(sub.id);
             if (player == null || player.isRemoved() || player.hasDisconnected()) {
                 unregisterListener(sub.id, false);
                 continue;
             }
-            if (!sub.view.ready || sub.view.needsReload) continue;
+            if (sub.view.needsReload || !sub.view.ready && sub.shelf == null && !sub.view.hasEarlyRows()) continue;
+            // 已发快取但整网还在建立：无待发页时不为每个读者每 tick 重复解析凭据。
+            // 每秒分散复核一次；任何点击和下一次实际发送仍即时复核当前权限。
+            if (!sub.view.ready && sub.opening && sub.shelf != null
+                    && Math.floorMod(server.getTickCount() + index, 20) != 0) continue;
             if (sub.warned == sub.view.oversized.size() && !sub.requested && sub.snapshot == null && sub.cursor == sub.view.catalog.sequence()) continue;
             try {
                 if (RSIntegrationNetwork.resolveSidePanelAccess(player) != sub.view.network
@@ -250,10 +267,10 @@ public final class RSSidePanelNetworkHandler {
                     unavailable(player);
                     continue;
                 }
-                int sent = sub.flush(player, budget, wire);
-                // 本轮额度不足以发送整片，下个 tick 从该玩家开始。
+                int sent = sub.flush(player, budget, wire, tick);
+                // 字节额度不足时不对其余几十名玩家反复鉴权空跑，下 tick 从此次未服务的玩家开始。
                 if (sent < 0) { nextPlayer = index; break; }
-                budget -= sent;
+                if (sent > 0) { budget -= sent; idle = 0; }
             } catch (RuntimeException | LinkageError error) {
                 RsiCore.LOGGER.warn("[RSI] Side-panel subscriber became unavailable", error);
                 unavailable(player);
@@ -279,17 +296,36 @@ public final class RSSidePanelNetworkHandler {
         NetworkHandler.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), packet);
     }
 
+    static RSSidePanelOperationResultPacket.ShelfCount shelfCount(ServerPlayer player, long generation, UUID id) {
+        var sub = players.get(player.getUUID());
+        if (sub == null || sub.generation != generation || sub.shelf == null || id == null
+                || RSIntegrationNetwork.resolveSidePanelAccess(player) != sub.view.network
+                || sub.view.cache != sub.view.network.getItemStorageCache() || !canView(player, sub.view.network)) return null;
+        int index = sub.shelf.ids.indexOf(id);
+        if (index < 0) return null;
+        var live = sub.view.cache.getList().get(id);
+        int count = live == null || live.isEmpty() || !ItemStack.isSameItemSameTags(live, sub.shelf.items.get(index))
+                ? 0 : live.getCount();
+        return new RSSidePanelOperationResultPacket.ShelfCount(generation, count);
+    }
+
     static void sendMachineState(ServerPlayer player) { MachineNetworkHandler.sendCurrentState(player, false); }
 
     public static void sendDeltaImmediate(ServerPlayer player, UUID id, ItemStack stack,
                                           long time, boolean craft) {
         if (!RSSidePanelFeatureFlag.isEnabled()) return;
         var sub = players.get(player.getUUID());
-        if (sub != null && (sub.payload != null || stack != null && !stack.isEmpty())) {
+        if (sub == null) return;
+        if (sub.requested || sub.snapshot != null || sub.opening) {
+            // 快取触发的操作仍走同一权威日志；不能用冻结快照之前的计数覆盖更新的基线。
+            sub.view.changes.markInCache(id);
+            return;
+        }
+        if (sub.payload != null || stack != null && !stack.isEmpty()) {
             // 大行正在发时不能插队发表旧序列的归零；转为有序恢复。
             sub.view.changes.markInCache(id);
             sub.requested = true;
-        } else RSSidePanelDeltaPacket.send(player, id, stack, time, craft);
+        } else RSSidePanelDeltaPacket.send(player, id, stack, time, craft, sub.generation);
     }
 
     public static boolean hasListener(UUID id) { return players.containsKey(id); }
@@ -379,6 +415,16 @@ public final class RSSidePanelNetworkHandler {
         SidePanelCatalog.Snapshot<RSSidePanelDeltaPacket.Entry> snapshot;
         long generation;
         int chunk;
+        boolean opening;
+        ShelfGrant shelf;
+        private record ShelfGrant(List<UUID> ids, List<ItemStack> items) {
+            static ShelfGrant of(RSSidePanelSyncPacket packet) {
+                int n = Math.min(packet.ids.size(), RSSidePanelSyncPacket.SHELF_ROWS);
+                return new ShelfGrant(List.copyOf(packet.ids.subList(0, n)), List.copyOf(packet.items.subList(0, n)));
+            }
+        }
+        private boolean grantOnArrival() { return shelf == null && chunk == 0 && plan.declaredCount(0) == 0; }
+        long lastLargePageTick = Long.MIN_VALUE;
         int width, warned;
         SidePanelBytePages plan;
         SidePanelTransferPool.Payload payload;
@@ -404,26 +450,30 @@ public final class RSSidePanelNetworkHandler {
             wire.take(n);
             int len = payload.bytes.length;
             var packet = new RSSidePanelFragmentPacket(baseline, generation, transfer,
-                    baseline ? chunk : 0, baseline ? plan.count() : 1,
+                    baseline ? chunk : 0, baseline ? plan.declaredCount(chunk) : 1,
                     baseline ? snapshot.rows().size() : 0, baseline ? name : "",
-                    len, offset, payload.bytes, offset);
+                    len, offset, payload.bytes, offset, baseline && grantOnArrival());
             RSSidePanelFragmentPacket.send(player, packet);
             offset += packet.length();
             if (offset == len) {
                 releaseTransfer();
-                if (baseline) finishChunk(player); else cursor++;
+                if (baseline) {
+                    if (grantOnArrival()) shelf = new ShelfGrant(List.of(row.stackId), List.of(row.snapshotStack()));
+                    finishChunk(player);
+                } else cursor++;
             }
             return 1;
         }
 
         void finishChunk(ServerPlayer player) {
-            if (++chunk == plan.count()) {
+            if (plan.declaredCount(chunk++) != 0) {
+                shelf = null;
                 snapshot = null; plan = null;
                 sendMachineState(player);
             }
         }
 
-        int flush(ServerPlayer player, int budget, WireBudget wire) {
+        int flush(ServerPlayer player, int budget, WireBudget wire, long tick) {
             if (warned != view.oversized.size()) {
                 warned = view.oversized.size();
                 if (warned > 0) RsiChatNotifier.sendWarn(player, RsiChatNotifier.Channel.STORAGE,
@@ -435,29 +485,54 @@ public final class RSSidePanelNetworkHandler {
             if (!view.catalog.canReplay(cursor) && snapshot == null) requested = true;
             int configured = Math.max(1, RSIntegrationConfig.serverInt(RSIntegrationConfig.RS_SIDE_PANEL_MAX_SLOTS));
             if (snapshot != null && width > configured) { releaseTransfer(); snapshot = null; plan = null; requested = true; }
+            if (snapshot == null && requested && !opening) {
+                generation = nextGeneration(id);
+                opening = true;
+                shelf = null;
+            }
+            if (snapshot == null && opening && shelf == null
+                    && view.benefitsFromShelf(Math.min(configured, RSSidePanelSyncPacket.CHUNK_SIZE))) {
+                var packet = view.earlyShelf();
+                if (packet != null) {
+                    int bytes = 0;
+                    for (var row : packet.ids) bytes += view.catalog.get(row).wireSize();
+                    int cost = SidePanelWireCache.contains(packet) ? 1 : packet.ids.size();
+                    if (cost > budget || !wire.take(bytes)) return -1;
+                    sendChunk(player, packet.forGeneration(generation));
+                    shelf = ShelfGrant.of(packet);
+                    return cost;
+                }
+            }
+            if (!view.ready) return 0;
             if (snapshot == null && requested) {
                 snapshot = view.catalog.snapshot();
                 cursor = snapshot.sequence();
                 hasCursor = true;
                 requested = false;
-                generation = nextGeneration(id);
+                opening = false;
                 chunk = 0;
                 width = Math.min(RSSidePanelSyncPacket.CHUNK_SIZE, configured);
                 name = view.networkName();
                 plan = view.plan(snapshot, width);
             }
             if (snapshot != null) {
-                if (!plan.ready()) return plan.advance(Math.min(64, budget));
+                plan.prepare(chunk);
                 int from = plan.from(chunk), n = plan.end(chunk) - from;
-                if (n > budget) return -1;
+                boolean quick = grantOnArrival();
+                int cost = view.alreadyEncoded(chunk, plan, quick) ? 1 : Math.max(1, n);
+                if (cost > budget) return -1;
                 int bytes = 0;
                 for (var row : snapshot.rows().subList(from, from + n)) bytes += row.wireSize();
                 if (n == 1 && bytes > SidePanelWireLimits.PAGE_BYTES)
                     return emitFragment(player, snapshot.rows().get(from), wire, true);
                 if (!wire.take(bytes)) return -1;
-                sendChunk(player, view.page(snapshot, chunk, plan, name, generation));
+                var page = view.page(snapshot, chunk, plan, name, generation, quick);
+                sendChunk(player, page);
+                // 独读者没有跨连接的编码复用收益；同刻连发多张重 NBT 页会挤占游戏线程。
+                if (view.subscribers.size() == 1 && bytes > SidePanelWireLimits.FRAGMENT_BYTES) lastLargePageTick = tick;
+                if (quick) shelf = ShelfGrant.of(page);
                 finishChunk(player);
-                return Math.max(1, n);
+                return cost;
             }
             var batch = new ArrayList<RSSidePanelDeltaPacket.Entry>();
             view.catalog.read(cursor, Math.min(budget, RSSidePanelDeltaPacket.MAX_ENTRIES), batch::add);
@@ -471,7 +546,7 @@ public final class RSSidePanelNetworkHandler {
             }
             if (take > 0) {
                 if (!wire.take(bytes)) return -1;
-                RSSidePanelDeltaPacket.sendBatch(player, batch.subList(0, take));
+                RSSidePanelDeltaPacket.sendBatch(player, batch.subList(0, take), generation);
                 cursor += take;
             }
             return take;

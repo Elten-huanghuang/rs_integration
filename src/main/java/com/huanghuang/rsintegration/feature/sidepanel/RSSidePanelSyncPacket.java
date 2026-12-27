@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.feature.sidepanel;
 
+import io.netty.handler.codec.DecoderException;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.api.distmarker.Dist;
@@ -18,6 +19,14 @@ public final class RSSidePanelSyncPacket {
     // 累积，全部到齐后才应用。
     public static final int CHUNK_SIZE = 120;
     public static final int CLOSED_SESSION = -1;
+    // totalChunks：-1 是已认证的快速取物栏，0 是尚未封尾的普通页，正数为已知总页数。
+    public static final int EARLY_SHELF = -1;
+    public static final int SHELF_ROWS = 8;
+
+    public static boolean validPage(int index, int count, int total) {
+        return total >= 0 && index >= 0 && index < Math.max(1, total)
+                && (count == 0 ? total > 0 : count > index && count <= Math.max(1, total));
+    }
     public final List<UUID> ids;
     public final List<ItemStack> items;
     public final List<Long> timestamps;
@@ -29,12 +38,13 @@ public final class RSSidePanelSyncPacket {
     public final int totalChunks;
     /** 服务端单调递增的快照代际，防止旧分片集合覆盖较新状态。 */
     public final long generation;
+    public final boolean quickFirst;
     private RSSidePanelSyncPacket sharedPage;
 
     /** 不同读者共享不可变页的编码，只在尾部写各自的代际。 */
     RSSidePanelSyncPacket forGeneration(long nextGeneration) {
         var result = new RSSidePanelSyncPacket(ids, items, timestamps, craftableFlags,
-                totalSlotCount, networkAvailable, networkName, chunkIndex, totalChunks, nextGeneration);
+                totalSlotCount, networkAvailable, networkName, chunkIndex, totalChunks, nextGeneration, quickFirst);
         result.sharedPage = this;
         return result;
     }
@@ -58,6 +68,14 @@ public final class RSSidePanelSyncPacket {
                           List<Boolean> craftableFlags,
                           int totalSlotCount, boolean networkAvailable, String networkName,
                           int chunkIndex, int totalChunks, long generation) {
+        this(ids, items, timestamps, craftableFlags, totalSlotCount, networkAvailable, networkName,
+                chunkIndex, totalChunks, generation, false);
+    }
+
+    public RSSidePanelSyncPacket(List<UUID> ids, List<ItemStack> items, List<Long> timestamps,
+                                List<Boolean> craftableFlags, int totalSlotCount, boolean networkAvailable,
+                                String networkName, int chunkIndex, int totalChunks, long generation, boolean quickFirst) {
+        this.quickFirst = quickFirst;
         this.ids = ids;
         this.items = items;
         this.timestamps = timestamps;
@@ -85,18 +103,21 @@ public final class RSSidePanelSyncPacket {
             sent.setCount(1);
             buf.writeItem(sent);
             buf.writeVarInt(realCount);
-            buf.writeVarLong(timestamps != null && i < timestamps.size() ? timestamps.get(i) : 0L);
-            buf.writeBoolean(craftableFlags != null && i < craftableFlags.size() && craftableFlags.get(i));
+            long time = timestamps != null && i < timestamps.size() ? timestamps.get(i) : 0;
+            boolean craft = craftableFlags != null && i < craftableFlags.size() && craftableFlags.get(i);
+            buf.writeByte((time != 0 ? 1 : 0) | (craft ? 2 : 0));
+            if (time != 0) buf.writeVarLong(time);
         }
         buf.writeVarInt(totalSlotCount);
-        buf.writeBoolean(networkAvailable);
+        buf.writeByte((networkAvailable ? 1 : 0) | (quickFirst ? 2 : 0));
         buf.writeUtf(networkName, 256);
         buf.writeVarInt(chunkIndex);
         buf.writeVarInt(totalChunks);
     }
 
     public static RSSidePanelSyncPacket decode(FriendlyByteBuf buf) {
-        int count = Math.max(0, Math.min(buf.readVarInt(), 4096));
+        int count = buf.readVarInt();
+        if (count < 0 || count > 4096) throw new DecoderException("无效的侧栏行数");
         List<UUID> ids = new ArrayList<>(count);
         List<ItemStack> items = new ArrayList<>(count);
         List<Long> timestamps = new ArrayList<>(count);
@@ -107,25 +128,29 @@ public final class RSSidePanelSyncPacket {
             int realCount = buf.readVarInt();
             stack.setCount(realCount);
             items.add(stack);
-            timestamps.add(buf.readVarLong());
-            craftable.add(buf.readBoolean());
+            int flags = buf.readUnsignedByte();
+            if ((flags & ~3) != 0) throw new IllegalArgumentException("无效的侧栏行标志");
+            timestamps.add((flags & 1) != 0 ? buf.readVarLong() : 0L);
+            craftable.add((flags & 2) != 0);
         }
         int total = buf.readVarInt();
-        boolean available = buf.readBoolean();
+        int state = buf.readUnsignedByte();
+        boolean available = (state & 1) != 0, quick = (state & 2) != 0;
         String name = buf.readUtf(256);
-        int chunkIdx = 0;
-        int totalChunks = 1;
-        long generation = 0L;
-        if (buf.readableBytes() >= 2) {
-            chunkIdx = buf.readVarInt();
-            totalChunks = buf.readVarInt();
-            if (buf.readableBytes() > 0) generation = buf.readVarLong();
-        }
+        int chunkIdx = buf.readVarInt();
+        int totalChunks = buf.readVarInt();
+        long generation = buf.readVarLong();
+        boolean valid = available ? (totalChunks == EARLY_SHELF
+                ? chunkIdx == 0 && count > 0 && count <= SHELF_ROWS && count == total
+                : validPage(chunkIdx, totalChunks, total))
+                : count == 0 && chunkIdx == 0 && totalChunks == 1 && (total == 0 || total == CLOSED_SESSION);
+        if (!valid || state > 3 || quick && (!available || chunkIdx != 0 || totalChunks != 0 || count == 0)
+                || generation <= 0 || buf.isReadable()) throw new DecoderException("无效的侧栏快照帧");
         return new RSSidePanelSyncPacket(ids, items, timestamps, craftable, total, available,
-                name, chunkIdx, totalChunks, generation);
+                name, chunkIdx, totalChunks, generation, quick);
     }
 
-    public boolean isChunked() { return totalChunks > 1; }
+    public boolean isChunked() { return totalChunks == 0 || totalChunks > 1; }
     @SuppressWarnings("resource")
     public static void handle(RSSidePanelSyncPacket packet,
                        Supplier<NetworkEvent.Context> contextSupplier) {

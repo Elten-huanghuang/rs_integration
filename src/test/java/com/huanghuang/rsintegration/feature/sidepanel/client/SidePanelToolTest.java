@@ -26,6 +26,13 @@ import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraftforge.client.event.ScreenEvent;
+import net.minecraftforge.client.event.ContainerScreenEvent;
+import net.minecraftforge.client.event.RenderTooltipEvent;
+import com.huanghuang.rsintegration.client.ClientTooltipGuard;
+import com.huanghuang.rsintegration.crafting.ui.PlanGraphics;
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.gui.GuiGraphics;
+import java.util.concurrent.atomic.AtomicInteger;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.fml.ModList;
@@ -342,21 +349,21 @@ class SidePanelToolTest extends BootstrapTest {
         assertTrue(grid.scrollTrack(x, y, 2).right() <= 320);
     }
 
-    @Test void gentleDockUsesContainerOutsideAndReleasesAtTenGuiPixels() {
+    @Test void magnetCapturesHalfASlotAwayAndReleasesBeyondOneSlot() {
         var dock = new SidePanelDock();
         var container = new UiRect(160, 40, 176, 166);
-        assertEquals(106, dock.place(103, 65, 52, 18, 640, 360, container).x());
-        assertEquals(106, dock.place(96, 65, 52, 18, 640, 360, container).x());
-        assertEquals(95, dock.place(95, 65, 52, 18, 640, 360, container).x());
+        assertEquals(106, dock.place(95, 65, 52, 18, 640, 360, container).x());
+        assertEquals(106, dock.place(86, 65, 52, 18, 640, 360, container).x());
+        assertEquals(85, dock.place(85, 65, 52, 18, 640, 360, container).x());
         assertEquals(103, dock.place(103, 260, 52, 18, 640, 360, container).x());
         assertEquals(338, dock.place(334, 65, 123, 100, 640, 360, container).x());
         assertEquals(208, dock.place(160, 211, 52, 18, 640, 360, container).y());
         assertEquals(20, dock.place(160, 17, 52, 18, 640, 360, container).y());
         assertEquals(0, dock.place(5, 260, 52, 18, 640, 360, container).x());
         assertEquals(0, dock.place(10, 260, 52, 18, 640, 360, container).x());
-        assertEquals(11, dock.place(11, 260, 52, 18, 640, 360, container).x());
+        assertEquals(21, dock.place(21, 260, 52, 18, 640, 360, container).x());
         dock.reset();
-        assertEquals(8, dock.place(8, 260, 52, 18, 640, 360, container).x());
+        assertEquals(0, dock.place(8, 260, 52, 18, 640, 360, container).x());
     }
 
     @Test void forgeTitleDragKeepsGrabOffsetSavesPositionAndDoesNotExpandAfterRoundTrip() {
@@ -467,6 +474,144 @@ class SidePanelToolTest extends BootstrapTest {
             requests.verifyNoInteractions();
             jei.verifyNoInteractions();
         }
+    }
+
+    @Test void screenshotScaleOpensBesideHostWithoutDragAndRestoresCustomPosition() {
+        var host = mock(AbstractContainerScreen.class);
+        var mc = client(host);
+        var gui = mock(GuiGraphics.class);
+        when(gui.pose()).thenReturn(new PoseStack());
+        try (var game = mockStatic(Minecraft.class)) {
+            game.when(Minecraft::getInstance).thenReturn(mc);
+            // 193 GUI 像素的旧面板在用户截图上约 579 像素。按 3 倍缩放重放窗口与铁砧。
+            host.width = 360; host.height = 240;
+            bounds(host, 115, 4, 176, 166);
+            SidePanelState.panelX = 16; SidePanelState.panelY = 20;
+            renderPre(host, gui, 188, 72);
+            assertFalse(SidePanelState.isFolded());
+            assertEquals(3, SidePanelState.grid().columns());
+            assertEquals(113, SidePanelState.panelX + SidePanelState.panelWidth());
+            assertFalse(SidePanelState.anyPanelContains(187, 72), "宿主槽位必须可点");
+            assertTrue(SidePanelState.anyPanelContains(gx(), gy()));
+            assertEquals(2, SidePanelState.exclusionAreas(host).size(), "配方浏览器避开面板和工具栏");
+            assertEquals(3, SidePanelState.gridSize, "临时缩列不能改玩家偏好");
+
+            // 同一界面降低 GUI 缩放，恢复理想宽度和原始位置（工具栏须留在屏内）。
+            host.width = 640; host.height = 360;
+            bounds(host, 232, 74, 176, 166);
+            renderPre(host, gui, 240, 80);
+            assertEquals(9, SidePanelState.grid().columns());
+            assertEquals(20, SidePanelState.panelX);
+            assertEquals(20, SidePanelState.panelY);
+            // 极宽宿主只够折叠条；全屏甚至不够折叠条时不得偷走宿主输入。
+            bounds(host, 62, 0, 556, 360);
+            renderPre(host, gui, 60, 19);
+            assertTrue(SidePanelState.isFolded()); assertFalse(SidePanelState.panelHidden);
+            assertEquals(1, SidePanelState.exclusionAreas(host).size());
+            bounds(host, 0, 0, 640, 360);
+            renderPre(host, gui, 60, 19);
+            assertFalse(SidePanelState.hasRoom());
+            assertTrue(SidePanelState.exclusionAreas(host).isEmpty());
+            assertFalse(press(host, 20, 20, 0).isCanceled());
+            bounds(host, 232, 74, 176, 166);
+            renderPre(host, gui, 240, 80);
+            assertFalse(SidePanelState.isFolded()); assertTrue(SidePanelState.hasRoom());
+        }
+    }
+
+    @Test void nativeForegroundPrecedesHostTooltipNoDuplicateSurfaceOrCarriedItem() {
+        var host = mock(AbstractContainerScreen.class);
+        var mc = client(host);
+        var source = mock(GuiGraphics.class);
+        var pose = new PoseStack();
+        when(source.pose()).thenReturn(pose);
+        when(mc.player.containerMenu.getCarried()).thenReturn(new ItemStack(Items.APPLE));
+        host.width = 640; host.height = 360;
+        bounds(host, 232, 74, 176, 166);
+        SidePanelState.panelHidden = true;
+        SidePanelState.panelX = 40; SidePanelState.panelY = 30;
+        var surfaceCalls = new AtomicInteger();
+        try (var game = mockStatic(Minecraft.class); var layers = mockConstruction(PlanGraphics.class, (mock, ctx) -> {
+            when(mock.matches(any(), anyFloat(), anyInt(), anyInt())).thenReturn(true);
+            doAnswer(call -> {
+                var matrix = pose.last().pose();
+                assertEquals(0, matrix.m30(), 0.001); assertEquals(0, matrix.m31(), 0.001);
+                assertTrue(matrix.m32() > 200);
+                assertTrue(matrix.m32() + matrix.m22() * 350 < 382, "图标、标签必须低于原版手持物和提示背景");
+                surfaceCalls.incrementAndGet();
+                return null;
+            }).when(mock).draw(eq(source), any());
+        })) {
+            game.when(Minecraft::getInstance).thenReturn(mc);
+            renderPre(host, source, 42, 35);
+            pose.pushPose(); pose.translate(232, 74, 0); // 对应 AbstractContainerScreen.render 原版调用点。
+            RSSidePanelClient.onContainerForeground(new ContainerScreenEvent.Render.Foreground(host, source, 42, 35));
+            pose.popPose();
+            assertEquals(1, surfaceCalls.get());
+            assertTrue(nativeTip(source, 42, 35).isCanceled(), "折叠条占有鼠标，宿主幽灵提示不得穿透");
+            assertFalse(nativeTip(source, 250, 95).isCanceled(), "宿主提示可完整画到侧栏上方");
+            ClientTooltipGuard.begin();
+            try { assertFalse(nativeTip(source, 42, 35).isCanceled()); }
+            finally { ClientTooltipGuard.end(); }
+            RSSidePanelClient.onScreenRenderPost(new ScreenEvent.Render.Post(host, source, 42, 35, 0));
+            assertEquals(1, surfaceCalls.get());
+            verify(source, never()).renderItem(any(ItemStack.class), anyInt(), anyInt());
+            assertEquals(0, pose.last().pose().m32(), 0.001);
+            // 不调用 super.render 的第三方容器仍得到一次且只有一次的表面。
+            renderPre(host, source, 42, 35);
+            RSSidePanelClient.onScreenRenderPost(new ScreenEvent.Render.Post(host, source, 42, 35, 0));
+            assertEquals(2, surfaceCalls.get());
+            // 未发 Foreground 但已经开始绘制宿主提示：这时再等到 Post，背景又会被后画的面板覆盖。
+            renderPre(host, source, 250, 95);
+            pose.pushPose(); pose.translate(123, 77, 0);
+            assertFalse(nativeTip(source, 250, 95).isCanceled());
+            assertEquals(3, surfaceCalls.get());
+            assertEquals(123, pose.last().pose().m30(), 0.001);
+            pose.popPose();
+            RSSidePanelClient.onScreenRenderPost(new ScreenEvent.Render.Post(host, source, 250, 95, 0));
+            assertEquals(3, surfaceCalls.get());
+            assertEquals(1, layers.constructed().size());
+        }
+    }
+
+    @Test void everyResponsiveWidthKeepsButtonsSearchHeaderAndSlotsDisjoint() {
+        for (int n = 1; n <= 9; n++) {
+            var g = SidePanelLayout.columns(n);
+            var title = g.title(0, 0); var fold = g.fold(0, 0); var search = g.search(0, 0);
+            assertTrue(title.right() < fold.x() && fold.right() <= g.width());
+            assertTrue(fold.bottom() < search.y() && search.w() > 21);
+            for (int i = 0; i < 3; i++) {
+                var filter = g.filter(0, 0, i);
+                assertTrue(filter.w() >= 10 && filter.right() <= g.width());
+                assertTrue(search.bottom() < filter.y() && filter.bottom() < g.items(0, 0, 2).y());
+                if (i > 0) assertTrue(g.filter(0, 0, i - 1).right() < filter.x());
+                if (n <= 4) assertNotNull(SidePanelRenderer.compactTooltip(false, g, 0, 0, filter.x(), filter.y()));
+            }
+            assertTrue(g.items(0, 0, 2).right() <= g.scrollTrack(0, 0, 2).x());
+        }
+    }
+
+    @Test void networkHeaderUsesClientLanguageNotRawDedicatedServerTranslationKey() {
+        assertEquals("Refined Storage", SidePanelRenderer.networkTitle("block.refinedstorage.missing_key"));
+        assertEquals("Refined Storage", SidePanelRenderer.networkTitle(""));
+        assertEquals("甲仓", SidePanelRenderer.networkTitle("甲仓"));
+        assertEquals(Component.translatable("block.minecraft.furnace").getString(),
+                SidePanelRenderer.networkTitle("block.minecraft.furnace"));
+    }
+
+    private static void bounds(AbstractContainerScreen<?> screen, int x, int y, int w, int h) {
+        when(screen.getGuiLeft()).thenReturn(x); when(screen.getGuiTop()).thenReturn(y);
+        when(screen.getXSize()).thenReturn(w); when(screen.getYSize()).thenReturn(h);
+    }
+    private static void renderPre(Screen host, GuiGraphics gui, int x, int y) {
+        RSSidePanelClient.onScreenRenderPre(new ScreenEvent.Render.Pre(host, gui, x, y, 0));
+    }
+    private static RenderTooltipEvent.Pre nativeTip(GuiGraphics gui, int x, int y) {
+        var event = new RenderTooltipEvent.Pre(ItemStack.EMPTY, gui, x, y, 640, 360, null, List.of(), null) {
+            @Override public boolean isCancelable() { return true; }
+        };
+        RSSidePanelClient.onRenderTooltipPre(event);
+        return event;
     }
 
     private static Minecraft client(Screen host) {

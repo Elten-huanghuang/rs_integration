@@ -31,6 +31,11 @@ final class SidePanelNetworkView {
     private final Map<Integer, SidePanelBytePages> plans = new LinkedHashMap<>();
     long lastFloorTick = Long.MIN_VALUE;
     private Iterator<StackListEntry<ItemStack>> initial;
+    private int initialSize;
+    private final List<UUID> firstIds = new ArrayList<>(RSSidePanelSyncPacket.SHELF_ROWS);
+    private RSSidePanelSyncPacket earlyShelf;
+    private static final int SHELF_BYTES = 2 * 1024;
+    boolean hasEarlyRows() { return !firstIds.isEmpty(); }
     boolean ready;
     boolean needsReload;
     private volatile boolean closed;
@@ -75,6 +80,7 @@ final class SidePanelNetworkView {
         var live = list == null ? null : list.get(id);
         var previous = catalog.get(id);
         if (live == null || live.isEmpty()) {
+            if (firstIds.remove(id)) earlyShelf = null;
             oversized.remove(id);
             if (!seed && previous != null) {
                 var remove = new RSSidePanelDeltaPacket.Entry(id, ItemStack.EMPTY, 0L, false);
@@ -93,6 +99,7 @@ final class SidePanelNetworkView {
         var row = sameIdentity ? previous.withMetadata(live.getCount(), time, craft)
                 : new RSSidePanelDeltaPacket.Entry(id, live, time, craft);
         if (row.wireSize() > SidePanelWireLimits.MAX_ROW_BYTES) {
+            if (firstIds.remove(id)) earlyShelf = null;
             oversized.add(id);
             if (previous != null && !seed) {
                 var removal = new RSSidePanelDeltaPacket.Entry(id, ItemStack.EMPTY, 0L, false);
@@ -101,6 +108,11 @@ final class SidePanelNetworkView {
             return;
         }
         oversized.remove(id);
+        if (!seed && firstIds.contains(id)) earlyShelf = null;
+        if (seed && firstIds.size() < RSSidePanelSyncPacket.SHELF_ROWS && row.wireSize() <= SHELF_BYTES) {
+            firstIds.add(id);
+            earlyShelf = null;
+        }
         if (seed) catalog.seed(id, row);
         else catalog.publish(id, row, false, sameIdentity
                 ? RSSidePanelDeltaPacket.Entry.quantity(id, live.getCount(), time, craft, 0L) : row);
@@ -115,7 +127,9 @@ final class SidePanelNetworkView {
         if (!ready && initial == null) {
             var list = cache.getList();
             if (list == null) { needsReload = true; return 1; }
-            initial = new ArrayList<>(list.getStacks()).iterator();
+            var captured = new ArrayList<>(list.getStacks());
+            initialSize = captured.size();
+            initial = captured.iterator();
         }
         while (!ready && used < limit && (used == 0 || System.nanoTime() < deadline)) {
             if (!initial.hasNext()) { ready = true; initial = null; break; }
@@ -170,8 +184,8 @@ final class SidePanelNetworkView {
     }
 
     RSSidePanelSyncPacket page(SidePanelCatalog.Snapshot<RSSidePanelDeltaPacket.Entry> snapshot,
-                               int chunk, SidePanelBytePages plan, String name, long generation) {
-        long key = ((long) plan.width << 32) | Integer.toUnsignedLong(chunk);
+                               int chunk, SidePanelBytePages plan, String name, long generation, boolean quick) {
+        long key = ((long) ((plan.width << 1) | (quick ? 1 : 0)) << 32) | Integer.toUnsignedLong(chunk);
         var page = pages.get(key);
         if (page == null) {
             int total = snapshot.rows().size();
@@ -185,12 +199,48 @@ final class SidePanelNetworkView {
                 timestamps.add(row.timestamp); flags.add(row.craftable);
             }
             page = new RSSidePanelSyncPacket(ids, stacks, timestamps, flags,
-                    total, true, name, chunk, plan.count(), generation);
+                    total, true, name, chunk, plan.declaredCount(chunk), generation, quick);
             if (subscribers.size() == 1) return page;
             if (pages.size() == 8) pages.remove(pages.keySet().iterator().next());
             pages.put(key, page);
         }
         return page.forGeneration(generation);
+    }
+
+    boolean benefitsFromShelf(int width) { return (ready ? catalog.size() : initialSize) > width; }
+
+    RSSidePanelSyncPacket earlyShelf() {
+        if (earlyShelf != null) return earlyShelf;
+        // 最初八个资源都用完时不能永远只剩空栏；只检查前32个已验证身份，不为快取重扫全网。
+        if (ready && firstIds.size() < RSSidePanelSyncPacket.SHELF_ROWS) {
+            int checked = 0;
+            for (UUID id : catalog.firstIds()) {
+                if (++checked > 32 || firstIds.size() == RSSidePanelSyncPacket.SHELF_ROWS) break;
+                var row = catalog.get(id);
+                if (row != null && row.wireSize() <= SHELF_BYTES && !firstIds.contains(id)) firstIds.add(id);
+            }
+        }
+        if (firstIds.isEmpty()) return null;
+        var ids = new ArrayList<UUID>();
+        var stacks = new ArrayList<ItemStack>();
+        var times = new ArrayList<Long>();
+        var flags = new ArrayList<Boolean>();
+        int bytes = 0;
+        for (UUID id : firstIds) {
+            var row = catalog.get(id);
+            if (row == null || row.wireSize() > SHELF_BYTES - bytes) continue;
+            ids.add(id); stacks.add(row.snapshotStack());
+            times.add(row.timestamp); flags.add(row.craftable); bytes += row.wireSize();
+        }
+        if (!ids.isEmpty()) earlyShelf = new RSSidePanelSyncPacket(List.copyOf(ids), stacks, times, flags,
+                ids.size(), true, networkName(), 0, RSSidePanelSyncPacket.EARLY_SHELF, 0);
+        return earlyShelf;
+    }
+
+    boolean alreadyEncoded(int page, SidePanelBytePages plan, boolean quick) {
+        long key = ((long) ((plan.width << 1) | (quick ? 1 : 0)) << 32) | Integer.toUnsignedLong(page);
+        var packet = pages.get(key);
+        return packet != null && SidePanelWireCache.contains(packet);
     }
 
     String networkName() {

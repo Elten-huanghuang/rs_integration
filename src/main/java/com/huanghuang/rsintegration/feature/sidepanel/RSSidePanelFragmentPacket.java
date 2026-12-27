@@ -15,7 +15,7 @@ import java.util.function.Supplier;
 public final class RSSidePanelFragmentPacket {
     public static final int PART = SidePanelWireLimits.FRAGMENT_BYTES;
     public static final int MAX = SidePanelWireLimits.MAX_ROW_BYTES;
-    public final boolean snapshot;
+    public final boolean snapshot, quickFirst;
     public final long generation, transfer;
     public final int page, pages, slots, size, offset;
     public final String name;
@@ -24,7 +24,13 @@ public final class RSSidePanelFragmentPacket {
 
     RSSidePanelFragmentPacket(boolean snapshot, long generation, long transfer, int page, int pages,
                               int slots, String name, int size, int offset, byte[] data, int sourceOffset) {
-        this.snapshot = snapshot; this.generation = generation; this.transfer = transfer;
+        this(snapshot, generation, transfer, page, pages, slots, name, size, offset, data, sourceOffset, false);
+    }
+
+    RSSidePanelFragmentPacket(boolean snapshot, long generation, long transfer, int page, int pages,
+                              int slots, String name, int size, int offset, byte[] data, int sourceOffset, boolean quickFirst) {
+        this.snapshot = snapshot; this.quickFirst = quickFirst;
+        this.generation = generation; this.transfer = transfer;
         this.page = page; this.pages = pages; this.slots = slots; this.name = name;
         this.size = size; this.offset = offset; this.data = data; this.sourceOffset = sourceOffset;
     }
@@ -34,23 +40,26 @@ public final class RSSidePanelFragmentPacket {
         System.arraycopy(data, sourceOffset, destination, offset, length());
     }
     void encode(FriendlyByteBuf buf) {
-        buf.writeBoolean(snapshot); buf.writeVarLong(generation); buf.writeVarLong(transfer);
+        buf.writeByte((snapshot ? 1 : 0) | (quickFirst ? 2 : 0)); buf.writeVarLong(generation); buf.writeVarLong(transfer);
         buf.writeVarInt(page); buf.writeVarInt(pages); buf.writeVarInt(slots); buf.writeUtf(name, 256);
         buf.writeVarInt(size); buf.writeVarInt(offset); buf.writeBytes(data, sourceOffset, length());
     }
     static RSSidePanelFragmentPacket decode(FriendlyByteBuf buf) {
-        boolean snapshot = buf.readBoolean();
+        int state = buf.readUnsignedByte();
+        boolean snapshot = (state & 1) != 0, quick = (state & 2) != 0;
         long gen = buf.readVarLong(), transfer = buf.readVarLong();
         int page = buf.readVarInt(), pages = buf.readVarInt(), slots = buf.readVarInt();
         String name = buf.readUtf(256);
         int size = buf.readVarInt(), offset = buf.readVarInt();
-        if (size <= 0 || size > MAX || offset < 0 || offset >= size || offset % PART != 0
-                || gen <= 0 || transfer <= 0 || pages < 1 || page < 0 || page >= pages || slots < 0
+        if (state > 3 || quick && (!snapshot || page != 0 || pages != 0)
+                || size <= 0 || size > MAX || offset < 0 || offset >= size || offset % PART != 0
+                || gen <= 0 || transfer <= 0 || (snapshot ? !RSSidePanelSyncPacket.validPage(page, pages, slots)
+                        : page != 0 || pages != 1 || slots != 0)
                 || buf.readableBytes() != Math.min(PART, size - offset)) {
             throw new DecoderException("invalid side-panel item fragment");
         }
         byte[] part = new byte[buf.readableBytes()]; buf.readBytes(part);
-        return new RSSidePanelFragmentPacket(snapshot, gen, transfer, page, pages, slots, name, size, offset, part, 0);
+        return new RSSidePanelFragmentPacket(snapshot, gen, transfer, page, pages, slots, name, size, offset, part, 0, quick);
     }
     static void send(ServerPlayer player, RSSidePanelFragmentPacket packet) {
         NetworkHandler.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), packet);

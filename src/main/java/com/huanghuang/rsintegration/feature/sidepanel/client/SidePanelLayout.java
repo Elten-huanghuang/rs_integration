@@ -22,11 +22,17 @@ public final class SidePanelLayout {
     static final int HANDLE_W = 52, HANDLE_H = 18;
     static final Grid NORMAL = new Grid(COLUMNS), SMALL = new Grid(4);
 
+    private static final Grid[] RESPONSIVE = {null, new Grid(1), new Grid(2), new Grid(3), SMALL,
+            new Grid(5), new Grid(6), new Grid(7), new Grid(8), NORMAL};
+    static Grid columns(int n) { return RESPONSIVE[n]; }
+
     static Grid grid(int size) { return size == 1 ? SMALL : NORMAL; }
 
     /** 让绘制、点击、滚动和悬浮提示使用同一列数与同一可用宽度。 */
     record Grid(int columns) {
         int width() { return GRID_W - (COLUMNS - columns) * SLOT_SIZE; }
+        UiRect title(int x, int y) { return new UiRect(x + 5, y + 3, width() - 24, 13); }
+        UiRect fold(int x, int y) { return new UiRect(x + width() - 16, y + 2, 14, 14); }
         UiRect search(int x, int y) { return new UiRect(x + 7, y + TITLE_H, width() - 14, 16); }
         UiRect filter(int x, int y, int index) {
             int span = width() - 13;

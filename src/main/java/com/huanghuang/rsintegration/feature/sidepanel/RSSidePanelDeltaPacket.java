@@ -28,6 +28,7 @@ public final class RSSidePanelDeltaPacket {
     /** 与全量快照一样限制增量批次大小。 */
     public static final int MAX_ENTRIES = 120;
     private static final int REMOVE = 0, FULL = 1, QUANTITY = 2;
+    private static final int CRAFT = 4, TIME = 8, OPERATION = 16;
     /** 批次中的单条增量。 */
     public static final class Entry {
         public final UUID stackId;
@@ -112,6 +113,7 @@ public final class RSSidePanelDeltaPacket {
         }
 
         private static int varLongBytes(long value) {
+            if (value == 0) return 0;
             int n = 1;
             while ((value & ~127L) != 0) { value >>>= 7; n++; }
             return n;
@@ -119,14 +121,14 @@ public final class RSSidePanelDeltaPacket {
 
         private void write(FriendlyByteBuf buffer) {
             buffer.writeUUID(stackId);
-            buffer.writeByte(kind);
+            buffer.writeByte(kind | (kind != REMOVE && craftable ? CRAFT : 0)
+                    | (kind != REMOVE && timestamp != 0 ? TIME : 0) | (operationId != 0 ? OPERATION : 0));
             if (kind != REMOVE) {
                 if (kind == FULL) buffer.writeItem(stack.getCount() == 1 ? stack : stack.copyWithCount(1));
                 buffer.writeVarInt(count);
-                buffer.writeVarLong(timestamp);
-                buffer.writeBoolean(craftable);
+                if (timestamp != 0) buffer.writeVarLong(timestamp);
             }
-            buffer.writeVarLong(operationId);
+            if (operationId != 0) buffer.writeVarLong(operationId);
         }
 
         byte[] uncachedBytes() {
@@ -142,27 +144,32 @@ public final class RSSidePanelDeltaPacket {
     }
 
     public final List<Entry> entries;
-    public RSSidePanelDeltaPacket(List<Entry> entries) {
+    public final long generation;
+    public RSSidePanelDeltaPacket(List<Entry> entries) { this(entries, 0); }
+    RSSidePanelDeltaPacket(List<Entry> entries, long generation) {
         this.entries = entries;
+        this.generation = generation;
     }
 
     /** 手动增量发送使用的单条便捷入口。 */
     public static void send(ServerPlayer player, UUID stackId, ItemStack stack,
-                            long timestamp, boolean craftable) {
+                            long timestamp, boolean craftable, long generation) {
         if (!RSSidePanelFeatureFlag.isEnabled()) return;
         NetworkHandler.CHANNEL.send(
                 PacketDistributor.PLAYER.with(() -> player),
-                new RSSidePanelDeltaPacket(List.of(new Entry(stackId, stack, timestamp, craftable))));
+                new RSSidePanelDeltaPacket(List.of(new Entry(stackId, stack, timestamp, craftable)),
+                        generation));
     }
 
     /** 发送一个刷新窗口内收集的增量批次。 */
-    public static void sendBatch(ServerPlayer player, List<Entry> entries) {
+    public static void sendBatch(ServerPlayer player, List<Entry> entries, long generation) {
         if (!RSSidePanelFeatureFlag.isEnabled() || entries.isEmpty()) return;
         for (int from = 0; from < entries.size(); from += MAX_ENTRIES) {
             int to = Math.min(from + MAX_ENTRIES, entries.size());
             NetworkHandler.CHANNEL.send(
                     PacketDistributor.PLAYER.with(() -> player),
-                    new RSSidePanelDeltaPacket(new ArrayList<>(entries.subList(from, to))));
+                    new RSSidePanelDeltaPacket(new ArrayList<>(entries.subList(from, to)),
+                            generation));
         }
     }
 
@@ -170,6 +177,7 @@ public final class RSSidePanelDeltaPacket {
         if (entries.size() > MAX_ENTRIES) {
             throw new IllegalArgumentException("too many side-panel delta entries: " + entries.size());
         }
+        buf.writeVarLong(generation);
         buf.writeVarInt(entries.size());
         for (Entry e : entries) {
             if (e.kind == FULL) SidePanelWireCache.write(e, buf, e::write);
@@ -178,24 +186,30 @@ public final class RSSidePanelDeltaPacket {
     }
 
     public static RSSidePanelDeltaPacket decode(FriendlyByteBuf buf) {
+        long generation = buf.readVarLong();
         int count = buf.readVarInt();
         if (count < 0 || count > MAX_ENTRIES) {
             throw new DecoderException("side-panel delta entry count out of bounds: " + count);
         }
         List<Entry> entries = new ArrayList<>(count);
         for (int i = 0; i < count; i++) entries.add(decodeRow(buf));
-        return new RSSidePanelDeltaPacket(entries);
+        return new RSSidePanelDeltaPacket(entries, generation);
     }
 
     public static Entry decodeRow(FriendlyByteBuf buf) {
         UUID id = buf.readUUID();
-        int kind = buf.readUnsignedByte();
-        if (kind == REMOVE) return new Entry(id, ItemStack.EMPTY, 0, 0L, false, buf.readVarLong(), REMOVE);
+        int flags = buf.readUnsignedByte();
+        int kind = flags & 3;
+        if ((flags & ~31) != 0 || kind == REMOVE && (flags & (CRAFT | TIME)) != 0)
+            throw new DecoderException("invalid side-panel row flags");
+        if (kind == REMOVE) return new Entry(id, ItemStack.EMPTY, 0, 0L, false,
+                (flags & OPERATION) != 0 ? buf.readVarLong() : 0L, REMOVE);
         if (kind != FULL && kind != QUANTITY) throw new DecoderException("unknown side-panel delta kind");
         ItemStack stack = kind == FULL ? buf.readItem() : ItemStack.EMPTY;
         int count = buf.readVarInt();
         if (count <= 0 || (kind == FULL && stack.isEmpty())) throw new DecoderException("invalid positive side-panel delta");
-        return new Entry(id, stack, count, buf.readVarLong(), buf.readBoolean(), buf.readVarLong(), kind);
+        return new Entry(id, stack, count, (flags & TIME) != 0 ? buf.readVarLong() : 0L,
+                (flags & CRAFT) != 0, (flags & OPERATION) != 0 ? buf.readVarLong() : 0L, kind);
     }
 
     @SuppressWarnings("resource")

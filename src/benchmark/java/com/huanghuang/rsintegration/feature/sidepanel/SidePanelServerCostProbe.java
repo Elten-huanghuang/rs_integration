@@ -51,6 +51,7 @@ import java.util.function.Supplier;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -313,7 +314,7 @@ public final class SidePanelServerCostProbe extends BootstrapTest {
              var deltaPkt = mockStatic(RSSidePanelDeltaPacket.class, CALLS_REAL_METHODS)) {
             handler.when(() -> RSSidePanelNetworkHandler.sendChunk(any(), any())).thenAnswer(inv -> null);
             handler.when(() -> RSSidePanelNetworkHandler.sendMachineState(any())).thenAnswer(inv -> null);
-            deltaPkt.when(() -> RSSidePanelDeltaPacket.sendBatch(any(), any())).thenAnswer(inv -> {
+            deltaPkt.when(() -> RSSidePanelDeltaPacket.sendBatch(any(), any(), anyLong())).thenAnswer(inv -> {
                 List<RSSidePanelDeltaPacket.Entry> entries = inv.getArgument(1);
                 for (int from = 0; from < entries.size(); from += RSSidePanelDeltaPacket.MAX_ENTRIES) {
                     int to = Math.min(from + RSSidePanelDeltaPacket.MAX_ENTRIES, entries.size());

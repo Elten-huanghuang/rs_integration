@@ -37,7 +37,7 @@ public final class SidePanelMouseHandler {
         SidePanelState.captureButton(btn);
         event.setCanceled(true);
         if (btn != GLFW.GLFW_MOUSE_BUTTON_LEFT && btn != GLFW.GLFW_MOUSE_BUTTON_RIGHT) return;
-        if (SidePanelState.panelHidden) {
+        if (SidePanelState.isFolded()) {
             if (btn == GLFW.GLFW_MOUSE_BUTTON_LEFT) beginPanelMove(mx, my);
             else expandPanel();
             return;
@@ -65,11 +65,10 @@ public final class SidePanelMouseHandler {
             }
         }
         if (btn == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
-            UiRect fold = new UiRect(SidePanelState.panelX + SidePanelState.panelWidth() - 16,
-                    SidePanelState.panelY + 2, 14, 14);
+            UiRect fold = SidePanelState.grid().fold(SidePanelState.panelX, SidePanelState.panelY);
             if (fold.contains(mx, my)) {
                 SidePanelState.panelHidden = true;
-                SidePanelState.savePosition();
+                SidePanelState.saveFold();
                 SyncHandler.setViewActive(false);
                 return;
             }
@@ -77,7 +76,23 @@ public final class SidePanelMouseHandler {
             int i = SidePanelInputHandler.sideButtonIndex(mx, my, SidePanelState.panelX, SidePanelState.panelY);
             if (i >= 0) { handleSideButtonClick(i); return; }
         }
-        if (!SidePanelState.dataModel.networkAvailable()) return;
+        if (!SidePanelState.dataModel.networkAvailable()) {
+            long generation = SyncHandler.shelfGeneration();
+            var grid = gridRect();
+            if (generation > 0 && SidePanelState.showsUnfilteredPreview() && grid.contains(mx, my) && mc.player.containerMenu.getCarried().isEmpty()
+                    && !Screen.hasShiftDown() && !Screen.hasControlDown()) {
+                int col = ((int) mx - grid.x()) / SidePanelState.SLOT_SIZE;
+                int row = ((int) my - grid.y()) / SidePanelState.SLOT_SIZE;
+                int index = row * SidePanelState.grid().columns() + col;
+                var visible = SyncHandler.previewRows();
+                if (index >= 0 && index < visible.size() && canExtract(visible.get(index))) {
+                    byte action = btn == GLFW.GLFW_MOUSE_BUTTON_LEFT ? RSSidePanelClickPacket.ACTION_EXTRACT_ONE
+                            : RSSidePanelClickPacket.ACTION_EXTRACT_STACK;
+                    RSSidePanelClickPacket.sendClick(action, false, visible.get(index).getId(), generation);
+                }
+            }
+            return;
+        }
         UiRect track = SidePanelState.grid().scrollTrack(SidePanelState.panelX, SidePanelState.panelY, SidePanelState.visibleRows);
         if (btn == GLFW.GLFW_MOUSE_BUTTON_LEFT && track.contains(mx, my)) {
             SidePanelState.beginScroll(track, mx, my);
@@ -151,10 +166,14 @@ public final class SidePanelMouseHandler {
         if (event.getButton() == GLFW.GLFW_MOUSE_BUTTON_LEFT && SidePanelState.movingPanel) {
             SidePanelState.movingPanel = false;
             SidePanelState.dock.reset();
-            if (SidePanelState.panelHidden && !SidePanelState.panelMoved
+            if (SidePanelState.isFolded() && !SidePanelState.panelMoved
                     && Math.abs((int) event.getMouseX() - SidePanelState.moveStartMouseX) < 3
                     && Math.abs((int) event.getMouseY() - SidePanelState.moveStartMouseY) < 3) expandPanel();
-            SidePanelState.savePosition();
+            if (SidePanelState.panelMoved && event.getScreen() instanceof AbstractContainerScreen<?> host) {
+                var window = Minecraft.getInstance().getWindow();
+                SidePanelState.settleDrop(host, window.getGuiScaledWidth(), window.getGuiScaledHeight());
+                SidePanelState.savePosition();
+            }
             return;
         }
         if (event.getButton() == GLFW.GLFW_MOUSE_BUTTON_LEFT && SidePanelState.scrolling) {
@@ -208,7 +227,7 @@ public final class SidePanelMouseHandler {
 
     @SuppressWarnings("resource")
     public static void onScreenMouseDragged(ScreenEvent.MouseDragged.Pre event) {
-        if (!SidePanelState.panelVisible || (SidePanelState.panelHidden && !SidePanelState.movingPanel)) return;
+        if (!SidePanelState.panelVisible || (SidePanelState.isFolded() && !SidePanelState.movingPanel)) return;
         var mc = Minecraft.getInstance();
         if (mc.player == null) return;
 
@@ -247,7 +266,7 @@ public final class SidePanelMouseHandler {
 
     @SuppressWarnings("resource")
     public static void onScreenMouseScrolled(ScreenEvent.MouseScrolled.Pre event) {
-        if (!SidePanelState.panelVisible || SidePanelState.panelHidden) return;
+        if (!SidePanelState.panelVisible || SidePanelState.isFolded()) return;
         var mc = Minecraft.getInstance();
         if (mc.player == null || mc.screen == null) return;
         if (!SidePanelState.anyPanelContains(event.getMouseX(), event.getMouseY())) return;
@@ -291,8 +310,9 @@ public final class SidePanelMouseHandler {
     }
 
     private static void expandPanel() {
+        if (!SidePanelState.panelHidden) return; // 空间不足时只临时折叠，不覆盖玩家的展开偏好。
         SidePanelState.panelHidden = false;
-        SidePanelState.savePosition();
+        SidePanelState.saveFold();
         SearchController.searchFocused = false;
         SyncHandler.setViewActive(true);
     }

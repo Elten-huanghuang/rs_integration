@@ -21,6 +21,13 @@ public final class RSSidePanelOperationResultPacket {
         CURSOR_DESYNC, NOTHING_TRANSFERRED, PARTIAL_TRANSFER, INTERNAL_ERROR, INDETERMINATE
     }
 
+    public record ShelfCount(long generation, int remaining) {
+        public ShelfCount {
+            if (generation <= 0 || remaining < 0) throw new IllegalArgumentException("无效的快速取物栏回执");
+        }
+    }
+    private final ShelfCount shelfCount;
+    public ShelfCount shelfCount() { return shelfCount; }
     final long operationId;
     final boolean success;
     final UUID stackId;
@@ -30,6 +37,12 @@ public final class RSSidePanelOperationResultPacket {
     public RSSidePanelOperationResultPacket(long operationId, boolean success,
                                             UUID stackId, int actualCount,
                                             ErrorCode errorCode) {
+        this(operationId, success, stackId, actualCount, errorCode, null);
+    }
+
+    RSSidePanelOperationResultPacket(long operationId, boolean success, UUID stackId, int actualCount,
+                                     ErrorCode errorCode, ShelfCount shelfCount) {
+        this.shelfCount = shelfCount;
         if (operationId < 0) throw new IllegalArgumentException("operationId must be non-negative");
         if (actualCount < 0) throw new IllegalArgumentException("actualCount must be non-negative");
         this.operationId = operationId;
@@ -52,6 +65,10 @@ public final class RSSidePanelOperationResultPacket {
         if (stackId != null) buf.writeUUID(stackId);
         buf.writeVarInt(actualCount);
         buf.writeEnum(errorCode);
+        if (shelfCount != null) {
+            buf.writeVarLong(shelfCount.generation());
+            buf.writeVarInt(shelfCount.remaining());
+        }
     }
 
     static void send(ServerPlayer player, long operationId,
@@ -59,6 +76,11 @@ public final class RSSidePanelOperationResultPacket {
         NetworkHandler.CHANNEL.send(
                 PacketDistributor.PLAYER.with(() -> player),
                 new RSSidePanelOperationResultPacket(operationId, success, stackId, actualCount, errorCode));
+    }
+
+    static void sendShelf(ServerPlayer player, long operationId, UUID row, int actualCount, ShelfCount count) {
+        NetworkHandler.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),
+                new RSSidePanelOperationResultPacket(operationId, true, row, actualCount, ErrorCode.NONE, count));
     }
 
     static RSSidePanelOperationResultPacket decode(FriendlyByteBuf buf) {
@@ -69,10 +91,13 @@ public final class RSSidePanelOperationResultPacket {
         int count = buf.readVarInt();
         if (count < 0) throw new IllegalArgumentException("negative actualCount");
         ErrorCode code = buf.readEnum(ErrorCode.class);
+        ShelfCount shelf = null;
+        if (buf.isReadable() && success && stackId != null)
+            shelf = new ShelfCount(buf.readVarLong(), buf.readVarInt());
         if (buf.readableBytes() != 0) {
             throw new IllegalArgumentException("trailing side-panel operation result bytes");
         }
-        return new RSSidePanelOperationResultPacket(id, success, stackId, count, code);
+        return new RSSidePanelOperationResultPacket(id, success, stackId, count, code, shelf);
     }
 
     static void handle(RSSidePanelOperationResultPacket packet,

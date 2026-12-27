@@ -2,10 +2,10 @@ package com.huanghuang.rsintegration.feature.sidepanel.client;
 
 import com.huanghuang.rsintegration.client.ui.UiRect;
 
-/** 仅在标题拖动期间吸附。坐标全部为 GUI 像素，范围包含左侧按钮。 */
+/** 自动停靠与标题拖动吸附。坐标全部为 GUI 像素，范围包含左侧按钮。 */
 final class SidePanelDock {
     private static final int NONE = Integer.MIN_VALUE;
-    private static final int CAPTURE = 5, RELEASE = 10, GAP = 2;
+    private static final int CAPTURE = 12, RELEASE = 20, GAP = 2;
     private int snapX = NONE, snapY = NONE;
 
     void reset() { snapX = snapY = NONE; }
@@ -24,6 +24,25 @@ final class SidePanelDock {
             return new UiRect(x, y, w, h);
         }
         return new UiRect(dx, dy, w, h);
+    }
+
+    /** 仅在打开或布局变化时计算。完好的自定义位置不动；冲突时找最近的宿主外沿。 */
+    static UiRect beside(int rawX, int rawY, int w, int h, int sw, int sh, UiRect host, boolean adapted) {
+        if (w > sw || h > sh) return UiRect.EMPTY;
+        int x = Math.max(0, Math.min(sw - w, rawX)), y = Math.max(0, Math.min(sh - h, rawY));
+        if (host.isEmpty() || (!adapted && !overlaps(x, y, w, h, host))) return new UiRect(x, y, w, h);
+        UiRect best = UiRect.EMPTY;
+        int distance = Integer.MAX_VALUE;
+        int[][] edges = {{host.x() - GAP - w, y}, {host.right() + GAP, y},
+                {x, host.y() - GAP - h}, {x, host.bottom() + GAP}};
+        for (int[] edge : edges) {
+            int dx = edge[0], dy = edge[1], step = Math.abs(dx - x) + Math.abs(dy - y);
+            if (dx >= 0 && dy >= 0 && dx + w <= sw && dy + h <= sh && step < distance) {
+                best = new UiRect(dx, dy, w, h);
+                distance = step;
+            }
+        }
+        return best;
     }
 
     private static int anchor(int raw, int max, int held, int near, int far) {

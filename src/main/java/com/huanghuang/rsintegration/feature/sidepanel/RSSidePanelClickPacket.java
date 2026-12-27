@@ -218,7 +218,9 @@ public final class RSSidePanelClickPacket {
             }
             OperationResult result;
             try {
-                INetwork network = resolveSubscribedNetwork(player, packet.generation);
+                INetwork network = resolveSubscribedNetwork(player, packet.generation,
+                        !packet.isShift && (packet.action == ACTION_EXTRACT_ONE || packet.action == ACTION_EXTRACT_STACK)
+                                ? packet.panelId : null);
                 if (network == null) {
                     syncCursorSlot(player);
                     result = OperationResult.failure(packet.panelId, ErrorCode.NO_NETWORK);
@@ -234,7 +236,11 @@ public final class RSSidePanelClickPacket {
                 result = OperationResult.failure(packet.panelId,
                         RSSidePanelOperationResultPacket.ErrorCode.INTERNAL_ERROR);
             }
-            RSSidePanelOperationResultPacket.send(player, packet.operationId,
+            var remaining = result.success() && result.stackId() != null
+                    ? RSSidePanelNetworkHandler.shelfCount(player, packet.generation, result.stackId()) : null;
+            if (remaining != null)
+                RSSidePanelOperationResultPacket.sendShelf(player, packet.operationId, result.stackId(), result.actualCount(), remaining);
+            else RSSidePanelOperationResultPacket.send(player, packet.operationId,
                     result.success(), result.stackId(), result.actualCount(), result.errorCode());
         });
         context.setPacketHandled(true);
@@ -242,9 +248,14 @@ public final class RSSidePanelClickPacket {
 
     /** 订阅标识正在看的快照；每次操作仍须有当前的真实访问路径。 */
     private static INetwork resolveSubscribedNetwork(ServerPlayer player, long generation) {
+        return resolveSubscribedNetwork(player, generation, null);
+    }
+
+    private static INetwork resolveSubscribedNetwork(ServerPlayer player, long generation, UUID single) {
         if (generation <= 0) return null;
         INetwork network = RSIntegrationNetwork.resolveSidePanelAccess(player);
-        return network != null && RSSidePanelNetworkHandler.matchesSubscription(player.getUUID(), network, generation)
+        return network != null && (RSSidePanelNetworkHandler.matchesSubscription(player.getUUID(), network, generation)
+                || single != null && RSSidePanelNetworkHandler.matchesSingle(player.getUUID(), network, generation, single))
                 ? network : null;
     }
 

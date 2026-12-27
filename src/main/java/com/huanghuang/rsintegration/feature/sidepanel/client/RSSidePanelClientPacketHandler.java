@@ -38,9 +38,7 @@ public final class RSSidePanelClientPacketHandler {
     public static void onDelta(RSSidePanelDeltaPacket packet) {
         if (!RSSidePanelFeatureFlag.isEnabled()) return;
         if (Minecraft.getInstance().player == null) return;
-        for (RSSidePanelDeltaPacket.Entry entry : packet.entries) {
-            RSSidePanelClient.onDeltaReceived(entry);
-        }
+        SyncHandler.onWireDeltas(packet.generation, packet.entries);
     }
 
     public static void onOperationResult(RSSidePanelOperationResultPacket packet) {

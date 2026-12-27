@@ -31,6 +31,11 @@ public final class SyncHandler {
     private static int pendingCloseAcks;
     private static long retiredGeneration = -1;
     private static Snapshot assembly;
+    private static long pendingDeltaGeneration = -1;
+    private static long shelfGeneration = -1;
+    private static List<PanelStack> shelf = List.of();
+    // 最多八行；迟到的较早回执不能把同一行的绝对数量改回去。
+    private static final Map<UUID, Long> shelfReceipts = new HashMap<>();
     // 大行的第一片已到，但尚不足以解码第一张逻辑页。
     private static long fragmentSnapshotGeneration = -1;
     private static boolean recovering;
@@ -40,7 +45,7 @@ public final class SyncHandler {
 
     /** 正常有序连接上 pending 始终为空，不保留已经解码入表的包。 */
     private static final class Snapshot {
-        final int chunks;
+        int chunks;
         final int total;
         final String name;
         final long generation;
@@ -61,7 +66,7 @@ public final class SyncHandler {
             if (index < next || pending.containsKey(index)) return false;
             // 有序时直接入表，乱序时只保存已解码的行，不再保留另一份 ItemStack。
             List<PanelStack> later = index == next ? null : new ArrayList<>(packet.items.size());
-            List<PanelStack> firstRows = allowPreview && preview.isEmpty()
+            List<PanelStack> firstRows = packet.quickFirst || allowPreview && preview.isEmpty()
                     ? new ArrayList<>(Math.min(PREVIEW_LIMIT, packet.items.size())) : null;
             for (int i = 0; i < packet.items.size(); i++) {
                 var stack = packet.items.get(i);
@@ -70,7 +75,7 @@ public final class SyncHandler {
                 var row = new PanelStack(id, stack, packet.timestamps.get(i), packet.craftableFlags.get(i));
                 if (later == null) entries.put(id, row);
                 else later.add(row);
-                if (firstRows != null && firstRows.size() < PREVIEW_LIMIT) firstRows.add(row);
+                if (firstRows != null && firstRows.size() < (packet.quickFirst ? RSSidePanelSyncPacket.SHELF_ROWS : PREVIEW_LIMIT)) firstRows.add(row);
             }
             if (firstRows != null && !firstRows.isEmpty()) preview = Collections.unmodifiableList(firstRows);
             if (later != null) {
@@ -88,7 +93,12 @@ public final class SyncHandler {
 
     /** 仅供渲染。不能用于搜索、滚动或库存操作，完整代际发布后立即废弃。 */
     public static List<PanelStack> previewRows() {
-        return assembly != null && !SidePanelState.dataModel.networkAvailable() ? assembly.preview : List.of();
+        if (SidePanelState.dataModel.networkAvailable()) return List.of();
+        return !shelf.isEmpty() ? shelf : assembly != null ? assembly.preview : List.of();
+    }
+
+    public static long shelfGeneration() {
+        return open && pendingCloseAcks == 0 && !recovering && !shelf.isEmpty() ? shelfGeneration : 0;
     }
 
     public static int receivedSnapshotChunks() {
@@ -102,7 +112,7 @@ public final class SyncHandler {
     /** 仅完整提交的当前目录才可用于发起库存操作。 */
     public static long appliedGeneration() {
         return open && pendingCloseAcks == 0 && assembly == null && fragmentSnapshotGeneration < 0 && !recovering
-                && SidePanelState.dataModel.networkAvailable() ? Math.max(0, retiredGeneration) : 0;
+                && pendingDeltaGeneration < 0 && shelfGeneration < 0 && SidePanelState.dataModel.networkAvailable() ? Math.max(0, retiredGeneration) : 0;
     }
 
     public static boolean waitingForFirstSnapshot() {
@@ -156,6 +166,10 @@ public final class SyncHandler {
 
     private static void clearAssembly() {
         assembly = null;
+        pendingDeltaGeneration = -1;
+        shelfGeneration = -1;
+        shelf = List.of();
+        shelfReceipts.clear();
         fragmentSnapshotGeneration = -1;
         assemblingDeltas.clear();
         recovering = false;
@@ -170,7 +184,7 @@ public final class SyncHandler {
             return;
         }
         if (!open || pendingCloseAcks != 0) return;
-        if (packet.generation < fragmentSnapshotGeneration
+        if (packet.generation < pendingDeltaGeneration || packet.generation < shelfGeneration || packet.generation < fragmentSnapshotGeneration
                 || (assembly != null && packet.generation < assembly.generation)) return;
         if (!packet.networkAvailable) {
             SidePanelFragmentInbox.clear();
@@ -180,9 +194,38 @@ public final class SyncHandler {
             clearView();
             return;
         }
-        if (packet.totalChunks < 1 || packet.chunkIndex < 0 || packet.chunkIndex >= packet.totalChunks) return;
+        if (packet.totalChunks == RSSidePanelSyncPacket.EARLY_SHELF) {
+            if (packet.generation == shelfGeneration || packet.items.isEmpty()
+                    || packet.chunkIndex != 0 || packet.items.size() > RSSidePanelSyncPacket.SHELF_ROWS
+                    || packet.totalSlotCount != packet.items.size() || !columnsMatch(packet)) return;
+            var visible = new ArrayList<PanelStack>(packet.items.size());
+            for (int i = 0; i < packet.items.size(); i++) {
+                UUID id = packet.ids.get(i);
+                if (id == null || packet.items.get(i).isEmpty() || packet.ids.indexOf(id) != i) return;
+                visible.add(new PanelStack(id, packet.items.get(i), packet.timestamps.get(i), packet.craftableFlags.get(i)));
+            }
+            // 可靠连接之外的乱序：同代普通页或物理片先到时，不抹参与拼装的内容。
+            if (pendingDeltaGeneration > 0 && pendingDeltaGeneration != packet.generation
+                    || assembly != null && assembly.generation != packet.generation
+                    || fragmentSnapshotGeneration > 0 && fragmentSnapshotGeneration != packet.generation
+                    || shelfGeneration > 0 && shelfGeneration != packet.generation) {
+                SidePanelFragmentInbox.clear();
+                clearAssembly();
+            }
+            if (SidePanelState.dataModel.networkAvailable()) clearView();
+            shelf = List.copyOf(visible);
+            shelfGeneration = packet.generation;
+            recovering = false;
+            lastProgressTime = System.currentTimeMillis();
+            return;
+        }
+        if (!RSSidePanelSyncPacket.validPage(packet.chunkIndex, packet.totalChunks, packet.totalSlotCount)) {
+            if (!recovering) requestRecovery(System.currentTimeMillis());
+            return;
+        }
         if (assembly == null || packet.generation != assembly.generation) {
-            if (packet.generation != fragmentSnapshotGeneration) {
+            if (packet.generation != fragmentSnapshotGeneration && packet.generation != shelfGeneration
+                    && packet.generation != pendingDeltaGeneration) {
                 // 新代的普通页也可能先于旧代残留物理分片到达。
                 SidePanelFragmentInbox.clear();
                 clearAssembly();
@@ -191,15 +234,27 @@ public final class SyncHandler {
             assembly = new Snapshot(packet);
             fragmentSnapshotGeneration = -1;
         }
-        if (packet.totalChunks != assembly.chunks || packet.totalSlotCount != assembly.total
-                || packet.ids.size() != packet.items.size() || packet.timestamps.size() != packet.items.size()
-                || packet.craftableFlags.size() != packet.items.size()) {
+        if (assembly.chunks > 0 && (packet.totalChunks > 0 && packet.totalChunks != assembly.chunks
+                || packet.chunkIndex >= assembly.chunks) || packet.totalSlotCount != assembly.total || !columnsMatch(packet)) {
             requestRecovery(System.currentTimeMillis());
             return;
         }
+        if (packet.totalChunks > 0) {
+            if (assembly.next > packet.totalChunks || assembly.pending.keySet().stream().anyMatch(n -> n >= packet.totalChunks)) {
+                requestRecovery(System.currentTimeMillis());
+                return;
+            }
+            assembly.chunks = packet.totalChunks;
+        }
         if (!assembly.add(packet, packet.isChunked() && !SidePanelState.dataModel.networkAvailable())) return;
+        if (packet.quickFirst) {
+            if (SidePanelState.dataModel.networkAvailable()) clearView();
+            shelf = assembly.preview;
+            shelfGeneration = packet.generation;
+            recovering = false;
+        }
         lastProgressTime = System.currentTimeMillis();
-        if (assembly.next != assembly.chunks) return;
+        if (assembly.chunks == 0 || assembly.next != assembly.chunks) return;
 
         if (assembly.entries.size() != assembly.total || assemblingDeltas.takeOverflowed()) {
             requestRecovery(lastProgressTime);
@@ -218,6 +273,11 @@ public final class SyncHandler {
         SidePanelState.clampScroll();
     }
 
+    private static boolean columnsMatch(RSSidePanelSyncPacket packet) {
+        int size = packet.items.size();
+        return packet.ids.size() == size && packet.timestamps.size() == size && packet.craftableFlags.size() == size;
+    }
+
     /** 和逻辑页共用同一代际；物理分片拼装本身不持有会话。 */
     public static void onFragmentReceived(RSSidePanelFragmentPacket packet) {
         if (!acceptsFragment(packet.generation, packet.snapshot)) return;
@@ -233,8 +293,8 @@ public final class SyncHandler {
         try {
             if (packet.snapshot) onSyncReceived(new RSSidePanelSyncPacket(List.of(row.stackId), List.of(row.stack),
                     List.of(row.timestamp), List.of(row.craftable), packet.slots, true, packet.name,
-                    packet.page, packet.pages, packet.generation));
-            else onDeltaReceived(row);
+                    packet.page, packet.pages, packet.generation, packet.quickFirst));
+            else onWireDeltas(packet.generation, List.of(row));
         } catch (RuntimeException invalid) {
             recoverFragment(now);
         }
@@ -242,15 +302,17 @@ public final class SyncHandler {
 
     public static boolean acceptsFragment(long generation, boolean snapshot) {
         if (!open || pendingCloseAcks != 0 || generation <= 0) return false;
-        if (!snapshot) return !recovering && generation == appliedGeneration();
-        return generation > retiredGeneration && generation >= fragmentSnapshotGeneration
+        if (!snapshot) return !recovering && (generation == appliedGeneration() || generation == shelfGeneration
+                || generation == pendingDeltaGeneration || generation == fragmentSnapshotGeneration
+                || assembly != null && generation == assembly.generation);
+        return generation > retiredGeneration && generation >= pendingDeltaGeneration && generation >= shelfGeneration && generation >= fragmentSnapshotGeneration
                 && (assembly == null || generation >= assembly.generation);
     }
 
     public static void fragmentProgress(long generation, boolean snapshot, long now) {
         if (snapshot && generation != fragmentSnapshotGeneration
                 && (assembly == null || generation > assembly.generation)) {
-            clearAssembly();
+            if (shelfGeneration != generation && pendingDeltaGeneration != generation) clearAssembly();
             fragmentSnapshotGeneration = generation;
         }
         lastProgressTime = now;
@@ -263,7 +325,7 @@ public final class SyncHandler {
     /** 无后续分片、超限、计数不完整：不发布错误目录；有界频率重试强制刷新。 */
     public static void checkSnapshotTimeout(long now) {
         if (SidePanelFragmentInbox.expire(now)) recoverFragment(now);
-        if (open && pendingCloseAcks == 0 && (assembly != null || recovering || waitingForFirst || fragmentSnapshotGeneration > 0)
+        if (open && pendingCloseAcks == 0 && (assembly != null || recovering || waitingForFirst || shelfGeneration > 0 || fragmentSnapshotGeneration > 0 || pendingDeltaGeneration > 0)
                 && now - lastProgressTime >= CHUNK_EXPIRY_MS) {
             requestRecovery(now);
         }
@@ -271,13 +333,34 @@ public final class SyncHandler {
 
     private static void requestRecovery(long now) {
         if (assembly != null) retiredGeneration = Math.max(retiredGeneration, assembly.generation);
-        retiredGeneration = Math.max(retiredGeneration, fragmentSnapshotGeneration);
+        retiredGeneration = Math.max(retiredGeneration, Math.max(pendingDeltaGeneration, Math.max(fragmentSnapshotGeneration, shelfGeneration)));
         SidePanelFragmentInbox.clear();
         clearAssembly();
         clearView();
         recovering = true;
         lastProgressTime = now;
         RSSidePanelRequestPacket.sendRequestSync();
+    }
+
+    /** 增量可能先于逻辑首页或封尾到达；不同代始终隔离，不改旧快照或快速取物栏。 */
+    public static void onWireDeltas(long generation, List<RSSidePanelDeltaPacket.Entry> entries) {
+        if (!open || pendingCloseAcks != 0 || recovering || generation <= 0
+                || generation < retiredGeneration || generation < shelfGeneration
+                || generation < fragmentSnapshotGeneration || generation < pendingDeltaGeneration
+                || assembly != null && generation < assembly.generation) return;
+        if (generation == appliedGeneration()) {
+            for (var row : entries) onDeltaReceived(row);
+            return;
+        }
+        if (generation <= retiredGeneration) return;
+        if (generation > Math.max(pendingDeltaGeneration, Math.max(shelfGeneration, Math.max(
+                fragmentSnapshotGeneration, assembly == null ? -1 : assembly.generation)))) {
+            SidePanelFragmentInbox.clear();
+            clearAssembly();
+        }
+        if (pendingDeltaGeneration != generation) lastProgressTime = System.currentTimeMillis();
+        pendingDeltaGeneration = generation;
+        for (var row : entries) assemblingDeltas.offer(row, MAX_BUFFERED_DELTA_SLOTS);
     }
 
     public static void onDeltaReceived(RSSidePanelDeltaPacket.Entry entry) {
@@ -301,6 +384,19 @@ public final class SyncHandler {
 
     public static void onOperationResult(RSSidePanelOperationResultPacket packet) {
         long opId = packet.operationId();
+        var count = packet.shelfCount();
+        if (count != null && shelfGeneration() == count.generation()
+                && opId > shelfReceipts.getOrDefault(packet.stackId(), -1L)) {
+            for (int i = 0; i < shelf.size(); i++) {
+                var row = shelf.get(i);
+                if (!row.getId().equals(packet.stackId())) continue;
+                var next = new ArrayList<>(shelf);
+                next.set(i, row.withQuantity(count.remaining(), row.timestamp, row.craftable));
+                shelf = List.copyOf(next);
+                shelfReceipts.put(row.getId(), opId);
+                break;
+            }
+        }
         UUID trackedStackId = SidePanelState.dataModel.acknowledge(opId);
 
         if (!packet.success()) {

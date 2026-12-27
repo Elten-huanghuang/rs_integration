@@ -9,6 +9,7 @@ import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.client.ui.UiRect;
 import com.huanghuang.rsintegration.client.ui.UiScroll;
 import net.minecraft.client.KeyMapping;
+import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.api.distmarker.Dist;
@@ -63,19 +64,72 @@ public final class SidePanelState {
 
     public static boolean canSort() { return !gridDragging; }
     public static String keyOf(ItemStack stack) { return PanelStack.searchKeyOf(stack); }
-    static SidePanelLayout.Grid grid() { return SidePanelLayout.grid(gridSize); }
-    public static int panelWidth() { return panelHidden ? SidePanelLayout.HANDLE_W : grid().width(); }
+    private static int layoutWidth = -1, layoutHeight, layoutSize, layoutRows, preferredX, preferredY;
+    private static UiRect layoutHost = UiRect.EMPTY;
+    private static boolean hasPreference, layoutHidden, autoFolded, noSpace;
+    private static int columnLimit = COLUMNS;
+
+    static SidePanelLayout.Grid grid() {
+        return SidePanelLayout.columns(Math.min(columnLimit, SidePanelLayout.grid(gridSize).columns()));
+    }
+    public static boolean isFolded() { return panelHidden || autoFolded; }
+    static boolean hasRoom() { return !noSpace; }
+
+    static void resetLayout() {
+        layoutWidth = -1;
+        hasPreference = false;
+        columnLimit = COLUMNS;
+        autoFolded = noSpace = false;
+    }
+
+    static void layoutFor(AbstractContainerScreen<?> host, int sw, int sh) {
+        if (movingPanel) return;
+        int x = host.getGuiLeft(), y = host.getGuiTop(), w = host.getXSize(), h = host.getYSize();
+        if (sw == layoutWidth && sh == layoutHeight && gridSize == layoutSize && visibleRows == layoutRows
+                && panelHidden == layoutHidden && layoutHost.x() == x && layoutHost.y() == y
+                && layoutHost.w() == w && layoutHost.h() == h) return;
+        if (!hasPreference) { preferredX = panelX; preferredY = panelY; hasPreference = true; }
+        layoutWidth = sw; layoutHeight = sh; layoutSize = gridSize; layoutRows = visibleRows; layoutHidden = panelHidden;
+        layoutHost = new UiRect(x, y, w, h);
+        autoFolded = noSpace = false;
+        UiRect pos = UiRect.EMPTY;
+        if (!panelHidden) {
+            for (columnLimit = SidePanelLayout.grid(gridSize).columns(); columnLimit >= 1; columnLimit--) {
+                int margin = leftMargin(sw);
+                pos = SidePanelDock.beside(preferredX - margin, preferredY, panelWidth() + margin,
+                        occupiedHeight(), sw, sh, layoutHost, columnLimit < SidePanelLayout.grid(gridSize).columns());
+                if (!pos.isEmpty()) break;
+            }
+            if (pos.isEmpty()) { columnLimit = COLUMNS; autoFolded = true; }
+        }
+        if (isFolded()) pos = SidePanelDock.beside(preferredX, preferredY, panelWidth(), panelHeight(), sw, sh, layoutHost, autoFolded);
+        // 若宿主覆盖整个屏幕，连折叠条都无处可放，则本界面让出输入；换界面即恢复。
+        noSpace = pos.isEmpty();
+        if (!noSpace) { panelX = pos.x() + leftMargin(sw); panelY = pos.y(); }
+    }
+
+    public static List<Rect2i> exclusionAreas(Screen screen) {
+        if (!panelVisible || noSpace || !isHost(screen)) return List.of();
+        Rect2i body = new Rect2i(panelX, panelY, panelWidth(), panelHeight());
+        return isFolded() ? List.of(body) : List.of(body, new Rect2i(panelX + SidePanelLayout.SIDE_BTN_FLOAT_X,
+                panelY, SidePanelLayout.SIDE_BTN_SIZE, SidePanelLayout.SIDE_BTN_COLUMN_H));
+    }
+    static boolean showsUnfilteredPreview() {
+        return panelVisible && !isFolded() && !dataModel.networkAvailable() && viewType == 0 && searchText.isBlank();
+    }
+
+    public static int panelWidth() { return isFolded() ? SidePanelLayout.HANDLE_W : grid().width(); }
     public static int panelHeight() {
-        return panelHidden ? SidePanelLayout.HANDLE_H : HEADER_H + visibleRows * SLOT_SIZE + BOTTOM_H;
+        return isFolded() ? SidePanelLayout.HANDLE_H : HEADER_H + visibleRows * SLOT_SIZE + BOTTOM_H;
     }
     public static boolean needsScrollbar() { return getTotalRows() > visibleRows; }
 
     private static int leftMargin(int sw) {
-        return panelHidden ? 0 : Math.min(SidePanelLayout.SIDE_BTN_LEFT_MARGIN, Math.max(0, sw - panelWidth()));
+        return isFolded() ? 0 : Math.min(SidePanelLayout.SIDE_BTN_LEFT_MARGIN, Math.max(0, sw - panelWidth()));
     }
 
     private static int occupiedHeight() {
-        return panelHidden ? panelHeight() : Math.max(panelHeight(), SidePanelLayout.SIDE_BTN_COLUMN_H);
+        return isFolded() ? panelHeight() : Math.max(panelHeight(), SidePanelLayout.SIDE_BTN_COLUMN_H);
     }
 
     public static void clampPanelToScreen(int sw, int sh) {
@@ -108,7 +162,7 @@ public final class SidePanelState {
         gridDragKeys.clear();
         gridDragCrossedSlots = false;
     }
-    public static boolean anyPanelContains(double mx, double my) {        return SidePanelInputHandler.anyPanelContains(mx, my, panelX, panelY, visibleRows, panelHidden, grid());
+    public static boolean anyPanelContains(double mx, double my) {        return !noSpace && SidePanelInputHandler.anyPanelContains(mx, my, panelX, panelY, visibleRows, isFolded(), grid());
     }
     public static boolean sideButtonContains(double mx, double my) {        return SidePanelInputHandler.sideButtonContains(mx, my, panelX, panelY);
     }
@@ -130,8 +184,19 @@ public final class SidePanelState {
         return Math.min(requested, Math.max(1, (screenH - HEADER_H - BOTTOM_H) / SLOT_SIZE));
     }
 
-    public static void savePosition() {        RSIntegrationConfig.RS_SIDE_PANEL_X.set(panelX);
+    static void settleDrop(AbstractContainerScreen<?> host, int sw, int sh) {
+        preferredX = panelX; preferredY = panelY; hasPreference = true;
+        layoutWidth = -1;
+        layoutFor(host, sw, sh);
+    }
+
+    public static void savePosition() {
+        preferredX = panelX; preferredY = panelY; hasPreference = true;
+        RSIntegrationConfig.RS_SIDE_PANEL_X.set(panelX);
         RSIntegrationConfig.RS_SIDE_PANEL_Y.set(panelY);
+    }
+
+    static void saveFold() {
         RSIntegrationConfig.RS_SIDE_PANEL_HIDDEN.set(panelHidden);
     }
 
@@ -150,6 +215,8 @@ public final class SidePanelState {
         panelX = RSIntegrationConfig.RS_SIDE_PANEL_X.get();
         panelY = RSIntegrationConfig.RS_SIDE_PANEL_Y.get();
         panelHidden = RSIntegrationConfig.RS_SIDE_PANEL_HIDDEN.get();
+        hasPreference = false;
+        resetLayout();
         var data = SidePanelPreferences.load(panelPrefsPath());
         sortMode   = data.sortMode;
         sortAsc    = data.sortAsc;

@@ -13,6 +13,18 @@ import com.huanghuang.rsintegration.feature.sidepanel.model.PanelStack;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
+import com.huanghuang.rsintegration.network.packet.PacketRegistrar;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftStorageEndpoints;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraftforge.client.event.ScreenEvent;
+import net.minecraftforge.network.NetworkEvent;
+import java.util.concurrent.CompletableFuture;
+import com.mojang.blaze3d.platform.Window;
+import com.mojang.authlib.GameProfile;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.huanghuang.rsintegration.util.PlayerRateLimiter;
 import com.huanghuang.rsintegration.util.RsiChatNotifier;
@@ -65,6 +77,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
@@ -549,6 +563,57 @@ class FeatureSidepanelConsolidatedTest {
                     count, false, "", 0, 1, generation);
         }
 
+        @Test void streamedTailAndNewGenerationDeltasAreIsolatedEvenWhenDeliveredFirst() {
+            var other = UUID.randomUUID();
+            var head = new RSSidePanelSyncPacket(List.of(id), List.of(new ItemStack(Items.STONE, 10)), List.of(1L),
+                    List.of(false), 2, true, "stream", 0, 0, 8);
+            var tail = new RSSidePanelSyncPacket(List.of(other), List.of(new ItemStack(Items.DIRT, 3)), List.of(1L),
+                    List.of(false), 2, true, "stream", 1, 2, 8);
+            SyncHandler.onWireDeltas(8, List.of(RSSidePanelDeltaPacket.Entry.quantity(id, 6, 3, false, 0)));
+            SyncHandler.onSyncReceived(tail);
+            SyncHandler.onSyncReceived(tail);
+            assertEquals(0L, SyncHandler.appliedGeneration());
+            SyncHandler.onWireDeltas(7, List.of(RSSidePanelDeltaPacket.Entry.quantity(id, 999, 4, false, 0)));
+            SyncHandler.onSyncReceived(head);
+            assertEquals(8L, SyncHandler.appliedGeneration());
+            assertEquals(6, entry().getCount());
+            SyncHandler.onWireDeltas(7, List.of(RSSidePanelDeltaPacket.Entry.quantity(id, 111, 5, false, 0)));
+            assertEquals(6, entry().getCount());
+        }
+
+        @Test void quickCountAcknowledgmentsDoNotPredictOrOverwriteNewerReceiptsOrGenerations() {
+            var row = new RSSidePanelSyncPacket(List.of(id), List.of(new ItemStack(Items.STONE, 15)),
+                    List.of(1L), List.of(false), 1, true, "stream", 0, RSSidePanelSyncPacket.EARLY_SHELF, 8);
+            SyncHandler.onSyncReceived(row);
+            assertEquals(15, SyncHandler.previewRows().get(0).getCount());
+            for (long op : List.of(11L, 9L, 11L)) {
+                var reply = new RSSidePanelOperationResultPacket(op, true, id, 1,
+                        RSSidePanelOperationResultPacket.ErrorCode.NONE,
+                        new RSSidePanelOperationResultPacket.ShelfCount(8, op == 11 ? 9 : 13));
+                SyncHandler.onOperationResult(reply);
+                assertEquals(9, SyncHandler.previewRows().get(0).getCount());
+            }
+            SyncHandler.onSyncReceived(emptySnapshot(9, 0));
+            SyncHandler.onOperationResult(new RSSidePanelOperationResultPacket(15, true, id, 1,
+                    RSSidePanelOperationResultPacket.ErrorCode.NONE, new RSSidePanelOperationResultPacket.ShelfCount(8, 7)));
+            assertTrue(SyncHandler.previewRows().isEmpty());
+            assertEquals(0, SyncHandler.appliedGeneration());
+        }
+
+        @Test void openEndedStreamWithoutTailExpiresAndAStaleShelfCannotReviveIt() {
+            try (var request = mockStatic(RSSidePanelRequestPacket.class)) {
+                var head = new RSSidePanelSyncPacket(List.of(id), List.of(new ItemStack(Items.STONE, 8)), List.of(1L),
+                        List.of(false), 2, true, "stream", 0, 0, 8);
+                SyncHandler.onSyncReceived(head);
+                SyncHandler.checkSnapshotTimeout(System.currentTimeMillis()+11_000);
+                request.verify(RSSidePanelRequestPacket::sendRequestSync);
+                SyncHandler.onSyncReceived(new RSSidePanelSyncPacket(head.ids, head.items, head.timestamps, head.craftableFlags,
+                        1, true, "stream", 0, RSSidePanelSyncPacket.EARLY_SHELF, 8));
+                assertEquals(0, SyncHandler.shelfGeneration());
+                assertEquals(0, SyncHandler.appliedGeneration());
+            }
+        }
+
         @Test void compactCountsKeepIdentityAfterZeroPredictionAndAfterBufferedInsertion() {
             extract(8);
             SyncHandler.onDeltaReceived(RSSidePanelDeltaPacket.Entry.quantity(id, Integer.MAX_VALUE, 5, true, 0));
@@ -886,7 +951,7 @@ class FeatureSidepanelConsolidatedTest {
                     return null;
                 });
                 handler.when(() -> RSSidePanelNetworkHandler.sendMachineState(any())).thenAnswer(inv -> null);
-                delta.when(() -> RSSidePanelDeltaPacket.sendBatch(any(), any())).thenAnswer(inv -> {
+                delta.when(() -> RSSidePanelDeltaPacket.sendBatch(any(), any(), anyLong())).thenAnswer(inv -> {
                     ServerPlayer player = inv.getArgument(0);
                     deltas.get(player.getUUID()).addAll(inv.getArgument(1));
                     return null;
@@ -924,6 +989,191 @@ class FeatureSidepanelConsolidatedTest {
             }
         }
 
+        @Test void heavyweightFirstPageDoublesAsShelfWithoutRepeatingAnyTemplate() {
+            RSSidePanelClient.clearOnLogout();
+            try (var f = new Fixture()) {
+                for (int i = 0; i < 160; i++) {
+                    var stack = new ItemStack(Items.WRITTEN_BOOK, 3);
+                    stack.getOrCreateTag().putString("content", "x".repeat(9000) + i);
+                    f.list.add(stack);
+                }
+                var player = f.open();
+                for (int i = 0; f.pages(player).isEmpty() && i < 500; i++) f.step();
+                var first = f.pages(player).get(0);
+                assertTrue(first.quickFirst);
+                assertEquals(0, first.totalChunks);
+                assertTrue(first.items.size() > RSSidePanelSyncPacket.SHELF_ROWS);
+                SyncHandler.openView();
+                var wire = new FriendlyByteBuf(Unpooled.buffer());
+                try { first.encode(wire); SyncHandler.onSyncReceived(RSSidePanelSyncPacket.decode(wire)); }
+                finally { wire.release(); }
+                assertEquals(first.generation, SyncHandler.shelfGeneration());
+                assertEquals(8, SyncHandler.previewRows().size());
+                assertTrue(RSSidePanelNetworkHandler.matchesSingle(player.getUUID(), f.network, first.generation, first.ids.get(7)));
+                assertFalse(RSSidePanelNetworkHandler.matchesSingle(player.getUUID(), f.network, first.generation, first.ids.get(8)));
+                assertEquals(0L, SyncHandler.appliedGeneration());
+                assertEquals(1, f.pages(player).size(), "首张大页可点击，但不应偷跑下一张大页");
+                for (int i = 0; RSSidePanelNetworkHandler.hasPendingWork() && i < 500; i++) {
+                    int before = f.pages(player).size();
+                    f.step();
+                    assertTrue(f.pages(player).size() - before <= 1, "单读者每刻至多一张重页");
+                }
+                assertFalse(RSSidePanelNetworkHandler.hasPendingWork(), "限速不能丢页或饿死读者");
+                assertFalse(f.pages(player).stream().anyMatch(page -> page.totalChunks == RSSidePanelSyncPacket.EARLY_SHELF));
+                assertEquals(160, f.pages(player).stream().mapToInt(page -> page.items.size()).sum(), "大模板只传一次");
+                f.pages(player).stream().skip(1).forEach(SyncHandler::onSyncReceived);
+                assertEquals(first.generation, SyncHandler.appliedGeneration());
+                assertNotNull(RSSidePanelClient.dataModel.getById(first.ids.get(8)));
+            } finally { RSSidePanelClient.clearOnLogout(); }
+        }
+
+        @Test void fragmentedFirstRowOnlyAuthorizesAfterAllBytesAreSentAndDecoded() {
+            RSSidePanelClient.clearOnLogout();
+            try (var f = new Fixture(); var fragments = mockStatic(RSSidePanelFragmentPacket.class, CALLS_REAL_METHODS)) {
+                for (int i = 0; i < 2; i++) {
+                    var stack = new ItemStack(Items.WRITTEN_BOOK, 3);
+                    stack.getOrCreateTag().putByteArray("content", new byte[350_000]);
+                    stack.getOrCreateTag().putInt("variant", i);
+                    f.list.add(stack);
+                }
+                var packets = new ArrayList<RSSidePanelFragmentPacket>();
+                var player = f.open();
+                var first = f.list.getStacks().iterator().next().getId();
+                fragments.when(() -> RSSidePanelFragmentPacket.send(eq(player), any())).thenAnswer(call -> {
+                    var part = call.<RSSidePanelFragmentPacket>getArgument(1);
+                    if (part.quickFirst) assertFalse(RSSidePanelNetworkHandler.matchesSingle(player.getUUID(), f.network, part.generation, first));
+                    var wire = new FriendlyByteBuf(Unpooled.buffer());
+                    try { part.encode(wire); packets.add(RSSidePanelFragmentPacket.decode(wire)); }
+                    finally { wire.release(); }
+                    return null;
+                });
+                f.drain();
+                SyncHandler.openView();
+                var prefix = packets.stream().filter(part -> part.quickFirst).toList();
+                assertTrue(prefix.size() > 1);
+                for (int i = prefix.size()-1; i > 0; i--) {
+                    SyncHandler.onFragmentReceived(prefix.get(i));
+                    assertEquals(0, SyncHandler.shelfGeneration());
+                }
+                SyncHandler.onFragmentReceived(prefix.get(0));
+                assertEquals(prefix.get(0).generation, SyncHandler.shelfGeneration());
+                assertEquals(first, SyncHandler.previewRows().get(0).getId());
+                assertEquals(0, SyncHandler.appliedGeneration());
+                packets.stream().filter(part -> !part.quickFirst).forEach(SyncHandler::onFragmentReceived);
+                assertEquals(prefix.get(0).generation, SyncHandler.appliedGeneration());
+                assertEquals(3, RSSidePanelClient.dataModel.getById(first).getCount());
+            } finally { RSSidePanelClient.clearOnLogout(); }
+        }
+
+        @Test void realForgePressTakesOnlyAnOfferedRowAndInstallsTheServerReceiptBeforeFinalPage() {
+            RSSidePanelClient.clearOnLogout();
+            boolean visible = SidePanelState.panelVisible, hidden = SidePanelState.panelHidden;
+            int grid = SidePanelState.gridSize, rows = SidePanelState.visibleRows;
+            String search = SidePanelState.searchText;
+            int view = SidePanelState.viewType;
+            try (var f = new Fixture(); var minecraft = mockStatic(Minecraft.class); var keys = mockStatic(Screen.class);
+                    var transport = mockStatic(PacketRegistrar.class);
+                    var endpoints = mockStatic(CraftStorageEndpoints.class);
+                    var replies = mockStatic(RSSidePanelOperationResultPacket.class, CALLS_REAL_METHODS)) {
+                for (int i = 0; i < 150; i++) {
+                    var stock = new ItemStack(Items.IRON_INGOT, 40);
+                    stock.getOrCreateTag().putInt("variant", i);
+                    f.list.add(stock);
+                }
+                var player = f.open();
+                var game = mock(Minecraft.class);
+                var window = mock(Window.class);
+                when(game.getWindow()).thenReturn(window);
+                when(window.getGuiScaledWidth()).thenReturn(1200);
+                when(window.getGuiScaledHeight()).thenReturn(800);
+                var host = mock(AbstractContainerScreen.class);
+                game.screen = host;
+                game.player = mock(LocalPlayer.class);
+                game.player.containerMenu = mock(AbstractContainerMenu.class);
+                when(game.player.containerMenu.getCarried()).thenReturn(ItemStack.EMPTY);
+                minecraft.when(Minecraft::getInstance).thenReturn(game);
+                player.connection = mock(ServerGamePacketListenerImpl.class);
+                player.containerMenu = mock(AbstractContainerMenu.class);
+                var profile = new GameProfile(player.getUUID(), "shelf");
+                when(player.getGameProfile()).thenReturn(profile);
+                when(player.containerMenu.getCarried()).thenReturn(ItemStack.EMPTY);
+                SyncHandler.openView();
+                for (int i = 0; i < 20 && f.pages(player).isEmpty(); i++) f.step();
+                var first = f.pages(player).get(0);
+                assertEquals(RSSidePanelSyncPacket.EARLY_SHELF, first.totalChunks);
+                var wire = new FriendlyByteBuf(Unpooled.buffer());
+                try { first.encode(wire); SyncHandler.onSyncReceived(RSSidePanelSyncPacket.decode(wire)); }
+                finally { wire.release(); }
+                assertFalse(RSSidePanelClient.dataModel.networkAvailable());
+                assertTrue(SyncHandler.appliedGeneration() == 0 && SyncHandler.shelfGeneration() == first.generation);
+                var known = first.ids.get(0);
+                var notOffered = f.list.getStacks().stream().map(StackListEntry::getId)
+                        .filter(id -> !first.ids.contains(id)).findFirst().orElseThrow();
+                assertFalse(RSSidePanelNetworkHandler.matchesSingle(player.getUUID(), f.network, first.generation, notOffered));
+                assertFalse(RSSidePanelNetworkHandler.matchesSingle(player.getUUID(), f.network, first.generation+1, known));
+                assertFalse(RSSidePanelNetworkHandler.matchesSubscription(player.getUUID(), f.network, first.generation));
+                var outbound = new AtomicReference<RSSidePanelClickPacket>();
+                transport.when(() -> PacketRegistrar.sendToServer(any())).thenAnswer(call -> {
+                    var buf = new FriendlyByteBuf(Unpooled.buffer());
+                    try {
+                        call.<RSSidePanelClickPacket>getArgument(0).encode(buf);
+                        outbound.set(RSSidePanelClickPacket.decode(buf));
+                    } finally { buf.release(); }
+                    return null;
+                });
+                SidePanelState.panelVisible = true; SidePanelState.panelHidden = false;
+                SidePanelState.gridSize = 1; SidePanelState.visibleRows = 2;
+                SidePanelState.viewType = 0; SidePanelState.searchText = "";
+                var click = new ScreenEvent.MouseButtonPressed.Pre(host, SidePanelState.panelX + SidePanelLayout.GRID_ITEM_X + 3, SidePanelState.panelY + SidePanelLayout.HEADER_H + 3, 0) {
+                    @Override public boolean isCancelable() { return true; }
+                };
+                SidePanelMouseHandler.onScreenMousePressed(click);
+                assertTrue(click.isCanceled());
+                var request = outbound.get();
+                assertNotNull(request); assertEquals(known, request.panelId);
+                assertEquals(40, SyncHandler.previewRows().get(0).getCount(), "发出点击后未预测扣数");
+                var endpoint = mock(CraftStorageEndpoint.class);
+                endpoints.when(() -> CraftStorageEndpoints.fromResolvedNetwork(f.network)).thenReturn(endpoint);
+                var listener = f.listener();
+                endpoints.when(() -> CraftStorageEndpoints.extractExact(eq(endpoint), eq(player), any(), anyInt(), anyBoolean()))
+                        .thenAnswer(call -> {
+                            ItemStack result = call.<ItemStack>getArgument(2).copyWithCount(call.getArgument(3));
+                            if (!call.<Boolean>getArgument(4)) listener.onChanged(f.list.remove(result));
+                            return result;
+                        });
+                var ctx = mock(NetworkEvent.Context.class);
+                when(ctx.getSender()).thenReturn(player);
+                when(ctx.enqueueWork(any(Runnable.class))).thenAnswer(call -> {
+                    call.<Runnable>getArgument(0).run(); return CompletableFuture.completedFuture(null);
+                });
+                replies.when(() -> RSSidePanelOperationResultPacket.sendShelf(eq(player), eq(request.operationId),
+                        eq(known), anyInt(), any())).thenAnswer(call -> {
+                    var packet = new RSSidePanelOperationResultPacket(request.operationId, true, known, call.getArgument(3),
+                            RSSidePanelOperationResultPacket.ErrorCode.NONE, call.getArgument(4));
+                    var buf = new FriendlyByteBuf(Unpooled.buffer());
+                    try { packet.encode(buf); SyncHandler.onOperationResult(RSSidePanelOperationResultPacket.decode(buf)); }
+                    finally { buf.release(); }
+                    return null;
+                });
+                RSSidePanelClickPacket.handle(request, () -> ctx);
+                assertEquals(39, f.list.get(known).getCount());
+                assertEquals(39, SyncHandler.previewRows().get(0).getCount(), "以服务端剩余量刷新快速栏");
+                assertFalse(RSSidePanelClient.dataModel.networkAvailable());
+                f.drain();
+                for (var page : f.pages(player)) if (page.totalChunks >= 0) SyncHandler.onSyncReceived(page);
+                for (var delta : f.deltas.get(player.getUUID())) SyncHandler.onWireDeltas(first.generation, List.of(delta));
+                assertEquals(first.generation, SyncHandler.appliedGeneration());
+                assertEquals(39, RSSidePanelClient.dataModel.getById(known).getCount());
+                assertNotNull(RSSidePanelClient.dataModel.getById(notOffered));
+                assertTrue(SyncHandler.previewRows().isEmpty());
+            } finally {
+                RSSidePanelClient.clearOnLogout();
+                SidePanelState.panelVisible = visible; SidePanelState.panelHidden = hidden;
+                SidePanelState.gridSize = grid; SidePanelState.visibleRows = rows;
+                SidePanelState.searchText = search; SidePanelState.viewType = view;
+            }
+        }
+
         @Test void entireCatalogSharedWithIndependentReadersAndSilentHeartbeat() {
             try (var f = new Fixture()) {
                 var expected = new LinkedHashMap<UUID, Integer>();
@@ -940,11 +1190,15 @@ class FeatureSidepanelConsolidatedTest {
                     var received = new LinkedHashMap<UUID, Integer>();
                     long gen = pages.get(0).generation;
                     assertTrue(RSSidePanelNetworkHandler.matchesSubscription(viewer.getUUID(), f.network, gen));
-                    for (int i = 0; i < pages.size(); i++) {
-                        var page = pages.get(i);
+                    var shelf = pages.get(0);
+                    assertEquals(RSSidePanelSyncPacket.EARLY_SHELF, shelf.totalChunks);
+                    assertTrue(!shelf.ids.isEmpty() && shelf.ids.size() <= RSSidePanelSyncPacket.SHELF_ROWS);
+                    var full = pages.subList(1, pages.size());
+                    for (int i = 0; i < full.size(); i++) {
+                        var page = full.get(i);
                         assertEquals(gen, page.generation);
                         assertEquals(i, page.chunkIndex);
-                        assertEquals(pages.size(), page.totalChunks);
+                        assertEquals(i + 1 == full.size() ? full.size() : 0, page.totalChunks);
                         assertEquals(expected.size(), page.totalSlotCount);
                         assertTrue(page.ids.size() <= 36);
                         for (int j = 0; j < page.ids.size(); j++)
@@ -970,8 +1224,9 @@ class FeatureSidepanelConsolidatedTest {
                 var first = f.open();
                 var second = f.open();
                 var listener = f.listener();
-                for (int i = 0; i < 200 && (f.pages(first).isEmpty() || f.pages(second).isEmpty()); i++) f.step();
-                var p = f.pages(first).get(0);
+                for (int i = 0; i < 500 && (f.pages(first).stream().noneMatch(page -> page.totalChunks >= 0)
+                        || f.pages(second).stream().noneMatch(page -> page.totalChunks >= 0)); i++) f.step();
+                var p = f.pages(first).stream().filter(page -> page.totalChunks >= 0).findFirst().orElseThrow();
                 UUID old = p.ids.get(0);
                 assertFalse(RSSidePanelNetworkHandler.matchesSubscription(first.getUUID(), f.network, p.generation));
                 ItemStack item = f.list.get(old).copy();
@@ -981,8 +1236,10 @@ class FeatureSidepanelConsolidatedTest {
                 f.drain();
                 for (var viewer : List.of(first, second)) {
                     var seen = new LinkedHashMap<UUID, Integer>();
-                    for (var page : f.pages(viewer)) for (int i = 0; i < page.ids.size(); i++)
-                        seen.put(page.ids.get(i), page.items.get(i).getCount());
+                    for (var page : f.pages(viewer)) {
+                        if (page.totalChunks == RSSidePanelSyncPacket.EARLY_SHELF) continue;
+                        for (int i = 0; i < page.ids.size(); i++) seen.put(page.ids.get(i), page.items.get(i).getCount());
+                    }
                     for (var entry : f.deltas.get(viewer.getUUID())) {
                         if (entry.count() <= 0) seen.remove(entry.stackId);
                         else seen.put(entry.stackId, entry.count());
@@ -1102,7 +1359,7 @@ class FeatureSidepanelConsolidatedTest {
                 var expected = new LinkedHashMap<UUID, Integer>();
                 var received = new LinkedHashMap<UUID, Integer>();
                 var sizes = new ArrayList<Integer>();
-                f.delta.when(() -> RSSidePanelDeltaPacket.sendBatch(any(), any())).thenAnswer(inv -> {
+                f.delta.when(() -> RSSidePanelDeltaPacket.sendBatch(any(), any(), anyLong())).thenAnswer(inv -> {
                     List<RSSidePanelDeltaPacket.Entry> batch = inv.getArgument(1);
                     var out = new FriendlyByteBuf(Unpooled.buffer());
                     try {

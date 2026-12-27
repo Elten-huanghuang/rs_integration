@@ -390,6 +390,7 @@ class RSSidePanelPacketTest extends BootstrapTest {
     @Test
     void rejectsOversizedDecodedBatch() {
         FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
+        buffer.writeVarLong(GEN);
         buffer.writeVarInt(RSSidePanelDeltaPacket.MAX_ENTRIES + 1);
 
         assertThrows(DecoderException.class, () -> RSSidePanelDeltaPacket.decode(buffer));
@@ -411,14 +412,15 @@ class RSSidePanelPacketTest extends BootstrapTest {
             try {
                 packet.encode(first);
                 packet.encode(second);
+                legacy.writeVarLong(0);
                 legacy.writeVarInt(1);
                 legacy.writeUUID(id);
-                legacy.writeByte(count == 0 ? 0 : 1);
+                legacy.writeByte(count == 0 ? 16 : 1 | 4 | 8 | 16);
                 if (count > 0) {
                     legacy.writeItem(source.copyWithCount(1));
                     legacy.writeVarInt(count);
                     legacy.writeVarLong(77);
-                    legacy.writeBoolean(true);
+
                 }
                 legacy.writeVarLong(9);
                 byte[] expectedWire = ByteBufUtil.getBytes(first);

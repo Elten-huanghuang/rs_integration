@@ -34,6 +34,8 @@ final class SidePanelWireCache {
         bytes += size;
     }
 
+    static synchronized boolean contains(Object page) { return recent.containsKey(page); }
+
     static synchronized void expire(long now) {
         if (!recent.isEmpty() && now - lastWrite >= IDLE_NANOS) clear();
     }

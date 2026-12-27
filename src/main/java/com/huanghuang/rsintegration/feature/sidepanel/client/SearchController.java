@@ -44,7 +44,7 @@ public final class SearchController {
     // ── 按键按下（界面打开时） ─────────────────────────────────
 
     @SuppressWarnings("resource")
-    public static void onScreenKeyPressed(ScreenEvent.KeyPressed.Pre event) {        if (SidePanelState.panelVisible && !SidePanelState.panelHidden && searchFocused) {
+    public static void onScreenKeyPressed(ScreenEvent.KeyPressed.Pre event) {        if (SidePanelState.panelVisible && !SidePanelState.isFolded() && searchFocused) {
             event.setCanceled(true);
             handleTextInput(event.getKeyCode(), event.getScanCode(), event.getModifiers());
             return;
@@ -58,7 +58,7 @@ public final class SearchController {
             SidePanelState.panelVisible = !SidePanelState.panelVisible;
             SidePanelState.panelScreenBound = SidePanelState.panelVisible;
             if (SidePanelState.panelVisible) {
-                if (!SidePanelState.panelHidden) {
+                if (!SidePanelState.isFolded()) {
                     SyncHandler.setViewActive(true);
                     SidePanelState.scrollRow = 0;
                 }
@@ -70,7 +70,7 @@ public final class SearchController {
             return;
         }
         int code = event.getKeyCode();
-        if (SidePanelState.panelVisible && !SidePanelState.panelHidden
+        if (SidePanelState.panelVisible && !SidePanelState.isFolded()
                 && (code == GLFW.GLFW_KEY_U || code == GLFW.GLFW_KEY_R)
                 && SyncHandler.appliedGeneration() > 0 && SidePanelState.hoveredSlotIndex >= 0
                 && SidePanelState.anyPanelContains(SidePanelState.lastMouseX, SidePanelState.lastMouseY)
@@ -102,7 +102,7 @@ public final class SearchController {
     // ── 字符输入（界面打开时） ──────────────────────────────────
 
     @SuppressWarnings("resource")
-    public static void onScreenCharTyped(ScreenEvent.CharacterTyped.Pre event) {        if (!SidePanelState.panelVisible || SidePanelState.panelHidden || !searchFocused || searchWidget == null) return;
+    public static void onScreenCharTyped(ScreenEvent.CharacterTyped.Pre event) {        if (!SidePanelState.panelVisible || SidePanelState.isFolded() || !searchFocused || searchWidget == null) return;
         event.setCanceled(true);
         if (searchWidget.charTyped(event.getCodePoint(), event.getModifiers())) pushJeiFilter();
     }

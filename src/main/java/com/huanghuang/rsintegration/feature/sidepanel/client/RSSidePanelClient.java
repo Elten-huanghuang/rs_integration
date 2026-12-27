@@ -13,6 +13,7 @@ import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.machine.client.MachineHub;
 import com.huanghuang.rsintegration.machine.client.data.BindingCache;
 import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -22,6 +23,8 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
 import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
+import net.minecraftforge.client.event.ContainerScreenEvent;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraftforge.client.event.RenderTooltipEvent;
 import net.minecraftforge.client.event.ScreenEvent;
 import net.minecraftforge.client.settings.KeyConflictContext;
@@ -59,11 +62,17 @@ public final class RSSidePanelClient {
     private static final Registration registration = new Registration();
 
     private static PlanGraphics panelGraphics;
+    private static final PoseStack screenOrigin = new PoseStack();
+    private static Screen frameScreen;
+    private static boolean surfaceDrawn;
 
     private RSSidePanelClient() {}
 
     public static void clearOnLogout() {
         panelGraphics = null;
+        frameScreen = null;
+        SidePanelState.resetLayout();
+        SidePanelState.prefsLoaded = false;
         SidePanelState.dataModel.clear();
         SidePanelState.display.clear();
         SidePanelState.panelVisible = false;
@@ -106,6 +115,8 @@ public final class RSSidePanelClient {
             if (listenersRegistered) return;
             registerKeys(modBus);
             bus.addListener(RSSidePanelClient::onClientTick);
+            bus.addListener(EventPriority.HIGHEST, RSSidePanelClient::onScreenRenderPre);
+            bus.addListener(EventPriority.LOWEST, RSSidePanelClient::onContainerForeground);
             bus.addListener(EventPriority.LOWEST, RSSidePanelClient::onScreenRenderPost);
             bus.addListener(EventPriority.HIGHEST, RSSidePanelClient::onScreenMousePressed);
             bus.addListener(EventPriority.HIGHEST, RSSidePanelClient::onScreenMouseReleased);
@@ -138,13 +149,16 @@ public final class RSSidePanelClient {
         if (acceptsInput(event.getScreen())) SearchController.onScreenKeyReleased(event);
     }
 
-    private static void onRenderTooltipPre(RenderTooltipEvent.Pre event) {
+    static void onRenderTooltipPre(RenderTooltipEvent.Pre event) {
         if (!RSSidePanelFeatureFlag.isEnabled()) return;
-        if (SidePanelState.panelVisible && !SidePanelState.panelHidden && !ClientTooltipGuard.isRendering()
-                && SidePanelState.isHost(Minecraft.getInstance().screen)
-                && SidePanelState.anyPanelContains(event.getX(), event.getY())) {
-            event.setCanceled(true);
-            return;
+        var mc = Minecraft.getInstance();
+        if (SidePanelState.panelVisible && !ClientTooltipGuard.isRendering() && SidePanelState.isHost(mc.screen)) {
+            // 自绘容器不一定投递 Foreground；若先遇到宿主提示，在它的底板和文字之前补完表面。
+            if (mc.player != null) drawSurfaceOnce(event.getGraphics(), mc, mc.screen);
+            if (SidePanelState.anyPanelContains(event.getX(), event.getY())) {
+                event.setCanceled(true);
+                return;
+            }
         }
         if (MachineHub.isVisible()
                 && !ClientTooltipGuard.isRendering()
@@ -155,72 +169,98 @@ public final class RSSidePanelClient {
 
     /** 部分页只供无筛选的首屏绘制。不可写入搜索、JEI、绑定或收发包的权威投影。 */
     static List<PanelStack> previewForRender() {
-        if (!SidePanelState.panelVisible || SidePanelState.panelHidden || SidePanelState.dataModel.networkAvailable()
-                || SidePanelState.viewType != 0 || !SidePanelState.searchText.isBlank()) return List.of();
-        return SyncHandler.previewRows();
+        return SidePanelState.showsUnfilteredPreview() ? SyncHandler.previewRows() : List.of();
+    }
+
+    static void onScreenRenderPre(ScreenEvent.Render.Pre event) {
+        frameScreen = null;
+        surfaceDrawn = false;
+        Screen screen = event.getScreen();
+        if (!SidePanelState.panelVisible || !acceptsInput(screen)) return;
+        frameScreen = screen;
+        var origin = event.getGuiGraphics().pose().last();
+        screenOrigin.last().pose().set(origin.pose());
+        screenOrigin.last().normal().set(origin.normal());
+        SidePanelState.lastMouseX = event.getMouseX();
+        SidePanelState.lastMouseY = event.getMouseY();
+        if (!SidePanelState.panelHidden) SidePanelState.visibleRows = SidePanelState.gridSizeToRows(screen.height);
+        SidePanelState.layoutFor((AbstractContainerScreen<?>) screen, screen.width, screen.height);
+    }
+
+    static void onContainerForeground(ContainerScreenEvent.Render.Foreground event) {
+        var screen = event.getContainerScreen();
+        var mc = Minecraft.getInstance();
+        if (mc.player == null || mc.screen != screen || !SidePanelState.panelVisible || !acceptsInput(screen)
+                || !SidePanelState.hasRoom()) return;
+        drawSurfaceOnce(event.getGuiGraphics(), mc, screen);
+    }
+
+    private static void drawSurfaceOnce(GuiGraphics graphics, Minecraft mc, Screen screen) {
+        if (surfaceDrawn || frameScreen != screen || !SidePanelState.hasRoom()) return;
+        surfaceDrawn = true;
+        var pose = graphics.pose();
+        pose.pushPose();
+        try {
+            // 前景事件使用容器局部坐标，第三方提示也可能移动矩阵；两者统一回到本帧屏幕坐标。
+            pose.last().pose().set(screenOrigin.last().pose());
+            pose.last().normal().set(screenOrigin.last().normal());
+            drawSurface(graphics, mc, screen.width, screen.height);
+        } finally {
+            pose.popPose();
+        }
     }
 
     @SuppressWarnings("resource")
-    private static void doRenderContext(GuiGraphics g, Minecraft mc) {
-        var window = mc.getWindow();
-        SidePanelState.lastMouseX = (int) (mc.mouseHandler.xpos() * window.getGuiScaledWidth() / window.getScreenWidth());
-        SidePanelState.lastMouseY = (int) (mc.mouseHandler.ypos() * window.getGuiScaledHeight() / window.getScreenHeight());
-
-        if (!SidePanelState.panelHidden) {
-            SidePanelState.visibleRows = SidePanelState.gridSizeToRows(window.getGuiScaledHeight());
+    private static void drawSurface(GuiGraphics g, Minecraft mc, int sw, int sh) {
+        if (!SidePanelState.isFolded()) {
             if (SidePanelState.dataModel.networkAvailable()) SidePanelState.clampScroll();
             SearchController.ensureWidget(mc);
         }
-
-        int sw = mc.getWindow().getGuiScaledWidth();
-        int sh = mc.getWindow().getGuiScaledHeight();
-        SidePanelState.clampPanelToScreen(sw, sh);
-
         var pose = g.pose();
         pose.pushPose();
-        pose.translate(0, 0, 400.0F);
-
-        var preview = previewForRender();
-        boolean readOnlyPreview = !preview.isEmpty();
-        var displayList = SidePanelState.panelHidden ? List.<PanelStack>of() : SidePanelState.displayList();
-        if (panelGraphics == null || !panelGraphics.matches(g, 1, sw, sh)) {
-            panelGraphics = new PlanGraphics(g, 1, sw, sh);
-        }
-        panelGraphics.draw(g, layer -> {
-            if (SidePanelState.panelHidden) {
-                SidePanelRenderer.renderCollapsedBar(layer, SidePanelState.panelX, SidePanelState.panelY);
-                SidePanelState.hoveredSideButton = -1;
-                SidePanelState.hoveredSlotIndex = -1;
-            } else {
-                var result = SidePanelRenderer.renderPanel(layer, SidePanelState.panelX, SidePanelState.panelY,
-                        SidePanelState.visibleRows, readOnlyPreview ? 0 : SidePanelState.scrollRow,
-                        SidePanelState.dataModel.networkAvailable(), SidePanelState.dataModel.networkName(),
-                        SidePanelState.dataModel.getTotalSlotCount(),
-                        SearchController.searchWidget, SidePanelState.searchText, SearchController.searchFocused,
-                        SidePanelState.viewType, SidePanelState.sortAsc, SidePanelState.sortMode,
-                        SidePanelState.searchMode, SidePanelState.gridSize,
-                        SidePanelState.lastMouseX, SidePanelState.lastMouseY,
-                        readOnlyPreview ? preview : displayList, readOnlyPreview, SidePanelState.dataModel::animation,
-                        SidePanelState.gridDragging, SidePanelState.gridDragKeys);
-                SidePanelState.hoveredSideButton = result.hoveredSideButton;
-                SidePanelState.hoveredSlotIndex = result.hoveredSlotIndex;
+        try {
+            // 原版槽位/数量到 +200，原生拖拽物为 +232+150，提示底框和文字为 +400。
+            // 仅压缩顶点深度，不压缩法线或清空宿主深度缓冲；面板所有子层都留在二者之间。
+            pose.translate(0, 0, 220);
+            pose.last().pose().scale(1, 1, 0.25F);
+            var preview = previewForRender();
+            boolean readOnlyPreview = !preview.isEmpty();
+            var displayList = SidePanelState.isFolded() ? List.<PanelStack>of() : SidePanelState.displayList();
+            if (panelGraphics == null || !panelGraphics.matches(g, 1, sw, sh)) {
+                panelGraphics = new PlanGraphics(g, 1, sw, sh);
             }
-        });
-        pose.popPose();
-
-        ItemStack carried = mc.player.containerMenu.getCarried();
-        if (!carried.isEmpty() && SidePanelState.anyPanelContains(SidePanelState.lastMouseX, SidePanelState.lastMouseY)) {
-            int cx = SidePanelState.lastMouseX - 8;
-            int cy = SidePanelState.lastMouseY - 8;
-            pose.pushPose();
-            pose.translate(0, 0, 800.0F);
-            g.renderItem(carried, cx, cy);
-            g.renderItemDecorations(mc.font, carried, cx, cy,
-                    carried.getCount() > 1 ? String.valueOf(carried.getCount()) : null);
+            panelGraphics.draw(g, layer -> {
+                if (SidePanelState.isFolded()) {
+                    SidePanelRenderer.renderCollapsedBar(layer, SidePanelState.panelX, SidePanelState.panelY);
+                    SidePanelState.hoveredSideButton = -1;
+                    SidePanelState.hoveredSlotIndex = -1;
+                } else {
+                    var result = SidePanelRenderer.renderPanel(layer, SidePanelState.panelX, SidePanelState.panelY,
+                            SidePanelState.visibleRows, readOnlyPreview ? 0 : SidePanelState.scrollRow,
+                            SidePanelState.dataModel.networkAvailable(), SidePanelState.dataModel.networkName(),
+                            SidePanelState.dataModel.getTotalSlotCount(),
+                            SearchController.searchWidget, SidePanelState.searchText, SearchController.searchFocused,
+                            SidePanelState.viewType, SidePanelState.sortAsc, SidePanelState.sortMode,
+                            SidePanelState.searchMode, SidePanelState.gridSize, SidePanelState.grid(),
+                            SidePanelState.lastMouseX, SidePanelState.lastMouseY,
+                            readOnlyPreview ? preview : displayList, readOnlyPreview, SidePanelState.dataModel::animation,
+                            SidePanelState.gridDragging, SidePanelState.gridDragKeys);
+                    SidePanelState.hoveredSideButton = result.hoveredSideButton;
+                    SidePanelState.hoveredSlotIndex = result.hoveredSlotIndex;
+                }
+            }); // PlanGraphics.draw 在批次前后均已 flush。
+        } finally {
             pose.popPose();
         }
+    }
 
-        if (!SidePanelState.panelHidden && SidePanelState.hoveredSlotIndex >= 0
+    private static void drawPanelTooltip(GuiGraphics g, Minecraft mc) {
+        if (!SidePanelState.anyPanelContains(SidePanelState.lastMouseX, SidePanelState.lastMouseY)
+                || !mc.player.containerMenu.getCarried().isEmpty()) return;
+        var pose = g.pose();
+        var displayList = SidePanelState.isFolded() ? List.<PanelStack>of() : SidePanelState.displayList();
+        boolean readOnlyPreview = !previewForRender().isEmpty();
+        if (!SidePanelState.isFolded() && SidePanelState.hoveredSlotIndex >= 0
                 && SidePanelState.hoveredSlotIndex < displayList.size()) {
             var hovered = displayList.get(SidePanelState.hoveredSlotIndex);
             ItemStack hs = hovered.getStackView();
@@ -234,7 +274,6 @@ public final class RSSidePanelClient {
                 pose.pushPose();
                 ClientTooltipGuard.begin();
                 try {
-                    pose.translate(0, 0, 900.0F);
                     if (icon.contains(mx, my) && !key.isEmpty() && BindingCache.getInstance().hasGui(key)) {
                         g.renderTooltip(mc.font, Component.translatable("rsi.side_panel.open_machine"), mx, my);
                     } else {
@@ -246,27 +285,33 @@ public final class RSSidePanelClient {
                 }
             }
         }
-        var hint = SidePanelRenderer.compactTooltip(SidePanelState.panelHidden, SidePanelState.grid(),
+        var hint = SidePanelRenderer.compactTooltip(SidePanelState.isFolded(), SidePanelState.grid(),
                 SidePanelState.panelX, SidePanelState.panelY, SidePanelState.lastMouseX, SidePanelState.lastMouseY);
+        if (hint == null && !SidePanelState.isFolded() && SidePanelState.dataModel.networkAvailable()
+                && SidePanelState.grid().title(SidePanelState.panelX, SidePanelState.panelY)
+                        .contains(SidePanelState.lastMouseX, SidePanelState.lastMouseY)) {
+            hint = Component.literal(SidePanelRenderer.networkTitle(SidePanelState.dataModel.networkName()));
+        }
+        if (hint != null && SidePanelState.isFolded() && !SidePanelState.panelHidden) {
+            hint = Component.translatable("rsi.side_panel.no_room");
+        }
         if (readOnlyPreview && (SidePanelState.headerContains(SidePanelState.lastMouseX, SidePanelState.lastMouseY)
                 || SidePanelState.grid().items(SidePanelState.panelX, SidePanelState.panelY, SidePanelState.visibleRows)
                         .contains(SidePanelState.lastMouseX, SidePanelState.lastMouseY))) {
-            hint = Component.translatable("rsi.side_panel.preview_hint");
+            hint = Component.translatable(SyncHandler.shelfGeneration() > 0 ? "rsi.side_panel.early_shelf_hint" : "rsi.side_panel.preview_hint");
         }
         if (hint != null) {
             pose.pushPose();
             ClientTooltipGuard.begin();
             try {
-                pose.translate(0, 0, 900.0F);
                 g.renderTooltip(mc.font, hint, SidePanelState.lastMouseX, SidePanelState.lastMouseY);
             } finally {
                 ClientTooltipGuard.end();
                 pose.popPose();
             }
         }
-        if (!SidePanelState.panelHidden && SidePanelState.hoveredSideButton >= 0) {
+        if (!SidePanelState.isFolded() && SidePanelState.hoveredSideButton >= 0) {
             pose.pushPose();
-            pose.translate(0, 0, 900.0F);
             ClientTooltipGuard.begin();
             try {
                 SidePanelRenderer.renderSideButtonTooltip(g, mc.font,
@@ -281,11 +326,13 @@ public final class RSSidePanelClient {
         }
     }
 
-    private static void onScreenRenderPost(ScreenEvent.Render.Post event) {
+    static void onScreenRenderPost(ScreenEvent.Render.Post event) {
         var mc = Minecraft.getInstance();
         if (mc.player == null || !SidePanelState.panelVisible || mc.screen != event.getScreen()
-                || !acceptsInput(event.getScreen())) return;
-        doRenderContext(event.getGuiGraphics(), mc);
+                || !SidePanelState.hasRoom() || !acceptsInput(event.getScreen())) return;
+        // 自绘容器可能不经过原版 Foreground。只补一次表面，不重复绘制原生拖拽物。
+        drawSurfaceOnce(event.getGuiGraphics(), mc, event.getScreen());
+        drawPanelTooltip(event.getGuiGraphics(), mc);
     }
 
     static void onClientTick(TickEvent.ClientTickEvent event) {

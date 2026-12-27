@@ -31,8 +31,8 @@ public final class SidePanelTickManager {
         }
 
         boolean host = SidePanelState.isHost(mc.screen);
-        SyncHandler.setViewActive(SidePanelState.panelVisible && !SidePanelState.panelHidden && host);
-        if (!SidePanelState.panelVisible || SidePanelState.panelHidden || !host) return;
+        SyncHandler.setViewActive(SidePanelState.panelVisible && !SidePanelState.isFolded() && host);
+        if (!SidePanelState.panelVisible || SidePanelState.isFolded() || !host) return;
 
         SidePanelState.tickCounter++;
         SidePanelState.isShifting = Screen.hasShiftDown();

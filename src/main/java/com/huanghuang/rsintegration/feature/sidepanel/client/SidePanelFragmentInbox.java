@@ -44,7 +44,7 @@ final class SidePanelFragmentInbox {
             if (lost) return RETRY;
         }
         if (first == null) { first = p; body = new byte[p.size]; }
-        if (p.size != first.size || p.snapshot != first.snapshot || p.page != first.page
+        if (p.size != first.size || p.snapshot != first.snapshot || p.quickFirst != first.quickFirst || p.page != first.page
                 || p.pages != first.pages || p.slots != first.slots || !p.name.equals(first.name)) {
             drop();
             return RETRY;

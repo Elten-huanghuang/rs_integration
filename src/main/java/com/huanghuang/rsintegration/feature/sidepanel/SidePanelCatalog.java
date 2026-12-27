@@ -23,6 +23,8 @@ final class SidePanelCatalog<T> {
         this.capacity = capacity;
     }
 
+    int size() { return rows.size(); }
+    Iterable<UUID> firstIds() { return rows.keySet(); }
     T get(UUID id) { return rows.get(id); }
     long sequence() { return sequence; }
     int remaining() { return capacity - journal.size(); }
