@@ -50,19 +50,27 @@ public record FrozenTerminalPlan(List<IngredientRef> roots, List<Run> runs) {
         }
         var batches = new ArrayList<BatchedTerminalGraphComposer.Batch>();
         var demands = new ArrayList<>(prefix.rootDemands());
-        int totalPorts = roots.size() + runs.stream().mapToInt(run -> run.fuel().size()).sum();
+        int totalPorts = roots.size();
+        for (var run : runs) totalPorts = Math.addExact(totalPorts, run.fuel().size());
         int main = 0;
         for (var run : runs) {
-            var counts = new long[totalPorts];
-            for (int slot = 0; slot < run.slots(); slot++, main++) counts[main] = roots.get(main).count();
+            // 不重排供料或校验顺序。每炉仅引用自己的主料端口及随后追加的外部燃料。
+            var counts = new long[run.slots() + run.fuel().size()];
+            var slots = new int[counts.length];
+            for (int slot = 0; slot < run.slots(); slot++, main++) {
+                slots[slot] = main;
+                counts[slot] = roots.get(main).count();
+            }
+            int local = run.slots();
             for (var fuel : run.fuel()) {
                 var material = new MaterialKey(fuel.key().item(), fuel.key().tag());
                 var stack = material.toStack(1);
-                counts[demands.size()] = fuel.quantity();
+                slots[local] = demands.size();
+                counts[local++] = fuel.quantity();
                 demands.add(new RootDemand(StrictNBTIngredient.of(stack), fuel.quantity(), 0L, stack,
                         List.of(new RootAllocation(new MaterialSource.InitialPool(material), material, fuel.quantity()))));
             }
-            batches.add(new BatchedTerminalGraphComposer.Batch(run.operations(), counts, run.target()));
+            batches.add(new BatchedTerminalGraphComposer.Batch(run.operations(), totalPorts, slots, counts, run.target()));
         }
         var funded = new CraftPlanGraph(prefix.version(), prefix.nodes(), prefix.allocations(), demands,
                 prefix.unresolvedDemands(), prefix.topologicalOrder(), prefix.planningRevision());

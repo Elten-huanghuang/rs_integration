@@ -4,6 +4,7 @@ import com.huanghuang.rsintegration.crafting.DeepPlanningFixture;
 import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources.Share;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.graph.MaterialSource;
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
@@ -266,6 +267,113 @@ class RoutedPlanningTest extends BootstrapTest {
         var s = snap(TARGET, Map.of(new StackKey(Items.IRON_INGOT, null), 1L), Map.of(), g);
         var r = compute(s, routing(s, Set.of(), 1), 1);
         assertEquals(PureDemandTreeInspector.Status.NODE_LIMIT, r.inspection().status()); assertNotNull(r.plan()); assertTrue(r.plan().feasible());
+    }
+
+    @Test void frozenStockProjectionRemainsOnTheSubmissionThreadAtTheSizeBoundary() throws Exception {
+        for (int size : new int[]{8, 128, 512, 513, 1_024, 4_096}) {
+            var items = new LinkedHashMap<StackKey, Long>();
+            items.put(StackKey.plain(Items.IRON_INGOT), 1L);
+            for (int i = 1; i < size; i++) items.put(new StackKey(Items.STONE, "{v:" + i + "}"), 1L);
+            var ordinary = ImmutableRecipeGraphProjector.projectIngredient(new IngredientSpec(Ingredient.of(Items.IRON_INGOT), 1));
+            assertNotNull(ordinary);
+            var catalog = new ImmutableRecipeGraph(Map.of(RESULT, List.of(node(TARGET, RESULT, ordinary))));
+            var snapshot = snap(TARGET, items, Map.of(), catalog);
+            var input = routing(snapshot, Set.of(), 512);
+            var handoffs = new LinkedBlockingQueue<Runnable>();
+            var result = new AtomicReference<AsyncPurePlanningService.RoutedPlan>();
+            try (var coordinator = new AsyncPlanningCoordinator(1);
+                 var projection = mockStatic(ImmutableRecipeGraphProjector.class, CALLS_REAL_METHODS)) {
+                var service = new AsyncPurePlanningService(coordinator);
+                service.submitRouted(snapshot, input, 1, handoffs::add, 30, 1000, 100, 5000,
+                        ignored -> fail("旧回调不能发布"), failure -> fail(failure));
+                projection.verify(() -> ImmutableRecipeGraphProjector.projectAvailability(anyMap()), times(1));
+                Runnable handoff = handoffs.poll(5, TimeUnit.SECONDS);
+                assertNotNull(handoff);
+                var duplicate = routing(snapshot, Set.of(), 512);
+                service.submitRouted(snapshot, duplicate, 1, handoffs::add, 30, 1000, 100, 5000,
+                        result::set, failure -> fail(failure));
+                // 小库和大库都在原提交线程冻结，不能把普通材料的准备工作计入后台搜索预算。
+                projection.verify(() -> ImmutableRecipeGraphProjector.projectAvailability(anyMap()), times(2));
+                handoff.run();
+                assertTrue(result.get().plan().feasible());
+            }
+        }
+    }
+
+    @Test void activeRequestSharingComparesFrozenStockValuesInTheirOriginalOrder() throws Exception {
+        var snapshot = snapshot(1, false, false);
+        var mutable = new LinkedHashMap<StackKey, Long>();
+        mutable.put(new StackKey(Items.IRON_INGOT, null), 1L);
+        mutable.put(new StackKey(Items.PAPER, null), 2L);
+        for (int i = 0; i < 512; i++) mutable.put(new StackKey(Items.STONE, "{v:" + i + "}"), 1L);
+        var frozen = AsyncPurePlanningService.RouteInputs.fromItems(Map.copyOf(mutable), 512, Set.of(), Set.of(), Set.of());
+        var same = new LinkedHashMap<>(frozen.available());
+        var reversed = new LinkedHashMap<MaterialRef, Long>();
+        var ordered = new ArrayList<>(same.entrySet());
+        Collections.reverse(ordered);
+        for (var entry : ordered) reversed.put(entry.getKey(), entry.getValue());
+        assertSharing(snapshot, frozen, new AsyncPurePlanningService.RouteInputs(
+                same, 512, Set.of(), Set.of(), Set.of()), true);
+        assertSharing(snapshot, frozen, new AsyncPurePlanningService.RouteInputs(
+                reversed, 512, Set.of(), Set.of(), Set.of()), false);
+
+        var mutableBefore = AsyncPurePlanningService.RouteInputs.fromItems(mutable, 512, Set.of(), Set.of(), Set.of());
+        mutable.put(new StackKey(Items.PAPER, null), 3L);
+        var mutableAfter = AsyncPurePlanningService.RouteInputs.fromItems(mutable, 512, Set.of(), Set.of(), Set.of());
+        assertSharing(snapshot, mutableBefore, mutableAfter, false);
+        var changed = AsyncPurePlanningService.RouteInputs.fromItems(Map.copyOf(mutable), 512, Set.of(), Set.of(), Set.of());
+        assertSharing(snapshot, frozen, changed, false);
+    }
+
+    @Test void collisionCannotMakeDistinctFrozenStockOrdersInterchangeable() throws Exception {
+        var firstKey = new StackKey(Items.STONE, "{v:Aa}");
+        var secondKey = new StackKey(Items.STONE, "{v:BB}");
+        assertNotEquals(firstKey, secondKey);
+        assertEquals(firstKey.hashCode(), secondKey.hashCode());
+        var normal = new LinkedHashMap<StackKey, Long>();
+        normal.put(firstKey, 1L);
+        normal.put(secondKey, 1L);
+        var swapped = new LinkedHashMap<StackKey, Long>();
+        swapped.put(secondKey, 1L);
+        swapped.put(firstKey, 1L);
+        for (int i = 0; i < 512; i++) {
+            var key = new StackKey(Items.STONE, "{n:" + i + "}");
+            normal.put(key, 1L);
+            swapped.put(key, 1L);
+        }
+        var snapshot = snapshot(1, false, false);
+        var initial = AsyncPurePlanningService.RouteInputs.fromItems(Map.copyOf(normal), 512, Set.of(), Set.of(), Set.of());
+        var equal = AsyncPurePlanningService.RouteInputs.fromItems(Map.copyOf(normal), 512, Set.of(), Set.of(), Set.of());
+        var different = AsyncPurePlanningService.RouteInputs.fromItems(Map.copyOf(swapped), 512, Set.of(), Set.of(), Set.of());
+        assertEquals(initial.available(), different.available());
+        assertNotEquals(List.copyOf(initial.available().keySet()), List.copyOf(different.available().keySet()));
+        assertSharing(snapshot, initial, equal, true);
+        assertSharing(snapshot, initial, different, false);
+    }
+
+    private static void assertSharing(PlanningSnapshot snapshot, AsyncPurePlanningService.RouteInputs first,
+                                      AsyncPurePlanningService.RouteInputs second, boolean expected) throws Exception {
+        var handoffs = new LinkedBlockingQueue<Runnable>();
+        var result = new AtomicReference<AsyncPurePlanningService.RoutedPlan>();
+        try (var coordinator = new AsyncPlanningCoordinator(1)) {
+            var service = new AsyncPurePlanningService(coordinator);
+            service.submitRouted(snapshot, first, 1, handoffs::add, 30, 1000, 100, 5000,
+                    ignored -> fail("旧回调不能发布"), ignored -> {});
+            Runnable old = handoffs.poll(5, TimeUnit.SECONDS);
+            assertNotNull(old);
+            service.submitRouted(snapshot, second, 1, handoffs::add, 30, 1000, 100, 5000,
+                    result::set, failure -> fail(failure));
+            old.run();
+            assertEquals(expected, result.get() != null);
+            if (!expected) {
+                for (int i = 0; i < 2 && result.get() == null; i++) {
+                    Runnable pending = handoffs.poll(5, TimeUnit.SECONDS);
+                    assertNotNull(pending);
+                    pending.run();
+                }
+            }
+            assertSame(second, result.get().routing());
+        }
     }
 
     @Test void separateRoutedRequestsKeepTheirOwnHandoffs() throws Exception {
