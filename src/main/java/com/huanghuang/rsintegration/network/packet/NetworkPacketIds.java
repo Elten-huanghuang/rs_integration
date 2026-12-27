@@ -11,8 +11,7 @@ package com.huanghuang.rsintegration.network.packet;
  * being absent on one end) silently desynced the client/server id tables and
  * every following packet decoded as the wrong type.</p>
  *
- * <p>Ids are grouped by subsystem with gaps for future growth. Keep every value
- * unique and below 256 (Forge writes the discriminator as a single byte).</p>
+ * <p>编号按子系统分组；通道用一个字节编码编号。</p>
  */
 public final class NetworkPacketIds {
 
@@ -34,15 +33,15 @@ public final class NetworkPacketIds {
     public static final int STORE_ALL = 10;
 
     // ── Mod craft dispatch (20-29) ─────────────────────────────────
-    // 20：Malum 旧合成包已下线，编号不再复用。
+    // @retired 20：Malum 旧合成包已下线。
     public static final int FA_CRAFT = 21;
-    // 22：Eidolon 旧合成包已下线，编号不再复用。
-    // 23：WR 旧合成包已下线，编号不再复用。
-    // 24: formerly ARS_NOUVEAU_CRAFT (now uses GenericCraftPacket via IBatchDelegate)
+    // @retired 22：Eidolon 旧合成包已下线。
+    // @retired 23：WR 旧合成包已下线。
+    // @retired 24：ARS_NOUVEAU_CRAFT 已改走 IBatchDelegate 的通用合成包。
 
     // ── Goety ritual GUI (30-39) ───────────────────────────────────
-    // 30-31: retired Goety-only ingredient check packets; do not reuse.
-    // 32 formerly GOETY_SELECT_RITUAL (companion-mod ritual GUI, removed) — do not reuse.
+    // @retired 30-31：Goety 专用材料检查包已下线。
+    // @retired 32：附属模组仪式界面的 GOETY_SELECT_RITUAL 已移除。
 
     // ── Side panel (40-69) ─────────────────────────────────────────
     public static final int SIDE_PANEL_REQUEST = 40;
@@ -57,7 +56,7 @@ public final class NetworkPacketIds {
     public static final int RS_BINDING_SYNC = 49;
     public static final int CONFIG_SYNC = 50;
     public static final int RETURN_TO_RS = 51;
-    // 52-53 formerly RSItemLockPacket / RSItemLockSyncPacket (removed in 1.1.1) — do not reuse.
+    // @retired 52-53：RSItemLockPacket 和 RSItemLockSyncPacket 自 1.1.1 起移除。
     public static final int SIDE_PANEL_OPERATION_RESULT = 54;
     public static final int UNBIND_MACHINE = 55;
     public static final int MACHINE_FAVORITE_TOGGLE = 56;
@@ -72,7 +71,7 @@ public final class NetworkPacketIds {
 
     // ── Auto-eat (80-89) ─────────────────────────────────────────────
     public static final int AUTO_EAT_REQUEST = 80;
-    // 81：已退役的 AUTO_EAT_STOP，不复用。
+    // @retired 81：已退役的 AUTO_EAT_STOP。
     public static final int AUTO_EAT_SYNC = 82;
     public static final int AUTO_EAT_BLACKLIST_UPDATE = 83;
     public static final int AUTO_EAT_BLACKLIST_REQUEST = 84;
@@ -113,7 +112,7 @@ public final class NetworkPacketIds {
     public static final int ENCHANTING_RESTOCK_REQUEST = 128;
     public static final int ENCHANTING_RESTOCK_RESULT = 129;
     public static final int EXPLICIT_MACHINE_BINDING = 130;
-    // 131-135 retired legacy BD-mirrored machine packets (merged into unified machine packets); do not reuse.
+    // @retired 131-135：旧 BD 镜像包已并入统一机器包。
     public static final int JEI_CHEAT_DROP = 136;
     public static final int RECIPE_AVAILABILITY_REQUEST = 137;
     public static final int RECIPE_AVAILABILITY_RESULT = 138;
@@ -123,7 +122,7 @@ public final class NetworkPacketIds {
     public static final int JEI_NETWORK_INVENTORY = 141;
     public static final int JEI_NETWORK_INVENTORY_RESYNC = 142;
     public static final int JEI_STORAGE_PULL = 143;
-    // 144-145 retired legacy smithing-only station packets; do not reuse.
+    // @retired 144-145：旧锻造台专用包已下线。
     public static final int CRAFTING_STATION_MODE = 146;
     public static final int STONECUTTER_RECIPE_SELECT = 147;
     public static final int CRAFTING_STATION_JEI_TRANSFER = 148;
@@ -132,10 +131,10 @@ public final class NetworkPacketIds {
     public static final int UNIFIED_GRID_ACTION = 151;
     public static final int UNIFIED_DISK_TOOLTIP_REQUEST = 152;
     public static final int UNIFIED_DISK_TOOLTIP_RESPONSE = 153;
-    // 154 retired unused RESONANT_MAGIC_SYNC; do not reuse.
+    // @retired 154：未使用的 RESONANT_MAGIC_SYNC 已下线。
     /** 完整 PlanResponse 的业务载荷分页传输。 */
     public static final int PLAN_RESPONSE_PAGE = 155;
-    // 156 retired legacy BD_BINDING_SYNC_REQUEST (merged into RS_BINDING_SYNC_REQUEST); do not reuse.
+    // @retired 156：旧 BD_BINDING_SYNC_REQUEST 已并入 RS_BINDING_SYNC_REQUEST。
     public static final int MACHINE_AUTOMATION_BLOCK_BATCH = 157;
     public static final int FOOD_ORDER_REQUEST_LIST = 158;
     public static final int FOOD_ORDER_SUBMIT = 159;

@@ -1,0 +1,26 @@
+name: 资源与协议契约
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/resource-protocol-contracts.yml'
+      - 'gradle/verification/**'
+      - 'src/main/resources/assets/rs_integration/lang/**'
+      - 'src/main/java/com/huanghuang/rsintegration/network/packet/NetworkPacketIds.java'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - run: python3 -m unittest discover -s gradle/verification
+      - name: 与目标分支核对翻译及历史包编号
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 gradle/verification/check_contracts.py --base "$BASE_SHA"
