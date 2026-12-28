@@ -5,6 +5,8 @@ import com.huanghuang.rsintegration.ModItems;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.reflection.probes.BeyondDimensionsReflection;
 import com.huanghuang.rsintegration.storage.StorageBackendId;
+import com.huanghuang.rsintegration.storage.StorageIdentityChangeListener;
+import com.huanghuang.rsintegration.storage.StorageItemChangeListener;
 import com.huanghuang.rsintegration.storage.StorageDiagnosticCode;
 import com.huanghuang.rsintegration.storage.StorageFluidKey;
 import com.huanghuang.rsintegration.storage.StorageOperationStatus;
@@ -17,6 +19,8 @@ import com.wintercogs.beyonddimensions.api.storage.handler.impl.AbstractUnordere
 import com.wintercogs.beyonddimensions.api.storage.handler.impl.UnorderedStackHandlerRemoveZero;
 import com.wintercogs.beyonddimensions.api.storage.key.IStackKey;
 import com.wintercogs.beyonddimensions.api.storage.key.KeyAmount;
+import com.wintercogs.beyonddimensions.api.storage.key.StackKeyRegistry;
+import com.wintercogs.beyonddimensions.api.storage.key.impl.ItemStackKey;
 import com.wintercogs.beyonddimensions.api.storage.key.impl.FluidStackKey;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.Item;
@@ -67,6 +71,60 @@ class BeyondDimensionsFluidSessionTest extends BootstrapTest {
     @AfterEach void release() throws Exception {
         threads.close();
         registryValue.set(ModItems.ALCHEMIST_INK_FLUID, originalToken);
+    }
+
+    @Test void replacingContentsInPlaceInvalidatesOnceAndRejectsDeltasFromTheOldSubscription() {
+        var water = new FluidStackKey(new FluidStack(Fluids.WATER, 1));
+        var lava = new FluidStackKey(new FluidStack(Fluids.LAVA, 1));
+        var replacement = new UnorderedStackHandlerRemoveZero(AbstractUnorderedStackHandler.UiTimestampPolicy.NONE);
+        replacement.setAmountByKey(lava, 8);
+        var listener = mock(StorageItemChangeListener.class);
+        // 游戏启动时 BD 会注册流体键的反序列化器。JUnit 只替代这一步，存储和重载流程均用原生实现。
+        try (var types = mockStatic(StackKeyRegistry.class);
+             var handle = session.subscribeItemChanges(listener).orElseThrow()) {
+            types.when(() -> StackKeyRegistry.getType(FluidStackKey.ID)).thenAnswer(call -> FluidStackKey.EMPTY);
+            storage.setAmountByKey(water, 5_000_000_003L);
+            storage.setAmountByKey(water, 7);
+            verify(listener).onFluidChanged(argThat(stack -> stack.getFluid() == Fluids.WATER), eq(5_000_000_003L));
+            verify(listener).onFluidChanged(argThat(stack -> stack.getFluid() == Fluids.WATER), eq(7L));
+
+            storage.deserializeNBT(replacement.serializeNBT());
+            assertEquals(0, storage.getStackByKey(water).amount());
+            assertEquals(8, storage.getStackByKey(lava).amount());
+            storage.setAmountByKey(lava, 9);
+            storage.clearStorage();
+            assertFalse(handle.isValid());
+            verify(listener).onInvalidated();
+            verifyNoMoreInteractions(listener);
+        }
+        var next = mock(StorageItemChangeListener.class);
+        try (var handle = session.subscribeItemChanges(next).orElseThrow()) {
+            storage.setAmountByKey(lava, 12);
+            storage.setAmountByKey(lava, 0);
+            handle.close(); // close 可重复；真正离开窗口后不再唤醒。
+            storage.setAmountByKey(lava, 13);
+            verify(next).onFluidChanged(argThat(stack -> stack.getFluid() == Fluids.LAVA), eq(12L));
+            verify(next).onFluidChanged(argThat(stack -> stack.getFluid() == Fluids.LAVA), eq(0L));
+            verifyNoMoreInteractions(next);
+        }
+    }
+
+    @Test void waitingTaskWakesInlineForItemAndFluidWithoutReadingTheAmount() {
+        var backend = spy(new UnorderedStackHandlerRemoveZero(AbstractUnorderedStackHandler.UiTimestampPolicy.NONE));
+        var session = new BeyondDimensionsSession(new Network(backend), new StorageReference(BD, "1"));
+        var wake = mock(StorageIdentityChangeListener.class);
+        try (var handle = session.subscribeItemChanges(wake).orElseThrow()) {
+            // BD 的物品键构造依赖游戏启动期 AT；测试只替代该键，变更和广播仍走原生库存。
+            var diamond = mock(ItemStackKey.class);
+            when(diamond.getStackClass()).thenReturn(ItemStack.class);
+            when(diamond.getReadOnlyStack()).thenReturn(new ItemStack(Items.DIAMOND));
+            backend.setAmountByKey(diamond, 1);
+            verify(wake).onItemIdentityChanged(argThat(stack -> stack.is(Items.DIAMOND)));
+            backend.setAmountByKey(new FluidStackKey(new FluidStack(Fluids.WATER, 1)), 700);
+            verify(wake).onFluidIdentityChanged(argThat(stack -> stack.getFluid() == Fluids.WATER));
+            verify(backend, never()).getStackByKey(any());
+            verifyNoMoreInteractions(wake);
+        }
     }
 
     @Test void fullAndNarrowSnapshotsExposeExactFluidNbtAndLongMilliBucketCounts() {

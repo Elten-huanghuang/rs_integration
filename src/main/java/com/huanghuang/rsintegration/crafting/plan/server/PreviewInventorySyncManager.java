@@ -311,8 +311,12 @@ public final class PreviewInventorySyncManager {
                 return;
             }
             boolean poll = tick - lastPollTick >= pollTicks;
-            if (invalidated || poll) {
-                lastPollTick = tick;
+            var inv = player.getInventory();
+            boolean invChanged = inv == null ? !pending.isEmpty() : inv.getTimesChanged() != lastInventoryTimesChanged;
+            boolean verifyView = subscription instanceof StorageItemSubscription.GuardedView
+                    && (!pending.isEmpty() || (!full && (derivedDirty || invChanged)));
+            if (invalidated || poll || verifyView) {
+                if (invalidated || poll) lastPollTick = tick;
                 CraftStorageEndpoint resolved = resolve(player);
                 if (materialSources.storageNetwork() && resolved == null
                         && (plan.storageReference() != null || boundReference != null)) {
@@ -326,14 +330,14 @@ public final class PreviewInventorySyncManager {
                             || (subscription != null && !subscription.isValid())) bind(player, resolved);
                     else if (subscription == null && resolved != null) snapshot(player, resolved);
                 }
+                // 后端可能在取初始快照时原地重载。保留失效标记，下个 tick 再绑定。
+                if (invalidated && subscription instanceof StorageItemSubscription.GuardedView) return;
                 invalidated = false;
             }
             if (!available) {
                 send(PreviewInventoryModel.Status.UNAVAILABLE, sender);
                 return;
             }
-            var inv = player.getInventory();
-            boolean invChanged = inv == null ? !pending.isEmpty() : inv.getTimesChanged() != lastInventoryTimesChanged;
             if (poll || full || derivedDirty || invChanged) {
                 if (inv != null) lastInventoryTimesChanged = inv.getTimesChanged();
                 // 背包没有统一原生通知；仅在对账间隔或背包自身变动时读取，避免无关网络增量重复扫背包与 Curios。
@@ -368,7 +372,7 @@ public final class PreviewInventorySyncManager {
                 // 空桶和流体还可能被同一计划的其他槽位消耗，派生数量不是独立库存。
                 status = PreviewInventoryModel.Status.REPLAN;
             }
-            send(status, sender);
+            if (!invalidated || !(subscription instanceof StorageItemSubscription.GuardedView)) send(status, sender);
         }
 
         private long physicalAmount(IngredientKey key) {
@@ -462,7 +466,7 @@ public final class PreviewInventorySyncManager {
                     if (!fluid.isEmpty()) fluidKeys.put(StorageFluidKey.fromStack(boundReference.backendId(), fluid), key);
                 }
                 long generation = bindingGeneration;
-                StorageItemChangeListener listener = new StorageItemChangeListener() {
+                StorageItemChangeListener listener = new StorageItemChangeListener.ReadOnlyView() {
                     @Override public void onChanged(ItemStack stack, long amount) {
                         if (generation != bindingGeneration || watchId == 0 || stack.isEmpty()) return;
                         if (model.itemTypes().contains(stack.getItem())) {
@@ -509,6 +513,12 @@ public final class PreviewInventorySyncManager {
                 IngredientKey key = IngredientKey.of(item.stack());
                 if (model.tracks(key)) fresh.merge(key, item.amount(), SaturatingLongMath::add);
             });
+            if (subscription instanceof StorageItemSubscription.GuardedView
+                    && (invalidated || !pending.isEmpty() || !subscription.isValid())) {
+                // 快照与同期变化不是原子交付，不能用旧快照清掉较新的通知。
+                invalidated = true;
+                return;
+            }
             replace(stored, fresh);
             pending.clear();
             available = true;

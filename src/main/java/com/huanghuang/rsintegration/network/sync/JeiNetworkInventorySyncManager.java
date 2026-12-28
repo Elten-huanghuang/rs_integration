@@ -1,5 +1,5 @@
 package com.huanghuang.rsintegration.network.sync;
-import com.huanghuang.rsintegration.network.packet.NetworkHandler;
+import com.huanghuang.rsintegration.network.packet.PacketRegistrar;
 
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
@@ -20,7 +20,6 @@ import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.server.ServerStoppingEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.ModList;
-import net.minecraftforge.network.PacketDistributor;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -68,9 +67,9 @@ public final class JeiNetworkInventorySyncManager {
         if (event.phase != TickEvent.Phase.END) return;
         for (Map.Entry<UUID, State> entry : List.copyOf(STATES.entrySet())) {
             State state = entry.getValue();
-            if (!state.initialized || state.pending.isEmpty()) continue;
+            if (!state.initialized || state.invalidated || state.pending.isEmpty()) continue;
             ServerPlayer player = event.getServer().getPlayerList().getPlayer(entry.getKey());
-            if (player == null) continue;
+            if (player == null || currentBinding(player, state) == null) continue;
             List<JeiNetworkInventoryPacket.Entry> changes = new ArrayList<>();
             for (Map.Entry<String, JeiNetworkInventoryPacket.Entry> change
                     : List.copyOf(state.pending.entrySet())) {
@@ -99,8 +98,11 @@ public final class JeiNetworkInventorySyncManager {
         long tick = player.server.getTickCount();
         if (tick - state.lastResyncTick < RESYNC_COOLDOWN_TICKS) return;
         state.lastResyncTick = tick;
-        if (!state.initialized) {
-            validate(player, state);
+        StorageSession current = currentBinding(player, state);
+        if (current == null) return; // 已清空或已按新绑定发送基线。
+        if (!state.eventDriven) {
+            // 轮询后端没有源句柄可验证，不能把上一次快照作为此次刷新结果。
+            bind(player, state, current);
             return;
         }
         state.pending.clear();
@@ -108,30 +110,29 @@ public final class JeiNetworkInventorySyncManager {
     }
 
     private static void validate(ServerPlayer player, State state) {
-        CraftStorageEndpoint endpoint;
-        try {
-            endpoint = StorageRestockSupport.resolve(player).orElse(null);
-        } catch (RuntimeException | LinkageError failure) {
-            endpoint = null;
-        }
-        if (endpoint == null || !endpoint.session().hasPermission(player, StoragePermission.VIEW)) {
-            disconnect(player, state);
-            return;
-        }
+        StorageSession current = currentBinding(player, state);
+        if (current != null && !state.eventDriven) pollFallback(player, state, current);
+    }
 
-        StorageSession resolved = endpoint.session();
-        StorageReference reference = resolved.reference();
-        if (!state.initialized || state.invalidated || !reference.equals(state.reference)) {
-            bind(player, state, resolved);
-            return;
-        }
-        if (state.eventDriven) {
-            if (state.subscription == null || !state.subscription.isValid()) {
-                bind(player, state, resolved);
+    /** 只在定期校验、确有待发数据或玩家请求重同步时调用；不可用旧授权发送缓存。 */
+    @Nullable
+    private static StorageSession currentBinding(ServerPlayer player, State state) {
+        StorageSession current = null;
+        boolean reusable = false;
+        try {
+            CraftStorageEndpoint endpoint = StorageRestockSupport.resolve(player).orElse(null);
+            if (endpoint != null && endpoint.session().hasPermission(player, StoragePermission.VIEW)) {
+                current = endpoint.session();
+                reusable = state.initialized && !state.invalidated && current.reference().equals(state.reference)
+                        && (!state.eventDriven || state.subscription != null && state.subscription.isValid());
             }
-        } else {
-            pollFallback(player, state, resolved);
+        } catch (RuntimeException | LinkageError unavailable) {
+            current = null;
         }
+        if (reusable) return current;
+        if (current == null) disconnect(player, state);
+        else bind(player, state, current);
+        return null;
     }
 
     private static void bind(ServerPlayer player, State state, StorageSession session) {
@@ -149,10 +150,10 @@ public final class JeiNetworkInventorySyncManager {
         state.pending.clear();
 
         try {
-            state.subscription = session.subscribeItemChanges(new StorageItemChangeListener() {
+            state.subscription = session.subscribeItemChanges(new StorageItemChangeListener.ReadOnlyView() {
                 @Override
                 public void onChanged(ItemStack stack, long amount) {
-                    if (state.generation != generation || stack == null || stack.isEmpty()) return;
+                    if (state.invalidated || state.generation != generation || stack == null || stack.isEmpty()) return;
                     JeiNetworkInventoryPacket.Entry change =
                             new JeiNetworkInventoryPacket.Entry(stack, Math.max(0L, amount));
                     String key = key(stack);
@@ -168,7 +169,10 @@ public final class JeiNetworkInventorySyncManager {
 
                 @Override
                 public void onInvalidated() {
-                    if (state.generation == generation) state.invalidated = true;
+                    if (state.generation == generation) {
+                        state.invalidated = true;
+                        state.pending.clear();
+                    }
                 }
             }).orElse(null);
             state.eventDriven = state.subscription != null;
@@ -182,6 +186,8 @@ public final class JeiNetworkInventorySyncManager {
             disconnect(player, state);
             return;
         }
+        // 第三方存储可能在快照读取期间触发整体重建；下一 tick 再读取稳定状态。
+        if (state.invalidated) return;
         StorageSnapshot snapshot = snapshotResult.snapshot().orElseThrow();
         for (var item : snapshot.items()) {
             if (item.amount() <= 0) continue;
@@ -190,7 +196,18 @@ public final class JeiNetworkInventorySyncManager {
             var entry = new JeiNetworkInventoryPacket.Entry(stack, item.amount());
             state.current.put(key(stack), entry);
         }
-        // No backend event can interleave with this synchronous server-thread snapshot.
+        // 快照通常在一个调用内完成。若扩展后端在取快照时同步写回，最后的逐键绝对值优先。
+        if (state.invalidated) return;
+        // 同编号的物理存储可在读快照时换掉，旧句柄的逐键通知不能覆盖新来源的数量。
+        if (state.subscription instanceof StorageItemSubscription.GuardedView && !state.subscription.isValid()) {
+            state.invalidated = true;
+            state.pending.clear();
+            return;
+        }
+        state.pending.forEach((key, entry) -> {
+            if (entry.amount() == 0) state.current.remove(key);
+            else state.current.put(key, entry);
+        });
         state.pending.clear();
         state.initialized = true;
         state.clientCleared = false;
@@ -262,7 +279,7 @@ public final class JeiNetworkInventorySyncManager {
             int to = Math.min(source.size(), from + JeiNetworkInventoryPacket.MAX_ENTRIES);
             List<JeiNetworkInventoryPacket.Entry> entries = from >= to
                     ? List.of() : List.copyOf(source.subList(from, to));
-            NetworkHandler.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),
+            PacketRegistrar.sendToPlayer(player,
                     new JeiNetworkInventoryPacket(full, epoch, sequence, chunk, chunkCount,
                             reference, entries));
         }

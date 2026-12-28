@@ -22,7 +22,6 @@ import javax.annotation.Nullable;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
-import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
@@ -34,56 +33,10 @@ import java.util.function.BiFunction;
 import net.minecraftforge.registries.ForgeRegistries;
 
 public final class BeyondDimensionsReflection {
-    private static final String NET = "com.wintercogs.beyonddimensions.api.dimensionnet.DimensionsNet";
+    private static final String NET = BdInventoryAccess.NETWORK;
     private static final String TERMINAL_MENU = "com.wintercogs.beyonddimensions.common.menu.DimensionsNetMenu";
     private static final String KEY = "com.wintercogs.beyonddimensions.api.storage.key.impl.ItemStackKey";
     private static final String FLUID_KEY = "com.wintercogs.beyonddimensions.api.storage.key.impl.FluidStackKey";
-    private static final ClassValue<Method> READ_ONLY_STACK = cachedNoArgMethod("getReadOnlyStack");
-    private static final ClassValue<Method> STACK_CLASS = cachedNoArgMethod("getStackClass");
-    private static final ClassValue<Method> AMOUNT_METHOD = cachedNoArgMethod("amount");
-    private static final ClassValue<Method> KEY_METHOD = cachedNoArgMethod("key");
-    private static final ClassValue<Method> GET_ID_METHOD = cachedNoArgMethod("getId");
-    private static final ClassValue<Method> GET_UNIFIED_STORAGE = cachedNoArgMethod("getUnifiedStorage");
-    private static volatile Class<?> cachedIStackKeyClass;
-    private static final ClassValue<Method> GET_STACK_BY_KEY = new ClassValue<>() {
-        @Override
-        protected Method computeValue(Class<?> type) {
-            try {
-                Class<?> keyType = iStackKeyClass();
-                Method m = type.getMethod("getStackByKey", keyType);
-                m.setAccessible(true);
-                return m;
-            } catch (ReflectiveOperationException e) {
-                return null;
-            }
-        }
-    };
-
-    private static ClassValue<Method> cachedNoArgMethod(String name) {
-        return new ClassValue<>() {
-            @Override
-            protected Method computeValue(Class<?> type) {
-                try {
-                    Method m = type.getMethod(name);
-                    m.setAccessible(true);
-                    return m;
-                } catch (ReflectiveOperationException e) {
-                    return null;
-                }
-            }
-        };
-    }
-
-    private static Class<?> iStackKeyClass() throws ClassNotFoundException {
-        Class<?> cls = cachedIStackKeyClass;
-        if (cls == null) {
-            cls = Class.forName("com.wintercogs.beyonddimensions.api.storage.key.IStackKey",
-                    false, BeyondDimensionsReflection.class.getClassLoader());
-            cachedIStackKeyClass = cls;
-        }
-        return cls;
-    }
-
     @Nullable
     public static StorageReference terminalReference(ServerPlayer player, int menuId) {
         var menu = player.containerMenu;
@@ -168,13 +121,8 @@ public final class BeyondDimensionsReflection {
         }
     }
 
-    public static boolean isCurrentNetwork(Object expected, String networkId) {        try {
-            int id = Integer.parseInt(networkId);
-            Object current = invokeStatic(NET, "getNetFromId", new Class<?>[]{int.class}, id);
-            return current != null && current == expected;
-        } catch (Exception | LinkageError e) {
-            return false;
-        }
+    public static boolean isCurrentNetwork(Object expected, String networkId) {
+        return BdInventoryAccess.isCurrentNetwork(expected, networkId);
     }
 
     private static volatile BiFunction<Object, StorageReference, StorageSession> sessionFactory = (net, ref) -> null;
@@ -309,124 +257,39 @@ public final class BeyondDimensionsReflection {
         return constructor.newInstance(identity);
     }
 
-    public static FluidStack fluidStack(Object key) throws Exception {        Method m = READ_ONLY_STACK.get(key.getClass());
-        if (m == null) throw new NoSuchMethodException("getReadOnlyStack");
-        return ((FluidStack) m.invoke(key)).copy();
+    public static FluidStack fluidStack(Object key) throws Exception {
+        return BdInventoryAccess.fluidStack(key);
     }
 
-    public static ItemStack keyStack(Object key) throws Exception {        Method m = READ_ONLY_STACK.get(key.getClass());
-        if (m == null) throw new NoSuchMethodException("getReadOnlyStack");
-        return ((ItemStack) m.invoke(key)).copy();
+    public static ItemStack keyStack(Object key) throws Exception {
+        return BdInventoryAccess.itemStack(key, null);
     }
 
-    public static ItemStack keyStack(Object key, Set<Item> itemTypes) throws Exception {        Method m = READ_ONLY_STACK.get(key.getClass());
-        if (m == null) throw new NoSuchMethodException("getReadOnlyStack");
-        ItemStack stack = (ItemStack) m.invoke(key);
-        // Inspect only the item type on BD's read-only stack; copy matching
-        // stacks before handing them to any identity or ingredient code.
-        return itemTypes == null || itemTypes.contains(stack.getItem()) ? stack.copy() : ItemStack.EMPTY;
+    public static ItemStack keyStack(Object key, Set<Item> itemTypes) throws Exception {
+        return BdInventoryAccess.itemStack(key, itemTypes);
     }
 
-    /** UnifiedStorage can contain fluids, mana and other typed keys. */
-    public static boolean isItemKey(Object key) {        if (key == null) return false;
-        try {
-            Method m = STACK_CLASS.get(key.getClass());
-            return m != null && m.invoke(key) == ItemStack.class;
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
-            return false;
+    public static boolean isItemKey(Object key) {
+        return BdInventoryAccess.isKind(key, ItemStack.class);
+    }
+
+    public static boolean isFluidKey(Object key) {
+        return BdInventoryAccess.isKind(key, FluidStack.class);
+    }
+
+    public static long amount(Object keyAmount) throws Exception {
+        return BdInventoryAccess.amount(keyAmount);
+    }
+
+    public static Object key(Object keyAmount) throws Exception {
+        return BdInventoryAccess.key(keyAmount);
+    }
+
+    public static StorageItemSubscription subscribeItemChanges(Object network, Object storage, String networkId,
+                                                               StorageItemChangeListener listener) throws Exception {
+        if (listener instanceof StorageItemChangeListener.ReadOnlyView view) {
+            return BdViewSubscriptions.open(network, storage, networkId, view);
         }
-    }
-
-    public static boolean isFluidKey(Object key) {        if (key == null) return false;
-        try {
-            Method m = STACK_CLASS.get(key.getClass());
-            return m != null && m.invoke(key) == FluidStack.class;
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
-            return false;
-        }
-    }
-
-    public static long amount(Object keyAmount) throws Exception {        Method m = AMOUNT_METHOD.get(keyAmount.getClass());
-        if (m == null) throw new NoSuchMethodException("amount");
-        return ((Number) m.invoke(keyAmount)).longValue();
-    }
-
-    public static Object key(Object keyAmount) throws Exception {        Method m = KEY_METHOD.get(keyAmount.getClass());
-        if (m == null) throw new NoSuchMethodException("key");
-        return m.invoke(keyAmount);
-    }
-
-    public static StorageItemSubscription subscribeItemChanges(Object network, Object storage,                                                        String networkId,
-                                                        StorageItemChangeListener listener)
-            throws Exception {
-        ClassLoader loader = BeyondDimensionsReflection.class.getClassLoader();
-        Class<?> deltaType = Class.forName(
-                "com.wintercogs.beyonddimensions.api.storage.handler.impl.AbstractUnorderedStackHandler$DeltaListener",
-                false, loader);
-        Object owner = new Object();
-        Object proxy = Proxy.newProxyInstance(loader, new Class<?>[]{deltaType}, (ignored, method, args) -> {
-            if (method.getDeclaringClass() == Object.class) {
-                return switch (method.getName()) {
-                    case "toString" -> "RSI-BD-ItemDeltaListener";
-                    case "hashCode" -> System.identityHashCode(ignored);
-                    case "equals" -> ignored == args[0];
-                    default -> null;
-                };
-            }
-            if (!"onDelta".equals(method.getName()) || args == null || args.length < 1) return null;
-            Object nativeKey = args[0];
-            boolean fluid = isFluidKey(nativeKey);
-            if (!fluid && !isItemKey(nativeKey)) return null;
-            try {
-                Method getStackByKey = GET_STACK_BY_KEY.get(storage.getClass());
-                if (getStackByKey == null) throw new NoSuchMethodException("getStackByKey");
-                Object keyAmount = getStackByKey.invoke(storage, nativeKey);
-                long absolute = keyAmount == null ? 0L : Math.max(0L, amount(keyAmount));
-                if (fluid) {
-                    FluidStack stack = fluidStack(nativeKey);
-                    if (!stack.isEmpty()) {
-                        stack.setAmount(1);
-                        listener.onFluidChanged(stack, absolute);
-                    }
-                } else {
-                    ItemStack stack = keyStack(nativeKey);
-                    if (!stack.isEmpty()) listener.onChanged(stack.copyWithCount(1), absolute);
-                }
-            } catch (Exception | LinkageError failure) {
-                RsiCore.LOGGER.debug("[RSI-JEI] BD delta lookup failed", failure);
-                listener.onInvalidated();
-            }
-            return null;
-        });
-        AutoCloseable nativeSubscription = (AutoCloseable) storage.getClass()
-                .getMethod("subscribeDelta", Object.class, deltaType)
-                .invoke(storage, owner, proxy);
-        return new StorageItemSubscription() {
-            private boolean closed;
-
-            @Override
-            public boolean isValid() {
-                if (closed || !isCurrentNetwork(network, networkId)) return false;
-                try {
-                    return network.getClass().getMethod("getUnifiedStorage").invoke(network) == storage;
-                } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
-                    return false;
-                }
-            }
-
-            @Override
-            public void close() {
-                if (closed) return;
-                closed = true;
-                try {
-                    nativeSubscription.close();
-                } catch (Exception ignored) {
-                    // Native storage may already have discarded the subscription.
-                }
-                // Keep owner/proxy strongly reachable for the lifetime of this wrapper.
-                owner.hashCode();
-                proxy.hashCode();
-            }
-        };
+        return BdNativeChanges.open(network, storage, networkId, listener);
     }
 }

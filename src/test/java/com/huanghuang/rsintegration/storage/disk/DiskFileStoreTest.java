@@ -66,6 +66,33 @@ class DiskFileStoreTest extends BootstrapTest {
         core.items.acknowledge(snapshot.items()); core.fluids.acknowledge(snapshot.fluids());
     }
 
+    @Test void saturatedTotalsRecoverWhenReloadedSlotsAreDrainedInDifferentOrders() throws Exception {
+        var disk = UnifiedDiskCoreTest.core(4);
+        ItemStack first = new ItemStack(Items.IRON_INGOT), second = new ItemStack(Items.GOLD_INGOT);
+        ItemStack remainder = new ItemStack(Items.STONE);
+        FluidStack water = new FluidStack(Fluids.WATER, 1), lava = new FluidStack(Fluids.LAVA, 1);
+        disk.insertItem(first, Long.MAX_VALUE, true);
+        disk.insertItem(second, Long.MAX_VALUE, true);
+        disk.insertItem(remainder, 64, true);
+        disk.insertFluid(water, Long.MAX_VALUE, true);
+        disk.insertFluid(lava, 64, true);
+        DiskFileStore files = new DiskFileStore(root);
+        files.save(Snapshot.freeze(disk), null);
+        var restored = files.load(disk.worldId, disk.diskId);
+
+        // 物品总量越过无符号 64 位；先取大堆不能把真实余数一并扣掉。
+        assertEquals(Long.MAX_VALUE, restored.extract(FrozenKey.Kind.ITEM, restored.items.exactSlot(first), Long.MAX_VALUE, true));
+        assertEquals(Long.MAX_VALUE, restored.items.displayTotal());
+        assertEquals(Long.MAX_VALUE, restored.extract(FrozenKey.Kind.ITEM, restored.items.exactSlot(second), Long.MAX_VALUE, true));
+        assertEquals(64, restored.items.storedTotal());
+        assertEquals(64, restored.items.total());
+        // 相反顺序：先取小堆后，完整的大堆仍在。
+        assertEquals(64, restored.extract(FrozenKey.Kind.FLUID, restored.fluids.exactSlot(lava), 64, true));
+        assertEquals(Long.MAX_VALUE, restored.fluids.displayTotal());
+        assertEquals(Long.MAX_VALUE, restored.extract(FrozenKey.Kind.FLUID, restored.fluids.exactSlot(water), Long.MAX_VALUE, true));
+        assertEquals(0, restored.fluids.storedTotal());
+    }
+
     @Test void staleCheckpointCannotOverwriteRestoredInventory() throws Exception {
         DiskFileStore files = new DiskFileStore(root);
         UnifiedDiskCore core = UnifiedDiskCoreTest.core(512);
