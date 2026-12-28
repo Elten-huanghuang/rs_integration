@@ -37,10 +37,11 @@ public final class GooseCurioRenderer implements ICurioRenderer {
         poseStack.mulPose(Axis.ZP.rotationDegrees(180.0F));
         poseStack.scale(SCALE, SCALE, SCALE);
         poseStack.translate(-0.5F, 0, -0.5F);
-        float jump = GooseClient.jumpElapsed(slotContext.entity(), style, partialTicks);
-        GooseRig.Action action = jump >= 0 ? GooseRig.Action.JUMP : GooseRig.Action.PET;
+        GooseClient.Motion motion = GooseClient.motion(slotContext.entity(), style, partialTicks);
+        GooseRig.Action action = motion == null ? GooseRig.Action.PET : motion.action();
+        float elapsed = motion == null ? -1F : motion.elapsed(slotContext.entity(), partialTicks);
         GooseModelRenderer.draw(poseStack, bufferSource, light, OverlayTexture.NO_OVERLAY,
-                style, action, jump, null, jump);
+                style, action, elapsed, motion == null ? null : motion.fedType(), elapsed);
         poseStack.popPose();
     }
 }

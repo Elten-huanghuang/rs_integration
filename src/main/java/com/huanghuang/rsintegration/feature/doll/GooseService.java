@@ -88,6 +88,8 @@ public final class GooseService {
     private static final PlayerRateLimiter SELECT_LIMITER = new PlayerRateLimiter();
     private static final PlayerRateLimiter THEME_LIMITER = new PlayerRateLimiter();
     private static final PlayerRateLimiter INTERACT_LIMITER = new PlayerRateLimiter();
+    private static final PlayerRateLimiter FEED_LIMITER = new PlayerRateLimiter();
+    private static final PlayerRateLimiter BOOK_REQUEST_LIMITER = new PlayerRateLimiter();
     private static volatile BooleanSupplier clientActive = () -> false;
     private static volatile boolean tagsLoaded;
 
@@ -99,6 +101,7 @@ public final class GooseService {
         GooseState state = GooseState.OFF;
         int lastWornTick = -1;
         boolean dirty = true;
+        boolean bookDirty = true;
 
         Session(ServerPlayer player) {
             progress = new GooseProgress(DollTitle.saved(player));
@@ -138,8 +141,8 @@ public final class GooseService {
         return SESSIONS.computeIfAbsent(player, Session::new);
     }
 
-    public static boolean wearing(ServerPlayer player) {
-        return active() && CuriosAccess.isPresent() && player.isAlive() && !player.isSpectator()
+    public static boolean wearing(Player player) {
+        return active(player) && CuriosAccess.isPresent() && player.isAlive() && !player.isSpectator()
                 && !(player instanceof FakePlayer) && DollCurioItem.wearingGoose(player);
     }
 
@@ -157,7 +160,10 @@ public final class GooseService {
             if (isCollectibleType(type, id)) next.add(id);
         }
         availableSnapshot = Collections.unmodifiableSet(next);
-        for (Session s : SESSIONS.values()) s.dirty = true;
+        for (Session s : SESSIONS.values()) {
+            s.dirty = true;
+            s.bookDirty = true;
+        }
     }
 
     public static int availableCount() { return availableSnapshot.size(); }
@@ -359,7 +365,16 @@ public final class GooseService {
         if (force || !next.equals(previous)) {
             PacketRegistrar.sendToPlayer(p, next);
         }
+        if (s.bookDirty) {
+            GooseBook.sendSnapshot(p, availableSnapshot, s.progress);
+            s.bookDirty = false;
+        }
         if (next.wearing()) ensureWaterBreathing(p);
+    }
+
+    static void sendBook(ServerPlayer player) {
+        if (!wearing(player) || BOOK_REQUEST_LIMITER.isRateLimited(player.getUUID(), 250)) return;
+        GooseBook.sendSnapshot(player, availableSnapshot, new GooseProgress(DollTitle.saved(player)));
     }
 
     private static void refreshName(ServerPlayer player) {
@@ -373,6 +388,8 @@ public final class GooseService {
         SELECT_LIMITER.clear();
         THEME_LIMITER.clear();
         INTERACT_LIMITER.clear();
+        FEED_LIMITER.clear();
+        BOOK_REQUEST_LIMITER.clear();
         tagsLoaded = false;
     }
 
@@ -416,25 +433,27 @@ public final class GooseService {
         sync(player, false);
     }
 
-    /** Record one model consumed by the placed Goose block. The caller owns stack consumption. */
-    public static boolean validModel(ItemStack stack) {
-        if (!stack.is(RsiItems.MOB_MODEL_DOLL.get())) return false;
-        ResourceLocation id = MobModelDollData.entityId(stack);
-        return id != null && availableSnapshot.contains(id);
-    }
-
-    public static FeedResult recordFeed(ServerPlayer player, ItemStack stack) {
+    /** 摆放和佩戴共用服务端结算。重复喂食仍计入头衔，但不会重复增加收藏种类。 */
+    static FeedResult feed(ServerPlayer player, ItemStack stack) {
         if (!active() || !player.isAlive() || player.isSpectator()
-                || player instanceof FakePlayer || !validModel(stack)) return FeedResult.REJECTED;
+                || player instanceof FakePlayer || stack.isEmpty()
+                || !stack.is(RsiItems.MOB_MODEL_DOLL.get())) return FeedResult.REJECTED;
         ResourceLocation id = MobModelDollData.entityId(stack);
-        if (id == null) return FeedResult.REJECTED;
+        if (id == null || !availableSnapshot.contains(id)
+                || FEED_LIMITER.isDuplicateTimestamp(player.getUUID(), player.tickCount)) return FeedResult.REJECTED;
         Session s = session(player);
-        s.progress.record(id);
+        long count = s.progress.record(id);
         s.progress.recordRapid(player.level().getGameTime());
-        boolean first = s.progress.add(id);
-        if (first) s.owned.add(id);
-        s.dirty = true;
+        boolean first = s.owned.add(id);
+        if (first) s.progress.add(id);
+        var name = stack.getHoverName();
+        if (!player.getAbilities().instabuild) stack.shrink(1);
+        // 首次同步或目录重载会发送包含本次喂食的完整图鉴。
+        if (!s.bookDirty) PacketRegistrar.sendToPlayer(player, GooseBook.update(id, count));
         sync(player, false);
+        player.displayClientMessage(first
+                ? RsiChatNotifier.formatBody(RsiChatNotifier.Level.SUCCESS, "message.rs_integration.goose.first_feed", name)
+                : RsiChatNotifier.formatBody(RsiChatNotifier.Level.INFO, "message.rs_integration.goose.repeat_feed", name, count), true);
         return first ? FeedResult.FIRST : FeedResult.REPEAT;
     }
 
@@ -599,6 +618,8 @@ public final class GooseService {
             SELECT_LIMITER.remove(player.getUUID());
             THEME_LIMITER.remove(player.getUUID());
             INTERACT_LIMITER.remove(player.getUUID());
+            FEED_LIMITER.remove(player.getUUID());
+            BOOK_REQUEST_LIMITER.remove(player.getUUID());
             update(player.getAttribute(Attributes.MAX_HEALTH), HEALTH_ID, "Goose Doll collection health", 0);
             update(player.getAttribute(Attributes.LUCK), LUCK_ID, "Goose Doll awakening luck", 0);
         }

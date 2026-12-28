@@ -1,12 +1,16 @@
 package com.huanghuang.rsintegration.feature.doll;
 
+import com.electronwill.nightconfig.core.CommentedConfig;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.huanghuang.rsintegration.ModItems;
+import com.huanghuang.rsintegration.config.RSIntegrationConfig;
+import com.huanghuang.rsintegration.network.packet.PacketRegistrar;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.huanghuang.rsintegration.testutil.RsiTestKit;
+import com.huanghuang.rsintegration.util.CuriosAccess;
 import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -15,9 +19,15 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.player.Abilities;
 import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.ClickAction;
 import net.minecraft.world.inventory.CraftingContainer;
+import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.inventory.TransientCraftingContainer;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -25,31 +35,40 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.ForgeRegistry;
 import org.junit.jupiter.api.Test;
+import top.theillusivec4.curios.common.inventory.CurioSlot;
 
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 class GooseProgressTest extends BootstrapTest {
     @Test
     void reactionMessagesPreserveTheirWireFormat() {
         BlockPos pos = new BlockPos(-12, 64, 27);
         ResourceLocation chicken = ResourceLocation.fromNamespaceAndPath("minecraft", "chicken");
-        for (int action : new int[]{GooseReaction.FIRST_FEED, GooseReaction.REPEAT_FEED, GooseReaction.PET}) {
-            GooseReaction message = new GooseReaction(pos, action, action == GooseReaction.PET ? null : chicken);
+        for (int action : new int[]{GooseReaction.FIRST_FEED, GooseReaction.REPEAT_FEED, GooseReaction.PET,
+                GooseReaction.WORN_FEED}) {
+            GooseReaction message = action == GooseReaction.WORN_FEED
+                    ? new GooseReaction(pos, action, chicken, 321)
+                    : new GooseReaction(pos, action, action == GooseReaction.PET ? null : chicken);
             FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
             try {
                 GooseReaction.encode(message, buffer);
                 assertEquals(pos, buffer.readBlockPos());
                 assertEquals(action, buffer.readUnsignedByte());
                 if (action != GooseReaction.PET) assertEquals(chicken, buffer.readResourceLocation());
+                if (action == GooseReaction.WORN_FEED) assertEquals(321, buffer.readVarInt());
                 assertFalse(buffer.isReadable());
                 buffer.readerIndex(0);
                 assertEquals(message, GooseReaction.decode(buffer));
@@ -156,6 +175,19 @@ class GooseProgressTest extends BootstrapTest {
         assertEquals(2, book.counts().size());
         assertEquals(2L, book.counts().get(chicken));
         assertEquals(0L, book.counts().get(cow));
+        assertFalse(book.incremental());
+        var update = GooseBook.update(chicken, 3L);
+        assertTrue(update.incremental());
+        for (var message : List.of(book, update)) {
+            FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
+            try {
+                message.encode(buffer);
+                assertEquals(message, GooseBook.decode(buffer));
+                assertFalse(buffer.isReadable());
+            } finally {
+                buffer.release();
+            }
+        }
     }
 
     @Test
@@ -241,8 +273,7 @@ class GooseProgressTest extends BootstrapTest {
         assertEquals(DollDisplayStyle.NORMAL, DollDisplayStyle.fromRawName("大鹅"));
     }
 
-    @Test
-    void mobModelDollStacksToSixtyFour() {
+    private static MobModelDollItem registerDolls() {
         var blocks = (ForgeRegistry<Block>) ForgeRegistries.BLOCKS;
         var items = (ForgeRegistry<Item>) ForgeRegistries.ITEMS;
         boolean bLock = blocks.isLocked(), iLock = items.isLocked();
@@ -259,19 +290,146 @@ class GooseProgressTest extends BootstrapTest {
                     : new MobModelDollItem(block);
             if (!items.containsKey(id)) items.register(id, item);
 
-            ItemStack z1 = new ItemStack(item);
-            z1.getOrCreateTag().putString(MobModelDollItem.ENTITY_ID_TAG, "minecraft:zombie");
-            ItemStack z2 = new ItemStack(item);
-            z2.getOrCreateTag().putString(MobModelDollItem.ENTITY_ID_TAG, "minecraft:zombie");
-            ItemStack s1 = new ItemStack(item);
-            s1.getOrCreateTag().putString(MobModelDollItem.ENTITY_ID_TAG, "minecraft:slime");
-
-            assertEquals(64, item.getMaxStackSize(z1));
-            assertTrue(ItemStack.isSameItemSameTags(z1, z2));
-            assertFalse(ItemStack.isSameItemSameTags(z1, s1));
+            ResourceLocation goose = ModItems.GOOSE_DOLL.getId();
+            if (!blocks.containsKey(goose)) blocks.register(goose,
+                    new GooseDollBlock(BlockBehaviour.Properties.copy(Blocks.WHITE_WOOL)));
+            if (!items.containsKey(goose)) items.register(goose, new BlockItem(blocks.getValue(goose), new Item.Properties()));
+            RsiTestKit.call(ModItems.GOOSE_DOLL, "updateReference", items);
+            RsiTestKit.call(ModItems.MOB_MODEL_DOLL, "updateReference", items);
+            return item;
         } finally {
+            BuiltInRegistries.ITEM.freeze();
+            BuiltInRegistries.BLOCK.freeze();
             if (bLock) blocks.freeze();
             if (iLock) items.freeze();
+        }
+    }
+
+    @Test
+    void mobModelDollStacksToSixtyFour() {
+        var item = registerDolls();
+        ItemStack z1 = MobModelDollItem.create(ResourceLocation.fromNamespaceAndPath("minecraft", "zombie"));
+        ItemStack z2 = z1.copy();
+        ItemStack s1 = MobModelDollItem.create(ResourceLocation.fromNamespaceAndPath("minecraft", "slime"));
+        assertEquals(64, item.getMaxStackSize(z1));
+        assertTrue(ItemStack.isSameItemSameTags(z1, z2));
+        assertFalse(ItemStack.isSameItemSameTags(z1, s1));
+    }
+
+    @Test
+    void wornAirAndSlotFeedsShareProgressAndOnlyConsumeOneValidModel() {
+        var item = registerDolls();
+        var env = RsiTestKit.mockEnv();
+        var player = env.player();
+        var abilities = new Abilities();
+        var chicken = ResourceLocation.fromNamespaceAndPath("minecraft", "chicken");
+        ItemStack stack = MobModelDollItem.create(chicken);
+        stack.setCount(3);
+        when(player.getPersistentData()).thenReturn(new CompoundTag());
+        when(player.isAlive()).thenReturn(true);
+        when(player.getAbilities()).thenReturn(abilities);
+        when(player.getItemInHand(any())).thenReturn(stack);
+        var slot = mock(CurioSlot.class);
+        var goose = new ItemStack(ModItems.GOOSE_DOLL.get());
+        when(slot.getItem()).thenReturn(goose);
+        when(slot.getIdentifier()).thenReturn("head");
+        RSIntegrationConfig.SERVER_SPEC.setConfig(CommentedConfig.inMemory());
+        try (var access = mockStatic(CuriosAccess.class);
+             var doll = mockStatic(DollCurioItem.class);
+             var animations = mockStatic(GooseRegistry.class);
+             var awards = mockStatic(GooseTitle.class);
+             var network = mockStatic(PacketRegistrar.class)) {
+            GooseService.refreshTypes();
+            GooseService.sync(player, true);
+            network.verify(() -> PacketRegistrar.sendToPlayer(eq(player), argThat(packet ->
+                    packet instanceof GooseBook book && !book.incremental() && book.counts().get(chicken) == 0)));
+            assertEquals(InteractionResult.PASS, item.use(env.level(), player, InteractionHand.MAIN_HAND).getResult());
+            access.when(CuriosAccess::isPresent).thenReturn(true);
+            doll.when(() -> DollCurioItem.isGooseSlot(any())).thenCallRealMethod();
+            assertFalse(item.overrideStackedOnOther(stack, slot, ClickAction.SECONDARY, player));
+            doll.when(() -> DollCurioItem.wearingGoose(player)).thenReturn(true);
+            assertEquals(InteractionResult.PASS, item.use(env.level(), player, InteractionHand.OFF_HAND).getResult());
+            assertFalse(item.overrideStackedOnOther(stack, slot, ClickAction.PRIMARY, player));
+            assertFalse(item.overrideStackedOnOther(stack, mock(Slot.class), ClickAction.SECONDARY, player));
+            when(slot.isCosmetic()).thenReturn(true);
+            assertFalse(item.overrideStackedOnOther(stack, slot, ClickAction.SECONDARY, player));
+            when(slot.isCosmetic()).thenReturn(false);
+            assertEquals(3, stack.getCount());
+
+            assertEquals(InteractionResult.CONSUME, item.use(env.level(), player, InteractionHand.MAIN_HAND).getResult());
+            assertEquals(2, stack.getCount());
+            assertEquals(1, GooseService.collected(player));
+            network.verify(() -> PacketRegistrar.sendToPlayer(player, GooseBook.update(chicken, 1)));
+            assertTrue(item.overrideStackedOnOther(stack, slot, ClickAction.SECONDARY, player));
+            assertEquals(2, stack.getCount(), "同一刻不能从两个入口重复扣除");
+            player.tickCount++;
+            assertTrue(item.overrideStackedOnOther(stack, slot, ClickAction.SECONDARY, player));
+            assertEquals(1, stack.getCount());
+            assertEquals(1, GooseService.collected(player));
+            network.verify(() -> PacketRegistrar.sendToPlayer(player, GooseBook.update(chicken, 2)));
+
+            player.tickCount++;
+            abilities.instabuild = true;
+            assertTrue(item.overrideStackedOnOther(stack, slot, ClickAction.SECONDARY, player));
+            assertEquals(1, stack.getCount());
+            animations.verify(() -> GooseRegistry.reactWorn(player, chicken), times(3));
+            player.tickCount++;
+            abilities.instabuild = false;
+            MobModelDollData.setEntityId(stack, ResourceLocation.fromNamespaceAndPath("missing", "removed"));
+            assertEquals(InteractionResult.PASS, item.use(env.level(), player, InteractionHand.MAIN_HAND).getResult());
+            assertEquals(1, stack.getCount());
+            assertEquals(3, new GooseProgress(DollTitle.saved(player)).repeated(chicken));
+            GooseService.clear();
+            GooseService.refreshTypes();
+            doll.when(() -> DollCurioItem.wearingGoose(player)).thenReturn(false);
+            GooseService.sync(player, true);
+            network.verify(() -> PacketRegistrar.sendToPlayer(eq(player), argThat(packet ->
+                    packet instanceof GooseBook book && !book.incremental() && book.counts().get(chicken) == 3)));
+        } finally {
+            GooseService.clear();
+            RSIntegrationConfig.SERVER_SPEC.setConfig(null);
+        }
+    }
+
+    @Test
+    void placedGooseStillAcceptsLastModelWithoutCuriosAndHonorsBlockProtection() {
+        registerDolls();
+        var env = RsiTestKit.mockEnv();
+        var player = env.player();
+        var level = env.level();
+        var block = (GooseDollBlock) ((BlockItem) ModItems.GOOSE_DOLL.get()).getBlock();
+        var pos = new BlockPos(1, 64, 2);
+        var hit = new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos, false);
+        var cow = ResourceLocation.fromNamespaceAndPath("minecraft", "cow");
+        ItemStack held = MobModelDollItem.create(cow);
+        when(player.getPersistentData()).thenReturn(new CompoundTag());
+        when(player.isAlive()).thenReturn(true);
+        when(player.getAbilities()).thenReturn(new Abilities());
+        when(player.getItemInHand(InteractionHand.MAIN_HAND)).thenReturn(held);
+        when(level.isLoaded(pos)).thenReturn(true);
+        when(level.getBlockState(pos)).thenReturn(block.defaultBlockState());
+        RSIntegrationConfig.SERVER_SPEC.setConfig(CommentedConfig.inMemory());
+        try (var access = mockStatic(CuriosAccess.class);
+             var animations = mockStatic(GooseRegistry.class);
+             var awards = mockStatic(GooseTitle.class);
+             var network = mockStatic(PacketRegistrar.class)) {
+            GooseService.refreshTypes();
+            GooseService.sync(player, true);
+            assertEquals(InteractionResult.PASS, block.use(block.defaultBlockState(), level, pos,
+                    player, InteractionHand.MAIN_HAND, hit));
+            assertEquals(1, held.getCount());
+            assertEquals(0, GooseService.collected(player));
+
+            when(level.mayInteract(player, pos)).thenReturn(true);
+            assertEquals(InteractionResult.CONSUME, block.use(block.defaultBlockState(), level, pos,
+                    player, InteractionHand.MAIN_HAND, hit));
+            assertTrue(held.isEmpty());
+            assertEquals(1, GooseService.collected(player));
+            animations.verify(() -> GooseRegistry.react(level, new GooseReaction(pos, GooseReaction.FIRST_FEED, cow)));
+            network.verify(() -> PacketRegistrar.sendToPlayer(player, GooseBook.update(cow, 1)));
+        } finally {
+            GooseService.clear();
+            RSIntegrationConfig.SERVER_SPEC.setConfig(null);
         }
     }
 

@@ -10,6 +10,7 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
+import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.eventbus.api.IEventBus;
@@ -19,6 +20,7 @@ import top.theillusivec4.curios.api.CuriosApi;
 import top.theillusivec4.curios.api.SlotContext;
 import top.theillusivec4.curios.api.type.capability.ICurioItem;
 import top.theillusivec4.curios.api.type.inventory.ICurioStacksHandler;
+import top.theillusivec4.curios.common.inventory.CurioSlot;
 
 import java.util.List;
 import java.util.UUID;
@@ -64,6 +66,11 @@ public final class DollCurioItem implements ICurioItem {
     public static boolean wearingGoose(LivingEntity entity) {
         return RsiItems.GOOSE_DOLL.isPresent()
                 && !functionalHead(entity, RsiItems.GOOSE_DOLL.get()).isEmpty();
+    }
+
+    static boolean isGooseSlot(Slot slot) {
+        return slot instanceof CurioSlot curio && HEAD_SLOT.equals(curio.getIdentifier())
+                && !curio.isCosmetic() && slot.getItem().is(RsiItems.GOOSE_DOLL.get());
     }
 
     public static boolean wearingLovin(LivingEntity entity) {

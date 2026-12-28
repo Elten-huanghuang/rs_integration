@@ -5,6 +5,7 @@ import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.network.packet.NetworkPacketIds;
 import com.huanghuang.rsintegration.network.packet.PacketRegistrar;
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.common.MinecraftForge;
@@ -25,6 +26,11 @@ public final class GooseRegistry {
     public record ThemeSaved() {}
     static void react(ServerLevel level, GooseReaction reaction) {
         NetworkHandler.CHANNEL.send(PacketDistributor.TRACKING_CHUNK.with(() -> level.getChunkAt(reaction.pos())), reaction);
+    }
+
+    static void reactWorn(ServerPlayer player, ResourceLocation id) {
+        NetworkHandler.CHANNEL.send(PacketDistributor.TRACKING_ENTITY_AND_SELF.with(() -> player),
+                new GooseReaction(player.blockPosition(), GooseReaction.WORN_FEED, id, player.getId()));
     }
 
     @SubscribeEvent
@@ -50,7 +56,7 @@ public final class GooseRegistry {
                 (player, p) -> GooseService.recordThemeSaved(player));
         MinecraftForge.EVENT_BUS.register(GooseRegistry.class);
         modBus.addListener(GooseRegistry::onConfigReload);
-        GooseBook.register();
+        GooseBook.register(GooseService::sendBook);
     }
 
     private static void onConfigReload(ModConfigEvent.Reloading event) {

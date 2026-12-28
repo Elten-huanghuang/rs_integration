@@ -42,9 +42,7 @@ public final class GooseBookScreen extends GoosePlanScreen {
     private static final int GALLERY_Y = 76, GALLERY_H = 212;
     private static final float INITIAL_YAW = -25F;
 
-    private static volatile GooseBook latest = new GooseBook(Map.of());
-    private static GooseBookScreen opened;
-
+    private final Runnable bookListener = this::refresh;
     private final Map<ResourceLocation, ItemStack> stackCache = new HashMap<>();
     private final ListScrollState scroll = new ListScrollState();
     private final Row[] rows = new Row[VISIBLE_ROWS];
@@ -62,22 +60,10 @@ public final class GooseBookScreen extends GoosePlanScreen {
         this.closeParent = closeParent;
     }
 
-    public static void accept(GooseBook book) {
-        latest = book == null ? new GooseBook(Map.of()) : book;
-        if (opened != null) opened.refresh();
-    }
-
-    static void clear() {
-        latest = new GooseBook(Map.of());
-        opened = null;
-    }
-
     public static void open(Runnable closeParent) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || !GooseClient.state().active() || !GooseClient.state().wearing()) return;
-        PacketRegistrar.sendToServer(new GooseBook.Request());
-        opened = new GooseBookScreen(closeParent);
-        mc.pushGuiLayer(opened);
+        mc.pushGuiLayer(new GooseBookScreen(closeParent));
     }
 
     @Override protected int galleryY() { return GALLERY_Y; }
@@ -86,6 +72,7 @@ public final class GooseBookScreen extends GoosePlanScreen {
     @Override
     protected void init() {
         initViewport();
+        GooseClient.setBookListener(bookListener);
 
         button(W - PAD - 19, 6, 19, 18, Component.literal("×"), this::onClose, null)
                 .setTooltip(Tooltip.create(common("close")));
@@ -134,18 +121,19 @@ public final class GooseBookScreen extends GoosePlanScreen {
     private void refresh() {
         String query = search == null ? "" : search.getValue();
         List<String> terms = UiTextMatch.splitTerms(query);
-        filtered = latest.counts().keySet().stream().filter(id -> {
-            long count = latest.counts().getOrDefault(id, 0L);
+        Map<ResourceLocation, Long> counts = GooseClient.book();
+        filtered = counts.keySet().stream().filter(id -> {
+            long count = counts.getOrDefault(id, 0L);
             if (filter == 1 && count == 0 || filter == 2 && count > 0) return false;
             return UiTextMatch.matchesAllTerms(terms, id.toString(), entityName(id));
         }).sorted(Comparator.comparing(GooseBookScreen::entityName)).toList();
 
         long collected = 0;
-        for (long c : latest.counts().values()) {
+        for (long c : counts.values()) {
             if (c > 0) collected++;
         }
         countLabel = Component.translatable("screen.rs_integration.goose.book.count",
-                collected, latest.counts().size());
+                collected, counts.size());
 
         scroll.range(filtered.size(), rows.length);
         if (bar != null) bar.visible = scroll.maximum() > 0;
@@ -188,12 +176,12 @@ public final class GooseBookScreen extends GoosePlanScreen {
     }
 
     @Override public void removed() {
-        if (opened == this) opened = null;
+        GooseClient.clearBookListener(bookListener);
         super.removed();
     }
 
     @Override public void onClose() {
-        if (opened == this) opened = null;
+        GooseClient.clearBookListener(bookListener);
         super.onClose();
     }
 
@@ -268,7 +256,7 @@ public final class GooseBookScreen extends GoosePlanScreen {
         @Override
         protected void renderWidget(GuiGraphics g, int mx, int my, float partial) {
             if (id == null) return;
-            long count = latest.counts().getOrDefault(id, 0L);
+            long count = GooseClient.book().getOrDefault(id, 0L);
             boolean hot = WidgetHighlight.visible(this);
             boolean selected = id.equals(preview);
             int fill = selected ? Color.SELECTED.value() : hot ? Color.HOVER.value() : Color.SURFACE.value();

@@ -7,6 +7,7 @@ import com.huanghuang.rsintegration.core.RsiItems;
 import com.huanghuang.rsintegration.feature.doll.DollBlockItem;
 import com.huanghuang.rsintegration.feature.doll.DollFlightSync.State;
 import com.huanghuang.rsintegration.feature.doll.DollTitle;
+import com.huanghuang.rsintegration.feature.doll.MobModelDollItem;
 import com.huanghuang.rsintegration.util.CuriosAccess;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
@@ -40,6 +41,10 @@ public final class DollTooltipClient {
 
     @SubscribeEvent
     public static void onItemTooltip(ItemTooltipEvent event) {
+        if (event.getItemStack().getItem() instanceof MobModelDollItem) {
+            GooseTooltip.appendModel(event.getToolTip(), event.getItemStack());
+            return;
+        }
         if (RsiItems.GOOSE_DOLL.isPresent() && event.getItemStack().is(RsiItems.GOOSE_DOLL.get())) {
             GooseTooltip.append(event.getToolTip(), GooseClient.state(), CuriosAccess.isPresent(),
                     Screen.hasShiftDown(), Screen.hasAltDown(), showAbilities());

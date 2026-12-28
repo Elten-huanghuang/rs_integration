@@ -1,10 +1,21 @@
 package com.huanghuang.rsintegration.feature.doll;
 
 import com.huanghuang.rsintegration.core.RsiItems;
+import com.huanghuang.rsintegration.util.CuriosAccess;
 import net.minecraft.ChatFormatting;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResultHolder;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.ClickAction;
+import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
@@ -34,6 +45,45 @@ public final class MobModelDollItem extends BlockItem {
     @Override
     public void initializeClient(Consumer<IClientItemExtensions> consumer) {
         clientExtensionInitializer.accept(consumer);
+    }
+
+    @Override
+    public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
+        ItemStack held = player.getItemInHand(hand);
+        // 方块上的交互仍交给 BlockItem.useOn，只有主手对空使用才喂头顶的大鹅。
+        if (hand == InteractionHand.MAIN_HAND && feedWorn(player, held)) {
+            return InteractionResultHolder.sidedSuccess(held, level.isClientSide);
+        }
+        return InteractionResultHolder.pass(held);
+    }
+
+    @Override
+    public boolean overrideStackedOnOther(ItemStack stack, Slot slot, ClickAction action, Player player) {
+        // 走原版容器点击，服务端拿到的是菜单中真实的光标物品。
+        return action == ClickAction.SECONDARY && CuriosAccess.isPresent()
+                && DollCurioItem.isGooseSlot(slot) && feedWorn(player, stack);
+    }
+
+    private static boolean feedWorn(Player player, ItemStack stack) {
+        if (stack.isEmpty() || !GooseService.wearing(player)) return false;
+        ResourceLocation id = entityId(stack);
+        if (id == null) return false;
+        if (player.level().isClientSide) return true;
+        if (!(player instanceof ServerPlayer serverPlayer)) return false;
+        GooseService.FeedResult result = GooseService.feed(serverPlayer, stack);
+        if (result == GooseService.FeedResult.REJECTED) return true;
+
+        ServerLevel level = serverPlayer.serverLevel();
+        boolean first = result == GooseService.FeedResult.FIRST;
+        GooseRegistry.reactWorn(serverPlayer, id);
+        level.sendParticles(first ? ParticleTypes.HAPPY_VILLAGER : ParticleTypes.HEART,
+                player.getX(), player.getY() + player.getBbHeight() + 0.35, player.getZ(),
+                first ? 8 : 4, 0.2, 0.12, 0.2, 0.02);
+        if (first) {
+            level.playSound(null, player.blockPosition(), SoundEvents.EXPERIENCE_ORB_PICKUP, SoundSource.PLAYERS, 0.65F, 1.2F);
+        }
+        level.playSound(null, player.blockPosition(), SoundEvents.GENERIC_EAT, SoundSource.PLAYERS, 0.75F, 1.05F);
+        return true;
     }
 
     public static ItemStack create(ResourceLocation entityId) {
@@ -94,7 +144,5 @@ public final class MobModelDollItem extends BlockItem {
                     : Component.translatable("item.rs_integration.mob_model_doll.missing_id", raw.toString()))
                     .withStyle(ChatFormatting.GRAY));
         }
-        tooltip.add(Component.translatable("item.rs_integration.mob_model_doll.help")
-                .withStyle(ChatFormatting.GRAY));
     }
 }

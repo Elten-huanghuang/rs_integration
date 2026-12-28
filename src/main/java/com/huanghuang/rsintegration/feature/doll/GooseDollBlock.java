@@ -71,23 +71,16 @@ public final class GooseDollBlock extends DecorativeDollBlock {
             return InteractionResult.CONSUME;
         }
 
-        if (!held.is(RsiItems.MOB_MODEL_DOLL.get()) || MobModelDollItem.typeId(held) == null) {
-            return InteractionResult.PASS;
-        }
-        if (level.isClientSide) return InteractionResult.SUCCESS;
-        if (!canInteract(level, pos, player, hit) || !GooseService.validModel(held)) return InteractionResult.PASS;
-
+        if (!held.is(RsiItems.MOB_MODEL_DOLL.get())) return InteractionResult.PASS;
         ResourceLocation fedType = MobModelDollItem.typeId(held);
         if (fedType == null) return InteractionResult.PASS;
+        if (level.isClientSide) return InteractionResult.SUCCESS;
+        if (!canInteract(level, pos, player, hit)) return InteractionResult.PASS;
 
         ServerLevel server = (ServerLevel) level;
-        ServerPlayer serverPlayer = (ServerPlayer) player;
-        GooseService.FeedResult result = GooseService.recordFeed(serverPlayer, held);
-        if (result == GooseService.FeedResult.REJECTED) return InteractionResult.PASS;
+        GooseService.FeedResult result = GooseService.feed((ServerPlayer) player, held);
+        if (result == GooseService.FeedResult.REJECTED) return InteractionResult.CONSUME;
 
-        if (!serverPlayer.getAbilities().instabuild) {
-            held.shrink(1);
-        }
         boolean first = result == GooseService.FeedResult.FIRST;
         GooseRegistry.react(server, new GooseReaction(pos,
                 first ? GooseReaction.FIRST_FEED : GooseReaction.REPEAT_FEED, fedType));
