@@ -27,13 +27,14 @@ public final class CraftPreviewSteps {
 
     public record PreviewStep(ResolutionStep step, long batches) {}
 
-    /** 诊断轨迹按规划序号引用生产者。只合回同一规划步骤拆出的批次，不合并相同配方。 */
+    /** 诊断轨迹按规划序号引用生产者。模板不承载完整批数，仍兼容按 int 拆分的旧输入。 */
     public static List<PreviewStep> tracedSteps(List<PlannedStep> planned, List<ResolutionStep> segments) {
         List<PreviewStep> cards = new ArrayList<>(planned.size());
         int cursor = 0;
         for (var step : planned) {
             ResolutionStep template = segments.get(cursor);
-            long remaining = step.batches();
+            long remaining = segments.size() == planned.size()
+                    ? Math.min(step.batches(), Integer.MAX_VALUE) : step.batches();
             while (remaining > 0) {
                 var segment = segments.get(cursor++);
                 if (!step.recipeId().equals(segment.recipeId()) || segment.executions() <= 0

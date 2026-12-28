@@ -334,6 +334,14 @@ public final class RegisteredMaterialSources {
             return shares;
         }
 
+        /** 区分额度不足与变体供料上限。只用于只读草稿，不增加可用量。 */
+        public boolean lacksBalance(StackKey key, long count) {
+            for (var stock : snapshot.offers.getOrDefault(key, List.of())) {
+                if (stock.limit() - used.getOrDefault(stock, 0L) >= count && available(stock) < count) return true;
+            }
+            return false;
+        }
+
         public boolean retain(Share share) {
             for (Stock stock : snapshot.offers.getOrDefault(share.key(), List.of())) {
                 if (!stock.source().equals(share.source()) || available(stock) < share.count()) continue;

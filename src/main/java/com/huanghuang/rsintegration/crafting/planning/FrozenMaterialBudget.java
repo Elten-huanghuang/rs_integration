@@ -18,12 +18,14 @@ import java.util.Map;
 public final class FrozenMaterialBudget {
     private final StockSnapshot snapshot;
     private final Budget budget;
-    private final Map<ResourceLocation, List<MaterialRef>> byItem = new LinkedHashMap<>();
-    private final Map<MaterialRef, StackKey> identities = new LinkedHashMap<>();
+    private final Map<ResourceLocation, List<MaterialRef>> byItem;
+    private final Map<MaterialRef, StackKey> identities;
 
     FrozenMaterialBudget(StockSnapshot snapshot, Runnable checkpoint) {
         this.snapshot = snapshot;
         budget = snapshot.budget();
+        byItem = new LinkedHashMap<>();
+        identities = new LinkedHashMap<>();
         for (StackKey key : snapshot.variants()) {
             checkpoint.run();
             ResourceLocation item = BuiltInRegistries.ITEM.getKey(key.item());
@@ -32,6 +34,14 @@ public final class FrozenMaterialBudget {
             identities.put(material, key);
             byItem.computeIfAbsent(item, ignored -> new ArrayList<>()).add(material);
         }
+    }
+
+    /** 只共享构造后不再写入的索引；候选路线从初始额度开始独立核算。 */
+    FrozenMaterialBudget(FrozenMaterialBudget initial) {
+        snapshot = initial.snapshot;
+        budget = snapshot.budget();
+        byItem = initial.byItem;
+        identities = initial.identities;
     }
 
     /** 仅供缺料证明。即使每种报价都能独享初始余额仍然缺料，才可提前结束搜索。 */
@@ -45,6 +55,30 @@ public final class FrozenMaterialBudget {
             totals.put(material, count + Math.min(Long.MAX_VALUE - count, extra));
         });
         return StockViews.DeltaStockMap.of(physical, totals);
+    }
+
+    boolean hasCandidate(IngredientRef demand) {
+        for (var option : demand.alternatives()) {
+            if (byItem.containsKey(option.itemId())) return true;
+        }
+        return false;
+    }
+
+    /** 仅用于路线排序。按实际匹配的变体共用额度，探测结束即恢复，不生成供料分配。 */
+    long coverage(IngredientRef demand, long needed, Runnable checkpoint) {
+        if (needed <= 0 || !hasCandidate(demand)) return 0;
+        int mark = mark();
+        try {
+            long remaining = needed;
+            var items = demand.alternatives().stream().map(MaterialRef::itemId).distinct().toList();
+            for (var material : matching(demand, items, checkpoint)) {
+                for (var share : take(material, remaining)) remaining -= share.count();
+                if (remaining == 0) break;
+            }
+            return needed - remaining;
+        } finally {
+            rollback(mark);
+        }
     }
 
     List<MaterialRef> matching(IngredientRef demand, List<ResourceLocation> items, Runnable checkpoint) {
@@ -72,11 +106,17 @@ public final class FrozenMaterialBudget {
     }
 
     long count(MaterialRef material, long limit) {
+        if (!identities.containsKey(material)) return 0L;
         int mark = mark();
         try {
             return take(material, limit).stream().mapToLong(Share::count).sum();
         } finally {
             rollback(mark);
         }
+    }
+
+    boolean lacksBalance(MaterialRef material, long count) {
+        StackKey key = identities.get(material);
+        return key != null && budget.lacksBalance(key, count);
     }
 }

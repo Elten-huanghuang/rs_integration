@@ -709,7 +709,7 @@ public final class PlanTreeModel {
         }
     }
 
-    private record TraceKey(IngredientKey material, DemandRole role, int producer) {}
+    private record TraceKey(IngredientKey material, DemandRole role, int producer, boolean pending) {}
 
     private static void expandTrace(PlanTreeNode parent, int ordinal, List<PlanStep> cards,
                                     Set<Integer> expanded, PlanResponse plan, BuildBudget budget) {
@@ -721,14 +721,15 @@ public final class PlanTreeModel {
         Map<TraceKey, Long> quantities = new LinkedHashMap<>();
         if (step.traceInputs() != null) {
             for (var input : step.traceInputs()) {
-                quantities.merge(new TraceKey(IngredientKey.of(input.material()), input.role(), input.producer()),
+                quantities.merge(new TraceKey(IngredientKey.of(input.material()), input.role(), input.producer(),
+                                input.source() == PlanStep.TraceSource.UNKNOWN),
                         input.quantity(), SaturatingLongMath::add);
             }
         } else {
             // 没有轨迹时只展示这张卡片自身的用料，不向其他卡片推测来源。
             for (int i = 0; i < step.inputs().size(); i++) {
                 if (step.inputs().get(i).isEmpty()) continue;
-                quantities.merge(new TraceKey(IngredientKey.of(step.inputs().get(i)), step.inputRole(i), -1),
+                quantities.merge(new TraceKey(IngredientKey.of(step.inputs().get(i)), step.inputRole(i), -1, false),
                         step.totalInputCount(i, step.batches()), SaturatingLongMath::add);
             }
         }
@@ -741,7 +742,13 @@ public final class PlanTreeModel {
             PlanStep producer = key.producer() >= 0 && key.producer() < ordinal ? cards.get(key.producer()) : null;
             var material = key.material().stack(1);
             var child = new PlanTreeNode(key.material(), material, entry.getValue(), parent.depth + 1, producer, key.role());
-            applyAvailability(child, plan, material);
+            if (key.pending()) {
+                child.pendingRoot = true;
+                child.hints = List.of(Component.translatable("rsi.plan.workspace.pending_root"));
+                parent.viewTruncated = true;
+            } else {
+                applyAvailability(child, plan, material);
+            }
             parent.children.add(child);
             if (producer != null) {
                 child.productionAmount = producer.totalOutputCount();

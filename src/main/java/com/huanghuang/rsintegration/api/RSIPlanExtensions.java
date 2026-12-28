@@ -29,10 +29,19 @@ public final class RSIPlanExtensions {
     public record Network(String backendId, String networkId) {}
 
     /** 库存变化只更新 inventoryRevision；切换计划则生成新的 planId。
-     * complete 为 false 时，仅包含能确认的外部材料。 */
+     * complete 为 false 时，仅包含能确认的外部材料。
+     * routeGaps 是预览路线中尚未分配的消耗品展示量，仅供试算，不是供料承诺或整单缺料证明。 */
     public record Context(UUID planId, long inventoryRevision, ResourceLocation recipeId, int craftCount,
                           Optional<Network> network, Set<Source> enabledSources,
-                          List<Material> initialMaterials, boolean complete, List<SourceAllocation> sourceAllocations) {
+                          List<Material> initialMaterials, boolean complete, List<SourceAllocation> sourceAllocations,
+                          Map<IntegrationResourceKey, Long> routeGaps) {
+        public Context(UUID planId, long inventoryRevision, ResourceLocation recipeId, int craftCount,
+                       Optional<Network> network, Set<Source> enabledSources,
+                       List<Material> initialMaterials, boolean complete, List<SourceAllocation> sourceAllocations) {
+            this(planId, inventoryRevision, recipeId, craftCount, network, enabledSources, initialMaterials,
+                    complete, sourceAllocations, Map.of());
+        }
+
         public Context(UUID planId, long inventoryRevision, ResourceLocation recipeId, int craftCount,
                        Optional<Network> network, Set<Source> enabledSources,
                        List<Material> initialMaterials, boolean complete) {
@@ -44,6 +53,7 @@ public final class RSIPlanExtensions {
             enabledSources = Set.copyOf(enabledSources);
             initialMaterials = List.copyOf(initialMaterials);
             sourceAllocations = List.copyOf(sourceAllocations);
+            routeGaps = Map.copyOf(routeGaps);
         }
     }
 

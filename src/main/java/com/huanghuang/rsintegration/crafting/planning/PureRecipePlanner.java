@@ -43,6 +43,7 @@ import java.util.NavigableMap;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.LongSupplier;
+import java.util.function.ToLongFunction;
 
 /** 只依赖冻结配方及库存值的有界回溯。 */
 public final class PureRecipePlanner {
@@ -240,6 +241,7 @@ public final class PureRecipePlanner {
         }
         rootTasks.sort(Comparator.comparing(task -> ((DemandTask) task).ingredient().role() == DemandRole.CATALYST));
         PersistentTaskQueue<Task> pending = PersistentTaskQueue.from(rootTasks);
+        Search solution = null;
         Status status;
         IngredientRef provenMissing = null;
         try {
@@ -293,16 +295,16 @@ public final class PureRecipePlanner {
                 search.sawMissingInputFailure = true;
                 status = Status.UNRESOLVABLE;
             } else {
-                boolean solved = search.solve(pending, normalizedRoots);
-                if (!solved && search.sourceBudget != null && search.provenShortage == null
+                solution = search.solve(pending, normalizedRoots);
+                if (solution == null && search.sourceBudget != null && search.provenShortage == null
                         && search.preferredCuts > 0 && !search.stepLimitReached) {
                     // 首选分支被截断且备选均失败。栈已完全回退，显式归零报价预算并沿用剩余总额度补搜。
                     search.sourceBudget.rollback(0);
                     search.retryPreferred = true;
                     search.preferredCuts = 0;
-                    solved = search.solve(pending, normalizedRoots);
+                    solution = search.solve(pending, normalizedRoots);
                 }
-                status = solved ? Status.SUCCESS
+                status = solution != null ? Status.SUCCESS
                         : search.provenShortage != null ? Status.UNRESOLVABLE
                         : search.preferredCuts > 0 ? Status.SEARCH_LIMIT
                         : search.stepLimitReached ? Status.STEP_LIMIT : Status.UNRESOLVABLE;
@@ -319,7 +321,7 @@ public final class PureRecipePlanner {
                         || !sources.isEmpty() || roots.stream().anyMatch(root -> root.slotBinding() != null))
                 ? List.of() : List.of(unresolved);
         List<PlannedStep> resultSteps = switch (status) {
-            case SUCCESS -> search.steps;
+            case SUCCESS -> solution.steps;
             case UNRESOLVABLE -> search.bestFailureSteps;
             case STEP_LIMIT, SEARCH_LIMIT, TIME_LIMIT -> List.of();
         };
@@ -338,33 +340,35 @@ public final class PureRecipePlanner {
                     status == Status.UNRESOLVABLE
                             ? () -> { search.checkBudget(); diagnosticBudget.run(); }
                             : diagnosticBudget,
-                    forcedRecipes, preferences, search.limits, search.sourceBudget);
+                    forcedRecipes, preferences, search.limits, search.sourceBudget, quotedDraft);
             try {
-                PartialTrace partial = partialBuilder.build(normalizedRoots);
+                PartialTrace partial = partialBuilder.buildPreview(normalizedRoots);
                 if (quotedDraft) {
                     // 仅用于只读展示。搜索未完成，不能把这条路线的缺口当成整单缺料。
                     resultSteps = partial.steps();
                     previewTrace = partial.trace();
                 } else if (!partial.missing().isEmpty()
-                        && (!sources.isEmpty() || partialBuilder.usedRestockBoundary
+                        && (!sources.isEmpty() || partialBuilder.usedRestockBoundary || partialBuilder.mergedSteps
                         || partial.steps().size() >= resultSteps.size())) {
                     missing = previewMissing(partial.missing(), provenMissing);
                     resultSteps = partial.steps();
                     previewTrace = partial.trace();
                 }
-            } catch (TimeLimitException ignored) {
-                // 可行性已经确定；补充展示轨迹超时也须保留已有求解结果。
-            } catch (DiagnosticLimitException ignored) {
-                PartialTrace partial = partialBuilder.snapshot();
-                if (!quotedDraft && !partial.missing().isEmpty()) {
-                    missing = previewMissing(partial.missing(), provenMissing);
-                    resultSteps = partial.steps();
-                    previewTrace = partial.trace();
+            } catch (TimeLimitException | DiagnosticLimitException limit) {
+                // 仅在已证明缺料时保留中断前的报价；未展开的根不能充当缺料证明。
+                if (!quotedDraft && (limit instanceof DiagnosticLimitException || search.sourceBudget != null)) {
+                    PartialTrace partial = partialBuilder.snapshot();
+                    if (partial.trace().hasExtensionAllocations()
+                            || limit instanceof DiagnosticLimitException && !partial.missing().isEmpty()) {
+                        if (!partial.missing().isEmpty()) missing = previewMissing(partial.missing(), provenMissing);
+                        resultSteps = partial.steps();
+                        previewTrace = partial.trace();
+                    }
                 }
             }
         }
-        Map<MaterialRef, Long> resultStock = status == Status.SUCCESS
-                ? search.remainingAfterRootReturns() : search.initialStock;
+        Map<MaterialRef, Long> resultStock = solution != null
+                ? solution.remainingAfterRootReturns() : search.initialStock;
         FailureReason failureReason = status == Status.UNRESOLVABLE
                 ? search.sawMissingInputFailure
                         ? FailureReason.MISSING_INPUTS
@@ -378,8 +382,8 @@ public final class PureRecipePlanner {
         return new Result(Feasibility.from(status), resultSteps, missing, resultStock,
                 aggregateMagicCosts(graph, resultSteps), status,
                 search.expandedStates, search.backtracks, search.memoHits,
-                failureReason, status == Status.SUCCESS
-                        ? new MaterialFlow(normalizedRoots, search.flow) : null, previewTrace, cycleTrace, draft);
+                failureReason, solution != null
+                        ? new MaterialFlow(normalizedRoots, solution.flow) : null, previewTrace, cycleTrace, draft);
     }
 
     public enum Status { SUCCESS, UNRESOLVABLE, STEP_LIMIT, SEARCH_LIMIT, TIME_LIMIT }
@@ -621,6 +625,31 @@ public final class PureRecipePlanner {
     private static long saturatedAdd(long left, long right) {
         if (right <= 0L) return left;
         return left > Long.MAX_VALUE - right ? Long.MAX_VALUE : left + right;
+    }
+
+    /** 正式搜索和缺料展开使用相同的报价排序。仅调整尝试顺序，不据此认定路线可执行。 */
+    private static double quotedCoverage(ImmutableRecipeGraph graph, RecipeNode recipe,
+                                         List<IngredientRef> inputs, long batches,
+                                         ToLongFunction<IngredientRef> physical,
+                                         FrozenMaterialBudget quotes, Runnable checkpoint) {
+        double required = 0, covered = 0;
+        for (var input : inputs) {
+            checkpoint.run();
+            if (input.role() == DemandRole.CATALYST) continue;
+            long quantity = scaledInputCount(input, batches);
+            long available = Math.min(quantity, physical.applyAsLong(input));
+            available += quotes.coverage(input, quantity - available, checkpoint);
+            // 缺少压缩块且它只能由当前产物合成时，先尝试正向路线。保留拆解候选供回溯。
+            if (available == 0 && input.alternatives().size() == 1 && input.transition() == null) {
+                var material = input.alternatives().get(0);
+                var producers = graph.recipesByOutput().getOrDefault(material, List.of());
+                if (!producers.isEmpty() && !SelfAmplifyingRecipePolicy.hasForwardProducer(producers, recipe.output())
+                        && graph.coProductsByItem().getOrDefault(material.itemId(), Set.of()).isEmpty()) return -1;
+            }
+            required += quantity;
+            covered += available;
+        }
+        return required == 0 ? 1 : covered / required;
     }
 
     private static Map<MaterialRef, Long> longAvailability(
@@ -871,6 +900,9 @@ public final class PureRecipePlanner {
 
     private static final class Search {
         private static final int PREFERRED_BRANCH_BUDGET_DIVISOR = 8;
+        private static final int ROUTE_PROBE_BACKTRACKS = 64;
+        private boolean triedQuotedRoute;
+        private boolean fixedSchedule;
         private final ImmutableRecipeGraph graph;
         private final Map<MaterialRef, Long> initialStock;
         private final Map<MaterialRef, Long> stock;
@@ -1040,11 +1072,18 @@ public final class PureRecipePlanner {
         }
 
         /** 每一帧只保存游标和本分支的撤销点，任务数量不再消耗 Java 调用栈。 */
-        private boolean solve(PersistentTaskQueue<Task> pending, List<IngredientRef> roots) {
+        @Nullable
+        private Search solve(PersistentTaskQueue<Task> pending, List<IngredientRef> roots) {
             ArrayDeque<SearchFrame> frames = new ArrayDeque<>();
-            boolean quantityProofChecked = retryPreferred;
+            boolean quantityProofChecked = retryPreferred || fixedSchedule;
             while (true) {
                 checkBudget();
+                if (sourceBudget != null && !fixedSchedule && !triedQuotedRoute
+                        && backtracks >= ROUTE_PROBE_BACKTRACKS) {
+                    triedQuotedRoute = true;
+                    Search solved = tryQuotedRoute(roots);
+                    if (solved != null) return solved;
+                }
                 try {
                     if (pending != null) {
                         while (!pending.isEmpty() && advancedDemands.containsKey(new QueueRef(pending))) {
@@ -1052,7 +1091,7 @@ public final class PureRecipePlanner {
                             pending = pending.tail();
                         }
                         chargeSearchState();
-                        if (pending.isEmpty()) return true;
+                        if (pending.isEmpty()) return this;
                         SearchFrame frame = new SearchFrame(pending);
                         if (frame.key != null && failedStates.contains(frame.key)) {
                             memoHits++;
@@ -1060,14 +1099,14 @@ public final class PureRecipePlanner {
                             frames.push(frame);
                         }
                     }
-                    if (frames.isEmpty()) return false;
+                    if (frames.isEmpty()) return null;
                     SearchFrame frame = frames.peek();
                     checkPreferredBudget();
                     frame.rollback();
                     indexPending(frame.rest);
                     checkPreferredBudget();
                     pending = frame.next(roots);
-                    if (provenShortage != null) return false;
+                    if (provenShortage != null) return null;
                     checkPreferredBudget();
                     if (pending == null) {
                         if (frame.key != null && frame.preferredCutMark == preferredCuts
@@ -1088,7 +1127,7 @@ public final class PureRecipePlanner {
                             }
                             if (missing != null) {
                                 recordProvenShortage(missing);
-                                return false;
+                                return null;
                             }
                         }
                     }
@@ -1103,6 +1142,73 @@ public final class PureRecipePlanner {
                     pending = null;
                 }
             }
+        }
+
+        /**
+         * 大量回溯时，先按候选的生产顺序试一次固定路线。只借用配方 ID 和批数；
+         * 每个端口都由独立的正式搜索重新取料、记账和归还催化剂，不接受展示图中的分配。
+         */
+        @Nullable
+        private Search tryQuotedRoute(List<IngredientRef> roots) {
+            int allowance = Math.min(limits.diagnosticMaxOperations(), (maxSearchStates - expandedStates) / 4);
+            if (allowance <= roots.size() || roots.stream().anyMatch(root -> !simpleRouteInput(root))) return null;
+            Search trial = new Search(graph, initialStock, maxSteps, allowance, 0, deadlineNanos, nanoTime,
+                    activeRootOutputs, forcedRecipes, preferences, limits, false, false, false);
+            trial.fixedSchedule = true;
+            trial.sourceBudget = new FrozenMaterialBudget(sourceBudget);
+            try {
+                var builder = new PartialPlanBuilder(graph, initialStock, maxSteps, activeRootOutputs,
+                        trial::chargeSlotWork, forcedRecipes, preferences, limits, trial.sourceBudget, false);
+                var candidate = builder.build(roots);
+                if (!candidate.missing().isEmpty() || candidate.steps().isEmpty()
+                        || candidate.steps().size() > maxSteps) return null;
+                trial.sourceBudget.rollback(0);
+                var schedule = trial.fixedTasks(candidate.steps(), roots);
+                return schedule == null ? null : trial.solve(schedule, roots);
+            } catch (SearchLimitException exhausted) {
+                return null;
+            } finally {
+                expandedStates += Math.min(allowance, trial.expandedStates);
+                backtracks += trial.backtracks;
+            }
+        }
+
+        private static boolean simpleRouteInput(IngredientRef input) {
+            return input.slotBinding() == null && input.transition() == null
+                    && (input.role() == DemandRole.CONSUMED || input.role() == DemandRole.CATALYST);
+        }
+
+        @Nullable
+        private PersistentTaskQueue<Task> fixedTasks(List<PlannedStep> order, List<IngredientRef> roots) {
+            List<Task> tasks = new ArrayList<>();
+            for (var step : order) {
+                chargeSlotWork();
+                var recipe = graph.recipesById().get(step.recipeId());
+                if (recipe == null || recipe.dynamicIdentityTargetable() || recipe.outputNbtCopy() != null
+                        || recipe.guaranteedOutputs().size() != 1 || recipe.hasFluidOutputs()
+                        || recipe.output().runtimeNbt() || recipe.output().constrainedNbt()
+                        || activeRootOutputs.contains(recipe.output()) || preferences.excludes(step.recipeId())
+                        || preferences.isNoRecipe(recipe.output()) || step.batches() <= 0
+                        || step.demandedOutput() != null && !step.demandedOutput().equals(recipe.output())) return null;
+                var forced = ForcedRecipeGraphProjector.forcedRecipeFor(recipe.output(), forcedRecipes);
+                if (forced != null && !forced.equals(step.recipeId())) return null;
+                int node = nextFlowNode++;
+                var inputs = normalizedInputs(recipe);
+                for (int port = 0; port < inputs.size(); port++) {
+                    chargeSlotWork();
+                    var input = inputs.get(port);
+                    if (!simpleRouteInput(input) || input.role() != DemandRole.CATALYST
+                            && input.count() > Long.MAX_VALUE / step.batches()) return null;
+                    tasks.add(new DemandTask(input.withCount(scaledInputCount(input, step.batches())),
+                            node, port, false, false));
+                }
+                tasks.add(new CompleteRecipeTask(recipe.output(), recipe.outputCount(), 0L,
+                        recipe.recipeId(), step.batches(), recipe.output(), node, recipe, null));
+            }
+            for (int port = 0; port < roots.size(); port++) {
+                tasks.add(new DemandTask(roots.get(port), -1, port, false, false));
+            }
+            return PersistentTaskQueue.from(tasks);
         }
 
         private void recordProvenShortage(IngredientRef missing) {
@@ -1364,6 +1470,7 @@ public final class PureRecipePlanner {
                     }
                     phase = DemandPhase.PRODUCTION;
                 }
+                if (fixedSchedule) return null;
                 if (!ingredient.recursive()) return deferForCoProduct(demand);
                 if (wantedAlternatives == null) {
                     if (ingredient.mixedModes()) {
@@ -1566,7 +1673,8 @@ public final class PureRecipePlanner {
                 if (quotedAlternatives.isEmpty()) return null;
                 List<MaterialRef> physical = matchingStock(ingredient).toList();
                 int quoteCount = quotedAlternatives.size();
-                while (quoteCursor / quoteCount < 2) {
+                // 没有匹配实物时，动用留料与不动用留料会重复搜索完全相同的子树。
+                while (quoteCursor / quoteCount < (physical.isEmpty() ? 1 : 2)) {
                     chargeSearchState();
                     boolean useReservedStock = quoteCursor / quoteCount != 0;
                     int first = quoteCursor++ % quoteCount;
@@ -2808,6 +2916,7 @@ public final class PureRecipePlanner {
         }
 
         private int materialProducerDepth(MaterialRef material, Set<MaterialRef> visiting) {
+            if (sourceBudget != null && sourceBudget.count(material, 1L) > 0L) return 0;
             Integer cached = producerDepthCache.get(material);
             if (cached != null) return cached;
             if (stock.getOrDefault(material, 0L) > 0L) return 0;
@@ -3015,6 +3124,10 @@ public final class PureRecipePlanner {
         }
 
         private double inputStockCoverage(RecipeNode candidate, @Nullable Map<IngredientRef, Long> counts) {
+            if (sourceBudget != null) {
+                return quotedCoverage(graph, candidate, normalizedInputs(candidate), 1L,
+                        this::stockAcross, sourceBudget, this::checkBudget);
+            }
             long required = 0L;
             long covered = 0L;
             for (IngredientRef input : normalizedInputs(candidate)) {
@@ -3552,9 +3665,9 @@ public final class PureRecipePlanner {
         private final int maxSteps;
         private final List<PlannedStep> steps = new ArrayList<>();
         private final List<List<PreviewDemand>> inputs = new ArrayList<>();
-        private final List<PreviewDemand> rootDemands = new ArrayList<>();
+        private final List<List<PreviewDemand>> rootDemands = new ArrayList<>();
         private List<IngredientRef> roots = List.of();
-        private int finishedRoots;
+        private int openSteps;
         private boolean usedRestockBoundary;
         private final List<? extends String> restockMaterials = List.copyOf(RSIntegrationConfig.SERVER_SPEC.isLoaded()
                 ? RSIntegrationConfig.RESTOCK_BOUNDARIES.get() : RSIntegrationConfig.RESTOCK_BOUNDARIES.getDefault());
@@ -3572,6 +3685,10 @@ public final class PureRecipePlanner {
         private final PurePlannerLimits limits;
         private final Map<MissingKey, IngredientRef> missing = new LinkedHashMap<>();
         @Nullable private final FrozenMaterialBudget sourceBudget;
+        private final boolean quotedDraft;
+        // 只在缺料诊断中共享生产者。正式搜索的候选调度仍按原来的逐步顺序生成。
+        @Nullable private PreviewBatches shared;
+        private boolean mergedSteps;
 
         private PartialPlanBuilder(ImmutableRecipeGraph graph,
                                    Map<MaterialRef, Long> available,
@@ -3579,10 +3696,11 @@ public final class PureRecipePlanner {
                                    Runnable budgetCheck,
                                    Map<ResourceLocation, ResourceLocation> forcedRecipes,
                                    PlanningPreferences preferences, PurePlannerLimits limits,
-                                   @Nullable FrozenMaterialBudget sourceBudget) {
+                                   @Nullable FrozenMaterialBudget sourceBudget, boolean quotedDraft) {
             this.graph = graph;
             this.baseStock = available;
             this.sourceBudget = sourceBudget;
+            this.quotedDraft = quotedDraft;
             this.limits = limits;
             this.maxSteps = Math.max(1, maxSteps);
             visiting.addAll(activeRootOutputs);
@@ -3641,23 +3759,49 @@ public final class PureRecipePlanner {
             return combined;
         }
 
+        private PartialTrace buildPreview(List<IngredientRef> roots) {
+            if (!quotedDraft) shared = new PreviewBatches();
+            return build(roots);
+        }
+
         private PartialTrace build(List<IngredientRef> roots) {
             this.roots = roots;
+            // 缺料树只读。先用同一份实物和报价额度匹配各根，避免先展开的深分支耗尽
+            // 诊断预算后，后续本可直接供给的根也退化为未知来源。
             for (IngredientRef root : roots) {
-                budgetCheck.run();
                 List<PreviewDemand> branch = new ArrayList<>();
-                expand(root, branch, null);
-                rootDemands.addAll(branch);
-                finishedRoots++;
+                rootDemands.add(branch);
+                if (sourceBudget != null && roots.size() > 1 && root.role() != DemandRole.CATALYST
+                        && sourceBudget.hasCandidate(root)) {
+                    budgetCheck.run();
+                    long remaining = consumeAvailable(root, branch);
+                    consumeQuoted(root, remaining, branch);
+                }
+            }
+            for (int i = 0; i < roots.size(); i++) {
+                budgetCheck.run();
+                var root = roots.get(i);
+                var branch = rootDemands.get(i);
+                long remaining = root.count();
+                for (var part : branch) remaining -= part.quantity();
+                if (remaining > 0L) expand(root.withCount(remaining), branch, null);
             }
             return new PartialTrace(List.copyOf(steps), List.copyOf(missing.values()),
-                    new PreviewTrace(inputs, rootDemands, roots));
+                    new PreviewTrace(inputs, rootDemands.stream().flatMap(List::stream).toList(), roots));
         }
 
         private PartialTrace snapshot() {
-            List<PreviewDemand> boundaries = new ArrayList<>(rootDemands);
-            for (int i = finishedRoots; i < roots.size(); i++) {
-                recordBoundary(roots.get(i), roots.get(i).count(), boundaries);
+            List<PreviewDemand> boundaries = new ArrayList<>();
+            for (int i = 0; i < roots.size(); i++) {
+                var root = roots.get(i);
+                long remaining = root.count();
+                if (i < rootDemands.size()) {
+                    for (var part : rootDemands.get(i)) {
+                        boundaries.add(part);
+                        remaining -= part.quantity();
+                    }
+                }
+                if (remaining > 0L) recordPending(root, remaining, boundaries);
             }
             return new PartialTrace(List.copyOf(steps), List.copyOf(missing.values()),
                     new PreviewTrace(inputs, boundaries, List.of()));
@@ -3669,6 +3813,7 @@ public final class PureRecipePlanner {
             for (var material : sourceBudget.matching(ingredient, items, budgetCheck)) {
                 budgetCheck.run();
                 for (Share share : sourceBudget.take(material, remaining)) {
+                    if (shared != null) shared.revision++;
                     demands.add(new PreviewDemand(material, share.count(), ingredient.role(), -1, false, share.source()));
                     remaining -= share.count();
                 }
@@ -3680,9 +3825,23 @@ public final class PureRecipePlanner {
         private boolean expand(IngredientRef ingredient, List<PreviewDemand> demands, @Nullable RecipeNode consumer) {
             budgetCheck.run();
             long remaining = consumeAvailable(ingredient, demands);
+            if (shared != null && remaining < ingredient.count() && ingredient.role() != DemandRole.CATALYST) {
+                shared.revision++;
+            }
             remaining = consumeQuoted(ingredient, remaining, demands);
             if (remaining == 0L) return true;
-            if (steps.size() >= maxSteps || visiting.size() >= limits.auxiliaryMaxDepth()) {
+            // 只读草稿保留可询价的精确缺口，避免把余额耗尽的原料继续拆成反向转换链。
+            if (quotedDraft && ingredient.role() == DemandRole.CONSUMED && ingredient.transition() == null
+                    && ingredient.alternatives().size() == 1 && sourceBudget != null) {
+                var material = ingredient.alternatives().get(0);
+                if (ForcedRecipeGraphProjector.forcedRecipeFor(material, forcedRecipes) == null
+                        && preferences.preferredRecipe(material) == null && sourceBudget.lacksBalance(material, remaining)) {
+                    recordBoundary(ingredient, remaining, demands);
+                    return false;
+                }
+            }
+            if (steps.size() + openSteps >= maxSteps || visiting.size() >= limits.auxiliaryMaxDepth()) {
+                if (shared != null) shared.revision++;
                 noteMissing(ingredient, remaining);
                 recordBoundary(ingredient, remaining, demands);
                 return false;
@@ -3705,6 +3864,18 @@ public final class PureRecipePlanner {
                         && isNonProductiveFamilyRecipe(
                         recipe, ingredient.alternatives(), batches)) continue;
 
+                int revision = shared == null ? -1 : shared.revision;
+                boolean shareable = shared != null && shared.supports(ingredient, choice, remaining);
+                if (shareable) {
+                    var existing = shared.byRecipe.get(recipe.recipeId());
+                    if (existing != null && existing.recipe() == recipe && existing.revision() == revision
+                            && shared.increase(existing, batches)) {
+                        demands.add(new PreviewDemand(choice.output(), remaining, ingredient.role(), existing.index()));
+                        mergedSteps = true;
+                        return existing.covered();
+                    }
+                }
+
                 List<IngredientRef> scaledInputs = new ArrayList<>();
                 boolean valid = true;
                 for (IngredientRef input : normalizedInputs(recipe)) {
@@ -3718,22 +3889,38 @@ public final class PureRecipePlanner {
                 if (!valid) continue;
 
                 visiting.add(choice.output());
+                openSteps++;
                 boolean covered = true;
                 List<PreviewDemand> children = new ArrayList<>();
+                int port = 0;
+                int start = 0;
                 try {
-                    for (IngredientRef input : scaledInputs) {
-                        if (!expand(input, children, recipe)) covered = false;
+                    for (; port < scaledInputs.size(); port++) {
+                        start = children.size();
+                        if (!expand(scaledInputs.get(port), children, recipe)) covered = false;
                     }
+                } catch (TimeLimitException | DiagnosticLimitException limit) {
+                    // 沿调用栈补齐父子引用。当前端口可能已有实物、报价或下层生产份额，
+                    // 只给剩余数量和未访问的端口打上待展开标记，不再搜索或生成余料。
+                    var interrupted = scaledInputs.get(port);
+                    long pending = interrupted.count();
+                    for (int i = start; i < children.size(); i++) pending -= children.get(i).quantity();
+                    if (pending > 0L) recordPending(interrupted, pending, children);
+                    for (int i = port + 1; i < scaledInputs.size(); i++) {
+                        var next = scaledInputs.get(i);
+                        recordPending(next, next.count(), children);
+                    }
+                    appendStep(choice, batches, remaining, ingredient.role(), children, demands);
+                    throw limit;
                 } finally {
+                    openSteps--;
                     visiting.remove(choice.output());
+                    if (shared != null) shared.blockedAncestors.remove(choice.output());
                 }
-                int producer = steps.size();
-                demands.add(new PreviewDemand(choice.output(), remaining, ingredient.role(), producer));
-                inputs.add(List.copyOf(children));
-                steps.add(new PlannedStep(recipe.recipeId(), batches,
-                        ("smithing".equals(recipe.modTypeId()) || recipe.output().constrainedNbt())
-                                && !recipe.output().nbt().isEmpty()
-                                ? recipe.output() : recipe.executionOutput()));
+                int producer = appendStep(choice, batches, remaining, ingredient.role(), children, demands);
+                if (shareable && revision == shared.revision) {
+                    shared.remember(producer, recipe, children, covered);
+                }
                 for (var output : recipe.guaranteedOutputs().entrySet()) {
                     long surplus = output.getValue() > Long.MAX_VALUE / batches
                             ? Long.MAX_VALUE : output.getValue() * batches;
@@ -3745,9 +3932,126 @@ public final class PureRecipePlanner {
                 return covered;
             }
 
+            if (shared != null) {
+                for (var material : ingredient.alternatives()) {
+                    if (visiting.contains(material)) shared.blockedAncestors.add(material);
+                }
+            }
             noteMissing(ingredient, remaining);
             recordBoundary(ingredient, remaining, demands);
             return false;
+        }
+
+        private record SharedStep(int index, RecipeNode recipe, int revision, int depth, boolean covered) {}
+
+        /**
+         * 只合并可按批次线性增加的缺料分支。库存、余料或报价变化后，旧分支不再参与合并。
+         * 每条消耗边必须直接指向另一个可合并的生产者或缺口；催化剂沿用原有份额。
+         */
+        private final class PreviewBatches {
+            private int revision;
+            private final Map<ResourceLocation, SharedStep> byRecipe = new HashMap<>();
+            private final Map<Integer, SharedStep> byIndex = new HashMap<>();
+            // 若当前缺口是由祖先防环产生的，只能连同该祖先一起复用。
+            private final Set<MaterialRef> blockedAncestors = new HashSet<>();
+
+            private boolean supports(IngredientRef demand, PartialChoice choice, long quantity) {
+                var recipe = choice.recipe();
+                return DeterministicRecipePlanner.supported(demand) && choice.output().isItem()
+                        && recipe.output().equals(choice.output()) && quantity % recipe.outputCount() == 0
+                        && !recipe.dynamicIdentityTargetable() && recipe.outputNbtCopy() == null
+                        && recipe.guaranteedOutputs().size() == 1 && !recipe.hasFluidOutputs()
+                        && recipe.magicCosts().isEmpty();
+            }
+
+            private void remember(int index, RecipeNode recipe, List<PreviewDemand> children, boolean covered) {
+                var ports = normalizedInputs(recipe);
+                if (ports.size() != children.size()) return;
+                int depth = 1;
+                for (int i = 0; i < ports.size(); i++) {
+                    var port = ports.get(i);
+                    var child = children.get(i);
+                    if (!Search.simpleRouteInput(port) || port.alternatives().size() != 1
+                            || child.role() != port.role() || child.extensionId() != null || child.pending()) return;
+                    if (port.role() == DemandRole.CATALYST) continue;
+                    if (port.count() > Long.MAX_VALUE / steps.get(index).batches()) return;
+                    if (child.shortage()) continue;
+                    var producer = byIndex.get(child.producer());
+                    if (producer == null || producer.revision() != revision) return;
+                    depth = Math.max(depth, producer.depth() + 1);
+                }
+                var step = new SharedStep(index, recipe, revision, depth, covered);
+                if (blockedAncestors.isEmpty()) byRecipe.put(recipe.recipeId(), step);
+                byIndex.put(index, step);
+            }
+
+            private boolean increase(SharedStep target, long extra) {
+                if (target.depth() >= limits.auxiliaryMaxDepth() - visiting.size()) return false;
+                // 生产者编号严格小于消费者。逆序归集后，菱形分支下的公共生产者只计算一次。
+                // 所有预算检查和溢出检查先于写入，保证中断快照不会只增加一半用料。
+                var pending = new TreeMap<Integer, Long>();
+                var increments = new LinkedHashMap<Integer, Long>();
+                pending.put(target.index(), extra);
+                while (!pending.isEmpty()) {
+                    budgetCheck.run();
+                    var entry = pending.pollLastEntry();
+                    int index = entry.getKey();
+                    long added = entry.getValue();
+                    var recipe = byIndex.get(index).recipe();
+                    var step = steps.get(index);
+                    if (visiting.contains(recipe.output())
+                            || added > Long.MAX_VALUE / recipe.outputCount() - step.batches()) return false;
+                    increments.put(index, added);
+                    var ports = normalizedInputs(recipe);
+                    var children = inputs.get(index);
+                    for (int i = 0; i < ports.size(); i++) {
+                        budgetCheck.run();
+                        var port = ports.get(i);
+                        if (port.role() == DemandRole.CATALYST) continue;
+                        var child = children.get(i);
+                        if (visiting.contains(child.material())
+                                || port.count() > Long.MAX_VALUE / (step.batches() + added)) return false;
+                        if (child.shortage()) continue;
+                        int producer = child.producer();
+                        long output = byIndex.get(producer).recipe().outputCount();
+                        long quantity = port.count() * added;
+                        if (quantity % output != 0) return false;
+                        long previous = pending.getOrDefault(producer, 0L);
+                        if (quantity / output > Long.MAX_VALUE - previous) return false;
+                        pending.put(producer, previous + quantity / output);
+                    }
+                }
+                increments.forEach((index, added) -> {
+                    var step = steps.get(index);
+                    var ports = normalizedInputs(byIndex.get(index).recipe());
+                    var children = new ArrayList<>(inputs.get(index));
+                    for (int i = 0; i < ports.size(); i++) {
+                        var port = ports.get(i);
+                        if (port.role() == DemandRole.CATALYST) continue;
+                        var child = children.get(i);
+                        long quantity = port.count() * added;
+                        if (child.shortage()) noteMissing(port, quantity);
+                        children.set(i, new PreviewDemand(child.material(), child.quantity() + quantity,
+                                child.role(), child.producer(), child.shortage()));
+                    }
+                    inputs.set(index, List.copyOf(children));
+                    steps.set(index, new PlannedStep(step.recipeId(), step.batches() + added, step.demandedOutput()));
+                });
+                return true;
+            }
+        }
+
+        private int appendStep(PartialChoice choice, long batches, long quantity, DemandRole role,
+                               List<PreviewDemand> children, List<PreviewDemand> demands) {
+            int producer = steps.size();
+            var recipe = choice.recipe();
+            demands.add(new PreviewDemand(choice.output(), quantity, role, producer));
+            inputs.add(List.copyOf(children));
+            steps.add(new PlannedStep(recipe.recipeId(), batches,
+                    ("smithing".equals(recipe.modTypeId()) || recipe.output().constrainedNbt())
+                            && !recipe.output().nbt().isEmpty()
+                            ? recipe.output() : recipe.executionOutput()));
+            return producer;
         }
 
         private boolean isRestockDemand(IngredientRef demand) {
@@ -3765,7 +4069,7 @@ public final class PureRecipePlanner {
             usedRestockBoundary = true;
             for (PartialChoice choice : choices) {
                 budgetCheck.run();
-                if (steps.size() >= maxSteps) break;
+                if (steps.size() + openSteps >= maxSteps) break;
                 var recipe = choice.recipe();
                 if (visiting.contains(choice.output()) || !recipe.output().equals(choice.output())
                         || RecoveryRoutePolicy.classify(recipe) == RecoveryRoutePolicy.EQUIPMENT_RECOVERY
@@ -3786,6 +4090,7 @@ public final class PureRecipePlanner {
                 long batches = Math.min(Search.batchesFor(remaining, recipe.outputCount()), available / input.count());
                 if (batches == 0L || batches > Long.MAX_VALUE / recipe.outputCount()) continue;
                 var children = new ArrayList<PreviewDemand>();
+                if (shared != null) shared.revision++;
                 consumeAvailable(input.withCount(batches * input.count()), children);
                 int producer = steps.size();
                 steps.add(new PlannedStep(recipe.recipeId(), batches, recipe.executionOutput()));
@@ -3804,6 +4109,11 @@ public final class PureRecipePlanner {
 
         private static void recordBoundary(IngredientRef ingredient, long remaining, List<PreviewDemand> demands) {
             demands.add(new PreviewDemand(ingredient.alternatives().get(0), remaining, ingredient.role(), -1, true));
+        }
+
+        private static void recordPending(IngredientRef ingredient, long remaining, List<PreviewDemand> demands) {
+            demands.add(new PreviewDemand(ingredient.alternatives().get(0), remaining, ingredient.role(),
+                    -1, false, null, true));
         }
 
         private long consumeAvailable(IngredientRef ingredient, List<PreviewDemand> demands) {
@@ -3897,6 +4207,7 @@ public final class PureRecipePlanner {
             long previous = stock.getOrDefault(material, 0L);
             long added = Math.min(count, Long.MAX_VALUE - previous);
             if (added <= 0L) return;
+            if (shared != null) shared.revision++;
             stock.put(material, previous + added);
             lots.computeIfAbsent(material, ignored -> new ArrayDeque<>()).addLast(new PreviewLot(producer, added));
             stockByItem.computeIfAbsent(material.itemId(), ignored -> new LinkedHashSet<>())
@@ -3927,6 +4238,14 @@ public final class PureRecipePlanner {
                     if (zeroGainCycles.computeIfAbsent(recipe,
                             this::isZeroGainVisitingCycle)) continue;
                     choices.add(new PartialChoice(alternative, recipe));
+                }
+            }
+            if (shared != null && choices.isEmpty()) {
+                for (var entry : zeroGainCycles.entrySet()) {
+                    if (!entry.getValue()) continue;
+                    for (var input : cycleRelation(entry.getKey(), visiting).ancestorInputs()) {
+                        shared.blockedAncestors.add(input.material());
+                    }
                 }
             }
             if (choices.size() < 2) return choices;
@@ -4006,6 +4325,13 @@ public final class PureRecipePlanner {
         private double inputStockCoverage(RecipeNode recipe, long remaining) {
             budgetCheck.run();
             long batches = Search.batchesFor(remaining, recipe.outputCount());
+            if (sourceBudget != null) {
+                return quotedCoverage(graph, recipe, normalizedInputs(recipe), batches, input -> {
+                    long count = 0L;
+                    for (var alternative : input.alternatives()) count = saturatedAdd(count, currentCount(alternative));
+                    return count;
+                }, sourceBudget, budgetCheck);
+            }
             double required = 0D;
             double available = 0D;
             for (IngredientRef input : normalizedInputs(recipe)) {
@@ -4121,7 +4447,12 @@ public final class PureRecipePlanner {
 
     /** 只描述诊断展开，不证明执行分配；负序号表示未记录生产者。 */
     public record PreviewDemand(MaterialRef material, long quantity, DemandRole role, int producer, boolean shortage,
-                                @Nullable ResourceLocation extensionId) {
+                                @Nullable ResourceLocation extensionId, boolean pending) {
+        public PreviewDemand(MaterialRef material, long quantity, DemandRole role, int producer, boolean shortage,
+                             @Nullable ResourceLocation extensionId) {
+            this(material, quantity, role, producer, shortage, extensionId, false);
+        }
+
         public PreviewDemand(MaterialRef material, long quantity, DemandRole role, int producer, boolean shortage) {
             this(material, quantity, role, producer, shortage, null);
         }
