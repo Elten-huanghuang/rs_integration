@@ -60,12 +60,13 @@ public final class BatchedTerminalGraphComposer {
         long nextAllocation = allocations.stream().mapToLong(allocation -> allocation.id().value()).max().orElse(-1L) + 1;
         var previousByMachine = new HashMap<MachineLocation, NodeId>();
         for (var batch : batches) {
-            long[] requested = batch.inputs();
-            if (requested.length != supplies.size()) throw new IllegalArgumentException("终端材料槽数不一致");
+            long[] requested = batch.inputs;
+            if (batch.totalSlots() != supplies.size()) throw new IllegalArgumentException("终端材料槽数不一致");
             var roots = new ArrayList<RootDemand>();
             for (int slot = 0; slot < requested.length; slot++) {
-                var supply = supplies.get(slot);
-                var frozenSlot = batch.target() == null || requested[slot] == 0 ? null : new ArrayList<RootAllocation>();
+                if (requested[slot] == 0L) continue;
+                var supply = supplies.get(batch.sourceSlot(slot));
+                var frozenSlot = batch.target() == null ? null : new ArrayList<RootAllocation>();
                 for (long needed = requested[slot]; needed > 0;) {
                     RootAllocation stock = supply.pollFirst();
                     if (stock == null) throw new IllegalArgumentException("物理批次材料不足");
@@ -115,13 +116,35 @@ public final class BatchedTerminalGraphComposer {
         return graph;
     }
 
-    public record Batch(int operations, long[] inputs, @Nullable CraftNode.MachineTarget target) {
+    /** 可仅保存本炉使用的源端口；未列出的端口投入为零，供料图本身无需重排。 */
+    public record Batch(int operations, int totalSlots, @Nullable int[] sourceSlots,
+                        long[] inputs, @Nullable CraftNode.MachineTarget target) {
+        public Batch(int operations, long[] inputs, @Nullable CraftNode.MachineTarget target) {
+            this(operations, inputs.length, null, inputs, target);
+        }
+
         public Batch {
-            if (operations <= 0 || Arrays.stream(inputs).anyMatch(count -> count < 0)) {
+            inputs = inputs.clone();
+            if (operations <= 0 || totalSlots < 0 || Arrays.stream(inputs).anyMatch(count -> count < 0)) {
                 throw new IllegalArgumentException("无效的物理批次");
             }
-            inputs = inputs.clone();
+            if (sourceSlots == null) {
+                if (inputs.length != totalSlots) throw new IllegalArgumentException("终端材料槽数不一致");
+            } else {
+                sourceSlots = sourceSlots.clone();
+                if (sourceSlots.length != inputs.length) throw new IllegalArgumentException("终端材料槽数不一致");
+                int previous = -1;
+                for (int slot : sourceSlots) {
+                    if (slot <= previous || slot >= totalSlots) throw new IllegalArgumentException("无效的物理批次端口");
+                    previous = slot;
+                }
+            }
         }
+
+        private int sourceSlot(int index) { return sourceSlots == null ? index : sourceSlots[index]; }
+
+        @Override @Nullable
+        public int[] sourceSlots() { return sourceSlots == null ? null : sourceSlots.clone(); }
 
         @Override
         public long[] inputs() { return inputs.clone(); }

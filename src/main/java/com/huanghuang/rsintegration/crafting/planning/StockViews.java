@@ -23,6 +23,7 @@ import java.util.Set;
  * 规划库存视图：避免对 10 万级库存反复全表复制与重哈希，同时保持 100% 标准 Map 语义和不可变隔离。
  */
 public final class StockViews {
+    static final int SMALL_STOCK_LIMIT = 512;
     private static final long REMOVED = -1L;
 
     private StockViews() {}
@@ -152,6 +153,22 @@ public final class StockViews {
             return index.getOrDefault(itemId, List.of());
         }
 
+        /** 同一时刻冻结的键与数量配对。按底表的同一遍历顺序比较，既不查第二次哈希也不包装每个 Entry。 */
+        boolean hasSameOrderedEntries(IndexedStockMap other) {
+            if (this == other) return true;
+            if (delegate.size() != other.delegate.size()) return false;
+            var leftKeys = delegate.keySet().iterator();
+            var rightKeys = other.delegate.keySet().iterator();
+            var leftAmounts = delegate.values().iterator();
+            var rightAmounts = other.delegate.values().iterator();
+            while (leftKeys.hasNext()) {
+                if (!leftKeys.next().equals(rightKeys.next()) || !leftAmounts.next().equals(rightAmounts.next())) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
         Map<MaterialRef, Integer> orderPositions() {
             Map<MaterialRef, Integer> positions = orderPositions;
             if (positions == null) {
@@ -214,7 +231,7 @@ public final class StockViews {
         static Map<MaterialRef, Long> of(Map<MaterialRef, Long> base, Map<MaterialRef, Long> edits) {
             if (edits.isEmpty()) {
                 if (base instanceof FrozenStockMap) return base;
-                if (StockViews.estimatedSize(base) <= 512) return copyPositive(base);
+                if (StockViews.estimatedSize(base) <= SMALL_STOCK_LIMIT) return copyPositive(base);
                 return new DeltaStockMap(base, Map.of(), 0, Map.of());
             }
             Map<MaterialRef, Long> clean = new HashMap<>(Math.max(4, edits.size() * 4 / 3 + 1));
@@ -237,7 +254,7 @@ public final class StockViews {
             }
             if (clean.isEmpty()) {
                 if (base instanceof FrozenStockMap) return base;
-                if (StockViews.estimatedSize(base) <= 512) return copyPositive(base);
+                if (StockViews.estimatedSize(base) <= SMALL_STOCK_LIMIT) return copyPositive(base);
                 return new DeltaStockMap(base, Map.of(), 0, Map.of());
             }
             return new DeltaStockMap(base, Collections.unmodifiableMap(clean), diff, positiveByItem);
