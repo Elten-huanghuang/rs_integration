@@ -24,6 +24,7 @@ import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.ai.attributes.DefaultAttributes;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.entity.player.Inventory;
@@ -128,7 +129,9 @@ public final class GooseService {
     }
 
     public static boolean isCollectibleType(@Nullable EntityType<?> type, @Nullable ResourceLocation id) {
-        if (type == null || id == null || type == EntityType.PLAYER) return false;
+        if (type == null || id == null || type == EntityType.PLAYER || type == EntityType.ARMOR_STAND) return false;
+        // 生成分类不能证明实体是生物。先核对原版和 Forge 的生物属性注册，再允许标签补录杂项生物。
+        if (!DefaultAttributes.hasSupplier(type)) return false;
         if (tagsLoaded) {
             if (type.is(GOOSE_EXCLUDED)) return false;
             return type.is(GOOSE_COLLECTIBLE) || type.getCategory() != MobCategory.MISC;

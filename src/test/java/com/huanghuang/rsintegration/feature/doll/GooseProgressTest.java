@@ -21,6 +21,11 @@ import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.MobCategory;
+import net.minecraft.world.entity.ai.attributes.Attribute;
+import net.minecraft.world.entity.ai.attributes.DefaultAttributes;
+import net.minecraft.world.entity.ai.attributes.RangedAttribute;
 import net.minecraft.world.entity.player.Abilities;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ClickAction;
@@ -38,8 +43,12 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraftforge.common.ForgeMod;
+import net.minecraftforge.event.TagsUpdatedEvent;
 import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.ForgeRegistry;
+import net.minecraftforge.registries.IForgeRegistry;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import top.theillusivec4.curios.common.inventory.CurioSlot;
 
@@ -53,6 +62,70 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class GooseProgressTest extends BootstrapTest {
+    @BeforeAll
+    @SuppressWarnings("unchecked")
+    static void loadVanillaLivingAttributes() {
+        // 纯单测没有 Forge 注册事件，初始化原版生物属性表时临时补齐 Forge 的基础属性。
+        var missing = List.of(ForgeMod.SWIM_SPEED, ForgeMod.NAMETAG_DISTANCE, ForgeMod.ENTITY_GRAVITY,
+                ForgeMod.STEP_HEIGHT_ADDITION, ForgeMod.BLOCK_REACH, ForgeMod.ENTITY_REACH)
+                .stream().filter(ref -> !ref.isPresent()).toList();
+        IForgeRegistry<Attribute> registry = mock(IForgeRegistry.class);
+        try {
+            for (var ref : missing) {
+                when(registry.containsKey(ref.getId())).thenReturn(true);
+                when(registry.getValue(ref.getId())).thenReturn(new RangedAttribute(ref.getId().toString(), 1, 0, 1024));
+                RsiTestKit.call(ref, "updateReference", registry);
+            }
+            assertTrue(DefaultAttributes.hasSupplier(EntityType.COW));
+        } finally {
+            for (var ref : missing) RsiTestKit.call(ref, "updateReference", ForgeRegistries.ATTRIBUTES);
+        }
+    }
+
+    @Test
+    void monsterCategoryAndInclusionTagCannotTurnEffectsIntoMobs() {
+        EntityType<?> effect = mock(EntityType.class);
+        var id = ResourceLocation.fromNamespaceAndPath("example", "spell_effect");
+        when(effect.getCategory()).thenReturn(MobCategory.MONSTER);
+        when(effect.is(GooseService.GOOSE_COLLECTIBLE)).thenReturn(true);
+        try {
+            assertFalse(GooseService.isCollectibleType(effect, id));
+            when(effect.getCategory()).thenReturn(MobCategory.MISC);
+            GooseService.tagsUpdated(mock(TagsUpdatedEvent.class));
+            assertFalse(GooseService.isCollectibleType(effect, id));
+            assertTrue(GooseService.isCollectibleType(EntityType.COW, EntityType.getKey(EntityType.COW)));
+        } finally {
+            GooseService.clear();
+        }
+    }
+
+    @Test
+    void bookAndModelsKeepMobsAndExcludeNonLivingEntitiesWithoutErasingOldProgress() {
+        try {
+            GooseService.refreshTypes();
+            var available = GooseService.availableTypes();
+            for (var type : List.of(EntityType.COW, EntityType.ENDER_DRAGON, EntityType.VILLAGER,
+                    EntityType.WANDERING_TRADER, EntityType.IRON_GOLEM, EntityType.SNOW_GOLEM, EntityType.COD)) {
+                var id = EntityType.getKey(type);
+                assertTrue(available.contains(id), id::toString);
+                assertTrue(MobModelDollItem.isSupported(id), id::toString);
+            }
+            for (var type : List.of(EntityType.PLAYER, EntityType.ARMOR_STAND, EntityType.ARROW, EntityType.ITEM,
+                    EntityType.BOAT, EntityType.AREA_EFFECT_CLOUD, EntityType.GIANT, EntityType.ILLUSIONER)) {
+                var id = EntityType.getKey(type);
+                assertFalse(available.contains(id), id::toString);
+                assertFalse(MobModelDollItem.isSupported(id), id::toString);
+            }
+            var legacy = EntityType.getKey(EntityType.ARROW);
+            var progress = new GooseProgress(new CompoundTag());
+            progress.add(legacy);
+            assertFalse(GooseBook.snapshot(available, progress).counts().containsKey(legacy));
+            assertTrue(progress.ids().contains(legacy));
+        } finally {
+            GooseService.clear();
+        }
+    }
+
     @Test
     void reactionMessagesPreserveTheirWireFormat() {
         BlockPos pos = new BlockPos(-12, 64, 27);
@@ -375,6 +448,12 @@ class GooseProgressTest extends BootstrapTest {
             animations.verify(() -> GooseRegistry.reactWorn(player, chicken), times(3));
             player.tickCount++;
             abilities.instabuild = false;
+            var arrow = EntityType.getKey(EntityType.ARROW);
+            MobModelDollData.setEntityId(stack, arrow);
+            assertEquals(GooseService.FeedResult.REJECTED, GooseService.feed(player, stack));
+            assertNull(MobModelDollItem.entityId(stack));
+            assertEquals(arrow, MobModelDollItem.rawEntityId(stack));
+            assertEquals(1, stack.getCount());
             MobModelDollData.setEntityId(stack, ResourceLocation.fromNamespaceAndPath("missing", "removed"));
             assertEquals(InteractionResult.PASS, item.use(env.level(), player, InteractionHand.MAIN_HAND).getResult());
             assertEquals(1, stack.getCount());

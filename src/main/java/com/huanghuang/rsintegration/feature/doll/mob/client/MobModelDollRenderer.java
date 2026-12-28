@@ -509,7 +509,8 @@ public final class MobModelDollRenderer extends BlockEntityWithoutLevelRenderer 
         }
         try {
             Entity entity = type.create(level);
-            if (entity == null) {
+            // 即使模组错误地给特效注册了生物属性，也不把它交给实体渲染器。
+            if (!(entity instanceof LivingEntity)) {
                 logFailure(id, null);
                 return null;
             }
