@@ -9,6 +9,7 @@ import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.config.CraftingPlanningConfig;
 import com.mojang.logging.LogUtils;
+import com.google.common.collect.Iterables;
 import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources.StockSnapshot;
 import net.minecraft.core.registries.BuiltInRegistries;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
@@ -128,8 +129,7 @@ public final class AsyncPurePlanningService {
                 maxSteps, maxSearchStates, maxMemoizedFailures, timeoutMs);
         PlanningProgressServer.queued(snapshot.playerId(), snapshot.requestGeneration(),
                 PlanningProgressSnapshot.Phase.DEPENDENCIES);
-        coordinator.submitShared(new RoutedKey(planning, routing,
-                        List.copyOf(routing.available().entrySet())), snapshot,
+        coordinator.submitShared(RoutedKey.capture(planning, routing), snapshot,
                 ignored -> computeRouted(snapshot, routing, repeatCount, maxSteps,
                         maxSearchStates, maxMemoizedFailures, timeoutMs), serverExecutor,
                 current -> PlanningStateValidator.sameState(snapshot, current),
@@ -385,8 +385,7 @@ public final class AsyncPurePlanningService {
         boolean amplification = SelfAmplifyingRecipePolicy.isSelfAmplifying(target);
         if ((target.hasSlotBindings() || target.hasInputTransitions()) && !amplification) {
             // 必须完成本次点选的加工次数，库存里的成品不能抵扣终端操作。
-            var inputStock = new LinkedHashMap<>(stock);
-            inputStock.remove(target.output());
+            var inputStock = withoutTerminalOutput(stock, target.output());
             var selected = new LinkedHashMap<>(forcedRecipes);
             selected.put(PlanningPreferences.preferenceKey(target.output()), target.recipeId());
             var roots = SelfAmplifyingRecipePolicy.directProductionRoots(target, repeatCount);
@@ -432,6 +431,21 @@ public final class AsyncPurePlanningService {
                 Set.of(), forcedRecipes, preferences, buildPartialPreview,
                 withoutOutputQuote(sources, target.output())).withOutputTarget();
         return direct.feasible() || !direct.missing().isEmpty() ? direct : result;
+    }
+
+    private static Map<MaterialRef, Long> withoutTerminalOutput(Map<MaterialRef, Long> stock, MaterialRef output) {
+        // 保留原路径的完整投影与顺序（含别名合并），只消除删除不存在成品时的整表复制。
+        if (output.isItem() && !output.runtimeNbt() && output.nbt().isEmpty()) {
+            var entries = stock instanceof ProjectedAvailability projected ? projected.materialize() : stock;
+            if (entries instanceof StockViews.IndexedStockMap indexed
+                    && indexed.size() > 512 && !indexed.containsKey(output)) {
+                // 规划器仍按普通 Map 处理，不保留索引，也不改变变体选择和诊断路径。
+                return indexed.readOnlyEntries();
+            }
+        }
+        var inputs = new LinkedHashMap<>(stock);
+        inputs.remove(output);
+        return inputs;
     }
 
     private static StockSnapshot withoutOutputQuote(StockSnapshot sources, MaterialRef output) {
@@ -639,7 +653,44 @@ public final class AsyncPurePlanningService {
     }
 
     private record RoutedKey(PlanningKey planning, RouteInputs routing,
-                              List<Map.Entry<ImmutableRecipeGraph.MaterialRef, Long>> availabilityOrder) {}
+                              @Nullable List<Map.Entry<MaterialRef, Long>> capturedOrder) {
+        private static RoutedKey capture(PlanningKey planning, RouteInputs routing) {
+            // 大库已有不可变有序底表，不另外保留每项的只读 Entry 和顺序列表；投影时机不变。
+            if (routing.available() instanceof ProjectedAvailability projected
+                    && StockViews.isJavaImmutableMap(projected.sourceItems)
+                    && projected.estimatedSize() > StockViews.SMALL_STOCK_LIMIT) {
+                projected.materialize();
+                return new RoutedKey(planning, routing, null);
+            }
+            return new RoutedKey(planning, routing, List.copyOf(routing.available().entrySet()));
+        }
+
+        private Iterable<Map.Entry<MaterialRef, Long>> entriesInOrder() {
+            return capturedOrder != null ? capturedOrder : routing.available().entrySet();
+        }
+
+        @Override public boolean equals(Object other) {
+            if (this == other) return true;
+            if (!(other instanceof RoutedKey key)) return false;
+            boolean ordered;
+            if (capturedOrder == null && key.capturedOrder == null) {
+                var left = (ProjectedAvailability) routing.available();
+                var right = (ProjectedAvailability) key.routing.available();
+                ordered = left.sourceItems == right.sourceItems
+                        || left.materialize().hasSameOrderedEntries(right.materialize());
+            } else if (capturedOrder != null && key.capturedOrder != null) {
+                ordered = capturedOrder.equals(key.capturedOrder);
+            } else {
+                ordered = Iterables.elementsEqual(entriesInOrder(), key.entriesInOrder());
+            }
+            return ordered && routing.equals(key.routing) && planning.equals(key.planning);
+        }
+
+        @Override public int hashCode() {
+            // 顺序只用于精确判等；两种库存表示的等价请求具有相同的哈希。
+            return 31 * planning.hashCode() + routing.hashCode();
+        }
+    }
 
     private record PlanningKey(UUID playerId, long recipeRevision,
                                ResourceLocation recipeId,

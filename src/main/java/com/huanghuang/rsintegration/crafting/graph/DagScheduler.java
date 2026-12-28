@@ -5,7 +5,6 @@ import java.util.BitSet;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -33,10 +32,10 @@ public final class DagScheduler {
     private final Map<NodeId, Set<NodeId>> retryDependencies = new HashMap<>();
     private final Consumer<NodeId> nodeBecameReady;
     private final Map<NodeId, NodeState> states = new HashMap<>();
-    private final Map<NodeId, Set<NodeId>> materialProducers = new HashMap<>();
+    private final Map<NodeId, Set<NodeId>> pendingMaterialProducers = new HashMap<>();
     private final Map<NodeId, NodeId> previousPhysicalRun = new HashMap<>();
     private final Predicate<NodeId> publishedMaterialsReady;
-    private final Map<NodeId, Set<NodeId>> dependents = new HashMap<>();
+    private final Map<NodeId, List<NodeId>> dependents = new HashMap<>();
     private final LinkedHashSet<NodeId> ready = new LinkedHashSet<>();
     private long succeededCount;
     private boolean stopping;
@@ -93,7 +92,7 @@ public final class DagScheduler {
             if (!producers.isEmpty()) {
                 retryDependencies.put(consumer, producers);
                 for (NodeId producer : producers) {
-                    dependents.computeIfAbsent(producer, ignored -> new LinkedHashSet<>()).add(consumer);
+                    dependents.computeIfAbsent(producer, ignored -> new ArrayList<>(1)).add(consumer);
                 }
             }
         };
@@ -105,7 +104,7 @@ public final class DagScheduler {
         // 校验已经确认所有端口均有效。先按消费者归并重复的材料边，再按拓扑顺序登记反向边。
         for (MaterialAllocation allocation : graph.allocations()) {
             if (allocation.source() instanceof MaterialSource.ProducerOutput source) {
-                materialProducers.computeIfAbsent(allocation.consumer().nodeId(), ignored -> new HashSet<>())
+                pendingMaterialProducers.computeIfAbsent(allocation.consumer().nodeId(), ignored -> new LinkedHashSet<>())
                         .add(source.outputPort().nodeId());
             }
         }
@@ -121,7 +120,7 @@ public final class DagScheduler {
         }
         int pos = basePos;
         for (NodeId nodeId : graph.topologicalOrder()) {
-            Set<NodeId> producers = materialProducers.getOrDefault(nodeId, Set.of());
+            Set<NodeId> producers = pendingMaterialProducers.getOrDefault(nodeId, Set.of());
             NodeId previous = previousPhysicalRun.get(nodeId);
             NodeState initial = producers.isEmpty() && previous == null ? NodeState.READY : NodeState.BLOCKED;
             orderPositions.put(nodeId, pos);
@@ -129,10 +128,13 @@ public final class DagScheduler {
             states.put(nodeId, initial);
             if (initial == NodeState.READY) ready.add(nodeId);
             if (previous != null) {
-                dependents.computeIfAbsent(previous, ignored -> new LinkedHashSet<>()).add(nodeId);
+                dependents.computeIfAbsent(previous, ignored -> new ArrayList<>(1)).add(nodeId);
             }
             for (NodeId dependency : producers) {
-                dependents.computeIfAbsent(dependency, ignored -> new LinkedHashSet<>()).add(nodeId);
+                // 同一生产者若也是前炉，只登记一次反向通知。
+                if (!dependency.equals(previous)) {
+                    dependents.computeIfAbsent(dependency, ignored -> new ArrayList<>(1)).add(nodeId);
+                }
             }
         }
     }
@@ -221,7 +223,7 @@ public final class DagScheduler {
         setState(nodeId, NodeState.SUCCEEDED);
         succeededCount++;
         if (stopping) return;
-        Set<NodeId> deps = dependents.get(nodeId);
+        List<NodeId> deps = dependents.get(nodeId);
         if (deps == null || deps.isEmpty()) return;
         for (NodeId dependent : deps) {
             if (states.get(dependent) != NodeState.BLOCKED) continue;
@@ -278,8 +280,13 @@ public final class DagScheduler {
     }
 
     private boolean materialProducersSucceeded(NodeId nodeId) {
-        for (NodeId producer : materialProducers.getOrDefault(nodeId, Set.of())) {
-            if (states.get(producer) != NodeState.SUCCEEDED) return false;
+        var pending = pendingMaterialProducers.get(nodeId);
+        if (pending == null || pending.isEmpty()) return true;
+        // 成功状态不会回退。按链表顺序消费已成功的前缀，每个前驱至多从集合中移除一次。
+        // 这里按需读取真实状态，不依赖完成通知的先后顺序，也不影响材料提前发布或补料。
+        for (var it = pending.iterator(); it.hasNext();) {
+            if (states.get(it.next()) != NodeState.SUCCEEDED) return false;
+            it.remove();
         }
         return true;
     }

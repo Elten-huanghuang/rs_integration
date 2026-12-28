@@ -190,5 +190,59 @@ class AsyncPurePlanningServiceTest extends BootstrapTest {
                 result.steps());
     }
 
+    @Test
+    void largeSlotBoundTerminalPreservesDiagnosesFlowsAndOrderedRemainders() {
+        var input = new MaterialRef(id("ore"), "");
+        var output = new MaterialRef(id("bar"), "");
+        var variant = new MaterialRef(output.itemId(), "{variant:1}");
+        var recipe = new RecipeNode(id("smelt"), output, 1, List.of(
+                new IngredientRef(List.of(input), 1).withSlotBinding(MachineSlotBinding.SHARED_BUFFER)));
+        var graph = new ImmutableRecipeGraph(Map.of(output, List.of(recipe)));
+        var raw = new LinkedHashMap<MaterialRef, Long>();
+        for (int i = 0; i < 600; i++) raw.put(new MaterialRef(id("idle_" + i), ""), 2L);
+        raw.put(variant, 9L);
+        for (long existing : List.of(0L, 7L)) {
+            if (existing > 0L) raw.put(output, existing);
+            for (long available : List.of(1L, 3L)) {
+                raw.put(input, available);
+                var frozen = StockViews.copyPositive(raw);
+                var expected = AsyncPurePlanningService.resolveInScope(graph, raw, recipe, 2,
+                        20, 1000, 1000, Long.MAX_VALUE, Map.of(), PlanningPreferences.empty());
+                var actual = AsyncPurePlanningService.resolveInScope(graph, frozen, recipe, 2,
+                        20, 1000, 1000, Long.MAX_VALUE, Map.of(), PlanningPreferences.empty());
+                assertEquals(expected, actual);
+                assertEquals(List.copyOf(expected.remaining().entrySet()), List.copyOf(actual.remaining().entrySet()));
+                assertEquals(raw, frozen);
+            }
+        }
+    }
+
+    @Test
+    void projectedTerminalStockKeepsMaterializedVariantsAndInputIsolation() {
+        var in = new MaterialRef(new ResourceLocation("minecraft", "stone"), "");
+        var out = new MaterialRef(new ResourceLocation("minecraft", "diamond"), "");
+        var recipe = new RecipeNode(id("slot_recipe"), out, 1, List.of(
+                new IngredientRef(List.of(in), 1).withSlotBinding(MachineSlotBinding.SHARED_BUFFER)));
+        var graph = new ImmutableRecipeGraph(Map.of(out, List.of(recipe)));
+        var items = new LinkedHashMap<StackKey, Long>();
+        items.put(StackKey.fromCanonical(Items.STONE, null), 4L);
+        for (int i = 0; i < 600; i++) {
+            items.put(StackKey.fromCanonical(Items.STONE, "{variant:" + i + "}"), 1L);
+        }
+        var source = Map.copyOf(items);
+        var routed = AsyncPurePlanningService.RouteInputs.fromItems(source, 20, Set.of(), Set.of(), Set.of());
+        var ordinary = new LinkedHashMap<>(ImmutableRecipeGraphProjector.projectAvailability(source));
+        var actual = AsyncPurePlanningService.resolveInScope(graph, routed.available(), recipe, 2,
+                20, 1000, 1000, Long.MAX_VALUE, Map.of(), PlanningPreferences.empty());
+        var expected = AsyncPurePlanningService.resolveInScope(graph, ordinary, recipe, 2,
+                20, 1000, 1000, Long.MAX_VALUE, Map.of(), PlanningPreferences.empty());
+        assertEquals(expected, actual);
+        assertEquals(List.copyOf(expected.remaining().entrySet()), List.copyOf(actual.remaining().entrySet()));
+        assertEquals(4L, routed.available().get(in));
+        // 普通可变库存仍必须隔离；两条路径都不能污染已返回的余量。
+        ordinary.clear();
+        assertEquals(List.copyOf(expected.remaining().entrySet()), List.copyOf(actual.remaining().entrySet()));
+    }
+
     private static ResourceLocation id(String path) { return new ResourceLocation("test", path); }
 }

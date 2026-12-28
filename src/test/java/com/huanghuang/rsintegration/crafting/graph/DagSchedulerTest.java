@@ -200,6 +200,39 @@ class DagSchedulerTest extends BootstrapTest {
     }
 
     @Test
+    void overlappingPhysicalAndMaterialEdgeChecksGateOnce() {
+        NodeId consumer = new NodeId(2);
+        DagScheduler scheduler = new DagScheduler(forkJoinGraph(true));
+        scheduler.claimReady(2);
+        List<NodeId> checked = new ArrayList<>();
+        scheduler.succeed(new NodeId(0), id -> {
+            checked.add(id);
+            return false;
+        });
+        assertEquals(List.of(consumer), checked);
+        assertEquals(DagScheduler.NodeState.BLOCKED, scheduler.state(consumer));
+    }
+
+    @Test
+    void retrySeesProducersThatFinishedWhileConsumerWasAlreadyRunning() {
+        CraftPlanGraph graph = forkJoinGraph();
+        NodeId consumer = new NodeId(2);
+        DagScheduler scheduler = new DagScheduler(graph);
+        var upstream = scheduler.claimReady(2);
+        scheduler.refreshBlocked(consumer::equals);
+        scheduler.claim(consumer);
+        // 消费者提前获料开工后，生产者的两次完成无需再次唤醒它。
+        upstream.forEach(scheduler::succeed);
+        scheduler.appendForRetry(consumer, SupplementalGraph.relocate(graph, 3));
+        scheduler.releaseClaim(consumer);
+        assertEquals(DagScheduler.NodeState.BLOCKED, scheduler.state(consumer));
+        scheduler.claimReady(2).forEach(scheduler::succeed);
+        scheduler.claimReady(1).forEach(scheduler::succeed);
+        // 无新库存发布，补料完成仍应识别原来的两个生产者均已成功。
+        assertEquals(List.of(consumer), scheduler.claimReady(1));
+    }
+
+    @Test
     void retryOfStreamingConsumerStillWaitsForSupplementalRoot() {
         NodeId consumer = new NodeId(2);
         DagScheduler scheduler = new DagScheduler(forkJoinGraph(true), ignored -> {}, consumer::equals);

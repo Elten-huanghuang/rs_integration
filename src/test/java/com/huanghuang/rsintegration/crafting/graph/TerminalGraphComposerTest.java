@@ -7,6 +7,11 @@ import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
+import com.huanghuang.rsintegration.crafting.model.MachineSlotBinding;
+import com.huanghuang.rsintegration.crafting.model.StackKey;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
+import com.huanghuang.rsintegration.crafting.planning.model.FrozenTerminalPlan;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
 import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
@@ -20,7 +25,9 @@ import net.minecraft.world.level.material.Fluids;
 import net.minecraftforge.fluids.FluidStack;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -122,6 +129,120 @@ class TerminalGraphComposerTest extends BootstrapTest {
         assertTrue(scheduler.claimReady(3).isEmpty());
         scheduler.succeed(first);
         assertEquals(List.of(second), scheduler.claimReady(3));
+    }
+
+    @Test
+    void frozenRunWindowsKeepEachPortSourceFuelAndMachinePredecessor() {
+        record Fingerprint(int tick) implements CraftNode.MachineState {}
+        var random = new Random(8725291L);
+        var targets = new NodeId[2];
+        var dimension = new ResourceLocation("minecraft:overworld");
+        var upstream = new NodeId(17);
+        var upstreamPort = new OutputPortId(upstream, 0);
+        var iron = MaterialKey.of(new ItemStack(Items.IRON_INGOT));
+        var recipe = node(upstream, "upstream", List.of(), List.of(OutputDeclaration.item(
+                upstreamPort, iron, 1, OutputKind.PRIMARY)));
+        var external = new ResourceLocation("test:alternate_source");
+        var demands = new ArrayList<RootDemand>();
+        var roots = new ArrayList<IngredientRef>();
+        var runs = new ArrayList<FrozenTerminalPlan.Run>();
+        var expected = new ArrayList<MaterialAllocation>();
+        var physical = new ArrayList<CraftNode.PhysicalRun>();
+        for (int i = 0; i < 128; i++) {
+            int machine = random.nextInt(2);
+            var target = new CraftNode.MachineTarget(dimension, BlockPos.ZERO.east(machine), new Fingerprint(i));
+            physical.add(new CraftNode.PhysicalRun(target, targets[machine]));
+            var id = new NodeId(18 + i);
+            targets[machine] = id;
+            int ports = 1 + random.nextInt(3);
+            for (int p = 0; p < ports; p++) {
+                var stack = new ItemStack(Items.IRON_INGOT);
+                if (i != 0 || p != 0) stack.getOrCreateTag().putInt("grade", random.nextInt(5));
+                var key = MaterialKey.of(stack);
+                long quantity = i == 127 ? (long) Integer.MAX_VALUE + 31 : 2 + random.nextInt(64);
+                roots.add(new IngredientRef(List.of(ImmutableRecipeGraphProjector.material(stack, true)), quantity));
+                var first = i == 0 && p == 0 ? new MaterialSource.ProducerOutput(upstreamPort)
+                        : new MaterialSource.InitialPool(key);
+                var supply = List.of(new RootAllocation(first, key, 1),
+                        new RootAllocation(new MaterialSource.InitialPool(key, external), key, quantity - 1));
+                demands.add(new RootDemand(Ingredient.of(stack), quantity, 0, stack, supply));
+                for (var lot : supply) {
+                    expected.add(new MaterialAllocation(new AllocationId(expected.size()), new InputPortId(id, p),
+                            lot.source(), lot.material(), lot.quantity()));
+                }
+            }
+            var fuel = new ArrayList<FrozenTerminalPlan.Fuel>();
+            for (int f = 0, n = random.nextInt(3); f < n; f++) {
+                var stack = new ItemStack(Items.CHARCOAL);
+                stack.getOrCreateTag().putInt("grade", i + f);
+                var key = MaterialKey.of(stack);
+                fuel.add(new FrozenTerminalPlan.Fuel(StackKey.of(stack, true), 1 + f));
+                expected.add(new MaterialAllocation(new AllocationId(expected.size()), new InputPortId(id, ports + f),
+                        new MaterialSource.InitialPool(key), key, 1 + f));
+            }
+            runs.add(new FrozenTerminalPlan.Run(1, ports, fuel, target));
+        }
+
+        var prefix = new CraftPlanGraph(1, List.of(recipe), List.of(), demands, List.of(), List.of(upstream));
+        var graph = new FrozenTerminalPlan(roots, runs).compose(prefix, step("machine", runs.size()),
+                terminalOutput(new ItemStack(Items.GOLD_INGOT)), runs.size() + 1);
+        assertEquals(expected, graph.allocations());
+        assertEquals(physical, graph.nodes().subList(1, graph.nodes().size()).stream().map(CraftNode::physicalRun).toList());
+        for (int i = 0; i < runs.size(); i++) {
+            var node = graph.nodes().get(i + 1);
+            assertEquals(node.id(), graph.topologicalOrder().get(i + 1));
+            assertEquals(runs.get(i).slots() + runs.get(i).fuel().size(), node.inputs().size());
+            assertTrue(node.inputs().stream().allMatch(p -> p.slotBinding() == MachineSlotBinding.WHOLE_BATCH));
+            assertEquals(List.of(new RootAllocation(new MaterialSource.ProducerOutput(new OutputPortId(node.id(), 0)),
+                    MaterialKey.of(new ItemStack(Items.GOLD_INGOT)), 1)), graph.rootDemands().get(i).allocations());
+        }
+    }
+
+    @Test
+    void batchPortsRejectInvalidIndicesAndDoNotExposeTheirArrays() {
+        assertThrows(IllegalArgumentException.class, () -> new BatchedTerminalGraphComposer.Batch(
+                1, Integer.MAX_VALUE, new int[]{Integer.MAX_VALUE}, new long[]{1}, null));
+        assertThrows(IllegalArgumentException.class, () -> new BatchedTerminalGraphComposer.Batch(
+                1, 4, new int[]{-1}, new long[]{1}, null));
+        assertThrows(IllegalArgumentException.class, () -> new BatchedTerminalGraphComposer.Batch(
+                1, 4, new int[]{2, 2}, new long[]{1, 1}, null));
+        var amounts = new long[]{17};
+        var slots = new int[]{2};
+        var batch = new BatchedTerminalGraphComposer.Batch(1, 4, slots, amounts, null);
+        slots[0] = 3;
+        batch.sourceSlots()[0] = 0;
+        assertEquals(2, batch.sourceSlots()[0]);
+        amounts[0] = 99;
+        batch.inputs()[0] = 0;
+        assertEquals(17L, batch.inputs()[0]);
+    }
+
+    @Test
+    void frozenRunStillRejectsShortOrUnspentPrefixSupply() {
+        record Fingerprint() implements CraftNode.MachineState {}
+        var stack = new ItemStack(Items.IRON_INGOT);
+        var key = MaterialKey.of(stack);
+        var root = new IngredientRef(List.of(ImmutableRecipeGraphProjector.material(stack, true)), 2);
+        var target = new CraftNode.MachineTarget(new ResourceLocation("minecraft:overworld"), BlockPos.ZERO, new Fingerprint());
+        var frozen = new FrozenTerminalPlan(List.of(root), List.of(new FrozenTerminalPlan.Run(1, 1, List.of(), target)));
+        for (int supplied : List.of(1, 3)) {
+            var demand = new RootDemand(Ingredient.of(stack), supplied, 0, stack,
+                    List.of(new RootAllocation(new MaterialSource.InitialPool(key), key, supplied)));
+            var prefix = new CraftPlanGraph(1, List.of(), List.of(), List.of(demand), List.of(), List.of());
+            var failure = assertThrows(IllegalArgumentException.class, () -> frozen.compose(prefix, step("frozen", 1),
+                    terminalOutput(new ItemStack(Items.GOLD_INGOT)), 1));
+            assertEquals(supplied == 1 ? "物理批次材料不足" : "物理批次未分配所有计划材料", failure.getMessage());
+        }
+        var taggedStack = stack.copy();
+        taggedStack.getOrCreateTag().putInt("grade", 1);
+        var tagged = MaterialKey.of(taggedStack);
+        var mixed = new RootDemand(Ingredient.of(Items.IRON_INGOT), 2, 0, stack, List.of(
+                new RootAllocation(new MaterialSource.InitialPool(key), key, 1),
+                new RootAllocation(new MaterialSource.InitialPool(tagged), tagged, 1)));
+        var prefix = new CraftPlanGraph(1, List.of(), List.of(), List.of(mixed), List.of(), List.of());
+        var failure = assertThrows(IllegalArgumentException.class, () -> frozen.compose(prefix, step("frozen", 1),
+                terminalOutput(new ItemStack(Items.GOLD_INGOT)), 1));
+        assertEquals("冻结机器槽位含不同材料变体", failure.getMessage());
     }
 
     @Test
