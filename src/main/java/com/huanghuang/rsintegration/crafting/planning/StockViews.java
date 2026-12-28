@@ -93,6 +93,11 @@ public final class StockViews {
             this.sourceRef = source == null ? null : new WeakReference<>(source);
         }
 
+        /** 只交出已有只读映射，不携带按物品族惰性建立的索引。 */
+        Map<MaterialRef, Long> readOnlyEntries() {
+            return delegate;
+        }
+
         boolean sameSource(@Nullable Map<?, ?> candidate) {
             return candidate != null && sourceRef != null && sourceRef.get() == candidate;
         }

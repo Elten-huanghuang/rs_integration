@@ -385,8 +385,7 @@ public final class AsyncPurePlanningService {
         boolean amplification = SelfAmplifyingRecipePolicy.isSelfAmplifying(target);
         if ((target.hasSlotBindings() || target.hasInputTransitions()) && !amplification) {
             // 必须完成本次点选的加工次数，库存里的成品不能抵扣终端操作。
-            var inputStock = new LinkedHashMap<>(stock);
-            inputStock.remove(target.output());
+            var inputStock = withoutTerminalOutput(stock, target.output());
             var selected = new LinkedHashMap<>(forcedRecipes);
             selected.put(PlanningPreferences.preferenceKey(target.output()), target.recipeId());
             var roots = SelfAmplifyingRecipePolicy.directProductionRoots(target, repeatCount);
@@ -432,6 +431,21 @@ public final class AsyncPurePlanningService {
                 Set.of(), forcedRecipes, preferences, buildPartialPreview,
                 withoutOutputQuote(sources, target.output())).withOutputTarget();
         return direct.feasible() || !direct.missing().isEmpty() ? direct : result;
+    }
+
+    private static Map<MaterialRef, Long> withoutTerminalOutput(Map<MaterialRef, Long> stock, MaterialRef output) {
+        // 保留原路径的完整投影与顺序（含别名合并），只消除删除不存在成品时的整表复制。
+        if (output.isItem() && !output.runtimeNbt() && output.nbt().isEmpty()) {
+            var entries = stock instanceof ProjectedAvailability projected ? projected.materialize() : stock;
+            if (entries instanceof StockViews.IndexedStockMap indexed
+                    && indexed.size() > 512 && !indexed.containsKey(output)) {
+                // 规划器仍按普通 Map 处理，不保留索引，也不改变变体选择和诊断路径。
+                return indexed.readOnlyEntries();
+            }
+        }
+        var inputs = new LinkedHashMap<>(stock);
+        inputs.remove(output);
+        return inputs;
     }
 
     private static StockSnapshot withoutOutputQuote(StockSnapshot sources, MaterialRef output) {
