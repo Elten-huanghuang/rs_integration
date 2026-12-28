@@ -1,4 +1,6 @@
 package com.huanghuang.rsintegration.network.packet;
+import com.electronwill.nightconfig.core.CommentedConfig;
+import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.network.sync.JeiNetworkInventoryPacket;
 
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
@@ -74,6 +76,57 @@ class JeiNetworkInventoryPacketTest extends BootstrapTest {
                     sent.get(0).entries().stream().map(JeiNetworkInventoryPacket.Entry::amount).toList());
             verify(session, times(1)).snapshotItems(player);
         } finally {
+            JeiNetworkInventorySyncManager.onLogout(new PlayerEvent.PlayerLoggedOutEvent(player));
+        }
+    }
+
+    @Test
+    void physicalReplacementDuringSnapshotDiscardsOldDeltasAndRetriesOnNextTick() {
+        var player = RsiTestKit.mockEnv().player();
+        var backend = new StorageBackendId("beyonddimensions");
+        var source = mock(CraftStorageEndpoint.class);
+        var session = mock(StorageSession.class);
+        var old = mock(StorageItemSubscription.GuardedView.class);
+        var current = mock(StorageItemSubscription.GuardedView.class);
+        when(old.isValid()).thenReturn(true);
+        when(current.isValid()).thenReturn(true);
+        when(source.session()).thenReturn(session);
+        when(session.reference()).thenReturn(new StorageReference(backend, "7"));
+        when(session.hasPermission(player, StoragePermission.VIEW)).thenReturn(true);
+        var listener = new AtomicReference<StorageItemChangeListener>();
+        when(session.subscribeItemChanges(any())).thenAnswer(inv -> {
+            listener.set(inv.getArgument(0));
+            return Optional.of(old);
+        }).thenReturn(Optional.of(current));
+
+        var iron = new ItemStack(Items.IRON_INGOT);
+        var item = new StoredItem(StorageItemKey.fromItemStack(backend, iron), 4);
+        var snapshot = StorageSnapshotResult.success(new StorageSnapshot(backend, List.of(item)));
+        when(session.snapshotItems(player)).thenAnswer(inv -> {
+            // 同一网络号切到新存储，旧存储发出最后一次变化，但没有整体失效回调。
+            when(old.isValid()).thenReturn(false);
+            listener.get().onChanged(iron, 999);
+            return snapshot;
+        }).thenReturn(snapshot);
+
+        List<JeiNetworkInventoryPacket> sent = new ArrayList<>();
+        boolean configLoaded = RSIntegrationConfig.COMMON_SPEC.isLoaded();
+        if (!configLoaded) RSIntegrationConfig.COMMON_SPEC.setConfig(CommentedConfig.inMemory());
+        try (var selected = mockStatic(StorageRestockSupport.class); var packets = mockStatic(PacketRegistrar.class)) {
+            selected.when(() -> StorageRestockSupport.resolve(player)).thenReturn(Optional.of(source));
+            packets.when(() -> PacketRegistrar.sendToPlayer(eq(player), any(JeiNetworkInventoryPacket.class)))
+                    .thenAnswer(inv -> sent.add(inv.getArgument(1)));
+            JeiNetworkInventorySyncManager.requestResync(player, 0, 0);
+            assertTrue(sent.isEmpty(), "读取期间换源时不能发布混合库存");
+
+            JeiNetworkInventorySyncManager.onPlayerTick(new TickEvent.PlayerTickEvent(TickEvent.Phase.END, player));
+            verify(old).close();
+            assertEquals(1, sent.size());
+            assertTrue(sent.get(0).full());
+            assertEquals(List.of(4L), sent.get(0).entries().stream()
+                    .map(JeiNetworkInventoryPacket.Entry::amount).toList());
+        } finally {
+            if (!configLoaded) RSIntegrationConfig.COMMON_SPEC.setConfig(null);
             JeiNetworkInventorySyncManager.onLogout(new PlayerEvent.PlayerLoggedOutEvent(player));
         }
     }

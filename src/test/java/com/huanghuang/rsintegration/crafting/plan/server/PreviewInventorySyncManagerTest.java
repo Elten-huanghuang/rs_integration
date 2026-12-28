@@ -31,6 +31,7 @@ import com.huanghuang.rsintegration.storage.StoredItem;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.material.Fluids;
@@ -469,6 +470,36 @@ class PreviewInventorySyncManagerTest extends BootstrapTest {
             fixture.state.tick(fixture.player, 2, 20, fixture.sent::add);
             assertEquals(1, fixture.sent.size());
             assertEquals(120, fixture.sent.get(0).entries().get(0).available());
+        }
+    }
+
+    @Test
+    void guardedViewChecksAccessWhenOnlyPlayerInventoryChanges() {
+        var fixture = new Fixture(true);
+        var guarded = mock(StorageItemSubscription.GuardedView.class);
+        when(guarded.isValid()).thenReturn(true);
+        when(fixture.storage.subscribeItemChanges(any())).thenReturn(Optional.of(guarded));
+        var inventory = mock(Inventory.class);
+        when(fixture.player.getInventory()).thenReturn(inventory);
+        when(inventory.getTimesChanged()).thenReturn(1);
+        var materials = Set.of(Items.IRON_INGOT);
+        try (var sources = mockStatic(MaterialSources.class); var access = mockStatic(CraftStorageEndpoints.class)) {
+            sources.when(() -> MaterialSources.countInventoryForTypes(fixture.player, materials)).thenReturn(Map.of());
+            access.when(() -> CraftStorageEndpoints.resolve(REFERENCE, fixture.player)).thenReturn(Optional.of(fixture.endpoint));
+            fixture.start();
+            assertEquals(120, fixture.sent.get(0).entries().get(0).available());
+            fixture.sent.clear();
+            // 移除绑定终端后只有背包发生变化，网络没有库存通知。
+            when(inventory.getTimesChanged()).thenReturn(2);
+            when(fixture.storage.hasPermission(fixture.player, StoragePermission.VIEW)).thenReturn(false);
+            sources.when(() -> MaterialSources.countInventoryForTypes(fixture.player, materials))
+                    .thenReturn(Map.of(new StackKey(Items.IRON_INGOT, null), 30L));
+            fixture.state.tick(fixture.player, 2, 20, fixture.sent::add);
+            assertEquals(1, fixture.sent.size());
+            assertEquals(PreviewInventoryModel.Status.UNAVAILABLE, fixture.sent.get(0).status(),
+                    () -> "实际发出的可用量为 " + fixture.sent.get(0).entries().stream().map(e -> e.available()).toList());
+            assertTrue(fixture.sent.get(0).entries().isEmpty());
+            verify(guarded).close();
         }
     }
 

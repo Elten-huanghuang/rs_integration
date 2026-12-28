@@ -198,6 +198,12 @@ public final class JeiNetworkInventorySyncManager {
         }
         // 快照通常在一个调用内完成。若扩展后端在取快照时同步写回，最后的逐键绝对值优先。
         if (state.invalidated) return;
+        // 同编号的物理存储可在读快照时换掉，旧句柄的逐键通知不能覆盖新来源的数量。
+        if (state.subscription instanceof StorageItemSubscription.GuardedView && !state.subscription.isValid()) {
+            state.invalidated = true;
+            state.pending.clear();
+            return;
+        }
         state.pending.forEach((key, entry) -> {
             if (entry.amount() == 0) state.current.remove(key);
             else state.current.put(key, entry);

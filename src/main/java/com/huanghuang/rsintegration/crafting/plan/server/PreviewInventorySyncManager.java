@@ -311,8 +311,10 @@ public final class PreviewInventorySyncManager {
                 return;
             }
             boolean poll = tick - lastPollTick >= pollTicks;
+            var inv = player.getInventory();
+            boolean invChanged = inv == null ? !pending.isEmpty() : inv.getTimesChanged() != lastInventoryTimesChanged;
             boolean verifyView = subscription instanceof StorageItemSubscription.GuardedView
-                    && (!pending.isEmpty() || (derivedDirty && !full));
+                    && (!pending.isEmpty() || (!full && (derivedDirty || invChanged)));
             if (invalidated || poll || verifyView) {
                 if (invalidated || poll) lastPollTick = tick;
                 CraftStorageEndpoint resolved = resolve(player);
@@ -336,8 +338,6 @@ public final class PreviewInventorySyncManager {
                 send(PreviewInventoryModel.Status.UNAVAILABLE, sender);
                 return;
             }
-            var inv = player.getInventory();
-            boolean invChanged = inv == null ? !pending.isEmpty() : inv.getTimesChanged() != lastInventoryTimesChanged;
             if (poll || full || derivedDirty || invChanged) {
                 if (inv != null) lastInventoryTimesChanged = inv.getTimesChanged();
                 // 背包没有统一原生通知；仅在对账间隔或背包自身变动时读取，避免无关网络增量重复扫背包与 Curios。
