@@ -15,6 +15,7 @@ import net.minecraft.world.level.material.Fluids;
 import net.minecraftforge.fluids.FluidStack;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigInteger;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -163,24 +164,36 @@ class UnifiedDiskCoreTest extends BootstrapTest {
         Map<FrozenKey, Long> reference = new HashMap<>();
         FrozenKey[] keys = new FrozenKey[64]; for (int i = 0; i < keys.length; i++) keys[i] = variant(i);
         Random random = new Random(7102026);
+        BigInteger exactTotal = BigInteger.ZERO;
+        BigInteger longLimit = BigInteger.valueOf(Long.MAX_VALUE);
         for (int step = 0; step < 20000; step++) {
-            FrozenKey key = keys[random.nextInt(keys.length)];
-            long amount = random.nextBoolean() ? random.nextInt(500) + 1L
-                    : Integer.MAX_VALUE + 1L + random.nextInt(1_000_000);
+            // 周期性地逐槽取空，使总量反复从多个 long 宽度降回实际余额，并复用空槽。
+            boolean drain = step % 512 >= 512 - keys.length;
+            FrozenKey key = keys[drain ? step % keys.length : random.nextInt(keys.length)];
+            long amount = drain ? Long.MAX_VALUE : switch (random.nextInt(3)) {
+                case 0 -> random.nextInt(500) + 1L;
+                case 1 -> Integer.MAX_VALUE + 1L + random.nextInt(1_000_000);
+                default -> Long.MAX_VALUE - random.nextInt(1_000_000);
+            };
             long before = reference.getOrDefault(key, 0L);
-            boolean perform = random.nextInt(5) != 0;
-            if (random.nextBoolean()) {
+            boolean perform = drain || random.nextInt(5) != 0;
+            if (!drain && random.nextBoolean()) {
                 long expected = Math.min(amount, Long.MAX_VALUE - before);
                 assertEquals(expected, core.insert(key, amount, perform));
-                if (perform && expected > 0) reference.put(key, before + expected);
+                if (perform && expected > 0) {
+                    reference.put(key, before + expected);
+                    exactTotal = exactTotal.add(BigInteger.valueOf(expected));
+                }
             } else {
                 long expected = Math.min(amount, before);
                 assertEquals(expected, core.extract(FrozenKey.Kind.ITEM, core.items.exactSlot(key), amount, perform));
-                if (perform) { if (before == expected) reference.remove(key); else reference.put(key, before - expected); }
+                if (perform) {
+                    if (before == expected) reference.remove(key); else reference.put(key, before - expected);
+                    exactTotal = exactTotal.subtract(BigInteger.valueOf(expected));
+                }
             }
             assertEquals(reference.size(), core.items.size());
-            long total = 0L;
-            for (long value : reference.values()) total = SaturatingLongMath.add(total, value);
+            long total = exactTotal.min(longLimit).longValueExact();
             assertEquals(SaturatingLongMath.clampToInt(total), core.items.total());
             assertEquals(reference.getOrDefault(key, 0L), core.items.amount(key));
             assertEquals(total, core.items.displayTotal());

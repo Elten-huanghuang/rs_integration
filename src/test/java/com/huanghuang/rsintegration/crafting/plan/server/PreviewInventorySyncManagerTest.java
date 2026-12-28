@@ -420,6 +420,58 @@ class PreviewInventorySyncManagerTest extends BootstrapTest {
         }
     }
 
+    @Test
+    void guardedWindowRejectsPendingChangesAfterViewIsRevokedBetweenPolls() {
+        var fixture = new Fixture(true);
+        var guarded = mock(StorageItemSubscription.GuardedView.class);
+        when(guarded.isValid()).thenReturn(true);
+        when(fixture.storage.subscribeItemChanges(any())).thenReturn(Optional.of(guarded));
+        try (var sources = mockStatic(MaterialSources.class); var access = mockStatic(CraftStorageEndpoints.class)) {
+            sources.when(() -> MaterialSources.countInventoryForTypes(fixture.player, Set.of(Items.IRON_INGOT)))
+                    .thenReturn(Map.of());
+            access.when(() -> CraftStorageEndpoints.resolve(REFERENCE, fixture.player))
+                    .thenReturn(Optional.of(fixture.endpoint));
+            fixture.start();
+            assertInstanceOf(StorageItemChangeListener.ReadOnlyView.class, fixture.listener());
+            fixture.sent.clear();
+            fixture.state.tick(fixture.player, 2, 20, fixture.sent::add);
+            access.verifyNoInteractions();
+            fixture.listener().onChanged(new ItemStack(Items.IRON_INGOT), 7);
+            when(fixture.storage.hasPermission(fixture.player, StoragePermission.VIEW)).thenReturn(false);
+            fixture.state.tick(fixture.player, 3, 20, fixture.sent::add);
+            assertEquals(1, fixture.sent.size());
+            assertEquals(PreviewInventoryModel.Status.UNAVAILABLE, fixture.sent.get(0).status());
+            assertTrue(fixture.sent.get(0).entries().isEmpty());
+            verify(guarded).close();
+        }
+    }
+
+    @Test
+    void reentrantInvalidationDuringBindingDoesNotPublishAnIntermediateSnapshot() {
+        var fixture = new Fixture(true);
+        var guarded = mock(StorageItemSubscription.GuardedView.class);
+        when(guarded.isValid()).thenReturn(true);
+        when(fixture.storage.subscribeItemChanges(any())).thenReturn(Optional.of(guarded));
+        var materials = Set.of(Items.IRON_INGOT);
+        var stable = fixture.endpoint.snapshot(fixture.player, materials);
+        when(fixture.endpoint.snapshot(fixture.player, materials)).thenAnswer(call -> {
+            fixture.listener().onInvalidated();
+            return StorageSnapshotResult.success(new StorageSnapshot(REFERENCE.backendId(), List.of()));
+        }).thenReturn(stable);
+        try (var sources = mockStatic(MaterialSources.class); var access = mockStatic(CraftStorageEndpoints.class)) {
+            sources.when(() -> MaterialSources.countInventoryForTypes(fixture.player, materials)).thenReturn(Map.of());
+            access.when(() -> CraftStorageEndpoints.resolve(REFERENCE, fixture.player))
+                    .thenReturn(Optional.of(fixture.endpoint));
+            fixture.state.invalidated = true;
+            fixture.state.tick(fixture.player, 1, 20, fixture.sent::add);
+            assertTrue(fixture.sent.isEmpty());
+            assertTrue(fixture.state.invalidated);
+            fixture.state.tick(fixture.player, 2, 20, fixture.sent::add);
+            assertEquals(1, fixture.sent.size());
+            assertEquals(120, fixture.sent.get(0).entries().get(0).available());
+        }
+    }
+
     private static final class Fixture {
         final ServerPlayer player = mock(ServerPlayer.class);
         final CraftStorageEndpoint endpoint = mock(CraftStorageEndpoint.class);

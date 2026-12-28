@@ -57,8 +57,9 @@ public final class ResourceTable {
     private final int maxEntries;
     private final long epoch;
     private int allocated;
-    // 精确库存按槽保存 long；RS 原生存储接口仍在适配层饱和到 int。
-    private long displayTotal;
+    // 精确和 = totalUpper × 2^64 + 无符号的 totalLower。槽数是 int，高位不会溢出。
+    private int totalUpper;
+    private long totalLower;
     private long quarantinedTotal;
     private long revision, nextOrder;
 
@@ -80,9 +81,9 @@ public final class ResourceTable {
         return quarantined.values().stream().map(QuarantinedResource::resource).distinct().toList();
     }
     /** RS 原生存储数量接口仍为 int，只在该边界饱和。 */
-    public int total() { return SaturatingLongMath.clampToInt(displayTotal); }
-    public long displayTotal() { return displayTotal; }
-    public long storedTotal() { return SaturatingLongMath.add(displayTotal, quarantinedTotal); }
+    public int total() { return SaturatingLongMath.clampToInt(displayTotal()); }
+    public long displayTotal() { return totalUpper != 0 || totalLower < 0 ? Long.MAX_VALUE : totalLower; }
+    public long storedTotal() { return SaturatingLongMath.add(displayTotal(), quarantinedTotal); }
     public int capacity() { return maxEntries; }
     public long revision() { return revision; }
     public int pageCount() { return pages.size(); }
@@ -333,9 +334,14 @@ public final class ResourceTable {
 
     private void setAmount(int slot, long value) {
         Page page = page(slot);
-        displayTotal = SaturatingLongMath.signedAdd(displayTotal,
-                value - page.amounts[offset(slot)]);
-        page.amounts[offset(slot)] = value;
+        int at = offset(slot);
+        long change = value - page.amounts[at];
+        long nextLower = totalLower + change;
+        // 只在展示时截断。无符号低位向下回绕表示加法进位，向上回绕表示减法借位。
+        if (change > 0 && Long.compareUnsigned(nextLower, totalLower) < 0) totalUpper++;
+        if (change < 0 && Long.compareUnsigned(nextLower, totalLower) > 0) totalUpper--;
+        totalLower = nextLower;
+        page.amounts[at] = value;
         page.amountRevision = ++revision;
         markDirty(slot / PAGE_SIZE, page);
     }

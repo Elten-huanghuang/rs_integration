@@ -4,6 +4,16 @@ import com.huanghuang.rsintegration.reflection.probes.BeyondDimensionsReflection
 import com.huanghuang.rsintegration.storage.StorageBackendId;
 import com.huanghuang.rsintegration.storage.StorageItemKey;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
+import com.huanghuang.rsintegration.storage.StorageItemChangeListener;
+import com.huanghuang.rsintegration.storage.StorageItemSubscription;
+import com.wintercogs.beyonddimensions.api.dimensionnet.DimensionsNet;
+import com.wintercogs.beyonddimensions.api.dimensionnet.UnifiedStorage;
+import com.wintercogs.beyonddimensions.api.storage.handler.impl.AbstractUnorderedStackHandler.UiTimestampPolicy;
+import com.wintercogs.beyonddimensions.api.storage.key.IStackKey;
+import com.wintercogs.beyonddimensions.api.storage.key.KeyAmount;
+import com.wintercogs.beyonddimensions.api.storage.key.impl.FluidStackKey;
+import net.minecraft.world.level.material.Fluids;
+import net.minecraftforge.fluids.FluidStack;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.DoubleTag;
 import net.minecraft.nbt.FloatTag;
@@ -19,6 +29,7 @@ import java.util.Set;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 class BeyondDimensionsSnapshotTest extends BootstrapTest {
     private static final StorageBackendId BACKEND = new StorageBackendId("beyonddimensions");
@@ -98,6 +109,127 @@ class BeyondDimensionsSnapshotTest extends BootstrapTest {
         assertThrows(ReflectiveOperationException.class, () -> BeyondDimensionsSession.readItemSnapshot(
                 BACKEND, List.of(entry(new ItemStack(Items.COPPER_INGOT), 18), new Object()),
                 (stack, failure) -> fail("not an item conversion error")));
+    }
+
+    @Test
+    void sameSourceReadsOnceAcrossWindowChurnAndClosesTheLastSubscription() throws Exception {
+        var network = mock(DimensionsNet.class);
+        var storage = new CountedStorage();
+        var key = new FluidStackKey(new FluidStack(Fluids.LAVA, 1));
+        when(network.getUnifiedStorage()).thenReturn(storage);
+        long[] last = new long[128];
+        int[] calls = new int[128];
+        List<StorageItemSubscription> handles = new ArrayList<>();
+        try (var lookup = mockStatic(DimensionsNet.class)) {
+            lookup.when(() -> DimensionsNet.getNetFromId(3)).thenReturn(network);
+            for (int i = 0; i < calls.length; i++) {
+                final int slot = i;
+                handles.add(BeyondDimensionsReflection.subscribeItemChanges(network, storage, "3",
+                        new StorageItemChangeListener.ReadOnlyView() {
+                            @Override public void onChanged(ItemStack stack, long count) { fail("意外的物品变化"); }
+                            @Override public void onFluidChanged(FluidStack stack, long count) {
+                                assertSame(Fluids.LAVA, stack.getFluid());
+                                last[slot] = count;
+                                calls[slot]++;
+                            }
+                        }));
+                if (i == 0) storage.setAmountByKey(key, 5);
+            }
+            int before = storage.queries;
+            long amount = (long) Integer.MAX_VALUE + 19;
+            storage.setAmountByKey(key, amount);
+            assertEquals(1, storage.queries - before);
+            for (int i = 0; i < last.length; i++) {
+                assertEquals(amount, last[i]);
+                assertEquals(i == 0 ? 2 : 1, calls[i]);
+            }
+            for (int i = 1; i < handles.size(); i++) handles.get(i).close();
+            storage.setAmountByKey(key, 0);
+            assertEquals(3, calls[0]);
+            assertEquals(0, last[0]);
+            assertEquals(amount, last[1]);
+            handles.get(0).close();
+            before = storage.queries;
+            storage.setAmountByKey(key, 17);
+            assertEquals(before, storage.queries);
+        } finally {
+            handles.forEach(StorageItemSubscription::close);
+        }
+    }
+
+    @Test
+    void nestedWriteInsideReadInvalidatesEveryWindowWithoutPublishingTheOlderQuantity() throws Exception {
+        var network = mock(DimensionsNet.class);
+        var storage = new CountedStorage();
+        when(network.getUnifiedStorage()).thenReturn(storage);
+        var key = new FluidStackKey(new FluidStack(Fluids.LAVA, 1));
+        int[] delivered = {0};
+        int[] expired = {0};
+        var view = new StorageItemChangeListener.ReadOnlyView() {
+            @Override public void onChanged(ItemStack stack, long amount) { fail("意外的物品变化"); }
+            @Override public void onFluidChanged(FluidStack stack, long amount) { delivered[0]++; }
+            @Override public void onInvalidated() { expired[0]++; }
+        };
+        try (var lookup = mockStatic(DimensionsNet.class)) {
+            lookup.when(() -> DimensionsNet.getNetFromId(3)).thenReturn(network);
+            try (var first = BeyondDimensionsReflection.subscribeItemChanges(network, storage, "3", view);
+                 var second = BeyondDimensionsReflection.subscribeItemChanges(network, storage, "3", view)) {
+                storage.afterRead = () -> storage.setAmountByKey(key, 7);
+                storage.setAmountByKey(key, 10);
+                assertEquals(7, storage.getStackByKey(key).amount());
+                assertEquals(0, delivered[0]);
+                assertEquals(2, expired[0]);
+                assertFalse(first.isValid());
+                assertFalse(second.isValid());
+            }
+        }
+    }
+
+    @Test
+    void replacementUnderTheSameNetworkIdNeverJoinsTheOldPhysicalSubscription() throws Exception {
+        var network = mock(DimensionsNet.class);
+        var before = new CountedStorage();
+        var after = new CountedStorage();
+        var key = new FluidStackKey(new FluidStack(Fluids.WATER, 1));
+        List<Long> published = new ArrayList<>();
+        var window = new StorageItemChangeListener.ReadOnlyView() {
+            @Override public void onChanged(ItemStack stack, long count) { fail("意外的物品变化"); }
+            @Override public void onFluidChanged(FluidStack fluid, long count) { published.add(count); }
+        };
+        try (var lookup = mockStatic(DimensionsNet.class)) {
+            lookup.when(() -> DimensionsNet.getNetFromId(3)).thenReturn(network);
+            when(network.getUnifiedStorage()).thenReturn(before);
+            try (var old = BeyondDimensionsReflection.subscribeItemChanges(network, before, "3", window)) {
+                before.setAmountByKey(key, 51);
+                assertEquals(List.of(51L), published);
+                when(network.getUnifiedStorage()).thenReturn(after);
+                assertFalse(old.isValid());
+                try (var current = BeyondDimensionsReflection.subscribeItemChanges(network, after, "3", window)) {
+                    old.close();
+                    before.setAmountByKey(key, 52);
+                    after.setAmountByKey(key, 4);
+                    assertTrue(current.isValid());
+                    assertEquals(List.of(51L, 4L), published);
+                }
+            }
+        }
+    }
+
+    public static class CountedStorage extends UnifiedStorage {
+        int queries;
+        Runnable afterRead;
+
+        CountedStorage() { super(null, UiTimestampPolicy.NONE); }
+        @Override public KeyAmount getStackByKey(IStackKey<?> key) {
+            queries++;
+            KeyAmount before = super.getStackByKey(key);
+            if (afterRead != null) {
+                var call = afterRead;
+                afterRead = null;
+                call.run();
+            }
+            return before;
+        }
     }
 
     private static ItemStack dish(Tag nutrition) {
