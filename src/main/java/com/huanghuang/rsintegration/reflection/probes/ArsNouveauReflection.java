@@ -13,7 +13,7 @@ import com.huanghuang.rsintegration.util.ModIds;
  * interface (both tiles implement it) for slot I/O; these class references are
  * used only for {@code instanceof}-style machine-type validation and for the
  * mod-own crafting-state fields ({@code counter}/{@code isCrafting} on the
- * apparatus, {@code craftTicks}/{@code stack} on the imbuement chamber),
+ * apparatus, {@code stack} on the imbuement chamber),
  * which are read via {@link com.huanghuang.rsintegration.mods.arsnouveau.ArsTileAccess}.</p>
  */
 @ModReflection(modId = ModIds.ARS_NOUVEAU, description = "Ars Nouveau imbuement + enchanting apparatus")

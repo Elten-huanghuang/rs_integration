@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.mods.arsnouveau;
 
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
+import com.huanghuang.rsintegration.crafting.batch.MachineOperation.CraftPhase;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.huanghuang.rsintegration.testutil.RsiTestKit;
@@ -184,6 +185,60 @@ class ArsInputRecoveryTest extends BootstrapTest {
         verifyNoInteractions(f.endpoint);
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {100, 99, 90, 1, 0})
+    void imbuementCollectsOutputEvenWhenExtraTicksRunBeforeFirstPoll(int remainingTicks) {
+        Fixture f = new Fixture(false);
+        assertTrue(f.start());
+        // 灌注室写入成品会重置倒计时，加速时同一游戏刻内还会继续更新。
+        f.machine.setItem(0, new ItemStack(Items.NETHERITE_INGOT));
+        f.machine.craftTicks = remainingTicks;
+
+        try (var access = mockStatic(ArsTileAccess.class, CALLS_REAL_METHODS)) {
+            access.when(() -> ArsTileAccess.isImbuement(f.machine)).thenReturn(true);
+            assertEquals(CraftPhase.DONE, f.delegate.observe(f.level).phase());
+            var output = f.delegate.outputSource();
+            assertEquals(List.of(Items.NETHERITE_INGOT),
+                    output.collectFinal(f.player).stacks().stream().map(ItemStack::getItem).toList());
+            assertTrue(output.collectFinal(f.player).stacks().isEmpty());
+            assertEquals(4, f.pedestal.stack.getCount());
+        }
+    }
+
+    @Test
+    void imbuementWaitsForReplacementAndRechecksOutputBeforeExtraction() {
+        Fixture f = new Fixture(false);
+        setField(f.delegate, "expectedOutput", tagged("central", 3));
+        assertTrue(f.start());
+        try (var access = mockStatic(ArsTileAccess.class, CALLS_REAL_METHODS)) {
+            access.when(() -> ArsTileAccess.isImbuement(f.machine)).thenReturn(true);
+            // 即使原料与产物完全相同，也不能在机器实际替换堆之前收走原料。
+            f.machine.craftTicks = 100;
+            assertEquals(CraftPhase.WORKING, f.delegate.observe(f.level).phase());
+            f.machine.setItem(0, tagged("other", 3));
+            assertEquals(CraftPhase.WORKING, f.delegate.observe(f.level).phase());
+            f.machine.setItem(0, tagged("central", 2));
+            assertEquals(CraftPhase.WORKING, f.delegate.observe(f.level).phase());
+            f.machine.setItem(0, tagged("central", 3));
+            assertEquals(CraftPhase.DONE, f.delegate.observe(f.level).phase());
+
+            f.machine.setItem(0, tagged("other", 3));
+            assertTrue(f.delegate.outputSource().collectFinal(f.player).stacks().isEmpty());
+            assertEquals("other", f.machine.stack.getTag().getString("owner"));
+        }
+    }
+
+    @Test
+    void imbuementDoesNotCollectMatchingOutputFromReplacementMachine() {
+        Fixture f = new Fixture(false);
+        assertTrue(f.start());
+        Machine replacement = f.holder(BlockPos.ZERO, false);
+        replacement.setItem(0, new ItemStack(Items.NETHERITE_INGOT));
+
+        assertTrue(f.delegate.outputSource().collectFinal(f.player).stacks().isEmpty());
+        assertEquals(Items.NETHERITE_INGOT, replacement.stack.getItem());
+    }
+
     @Test
     void imbuementPublishesOnlyActualOwnedPedestalSurvivors() {
         Fixture f = new Fixture(false);
@@ -273,6 +328,7 @@ class ArsInputRecoveryTest extends BootstrapTest {
         public ItemStack stack = ItemStack.EMPTY;
         public boolean isCrafting;
         public int counter;
+        public int craftTicks;
         private final boolean hidesWhileCrafting;
         List<BlockPos> positions = List.of(BlockPos.ZERO.east());
 

@@ -31,7 +31,7 @@ import java.util.OptionalInt;
  * <p>Reflection targets (verified against decompiled Ars Nouveau 4.12.6):</p>
  * <ul>
  *   <li>{@code EnchantingApparatusTile.counter} (private int), {@code isCrafting} (public boolean)</li>
- *   <li>{@code ImbuementTile.craftTicks} (package int), {@code stack} (public ItemStack)</li>
+ *   <li>{@code ImbuementTile.stack} (public ItemStack)</li>
  *   <li>{@code AbstractSourceMachine.getSource()} / {@code getMaxSource()} (public int, inherited by ImbuementTile)</li>
  *   <li>{@code pedestalList()} (apparatus, radius 3) / {@code getNearbyPedestals()} (imbuement, radius 1)</li>
  *   <li>{@code getPedestalItems()} → {@code List<ItemStack>} on both machines</li>
@@ -77,12 +77,6 @@ public final class ArsTileAccess {
     }
 
     // ── crafting-state reads (Imbuement) ──────────────────────────
-
-    /** Imbuement {@code craftTicks} countdown (package int, 100..0). Returns -1 when unreadable. */
-    public static int imbuementCraftTicks(BlockEntity be) {
-        OptionalInt v = Reflect.getIntField(be, "craftTicks");
-        return v.isPresent() ? v.getAsInt() : -1;
-    }
 
     /**
      * Imbuement input {@code stack} (public ItemStack field). Read the field

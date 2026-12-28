@@ -36,8 +36,7 @@ import java.util.List;
  * <p>The Imbuement Chamber is a single-block machine that can optionally use
  * nearby Arcane Pedestals (radius 1) for recipes that require pedestal items
  * (e.g., elemental essences). It consumes Source (a per-tile integer resource)
- * during crafting, with a soft-throttle fallback that adds 10 Source/tick when
- * nearby providers are exhausted.</p>
+ * during crafting.</p>
  *
  * <p><strong>Key lifecycle notes:</strong></p>
  * <ul>
@@ -52,11 +51,8 @@ import java.util.List;
  *       can extract during crafting. RSI polls for {@code slot0 == expectedOutput}
  *       before collecting, which protects our own extraction but not against
  *       external theft.</li>
- *   <li>Minimum craft time is 100 ticks ({@code craftTicks} countdown), plus
- *       time to accumulate required Source. Timeout must account for both.</li>
- *   <li>Source scarcity is NOT a binary gate — the machine will eventually
- *       finish even with zero nearby Source (10/tick fallback). Lack of Source
- *       returns a throttle WAITING state, not FAILED.</li>
+ *   <li>灌注室倒计时与魔源积累同时进行。无供应时每 20 刻补充 10 点魔源，
+ *       超时预算取两者中的较长时间。</li>
  * </ul>
  */
 public final class ArsImbuementBatchDelegate extends AbstractBatchDelegate {
@@ -73,9 +69,8 @@ public final class ArsImbuementBatchDelegate extends AbstractBatchDelegate {
     private final List<OwnedPedestalCatalyst> activePedestalCatalysts = new ArrayList<>();
     private OperationInputRecovery inputRecovery = new OperationInputRecovery();
     @Nullable
-    private Input activeInput;
+    private PlacedInput activeInput;
     private boolean pedestalCatalystsInstalled;
-    private boolean craftStarted;
     private long craftStartTick;
 
     // Without a nearby provider Ars Nouveau only adds 10 Source every 20 ticks.
@@ -84,6 +79,7 @@ public final class ArsImbuementBatchDelegate extends AbstractBatchDelegate {
     private static final long CRAFT_TIMEOUT_GRACE_TICKS = 200;
 
     private record OwnedPedestalCatalyst(BlockEntity owner, Input input) {}
+    private record PlacedInput(BlockEntity owner, ItemStack stack, Input recovery) {}
 
     // ── IBatchDelegate implementation ─────────────────────────────────────────
 
@@ -143,7 +139,6 @@ public final class ArsImbuementBatchDelegate extends AbstractBatchDelegate {
         this.player = player;
         this.dimension = level.dimension();
         this.machinePos = pos;
-        this.craftStarted = false;
         this.craftStartTick = 0;
         this.activePedestalCatalysts.clear();
         this.pedestalCatalystsInstalled = false;
@@ -268,9 +263,8 @@ public final class ArsImbuementBatchDelegate extends AbstractBatchDelegate {
             }
         }
 
-        // Place input item in slot 0 — this triggers the recipe check via canPlaceItem
-        activeInput = ownedInputs.get(0);
-        activeInput.place(be, container, 0);
+        Input ownedInput = ownedInputs.get(0);
+        ownedInput.place(be, container, 0);
         container.setItem(0, inputStack.copy());
         be.setChanged();
 
@@ -281,7 +275,7 @@ public final class ArsImbuementBatchDelegate extends AbstractBatchDelegate {
             return false;
         }
 
-        this.craftStarted = true;
+        this.activeInput = new PlacedInput(be, container.getItem(0), ownedInput);
         this.craftStartTick = level.getGameTime();
 
         RsiCore.LOGGER.debug("[RSI-ArsImbuement] Craft started successfully");
@@ -299,18 +293,8 @@ public final class ArsImbuementBatchDelegate extends AbstractBatchDelegate {
             return failObservation("Machine is not a container");
         }
 
-        // Read current slot 0
         ItemStack currentStack = container.getItem(0);
-
-        // Check if output matches expected
-        if (!currentStack.isEmpty() && ItemStack.isSameItem(currentStack, expectedOutput)) {
-            // Verify it's different from input (craft completed)
-            int craftTicks = ArsTileAccess.imbuementCraftTicks(be);
-            if (craftTicks <= 0 || craftTicks >= ArsTileAccess.IMBUEMENT_CRAFT_TICKS) {
-                // craftTicks at 0 means done, >= 100 means not started or reset
-                return doneObservation();
-            }
-        }
+        if (hasExpectedOutput(be, currentStack)) return doneObservation();
 
         // Ars Nouveau's no-provider fallback is intentionally slow. A 500 Source
         // recipe takes up to 1000 ticks to charge, while craftTicks counts down in
@@ -326,28 +310,20 @@ public final class ArsImbuementBatchDelegate extends AbstractBatchDelegate {
             return failObservation("Input stolen from machine");
         }
 
-        // Check Source availability (informational, not blocking)
-        int currentSource = ArsTileAccess.getSource(be);
-        if (currentSource < sourceCost && currentSource >= 0) {
-            return workingObservation();
-        }
-
         return workingObservation();
     }
 
     @Override
     protected boolean isMachineCraftFinished(@Nonnull ServerLevel level, @Nonnull BlockEntity be) {
-        if (!ArsTileAccess.isImbuement(be) || !(be instanceof Container container)) {
-            return false;
-        }
+        return ArsTileAccess.isImbuement(be) && be instanceof Container container
+                && hasExpectedOutput(be, container.getItem(0));
+    }
 
-        ItemStack currentStack = container.getItem(0);
-        if (!currentStack.isEmpty() && ItemStack.isSameItem(currentStack, expectedOutput)) {
-            int craftTicks = ArsTileAccess.imbuementCraftTicks(be);
-            return craftTicks <= 0 || craftTicks >= ArsTileAccess.IMBUEMENT_CRAFT_TICKS;
-        }
-
-        return false;
+    private boolean hasExpectedOutput(BlockEntity be, ItemStack current) {
+        // 灌注室用成品副本替换原料并重置 craftTicks。加速可能在轮询前再次递减计时，
+        // 因此只认原机器中已被替换的堆，避免同物品配方把刚投放的原料当作成品。
+        return activeInput != null && activeInput.owner() == be && current != activeInput.stack()
+                && !current.isEmpty() && ItemStack.matches(current, expectedOutput);
     }
 
     @Override
@@ -366,14 +342,13 @@ public final class ArsImbuementBatchDelegate extends AbstractBatchDelegate {
         if (level == null) return ItemStack.EMPTY;
 
         BlockEntity be = level.getBlockEntity(machinePos);
-        if (be == null || !(be instanceof Container container)) {
+        if (!(be instanceof Container container) || !hasExpectedOutput(be, container.getItem(0))) {
             return ItemStack.EMPTY;
         }
 
-        ItemStack result = container.removeItem(0, 64);
+        ItemStack result = container.removeItem(0, expectedOutput.getCount());
         be.setChanged();
 
-        // Clear pedestal items if any
         RsiCore.LOGGER.debug("[RSI-ArsImbuement] Collected result: {}", result);
         return result;
     }
@@ -409,7 +384,7 @@ public final class ArsImbuementBatchDelegate extends AbstractBatchDelegate {
 
     @Override
     public void cleanup(@Nonnull ServerPlayer player) {
-        if (activeInput != null) activeInput.release();
+        if (activeInput != null) activeInput.recovery().release();
         activeInput = null;
         RsiCore.LOGGER.debug("[RSI-ArsImbuement] Batch finished successfully");
         // Reusable pedestal catalysts are returned by releaseReusableMaterials.
