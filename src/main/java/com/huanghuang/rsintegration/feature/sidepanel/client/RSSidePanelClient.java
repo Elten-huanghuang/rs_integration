@@ -348,8 +348,10 @@ public final class RSSidePanelClient {
                     SyncHandler.setViewActive(false);
                 }
             }
+            SyncHandler.discardCache();
             return;
         }
+        SyncHandler.expireCache(System.nanoTime());
         SidePanelTickManager.onClientTick(event);
     }
 

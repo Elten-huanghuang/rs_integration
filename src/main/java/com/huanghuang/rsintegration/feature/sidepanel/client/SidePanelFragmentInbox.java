@@ -22,6 +22,8 @@ final class SidePanelFragmentInbox {
 
     private SidePanelFragmentInbox() {}
 
+    static boolean incomplete() { return first != null; }
+
     static void clear() {
         drop();
         finishedGeneration = finishedTransfer = 0;

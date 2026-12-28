@@ -12,6 +12,7 @@ import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -26,90 +27,97 @@ import java.util.regex.PatternSyntaxException;
 public final class DisplayListManager {
 
     private long revision = -1;
-    private long structureRevision = -1;
+    private PanelDataModel source;
     private Options lastOptions;
-    private ArrayList<PanelStack> orderedProjection = new ArrayList<>();
     private List<PanelStack> projection = List.of();
-    private final Map<UUID, Integer> indexById = new HashMap<>();
+    private final Map<UUID, IndexedRow> index = new HashMap<>();
+    private long nextOrder;
 
+    // 排序键和名称都相等时沿用模型插入顺序，降序也不翻转同键的先后次序。
+    private record IndexedRow(long order, PanelStack visible) {}
     private record Options(String search, int view, int sort, boolean ascending) {}
 
     public List<PanelStack> project(PanelDataModel model, String search, int view, int sort, boolean ascending, boolean canSort) {
         // Ctrl 拖选从已经显示的槽位开始；整个手势沿用该快照，避免增删、数量排序
         // 或 JEI 搜索同步把另一个物品移到指针下。释放时鼠标处理器按当前 UUID 取货。
+        if (model.suspended()) return List.of();
         if (!canSort && lastOptions != null) return projection;
         Options options = new Options(search, view, sort, ascending);
-        if (revision == model.revision() && options.equals(lastOptions)) {
-            return projection;
+        boolean sameView = source == model && options.equals(lastOptions);
+        if (sameView && revision == model.revision()) return projection;
+        var order = comparator(sort, ascending);
+        if (sameView && model.canPatch(revision)) {
+            patch(model, options, order.thenComparingLong(row -> index.get(row.getId()).order()));
+        } else {
+            var list = refilterCollection(model.entryValues(), search, view);
+            index.clear();
+            nextOrder = 0;
+            // 筛选保留原顺序，隐藏行也保留其在模型中的位置。
+            int visible = 0;
+            for (var row : model.entryValues()) {
+                boolean shown = visible < list.size() && list.get(visible) == row;
+                if (shown) visible++;
+                index.put(row.getId(), new IndexedRow(nextOrder++, shown ? row : null));
+            }
+            list.sort(order);
+            projection = Collections.unmodifiableList(list);
         }
-        // 结构未变、筛选排序未变、不按数量/时间戳排序时，
-        // 仅替换变动槽位再发布新的不可变快照，跳过全量筛选与 O(N log N) 重排。
-        boolean orderIndependentOfQuantity = sort == 0 || sort == 2;
-        if (structureRevision == model.structureRevision() && options.equals(lastOptions)
-                && orderIndependentOfQuantity
-                && !indexById.isEmpty() && tryInPlaceQuantityUpdate(model)) {
-            projection = List.copyOf(orderedProjection);
-            revision = model.revision();
-            return projection;
-        }
-        List<PanelStack> list = refilterCollection(model.entryValues(), search, view);
-        resort(list, sort, ascending);
-        orderedProjection = list instanceof ArrayList<PanelStack> arrayList ? arrayList : new ArrayList<>(list);
-        projection = List.copyOf(orderedProjection);
-        rebuildIndex();
+        source = model;
         revision = model.revision();
-        structureRevision = model.structureRevision();
         lastOptions = options;
-        model.clearDirtyQuantities();
+        model.projected();
         return projection;
     }
 
-    private boolean tryInPlaceQuantityUpdate(PanelDataModel model) {
-        Collection<UUID> dirty = model.dirtyQuantityIds();
-        if (dirty.isEmpty()) return true;
-        if (dirty.size() > orderedProjection.size() / 2 + 16) return false;
-        int[] positions = new int[dirty.size()];
-        PanelStack[] replacements = new PanelStack[dirty.size()];
-        int count = 0;
-        for (UUID id : dirty) {
+    private void patch(PanelDataModel model, Options options, Comparator<PanelStack> order) {
+        var dirty = model.dirtyRows();
+        var replacements = new ArrayList<PanelStack>(dirty.size());
+        // 小批次用二分查找定位旧行和插入点。大批次一次移除、排序变更行并归并，避免反复移动长数组。
+        boolean merge = dirty.size() > 64;
+        var kept = new ArrayList<>(projection);
+        if (merge) kept.removeIf(row -> dirty.containsKey(row.getId()));
+        for (var change : dirty.entrySet()) {
+            UUID id = change.getKey();
+            var previous = index.get(id);
+            if (!merge && previous != null && previous.visible() != null) {
+                kept.remove(Collections.binarySearch(kept, previous.visible(), order));
+            }
             PanelStack next = model.getById(id);
-            if (next == null) return false;
-            Integer pos = indexById.get(id);
-            // 数量可能改变名称或 Tooltip，已隐藏的条目也必须重新判断是否进入当前筛选。
-            boolean matches = !refilterCollection(List.of(next), lastOptions.search(), lastOptions.view()).isEmpty();
-            if (pos == null) {
-                if (matches) return false;
+            if (next == null) {
+                index.remove(id);
                 continue;
             }
-            if (!matches) return false;
-            PanelStack prev = orderedProjection.get(pos);
-            // 若自定义物品随数量改名，保守退回完整重排以保证顺序与搜索匹配 100% 准确。
-            if (!prev.getName().equals(next.getName())) return false;
-            positions[count] = pos;
-            replacements[count] = next;
-            count++;
+            long rank = previous == null || change.getValue() ? nextOrder++ : previous.order();
+            index.put(id, new IndexedRow(rank, null));
+            replacements.add(next);
         }
-        for (int i = 0; i < count; i++) {
-            orderedProjection.set(positions[i], replacements[i]);
+        var changed = refilterCollection(replacements, options.search(), options.view());
+        for (var row : changed) {
+            UUID id = row.getId();
+            index.put(id, new IndexedRow(index.get(id).order(), row));
         }
-        model.clearDirtyQuantities();
-        return true;
-    }
-
-    private void rebuildIndex() {
-        indexById.clear();
-        for (int i = 0, n = orderedProjection.size(); i < n; i++) {
-            indexById.put(orderedProjection.get(i).getId(), i);
+        if (merge) {
+            changed.sort(order);
+            var combined = new ArrayList<PanelStack>(kept.size() + changed.size());
+            int pos = 0;
+            for (var row : changed) {
+                while (pos < kept.size() && order.compare(kept.get(pos), row) < 0) combined.add(kept.get(pos++));
+                combined.add(row);
+            }
+            combined.addAll(kept.subList(pos, kept.size()));
+            projection = Collections.unmodifiableList(combined);
+        } else {
+            for (var row : changed) kept.add(-1 - Collections.binarySearch(kept, row, order), row);
+            projection = Collections.unmodifiableList(kept);
         }
     }
 
     public void clear() {
+        source = null;
         lastOptions = null;
         revision = -1;
-        structureRevision = -1;
-        orderedProjection = new ArrayList<>();
         projection = List.of();
-        indexById.clear();
+        index.clear();
     }
 
     public static List<PanelStack> refilter(List<PanelStack> source, String searchText, int viewType) {
@@ -179,40 +187,17 @@ public final class DisplayListManager {
     }
 
     // 反向排序时 .thenComparing 的顺序也要反转，并用空安全的比较器保证排序稳定
-    private static void resort(List<PanelStack> list, int sm, boolean asc) {
-
-        // 名称比较器：忽略大小写，再用原始名称保证结果稳定
-        Comparator<PanelStack> nameCmp = Comparator
-                .comparing(PanelStack::getName, String.CASE_INSENSITIVE_ORDER)
+    private static Comparator<PanelStack> comparator(int sort, boolean ascending) {
+        Comparator<PanelStack> name = Comparator.comparing(PanelStack::getName, String.CASE_INSENSITIVE_ORDER)
                 .thenComparing(PanelStack::getName);
-
-        switch (sm) {
-            case 0 -> {
-                // 按名称
-                if (asc) list.sort(nameCmp);
-                else list.sort(nameCmp.reversed());
-            }
-            case 1 -> {
-                // 按数量（数量为主，名称为辅）
-                Comparator<PanelStack> qtyCmp = Comparator.comparingInt(PanelStack::getCount);
-                if (asc) list.sort(qtyCmp.thenComparing(nameCmp));
-                else list.sort(qtyCmp.reversed().thenComparing(nameCmp.reversed()));
-            }
-            case 2 -> {
-                // 按注册键排序（与历史侧栏和“ID”标签一致），名称为辅
-                Comparator<PanelStack> idCmp = Comparator
-                        .comparing(PanelStack::getRegistryId, String.CASE_INSENSITIVE_ORDER)
-                        .thenComparing(PanelStack::getRegistryId);
-                if (asc) list.sort(idCmp.thenComparing(nameCmp));
-                else list.sort(idCmp.reversed().thenComparing(nameCmp.reversed()));
-            }
-            case 3 -> {
-                // 按最后修改时间（时间为主，名称为辅）
-                Comparator<PanelStack> tsCmp = Comparator.comparingLong(ps -> ps.timestamp);
-                if (asc) list.sort(tsCmp.thenComparing(nameCmp));
-                else list.sort(tsCmp.reversed().thenComparing(nameCmp.reversed()));
-            }
-        }
+        Comparator<PanelStack> order = switch (sort) {
+            case 1 -> Comparator.comparingInt(PanelStack::getCount).thenComparing(name);
+            case 2 -> Comparator.comparing(PanelStack::getRegistryId, String.CASE_INSENSITIVE_ORDER)
+                    .thenComparing(PanelStack::getRegistryId).thenComparing(name);
+            case 3 -> Comparator.comparingLong((PanelStack row) -> row.timestamp).thenComparing(name);
+            default -> name;
+        };
+        return ascending ? order : order.reversed();
     }
 
     public static boolean matchesPinyin(String itemName, String query) {

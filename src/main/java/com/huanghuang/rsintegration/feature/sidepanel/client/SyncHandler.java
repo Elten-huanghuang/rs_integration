@@ -29,6 +29,8 @@ public final class SyncHandler {
     private static boolean open;
     private static boolean waitingForFirst;
     private static int pendingCloseAcks;
+    private static long cachedGeneration;
+    private static long closedAt;
     private static long retiredGeneration = -1;
     private static Snapshot assembly;
     private static long pendingDeltaGeneration = -1;
@@ -126,7 +128,8 @@ public final class SyncHandler {
         if (active == open) return;
         if (active) {
             openView();
-            RSSidePanelRequestPacket.sendRequestSync();
+            if (cachedGeneration > 0) RSSidePanelRequestPacket.sendResume(cachedGeneration);
+            else RSSidePanelRequestPacket.sendRequestSync();
         } else {
             closeView();
             RSSidePanelRequestPacket.sendCloseRequest();
@@ -135,7 +138,8 @@ public final class SyncHandler {
 
     public static void openView() {
         if (open) return;
-        SidePanelFragmentInbox.clear();
+        expireCache(System.nanoTime());
+        if (cachedGeneration == 0) SidePanelFragmentInbox.clear();
         open = true;
         waitingForFirst = true;
         lastProgressTime = System.currentTimeMillis();
@@ -143,22 +147,42 @@ public final class SyncHandler {
 
     public static void closeView() {
         if (!open) return;
+        long generation = appliedGeneration();
         open = false;
         pendingCloseAcks++;
-        SidePanelFragmentInbox.clear();
         clearAssembly();
+        if (generation > 0) {
+            cachedGeneration = generation;
+            closedAt = System.nanoTime();
+            SidePanelState.dataModel.suspend();
+            SidePanelState.cancelGridDrag();
+        } else {
+            SidePanelFragmentInbox.clear();
+            clearView();
+        }
+    }
+
+    static void discardCache() {
+        if (cachedGeneration == 0) return;
+        SidePanelFragmentInbox.clear();
         clearView();
+    }
+
+    static void expireCache(long now) {
+        if (!open && cachedGeneration > 0 && now - closedAt >= RSSidePanelSyncPacket.CACHE_NANOS) discardCache();
     }
 
     public static void clearOnLogout() {
         open = false;
         pendingCloseAcks = 0;
         retiredGeneration = -1;
+        if (cachedGeneration > 0) clearView();
         SidePanelFragmentInbox.clear();
         clearAssembly();
     }
 
     private static void clearView() {
+        cachedGeneration = 0;
         SidePanelState.dataModel.clear();
         SidePanelState.display.clear();
         SidePanelState.cancelGridDrag();
@@ -180,6 +204,8 @@ public final class SyncHandler {
         if (!packet.networkAvailable && packet.totalSlotCount == RSSidePanelSyncPacket.CLOSED_SESSION) {
             // 同一可靠连接先关闭再打开：只有对应关闭确认之后的目录属于新视图。
             if (pendingCloseAcks > 0) pendingCloseAcks--;
+            // 未发完的大行在新会话中会从首片重新回放。
+            SidePanelFragmentInbox.clear();
             retiredGeneration = packet.generation;
             return;
         }
@@ -194,6 +220,23 @@ public final class SyncHandler {
             clearView();
             return;
         }
+        if (packet.totalChunks == RSSidePanelSyncPacket.RESUMED) {
+            if (recovering) return;
+            if (cachedGeneration == 0 || packet.cachedGeneration != cachedGeneration
+                    || pendingDeltaGeneration > 0 && pendingDeltaGeneration != packet.generation
+                    || SidePanelFragmentInbox.incomplete()
+                    || !SidePanelState.dataModel.resume(packet.totalSlotCount, packet.networkName)) {
+                requestRecovery(System.currentTimeMillis());
+                return;
+            }
+            cachedGeneration = 0;
+            waitingForFirst = false;
+            retiredGeneration = packet.generation;
+            clearAssembly();
+            SidePanelState.clampScroll();
+            return;
+        }
+        if (cachedGeneration > 0) clearView();
         if (packet.totalChunks == RSSidePanelSyncPacket.EARLY_SHELF) {
             if (packet.generation == shelfGeneration || packet.items.isEmpty()
                     || packet.chunkIndex != 0 || packet.items.size() > RSSidePanelSyncPacket.SHELF_ROWS
@@ -280,7 +323,9 @@ public final class SyncHandler {
 
     /** 和逻辑页共用同一代际；物理分片拼装本身不持有会话。 */
     public static void onFragmentReceived(RSSidePanelFragmentPacket packet) {
-        if (!acceptsFragment(packet.generation, packet.snapshot)) return;
+        // 仅在途旧代的大行允许在关闭确认前拼入隐藏缓存，关闭视图本身不接收任何可见分片。
+        boolean inFlight = !packet.snapshot && pendingCloseAcks > 0 && acceptsCachedDelta(packet.generation);
+        if (!inFlight && !acceptsFragment(packet.generation, packet.snapshot)) return;
         long now = System.currentTimeMillis();
         var result = SidePanelFragmentInbox.accept(packet, now);
         switch (result.state()) {
@@ -302,6 +347,7 @@ public final class SyncHandler {
 
     public static boolean acceptsFragment(long generation, boolean snapshot) {
         if (!open || pendingCloseAcks != 0 || generation <= 0) return false;
+        if (!snapshot && acceptsCachedDelta(generation)) return true;
         if (!snapshot) return !recovering && (generation == appliedGeneration() || generation == shelfGeneration
                 || generation == pendingDeltaGeneration || generation == fragmentSnapshotGeneration
                 || assembly != null && generation == assembly.generation);
@@ -313,6 +359,7 @@ public final class SyncHandler {
         if (snapshot && generation != fragmentSnapshotGeneration
                 && (assembly == null || generation > assembly.generation)) {
             if (shelfGeneration != generation && pendingDeltaGeneration != generation) clearAssembly();
+            if (cachedGeneration > 0) clearView();
             fragmentSnapshotGeneration = generation;
         }
         lastProgressTime = now;
@@ -320,6 +367,7 @@ public final class SyncHandler {
 
     public static void recoverFragment(long now) {
         if (open && pendingCloseAcks == 0 && !recovering) requestRecovery(now);
+        else if (cachedGeneration > 0) clearView();
     }
 
     /** 无后续分片、超限、计数不完整：不发布错误目录；有界频率重试强制刷新。 */
@@ -342,8 +390,28 @@ public final class SyncHandler {
         RSSidePanelRequestPacket.sendRequestSync();
     }
 
+    private static boolean acceptsCachedDelta(long generation) {
+        if (cachedGeneration == 0) return false;
+        // 可靠有序连接中，关闭确认前仍可能收到服务端已推进游标的旧代增量。
+        if (pendingCloseAcks > 0) return generation == cachedGeneration;
+        return open && generation > retiredGeneration
+                && (pendingDeltaGeneration < 0 || generation == pendingDeltaGeneration);
+    }
+
     /** 增量可能先于逻辑首页或封尾到达；不同代始终隔离，不改旧快照或快速取物栏。 */
     public static void onWireDeltas(long generation, List<RSSidePanelDeltaPacket.Entry> entries) {
+        if (acceptsCachedDelta(generation)) {
+            if (pendingCloseAcks == 0) pendingDeltaGeneration = generation;
+            lastProgressTime = System.currentTimeMillis();
+            for (var row : entries) {
+                if (!applyDelta(row)) {
+                    if (pendingCloseAcks == 0) requestRecovery(lastProgressTime);
+                    else clearView();
+                    break;
+                }
+            }
+            return;
+        }
         if (!open || pendingCloseAcks != 0 || recovering || generation <= 0
                 || generation < retiredGeneration || generation < shelfGeneration
                 || generation < fragmentSnapshotGeneration || generation < pendingDeltaGeneration

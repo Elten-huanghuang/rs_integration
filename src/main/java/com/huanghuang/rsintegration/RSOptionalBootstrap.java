@@ -156,9 +156,10 @@ public final class RSOptionalBootstrap {
 
     public static void onPlayerChangedDimension(ServerPlayer player) {
         RSIntegrationNetwork.invalidateNetworkResolution(player.getUUID());
-        if (RSSidePanelNetworkHandler.hasListener(player.getUUID())) {
-            // 跨维度重新核验当前终端。即使找不到网络，也要通知客户端撤下旧目录。
-            RSSidePanelNetworkHandler.unregisterListener(player.getUUID(), false);
+        boolean open = RSSidePanelNetworkHandler.hasListener(player.getUUID());
+        // 同时释放已关闭侧栏的短期缓存，只有仍在查看的玩家才重新订阅。
+        RSSidePanelNetworkHandler.unregisterListener(player.getUUID(), false);
+        if (open) {
             RSSidePanelNetworkHandler.startRefresh(player, true);
         }
     }

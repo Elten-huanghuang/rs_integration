@@ -21,6 +21,8 @@ public final class RSSidePanelSyncPacket {
     public static final int CLOSED_SESSION = -1;
     // totalChunks：-1 是已认证的快速取物栏，0 是尚未封尾的普通页，正数为已知总页数。
     public static final int EARLY_SHELF = -1;
+    public static final int RESUMED = -2;
+    public static final long CACHE_NANOS = 30_000_000_000L;
     public static final int SHELF_ROWS = 8;
 
     public static boolean validPage(int index, int count, int total) {
@@ -39,6 +41,7 @@ public final class RSSidePanelSyncPacket {
     /** 服务端单调递增的快照代际，防止旧分片集合覆盖较新状态。 */
     public final long generation;
     public final boolean quickFirst;
+    public final long cachedGeneration;
     private RSSidePanelSyncPacket sharedPage;
 
     /** 不同读者共享不可变页的编码，只在尾部写各自的代际。 */
@@ -75,6 +78,20 @@ public final class RSSidePanelSyncPacket {
     public RSSidePanelSyncPacket(List<UUID> ids, List<ItemStack> items, List<Long> timestamps,
                                 List<Boolean> craftableFlags, int totalSlotCount, boolean networkAvailable,
                                 String networkName, int chunkIndex, int totalChunks, long generation, boolean quickFirst) {
+        this(ids, items, timestamps, craftableFlags, totalSlotCount, networkAvailable, networkName,
+                chunkIndex, totalChunks, generation, quickFirst, 0);
+    }
+
+    static RSSidePanelSyncPacket resumed(int slots, String name, long generation, long cachedGeneration) {
+        return new RSSidePanelSyncPacket(List.of(), List.of(), List.of(), List.of(),
+                slots, true, name, 0, RESUMED, generation, false, cachedGeneration);
+    }
+
+    private RSSidePanelSyncPacket(List<UUID> ids, List<ItemStack> items, List<Long> timestamps,
+                                  List<Boolean> craftableFlags, int totalSlotCount, boolean networkAvailable,
+                                  String networkName, int chunkIndex, int totalChunks, long generation,
+                                  boolean quickFirst, long cachedGeneration) {
+        this.cachedGeneration = cachedGeneration;
         this.quickFirst = quickFirst;
         this.ids = ids;
         this.items = items;
@@ -91,6 +108,7 @@ public final class RSSidePanelSyncPacket {
     public void encode(FriendlyByteBuf buf) {
         if (sharedPage == null) writePage(buf); else SidePanelWireCache.write(sharedPage, buf, sharedPage::writePage);
         buf.writeVarLong(generation);
+        if (totalChunks == RESUMED) buf.writeVarLong(cachedGeneration);
     }
 
     private void writePage(FriendlyByteBuf buf) {
@@ -140,14 +158,17 @@ public final class RSSidePanelSyncPacket {
         int chunkIdx = buf.readVarInt();
         int totalChunks = buf.readVarInt();
         long generation = buf.readVarLong();
-        boolean valid = available ? (totalChunks == EARLY_SHELF
+        long cachedGeneration = totalChunks == RESUMED ? buf.readVarLong() : 0;
+        boolean valid = available ? (totalChunks == RESUMED
+                ? chunkIdx == 0 && count == 0 && total >= 0 && cachedGeneration > 0 && cachedGeneration < generation
+                : totalChunks == EARLY_SHELF
                 ? chunkIdx == 0 && count > 0 && count <= SHELF_ROWS && count == total
                 : validPage(chunkIdx, totalChunks, total))
                 : count == 0 && chunkIdx == 0 && totalChunks == 1 && (total == 0 || total == CLOSED_SESSION);
         if (!valid || state > 3 || quick && (!available || chunkIdx != 0 || totalChunks != 0 || count == 0)
                 || generation <= 0 || buf.isReadable()) throw new DecoderException("无效的侧栏快照帧");
         return new RSSidePanelSyncPacket(ids, items, timestamps, craftable, total, available,
-                name, chunkIdx, totalChunks, generation, quick);
+                name, chunkIdx, totalChunks, generation, quick, cachedGeneration);
     }
 
     public boolean isChunked() { return totalChunks == 0 || totalChunks > 1; }

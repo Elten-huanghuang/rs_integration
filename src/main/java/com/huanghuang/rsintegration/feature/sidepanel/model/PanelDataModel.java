@@ -4,11 +4,9 @@ import net.minecraft.world.item.ItemStack;
 
 import java.util.Collection;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 
 /** 所有入口均由客户端主线程调用。库存与预测以稳定的槽位 ID 为准。 */
@@ -22,7 +20,10 @@ public final class PanelDataModel {
     private int totalSlotCount;
     private long revision;
     private long structureRevision;
-    private final Set<UUID> dirtyQuantityIds = new HashSet<>();
+    // 按插入次序合并两帧间的变化。true 表示新插入（包含同一帧先删再加）。
+    private final Map<UUID, Boolean> dirty = new LinkedHashMap<>();
+    private long dirtySince = -1;
+    private boolean suspended;
 
     private record Pending(PanelStack before, long started, boolean requestedSync) {}
     public record SlotAnim(long started, int delta) {
@@ -30,17 +31,42 @@ public final class PanelDataModel {
     }
     public record Change(UUID target, int delta) {}
 
-    public List<PanelStack> entries() { return List.copyOf(entries.values()); }
-    public Collection<PanelStack> entryValues() { return entries.values(); }
-    public PanelStack getById(UUID id) { return entries.get(id); }
+    public List<PanelStack> entries() { return suspended ? List.of() : List.copyOf(entries.values()); }
+    public Collection<PanelStack> entryValues() { return suspended ? List.of() : entries.values(); }
+    public PanelStack getById(UUID id) { return suspended ? null : entries.get(id); }
     public long revision() { return revision; }
     public long structureRevision() { return structureRevision; }
-    public Collection<UUID> dirtyQuantityIds() { return dirtyQuantityIds; }
-    public void clearDirtyQuantities() { dirtyQuantityIds.clear(); }
-    public boolean networkAvailable() { return networkAvailable; }
-    public String networkName() { return networkName; }
-    public int getTotalSlotCount() { return totalSlotCount; }
+    boolean canPatch(long from) { return from >= 0 && from == dirtySince; }
+    Map<UUID, Boolean> dirtyRows() { return dirty; }
+    void projected() {
+        dirty.clear();
+        dirtySince = revision;
+    }
+    boolean suspended() { return suspended; }
+    public boolean networkAvailable() { return !suspended && networkAvailable; }
+    public String networkName() { return suspended ? "" : networkName; }
+    public int getTotalSlotCount() { return suspended ? 0 : totalSlotCount; }
     public SlotAnim animation(UUID id) { return animations.get(id); }
+
+    /** 保留权威行和排序索引，关闭期间不可见。尚未获确认的本地扣减不能带入下一次会话。 */
+    public void suspend() {
+        suspended = true;
+        pending.forEach((id, prediction) -> {
+            entries.put(id, prediction.before);
+            dirty.putIfAbsent(id, false);
+            revision++;
+        });
+        pending.clear();
+        operations.clear();
+        animations.clear();
+    }
+
+    public boolean resume(int expectedRows, String name) {
+        if (!suspended || entries.size() != expectedRows || totalSlotCount != expectedRows) return false;
+        networkName = name;
+        suspended = false;
+        return true;
+    }
 
     public void fullSync(List<PanelStack> incoming, int slots, boolean available, String name) {
         var snapshot = new LinkedHashMap<UUID, PanelStack>();
@@ -58,7 +84,9 @@ public final class PanelDataModel {
         pending.clear();
         operations.clear();
         animations.clear();
-        dirtyQuantityIds.clear();
+        dirty.clear();
+        dirtySince = -1;
+        suspended = false;
         structureRevision++;
         revision++;
     }
@@ -76,7 +104,7 @@ public final class PanelDataModel {
 
     private boolean deduct(UUID id, int quantity, long now) {
         PanelStack entry = entries.get(id);
-        if (entry == null || entry.getCount() == 0 || quantity <= 0) return false;
+        if (suspended || entry == null || entry.getCount() == 0 || quantity <= 0) return false;
         // 连续预测仍以第一次扣减前的库存为恢复依据。
         Pending previous = pending.get(id);
         pending.put(id, new Pending(previous == null ? entry : previous.before, now, false));
@@ -106,7 +134,8 @@ public final class PanelDataModel {
             entries.put(id, added);
             totalSlotCount++;
             structureRevision++;
-            dirtyQuantityIds.clear();
+            dirty.remove(id);
+            dirty.put(id, true);
             return changed(id, count, now);
         }
         UUID targetId = target.getId();
@@ -118,13 +147,11 @@ public final class PanelDataModel {
             // 完整条目还可能纠正物品身份，名称、模组及 Tooltip 均须失效。
             entries.put(id, new PanelStack(id, stack, timestamp, craftable));
             structureRevision++;
-            dirtyQuantityIds.clear();
             return changed(id, count - target.getCount(), now);
         }
         entries.remove(targetId);
         totalSlotCount = Math.max(0, totalSlotCount - 1);
         structureRevision++;
-        dirtyQuantityIds.clear();
         return changed(targetId, -target.getCount(), now);
     }
 
@@ -136,17 +163,13 @@ public final class PanelDataModel {
     private Change change(PanelStack before, int count, long timestamp, boolean craftable, long now) {
         PanelStack next = before.withQuantity(count, timestamp, craftable);
         entries.put(before.getId(), next);
-        if (before.craftable != craftable) {
-            structureRevision++;
-            dirtyQuantityIds.clear();
-        } else {
-            dirtyQuantityIds.add(before.getId());
-        }
+        if (before.craftable != craftable) structureRevision++;
         return changed(before.getId(), count - before.getCount(), now);
     }
 
     private Change changed(UUID id, int delta, long now) {
-        if (delta != 0) animations.put(id, new SlotAnim(now, delta));
+        dirty.putIfAbsent(id, false);
+        if (!suspended && delta != 0) animations.put(id, new SlotAnim(now, delta));
         revision++;
         return new Change(id, delta);
     }
@@ -169,7 +192,6 @@ public final class PanelDataModel {
                 PanelStack current = entries.put(id, p.before);
                 int previousCount = current == null ? 0 : current.getCount();
                 structureRevision++;
-                dirtyQuantityIds.clear();
                 changed(id, p.before.getCount() - previousCount, now);
                 operations.values().removeIf(id::equals);
                 it.remove();

@@ -24,6 +24,8 @@ final class SidePanelNetworkView {
     final INetwork network;
     final IStorageCache<ItemStack> cache;
     final Set<UUID> subscribers = new HashSet<>();
+    final SidePanelResumeHistory history = new SidePanelResumeHistory();
+    long processedChanges;
     final SidePanelCatalog<RSSidePanelDeltaPacket.Entry> catalog = new SidePanelCatalog<>(8192);
     final SidePanelChangeBuffer changes = new SidePanelChangeBuffer();
     final IStorageCacheListener<ItemStack> listener;
@@ -84,7 +86,7 @@ final class SidePanelNetworkView {
             oversized.remove(id);
             if (!seed && previous != null) {
                 var remove = new RSSidePanelDeltaPacket.Entry(id, ItemStack.EMPTY, 0L, false);
-                catalog.publish(id, remove, true, remove);
+                publish(id, remove, true, remove);
             }
             return;
         }
@@ -103,7 +105,7 @@ final class SidePanelNetworkView {
             oversized.add(id);
             if (previous != null && !seed) {
                 var removal = new RSSidePanelDeltaPacket.Entry(id, ItemStack.EMPTY, 0L, false);
-                catalog.publish(id, removal, true, removal);
+                publish(id, removal, true, removal);
             }
             return;
         }
@@ -114,7 +116,7 @@ final class SidePanelNetworkView {
             earlyShelf = null;
         }
         if (seed) catalog.seed(id, row);
-        else catalog.publish(id, row, false, sameIdentity
+        else publish(id, row, false, sameIdentity
                 ? RSSidePanelDeltaPacket.Entry.quantity(id, live.getCount(), time, craft, 0L) : row);
     }
 
@@ -144,6 +146,7 @@ final class SidePanelNetworkView {
             if (auxiliaryTurn && patternStep()) { used++; continue; }
             int take = Math.min(8, Math.min(limit - used, catalog.remaining()));
             int drained = changes.drainSlice(take, (id, ignored) -> resolve(id, false));
+            processedChanges += drained;
             used += drained;
             if (drained == 0) {
                 if (auxiliaryTurn || !patternStep()) break;
@@ -169,6 +172,11 @@ final class SidePanelNetworkView {
         var row = catalog.get(id);
         if (row != null && row.craftable != isCraftable(row.stack)) changes.markInCache(id);
         return true;
+    }
+
+    private void publish(UUID id, RSSidePanelDeltaPacket.Entry row, boolean remove, RSSidePanelDeltaPacket.Entry delta) {
+        catalog.publish(id, row, remove, delta);
+        history.record(catalog.sequence(), delta);
     }
 
     void releasePages() {

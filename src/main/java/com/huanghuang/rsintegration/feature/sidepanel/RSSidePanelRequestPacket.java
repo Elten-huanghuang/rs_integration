@@ -10,12 +10,20 @@ import java.util.function.Supplier;
 public final class RSSidePanelRequestPacket {
     final boolean forceFullSync;
     final boolean isClosing;
+    final long cachedGeneration;
 
     RSSidePanelRequestPacket() {
         this(false, false);
     }
 
     RSSidePanelRequestPacket(boolean forceFullSync, boolean isClosing) {
+        this(forceFullSync, isClosing, 0);
+    }
+
+    RSSidePanelRequestPacket(boolean forceFullSync, boolean isClosing, long cachedGeneration) {
+        if (cachedGeneration < 0 || cachedGeneration > 0 && (isClosing || forceFullSync))
+            throw new IllegalArgumentException("无效的侧栏恢复请求");
+        this.cachedGeneration = cachedGeneration;
         this.forceFullSync = forceFullSync;
         this.isClosing = isClosing;
     }
@@ -23,12 +31,18 @@ public final class RSSidePanelRequestPacket {
     void encode(FriendlyByteBuf buf) {
         buf.writeBoolean(forceFullSync);
         buf.writeBoolean(isClosing);
+        buf.writeVarLong(cachedGeneration);
     }
 
     static RSSidePanelRequestPacket decode(FriendlyByteBuf buf) {
         boolean forceFullSync = buf.readBoolean();
         boolean isClosing = buf.readBoolean();
-        return new RSSidePanelRequestPacket(forceFullSync, isClosing);
+        return new RSSidePanelRequestPacket(forceFullSync, isClosing, buf.readVarLong());
+    }
+
+    public static void sendResume(long generation) {
+        if (RSSidePanelFeatureFlag.isEnabled())
+            NetworkHandler.CHANNEL.sendToServer(new RSSidePanelRequestPacket(false, false, generation));
     }
 
     public static void sendRequestSync() {
@@ -63,15 +77,15 @@ public final class RSSidePanelRequestPacket {
                 return;
             }
             if (SidePanelRequestRateLimiter.isRateLimited(player.getUUID())) {
-                if (packet.forceFullSync && !RSSidePanelNetworkHandler.hasListener(player.getUUID()))
-                    RSSidePanelNetworkHandler.deferOpen(player);
+                if ((packet.forceFullSync || packet.cachedGeneration > 0) && !RSSidePanelNetworkHandler.hasListener(player.getUUID()))
+                    RSSidePanelNetworkHandler.deferOpen(player, packet.cachedGeneration);
                 return;
             }
             if (!RSSidePanelFeatureFlag.isEnabled()) {
                 RSSidePanelNetworkHandler.disabled(player);
                 return;
             }
-            RSSidePanelNetworkHandler.startRefresh(player, packet.forceFullSync);
+            RSSidePanelNetworkHandler.startRefresh(player, packet.forceFullSync, packet.cachedGeneration);
         });
         context.setPacketHandled(true);
     }

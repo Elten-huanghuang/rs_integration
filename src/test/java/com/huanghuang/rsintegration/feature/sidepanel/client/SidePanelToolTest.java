@@ -8,6 +8,7 @@ import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.network.packet.PacketRegistrar;
 import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelClickPacket;
 import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelRequestPacket;
+import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelSyncPacket;
 import com.huanghuang.rsintegration.feature.sidepanel.model.PanelStack;
 import com.huanghuang.rsintegration.machine.client.data.BindingCache;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
@@ -53,6 +54,27 @@ class SidePanelToolTest extends BootstrapTest {
     @BeforeEach void enableForInteraction() {
         flag = mockStatic(RSSidePanelFeatureFlag.class);
         flag.when(RSSidePanelFeatureFlag::isEnabled).thenReturn(true);
+    }
+
+    @Test void reopenUsesCachedGenerationOnlyForThirtySeconds() {
+        RSSidePanelClient.clearOnLogout();
+        try (var packets = mockStatic(RSSidePanelRequestPacket.class)) {
+            SyncHandler.openView();
+            SyncHandler.onSyncReceived(new RSSidePanelSyncPacket(List.of(), List.of(), List.of(), List.of(),
+                    0, true, "rs", 0, 1, 1));
+            SyncHandler.setViewActive(false);
+            SyncHandler.setViewActive(true);
+            packets.verify(() -> RSSidePanelRequestPacket.sendResume(1));
+            SyncHandler.onSyncReceived(new RSSidePanelSyncPacket(List.of(), List.of(), List.of(), List.of(),
+                    RSSidePanelSyncPacket.CLOSED_SESSION, false, "", 0, 1, 2));
+            SyncHandler.onSyncReceived(new RSSidePanelSyncPacket(List.of(), List.of(), List.of(), List.of(),
+                    0, true, "rs", 0, 1, 3));
+            SyncHandler.setViewActive(false);
+            SyncHandler.expireCache(System.nanoTime() + 30_000_000_000L);
+            SyncHandler.setViewActive(true);
+            packets.verify(RSSidePanelRequestPacket::sendRequestSync);
+            packets.verify(() -> RSSidePanelRequestPacket.sendResume(3), never());
+        }
     }
 
     @Test void buttonsStartAtTopAndGapsDoNotTriggerActions() {
