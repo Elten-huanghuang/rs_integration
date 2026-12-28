@@ -41,5 +41,18 @@ class SidePanelDeltaBufferTest extends BootstrapTest {
         assertTrue(buffer.takeOverflowed());
         assertFalse(buffer.takeOverflowed());
     }
+    @Test void compactAmountCannotEraseAnUnpublishedIdentity() {
+        var id = UUID.randomUUID();
+        var buffer = new SidePanelDeltaBuffer();
+        var stack = new ItemStack(Items.STONE, 3);
+        stack.getOrCreateTag().putString("variant", "bound");
+        assertTrue(buffer.offer(new RSSidePanelDeltaPacket.Entry(id, stack, 1, false), 2));
+        assertTrue(buffer.offer(RSSidePanelDeltaPacket.Entry.quantity(id, 581, 2, true, 0), 2));
+        var row = buffer.drain().get(0);
+        assertFalse(row.quantityOnly());
+        assertEquals(581, row.count());
+        assertEquals(stack.getTag(), row.stack.getTag());
+    }
+
 }
 

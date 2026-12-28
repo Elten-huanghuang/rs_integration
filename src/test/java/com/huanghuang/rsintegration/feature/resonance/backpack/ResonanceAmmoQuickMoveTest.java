@@ -3,7 +3,22 @@ package com.huanghuang.rsintegration.feature.resonance.backpack;
 import com.huanghuang.rsintegration.feature.resonance.api.ResonanceStackRules;
 import com.huanghuang.rsintegration.feature.resonance.api.ResonanceStorageView;
 import com.huanghuang.rsintegration.feature.resonance.disk.ResonanceDiskWrapper;
+import com.huanghuang.rsintegration.RSOptionalBootstrap;
+import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
+import com.huanghuang.rsintegration.testutil.RsiTestKit;
+import com.huanghuang.rsintegration.util.ModIds;
+import com.refinedmods.refinedstorage.api.network.INetwork;
+import com.refinedmods.refinedstorage.api.network.grid.INetworkAwareGrid;
+import com.refinedmods.refinedstorage.api.network.node.INetworkNode;
+import com.refinedmods.refinedstorage.blockentity.grid.WirelessGrid;
+import com.refinedmods.refinedstorage.container.GridContainerMenu;
+import com.refinedmods.refinedstorage.item.WirelessGridItem;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import com.refinedmods.refinedstorage.util.NetworkUtils;
+import net.minecraftforge.fml.ModList;
 import com.refinedmods.refinedstorage.api.IRSAPI;
 import com.refinedmods.refinedstorage.apiimpl.API;
 import com.refinedmods.refinedstorage.apiimpl.storage.disk.ItemStorageDisk;
@@ -20,6 +35,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 
+import java.util.List;
 import java.util.UUID;
 import java.util.Optional;
 
@@ -56,6 +72,89 @@ class ResonanceAmmoQuickMoveTest extends BootstrapTest {
             assertEquals(8 + (i % 9) * 18, slot.x);
             assertEquals(rowStarts[i / 9], slot.y);
         }
+    }
+
+    @Test
+    void sidebarRequiresCurrentNativeTerminalAndTheDiskActuallyDisplayedByTheMenu() {
+        var env = RsiTestKit.mockEnv();
+        var player = env.player();
+        var mods = mock(ModList.class);
+        when(mods.isLoaded(ModIds.REFINED_STORAGE)).thenReturn(true);
+        when(player.isAlive()).thenReturn(true);
+        when(env.menu().stillValid(player)).thenReturn(true);
+        when(env.server().getLevel(Level.OVERWORLD)).thenReturn(env.level());
+        INetwork first = mock(INetwork.class, RETURNS_DEEP_STUBS);
+        INetwork second = mock(INetwork.class, RETURNS_DEEP_STUBS);
+        var otherDisk = mock(ResonanceDiskWrapper.class);
+        when(first.getItemStorageCache().getStorages()).thenReturn(List.of(otherDisk));
+        when(second.getItemStorageCache().getStorages()).thenReturn(List.of(disk));
+        try (var loaded = mockStatic(ModList.class); var nodes = mockStatic(NetworkUtils.class)) {
+            loaded.when(ModList::get).thenReturn(mods);
+            RSOptionalBootstrap.registerResonanceMenuAccess();
+            nodes.when(() -> NetworkUtils.getNetworkFromNode(any())).thenCallRealMethod();
+            var a = wirelessTerminal(env, nodes, new BlockPos(1, 2, 3), first);
+            var b = wirelessTerminal(env, nodes, new BlockPos(4, 5, 6), second);
+            RSIntegrationNetwork.rememberResolvedNetwork(player, first);
+            RSIntegrationNetwork.rememberActiveSidePanelNetwork(env.playerId(), first);
+            var ordinary = new ItemStack(Items.COMPASS);
+            ordinary.setTag(a.getTag().copy());
+            env.inventory().setItem(0, ordinary);
+            assertNull(RSIntegrationNetwork.resolveSidePanelAccess(player));
+            env.inventory().setItem(1, a);
+            assertSame(first, RSIntegrationNetwork.resolveSidePanelAccess(player)); // 无需先展开侧栏。
+            var grid = mock(GridContainerMenu.class);
+            var aware = mock(INetworkAwareGrid.class);
+            when(aware.getNetwork()).thenReturn(second);
+            when(grid.getGrid()).thenReturn(aware);
+            when(grid.stillValid(player)).thenReturn(true);
+            player.containerMenu = grid;
+            assertSame(second, RSIntegrationNetwork.resolveSidePanelAccess(player)); // 当前菜单优先于随身终端。
+            when(grid.stillValid(player)).thenReturn(false);
+            assertNull(RSIntegrationNetwork.resolveSidePanelAccess(player));
+
+            var remote = mock(WirelessGrid.class);
+            when(remote.getNetwork()).thenReturn(second);
+            when(grid.getGrid()).thenReturn(remote);
+            when(grid.stillValid(player)).thenReturn(true);
+            assertNull(RSIntegrationNetwork.resolveSidePanelAccess(player)); // 无线菜单缓存的地址不够。
+            env.inventory().offhand.set(0, b);
+            assertSame(second, RSIntegrationNetwork.resolveSidePanelAccess(player));
+            env.inventory().offhand.set(0, ItemStack.EMPTY);
+            assertNull(RSIntegrationNetwork.resolveSidePanelAccess(player));
+
+            player.containerMenu = new ResonanceBackpackContainer(1, env.inventory(), disk, null);
+            assertNull(RSIntegrationNetwork.resolveSidePanelAccess(player)); // 同后端但不是同一磁盘。
+            env.inventory().offhand.set(0, b);
+            assertSame(second, RSIntegrationNetwork.resolveSidePanelAccess(player));
+            env.inventory().offhand.set(0, ItemStack.EMPTY);
+            assertNull(RSIntegrationNetwork.resolveSidePanelAccess(player));
+            env.inventory().setItem(1, ItemStack.EMPTY);
+            player.containerMenu = env.menu();
+            assertNull(RSIntegrationNetwork.resolveSidePanelAccess(player)); // 旧网络和带标签的普通物品不能续权。
+        } finally {
+            RSIntegrationNetwork.invalidateNetworkResolution(env.playerId());
+        }
+    }
+
+    /** 使用 RS 无线网格的真实 applyNetwork 路径，只替代服务端世界里的方块与节点。 */
+    private static ItemStack wirelessTerminal(RsiTestKit.MockEnv env, MockedStatic<NetworkUtils> nodes,
+                                              BlockPos pos, INetwork network) {
+        var terminal = mock(WirelessGridItem.class);
+        var stack = spy(new ItemStack(Items.COMPASS));
+        doReturn(terminal).when(stack).getItem();
+        doCallRealMethod().when(terminal).applyNetwork(eq(env.server()), same(stack), any(), any());
+        var tag = stack.getOrCreateTag();
+        tag.putString("Dimension", Level.OVERWORLD.location().toString());
+        tag.putInt("NodeX", pos.getX());
+        tag.putInt("NodeY", pos.getY());
+        tag.putInt("NodeZ", pos.getZ());
+        var node = mock(INetworkNode.class);
+        when(node.getNetwork()).thenReturn(network);
+        var block = mock(BlockEntity.class);
+        nodes.when(() -> NetworkUtils.getNodeFromBlockEntity(block)).thenReturn(node);
+        when(env.level().isLoaded(pos)).thenReturn(true);
+        when(env.level().getBlockEntity(pos)).thenReturn(block);
+        return stack;
     }
 
     @Test

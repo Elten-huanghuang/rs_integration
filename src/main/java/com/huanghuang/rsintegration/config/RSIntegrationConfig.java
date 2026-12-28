@@ -1522,12 +1522,12 @@ public final class RSIntegrationConfig {
                         "使用 GLFW 按键码，默认 Y 为 89。")
                 .defineInRange("rsSidePanelKey", 89, 32, 348);
         RS_SIDE_PANEL_MAX_SLOTS = s
-                .comment("侧边面板最大显示槽位",
-                        "降低可减少网络流量和客户端内存占用。")
+                .comment("侧边面板每 tick 的全服同步条目预算",
+                        "降低可减少每 tick 的发包尖峰，但完整库存加载较慢；不会截断库存。")
                 .defineInRange("rsSidePanelMaxSlots", 256, 36, 1024);
         SIDE_PANEL_SYNC_INTERVAL = s
-                .comment("侧边面板完整同步间隔（tick）",
-                        "默认 300 tick 为 15 秒；越短响应越快，网络流量越大。")
+                .comment("侧边面板连接复核间隔（tick）",
+                        "默认 300 tick 为 15 秒；库存通过增量实时更新，正常复核不发送库存。")
                 .defineInRange("sidePanelSyncInterval", 300, 20, 1200);
         SIDE_PANEL_EXTRACTION_TIMEOUT = s
                 .comment("侧边面板取出超时（毫秒）",

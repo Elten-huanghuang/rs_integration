@@ -11,13 +11,4 @@ public final class SidePanelSyncPolicy {
                 : Math.min(configuredInterval, UNAVAILABLE_RETRY_TICKS);
     }
 
-    public static boolean shouldRetainCurrentEntries(int currentEntries, int incomingEntries,
-                                              boolean networkAvailable) {
-        return currentEntries > 0 && incomingEntries == 0 && !networkAvailable;
-    }
-
-    public static int snapshotLimit(int configuredMaxSlots, int availableEntries) {
-        return Math.min(Math.max(configuredMaxSlots, 0), Math.max(availableEntries, 0));
-    }
-
 }

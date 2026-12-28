@@ -95,12 +95,20 @@ public final class RSOptionalBootstrap {
         });
     }
 
+    /** 由 RS 接入层装配共鸣菜单的磁盘范围，通用网络解析不依赖具体功能包。 */
+    public static void registerResonanceMenuAccess() {
+        RSIntegrationNetwork.registerAuthenticatedMenuCheck(
+                menu -> menu instanceof ResonanceBackpackContainer backpack && backpack.usesBackend("refinedstorage"),
+                (menu, network) -> !(menu instanceof ResonanceBackpackContainer backpack)
+                        || backpack.displaysDisk(RSResonanceDiskAccess.find(network)));
+    }
+
     public static void registerCommon() {
         MinecraftForge.EVENT_BUS.register(RSDragQueue.class);
         RSGridSwipePacket.register();
         CraftStorageEndpoints.registerRefinedStorageHooks();
         ResonantMagicBindingHandler.register();
-        ResonanceBackpackContainer.registerAuthenticatedMenuCheck();
+        registerResonanceMenuAccess();
         com.huanghuang.rsintegration.mods.rs.monitor.RsMonitorServer.registerMenuExtractor();
         RsMonitorPackets.register(com.huanghuang.rsintegration.network.packet.NetworkHandler.CHANNEL);
         MonitorOpenPacket.registerBackendOpener(
@@ -142,20 +150,16 @@ public final class RSOptionalBootstrap {
     }
 
     public static void registerSidePanelClient() {
-        if (RSSidePanelModule.isEnabled()) {
-            com.huanghuang.rsintegration.feature.sidepanel.client.RSSidePanelClient.init();
-        }
+        // 外层已限定物理客户端且 RS 存在；运行时配置决定是否接受输入。
+        RSSidePanelClient.init();
     }
 
     public static void onPlayerChangedDimension(ServerPlayer player) {
         RSIntegrationNetwork.invalidateNetworkResolution(player.getUUID());
         if (RSSidePanelNetworkHandler.hasListener(player.getUUID())) {
-            RSSidePanelNetworkHandler.unregisterListener(player.getUUID());
-            INetwork network = RSIntegrationNetwork.resolveNetworkFromPlayer(player);
-            if (network != null) {
-                RSSidePanelNetworkHandler.registerListener(player, network);
-                RSSidePanelNetworkHandler.startRefresh(player, true);
-            }
+            // 跨维度重新核验当前终端。即使找不到网络，也要通知客户端撤下旧目录。
+            RSSidePanelNetworkHandler.unregisterListener(player.getUUID(), false);
+            RSSidePanelNetworkHandler.startRefresh(player, true);
         }
     }
 

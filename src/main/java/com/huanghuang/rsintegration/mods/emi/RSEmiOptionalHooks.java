@@ -4,6 +4,7 @@ import com.huanghuang.rsintegration.client.gui.style.CraftingPanelBounds;
 import com.huanghuang.rsintegration.crafting.monitor.MonitorTaskList;
 import com.huanghuang.rsintegration.crafting.ui.PlanScreenHost;
 import com.huanghuang.rsintegration.feature.autoeat.client.AutoEatClientEvents;
+import com.huanghuang.rsintegration.feature.sidepanel.client.SidePanelState;
 import com.huanghuang.rsintegration.machine.client.MachineFavoritesClient;
 import com.refinedmods.refinedstorage.RSContainerMenus;
 import com.refinedmods.refinedstorage.screen.CraftingMonitorScreen;
@@ -22,6 +23,9 @@ public final class RSEmiOptionalHooks {
 
     public static void registerRefinedStorage(EmiRegistry registry) {
         registerGridExclusion(registry);
+        registry.addGenericExclusionArea((screen, consumer) -> {
+            for (var area : SidePanelState.exclusionAreas(screen)) consumer.accept(RSEmiPlugin.toBounds(area));
+        });
         registerMonitorBounds(registry);
         registry.addRecipeHandler(RSContainerMenus.GRID.get(), new EmiCraftingStationTransferHandler());
         // JEMI 在插件注册末尾替换 extraHandlers，等全部插件注册完成再包装。

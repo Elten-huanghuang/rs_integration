@@ -214,7 +214,7 @@ class RSInventoryTransferPacketTest extends BootstrapTest {
         });
         try (var networks = mockStatic(RSIntegrationNetwork.class);
              var ingredients = mockStatic(RecipeIngredients.class)) {
-            networks.when(() -> RSIntegrationNetwork.resolveNetworkFromPlayer(player)).thenReturn(network);
+            networks.when(() -> RSIntegrationNetwork.resolveSidePanelAccess(player)).thenReturn(network);
             ingredients.when(() -> RecipeIngredients.extractIngredientSpecs(recipe)).thenReturn(specs);
             RSInventoryTransferPacket.handle(new RSInventoryTransferPacket(RECIPE_ID), () -> context);
         }

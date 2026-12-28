@@ -4,6 +4,7 @@ import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.endpoint.InternalStorageWrite;
 import com.huanghuang.rsintegration.crafting.matcher.MaterialMatcher;
 import com.huanghuang.rsintegration.storage.StorageReference;
+import com.huanghuang.rsintegration.storage.transfer.PlayerUtils;
 import com.huanghuang.rsintegration.util.CuriosAccess;
 import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.util.Reflect;
@@ -14,6 +15,11 @@ import com.refinedmods.refinedstorage.api.network.node.INetworkNode;
 import com.refinedmods.refinedstorage.api.network.node.INetworkNodeProxy;
 import com.refinedmods.refinedstorage.api.network.security.Permission;
 import com.refinedmods.refinedstorage.api.util.Action;
+import com.refinedmods.refinedstorage.blockentity.craftingmonitor.WirelessCraftingMonitor;
+import com.refinedmods.refinedstorage.blockentity.grid.WirelessFluidGrid;
+import com.refinedmods.refinedstorage.blockentity.grid.WirelessGrid;
+import com.refinedmods.refinedstorage.container.CraftingMonitorContainerMenu;
+import com.refinedmods.refinedstorage.container.GridContainerMenu;
 import com.refinedmods.refinedstorage.item.NetworkItem;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
@@ -42,6 +48,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiPredicate;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -70,8 +77,8 @@ public final class RSIntegrationNetwork {
     private static final ConcurrentHashMap<UUID, INetwork> ACTIVE_SIDE_PANEL_NETWORKS = new ConcurrentHashMap<>();
     private static final List<Function<AbstractContainerMenu, INetwork>> MENU_NETWORK_EXTRACTORS =
             new CopyOnWriteArrayList<>();
-    private static final List<Predicate<AbstractContainerMenu>> AUTHENTICATED_MENU_CHECKS =
-            new CopyOnWriteArrayList<>();
+    private record MenuAccess(Predicate<AbstractContainerMenu> authenticated, BiPredicate<AbstractContainerMenu, INetwork> accepts) {}
+    private static final List<MenuAccess> AUTHENTICATED_MENU_CHECKS = new CopyOnWriteArrayList<>();
     private static volatile Function<ServerPlayer, INetwork> bindingFallbackResolver;
 
     private RSIntegrationNetwork() {}
@@ -81,7 +88,14 @@ public final class RSIntegrationNetwork {
     }
 
     public static void registerAuthenticatedMenuCheck(Predicate<AbstractContainerMenu> check) {
-        if (check != null && !AUTHENTICATED_MENU_CHECKS.contains(check)) AUTHENTICATED_MENU_CHECKS.add(check);
+        registerAuthenticatedMenuCheck(check, (menu, network) -> true);
+    }
+
+    public static void registerAuthenticatedMenuCheck(Predicate<AbstractContainerMenu> check,
+                                                      BiPredicate<AbstractContainerMenu, INetwork> accepts) {
+        if (check == null || accepts == null) return;
+        var rule = new MenuAccess(check, accepts);
+        if (!AUTHENTICATED_MENU_CHECKS.contains(rule)) AUTHENTICATED_MENU_CHECKS.add(rule);
     }
 
     public static void registerBindingFallback(Function<ServerPlayer, INetwork> resolver) {
@@ -190,6 +204,38 @@ public final class RSIntegrationNetwork {
         if (network != null) return network;
         Function<ServerPlayer, INetwork> fallback = bindingFallbackResolver;
         return fallback == null ? null : fallback.apply(player);
+    }
+
+    /** 侧栏订阅不得把自身或上次合成使用的网络作为凭据。 */
+    @Nullable
+    public static INetwork resolveSidePanelAccess(ServerPlayer player) {
+        if (player == null || !isRsLoaded()) return null;
+        AbstractContainerMenu menu = player.containerMenu;
+        if (menu != null && !menu.stillValid(player)) return null;
+        INetwork current = getNetworkFromContainer(menu);
+        // 无线菜单会记住打开时的地址；菜单未关闭，不代表相应终端仍在身上。
+        boolean wireless = menu instanceof GridContainerMenu grid
+                && (grid.getGrid() instanceof WirelessGrid || grid.getGrid() instanceof WirelessFluidGrid)
+                || menu instanceof CraftingMonitorContainerMenu monitor
+                && monitor.getCraftingMonitor() instanceof WirelessCraftingMonitor;
+        if (wireless && current == null) return null;
+        if (current != null && !wireless) return current;
+        // 只认仍在玩家身上的真实终端；历史合成网络、祭坛地点和任意物品上的坐标均不是全网凭据。
+        MinecraftServer server = player.getServer();
+        for (ItemStack carried : PlayerUtils.allCarriedStacks(player)) {
+            INetwork network = resolveNativeTerminal(server, carried);
+            if (network == null || wireless && network != current) continue;
+            // 多终端时，共鸣菜单只能展示同一块磁盘实际所在的网络。
+            if (menuAcceptsNetwork(menu, network)) return network;
+        }
+        return null;
+    }
+
+    private static boolean menuAcceptsNetwork(@Nullable AbstractContainerMenu menu, INetwork network) {
+        for (var rule : AUTHENTICATED_MENU_CHECKS) {
+            if (!rule.accepts().test(menu, network)) return false;
+        }
+        return true;
     }
 
     /** Returns whether the supplied RS reference is backed by a current access context. */
@@ -328,7 +374,7 @@ public final class RSIntegrationNetwork {
         AbstractContainerMenu menu = player.containerMenu;
         if (menu == null) return null;
         for (var check : AUTHENTICATED_MENU_CHECKS) {
-            if (check.test(menu)) return getLiveRetainedNetwork(player.getUUID());
+            if (check.authenticated().test(menu)) return getLiveRetainedNetwork(player.getUUID());
         }
         return null;
     }
@@ -380,22 +426,24 @@ public final class RSIntegrationNetwork {
     }
 
     @Nullable
+    private static INetwork resolveNativeTerminal(@Nullable MinecraftServer server, ItemStack stack) {
+        if (server == null || stack == null || stack.isEmpty() || !(stack.getItem() instanceof NetworkItem terminal)) return null;
+        AtomicReference<INetwork> resolved = new AtomicReference<>();
+        try {
+            terminal.applyNetwork(server, stack, resolved::set, ignored -> {});
+            return resolved.get();
+        } catch (RuntimeException | LinkageError failure) {
+            RsiCore.LOGGER.debug("[RSI] NetworkItem provider resolution failed for {}", terminal, failure);
+            return null;
+        }
+    }
+
+    @Nullable
     private static INetwork resolveFromNetworkItem(ServerPlayer player, ItemStack stack) {
         if (player == null || !isRsLoaded() || stack == null || stack.isEmpty()) return null;
 
-        if (stack.getItem() instanceof NetworkItem networkItem) {
-            AtomicReference<INetwork> resolved = new AtomicReference<>();
-            try {
-                networkItem.applyNetwork(player.server, stack, resolved::set, ignored -> {});
-                INetwork net = resolved.get();
-                if (net != null) {
-                    logResolved("RS NetworkItem provider", net);
-                    return net;
-                }
-            } catch (RuntimeException | LinkageError failure) {
-                RsiCore.LOGGER.debug("[RSI] NetworkItem provider resolution failed for {}", stack.getItem(), failure);
-            }
-        }
+        INetwork nativeNetwork = resolveNativeTerminal(player.server, stack);
+        if (nativeNetwork != null) return nativeNetwork;
 
         if (NetworkItem.isValid(stack)) {
             ResourceKey<Level> dim = NetworkItem.getDimension(stack);

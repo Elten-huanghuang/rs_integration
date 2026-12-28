@@ -1,15 +1,15 @@
 package com.huanghuang.rsintegration.feature.sidepanel.client;
 import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelClickPacket;
-import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelRequestPacket;
 
 import com.huanghuang.rsintegration.util.SharedText;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.EditBox;
+import com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraftforge.client.event.InputEvent;
+import net.minecraft.client.gui.components.events.ContainerEventHandler;
+import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraftforge.client.event.ScreenEvent;
 import org.lwjgl.glfw.GLFW;
-import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -20,6 +20,8 @@ public final class SearchController {
 
     // ── 搜索状态 ──────────────────────────────────────────────
     public static final List<String> searchHistory = new ArrayList<>();    public static int historyIndex = -1;    public static EditBox searchWidget;    public static boolean searchChangedSinceBlur;    public static boolean searchFocused;
+    private static InputConstants.Key toggleHeld;
+
     private SearchController() {}
 
     // ── 延迟创建输入框 ──────────────────────────────────────
@@ -28,159 +30,121 @@ public final class SearchController {
             searchWidget = new EditBox(mc.font, 0, 0, 82, 9,
                     SharedText.SEARCH_HINT.text());
             searchWidget.setBordered(false);
+            searchWidget.setMaxLength(64);
             searchWidget.setValue(SidePanelState.searchText);
             searchWidget.setResponder(t -> {
                 SidePanelState.searchText = t;
                 searchChangedSinceBlur = true;
-
+                SidePanelState.scrollRow = 0;
             });
         }
         return searchWidget;
     }
 
-    private static boolean isSidePanelHostScreen(Minecraft mc) {
-        if (mc.screen == null) return false;
-        // 侧栏是物品栏/机器界面的浮层，全局按键不作用于聊天、JEI、设置等非容器界面。
-        return mc.screen instanceof AbstractContainerScreen<?>;
-    }
-
-    // ── 按键输入（无界面打开时） ────────────────────────────────
+    // ── 按键按下（界面打开时） ─────────────────────────────────
 
     @SuppressWarnings("resource")
-    public static void onKeyInput(InputEvent.Key event) {        var mc = Minecraft.getInstance();
-        if (mc.player == null) return;
-        // 侧栏是 RS 网格浮层，在其它界面输入文字或修改按键时不应触发全局快捷键。
-        if (!isSidePanelHostScreen(mc)) return;
-        if (mc.screen.getFocused() instanceof EditBox) return;
-        if (SidePanelState.KEY_TOGGLE_PANEL.isActiveAndMatches(
-                InputConstants.getKey(event.getKey(), event.getScanCode()))
-                && event.getAction() == GLFW.GLFW_PRESS) {
-            if (mc.screen == null) return; // 只在界面打开时切换
+    public static void onScreenKeyPressed(ScreenEvent.KeyPressed.Pre event) {        if (SidePanelState.panelVisible && !SidePanelState.isFolded() && searchFocused) {
+            event.setCanceled(true);
+            handleTextInput(event.getKeyCode(), event.getScanCode(), event.getModifiers());
+            return;
+        }
+        var mapping = SidePanelState.KEY_TOGGLE_PANEL;
+        InputConstants.Key key = InputConstants.getKey(event.getKeyCode(), event.getScanCode());
+        if (mapping != null && mapping.isActiveAndMatches(key) && !hostIsTyping(event.getScreen())) {
+            event.setCanceled(true);
+            if (key.equals(toggleHeld)) return; // Forge 重复按键不是新的切换。
+            toggleHeld = key;
             SidePanelState.panelVisible = !SidePanelState.panelVisible;
+            SidePanelState.panelScreenBound = SidePanelState.panelVisible;
             if (SidePanelState.panelVisible) {
-                SidePanelState.panelScreenBound = true;
-                if (!SidePanelState.panelHidden) {
-                    RSSidePanelRequestPacket.sendRequestSync();
+                if (!SidePanelState.isFolded()) {
+                    SyncHandler.setViewActive(true);
                     SidePanelState.scrollRow = 0;
                 }
             } else {
                 SidePanelState.resetPointerState();
-                RSSidePanelRequestPacket.sendCloseRequest();
+                onSearchBlur();
+                SyncHandler.setViewActive(false);
             }
             return;
         }
-        if (!SidePanelState.panelVisible || SidePanelState.panelHidden) return;
-        if (event.getAction() == GLFW.GLFW_PRESS) {
-            int key = event.getKey();
-            if ((key == GLFW.GLFW_KEY_U || key == GLFW.GLFW_KEY_R) && mc.screen == null) {
-                SidePanelState.showJeiForHoveredItem(key == GLFW.GLFW_KEY_U);
-                return;
-            }
+        int code = event.getKeyCode();
+        if (SidePanelState.panelVisible && !SidePanelState.isFolded()
+                && (code == GLFW.GLFW_KEY_U || code == GLFW.GLFW_KEY_R)
+                && SyncHandler.appliedGeneration() > 0 && SidePanelState.hoveredSlotIndex >= 0
+                && SidePanelState.anyPanelContains(SidePanelState.lastMouseX, SidePanelState.lastMouseY)
+                && !hostIsTyping(event.getScreen())) {
+            SidePanelState.showJeiForHoveredItem(code == GLFW.GLFW_KEY_U);
+            event.setCanceled(true);
         }
-        if (!searchFocused) return;
-        if (Minecraft.getInstance().screen != null) return;
-        handleTextInput(event.getKey(), event.getScanCode(), event.getAction(), false);
     }
 
-    // ── 按键按下（界面打开时） ─────────────────────────────────
+    private static boolean hostIsTyping(Screen screen) {
+        GuiEventListener focused = screen.getFocused();
+        while (focused instanceof ContainerEventHandler container) focused = container.getFocused();
+        return (focused instanceof EditBox box && box.isVisible() && box.isFocused()) || RecipeBrowserBridge.hasSearchFocus();
+    }
 
-    @SuppressWarnings("resource")
-    public static void onScreenKeyPressed(ScreenEvent.KeyPressed.Pre event) {        if (!SidePanelState.panelVisible || SidePanelState.panelHidden) return;
-        if (searchFocused) {
+    static void onScreenKeyReleased(ScreenEvent.KeyReleased.Pre event) {
+        if (InputConstants.getKey(event.getKeyCode(), event.getScanCode()).equals(toggleHeld)) {
+            toggleHeld = null;
             event.setCanceled(true);
-            handleTextInput(event.getKeyCode(), event.getScanCode(), GLFW.GLFW_PRESS, true);
-            return;
         }
-        if (SidePanelState.anyPanelContains(SidePanelState.lastMouseX, SidePanelState.lastMouseY)) {
-            int key = event.getKeyCode();
-            if (key == GLFW.GLFW_KEY_U || key == GLFW.GLFW_KEY_R) {
-                SidePanelState.showJeiForHoveredItem(key == GLFW.GLFW_KEY_U);
-                event.setCanceled(true);
-                return;
-            }
-            boolean isModifier = event.getKeyCode() == GLFW.GLFW_KEY_LEFT_SHIFT
-                    || event.getKeyCode() == GLFW.GLFW_KEY_RIGHT_SHIFT
-                    || event.getKeyCode() == GLFW.GLFW_KEY_LEFT_CONTROL
-                    || event.getKeyCode() == GLFW.GLFW_KEY_RIGHT_CONTROL
-                    || event.getKeyCode() == GLFW.GLFW_KEY_LEFT_ALT
-                    || event.getKeyCode() == GLFW.GLFW_KEY_RIGHT_ALT;
-            if (isModifier) event.setCanceled(true);
-        }
+    }
+
+    static void releaseInput() {
+        SidePanelState.resetPointerState();
+        toggleHeld = null;
+        onSearchBlur();
     }
 
     // ── 字符输入（界面打开时） ──────────────────────────────────
 
     @SuppressWarnings("resource")
-    public static void onScreenCharTyped(ScreenEvent.CharacterTyped.Pre event) {        if (!SidePanelState.panelVisible || SidePanelState.panelHidden || !searchFocused) return;
-        if (searchWidget == null) return;
-        char cp = event.getCodePoint();
-        if (cp >= 32 && cp != 127 && SidePanelState.searchText.length() < 64) {
-            searchWidget.charTyped(cp, Screen.hasControlDown() ? GLFW.GLFW_MOD_CONTROL : 0);
-            pushJeiFilter();
-            event.setCanceled(true);
-        }
+    public static void onScreenCharTyped(ScreenEvent.CharacterTyped.Pre event) {        if (!SidePanelState.panelVisible || SidePanelState.isFolded() || !searchFocused || searchWidget == null) return;
+        event.setCanceled(true);
+        if (searchWidget.charTyped(event.getCodePoint(), event.getModifiers())) pushJeiFilter();
     }
 
     // ── 文本输入处理 ───────────────────────────────────────
 
-    public static void handleTextInput(int key, int scanCode, int action, boolean screenOpen) {        if (action != GLFW.GLFW_PRESS) return;
+    private static void handleTextInput(int key, int scanCode, int modifiers) {
         if (searchWidget == null) return;
-
         if (key == GLFW.GLFW_KEY_ESCAPE) { onSearchBlur(); return; }
         if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
-            if ((SidePanelState.searchMode % 2) == 1 && SidePanelState.dataModel.networkAvailable()) {
-                if (!SidePanelState.displayList().isEmpty()) {
-                    var first = SidePanelState.displayList().get(0);
-                    RSSidePanelClickPacket.sendClick(first.getStack(),
-                            RSSidePanelClickPacket.ACTION_EXTRACT_ONE, false, first.getId());
-                }
+            long generation = SyncHandler.appliedGeneration();
+            if ((SidePanelState.searchMode % 2) == 1 && generation > 0 && !SidePanelState.displayList().isEmpty()) {
+                var first = SidePanelState.displayList().get(0);
+                if (first.getCount() > 0) RSSidePanelClickPacket.sendClick(
+                        RSSidePanelClickPacket.ACTION_EXTRACT_ONE, false, first.getId(), generation);
             }
             onSearchBlur();
             return;
         }
         if (key == GLFW.GLFW_KEY_UP || key == GLFW.GLFW_KEY_DOWN) {
             if (searchHistory.isEmpty()) return;
-            searchWidget.setFocused(true);
-            if (key == GLFW.GLFW_KEY_UP) {
-                if (historyIndex < searchHistory.size() - 1) {
-                    historyIndex++;
-                    searchWidget.setValue(searchHistory.get(searchHistory.size() - 1 - historyIndex));
-                    searchWidget.moveCursorToEnd();
-                }
-            } else {
-                if (historyIndex > 0) {
-                    historyIndex--;
-                    searchWidget.setValue(searchHistory.get(searchHistory.size() - 1 - historyIndex));
-                    searchWidget.moveCursorToEnd();
-                } else {
-                    historyIndex = -1;
-                    searchWidget.setValue("");
-                }
-            }
+            historyIndex = key == GLFW.GLFW_KEY_UP
+                    ? Math.min(historyIndex + 1, searchHistory.size() - 1) : Math.max(-1, historyIndex - 1);
+            searchWidget.setValue(historyIndex < 0 ? "" : searchHistory.get(searchHistory.size() - 1 - historyIndex));
+            searchWidget.moveCursorToEnd();
             pushJeiFilter();
             return;
         }
         historyIndex = -1;
-        if (searchWidget.keyPressed(key, scanCode,
-                Screen.hasControlDown() ? GLFW.GLFW_MOD_CONTROL : 0)) {
-            pushJeiFilter();
-            return;
-        }
-        if (!screenOpen) {
-            String ch = SidePanelInputHandler.glfwKeyToChar(key, scanCode);
-            if (ch != null) {
-                for (int i = 0; i < ch.length(); i++)
-                    searchWidget.charTyped(ch.charAt(i),
-                            Screen.hasControlDown() ? GLFW.GLFW_MOD_CONTROL : 0);
-                pushJeiFilter();
-            }
-        }
+        if (searchWidget.keyPressed(key, scanCode, modifiers)) pushJeiFilter();
     }
 
     // ── 失焦与历史记录 ────────────────────────────────────────────
 
-    public static void onSearchBlur() {        if (searchWidget != null) SidePanelState.searchText = searchWidget.getValue();
+    public static void onSearchBlur() {        if (!searchFocused) return;
+        if (searchWidget != null) {
+            SidePanelState.searchText = searchWidget.getValue();
+            searchWidget.setFocused(false);
+        }
         if (searchChangedSinceBlur && !SidePanelState.searchText.isEmpty()) pushSearchHistory();
+        searchChangedSinceBlur = false;
+        historyIndex = -1;
         searchFocused = false;
     }
 

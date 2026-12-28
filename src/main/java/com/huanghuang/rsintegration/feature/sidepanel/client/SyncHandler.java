@@ -1,149 +1,402 @@
 package com.huanghuang.rsintegration.feature.sidepanel.client;
-import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelOperationResultPacket;
-import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelSyncPacket;
-import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelRequestPacket;
+
 import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelDeltaPacket;
+import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelFragmentPacket;
+import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelOperationResultPacket;
+import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelRequestPacket;
+import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelSyncPacket;
 import com.huanghuang.rsintegration.feature.sidepanel.SidePanelDeltaBuffer;
 import com.huanghuang.rsintegration.feature.sidepanel.model.PanelStack;
-
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import net.minecraft.world.item.ItemStack;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
-/** 侧栏全量同步与增量包处理。 */
+/** 客户端主线程：一代快照完整到达后一次发布，其间的权威增量随后重放。 */
 public final class SyncHandler {
-
     private static final Logger LOGGER = LogManager.getLogger("RS Integration");
-    private SyncHandler() {}
-
-    // ── 分片同步累积器 ─────────────────────────
-    private static final Map<Integer, RSSidePanelSyncPacket> chunkAccum = new HashMap<>();
-    private static int expectedChunks = 0;
-    private static long lastChunkTime = 0;
-    private static final long CHUNK_EXPIRY_MS = 5_000;
-    private static long appliedGeneration = -1L;
-    private static long assemblingGeneration = -1L;
+    private static final long CHUNK_EXPIRY_MS = 10_000;
+    private static final int PREVIEW_LIMIT = 36;
+    // 只限制拼装期间的额外增量缓冲，不限制目录大小。
     private static final int MAX_BUFFERED_DELTA_SLOTS = 1024;
     private static final SidePanelDeltaBuffer assemblingDeltas = new SidePanelDeltaBuffer();
+    private static boolean open;
+    private static boolean waitingForFirst;
+    private static int pendingCloseAcks;
+    private static long retiredGeneration = -1;
+    private static Snapshot assembly;
+    private static long pendingDeltaGeneration = -1;
+    private static long shelfGeneration = -1;
+    private static List<PanelStack> shelf = List.of();
+    // 最多八行；迟到的较早回执不能把同一行的绝对数量改回去。
+    private static final Map<UUID, Long> shelfReceipts = new HashMap<>();
+    // 大行的第一片已到，但尚不足以解码第一张逻辑页。
+    private static long fragmentSnapshotGeneration = -1;
+    private static boolean recovering;
+    private static long lastProgressTime;
 
-    public static void onSyncReceived(RSSidePanelSyncPacket packet) {
-        if (packet.generation > 0 && packet.generation < Math.max(appliedGeneration, assemblingGeneration)) return;
-        if (packet.isChunked()) {
-            handleChunked(packet);
-            return;
+    private SyncHandler() {}
+
+    /** 正常有序连接上 pending 始终为空，不保留已经解码入表的包。 */
+    private static final class Snapshot {
+        int chunks;
+        final int total;
+        final String name;
+        final long generation;
+        final Map<Integer, List<PanelStack>> pending = new HashMap<>();
+        List<PanelStack> preview = List.of();
+        final LinkedHashMap<UUID, PanelStack> entries = new LinkedHashMap<>();
+        int next;
+
+        Snapshot(RSSidePanelSyncPacket first) {
+            chunks = first.totalChunks;
+            total = first.totalSlotCount;
+            name = first.networkName;
+            generation = first.generation;
         }
-        clearAssembly();
-        applySync(packet.ids, packet.items, packet.timestamps, packet.craftableFlags,
-                packet.totalSlotCount, packet.networkAvailable, packet.networkName);
-        if (packet.generation > 0) appliedGeneration = packet.generation;
+
+        boolean add(RSSidePanelSyncPacket packet, boolean allowPreview) {
+            int index = packet.chunkIndex;
+            if (index < next || pending.containsKey(index)) return false;
+            // 有序时直接入表，乱序时只保存已解码的行，不再保留另一份 ItemStack。
+            List<PanelStack> later = index == next ? null : new ArrayList<>(packet.items.size());
+            List<PanelStack> firstRows = packet.quickFirst || allowPreview && preview.isEmpty()
+                    ? new ArrayList<>(Math.min(PREVIEW_LIMIT, packet.items.size())) : null;
+            for (int i = 0; i < packet.items.size(); i++) {
+                var stack = packet.items.get(i);
+                if (stack.isEmpty()) continue;
+                UUID id = packet.ids.get(i);
+                var row = new PanelStack(id, stack, packet.timestamps.get(i), packet.craftableFlags.get(i));
+                if (later == null) entries.put(id, row);
+                else later.add(row);
+                if (firstRows != null && firstRows.size() < (packet.quickFirst ? RSSidePanelSyncPacket.SHELF_ROWS : PREVIEW_LIMIT)) firstRows.add(row);
+            }
+            if (firstRows != null && !firstRows.isEmpty()) preview = Collections.unmodifiableList(firstRows);
+            if (later != null) {
+                pending.put(index, later);
+            } else {
+                next++;
+                while ((later = pending.remove(next)) != null) {
+                    for (var row : later) entries.put(row.getId(), row);
+                    next++;
+                }
+            }
+            return true;
+        }
     }
 
-    /** 客户端登出时清空分片同步累积器，避免上一个服务器的残留分片影响下一次连接。 */
-    public static void clearOnLogout() {
+    /** 仅供渲染。不能用于搜索、滚动或库存操作，完整代际发布后立即废弃。 */
+    public static List<PanelStack> previewRows() {
+        if (SidePanelState.dataModel.networkAvailable()) return List.of();
+        return !shelf.isEmpty() ? shelf : assembly != null ? assembly.preview : List.of();
+    }
+
+    public static long shelfGeneration() {
+        return open && pendingCloseAcks == 0 && !recovering && !shelf.isEmpty() ? shelfGeneration : 0;
+    }
+
+    public static int receivedSnapshotChunks() {
+        return assembly == null ? 0 : assembly.next + assembly.pending.size();
+    }
+
+    public static int expectedSnapshotChunks() {
+        return assembly == null ? 0 : assembly.chunks;
+    }
+
+    /** 仅完整提交的当前目录才可用于发起库存操作。 */
+    public static long appliedGeneration() {
+        return open && pendingCloseAcks == 0 && assembly == null && fragmentSnapshotGeneration < 0 && !recovering
+                && pendingDeltaGeneration < 0 && shelfGeneration < 0 && SidePanelState.dataModel.networkAvailable() ? Math.max(0, retiredGeneration) : 0;
+    }
+
+    public static boolean waitingForFirstSnapshot() {
+        return open && (waitingForFirst || recovering || fragmentSnapshotGeneration > 0);
+    }
+
+    static boolean isOpen() { return open; }
+
+    /** 当前会话是唯一的开关状态，避免界面与网络各自维护一份。 */
+    static void setViewActive(boolean active) {
+        if (active == open) return;
+        if (active) {
+            openView();
+            RSSidePanelRequestPacket.sendRequestSync();
+        } else {
+            closeView();
+            RSSidePanelRequestPacket.sendCloseRequest();
+        }
+    }
+
+    public static void openView() {
+        if (open) return;
+        SidePanelFragmentInbox.clear();
+        open = true;
+        waitingForFirst = true;
+        lastProgressTime = System.currentTimeMillis();
+    }
+
+    public static void closeView() {
+        if (!open) return;
+        open = false;
+        pendingCloseAcks++;
+        SidePanelFragmentInbox.clear();
         clearAssembly();
-        appliedGeneration = -1L;
+        clearView();
+    }
+
+    public static void clearOnLogout() {
+        open = false;
+        pendingCloseAcks = 0;
+        retiredGeneration = -1;
+        SidePanelFragmentInbox.clear();
+        clearAssembly();
+    }
+
+    private static void clearView() {
+        SidePanelState.dataModel.clear();
+        SidePanelState.display.clear();
+        SidePanelState.cancelGridDrag();
     }
 
     private static void clearAssembly() {
-        chunkAccum.clear();
-        expectedChunks = 0;
-        assemblingGeneration = -1L;
-        lastChunkTime = 0;
+        assembly = null;
+        pendingDeltaGeneration = -1;
+        shelfGeneration = -1;
+        shelf = List.of();
+        shelfReceipts.clear();
+        fragmentSnapshotGeneration = -1;
         assemblingDeltas.clear();
+        recovering = false;
     }
 
-    private static void handleChunked(RSSidePanelSyncPacket packet) {
-        long now = System.currentTimeMillis();
-        // 后续分片到达时保持正在拼装的代际；只有拼装过期或新的分片 0 才重新开始。
-        if (lastChunkTime > 0 && now - lastChunkTime > CHUNK_EXPIRY_MS) {
-            chunkAccum.clear();
-            expectedChunks = 0;
-            assemblingGeneration = -1L;
-            assemblingDeltas.clear();
+    public static void onSyncReceived(RSSidePanelSyncPacket packet) {
+        if (packet.generation <= 0 || packet.generation <= retiredGeneration) return;
+        if (!packet.networkAvailable && packet.totalSlotCount == RSSidePanelSyncPacket.CLOSED_SESSION) {
+            // 同一可靠连接先关闭再打开：只有对应关闭确认之后的目录属于新视图。
+            if (pendingCloseAcks > 0) pendingCloseAcks--;
+            retiredGeneration = packet.generation;
+            return;
         }
-        lastChunkTime = now;
-
-        if (packet.chunkIndex < 0 || packet.chunkIndex >= packet.totalChunks) return;
-        if (assemblingGeneration != packet.generation || expectedChunks == 0) {
-            if (packet.generation > 0 && packet.generation < appliedGeneration) return;
-            chunkAccum.clear();
-            assemblingDeltas.clear();
-            expectedChunks = packet.totalChunks;
-            assemblingGeneration = packet.generation;
-        }
-        if (packet.generation != assemblingGeneration) return;
-        if (packet.totalChunks != expectedChunks) return;
-
-        chunkAccum.put(packet.chunkIndex, packet);
-        LOGGER.trace("[RSI] Chunk {}/{} received", packet.chunkIndex + 1, expectedChunks);
-
-        if (chunkAccum.size() == expectedChunks) {
-            List<UUID> allIds = new ArrayList<>();
-            List<ItemStack> allItems = new ArrayList<>();
-            List<Long> allTimestamps = new ArrayList<>();
-            List<Boolean> allFlags = new ArrayList<>();
-            for (int i = 0; i < expectedChunks; i++) {
-                RSSidePanelSyncPacket chunk = chunkAccum.get(i);
-                if (chunk == null) return;
-                allIds.addAll(chunk.ids);
-                allItems.addAll(chunk.items);
-                allTimestamps.addAll(chunk.timestamps);
-                allFlags.addAll(chunk.craftableFlags);
-            }
-
-            LOGGER.debug("[RSI] All {} chunks received — applying merged sync ({} items)",
-                    expectedChunks, allItems.size());
-
-            applySync(allIds, allItems, allTimestamps, allFlags,
-                    chunkAccum.get(0).totalSlotCount,
-                    chunkAccum.get(0).networkAvailable,
-                    chunkAccum.get(0).networkName);
-            for (RSSidePanelDeltaPacket.Entry delta : assemblingDeltas.drain()) applyDelta(delta);
-            boolean refreshAfterOverflow = assemblingDeltas.takeOverflowed();
-            if (assemblingGeneration > 0) appliedGeneration = assemblingGeneration;
-
+        if (!open || pendingCloseAcks != 0) return;
+        if (packet.generation < pendingDeltaGeneration || packet.generation < shelfGeneration || packet.generation < fragmentSnapshotGeneration
+                || (assembly != null && packet.generation < assembly.generation)) return;
+        if (!packet.networkAvailable) {
+            SidePanelFragmentInbox.clear();
+            waitingForFirst = false;
             clearAssembly();
-            if (refreshAfterOverflow) RSSidePanelRequestPacket.sendRequestSync();
+            retiredGeneration = packet.generation;
+            clearView();
+            return;
+        }
+        if (packet.totalChunks == RSSidePanelSyncPacket.EARLY_SHELF) {
+            if (packet.generation == shelfGeneration || packet.items.isEmpty()
+                    || packet.chunkIndex != 0 || packet.items.size() > RSSidePanelSyncPacket.SHELF_ROWS
+                    || packet.totalSlotCount != packet.items.size() || !columnsMatch(packet)) return;
+            var visible = new ArrayList<PanelStack>(packet.items.size());
+            for (int i = 0; i < packet.items.size(); i++) {
+                UUID id = packet.ids.get(i);
+                if (id == null || packet.items.get(i).isEmpty() || packet.ids.indexOf(id) != i) return;
+                visible.add(new PanelStack(id, packet.items.get(i), packet.timestamps.get(i), packet.craftableFlags.get(i)));
+            }
+            // 可靠连接之外的乱序：同代普通页或物理片先到时，不抹参与拼装的内容。
+            if (pendingDeltaGeneration > 0 && pendingDeltaGeneration != packet.generation
+                    || assembly != null && assembly.generation != packet.generation
+                    || fragmentSnapshotGeneration > 0 && fragmentSnapshotGeneration != packet.generation
+                    || shelfGeneration > 0 && shelfGeneration != packet.generation) {
+                SidePanelFragmentInbox.clear();
+                clearAssembly();
+            }
+            if (SidePanelState.dataModel.networkAvailable()) clearView();
+            shelf = List.copyOf(visible);
+            shelfGeneration = packet.generation;
+            recovering = false;
+            lastProgressTime = System.currentTimeMillis();
+            return;
+        }
+        if (!RSSidePanelSyncPacket.validPage(packet.chunkIndex, packet.totalChunks, packet.totalSlotCount)) {
+            if (!recovering) requestRecovery(System.currentTimeMillis());
+            return;
+        }
+        if (assembly == null || packet.generation != assembly.generation) {
+            if (packet.generation != fragmentSnapshotGeneration && packet.generation != shelfGeneration
+                    && packet.generation != pendingDeltaGeneration) {
+                // 新代的普通页也可能先于旧代残留物理分片到达。
+                SidePanelFragmentInbox.clear();
+                clearAssembly();
+            }
+            // 首逻辑页与先到的物理片同代，不能擦掉期间已缓存的权威增量。
+            assembly = new Snapshot(packet);
+            fragmentSnapshotGeneration = -1;
+        }
+        if (assembly.chunks > 0 && (packet.totalChunks > 0 && packet.totalChunks != assembly.chunks
+                || packet.chunkIndex >= assembly.chunks) || packet.totalSlotCount != assembly.total || !columnsMatch(packet)) {
+            requestRecovery(System.currentTimeMillis());
+            return;
+        }
+        if (packet.totalChunks > 0) {
+            if (assembly.next > packet.totalChunks || assembly.pending.keySet().stream().anyMatch(n -> n >= packet.totalChunks)) {
+                requestRecovery(System.currentTimeMillis());
+                return;
+            }
+            assembly.chunks = packet.totalChunks;
+        }
+        if (!assembly.add(packet, packet.isChunked() && !SidePanelState.dataModel.networkAvailable())) return;
+        if (packet.quickFirst) {
+            if (SidePanelState.dataModel.networkAvailable()) clearView();
+            shelf = assembly.preview;
+            shelfGeneration = packet.generation;
+            recovering = false;
+        }
+        lastProgressTime = System.currentTimeMillis();
+        if (assembly.chunks == 0 || assembly.next != assembly.chunks) return;
+
+        if (assembly.entries.size() != assembly.total || assemblingDeltas.takeOverflowed()) {
+            requestRecovery(lastProgressTime);
+            return;
+        }
+        SidePanelState.dataModel.installSnapshot(assembly.entries, assembly.total, true, assembly.name);
+        for (var entry : assemblingDeltas.drain()) {
+            if (!applyDelta(entry)) {
+                requestRecovery(lastProgressTime);
+                return;
+            }
+        }
+        waitingForFirst = false;
+        retiredGeneration = assembly.generation;
+        clearAssembly();
+        SidePanelState.clampScroll();
+    }
+
+    private static boolean columnsMatch(RSSidePanelSyncPacket packet) {
+        int size = packet.items.size();
+        return packet.ids.size() == size && packet.timestamps.size() == size && packet.craftableFlags.size() == size;
+    }
+
+    /** 和逻辑页共用同一代际；物理分片拼装本身不持有会话。 */
+    public static void onFragmentReceived(RSSidePanelFragmentPacket packet) {
+        if (!acceptsFragment(packet.generation, packet.snapshot)) return;
+        long now = System.currentTimeMillis();
+        var result = SidePanelFragmentInbox.accept(packet, now);
+        switch (result.state()) {
+            case RETRY -> { recoverFragment(now); return; }
+            case IGNORED -> { return; }
+            case PROGRESS -> { fragmentProgress(packet.generation, packet.snapshot, now); return; }
+            case COMPLETE -> fragmentProgress(packet.generation, packet.snapshot, now);
+        }
+        var row = result.row();
+        try {
+            if (packet.snapshot) onSyncReceived(new RSSidePanelSyncPacket(List.of(row.stackId), List.of(row.stack),
+                    List.of(row.timestamp), List.of(row.craftable), packet.slots, true, packet.name,
+                    packet.page, packet.pages, packet.generation, packet.quickFirst));
+            else onWireDeltas(packet.generation, List.of(row));
+        } catch (RuntimeException invalid) {
+            recoverFragment(now);
         }
     }
 
-    private static void applySync(List<UUID> ids, List<ItemStack> items,
-                                  List<Long> timestamps, List<Boolean> flags,
-                                  int totalSlotCount, boolean networkAvailable,
-                                  String networkName) {
-        List<PanelStack> newPanels = new ArrayList<>();
-        for (int i = 0; i < items.size(); i++) {
-            ItemStack s = items.get(i);
-            if (s.isEmpty()) continue;
-            UUID id = i < ids.size() ? ids.get(i) : UUID.randomUUID();
-            long ts = i < timestamps.size() ? timestamps.get(i) : 0L;
-            boolean cf = i < flags.size() ? flags.get(i) : false;
-            newPanels.add(new PanelStack(id, s, ts, cf));
+    public static boolean acceptsFragment(long generation, boolean snapshot) {
+        if (!open || pendingCloseAcks != 0 || generation <= 0) return false;
+        if (!snapshot) return !recovering && (generation == appliedGeneration() || generation == shelfGeneration
+                || generation == pendingDeltaGeneration || generation == fragmentSnapshotGeneration
+                || assembly != null && generation == assembly.generation);
+        return generation > retiredGeneration && generation >= pendingDeltaGeneration && generation >= shelfGeneration && generation >= fragmentSnapshotGeneration
+                && (assembly == null || generation >= assembly.generation);
+    }
+
+    public static void fragmentProgress(long generation, boolean snapshot, long now) {
+        if (snapshot && generation != fragmentSnapshotGeneration
+                && (assembly == null || generation > assembly.generation)) {
+            if (shelfGeneration != generation && pendingDeltaGeneration != generation) clearAssembly();
+            fragmentSnapshotGeneration = generation;
         }
+        lastProgressTime = now;
+    }
 
-        SidePanelState.dataModel.fullSync(newPanels, totalSlotCount, networkAvailable, networkName);
-        SidePanelState.clampScroll();
+    public static void recoverFragment(long now) {
+        if (open && pendingCloseAcks == 0 && !recovering) requestRecovery(now);
+    }
 
+    /** 无后续分片、超限、计数不完整：不发布错误目录；有界频率重试强制刷新。 */
+    public static void checkSnapshotTimeout(long now) {
+        if (SidePanelFragmentInbox.expire(now)) recoverFragment(now);
+        if (open && pendingCloseAcks == 0 && (assembly != null || recovering || waitingForFirst || shelfGeneration > 0 || fragmentSnapshotGeneration > 0 || pendingDeltaGeneration > 0)
+                && now - lastProgressTime >= CHUNK_EXPIRY_MS) {
+            requestRecovery(now);
+        }
+    }
+
+    private static void requestRecovery(long now) {
+        if (assembly != null) retiredGeneration = Math.max(retiredGeneration, assembly.generation);
+        retiredGeneration = Math.max(retiredGeneration, Math.max(pendingDeltaGeneration, Math.max(fragmentSnapshotGeneration, shelfGeneration)));
+        SidePanelFragmentInbox.clear();
+        clearAssembly();
+        clearView();
+        recovering = true;
+        lastProgressTime = now;
+        RSSidePanelRequestPacket.sendRequestSync();
+    }
+
+    /** 增量可能先于逻辑首页或封尾到达；不同代始终隔离，不改旧快照或快速取物栏。 */
+    public static void onWireDeltas(long generation, List<RSSidePanelDeltaPacket.Entry> entries) {
+        if (!open || pendingCloseAcks != 0 || recovering || generation <= 0
+                || generation < retiredGeneration || generation < shelfGeneration
+                || generation < fragmentSnapshotGeneration || generation < pendingDeltaGeneration
+                || assembly != null && generation < assembly.generation) return;
+        if (generation == appliedGeneration()) {
+            for (var row : entries) onDeltaReceived(row);
+            return;
+        }
+        if (generation <= retiredGeneration) return;
+        if (generation > Math.max(pendingDeltaGeneration, Math.max(shelfGeneration, Math.max(
+                fragmentSnapshotGeneration, assembly == null ? -1 : assembly.generation)))) {
+            SidePanelFragmentInbox.clear();
+            clearAssembly();
+        }
+        if (pendingDeltaGeneration != generation) lastProgressTime = System.currentTimeMillis();
+        pendingDeltaGeneration = generation;
+        for (var row : entries) assemblingDeltas.offer(row, MAX_BUFFERED_DELTA_SLOTS);
     }
 
     public static void onDeltaReceived(RSSidePanelDeltaPacket.Entry entry) {
-        if (expectedChunks > 0) {
+        if (!open || pendingCloseAcks != 0 || recovering) return;
+        if (assembly != null || fragmentSnapshotGeneration > 0) {
             assemblingDeltas.offer(entry, MAX_BUFFERED_DELTA_SLOTS);
-        } else {
-            applyDelta(entry);
+        } else if (SidePanelState.dataModel.networkAvailable() && !applyDelta(entry)) {
+            requestRecovery(System.currentTimeMillis());
         }
     }
 
-    private static void applyDelta(RSSidePanelDeltaPacket.Entry entry) {
-        SidePanelState.dataModel.applyDelta(entry.stackId, entry.stack, entry.timestamp, entry.craftable,
-                RSIntegrationConfig.RS_SIDE_PANEL_MAX_SLOTS.get(), System.currentTimeMillis());
+    private static boolean applyDelta(RSSidePanelDeltaPacket.Entry entry) {
+        var model = SidePanelState.dataModel;
+        long now = System.currentTimeMillis();
+        if (entry.quantityOnly()) {
+            return model.applyQuantity(entry.stackId, entry.count(), entry.timestamp, entry.craftable, now) != null;
+        }
+        model.applyDelta(entry.stackId, entry.stack, entry.timestamp, entry.craftable, now);
+        return true;
     }
 
     public static void onOperationResult(RSSidePanelOperationResultPacket packet) {
         long opId = packet.operationId();
+        var count = packet.shelfCount();
+        if (count != null && shelfGeneration() == count.generation()
+                && opId > shelfReceipts.getOrDefault(packet.stackId(), -1L)) {
+            for (int i = 0; i < shelf.size(); i++) {
+                var row = shelf.get(i);
+                if (!row.getId().equals(packet.stackId())) continue;
+                var next = new ArrayList<>(shelf);
+                next.set(i, row.withQuantity(count.remaining(), row.timestamp, row.craftable));
+                shelf = List.copyOf(next);
+                shelfReceipts.put(row.getId(), opId);
+                break;
+            }
+        }
         UUID trackedStackId = SidePanelState.dataModel.acknowledge(opId);
 
         if (!packet.success()) {

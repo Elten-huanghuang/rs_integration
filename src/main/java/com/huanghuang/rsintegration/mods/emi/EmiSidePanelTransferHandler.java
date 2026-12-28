@@ -57,7 +57,7 @@ final class EmiSidePanelTransferHandler implements EmiRecipeHandler<AbstractCont
 
     @Nullable
     private static ResourceLocation transferId(EmiRecipe recipe) {
-        if (!SidePanelState.panelVisible || SidePanelState.panelHidden || !RSIntegrationConfig.ENABLE_RS_SIDE_PANEL.get()
+        if (!SidePanelState.panelVisible || SidePanelState.isFolded() || !RSIntegrationConfig.ENABLE_RS_SIDE_PANEL.get()
                 || recipe == null || recipe.getInputs().isEmpty()) return null;
         var level = Minecraft.getInstance().level;
         ResourceLocation id = EmiCraftButtonResolver.recipeId(recipe);

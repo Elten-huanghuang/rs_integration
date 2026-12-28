@@ -51,6 +51,7 @@ import java.util.function.Supplier;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -275,13 +276,6 @@ public final class SidePanelServerCostProbe extends BootstrapTest {
         Files.createDirectories(output.toAbsolutePath().getParent());
         RSIntegrationConfig.SERVER_SPEC.setConfig(CommentedConfig.inMemory());
         RSIntegrationConfig.RS_SIDE_PANEL_MAX_SLOTS.set(256);
-        RSSidePanelNetworkHandler.registerRefreshHooks(
-                RSSidePanelRequestPacket::advanceRefreshTasks,
-                RSSidePanelRequestPacket::refreshOnServerThread,
-                RSSidePanelRequestPacket::cancelRefresh,
-                RSSidePanelRequestPacket::cancelAllRefreshTasks,
-                RSSidePanelRequestPacket::hasRefresh);
-
         MinecraftServer server = mock(MinecraftServer.class);
         PlayerList playerList = mock(PlayerList.class);
         when(server.getPlayerList()).thenReturn(playerList);
@@ -296,7 +290,7 @@ public final class SidePanelServerCostProbe extends BootstrapTest {
 
             for (boolean nbt : new boolean[]{false, true}) {
                 for (boolean withTracker : new boolean[]{false, true}) {
-                    auditDeltaEndToEnd(csv, server, playerList, tickCounter, players, unique, nbt, withTracker);
+                    auditDeltaEndToEnd(csv, server, playerList, tickCounter, players, unique, nbt, withTracker, resolution);
                 }
                 auditConcurrentRefresh(csv, server, playerList, tickCounter, players, unique, nbt, true, resolution);
             }
@@ -309,7 +303,7 @@ public final class SidePanelServerCostProbe extends BootstrapTest {
     @SuppressWarnings("unchecked")
     private static void auditDeltaEndToEnd(PrintWriter csv, MinecraftServer server, PlayerList playerList,
                                            AtomicInteger tickCounter, int players, int unique,
-                                           boolean nbt, boolean withTracker) throws Exception {
+                                           boolean nbt, boolean withTracker, MockedStatic<RSIntegrationNetwork> resolution) throws Exception {
         Fixture fixture = new Fixture(unique, nbt, withTracker);
         Map<UUID, ServerPlayer> playerMap = new HashMap<>();
         AtomicLong wireBytes = new AtomicLong();
@@ -318,9 +312,9 @@ public final class SidePanelServerCostProbe extends BootstrapTest {
         FriendlyByteBuf encodeBuf = new FriendlyByteBuf(Unpooled.buffer());
         try (var handler = mockStatic(RSSidePanelNetworkHandler.class, CALLS_REAL_METHODS);
              var deltaPkt = mockStatic(RSSidePanelDeltaPacket.class, CALLS_REAL_METHODS)) {
-            handler.when(() -> RSSidePanelNetworkHandler.dispatchSyncPackets(
-                    any(), any(), any(), any(), any(), anyInt(), anyBoolean(), any())).thenAnswer(inv -> null);
-            deltaPkt.when(() -> RSSidePanelDeltaPacket.sendBatch(any(), any())).thenAnswer(inv -> {
+            handler.when(() -> RSSidePanelNetworkHandler.sendChunk(any(), any())).thenAnswer(inv -> null);
+            handler.when(() -> RSSidePanelNetworkHandler.sendMachineState(any())).thenAnswer(inv -> null);
+            deltaPkt.when(() -> RSSidePanelDeltaPacket.sendBatch(any(), any(), anyLong())).thenAnswer(inv -> {
                 List<RSSidePanelDeltaPacket.Entry> entries = inv.getArgument(1);
                 for (int from = 0; from < entries.size(); from += RSSidePanelDeltaPacket.MAX_ENTRIES) {
                     int to = Math.min(from + RSSidePanelDeltaPacket.MAX_ENTRIES, entries.size());
@@ -332,21 +326,13 @@ public final class SidePanelServerCostProbe extends BootstrapTest {
                 return null;
             });
 
-            List<UUID> initIds = new ArrayList<>(256);
-            List<ItemStack> initItems = new ArrayList<>(256);
-            List<Long> initTs = new ArrayList<>(256);
-            List<Boolean> initCraft = new ArrayList<>(256);
-            for (int i = 0; i < Math.min(256, unique); i++) {
-                var e = fixture.events.get(i);
-                initIds.add(e.getId());
-                initItems.add(e.getStack().copy());
-                initTs.add(100L + i);
-                initCraft.add(false);
-            }
             for (ServerPlayer sp : playerObjs) {
-                RSSidePanelNetworkHandler.registerListener(sp, fixture.network);
-                RSSidePanelNetworkHandler.sendSync(sp, initIds, initItems, initTs, initCraft,
-                        unique, true, "rs");
+                resolution.when(() -> RSIntegrationNetwork.resolveSidePanelAccess(sp)).thenReturn(fixture.network);
+                RSSidePanelNetworkHandler.startRefresh(sp, true);
+            }
+            while (hasAnyActiveRefresh(playerObjs)) {
+                tickCounter.incrementAndGet();
+                tick(server);
             }
             // 预热 3 轮小批量，确保 JIT 热身并让状态稳定
             for (int w = 0; w < 3; w++) {
@@ -381,6 +367,7 @@ public final class SidePanelServerCostProbe extends BootstrapTest {
 
                 long cbStart = System.nanoTime();
                 for (var ev : fixture.events) {
+                    ev.getStack().grow(1);
                     for (var l : fixture.listeners) l.onChanged(ev);
                 }
                 long cbElapsed = System.nanoTime() - cbStart;
@@ -392,7 +379,7 @@ public final class SidePanelServerCostProbe extends BootstrapTest {
                 tickDurations.add(cbElapsed + (System.nanoTime() - firstTickStart));
 
                 int safety = 0;
-                while (hasPendingWork() && safety++ < 2000) {
+                while (hasPendingWork() && safety++ < 200000) {
                     tickCounter.incrementAndGet();
                     long t0 = System.nanoTime();
                     RSSidePanelNetworkHandler.onServerTickEnd(
@@ -443,42 +430,25 @@ public final class SidePanelServerCostProbe extends BootstrapTest {
         List<ServerPlayer> playerObjs = createMockPlayers(server, playerList, players, playerMap);
         FriendlyByteBuf encodeBuf = new FriendlyByteBuf(Unpooled.buffer());
         try (var handler = mockStatic(RSSidePanelNetworkHandler.class, CALLS_REAL_METHODS)) {
-            handler.when(() -> RSSidePanelNetworkHandler.dispatchSyncPackets(any(), any(), any(), any(),
-                    any(), anyInt(), anyBoolean(), any())).thenAnswer(inv -> {
-                List<UUID> ids = inv.getArgument(1);
-                List<ItemStack> items = inv.getArgument(2);
-                List<Long> ts = inv.getArgument(3);
-                List<Boolean> flags = inv.getArgument(4);
-                int totalSlots = inv.getArgument(5);
-                boolean available = inv.getArgument(6);
-                String name = inv.getArgument(7);
-                int total = ids.size();
-                int totalChunks = Math.max(1, (int) Math.ceil((double) total / RSSidePanelSyncPacket.CHUNK_SIZE));
-                for (int i = 0; i < totalChunks; i++) {
-                    int from = i * RSSidePanelSyncPacket.CHUNK_SIZE;
-                    int to = Math.min(from + RSSidePanelSyncPacket.CHUNK_SIZE, total);
-                    encodeBuf.clear();
-                    new RSSidePanelSyncPacket(
-                            new ArrayList<>(ids.subList(from, to)),
-                            new ArrayList<>(items.subList(from, to)),
-                            new ArrayList<>(ts.subList(from, to)),
-                            new ArrayList<>(flags.subList(from, to)),
-                            totalSlots, available, name, i, totalChunks, 1L).encode(encodeBuf);
-                    wireBytes.addAndGet(encodeBuf.readableBytes());
-                    packetCount.incrementAndGet();
-                }
+            handler.when(() -> RSSidePanelNetworkHandler.sendChunk(any(), any())).thenAnswer(inv -> {
+                RSSidePanelSyncPacket packet = inv.getArgument(1);
+                encodeBuf.clear();
+                packet.encode(encodeBuf);
+                wireBytes.addAndGet(encodeBuf.readableBytes());
+                packetCount.incrementAndGet();
                 return null;
             });
+            handler.when(() -> RSSidePanelNetworkHandler.sendMachineState(any())).thenAnswer(inv -> null);
             for (ServerPlayer sp : playerObjs) {
-                networks.when(() -> RSIntegrationNetwork.resolveCurrentNetworkFromPlayer(sp)).thenReturn(fixture.network);
+                networks.when(() -> RSIntegrationNetwork.resolveSidePanelAccess(sp)).thenReturn(fixture.network);
                 RSSidePanelNetworkHandler.registerListener(sp, fixture.network);
             }
             for (int w = 0; w < 2; w++) {
-                for (ServerPlayer sp : playerObjs) RSSidePanelRequestPacket.refreshOnServerThread(sp, true);
+                for (ServerPlayer sp : playerObjs) RSSidePanelNetworkHandler.startRefresh(sp, true);
                 int g = 0;
-                while (hasAnyActiveRefresh(playerObjs) && g++ < 200) {
+                while (hasAnyActiveRefresh(playerObjs) && g++ < 200000) {
                     tickCounter.incrementAndGet();
-                    RSSidePanelRequestPacket.advanceRefreshTasks(server);
+                    tick(server);
                 }
             }
 
@@ -499,17 +469,17 @@ public final class SidePanelServerCostProbe extends BootstrapTest {
                 long startTotal = System.nanoTime();
                 long startPhase = System.nanoTime();
                 for (ServerPlayer sp : playerObjs) {
-                    RSSidePanelRequestPacket.refreshOnServerThread(sp, true);
+                    RSSidePanelNetworkHandler.startRefresh(sp, true);
                 }
                 long setupCost = System.nanoTime() - startPhase;
 
                 List<Long> tickDurations = new ArrayList<>();
                 int g = 0;
                 boolean first = true;
-                while (hasAnyActiveRefresh(playerObjs) && g++ < 200) {
+                while (hasAnyActiveRefresh(playerObjs) && g++ < 200000) {
                     tickCounter.incrementAndGet();
                     long t0 = System.nanoTime();
-                    RSSidePanelRequestPacket.advanceRefreshTasks(server);
+                    tick(server);
                     long dt = System.nanoTime() - t0;
                     if (first) {
                         dt += setupCost;
@@ -545,7 +515,6 @@ public final class SidePanelServerCostProbe extends BootstrapTest {
             System.out.println(line);
         } finally {
             encodeBuf.release();
-            RSSidePanelRequestPacket.cancelAllRefreshTasks();
             for (ServerPlayer sp : playerObjs) RSSidePanelNetworkHandler.unregisterListener(sp.getUUID());
             RSSidePanelNetworkHandler.clearServerState();
         }
@@ -575,9 +544,14 @@ public final class SidePanelServerCostProbe extends BootstrapTest {
 
     private static boolean hasAnyActiveRefresh(List<ServerPlayer> players) {
         for (ServerPlayer sp : players) {
-            if (RSSidePanelRequestPacket.hasRefresh(sp.getUUID())) return true;
+            if (RSSidePanelNetworkHandler.hasRefresh(sp.getUUID())) return true;
         }
         return false;
+    }
+
+    private static void tick(MinecraftServer server) {
+        RSSidePanelNetworkHandler.onServerTickEnd(new TickEvent.ServerTickEvent(
+                TickEvent.Phase.END, () -> true, server));
     }
 
     private static boolean hasPendingWork() {
