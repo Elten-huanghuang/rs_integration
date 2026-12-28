@@ -1,4 +1,5 @@
 package com.huanghuang.rsintegration.feature.sidepanel;
+import com.huanghuang.rsintegration.RSOptionalBootstrap;
 import com.huanghuang.rsintegration.feature.sidepanel.client.RSSidePanelClient;
 import com.huanghuang.rsintegration.feature.sidepanel.client.RSSidePanelClientPacketHandler;
 import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelDeltaPacket;
@@ -1267,6 +1268,52 @@ class FeatureSidepanelConsolidatedTest {
                 assertEquals(RSSidePanelSyncPacket.CLOSED_SESSION, pages.get(1).totalSlotCount);
                 assertTrue(pages.get(1).generation > pages.get(0).generation);
                 verify(f.cache).removeListener(any());
+            }
+        }
+
+        @Test void dimensionChangeWithoutAccessRevokesTheInstalledCatalogImmediately() {
+            try (var f = new Fixture()) {
+                f.list.add(new ItemStack(Items.APPLE, 7));
+                var player = f.open();
+                f.drain();
+                var before = f.pages(player).get(0);
+                assertTrue(before.networkAvailable);
+                f.access.when(() -> RSIntegrationNetwork.resolveSidePanelAccess(player)).thenReturn(null);
+
+                RSOptionalBootstrap.onPlayerChangedDimension(player);
+
+                assertFalse(RSSidePanelNetworkHandler.hasListener(player.getUUID()));
+                assertEquals(2, f.pages(player).size());
+                var offline = f.pages(player).get(1);
+                assertFalse(offline.networkAvailable);
+                assertTrue(offline.generation > before.generation);
+                verify(f.cache).removeListener(any());
+            }
+        }
+
+        @Test void forcedRecoveryReplacesAnUnfinishedSnapshotBeforeAnotherPageIsSent() {
+            try (var f = new Fixture()) {
+                for (int i = 0; i < 150; i++) {
+                    var item = new ItemStack(Items.STONE, 3);
+                    item.getOrCreateTag().putInt("kind", i);
+                    f.list.add(item);
+                }
+                var player = f.open();
+                var pages = f.pages(player);
+                for (int i = 0; i < 500 && pages.stream().noneMatch(p -> p.totalChunks == 0); i++) f.step();
+                var first = pages.stream().filter(p -> p.totalChunks == 0).findFirst().orElseThrow();
+                assertFalse(RSSidePanelNetworkHandler.matchesSubscription(player.getUUID(), f.network, first.generation));
+                pages.clear();
+
+                assertTrue(RSSidePanelNetworkHandler.startRefresh(player, true));
+                f.drain();
+
+                assertFalse(pages.isEmpty());
+                assertTrue(pages.stream().allMatch(p -> p.generation > first.generation),
+                        "强制恢复后客户端已丢弃旧代，不能继续发送旧页");
+                var latest = pages.get(pages.size() - 1);
+                assertTrue(RSSidePanelNetworkHandler.matchesSubscription(player.getUUID(), f.network, latest.generation));
+                assertEquals(150, pages.stream().filter(p -> p.totalChunks >= 0).mapToInt(p -> p.ids.size()).sum());
             }
         }
 

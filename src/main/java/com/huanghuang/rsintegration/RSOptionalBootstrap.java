@@ -157,12 +157,9 @@ public final class RSOptionalBootstrap {
     public static void onPlayerChangedDimension(ServerPlayer player) {
         RSIntegrationNetwork.invalidateNetworkResolution(player.getUUID());
         if (RSSidePanelNetworkHandler.hasListener(player.getUUID())) {
-            RSSidePanelNetworkHandler.unregisterListener(player.getUUID());
-            INetwork network = RSIntegrationNetwork.resolveNetworkFromPlayer(player);
-            if (network != null) {
-                RSSidePanelNetworkHandler.registerListener(player, network);
-                RSSidePanelNetworkHandler.startRefresh(player, true);
-            }
+            // 跨维度重新核验当前终端。即使找不到网络，也要通知客户端撤下旧目录。
+            RSSidePanelNetworkHandler.unregisterListener(player.getUUID(), false);
+            RSSidePanelNetworkHandler.startRefresh(player, true);
         }
     }
 

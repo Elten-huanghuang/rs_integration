@@ -110,7 +110,7 @@ public final class RSSidePanelNetworkHandler {
 
     static void requestSnapshot(UUID id) {
         var sub = players.get(id);
-        if (sub != null) { sub.requested = true; sub.opening = false; sub.shelf = null; }
+        if (sub != null) sub.restartSnapshot();
     }
 
     static boolean hasRefresh(UUID id) {
@@ -324,7 +324,7 @@ public final class RSSidePanelNetworkHandler {
         if (sub.payload != null || stack != null && !stack.isEmpty()) {
             // 大行正在发时不能插队发表旧序列的归零；转为有序恢复。
             sub.view.changes.markInCache(id);
-            sub.requested = true;
+            sub.restartSnapshot();
         } else RSSidePanelDeltaPacket.send(player, id, stack, time, craft, sub.generation);
     }
 
@@ -439,6 +439,17 @@ public final class RSSidePanelNetworkHandler {
             offset = 0;
         }
 
+        void restartSnapshot() {
+            // 客户端恢复时已丢弃旧代。只停掉这个读者的传输，避免旧页占用预算或阻塞共享日志回收。
+            releaseTransfer();
+            snapshot = null;
+            plan = null;
+            shelf = null;
+            hasCursor = false;
+            opening = false;
+            requested = true;
+        }
+
         int emitFragment(ServerPlayer player, RSSidePanelDeltaPacket.Entry row, WireBudget wire, boolean baseline) {
             int n = Math.min(RSSidePanelFragmentPacket.PART, row.wireSize() - offset);
             if (wire.remaining < 2048 + n) return -1;
@@ -484,7 +495,7 @@ public final class RSSidePanelNetworkHandler {
 
             if (!view.catalog.canReplay(cursor) && snapshot == null) requested = true;
             int configured = Math.max(1, RSIntegrationConfig.serverInt(RSIntegrationConfig.RS_SIDE_PANEL_MAX_SLOTS));
-            if (snapshot != null && width > configured) { releaseTransfer(); snapshot = null; plan = null; requested = true; }
+            if (snapshot != null && width > configured) restartSnapshot();
             if (snapshot == null && requested && !opening) {
                 generation = nextGeneration(id);
                 opening = true;
