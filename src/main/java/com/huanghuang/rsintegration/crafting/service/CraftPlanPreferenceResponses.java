@@ -23,33 +23,28 @@ public final class CraftPlanPreferenceResponses {
     public static PlanResponse excluded(
             ResourceLocation recipeId, ItemStack target, int repeatCount,
             Map<StackKey, Long> available) {
-        long stored = availableFor(target, available);
-        return new PlanResponse(
-                false, ItemStackUtils.registryId(target), target, List.of(),
-                Map.of(IngredientKey.of(target.copyWithCount(1)),
-                        new PlanResponse.Availability(repeatCount, stored)),
-                List.of(target.getDescriptionId()), recipeId.toString(),
-                List.of(Component.translatable(
-                        "rsi.plan.failure.recipe_excluded")),
-                repeatCount, PlanOutcome.NO_RECIPE,
-                List.of(IntegrationDiagnostic.error(
-                        IntegrationDiagnosticCode.RECIPE_EXCLUDED)));
+        return rejected(recipeId, target, repeatCount, available,
+                "rsi.plan.failure.recipe_excluded", IntegrationDiagnosticCode.RECIPE_EXCLUDED);
     }
 
     public static PlanResponse noRecipe(
             ResourceLocation recipeId, ItemStack target, int repeatCount,
             Map<StackKey, Long> available) {
+        return rejected(recipeId, target, repeatCount, available,
+                "rsi.plan.failure.no_recipe", IntegrationDiagnosticCode.MISSING_MATERIALS);
+    }
+
+    private static PlanResponse rejected(ResourceLocation recipeId, ItemStack target, int repeatCount,
+                                         Map<StackKey, Long> available, String warning,
+                                         IntegrationDiagnosticCode diagnostic) {
         long stored = availableFor(target, available);
         return new PlanResponse(
                 false, ItemStackUtils.registryId(target), target, List.of(),
                 Map.of(IngredientKey.of(target.copyWithCount(1)),
                         new PlanResponse.Availability(repeatCount, stored)),
                 List.of(target.getDescriptionId()), recipeId.toString(),
-                List.of(Component.translatable(
-                        "rsi.plan.failure.no_recipe")),
-                repeatCount, PlanOutcome.NO_RECIPE,
-                List.of(IntegrationDiagnostic.error(
-                        IntegrationDiagnosticCode.MISSING_MATERIALS)));
+                List.of(Component.translatable(warning)), repeatCount, PlanOutcome.NO_RECIPE,
+                List.of(IntegrationDiagnostic.error(diagnostic)));
     }
 
     private static long availableFor(

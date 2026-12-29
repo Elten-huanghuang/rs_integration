@@ -8,6 +8,8 @@ import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.MachineSelectionMode;
 import com.huanghuang.rsintegration.crafting.OutputDestination;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
+import com.huanghuang.rsintegration.crafting.model.IngredientKey;
+import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnosticCode;
 import com.huanghuang.rsintegration.crafting.plan.PlanOutcome;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.RecipeChoice;
@@ -42,6 +44,7 @@ import com.huanghuang.rsintegration.testutil.RsiTestKit;
 import io.netty.buffer.Unpooled;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -245,6 +248,32 @@ class PatternConfirmationServiceTest extends BootstrapTest {
             var snapshot = routeSnapshot(stamp, recipe, prefs).withBindingAnchor(Level.OVERWORLD, null);
             var entry = new PlanCache.Entry(plan, snapshot, null, null, false, 1, proof);
             assertFalse(matches(entry, player, recipe, 1, output, stamp.reference(), prefs));
+        }
+    }
+
+    @Test
+    void rootPreferenceResponsesRetainTheirDistinctDiagnosticsAndSameExactMaterialAccounting() {
+        var recipe = ResourceLocation.parse("test:explicitly_disabled");
+        var target = new ItemStack(Items.OAK_PLANKS);
+        target.getOrCreateTag().putString("variant", "selected");
+        var other = target.copy();
+        other.getOrCreateTag().putString("variant", "other");
+        var stock = Map.of(StackKey.of(target, true), 2L, StackKey.of(other, true), 20L);
+        var excluded = CraftPlanPreferenceResponses.excluded(recipe, target, 4, stock);
+        var noRecipe = CraftPlanPreferenceResponses.noRecipe(recipe, target, 4, stock);
+        assertEquals(IntegrationDiagnosticCode.RECIPE_EXCLUDED, excluded.diagnostics().get(0).code());
+        assertEquals(IntegrationDiagnosticCode.MISSING_MATERIALS, noRecipe.diagnostics().get(0).code());
+        assertEquals(List.of(Component.translatable("rsi.plan.failure.recipe_excluded")), excluded.modWarnings());
+        assertEquals(List.of(Component.translatable("rsi.plan.failure.no_recipe")), noRecipe.modWarnings());
+        for (var plan : List.of(excluded, noRecipe)) {
+            assertEquals(recipe.toString(), plan.recipeId());
+            assertEquals(PlanOutcome.NO_RECIPE, plan.outcome());
+            assertFalse(plan.success());
+            assertFalse(plan.canConfirmExecution());
+            assertNull(plan.graph());
+            assertEquals(4, plan.repeatCount());
+            assertEquals(Map.of(IngredientKey.of(target), new PlanResponse.Availability(4, 2, 2)), plan.materials());
+            assertEquals(List.of(target.getDescriptionId()), plan.missing());
         }
     }
 
