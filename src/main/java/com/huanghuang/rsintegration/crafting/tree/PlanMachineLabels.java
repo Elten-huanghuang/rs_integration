@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting.tree;
 
 import com.huanghuang.rsintegration.crafting.plan.ParallelPlan;
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.plan.PlanStep;
 import com.huanghuang.rsintegration.crafting.quantity.CompactQuantityFormat;
 import com.huanghuang.rsintegration.feature.pattern.model.PatternLeaf;
@@ -10,6 +11,7 @@ import com.huanghuang.rsintegration.util.SharedText;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
 import net.minecraftforge.fml.ModList;
@@ -100,5 +102,11 @@ public final class PlanMachineLabels {
 
     public static String formatCompact(long n) {
         return CompactQuantityFormat.format(n);
+    }
+
+    /** 仅带单位的紧凑显示；其它原始/完整数量格式保留各自入口。 */
+    public static String formatQuantity(ItemStack stack, long amount) {
+        String number = formatCompact(amount);
+        return FluidTokenItem.isToken(stack) ? number + " mB" : number;
     }
 }

@@ -1,6 +1,9 @@
 package com.huanghuang.rsintegration.feature.doll.client;
 
 import com.huanghuang.rsintegration.client.gui.style.ListScrollBar;
+import com.huanghuang.rsintegration.client.gui.style.ListScrollState;
+import com.huanghuang.rsintegration.client.gui.style.ScrollBarStyle;
+import com.huanghuang.rsintegration.client.ui.UiRect;
 import com.huanghuang.rsintegration.client.widget.WidgetHighlight;
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.config.PlanUiConfig;
@@ -10,14 +13,16 @@ import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
 import com.huanghuang.rsintegration.feature.doll.DollTitle;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
+import org.lwjgl.glfw.GLFW;
 
 import java.util.function.BooleanSupplier;
 
-/** Shared PlanSurface viewport, themed controls, and 3D gallery drag base for Goose UI screens. */
-abstract class GoosePlanScreen extends Screen {
+/** 玩偶称号和图鉴共用坐标、鼠标拖拽和列表交互，保持各自的皮肤、尺寸策略与内容。 */
+abstract class DollGalleryScreen extends Screen {
     static final int W = 556, H = 356, PAD = 11;
     static final int LIST_W = 327;
     static final int GALLERY_X = 347, GALLERY_W = W - PAD - GALLERY_X;
@@ -27,8 +32,12 @@ abstract class GoosePlanScreen extends Screen {
     protected int left, top, vw, vh;
     protected float scale, yaw;
     protected boolean dragging;
+    private ListScrollState listScroll;
+    private AbstractWidget[] listRows;
+    private UiRect listBounds;
+    private Runnable bindList;
 
-    protected GoosePlanScreen(Component title, float initialYaw) {
+    protected DollGalleryScreen(Component title, float initialYaw) {
         super(title);
         this.yaw = initialYaw;
     }
@@ -38,15 +47,30 @@ abstract class GoosePlanScreen extends Screen {
     }
 
     protected final void initViewport() {
-        var window = minecraft.getWindow();
-        scale = Math.min(PlanGraphics.scaleFor(width, height, window.getGuiScale()),
-                Math.min(width / (W + 10f), height / (H + 10f)));
+        scale = Math.min(preferredScale(), Math.min(width / (W + 10f), height / (H + 10f)));
         vw = (int) (width / scale);
         vh = (int) (height / scale);
         left = (vw - W) / 2;
         top = (vh - H) / 2;
         dragging = false;
     }
+
+    protected float preferredScale() {
+        return PlanGraphics.scaleFor(width, height, minecraft.getWindow().getGuiScale());
+    }
+
+    protected final void initListScroll(ListScrollState scroll, AbstractWidget[] rows, int listY,
+                                        int rowHeight, int stride, Runnable bind) {
+        listScroll = scroll;
+        listRows = rows;
+        listBounds = new UiRect(PAD, listY, LIST_W, rows.length * stride);
+        bindList = bind;
+        int barWidth = ScrollBarStyle.COMPACT_WIDTH;
+        bar = addRenderableWidget(new ListScrollBar(left + PAD + LIST_W - barWidth, top + listY, barWidth,
+                (rows.length - 1) * stride + rowHeight, scroll, bind));
+    }
+
+    protected boolean listKeyboardActive() { return true; }
 
     protected abstract int galleryY();
 
@@ -79,16 +103,24 @@ abstract class GoosePlanScreen extends Screen {
             protected void renderWidget(GuiGraphics g, int mx, int my, float partial) {
                 boolean hot = WidgetHighlight.visible(this);
                 boolean chosen = selected != null && selected.getAsBoolean();
-                boolean primary = label == CommonComponents.GUI_DONE && CraftingUiTheme.current() != CraftingUiTheme.CLASSIC;
+                boolean primary = label == CommonComponents.GUI_DONE && primaryDoneButton();
                 int fill = primary ? Color.PRIMARY.value() : chosen ? Color.SELECTED.value()
                         : hot ? Color.HOVER.value() : Color.BUTTON.value();
                 int edge = hot ? Color.TEXT.value() : chosen || primary ? Color.ACCENT.value() : Color.BORDER.value();
-                PlanSurface.button(g, getX(), getY(), w, h, fill, edge);
-                int ink = primary ? PlanUiConfig.primaryText() : chosen ? Color.ACCENT.value() : Color.TEXT.value();
+                drawControlSurface(g, getX(), getY(), w, h, fill, edge, chosen);
+                int ink = primary ? primaryTextColor(fill) : chosen ? Color.ACCENT.value() : Color.TEXT.value();
                 g.drawString(font, label, getX() + (w - font.width(label)) / 2,
                         getY() + (h - font.lineHeight) / 2, ink, false);
             }
         });
+    }
+
+    protected boolean primaryDoneButton() { return CraftingUiTheme.current() != CraftingUiTheme.CLASSIC; }
+
+    protected int primaryTextColor(int fill) { return PlanUiConfig.primaryText(); }
+
+    protected void drawControlSurface(GuiGraphics g, int x, int y, int w, int h, int fill, int edge, boolean chosen) {
+        PlanSurface.button(g, x, y, w, h, fill, edge);
     }
 
     protected final double map(double pos, boolean horizontal) {
@@ -114,8 +146,7 @@ abstract class GoosePlanScreen extends Screen {
     public boolean mouseClicked(double x, double y, int button) {
         double mx = map(x, true), my = map(y, false);
         if (super.mouseClicked(mx, my, button)) return true;
-        dragging = button == 0 && mx >= left + GALLERY_X && mx < left + GALLERY_X + GALLERY_W
-                && my >= top + galleryY() && my < top + galleryY() + galleryH();
+        dragging = button == 0 && UiRect.contains(mx - left, my - top, GALLERY_X, galleryY(), GALLERY_W, galleryH());
         return dragging;
     }
 
@@ -135,5 +166,43 @@ abstract class GoosePlanScreen extends Screen {
         boolean released = super.mouseReleased(map(x, true), map(y, false), button);
         if (button == 0 && bar != null) bar.mouseReleased(map(x, true), map(y, false), button);
         return released || drag;
+    }
+
+    @Override
+    public boolean mouseScrolled(double x, double y, double delta) {
+        double mx = map(x, true) - left, my = map(y, false) - top;
+        if (listBounds != null && listBounds.contains(mx, my)) {
+            listScroll.scroll(-(int) Math.signum(delta));
+            bindList.run();
+            return true;
+        }
+        return super.mouseScrolled(mx + left, my + top, delta);
+    }
+
+    @Override
+    public boolean keyPressed(int key, int scanCode, int modifiers) {
+        if (listKeyboardActive() && listRows != null) {
+            int step = listKeyStep(key, listRows.length,
+                    getFocused() == listRows[0], getFocused() == listRows[listRows.length - 1]);
+            if (step != 0) {
+                int previous = listScroll.offset();
+                listScroll.scroll(step);
+                if (previous != listScroll.offset()) {
+                    bindList.run();
+                    return true;
+                }
+            }
+        }
+        return super.keyPressed(key, scanCode, modifiers);
+    }
+
+    static int listKeyStep(int key, int rows, boolean firstFocused, boolean lastFocused) {
+        return switch (key) {
+            case GLFW.GLFW_KEY_PAGE_UP -> -rows;
+            case GLFW.GLFW_KEY_PAGE_DOWN -> rows;
+            case GLFW.GLFW_KEY_UP -> firstFocused ? -1 : 0;
+            case GLFW.GLFW_KEY_DOWN -> lastFocused ? 1 : 0;
+            default -> 0;
+        };
     }
 }

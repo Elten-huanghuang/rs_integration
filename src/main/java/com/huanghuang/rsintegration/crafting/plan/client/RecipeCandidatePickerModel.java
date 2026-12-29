@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.plan.client;
 
+import com.huanghuang.rsintegration.client.ui.UiRect;
 import net.minecraft.resources.ResourceLocation;
 
 import javax.annotation.Nullable;
@@ -114,7 +115,7 @@ public final class RecipeCandidatePickerModel {
         public int contentRight() { return Math.max(1, x - 8); }
 
         public boolean contains(double mx, double my) {
-            return mx >= x && mx < x + width && my >= y && my < y + height;
+            return UiRect.contains(mx, my, x, y, width, height);
         }
     }
 

@@ -3,8 +3,11 @@ package com.huanghuang.rsintegration.client.storage;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.mojang.datafixers.util.Either;
+import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.StringSplitter;
 import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
 import net.minecraft.resources.ResourceLocation;
@@ -12,6 +15,7 @@ import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.inventory.tooltip.TooltipComponent;
 import net.minecraftforge.client.event.RenderTooltipEvent;
 import org.junit.jupiter.api.Test;
+import org.joml.Matrix4f;
 
 import javax.imageio.ImageIO;
 import java.util.ArrayList;
@@ -21,6 +25,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class LovinTooltipPanelTest {
@@ -146,6 +152,95 @@ class LovinTooltipPanelTest {
         assertEquals(304, compact.textWidth());
         assertTrue(compact.getHeight() <= 206);
         assertTrue(compact.bottomArt() > 0);
+    }
+
+    @Test
+    void sharedMeasurementRetainsEachSkinsWidthAndHeightThresholds() {
+        Font font = mock(Font.class);
+        when(font.split(any(FormattedText.class), anyInt())).thenReturn(List.of(FormattedCharSequence.EMPTY));
+        var gooseHeading = Component.translatable("item.rs_integration.goose_doll.lore.title");
+        var lovinHeading = Component.translatable(KEY + "lore.title");
+        var goose = new GooseTooltipPanel(List.of(gooseHeading), 640, 360);
+        var lovin = new LovinTooltipPanel(List.of(lovinHeading), 640, 360);
+        // Goose 的月夜画幅保有较宽的右侧插图和最小正文高度；Lovin 的雨夜正文更宽。
+        assertEquals(430, goose.getWidth(font));
+        assertEquals(249, goose.textWidth());
+        assertEquals(134, goose.getHeight());
+        assertEquals(590, lovin.getWidth(font));
+        assertEquals(472, lovin.textWidth());
+        assertEquals(19, lovin.getHeight());
+        var narrowGoose = new GooseTooltipPanel(List.of(gooseHeading), 300, 200);
+        var narrowLovin = new LovinTooltipPanel(List.of(lovinHeading), 300, 200);
+        assertEquals(300, narrowGoose.getWidth(font));
+        assertEquals(174, narrowGoose.textWidth());
+        assertEquals(0, narrowGoose.bottomArt());
+        assertEquals(300, narrowLovin.getWidth(font));
+        assertEquals(300, narrowLovin.textWidth());
+        assertEquals(50, narrowLovin.bottomArt());
+    }
+
+    @Test
+    void gooseAndLovinGatherDifferentSharedHintKeysWithoutTouchingForeignComponents() {
+        var curios = Component.translatable("item.rs_integration.huang_love_doll.ability.requires_curios");
+        var expand = Component.translatable("item.rs_integration.huang_love_doll.lore.expand");
+        var foreign = mock(TooltipComponent.class);
+        for (boolean goose : List.of(true, false)) {
+            var event = mock(RenderTooltipEvent.GatherComponents.class);
+            var body = Component.translatable(goose ? "item.rs_integration.goose_doll.lore.title" : KEY + "lore.title");
+            var list = new ArrayList<Either<FormattedText, TooltipComponent>>();
+            list.add(Either.left(body));
+            list.add(Either.left(curios));
+            list.add(Either.left(expand));
+            list.add(Either.right(foreign));
+            when(event.getTooltipElements()).thenReturn(list);
+            when(event.getScreenWidth()).thenReturn(640);
+            when(event.getScreenHeight()).thenReturn(360);
+            if (goose) GooseTooltipPanel.gather(event); else LovinTooltipPanel.gather(event);
+            assertEquals(3, list.size());
+            if (goose) assertInstanceOf(GooseTooltipPanel.class, list.get(0).right().orElseThrow());
+            else assertInstanceOf(LovinTooltipPanel.class, list.get(0).right().orElseThrow());
+            assertSame(goose ? expand : curios, list.get(1).left().orElseThrow());
+            assertSame(foreign, list.get(2).right().orElseThrow());
+        }
+    }
+
+    @Test
+    void sharedArtworkKeepsPerSkinTextureGeometryAndRestoresTheRenderPose() {
+        var font = mock(Font.class);
+        when(font.split(any(FormattedText.class), anyInt())).thenReturn(List.of(FormattedCharSequence.EMPTY));
+        var header = mock(ClientTooltipComponent.class);
+        var trailing = mock(ClientTooltipComponent.class);
+        when(header.getHeight()).thenReturn(14);
+        when(trailing.getHeight()).thenReturn(23);
+        for (boolean goose : List.of(true, false)) for (int available : new int[]{220, 640}) {
+            DollTooltipPanel panel = goose
+                    ? new GooseTooltipPanel(List.of(Component.translatable("item.rs_integration.goose_doll.lore.title")), available, 220)
+                    : new LovinTooltipPanel(List.of(Component.translatable(KEY + "lore.title")), available, 220);
+            int width = panel.getWidth(font), height = panel.getHeight() + 37;
+            var components = List.of(header, panel, trailing);
+            var graphics = mock(GuiGraphics.class);
+            var pose = new PoseStack();
+            var initial = new Matrix4f(pose.last().pose());
+            when(graphics.pose()).thenReturn(pose);
+            var texture = ResourceLocation.parse("rsi_test:doll_art");
+            int left = 10, top = 20;
+            if (goose) GooseTooltipArt.draw(graphics, texture, left, top, width, height, components);
+            else LovinTooltipArt.draw(graphics, texture, left, top, width, height, components);
+
+            int base = goose ? 0xFF07111A : 0xFF031619;
+            int space = panel.bottomArt() > 0 ? panel.bottomArt() : height;
+            int bottom = panel.bottomArt() > 0 ? top + 6 + panel.getHeight() + 2 + 14 : top + height;
+            int artWidth = Math.min(width, Math.round(space * (16f / 9f)));
+            int artHeight = Math.max(1, Math.round(artWidth * (9f / 16f)));
+            int x = left + width - artWidth, y = bottom - artHeight;
+            var order = inOrder(graphics);
+            order.verify(graphics).fill(left, top, left + width, top + height, base);
+            order.verify(graphics).flush();
+            order.verify(graphics).blit(texture, x, y, artWidth, artHeight, 0f, 0f, 384, 216, 384, 216);
+            if (y > top) verify(graphics).fillGradient(x, y, left + width,
+                    y + Math.max(1, artHeight / (goose ? 6 : 7)), base, base & 0xFFFFFF);
+            assertEquals(initial, pose.last().pose());
+        }
     }
 
     @Test

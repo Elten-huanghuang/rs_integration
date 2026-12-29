@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.feature.doll.client;
 
-import com.huanghuang.rsintegration.client.gui.style.ListScrollBar;
 import com.huanghuang.rsintegration.client.gui.style.ListScrollState;
 import com.huanghuang.rsintegration.client.gui.style.ScrollBarStyle;
 import com.huanghuang.rsintegration.client.ui.UiDraw;
@@ -29,7 +28,6 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.registries.ForgeRegistries;
-import org.lwjgl.glfw.GLFW;
 
 import java.util.Comparator;
 import java.util.HashMap;
@@ -37,7 +35,7 @@ import java.util.List;
 import java.util.Map;
 
 /** Unified RSI PlanSurface searchable mob-model bestiary for the Goose Doll. */
-public final class GooseBookScreen extends GoosePlanScreen {
+public final class GooseBookScreen extends DollGalleryScreen {
     private static final int LIST_Y = 76, ROW_H = 26, STRIDE = 29, VISIBLE_ROWS = 8;
     private static final int GALLERY_Y = 76, GALLERY_H = 212;
     private static final float INITIAL_YAW = -25F;
@@ -99,9 +97,7 @@ public final class GooseBookScreen extends GoosePlanScreen {
                 () -> PacketRegistrar.sendToServer(new GooseBook.Request()), null);
 
         for (int i = 0; i < rows.length; i++) rows[i] = addRenderableWidget(new Row(i));
-        int barWidth = ScrollBarStyle.COMPACT_WIDTH;
-        bar = addRenderableWidget(new ListScrollBar(left + PAD + LIST_W - barWidth, top + LIST_Y, barWidth,
-                (rows.length - 1) * STRIDE + ROW_H, scroll, this::bindRows));
+        initListScroll(scroll, rows, LIST_Y, ROW_H, STRIDE, this::bindRows);
 
         button(W - PAD - 21, GALLERY_Y + 4, 17, 17, Component.literal("↺"), () -> yaw = INITIAL_YAW, null)
                 .setTooltip(Tooltip.create(common("reset")));
@@ -278,32 +274,7 @@ public final class GooseBookScreen extends GoosePlanScreen {
     }
 
     @Override
-    public boolean mouseScrolled(double x, double y, double delta) {
-        double mx = map(x, true) - left, my = map(y, false) - top;
-        if (mx >= PAD && mx < PAD + LIST_W && my >= LIST_Y && my < LIST_Y + rows.length * STRIDE) {
-            scroll.scroll(-(int) Math.signum(delta));
-            bindRows();
-            return true;
-        }
-        return super.mouseScrolled(mx + left, my + top, delta);
-    }
-
-    @Override
-    public boolean keyPressed(int key, int scanCode, int modifiers) {
-        if (search != null && search.isFocused()) return super.keyPressed(key, scanCode, modifiers);
-        int step = switch (key) {
-            case GLFW.GLFW_KEY_PAGE_UP -> -rows.length;
-            case GLFW.GLFW_KEY_PAGE_DOWN -> rows.length;
-            default -> 0;
-        };
-        if (step != 0) {
-            int previous = scroll.offset();
-            scroll.scroll(step);
-            if (previous != scroll.offset()) {
-                bindRows();
-                return true;
-            }
-        }
-        return super.keyPressed(key, scanCode, modifiers);
+    protected boolean listKeyboardActive() {
+        return search == null || !search.isFocused();
     }
 }

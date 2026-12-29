@@ -7,7 +7,6 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
-import net.minecraft.client.gui.screens.inventory.tooltip.DefaultTooltipPositioner;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -139,8 +138,8 @@ public final class DiskTooltipBackground {
         Theme theme = themeFor(event.getItemStack(), event.getComponents());
         if (theme == null || event.getComponents().isEmpty()) return;
 
-        int width = tooltipWidth(event.getFont(), event.getComponents());
-        int height = tooltipHeight(event.getComponents());
+        int width = DiskTooltipFrame.tooltipWidth(event.getFont(), event.getComponents());
+        int height = DiskTooltipFrame.tooltipHeight(event.getComponents());
         if (width <= 0 || height <= 0) return;
 
         int left = event.getX() - 3;
@@ -240,38 +239,6 @@ public final class DiskTooltipBackground {
             case "rs_void_upgrade" -> VOID;
             default -> null;
         };
-    }
-
-    static int tooltipWidth(Font font, List<ClientTooltipComponent> components) {
-        int width = 0;
-        for (ClientTooltipComponent component : components) {
-            width = Math.max(width, component.getWidth(font));
-        }
-        return width;
-    }
-
-    static void reserveFrameSpace(RenderTooltipEvent.Pre event, int leftMargin, int rightMargin,
-                                  int topMargin, int bottomMargin) {
-        // 只修正原版鼠标定位，自定义位置的配方预览仍遵循其自己的布局约束。
-        if (event.getTooltipPositioner() != DefaultTooltipPositioner.INSTANCE
-                || event.getComponents().isEmpty()) return;
-        int width = tooltipWidth(event.getFont(), event.getComponents());
-        int height = tooltipHeight(event.getComponents());
-        var position = event.getTooltipPositioner().positionTooltip(event.getScreenWidth(),
-                event.getScreenHeight(), event.getX(), event.getY(), width, height);
-        int maxX = event.getScreenWidth() - width - rightMargin;
-        int maxY = event.getScreenHeight() - height - bottomMargin;
-        // 原版定位器从输入原点的右侧 12、上方 12 像素开始。
-        if (maxX >= leftMargin) event.setX(Math.max(leftMargin, Math.min(maxX, position.x())) - 12);
-        if (maxY >= topMargin) event.setY(Math.max(topMargin, Math.min(maxY, position.y())) + 12);
-    }
-
-    static int tooltipHeight(List<ClientTooltipComponent> components) {
-        int height = 0;
-        for (ClientTooltipComponent component : components) {
-            height += component.getHeight();
-        }
-        return components.size() == 1 ? height - 2 : height;
     }
 
     private static void renderBackground(GuiGraphics graphics,

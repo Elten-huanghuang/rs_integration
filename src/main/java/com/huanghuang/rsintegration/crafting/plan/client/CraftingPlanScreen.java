@@ -1680,7 +1680,7 @@ public final class CraftingPlanScreen extends Screen {
         if (h.pendingRoot && !h.displayStack.isEmpty()) {
             var tip = new ArrayList<>(Screen.getTooltipFromItem(minecraft, h.displayStack));
             tip.add(Component.translatable("rsi.plan.workspace.tt_pending_root",
-                    PlanMachineLabels.formatCompact(h.amount) + (FluidTokenItem.isToken(h.displayStack) ? " mB" : ""))
+                    PlanMachineLabels.formatQuantity(h.displayStack, h.amount))
                     .withStyle(ChatFormatting.GOLD));
             hoveredStepWarnings = tip; hoveredTooltipX = mx; hoveredTooltipY = my;
         } else if (h.prerequisiteBlocked) {
@@ -1848,11 +1848,7 @@ public final class CraftingPlanScreen extends Screen {
     }
 
     private String resolveTreeWorkstationName(PlanStep step) {
-        if (step == null) return "";
-        if (step.modType() != null) { String b = PlanMachineLabels.findBoundMachineLabel(step.modType().id(), step.recipeId()); if (b != null && !b.isBlank()) return b; }
-        var st = recipePreview.workstationName(step.recipeId());
-        if (st.isPresent() && !st.get().getString().isBlank()) return st.get().getString();
-        return step.modType() != null ? PlanMachineLabels.formatMachineLabel(step) : workspaceText("recursive_crafting").getString();
+        return RecipePreviewRenderer.workstationLabel(step, recipePreview);
     }
 
     private void focusNodeInTree(@Nullable PlanTreeNode target) {

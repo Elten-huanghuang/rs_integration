@@ -6,7 +6,6 @@ import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.config.PlanUiConfig;
 import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
-import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import com.huanghuang.rsintegration.crafting.plan.PlanStep;
 import com.huanghuang.rsintegration.crafting.ui.PlanControlIcon;
@@ -240,7 +239,7 @@ public final class PlanTreeRenderer {
     }
 
     static String compactBadge(PlanTreeNode node, ItemStack stack) {
-        if (node.missingCount > 0) return "-" + plainQty(stack, node.missingCount);
+        if (node.missingCount > 0) return "-" + PlanMachineLabels.formatQuantity(stack, node.missingCount);
         return cardQuantity(node);
     }
 
@@ -621,7 +620,7 @@ public final class PlanTreeRenderer {
             String quantity = cardQuantity(node);
             NodeButton button = nodeButton(box, hasAlternatives, quantity);
             if (button != null && node.missingCount > 0) {
-                nameRight = drawInlineTag(gfx, "-" + plainQty(stack, node.missingCount),
+                nameRight = drawInlineTag(gfx, "-" + PlanMachineLabels.formatQuantity(stack, node.missingCount),
                         Color.ERROR.value(), textX, y + 6, right);
             } else if (!node.warnings.isEmpty() || node.prerequisiteBlocked) {
                 nameRight = drawInlineTag(gfx, "!", node.prerequisiteBlocked ? Color.ERROR.value() : Color.WARNING.value(),
@@ -646,11 +645,11 @@ public final class PlanTreeRenderer {
                 drawShortcut(gfx, button, hovered, directMissing, favorite);
             } else if (directMissing) {
                 String missing = node.missingCount > 0
-                        ? Component.translatable("rsi.plan.workspace.short_missing").getString() + " " + plainQty(stack, node.missingCount)
+                        ? Component.translatable("rsi.plan.workspace.short_missing").getString() + " " + PlanMachineLabels.formatQuantity(stack, node.missingCount)
                         : "!";
                 int reserve = font.width(quantity) + 3;
                 if (font.width(missing) + reserve > right - textX) {
-                    missing = node.missingCount > 0 ? "-" + plainQty(stack, node.missingCount) : "!";
+                    missing = node.missingCount > 0 ? "-" + PlanMachineLabels.formatQuantity(stack, node.missingCount) : "!";
                 }
                 if (font.width(missing) + reserve > right - textX) missing = "!";
                 int missingX = right - font.width(missing);
@@ -673,9 +672,9 @@ public final class PlanTreeRenderer {
             if (rowEnd - restX > 10 && !directMissing && !node.referenceOnly
                     && (stroke == null || hovered || inspected || productionDiffers)) {
                 String info = node.step == null
-                        ? (showsAvailableCount(node) ? "/ " + plainQty(stack, node.available) : "")
+                        ? (showsAvailableCount(node) ? "/ " + PlanMachineLabels.formatQuantity(stack, node.available) : "")
                         : productionDiffers
-                        ? "→ " + plainQty(stack, node.productionAmount)
+                        ? "→ " + PlanMachineLabels.formatQuantity(stack, node.productionAmount)
                         : resolveWorkstationName(node.step);
                 if (font.width(info) <= rowEnd - restX) {
                     gfx.drawString(font, info, restX, rowY, Color.MUTED.value(), false);
@@ -917,10 +916,6 @@ public final class PlanTreeRenderer {
         }
     }
 
-    private static String plainQty(ItemStack stack, long amount) {
-        String num = PlanMachineLabels.formatCompact(amount);
-        return FluidTokenItem.isToken(stack) ? num + " mB" : num;
-    }
 
     private ItemStack resolveDisplayStack(PlanTreeNode node, int iconX, int iconY, GuiGraphics gfx) {
         ItemStack stack = node.displayStack;

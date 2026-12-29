@@ -173,6 +173,35 @@ class DollBlockTest extends BootstrapTest {
         AABB b = doll.getRenderBoundingBox(); assertTrue(b.getXsize() >= 2.0 && b.getYsize() >= 2.0 && b.getZsize() >= 2.0);
     }
 
+    @Test void sharedDollNameStoragePreservesLegacyMobIdentityAndClearsMissingFields() {
+        BlockEntityType<?> type = mock(BlockEntityType.class);
+        var state = dollBlock.defaultBlockState();
+        var original = new MobModelDollBlockEntity(type, BlockPos.ZERO, state);
+        var id = ResourceLocation.parse("minecraft:cow");
+        var name = Component.literal("Mini");
+        original.setEntityId(id);
+        original.setCustomName(name);
+        var saved = new CompoundTag();
+        original.saveAdditional(saved);
+        assertEquals(id.toString(), saved.getString(MobModelDollData.ENTITY_ID_TAG));
+        assertEquals(name, Component.Serializer.fromJson(saved.getString("CustomName")));
+        var restored = new MobModelDollBlockEntity(type, BlockPos.ZERO, state);
+        restored.load(saved);
+        assertEquals(id, restored.entityId());
+        assertEquals(name, restored.getCustomName());
+        assertEquals(name, restored.getName());
+        assertEquals(saved.getString("CustomName"), restored.getUpdateTag().getString("CustomName"));
+        restored.load(new CompoundTag());
+        assertNull(restored.entityId());
+        assertNull(restored.getCustomName());
+        assertEquals(state.getBlock().getName(), restored.getName());
+        var decorative = new DollBlockEntity(type, BlockPos.ZERO, state);
+        decorative.load(saved);
+        assertEquals(name, decorative.getCustomName());
+        decorative.load(new CompoundTag());
+        assertNull(decorative.getCustomName());
+    }
+
     @Test void dollBlockItemUsesCuriosInsteadOfOccupyingVanillaHelmetSlot() { assertFalse(dollItem instanceof Equipable); }
 
     @Test void eachDollAddsOneSlotOnlyWhenWornInAFunctionalHeadSlot() {
@@ -383,7 +412,8 @@ class DollBlockTest extends BootstrapTest {
     }
 
     @Test void commonDollClassesRemainDedicatedServerAndNoCuriosSafe() throws IOException {
-        for (Class<?> c : List.of(DecorativeDollBlock.class, DollBlock.class, DollBlockItem.class, DollBlockEntity.class, DollRegistry.class, DollLaughAnimation.class,
+        for (Class<?> c : List.of(DecorativeDollBlock.class, DollBlock.class, DollBlockItem.class, DollBlockEntity.class, NamedDollBlockEntity.class, MobModelDollBlockEntity.class,
+                DollCopyRecipe.class, GooseCopyRecipe.class, LovinCopyRecipe.class, DollRegistry.class, DollLaughAnimation.class,
                 DollDisplayStyle.class, DollFlight.class, DollFlightSync.class, DollPlayerSync.class, DollWardenVision.class, DollVisionUnlock.class, DollVisionSync.class,
                 DollTitle.class, DollTitles.class, DollTitles.Update.class, DollAdvancements.class)) {
             String bc = readBytecodeConstants(c);

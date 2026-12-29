@@ -11,6 +11,10 @@ import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.PlanStep;
 import com.huanghuang.rsintegration.crafting.plan.client.PlanMaterialTableModel.Kind;
 import com.huanghuang.rsintegration.crafting.tree.PlanTreeNode;
+import com.huanghuang.rsintegration.crafting.tree.PlanMachineLabels;
+import com.huanghuang.rsintegration.crafting.tree.RecipePreviewRenderer;
+import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceLayout.Rect;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -26,6 +30,8 @@ import org.lwjgl.glfw.GLFW;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
 import java.util.Map;
 import java.util.LinkedHashMap;
 import java.util.Set;
@@ -36,8 +42,56 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 class PlanMaterialGridTest extends BootstrapTest {
+
+    @Test
+    void sharedCompactQuantityKeepsFluidUnitsAndLongBoundariesAcrossLocales() {
+        var item = new ItemStack(Items.IRON_INGOT);
+        var fluid = new ItemStack(InkFluidTestFixtures.tokenItem());
+        long[] amounts = {0, 999, 1000, 1234, 9999, 10000, -1234, Long.MAX_VALUE, Long.MIN_VALUE};
+        String[] labels = {"0", "999", "1K", "1.2K", "9.9K", "10K", "-1.2K", "9.2E", "-9.2E"};
+        Locale original = Locale.getDefault();
+        try {
+            for (Locale locale : List.of(Locale.CHINA, Locale.US, Locale.GERMANY)) {
+                Locale.setDefault(locale);
+                for (int i = 0; i < amounts.length; i++) {
+                    assertEquals(labels[i], PlanMachineLabels.formatQuantity(item, amounts[i]));
+                    assertEquals(labels[i] + " mB", PlanMachineLabels.formatQuantity(fluid, amounts[i]));
+                }
+            }
+        } finally { Locale.setDefault(original); }
+    }
+
+    @Test
+    void sharedWorkstationLabelKeepsBoundPreviewAndRecursiveFallbackPriority() {
+        var id = ResourceLocation.parse("test:workstation");
+        var item = new ItemStack(Items.IRON_INGOT);
+        var preview = mock(RecipePreviewRenderer.class);
+        var modded = new PlanStep(id, item, 1, List.of(), List.of(), ModType.GENERIC);
+        var vanilla = new PlanStep(id, item, 1, List.of());
+        when(preview.workstationName(id)).thenReturn(Optional.of(Component.literal("预览工作站")));
+        try (var names = mockStatic(PlanMachineLabels.class)) {
+            names.when(() -> PlanMachineLabels.findBoundMachineLabel(ModType.GENERIC.id(), id))
+                    .thenReturn("已绑定机器");
+            names.when(() -> PlanMachineLabels.formatMachineLabel(modded)).thenReturn("机器类型");
+            assertEquals("已绑定机器", RecipePreviewRenderer.workstationLabel(modded, preview));
+            verifyNoInteractions(preview);
+
+            names.when(() -> PlanMachineLabels.findBoundMachineLabel(ModType.GENERIC.id(), id)).thenReturn(" ");
+            assertEquals("预览工作站", RecipePreviewRenderer.workstationLabel(modded, preview));
+            assertEquals("预览工作站", RecipePreviewRenderer.workstationLabel(vanilla, preview));
+            when(preview.workstationName(id)).thenReturn(Optional.of(Component.literal(" ")));
+            assertEquals("机器类型", RecipePreviewRenderer.workstationLabel(modded, preview));
+            assertEquals("机器类型", RecipePreviewRenderer.workstationLabel(modded, null));
+            assertEquals(Component.translatable("rsi.plan.workspace.recursive_crafting").getString(),
+                    RecipePreviewRenderer.workstationLabel(vanilla, preview));
+            assertEquals(Component.translatable("rsi.plan.workspace.recursive_crafting").getString(),
+                    RecipePreviewRenderer.workstationLabel(vanilla, null));
+            assertEquals("", RecipePreviewRenderer.workstationLabel(null, preview));
+        }
+    }
 
     @Test
     void differentGuiScalesKeepEveryCardAndPartialRowReachable() {

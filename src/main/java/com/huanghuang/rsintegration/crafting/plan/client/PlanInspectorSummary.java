@@ -234,7 +234,7 @@ final class PlanInspectorSummary {
         ItemStack stack = root.displayStack;
         if (hover) hoveredStack = stack;
         String name = plan.isQuestSubmission() ? plan.targetName() : stack.getHoverName().getString();
-        String quantity = "×" + quantity(stack, root.amount);
+        String quantity = "×" + PlanMachineLabels.formatQuantity(stack, root.amount);
         hits.addClick(card.x(), card.y(), card.width(), card.height(), () -> inspect.accept(root));
         if (hover) hits.addClippedTip(card.x(), card.y(), card.width(), card.height(), card.y(), card.bottom(),
                 List.of(Component.literal(name + " " + quantity), status, workspace("inspect_step").withStyle(ChatFormatting.GRAY)));
@@ -383,17 +383,17 @@ final class PlanInspectorSummary {
             tips = new ArrayList<>(3);
             tips.add(c.stack().getHoverName());
             if (missing) {
-                tips.add(workspace(draft ? "tt_draft_gap" : "tt_missing", quantity(c.stack(), c.missing()), stock)
+                tips.add(workspace(draft ? "tt_draft_gap" : "tt_missing", PlanMachineLabels.formatQuantity(c.stack(), c.missing()), stock)
                         .withStyle(ChatFormatting.RED));
             } else {
-                tips.add(workspace(c.pendingRoot() ? "tt_pending_root" : "tt_stock_use", quantity(c.stack(), c.needed()), stock));
+                tips.add(workspace(c.pendingRoot() ? "tt_pending_root" : "tt_stock_use", PlanMachineLabels.formatQuantity(c.stack(), c.needed()), stock));
             }
             if (mark != null) tips.add(workspace("tt_bookmark").withStyle(ChatFormatting.GRAY));
         }
         String suffix = FluidTokenItem.isToken(c.stack()) ? " mB" : "";
         boolean gapOnly = draft && missing && c.needed() <= 0;
         String amount = c.pendingRoot() ? "… " + need + suffix : gapOnly
-                ? workspace("short_missing").getString() + " " + quantity(c.stack(), c.missing()) : need;
+                ? workspace("short_missing").getString() + " " + PlanMachineLabels.formatQuantity(c.stack(), c.missing()) : need;
         row(g, box, y, c.stack(), c.name(), amount, c.pendingRoot() || gapOnly ? null : stock + suffix,
                 missing ? Color.ERROR : c.pendingRoot() ? Color.WARNING : Color.TEXT,
                 c.node(), mark, tips, mx, my);
@@ -406,14 +406,14 @@ final class PlanInspectorSummary {
         row(g, box, y, step.displayStack, prefix + step.displayStack.getHoverName().getString(), count, null,
                 step.prerequisiteBlocked ? Color.ERROR : Color.ACCENT, step, null,
                 hovered(box, y, mx, my) ? List.of(step.displayStack.getHoverName(),
-                        workspace("tt_craft_step_plain", quantity(step.displayStack, step.displayAmount())),
+                        workspace("tt_craft_step_plain", PlanMachineLabels.formatQuantity(step.displayStack, step.displayAmount())),
                         label("batch_count", step.step.batches()).withStyle(ChatFormatting.AQUA)) : List.of(), mx, my);
     }
 
     private void returned(GuiGraphics g, Rect box, int y, Cell c, int mx, int my) {
-        row(g, box, y, c.stack(), c.name(), "×" + quantity(c.stack(), c.production()), null, Color.READY, c.node(), null,
+        row(g, box, y, c.stack(), c.name(), "×" + PlanMachineLabels.formatQuantity(c.stack(), c.production()), null, Color.READY, c.node(), null,
                 hovered(box, y, mx, my) ? List.of(c.stack().getHoverName(),
-                        Component.translatable("rsi.plan.details.leftover", quantity(c.stack(), c.production())).withStyle(ChatFormatting.AQUA),
+                        Component.translatable("rsi.plan.details.leftover", PlanMachineLabels.formatQuantity(c.stack(), c.production())).withStyle(ChatFormatting.AQUA),
                         Component.translatable("rsi.plan.tooltip.leftover_return").withStyle(ChatFormatting.GRAY)) : List.of(), mx, my);
     }
 
@@ -522,9 +522,6 @@ final class PlanInspectorSummary {
         return right - displayed;
     }
 
-    private static String quantity(ItemStack stack, long amount) {
-        return PlanMachineLabels.formatCompact(amount) + (FluidTokenItem.isToken(stack) ? " mB" : "");
-    }
 
     private static MutableComponent label(String key, Object... args) {
         return Component.translatable("rsi.plan.inspector." + key, args);

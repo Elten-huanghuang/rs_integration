@@ -5,6 +5,7 @@ import com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge;
 import com.huanghuang.rsintegration.client.recipe.RecipeBrowserSlowCallDiagnostics;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.fluid.FluidContainerRecipe;
+import com.huanghuang.rsintegration.crafting.plan.PlanStep;
 import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
@@ -261,6 +262,24 @@ public final class RecipePreviewRenderer {
         if (recipeId == null) return ItemStack.EMPTY;
         refreshFluidRecipeCache(recipeId);
         return workstationCache.computeIfAbsent(recipeId, this::resolveWorkstationStack);
+    }
+
+    /** 绑定实机名称优先，其次为当前预览工作站，最后回退到对应递归/机器类型标签。 */
+    public static String workstationLabel(@Nullable PlanStep step, @Nullable RecipePreviewRenderer preview) {
+        if (step == null) return "";
+        if (step.modType() != null) {
+            String bound = PlanMachineLabels.findBoundMachineLabel(step.modType().id(), step.recipeId());
+            if (bound != null && !bound.isBlank()) return bound;
+        }
+        if (preview != null) {
+            var name = preview.workstationName(step.recipeId());
+            if (name.isPresent()) {
+                String text = name.get().getString();
+                if (!text.isBlank()) return text;
+            }
+        }
+        return step.modType() != null ? PlanMachineLabels.formatMachineLabel(step)
+                : Component.translatable("rsi.plan.workspace.recursive_crafting").getString();
     }
 
     public Optional<Component> workstationName(ResourceLocation recipeId) {

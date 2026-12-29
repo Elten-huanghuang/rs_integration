@@ -2,6 +2,8 @@ package com.huanghuang.rsintegration.feature.doll.client;
 
 import com.huanghuang.rsintegration.feature.doll.LovinState;
 import org.junit.jupiter.api.Test;
+import org.lwjgl.glfw.GLFW;
+import com.huanghuang.rsintegration.client.gui.style.ListScrollState;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -74,6 +76,25 @@ class LovinTitleListTest {
         list.sync(available, 1 | 1 << 17, 0);
         assertEquals(0, list.displayed());
         assertTrue(sent.isEmpty());
+    }
+
+    @Test
+    void sharedTitleAndBookKeyboardPagesKeepTheirOwnRowCountsAndClamp() {
+        for (int rows : new int[]{6, 8}) {
+            assertEquals(-rows, DollGalleryScreen.listKeyStep(GLFW.GLFW_KEY_PAGE_UP, rows, false, false));
+            assertEquals(rows, DollGalleryScreen.listKeyStep(GLFW.GLFW_KEY_PAGE_DOWN, rows, false, false));
+            assertEquals(-1, DollGalleryScreen.listKeyStep(GLFW.GLFW_KEY_UP, rows, true, false));
+            assertEquals(0, DollGalleryScreen.listKeyStep(GLFW.GLFW_KEY_UP, rows, false, true));
+            assertEquals(1, DollGalleryScreen.listKeyStep(GLFW.GLFW_KEY_DOWN, rows, false, true));
+            assertEquals(0, DollGalleryScreen.listKeyStep(GLFW.GLFW_KEY_DOWN, rows, true, false));
+            assertEquals(0, DollGalleryScreen.listKeyStep(GLFW.GLFW_KEY_ENTER, rows, true, true));
+            var scroll = new ListScrollState();
+            scroll.range(11, rows);
+            scroll.scroll(DollGalleryScreen.listKeyStep(GLFW.GLFW_KEY_PAGE_DOWN, rows, false, false));
+            assertEquals(11 - rows, scroll.offset());
+            scroll.scroll(DollGalleryScreen.listKeyStep(GLFW.GLFW_KEY_PAGE_UP, rows, false, false));
+            assertEquals(0, scroll.offset());
+        }
     }
 
     @Test

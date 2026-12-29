@@ -3,16 +3,9 @@ package com.huanghuang.rsintegration.feature.doll;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.particles.ParticleTypes;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.Tag;
-import net.minecraft.network.chat.Component;
-import net.minecraft.network.protocol.Packet;
-import net.minecraft.network.protocol.game.ClientGamePacketListener;
-import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
-import net.minecraft.world.Nameable;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -26,7 +19,7 @@ import java.util.Comparator;
 import java.util.List;
 
 /** 共用玩偶名称存档；只有带 LAUGHING 属性的晃晃玩偶接入笑声和粒子。 */
-public class DollBlockEntity extends BlockEntity implements Nameable {
+public class DollBlockEntity extends NamedDollBlockEntity {
 
     /** 对应 huang_love_laugh.ogg（约 4.00 秒 = 80 ticks）。 */
     public static final int LAUGH_DURATION_TICKS = 80;
@@ -38,10 +31,6 @@ public class DollBlockEntity extends BlockEntity implements Nameable {
     public static final int MAX_CONTAGION_DEPTH = 4;
     public static final int MAX_NEIGHBORS_PER_SPREAD = 8;
     private static final int SPREAD_TRIGGER_ELAPSED_TICKS = 6;
-    private static final String CUSTOM_NAME_TAG = "CustomName";
-
-    @Nullable
-    private Component customName;
 
     private int laughRemainingTicks;
     private int laughDepth;
@@ -78,51 +67,6 @@ public class DollBlockEntity extends BlockEntity implements Nameable {
 
     DollBlockEntity(BlockEntityType<?> type, BlockPos pos, BlockState state) {
         super(type, pos, state);
-    }
-
-    public void setCustomName(@Nullable Component name) {
-        this.customName = name;
-        setChanged();
-    }
-
-    @Override
-    public Component getName() {
-        return customName != null ? customName : getBlockState().getBlock().getName();
-    }
-
-    @Nullable
-    @Override
-    public Component getCustomName() {
-        return customName;
-    }
-
-    @Override
-    protected void saveAdditional(CompoundTag tag) {
-        super.saveAdditional(tag);
-        if (customName != null) {
-            tag.putString(CUSTOM_NAME_TAG, Component.Serializer.toJson(customName));
-        }
-    }
-
-    @Override
-    public void load(CompoundTag tag) {
-        super.load(tag);
-        if (tag.contains(CUSTOM_NAME_TAG, Tag.TAG_STRING)) {
-            customName = Component.Serializer.fromJson(tag.getString(CUSTOM_NAME_TAG));
-        } else {
-            customName = null;
-        }
-    }
-
-    @Override
-    public CompoundTag getUpdateTag() {
-        return saveWithoutMetadata();
-    }
-
-    @Nullable
-    @Override
-    public Packet<ClientGamePacketListener> getUpdatePacket() {
-        return ClientboundBlockEntityDataPacket.create(this);
     }
 
     @Override

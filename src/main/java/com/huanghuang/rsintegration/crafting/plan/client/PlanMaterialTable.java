@@ -655,7 +655,7 @@ public final class PlanMaterialTable {
             boolean active = action(g, starBox, clipT, clipB, mx, my, () -> addBookmark(cell));
             if (active) hoveredToolbarTip = PlanTooltips.of(PlanTooltips.title(ChatFormatting.GREEN, "rsi.plan.tooltip.bookmark_item_title"),
                     saved ? PlanTooltips.body("rsi.plan.workspace.bill_bookmarked") : gap
-                    ? PlanTooltips.body("rsi.plan.tooltip.bookmark_item_body", plainQty(cell.stack(), cell.missing()))
+                    ? PlanTooltips.body("rsi.plan.tooltip.bookmark_item_body", PlanMachineLabels.formatQuantity(cell.stack(), cell.missing()))
                     : PlanTooltips.bodyText(cell.name()));
             int ink = (active || saved ? Color.WARNING : Color.MUTED).value();
             if (classic) ink = saved ? 0xFFFFD641 : active ? 0xFFFFFFA0 : 0xFFFFFFFF;
@@ -792,15 +792,15 @@ public final class PlanMaterialTable {
         if (cell.kind() == Kind.MISSING) {
             int mc = (incomplete ? Color.WARNING : Color.ERROR).value();
             String lbl = (incomplete ? text("draft_gap_short") : text("short_missing")) + " ";
-            String qty = plainQty(cell.stack(), cell.missing());
+            String qty = PlanMachineLabels.formatQuantity(cell.stack(), cell.missing());
             if (incomplete && cell.available() < 0) {
                 drawRichLine(g, x, y, w, new RichPart(lbl, mc, false), new RichPart(qty, mc, true));
                 return;
             }
             String stock = (lunar ? "  " : " · ") + text("label_stock") + " ";
-            String available = cell.available() < 0 ? "—" : plainQty(cell.stack(), cell.available());
+            String available = cell.available() < 0 ? "—" : PlanMachineLabels.formatQuantity(cell.stack(), cell.available());
             String need = lunar && cell.needed() > 0 ? "  " + text("column_need") + " " : "";
-            String needed = need.isEmpty() ? "" : plainQty(cell.stack(), cell.needed());
+            String needed = need.isEmpty() ? "" : PlanMachineLabels.formatQuantity(cell.stack(), cell.needed());
             boolean showNeed = !need.isEmpty() && font.width(lbl) + font.width(qty) + font.width(need) + font.width(needed)
                     + font.width(stock) + font.width(available) <= w;
             drawRichLine(g, x, y, w, new RichPart(lbl, mc, false), new RichPart(qty, mc, true),
@@ -811,45 +811,45 @@ public final class PlanMaterialTable {
         } else if (cell.kind() == Kind.CRAFT) {
             int blue = Color.ACCENT.value();
             drawRichLine(g, x, y, w, new RichPart(text("bill_made") + " ", blue, false),
-                    new RichPart(plainQty(cell.stack(), cell.production()), blue, true),
+                    new RichPart(PlanMachineLabels.formatQuantity(cell.stack(), cell.production()), blue, true),
                     cell.machineLabel().isEmpty() ? null : new RichPart((lunar ? "  " : " · ") + cell.machineLabel(), Color.MUTED.value(), false));
         } else if (cell.kind() == Kind.RETURN) {
             drawRichLine(g, x, y, w, new RichPart(text("bill_surplus") + " ", Color.REFERENCE.value(), false),
-                    new RichPart(plainQty(cell.stack(), cell.production()), Color.REFERENCE.value(), true));
+                    new RichPart(PlanMachineLabels.formatQuantity(cell.stack(), cell.production()), Color.REFERENCE.value(), true));
         } else if (cell.pendingRoot()) {
             drawRichLine(g, x, y, w, new RichPart(text("pending_root") + " ", Color.MUTED.value(), false),
-                    new RichPart(plainQty(cell.stack(), cell.needed()), Color.TEXT.value(), true));
+                    new RichPart(PlanMachineLabels.formatQuantity(cell.stack(), cell.needed()), Color.TEXT.value(), true));
         } else {
             drawRichLine(g, x, y, w, new RichPart(text("label_consume") + " ", (lunar ? Color.READY : Color.MUTED).value(), false),
-                    new RichPart(plainQty(cell.stack(), cell.needed()), (lunar ? Color.READY : Color.TEXT).value(), true),
+                    new RichPart(PlanMachineLabels.formatQuantity(cell.stack(), cell.needed()), (lunar ? Color.READY : Color.TEXT).value(), true),
                     new RichPart((lunar ? "  " : " · ") + text("label_stock") + " ", Color.MUTED.value(), false),
-                    new RichPart(cell.available() < 0 ? "—" : plainQty(cell.stack(), cell.available()),
+                    new RichPart(cell.available() < 0 ? "—" : PlanMachineLabels.formatQuantity(cell.stack(), cell.available()),
                             (cell.available() < 0 ? Color.MUTED : Color.TEXT).value(), cell.available() >= 0));
         }
     }
 
     private void renderCellTooltip(GuiGraphics g, Cell cell, List<MaterialNote> notes, int mx, int my) {
         List<Component> lines = new ArrayList<>(Screen.getTooltipFromItem(Minecraft.getInstance(), cell.stack()));
-        String avail = cell.available() < 0 ? "—" : plainQty(cell.stack(), cell.available());
+        String avail = cell.available() < 0 ? "—" : PlanMachineLabels.formatQuantity(cell.stack(), cell.available());
         if (cell.kind() == Kind.MISSING) {
             lines.add(Component.translatable(incomplete ? "rsi.plan.workspace.tt_draft_gap" : "rsi.plan.workspace.tt_missing",
-                    plainQty(cell.stack(), cell.missing()), avail).withStyle(incomplete ? ChatFormatting.YELLOW : ChatFormatting.RED));
-            if (cell.needed() > 0) lines.add(PlanTooltips.bodyText(text("label_need") + " " + plainQty(cell.stack(), cell.needed())));
+                    PlanMachineLabels.formatQuantity(cell.stack(), cell.missing()), avail).withStyle(incomplete ? ChatFormatting.YELLOW : ChatFormatting.RED));
+            if (cell.needed() > 0) lines.add(PlanTooltips.bodyText(text("label_need") + " " + PlanMachineLabels.formatQuantity(cell.stack(), cell.needed())));
             if (cell.hasUpstreamAlt()) lines.add(Component.translatable("rsi.plan.workspace.tt_upstream_alt").withStyle(ChatFormatting.GOLD));
             if (!incomplete) lines.add(Component.translatable("rsi.plan.workspace.tt_bookmark").withStyle(ChatFormatting.GRAY));
         } else if (cell.kind() == Kind.CRAFT) {
-            String prod = plainQty(cell.stack(), cell.production());
+            String prod = PlanMachineLabels.formatQuantity(cell.stack(), cell.production());
             lines.add((cell.machineLabel().isEmpty() ? Component.translatable("rsi.plan.workspace.tt_craft_step_plain", prod)
                     : Component.translatable("rsi.plan.workspace.tt_craft_step", prod, cell.machineLabel())).withStyle(ChatFormatting.AQUA));
             if (cell.blocked()) lines.add(Component.translatable("rsi.plan.details.blocked").withStyle(ChatFormatting.RED));
             if (cell.hasAlt()) lines.add(Component.translatable("rsi.plan.workspace.tt_has_alt").withStyle(ChatFormatting.GOLD));
         } else if (cell.kind() == Kind.RETURN) {
-            lines.add(Component.translatable("rsi.plan.details.leftover", plainQty(cell.stack(), cell.production())).withStyle(ChatFormatting.AQUA));
+            lines.add(Component.translatable("rsi.plan.details.leftover", PlanMachineLabels.formatQuantity(cell.stack(), cell.production())).withStyle(ChatFormatting.AQUA));
             lines.add(PlanTooltips.body("rsi.plan.tooltip.leftover_return"));
         } else if (cell.pendingRoot()) {
-            lines.add(Component.translatable("rsi.plan.workspace.tt_pending_root", plainQty(cell.stack(), cell.needed())).withStyle(ChatFormatting.GRAY));
+            lines.add(Component.translatable("rsi.plan.workspace.tt_pending_root", PlanMachineLabels.formatQuantity(cell.stack(), cell.needed())).withStyle(ChatFormatting.GRAY));
         } else {
-            lines.add(Component.translatable("rsi.plan.workspace.tt_stock_use", plainQty(cell.stack(), cell.needed()), avail).withStyle(ChatFormatting.GREEN));
+            lines.add(Component.translatable("rsi.plan.workspace.tt_stock_use", PlanMachineLabels.formatQuantity(cell.stack(), cell.needed()), avail).withStyle(ChatFormatting.GREEN));
         }
         if (cell.role() == DemandRole.CATALYST || cell.role() == DemandRole.FUEL) {
             lines.add(PlanTooltips.bodyText(text(cell.role() == DemandRole.CATALYST ? "tag_catalyst" : "tag_fuel")));
@@ -1051,22 +1051,9 @@ public final class PlanMaterialTable {
     }
 
     private String resolveWorkstationLabel(PlanTreeNode sn) {
-        if (sn.step == null) return "";
-        if (sn.step.modType() != null) {
-            String bound = PlanMachineLabels.findBoundMachineLabel(sn.step.modType().id(), sn.step.recipeId());
-            if (bound != null && !bound.isBlank()) return bound;
-        }
-        if (recipePreview != null) {
-            var st = recipePreview.workstationName(sn.step.recipeId());
-            if (st.isPresent() && !st.get().getString().isBlank()) return st.get().getString();
-        }
-        return sn.step.modType() != null ? PlanMachineLabels.formatMachineLabel(sn.step) : text("recursive_crafting");
+        return RecipePreviewRenderer.workstationLabel(sn.step, recipePreview);
     }
 
-    private static String plainQty(ItemStack stack, long amount) {
-        String n = PlanMachineLabels.formatCompact(amount);
-        return FluidTokenItem.isToken(stack) ? n + " mB" : n;
-    }
 
     private static String text(String key) { return Component.translatable("rsi.plan.workspace." + key).getString(); }
 }

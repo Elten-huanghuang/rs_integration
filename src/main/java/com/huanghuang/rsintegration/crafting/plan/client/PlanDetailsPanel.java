@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.plan.client;
 
+import com.huanghuang.rsintegration.client.ui.UiRect;
 import com.huanghuang.rsintegration.crafting.ui.PlanControlIcon;
 import com.huanghuang.rsintegration.crafting.ui.PlanMoonArt;
 
@@ -88,7 +89,7 @@ public final class PlanDetailsPanel {
     ) {}
 
     public record Bounds(int x, int y, int width, int height) {
-        public boolean contains(double mx, double my) { return mx >= x && mx < x + width && my >= y && my < y + height; }
+        public boolean contains(double mx, double my) { return UiRect.contains(mx, my, x, y, width, height); }
     }
 
     private record ConditionRow(String title, String detail, Severity severity, Color color, @Nullable PlanTreeNode target) {}
@@ -637,7 +638,7 @@ public final class PlanDetailsPanel {
             // 按使用方合并重复输入槽，包括共享批次的引用。
             Map<IngredientKey, Long> totals = new HashMap<>();
             for (PlanTreeNode child : cur.children) totals.merge(child.key, child.amount, SaturatingLongMath::add);
-            String machine = resolveWorkstationName(cur.step);
+            String machine = RecipePreviewRenderer.workstationLabel(cur.step, recipePreview);
             boolean hasAlt = cur.hasRecipeChoices();
             totals.forEach((key, amount) -> consumersByKey.computeIfAbsent(key, k -> new ArrayList<>())
                     .add(new ConsumerEntry(cur, amount, machine, hasAlt)));
@@ -959,7 +960,7 @@ public final class PlanDetailsPanel {
                 PlanSurface.button(g, x + 2, ry, w - 4, rowH - 1, Color.HOVER.value(), 0);
             }
             FluidTokenRenderer.render(g, cell.stack(), x + 5, ry + 3);
-            String amount = "−" + plainQty(cell.stack(), cell.missing());
+            String amount = "−" + PlanMachineLabels.formatQuantity(cell.stack(), cell.missing());
             int right = x + w - 7;
             Runnable mark = plan.outcome().incomplete() || cell.stack().isEmpty() ? null
                     : () -> onBookmark.accept(cell.stack(), cell.missing());
@@ -987,7 +988,7 @@ public final class PlanDetailsPanel {
                 List<Component> tip = new ArrayList<>();
                 tip.add(cell.stack().getHoverName());
                 tip.add(Component.translatable(plan.outcome().incomplete() ? "rsi.plan.workspace.tt_draft_gap" : "rsi.plan.workspace.tt_missing",
-                        plainQty(cell.stack(), cell.missing()), PlanMachineLabels.formatCompact(cell.available())));
+                        PlanMachineLabels.formatQuantity(cell.stack(), cell.missing()), PlanMachineLabels.formatCompact(cell.available())));
                 if (mark != null) tip.add(Component.translatable("rsi.plan.workspace.tt_bookmark").withStyle(ChatFormatting.GRAY));
                 hitLayer.addClippedTip(x, ry, w, rowH, top, bottom, tip);
             }
@@ -1130,7 +1131,7 @@ public final class PlanDetailsPanel {
             if (producer != null) {
                 drawBtn(g, inspector("batch") + "  ›", ix, cy, iw, 18, false, true, mx, my, () -> locateBatch(node), null, ct, cb);
                 hitLayer.addClippedTip(ix, cy, iw, 18, ct, cb, List.of(Component.translatable("rsi.plan.inspector.batch_tip",
-                        plainQty(node.displayStack, node.amount), plainQty(producer.displayStack, producer.displayAmount()))));
+                        PlanMachineLabels.formatQuantity(node.displayStack, node.amount), PlanMachineLabels.formatQuantity(producer.displayStack, producer.displayAmount()))));
                 cy += 22;
             }
             if (!isCraft) cy = renderUpstreamConsumers(g, ix, cy, iw, ct, cb, mx, my);
@@ -1140,7 +1141,7 @@ public final class PlanDetailsPanel {
                 drawBtn(g, inspector("unit_recipe"), ix, cy, half, 16, !totalView, true, mx, my, () -> totalView = false, null, ct, cb);
                 drawBtn(g, inspector("total_recipe"), ix + half + 2, cy, iw - half - 2, 16, totalView, true, mx, my, () -> totalView = true, null, ct, cb);
                 cy += 20;
-                String ml = resolveWorkstationName(node.step);
+                String ml = RecipePreviewRenderer.workstationLabel(node.step, recipePreview);
                 String title = totalView ? inspector("batch_count", PlanMachineLabels.formatCompact(node.step.batches()))
                         : text("current_recipe").getString();
                 chrome.label(g, title, ix, cy, iw / 2, Color.MUTED);
@@ -1196,10 +1197,10 @@ public final class PlanDetailsPanel {
         else chrome.label(g, heading, ix + 31, cy + 7, textWidth, Color.TEXT);
         hitLayer.addClippedItemTip(ix + 5, cy + 4, iw - 10 - editor, 24, ct, cb, st, List.of());
         PlanTreeNode producer = batch(node);
-        String stat = node.referenceOnly ? inspector("batch_tip", plainQty(st, node.amount), plainQty(st, producer == null ? node.displayAmount() : producer.displayAmount()))
+        String stat = node.referenceOnly ? inspector("batch_tip", PlanMachineLabels.formatQuantity(st, node.amount), PlanMachineLabels.formatQuantity(st, producer == null ? node.displayAmount() : producer.displayAmount()))
                 : isCraft ? text("quantity", node.amount, node.productionAmount).getString()
-                : node.missingCount > 0 ? Component.translatable("rsi.plan.workspace.short_missing").getString() + " " + plainQty(st, node.missingCount)
-                        + " · " + Component.translatable("rsi.plan.workspace.label_stock").getString() + " " + plainQty(st, node.available)
+                : node.missingCount > 0 ? Component.translatable("rsi.plan.workspace.short_missing").getString() + " " + PlanMachineLabels.formatQuantity(st, node.missingCount)
+                        + " · " + Component.translatable("rsi.plan.workspace.label_stock").getString() + " " + PlanMachineLabels.formatQuantity(st, node.available)
                 : text("availability", node.needed > 0 ? node.needed : node.amount, node.available, node.missingCount).getString();
         boolean missing = !isCraft && node.missingCount > 0;
         int ink = art ? (missing ? 0xFFFFBFBF : 0xFFE5E1F3) : (missing ? Color.ERROR : Color.MUTED).value();
@@ -1225,7 +1226,7 @@ public final class PlanDetailsPanel {
             int bmX = usesX + usesW + 3;
             drawBtn(g, "★", bmX, by, bmW, 16, false, true, mx, my, () -> onBookmark.accept(st, node.missingCount), null, ct, cb);
             hitLayer.addClippedTip(bmX, by, bmW, 16, ct, cb, PlanTooltips.of(PlanTooltips.title(ChatFormatting.GREEN, "rsi.plan.tooltip.bookmark_item_title"),
-                    PlanTooltips.body("rsi.plan.tooltip.bookmark_item_body", plainQty(st, node.missingCount))));
+                    PlanTooltips.body("rsi.plan.tooltip.bookmark_item_body", PlanMachineLabels.formatQuantity(st, node.missingCount))));
         }
         return cy + 58;
     }
@@ -1255,7 +1256,7 @@ public final class PlanDetailsPanel {
             if (e.hasAlt()) g.fill(cx, cy + 4, cx + cw, cy + 14, PlanUiDraw.withAlpha(Color.WARNING.value(), 0x2D));
             g.drawString(font, cta, cx + 3, cy + 5, (e.hasAlt() ? Color.WARNING : Color.MUTED).value(), false);
             chrome.label(g, e.stepNode().displayStack.getHoverName().getString(), ix + 29, cy + 4, Math.max(10, cx - (ix + 31)), Color.TEXT);
-            chrome.label(g, Component.translatable("rsi.plan.workspace.label_consume").getString() + " " + plainQty(st, e.amountUsed()) + " · " + e.machineLabel(), ix + 29, cy + 16, iw - 33, Color.MUTED);
+            chrome.label(g, Component.translatable("rsi.plan.workspace.label_consume").getString() + " " + PlanMachineLabels.formatQuantity(st, e.amountUsed()) + " · " + e.machineLabel(), ix + 29, cy + 16, iw - 33, Color.MUTED);
             hitLayer.addClippedAction(ix, cy, iw, ch, ct, cb, () -> {
                 beforeNavigate.run();
                 if (e.hasAlt()) openRecipesFor(e.stepNode()); else open(e.stepNode());
@@ -1328,7 +1329,7 @@ public final class PlanDetailsPanel {
             PlanUiDraw.rounded(g, x, ry, width, row - 1, 2, (hover ? Color.HOVER : Color.SURFACE).value());
             FluidTokenRenderer.render(g, stack, x + 2, ry + 2);
             int ty = PlanUiDraw.textCenterY(font, ry, row - 1);
-            String amount = plainQty(stack, input.quantity());
+            String amount = PlanMachineLabels.formatQuantity(stack, input.quantity());
             String value = chrome.fit("×" + amount, width / 2);
             int valueX = x + width - font.width(value) - 4;
             chrome.label(g, stack.getHoverName().getString(), x + 21, ty, valueX - x - 23, Color.TEXT);
@@ -1340,7 +1341,7 @@ public final class PlanDetailsPanel {
                     Component.translatable("rsi.plan.inspector.total_input", amount).withStyle(ChatFormatting.AQUA)));
         }
         int by = y + inputs.size() * row;
-        String out = inspector("total_output", plainQty(node.displayStack, stepTotals.output()));
+        String out = inspector("total_output", PlanMachineLabels.formatQuantity(node.displayStack, stepTotals.output()));
         chrome.label(g, out, x + 2, by + 4, width - 4, Color.ACCENT);
         hitLayer.addClippedTip(x, by, width, 17, top, bottom, List.of(Component.literal(out)));
         return by + 17;
@@ -1515,7 +1516,7 @@ public final class PlanDetailsPanel {
                     chrome.label(g, row.title(), tx, ry + 4, iw - 8 - (tx - ix), row.color());
                     var stock = row.stack().isEmpty() ? null : plan.materials().get(IngredientKey.of(row.stack()));
                     String detail = stock == null || stock.available() < 0 ? row.detail() :
-                            Component.translatable("rsi.plan.workspace.label_stock").getString() + " " + plainQty(row.stack(), stock.available());
+                            Component.translatable("rsi.plan.workspace.label_stock").getString() + " " + PlanMachineLabels.formatQuantity(row.stack(), stock.available());
                     chrome.label(g, detail, tx, ry + 16, iw - 8 - (tx - ix), Color.MUTED);
                     hitLayer.addClippedAction(ix, ry, iw - 4, rh, lt, lb, () -> { if (!waiting.getAsBoolean()) onMaterial.accept(node, row.stack()); }, null);
                     if (!row.stack().isEmpty()) hitLayer.addClippedItemTip(ix, ry, iw - 4, rh, lt, lb, row.stack(), List.of());
@@ -1709,23 +1710,6 @@ public final class PlanDetailsPanel {
 
     private void resetSearch() { variantScroll.reset(); search.setValue(""); search.setFocused(false); recipes.searchBox().setFocused(false); }
 
-    private String resolveWorkstationName(PlanStep step) {
-        if (step == null) return "";
-        if (step.modType() != null) {
-            String bound = PlanMachineLabels.findBoundMachineLabel(step.modType().id(), step.recipeId());
-            if (bound != null && !bound.isBlank()) return bound;
-        }
-        if (recipePreview != null) {
-            var st = recipePreview.workstationName(step.recipeId());
-            if (st.isPresent() && !st.get().getString().isBlank()) return st.get().getString();
-        }
-        return step.modType() != null ? PlanMachineLabels.formatMachineLabel(step) : Component.translatable("rsi.plan.workspace.recursive_crafting").getString();
-    }
-
-    private static String plainQty(ItemStack stack, long amount) {
-        String n = PlanMachineLabels.formatCompact(amount);
-        return FluidTokenItem.isToken(stack) ? n + " mB" : n;
-    }
     private static String inspector(String key, Object... args) { return Component.translatable("rsi.plan.inspector." + key, args).getString(); }
     private static Component text(String key, Object... args) { return Component.translatable("rsi.plan.details." + key, args); }
 }
