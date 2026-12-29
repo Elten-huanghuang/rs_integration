@@ -87,7 +87,7 @@ public final class RecipeDependencyCapture {
     @Nullable private final BoundaryResolver boundaryResolver;
     private final boolean boundaryAware;
     private final Set<ResourceLookup> ordinaryLookups;
-    private final Map<ResourceLookup, List<RecipeNode>> dynamicLookups;
+    private final Map<ResourceLocation, List<RecipeNode>> dynamicLookups;
     private final Map<VariantKey, List<IngredientRef>> boundaryInputs;
     private final Map<VariantKey, List<IngredientRef>> boundaryContextInputs;
     private boolean cutBoundary;
@@ -298,8 +298,8 @@ public final class RecipeDependencyCapture {
                     ? localProducers.getOrDefault(id, List.of()) : PlanningLookupCache.producers(graph, id, checkpoint);
             producers = indexed.iterator();
             frozen = captureProducers == null || resource.kind() != ResourceKind.ITEM ? Collections.emptyIterator()
-                    : boundaryAware ? dynamicLookups.computeIfAbsent(new ResourceLookup(resource.kind(), id),
-                            ignored -> List.copyOf(captureProducers.apply(id))).iterator()
+                    : boundaryAware ? dynamicLookups.computeIfAbsent(id,
+                            itemId -> List.copyOf(captureProducers.apply(itemId))).iterator()
                     : captureProducers.apply(id).iterator();
         } else if (!cutBoundary && dynamicRoot == null && captured.isEmpty()
                 && (captureProducers != null && (!boundaryAware || noContextChange())

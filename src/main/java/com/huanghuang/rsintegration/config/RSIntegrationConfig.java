@@ -939,7 +939,7 @@ public final class RSIntegrationConfig {
                 .defineInRange("orderIntervalTicks", 2, 1, 100);
         FOOD_ORDER_SKIP_EATEN = c
                 .comment("跳过已吃食物",
-                        "开启后列表只显示当前玩家未吃过的食物；已吃记录来自本模组和 Sol Carrot。")
+                        "开启后跳过已吃过的食物订单，历史列表仍保留本模组和 Sol Carrot 的记录。")
                 .define("skipEaten", true);
         FOOD_ORDER_LIST_BUDGET_MICROS = c
                 .comment("列表判定预算",

@@ -198,22 +198,23 @@ final class PlanOrderBar {
             String modeName = c.modeLabel();
             if (font.width(modeName) > modeW - 6) modeName = I18n.get("rsi.plan.workspace." + (c.prepareMode() ? "prep_short" : "strict_short"));
             chrome.iconChip(g, mode, c.prepareMode() ? PlanControlIcon.PLAYER : PlanControlIcon.CRAFT,
-                    modeName, c.prepareMode(), true, mx, my, c.toggleMode(), null);
+                    modeName, c.prepareMode(), c.toggleMode() != null, mx, my, c.toggleMode(), null);
             String destText = c.destLabel();
             if (font.width(destText) > destW - 6 && !c.canCycleStorage()) {
                 destText = I18n.get(c.destToPlayer() ? "rsi.plan.workspace.player_short" : "rsi.plan.workspace.short_storage_network");
             }
-            chrome.iconChip(g, dest, c.destToPlayer() ? PlanControlIcon.PLAYER : PlanControlIcon.STORAGE, destText, false, !c.prepareMode(), mx, my, c.toggleDest(),
+            boolean destEnabled = !c.prepareMode() && (c.toggleDest() != null || c.canCycleStorage());
+            chrome.iconChip(g, dest, c.destToPlayer() ? PlanControlIcon.PLAYER : PlanControlIcon.STORAGE, destText, false, destEnabled, mx, my, c.toggleDest(),
                     c.canCycleStorage() ? c.cycleStorage() : null);
             if (mode.contains(mx, my)) tip = PlanTooltips.of(
                     PlanTooltips.keyValueTitle(ChatFormatting.AQUA, "rsi.plan.workspace.mode_label", c.modeLabel()),
                     PlanTooltips.body(c.prepareMode() ? "rsi.plan.mode.prepare.tooltip" : "rsi.plan.mode.strict.tooltip"),
-                    PlanTooltips.hint(c.prepareMode() ? "rsi.plan.mode.switch_to_strict" : "rsi.plan.mode.switch_to_prepare"));
+                    c.toggleMode() == null ? null : PlanTooltips.hint(c.prepareMode() ? "rsi.plan.mode.switch_to_strict" : "rsi.plan.mode.switch_to_prepare"));
             if (dest.contains(mx, my)) tip = PlanTooltips.of(
                     PlanTooltips.keyValueTitle(ChatFormatting.AQUA, "rsi.plan.workspace.destination_label", c.destLabel()),
                     PlanTooltips.body(c.prepareMode() ? "rsi.plan.output.prepare_locked" : c.destToPlayer()
                             ? "rsi.plan.tooltip.output_player_desc" : "rsi.plan.tooltip.output_storage_desc"),
-                    c.prepareMode() ? null : PlanTooltips.hint(c.canCycleStorage() ? "rsi.plan.output.tooltip" : "rsi.plan.output.tooltip_single"));
+                    !destEnabled ? null : PlanTooltips.hint(c.canCycleStorage() ? "rsi.plan.output.tooltip" : "rsi.plan.output.tooltip_single"));
             right = mode.x() - pad;
             if (area.width() >= 540) {
                 String label = I18n.get("rsi.plan.output.label");

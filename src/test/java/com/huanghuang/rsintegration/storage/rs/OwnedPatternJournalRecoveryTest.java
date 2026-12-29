@@ -63,6 +63,27 @@ class OwnedPatternJournalRecoveryTest extends BootstrapTest {
         live.put("ToExtractInitial", rows.copy());
         live.put("Crafts", other.copy());
         assertFalse(NativePatternCheckpoint.matches(saved, live));
+
+        ListTag slot0 = new ListTag(), slot0Reordered = new ListTag(), slot1 = new ListTag();
+        slot0.add(a.copy()); slot0.add(b.copy());
+        slot0Reordered.add(b.copy()); slot0Reordered.add(a.copy());
+        slot1.add(a.copy());
+        ListTag reqLeft = new ListTag(), reqRight = new ListTag(), reqSwapped = new ListTag();
+        reqLeft.add(slot0); reqLeft.add(slot1);
+        reqRight.add(slot0Reordered); reqRight.add(slot1.copy());
+        reqSwapped.add(slot1.copy()); reqSwapped.add(slot0.copy());
+        CompoundTag nodeLeft = new CompoundTag(), nodeRight = new CompoundTag(), nodeSwapped = new CompoundTag();
+        nodeLeft.put("ItemsToUse", reqLeft);
+        nodeRight.put("ItemsToUse", reqRight);
+        nodeSwapped.put("ItemsToUse", reqSwapped);
+        ListTag craftsLeft = new ListTag(), craftsRight = new ListTag(), craftsSwapped = new ListTag();
+        craftsLeft.add(nodeLeft); craftsRight.add(nodeRight); craftsSwapped.add(nodeSwapped);
+        CompoundTag nestedSaved = new CompoundTag(), nestedLive = new CompoundTag(), nestedSwapped = new CompoundTag();
+        nestedSaved.put("Crafts", craftsLeft);
+        nestedLive.put("Crafts", craftsRight);
+        nestedSwapped.put("Crafts", craftsSwapped);
+        assertTrue(NativePatternCheckpoint.matches(nestedSaved, nestedLive));
+        assertFalse(NativePatternCheckpoint.matches(nestedSaved, nestedSwapped));
     }
 
     @Test void unopenedNetworkSurvivesAnotherNetworksCleanStop() throws Exception {

@@ -1251,9 +1251,10 @@ public final class CraftingPlanScreen extends Screen {
                 this::applyRepeatCountOffset, () -> { long m = estimateMaxCraftable(); if (m > 0) setRepeatCount(clampRepeatCount(m), true); },
                 this::focusRepeatCountInput, () -> togglePopover(Kind.QUANTITY), popovers.isOpen(Kind.QUANTITY),
                 externalRequest == null && !plan.isQuestSubmission(),
-                I18n.get(partialPreparation ? "rsi.plan.mode.prepare" : "rsi.plan.mode.strict"), partialPreparation, this::togglePreparationMode,
+                I18n.get(partialPreparation ? "rsi.plan.mode.prepare" : "rsi.plan.mode.strict"), partialPreparation,
+                certifiedNativePlan() ? null : this::togglePreparationMode,
                 currentDestinationLabel(), outputDestination() == OutputDestination.PLAYER_INVENTORY,
-                this::toggleOutputDestination, this::cycleStorageNetworkFromStrip, storageNetworks.size() > 1,
+                certifiedNativePlan() ? null : this::toggleOutputDestination, this::cycleStorageNetworkFromStrip, storageNetworks.size() > 1,
                 externalRequest == null, summarizeSources(), popovers.isOpen(Kind.SOURCES), () -> togglePopover(Kind.SOURCES),
                 machMode + " " + ready + "/" + total, ready, total, popovers.isOpen(Kind.MACHINES),
                 canOpenExecutionMachine(), () -> togglePopover(Kind.MACHINES), this::onOpenMachine);
@@ -1285,8 +1286,8 @@ public final class CraftingPlanScreen extends Screen {
     }
 
     private void togglePreparationMode() {
-        edits.prepare();
         if (certifiedNativePlan()) return;
+        edits.prepare();
         partialPreparation = !partialPreparation;
         updateConfirmButton();
     }

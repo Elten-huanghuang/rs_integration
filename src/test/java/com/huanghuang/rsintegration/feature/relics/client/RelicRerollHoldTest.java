@@ -91,7 +91,55 @@ class RelicRerollHoldTest {
         assertEquals(Action.REROLL, hold.tick(roll(0.45, 4, 40), true, 20));
     }
 
+    @Test
+    void rapidTapsDuringSyncAreProcessedOnceEachWithoutParallelRerolls() {
+        var hold = new RelicRerollHold();
+        var initial = roll(0.1, 1, 100);
+        hold.press();
+        assertEquals(Action.REROLL, hold.tick(initial, true, 20));
+        hold.release();
+        for (int i = 0; i < 3; i++) {
+            assertTrue(hold.press());
+            assertFalse(hold.press());
+            assertEquals(Action.NONE, hold.tick(initial, true, 20));
+            hold.release();
+        }
+        assertEquals(Action.REROLL, hold.tick(roll(0.2, 2, 80), true, 20));
+        assertEquals(Action.REROLL, hold.tick(roll(0.3, 3, 60), true, 20));
+        assertEquals(Action.REROLL, hold.tick(roll(0.4, 4, 40), true, 20));
+        assertEquals(Action.NONE, hold.tick(roll(0.5, 5, 20), true, 20));
+        assertFalse(hold.isActive());
+    }
+
     private static Roll roll(double rawStat, int quality, int experienceLevel) {
         return new Roll(Map.of("stat", rawStat), quality, 10, experienceLevel);
+    }
+
+    @Test
+    void repeatedRollsCanReturnIdenticalValuesOrHaveCompensatedExperience() {
+        for (boolean identical : new boolean[]{true, false}) {
+            var hold = new RelicRerollHold();
+            assertTrue(hold.press());
+            assertEquals(Action.REROLL, hold.tick(roll(0.2, 2, 200), true, 20));
+            for (int i = 1; i <= 4; i++) {
+                var next = roll(identical ? 0.2 : 0.2 + i * 0.01, 2, identical ? 200 - i * 20 : 200);
+                assertEquals(Action.NONE, hold.tick(next, true, 20));
+                Action action = Action.NONE;
+                for (int t = 0; t < 20 && action == Action.NONE; t++) action = hold.tick(next, true, 20);
+                assertEquals(Action.REROLL, action);
+            }
+        }
+    }
+
+    @Test
+    void eachTapRearmsAfterAnIdenticalPaidRoll() {
+        var hold = new RelicRerollHold();
+        for (int level = 120; level > 0; level -= 20) {
+            assertTrue(hold.press());
+            assertEquals(Action.REROLL, hold.tick(roll(0.3, 3, level), true, 20));
+            hold.release();
+            for (int i = 0; i < 15; i++) assertEquals(Action.NONE, hold.tick(roll(0.3, 3, level - 20), true, 20));
+            assertFalse(hold.isActive());
+        }
     }
 }

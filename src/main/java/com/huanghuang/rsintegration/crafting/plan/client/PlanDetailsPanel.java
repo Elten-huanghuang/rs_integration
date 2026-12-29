@@ -79,8 +79,8 @@ public final class PlanDetailsPanel {
             boolean showQuantity, int currentRepeat, long maxCraftable, @Nullable EditBox repeatCountBox,
             Runnable decQty, Runnable incQty, IntConsumer applyOffset, Runnable applyMax,
             Runnable focusRepeatBox, Runnable openQtyPopover, boolean qtyPopoverOpen,
-            boolean showModeAndDest, String modeLabel, boolean prepareMode, Runnable toggleMode,
-            String destLabel, boolean destToPlayer, Runnable toggleDest, Runnable cycleStorage, boolean canCycleStorage,
+            boolean showModeAndDest, String modeLabel, boolean prepareMode, @Nullable Runnable toggleMode,
+            String destLabel, boolean destToPlayer, @Nullable Runnable toggleDest, Runnable cycleStorage, boolean canCycleStorage,
             boolean showSourcesAndMachines, String sourcesSummary, boolean sourcesOpen, Runnable toggleSources,
             String machineSummary, int readyMachines, int totalMachines, boolean machinesOpen,
             boolean canOpenMachineGui, Runnable toggleMachines, Runnable openMachineGui

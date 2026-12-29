@@ -74,7 +74,7 @@ public final class FoodOrderSolCarrot {
             return;
         }
         initialized = true;
-        if (!ModList.get().isLoaded("solcarrot")) {
+        if (ModList.get() == null || !ModList.get().isLoaded("solcarrot")) {
             return;
         }
         try {

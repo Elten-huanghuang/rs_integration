@@ -1,23 +1,31 @@
 package com.huanghuang.rsintegration.feature.goety;
 
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.feature.goety.brewing.CauldronAccess;
+import com.huanghuang.rsintegration.feature.goety.brewing.CauldronCraft;
+import com.huanghuang.rsintegration.testutil.BootstrapTest;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraftforge.common.ForgeConfigSpec;
 import org.junit.jupiter.api.Test;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-class CauldronAccessTest {
+class CauldronAccessTest extends BootstrapTest {
     @Test
     void emptyAndPlainWaterCauldronsAllowTheSameIdleEntry() {
         // 空锅与清水锅都是 IDLE；水位不应成为进入编辑器的限制。
         assertTrue(CauldronAccess.canOpen("IDLE", false, false));
         assertFalse(CauldronAccess.canOpen("IDLE", true, false));
         assertFalse(CauldronAccess.canOpen("IDLE", false, true));
+        assertTrue(CauldronAccess.canOpen("CRAFTED", true, false));
+        assertFalse(CauldronAccess.canOpen("CRAFTING", true, false));
     }
 
     @Test
@@ -48,5 +56,22 @@ class CauldronAccessTest {
         assertTrue(spec.test(1024));
         assertFalse(spec.test(1025));
         assertFalse(spec.test(0));
+    }
+
+    @Test
+    void cauldronIngredientsRespectQuantitiesAndOverlappingAlternatives() {
+        var stock = new LinkedHashMap<StackKey, Long>();
+        stock.put(StackKey.plain(Items.APPLE), 1L);
+        stock.put(StackKey.plain(Items.CARROT), 1L);
+        var apple = Ingredient.of(Items.APPLE);
+        var flexible = Ingredient.of(Items.APPLE, Items.CARROT);
+        var matched = CauldronCraft.allocate(List.of(flexible, apple), stock);
+        assertEquals(2, matched.size());
+        assertTrue(matched.get(0).is(Items.CARROT));
+        assertTrue(matched.get(1).is(Items.APPLE));
+        assertTrue(CauldronCraft.allocate(List.of(apple, apple), stock).isEmpty());
+        stock.put(StackKey.plain(Items.APPLE), 2L);
+        assertEquals(2, CauldronCraft.allocate(List.of(apple, apple), stock).size());
+        assertEquals(2L, stock.get(StackKey.plain(Items.APPLE)));
     }
 }

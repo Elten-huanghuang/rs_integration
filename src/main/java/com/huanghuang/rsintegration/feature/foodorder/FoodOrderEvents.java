@@ -53,7 +53,9 @@ public final class FoodOrderEvents {
         }
         // 未安装 Sol Carrot 时用自带存档记录；安装时两边都记，切模组也不丢进度。
         FoodOrderFoods.markEaten(player, stack);
+        FoodOrderService.eaten(player, stack.getItem());
         FoodOrderListService.clearPlayer(player.getUUID());
+        FoodOrderListService.sendNow(player);
     }
 
     @SubscribeEvent

@@ -152,4 +152,15 @@ class FoodOrderCatalogTest extends BootstrapTest {
         }
         return new FoodOrderSnapshot(epoch, entries, Component.literal("背包"), size, 0, false, true);
     }
+
+    @Test
+    void effectDetailsSeparateOrdinaryFoodsFromPositiveAndNegativeEffects() {
+        assertTrue(FoodOrderFoodInfo.effects(new ItemStack(Items.APPLE), null).isEmpty());
+        var buffs = FoodOrderFoodInfo.effects(new ItemStack(Items.GOLDEN_APPLE), null);
+        assertEquals(2, buffs.size());
+        assertTrue(buffs.get(0).getString().contains("rsi.food_order.effect.beneficial"));
+        var debuffs = FoodOrderFoodInfo.effects(new ItemStack(Items.ROTTEN_FLESH), null);
+        assertEquals(1, debuffs.size());
+        assertTrue(debuffs.get(0).getString().contains("80%"));
+    }
 }

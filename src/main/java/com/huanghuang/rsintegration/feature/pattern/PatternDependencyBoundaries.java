@@ -35,12 +35,13 @@ public final class PatternDependencyBoundaries implements RecipeDependencyCaptur
     private final PatternRequest request;
     private final Map<ResourceLocation, ResourceLocation> forced;
     private final PlanningPreferences preferences;
-    private final Set<ResourceLocation> lockedConsumers = new HashSet<>();
-    private final boolean hasLocks;
+    private final Set<ResourceLocation> lockedConsumers;
     private final boolean unconstrained;
     private final Map<MaterialRef, Boolean> explicitOrdinary;
     // 同一个冻结材料描述无需为每个消费者再次解析、复制 NBT。
     private final Map<TargetKey, PatternTarget> targets = new HashMap<>();
+    @Nullable private TargetKey lastKey;
+    @Nullable private PatternTarget lastTarget;
 
     private record TargetKey(MaterialRef material, RawTagIdentity identity) {}
 
@@ -49,8 +50,8 @@ public final class PatternDependencyBoundaries implements RecipeDependencyCaptur
         this.request = request;
         this.forced = Map.copyOf(forced);
         this.preferences = preferences;
-        this.hasLocks = !locks.isEmpty();
-        this.unconstrained = !hasLocks && forced.isEmpty() && preferences.recipeChoices().isEmpty()
+        this.lockedConsumers = locks.isEmpty() ? Set.of() : new HashSet<>();
+        this.unconstrained = locks.isEmpty() && forced.isEmpty() && preferences.recipeChoices().isEmpty()
                 && preferences.ingredientChoices().isEmpty() && preferences.excludedRecipes().isEmpty();
         this.explicitOrdinary = forced.isEmpty() && preferences.recipeChoices().isEmpty()
                 ? null : new HashMap<>();
@@ -141,19 +142,30 @@ public final class PatternDependencyBoundaries implements RecipeDependencyCaptur
 
     @Nullable
     private PatternTarget exactTarget(MaterialRef material, @Nullable RawTagIdentity identity) {
+        // 相邻端口常引用同一份材料。只复用冻结身份，消费约束和权限仍由各自的入口判定。
+        if (lastKey != null && lastKey.identity() == identity && lastKey.material().equals(material)) {
+            return lastTarget;
+        }
         var key = new TargetKey(material, identity);
-        return targets.computeIfAbsent(key, ignored -> {
-            var item = BuiltInRegistries.ITEM.get(material.itemId());
-            CompoundTag tag;
-            if (identity == RawTagIdentity.ABSENT) tag = null;
-            else if (identity == RawTagIdentity.EMPTY) tag = new CompoundTag();
-            else {
-                tag = CanonicalNbt.copyParsedTag(material.nbt());
-                if (tag == null || tag.isEmpty()) return null;
-            }
-            ItemStack stack = new ItemStack(item);
-            stack.setTag(tag);
-            return PatternTarget.of(stack);
-        });
+        var target = targets.computeIfAbsent(key, PatternDependencyBoundaries::freezeTarget);
+        lastKey = key;
+        lastTarget = target;
+        return target;
+    }
+
+    @Nullable
+    private static PatternTarget freezeTarget(TargetKey key) {
+        var material = key.material();
+        var identity = key.identity();
+        var item = BuiltInRegistries.ITEM.get(material.itemId());
+        CompoundTag tag;
+        if (identity == RawTagIdentity.ABSENT) tag = null;
+        else if (identity == RawTagIdentity.EMPTY) tag = new CompoundTag();
+        else {
+            // fromKnownTag 在取所有权时复制一次，查询栈在实际点查时再构造并校验能力。
+            tag = CanonicalNbt.readOnlyTag(material.nbt());
+            if (tag == null || tag.isEmpty()) return null;
+        }
+        return PatternTarget.fromKnownTag(item, tag);
     }
 }

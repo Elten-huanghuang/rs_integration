@@ -4,6 +4,7 @@ import com.huanghuang.rsintegration.client.ui.UiRect;
 import com.huanghuang.rsintegration.client.ui.UiScroll;
 import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderEntry;
+import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderKind;
 import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderListPacket;
 import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderSnapshot;
 import com.huanghuang.rsintegration.feature.foodorder.network.FoodOrderRequestListPacket;
@@ -54,9 +55,17 @@ public final class FoodOrderScreen extends Screen {
     private Path favoritesPath;
 
     private Component sources = Component.empty();
+    private Component notice = Component.empty();
+    private long noticeUntil;
+
+    void showResult(Component result) {
+        notice = result;
+        noticeUntil = System.currentTimeMillis() + 4000;
+    }
     private int totalUneaten, totalOrderable, selected = -1, lastClicked = -1, detailLineWidth, detailModifiers;
     private boolean indexing, partial, loading = true;
     private long epoch, receivedAt = System.currentTimeMillis(), lastClickAt, detailUpdatedAt;
+    private final Map<Item, List<Component>> effects = new IdentityHashMap<>();
     private FoodOrderViewMode viewMode = FoodOrderViewMode.ALL;
     private FoodOrderEntry detailEntry;
     private List<ClientTooltipComponent> detailLines = List.of();
@@ -118,9 +127,11 @@ public final class FoodOrderScreen extends Screen {
     public void setData(FoodOrderListPacket packet) {
         FoodOrderSnapshot snap = listAccumulator.accept(packet);
         if (snap == null) return;
+        effects.clear();
         entries.clear(); entries.addAll(snap.entries());
         for (FoodOrderEntry e : entries) {
             Item item = e.stack().getItem();
+            effects.computeIfAbsent(item, ignored -> FoodOrderFoodInfo.effects(e.stack(), minecraft.player));
             searchIndex.computeIfAbsent(item, ignored -> {
                 var key = ForgeRegistries.ITEMS.getKey(item);
                 return new FoodOrderSearchIndex(e.stack().getHoverName().getString(), key == null ? "" : key.toString());
@@ -137,6 +148,10 @@ public final class FoodOrderScreen extends Screen {
         FoodOrderEntry prev = selectedEntry();
         shown.clear();
         for (FoodOrderEntry e : entries) {
+            if ((e.kind() == FoodOrderKind.EATEN) != (viewMode == FoodOrderViewMode.HISTORY)) continue;
+            boolean hasEffects = !effects.get(e.stack().getItem()).isEmpty();
+            if (viewMode == FoodOrderViewMode.ALL && hasEffects) continue;
+            if (viewMode == FoodOrderViewMode.EFFECTS && !hasEffects) continue;
             if (viewMode == FoodOrderViewMode.ORDERABLE && !e.orderable()) continue;
             if (viewMode == FoodOrderViewMode.FAVORITES && !isFavorite(e)) continue;
             if (!terms.isEmpty() && !searchIndex.get(e.stack().getItem()).matches(terms)) continue;
@@ -184,7 +199,11 @@ public final class FoodOrderScreen extends Screen {
 
     private void updateButtons() {
         FoodOrderEntry cur = selectedEntry();
-        if (orderOneButton != null) orderOneButton.active = cur != null && cur.orderable();
+        if (orderOneButton != null) {
+            orderOneButton.active = cur != null && cur.canSelectOne();
+            orderOneButton.setMessage(Component.translatable(cur != null && cur.kind() == FoodOrderKind.NORECIPE
+                    ? "rsi.food_order.take_one" : "rsi.food_order.order_one"));
+        }
         if (orderAllButton != null) {
             orderAllButton.active = totalOrderable > 0 && !loading;
             orderAllButton.setMessage(Component.translatable("rsi.food_order.order_all").append(" (" + totalOrderable + ")"));
@@ -200,7 +219,7 @@ public final class FoodOrderScreen extends Screen {
         renderBackground(g);
         FoodOrderTheme.panel(g, panel.x(), panel.y(), panel.w(), panel.h());
         FoodOrderTheme.header(g, font, title, panel.x(), panel.y(), panel.w(), HEADER_H);
-        String src = sources.getString();
+        String src = (System.currentTimeMillis() < noticeUntil ? notice : sources).getString();
         src = font.plainSubstrByWidth(src.isEmpty() ? "-" : src, Math.max(0, panel.w() - 80));
         g.drawString(font, src, panel.right() - 60 - font.width(src), panel.y() + 27, FoodOrderTheme.TEXT_DIM, false);
 
@@ -290,6 +309,9 @@ public final class FoodOrderScreen extends Screen {
             if (e != detailEntry || cw != detailLineWidth || mods != detailModifiers || now - detailUpdatedAt >= 500L) {
                 boolean changed = e != detailEntry;
                 List<ClientTooltipComponent> lines = new ArrayList<>(FoodOrderTooltip.gather(minecraft, font, e.stack(), cw, height));
+                for (var effect : effects.get(e.stack().getItem())) {
+                    addDetailLines(lines, effect, FoodOrderTheme.TEXT, cw);
+                }
                 addDetailLines(lines, Component.translatable("rsi.food_order.materials.status"), FoodOrderTheme.TITLE, cw);
                 addDetailLines(lines, e.detail(), FoodOrderTheme.TEXT_DIM, cw);
                 detailLines = List.copyOf(lines); detailEntry = e; detailLineWidth = cw; detailModifiers = mods; detailUpdatedAt = now;
@@ -411,7 +433,7 @@ public final class FoodOrderScreen extends Screen {
 
     private void orderSelected() {
         FoodOrderEntry e = selectedEntry();
-        if (e != null && e.orderable()) {
+        if (e != null && e.canSelectOne()) {
             NetworkHandler.CHANNEL.sendToServer(new FoodOrderSubmitPacket(e.stack().copy(), false, e.recipeId(), epoch));
         }
     }

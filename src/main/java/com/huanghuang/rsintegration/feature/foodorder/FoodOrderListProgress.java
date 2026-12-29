@@ -20,11 +20,19 @@ public final class FoodOrderListProgress {
     private int orderable;
 
     FoodOrderListProgress(List<Item> foods) {
+        this(foods, List.of());
+    }
+
+    FoodOrderListProgress(List<Item> foods, List<Item> history) {
         this.foods = List.copyOf(foods);
         entries = new ArrayList<>(foods.size());
         for (Item food : foods) {
             entries.add(new FoodOrderEntry(new ItemStack(food), FoodOrderKind.WAITING,
                     null, Component.translatable(FoodOrderKind.WAITING.detailKey())));
+        }
+        for (Item item : history) {
+            entries.add(new FoodOrderEntry(new ItemStack(item), FoodOrderKind.EATEN,
+                    null, Component.translatable(FoodOrderKind.EATEN.detailKey())));
         }
     }
 

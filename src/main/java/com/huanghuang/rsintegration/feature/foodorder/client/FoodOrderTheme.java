@@ -166,7 +166,7 @@ public final class FoodOrderTheme {
     /** 与原版一致的状态颜色：就绪绿、缺料/机器蓝、等待/无配方红、索引灰。 */
     public static int statusColor(FoodOrderKind kind) {
         return switch (kind) {
-            case READY -> OK;
+            case READY, EATEN -> OK;
             case MISSING, NO_MACHINE -> ACCENT;
             case WAITING, LOCKED, NORECIPE -> BAD;
             case INDEXING -> TEXT_DIM;

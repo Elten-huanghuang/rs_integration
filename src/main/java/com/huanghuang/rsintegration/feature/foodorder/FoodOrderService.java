@@ -1,11 +1,7 @@
 package com.huanghuang.rsintegration.feature.foodorder;
-import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderEntry;
-import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderSnapshot;
 
-import com.huanghuang.rsintegration.util.PlayerRateLimiter;
-import com.huanghuang.rsintegration.util.SharedText;
-import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.api.consumer.ConsumerCraftability;
+import com.huanghuang.rsintegration.api.consumer.ConsumerCraftabilityStatus;
 import com.huanghuang.rsintegration.api.consumer.ConsumerDiagnostic;
 import com.huanghuang.rsintegration.api.consumer.ConsumerDiagnosticCode;
 import com.huanghuang.rsintegration.api.consumer.ConsumerExternalRequestId;
@@ -31,13 +27,20 @@ import com.huanghuang.rsintegration.api.consumer.ConsumerStorageOption;
 import com.huanghuang.rsintegration.api.consumer.ConsumerStorageSelector;
 import com.huanghuang.rsintegration.api.consumer.RSICraftConsumerApi;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
+import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.feature.autoeat.DiversityEligibility;
+import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderEntry;
+import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderKind;
 import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderResultPacket;
+import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderSnapshot;
+import com.huanghuang.rsintegration.util.PlayerRateLimiter;
+import com.huanghuang.rsintegration.util.SharedText;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 
-import javax.annotation.Nullable;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -47,6 +50,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import javax.annotation.Nullable;
 
 /**
  * 服务端下单状态机。
@@ -99,6 +103,31 @@ public final class FoodOrderService {
             return;
         }
 
+        FoodOrderSnapshot snapshot = FoodOrderListService.cached(player);
+        if (snapshot == null) {
+            snapshot = FoodOrderListService.snapshot(player, true);
+        }
+        if (snapshot.indexing()) {
+            sendFailure(player, "rsi.food_order.error.indexing", "");
+            return;
+        }
+        if (!all && !target.isEmpty()) {
+            for (var entry : snapshot.entries()) {
+                if (entry.stack().getItem() != target.getItem()) continue;
+                if (entry.kind() == FoodOrderKind.NORECIPE) {
+                    var stock = FoodOrderStock.takeOne(player, entry.stack(),
+                            () -> FoodOrderListService.resolveEndpoint(player));
+                    if (stock.delivered()) {
+                        send(player, new FoodOrderResultPacket(FoodOrderResultPacket.SUCCESS, 1, 0, stock.key, ""));
+                    } else sendFailure(player, stock.key, "");
+                    return;
+                }
+                if (entry.kind() == FoodOrderKind.NO_MACHINE) {
+                    sendFailure(player, entry.kind().detailKey(), "");
+                    return;
+                }
+            }
+        }
         Optional<RSICraftConsumerApi> maybeApi = RSICraftConsumerApi.get();
         if (maybeApi.isEmpty()) {
             sendFailure(player, "rsi.food_order.error.unavailable", "");
@@ -114,14 +143,6 @@ public final class FoodOrderService {
             return;
         }
 
-        FoodOrderSnapshot snapshot = FoodOrderListService.cached(player);
-        if (snapshot == null) {
-            snapshot = FoodOrderListService.snapshot(player, true);
-        }
-        if (snapshot.indexing()) {
-            sendFailure(player, "rsi.food_order.error.indexing", "");
-            return;
-        }
         List<FoodOrderEntry> selected = selectEntries(snapshot, target, all, recipeId);
         if (selected.isEmpty()) {
             // 列表尚在分批计算时，没有候选不代表没有可下单的食物。
@@ -131,9 +152,10 @@ public final class FoodOrderService {
         }
 
         List<ConsumerRecipeKey> keys = new ArrayList<>(selected.size());
-        var seenRecipes = new HashSet<ResourceLocation>();
+        Map<ResourceLocation, Item> targets = new HashMap<>();
         for (FoodOrderEntry entry : selected) {
-            if (entry.recipeId() == null || !seenRecipes.add(entry.recipeId())) {
+            if (entry.recipeId() == null || !DiversityEligibility.counts(entry.stack().getItem())
+                    || targets.putIfAbsent(entry.recipeId(), entry.stack().getItem()) != null) {
                 // 同一条配方可能对应多个展示条目；Consumer 检查会话要求 recipeId 唯一。
                 continue;
             }
@@ -146,13 +168,18 @@ public final class FoodOrderService {
             return;
         }
 
-        Job job = new Job(player.getUUID(), keys, now);
+        Job job = new Job(player.getUUID(), keys, targets, now);
         JOBS.put(player.getUUID(), job);
         // 真正的 openInspection 放到服务端 tick 里串行执行，避免玩家点击瞬间同步 capture。
         send(player, FoodOrderResultPacket.queued(keys.size()));
         RsiCore.LOGGER.debug(
                 "[RSI-FoodOrder] 玩家 {} 开始下单：{} 道菜（epoch={}）",
                 player.getGameProfile().getName(), keys.size(), epoch);
+    }
+
+    static void eaten(ServerPlayer player, Item food) {
+        Job job = JOBS.get(player.getUUID());
+        if (job != null && RSIntegrationConfig.FOOD_ORDER_SKIP_EATEN.get()) job.eaten.add(food);
     }
 
     public static void tick(MinecraftServer server) {
@@ -310,6 +337,7 @@ public final class FoodOrderService {
                     if (craftability.canSubmit() && craftability.planId() != null) {
                         job.plans.addLast(new PlannedOrder(craftability.recipe(), craftability.planId()));
                     } else {
+                        job.machineUnavailable |= craftability.status() == ConsumerCraftabilityStatus.MACHINE_UNAVAILABLE;
                         job.skipped++;
                         job.lastProgressAt = player.serverLevel().getGameTime();
                     }
@@ -333,6 +361,14 @@ public final class FoodOrderService {
         // 逐单提交：每 orderIntervalTicks 只提交一个 plan，避免整批在同一 tick 同时开链。
         PlannedOrder planned = job.plans.getFirst();
         ConsumerPlanId planId = planned.planId();
+        Item target = job.targets.get(planned.recipe().recipeId());
+        if (job.eaten.contains(target) || !DiversityEligibility.counts(target)) {
+            api.discardPlan(player, CONSUMER_ID, planId);
+            job.plans.removeFirst();
+            job.skipped++;
+            job.lastProgressAt = player.serverLevel().getGameTime();
+            return;
+        }
         ConsumerOrderRequest order = new ConsumerOrderRequest(CONSUMER_ID,
                 new ConsumerExternalRequestId(UUID.randomUUID()), planId);
         ConsumerResult<ConsumerOrderReceipt> submitted = api.submit(player, order);
@@ -366,6 +402,8 @@ public final class FoodOrderService {
             job.success++;
             job.activeOrders.addLast(submitted.value().orderId());
         } else {
+            job.machineUnavailable |= submitted.diagnostics().stream()
+                    .anyMatch(d -> d.code() == ConsumerDiagnosticCode.MACHINE_UNAVAILABLE);
             api.discardPlan(player, CONSUMER_ID, planId);
             job.skipped++;
         }
@@ -395,7 +433,7 @@ public final class FoodOrderService {
         int success = job.success;
         int skipped = job.skipped;
         if (success <= 0) {
-            sendFailure(player, "rsi.food_order.error.failed", "");
+            sendFailure(player, job.machineUnavailable ? "rsi.machine.none_available" : "rsi.food_order.error.failed", "");
         } else if (skipped > 0) {
             send(player, FoodOrderResultPacket.partial(success, skipped));
         } else {
@@ -471,6 +509,8 @@ public final class FoodOrderService {
         String key = fallbackKey;
         if (code == ConsumerDiagnosticCode.CATALOG_NOT_READY) {
             key = "rsi.food_order.error.indexing";
+        } else if (code == ConsumerDiagnosticCode.MACHINE_UNAVAILABLE) {
+            key = "rsi.machine.none_available";
         } else if (code == ConsumerDiagnosticCode.STORAGE_UNAVAILABLE) {
             key = SharedText.STORAGE_NETWORK_UNAVAILABLE.key();
         } else if (code == ConsumerDiagnosticCode.PLAN_LIMIT_REACHED) {
@@ -545,11 +585,16 @@ public final class FoodOrderService {
         private final Deque<PlannedOrder> plans = new ArrayDeque<>();
         private final Deque<ConsumerOrderId> activeOrders = new ArrayDeque<>();
         private final Map<ConsumerRecipeKey, Integer> lastReplanAtAccepted = new HashMap<>();
+        private boolean machineUnavailable;
         private int submitted;
         private int success;
         private int skipped;
 
-        private Job(UUID playerId, List<ConsumerRecipeKey> keys, long startedAt) {
+        private final Map<ResourceLocation, Item> targets;
+        private final HashSet<Item> eaten = new HashSet<>();
+
+        private Job(UUID playerId, List<ConsumerRecipeKey> keys, Map<ResourceLocation, Item> targets, long startedAt) {
+            this.targets = targets;
             this.playerId = playerId;
             this.keys = List.copyOf(keys);
             this.pending = new ArrayDeque<>(keys);

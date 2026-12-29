@@ -10,6 +10,8 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.nbt.Tag;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Inventory;
@@ -25,6 +27,10 @@ public final class WitchCauldronScreen extends AbstractContainerScreen<WitchCaul
     private List<BrewCatalog.Group> effects = List.of(), modifiers = List.of();
     private List<BrewCatalog.Group> filtered = List.of();
     private final Map<BrewCatalog.Group, BrewSearchIndex> searchIndex = new HashMap<>();
+    private ListTag craftData;
+    private List<CauldronCraftRow> crafts = List.of(), shownCrafts = List.of();
+    private CauldronCraftRow craft;
+    private Button switchMode;
     private int page, offset, needsOffset, accepted = -1, levelOffset;
     private final UiScroll listScroll = new UiScroll();
     private BrewCatalog.Group focus;
@@ -84,11 +90,12 @@ public final class WitchCauldronScreen extends AbstractContainerScreen<WitchCaul
         water = add("add_water", 9, 110, 78, () -> send("water"));
         bottle = add("bottle", 9, 132, 78, () -> send("bottle"));
         clear = add("clear_failed", 9, 160, 78, () -> send("clear"));
-        brew = add("brew", 277, 216, 94, () -> send("brew"));
+        switchMode = add("craft_mode", 9, 160, 78, () -> changePage(page == 3 ? 0 : 3));
+        brew = add("brew", 277, 216, 94, this::submit);
         filter();
     }
     private void changePage(int p) {
-        if (p<0 || p>2 || p>0 && !hasEffect()) return;
+        if (p<0 || p>3 || (p==1 || p==2) && !hasEffect()) return;
         page=p; offset=0; needsOffset=0; focus=null; levelOffset=0;
         query=""; search.setValue(""); filter();
     }
@@ -107,6 +114,18 @@ public final class WitchCauldronScreen extends AbstractContainerScreen<WitchCaul
                 .anyMatch(e -> e.item().equals(id) && shapes.contains(e.group())));
         selected.add(option.item()); send("preview");
     }
+    private ResourceLocation stockId() {
+        return query.contains(":") ? ResourceLocation.tryParse(query.trim()) : null;
+    }
+    private void submit() {
+        if (page != 3) { send("brew"); return; }
+        boolean collect = menu.clientState.getString("mode").equals("CRAFTED");
+        var id = craft == null ? stockId() : craft.id();
+        if (!collect && id == null) return;
+        materialPlanRevision = -1;
+        BrewNetwork.CHANNEL.sendToServer(new BrewNetwork.Edit(menu.containerId, ++menu.clientRevision, -1,
+                collect ? List.of() : List.of(id), collect ? "collect" : craft == null ? "stock" : "craft"));
+    }
     private void send(String action) {
         menu.clientRevision++;
         materialPlanRevision = action.equals("brew") ? menu.clientRevision : -1;
@@ -119,6 +138,8 @@ public final class WitchCauldronScreen extends AbstractContainerScreen<WitchCaul
     }
     private void filter() {
         listScroll.endDrag();
+        shownCrafts = crafts.stream().filter(row -> row.search().matches(query)).toList();
+        if (craft != null && !shownCrafts.contains(craft)) craft = null;
         filtered=(page==0?effects:modifiers).stream()
                 .filter(group -> searchIndex.get(group).matches(query)).toList();
     }
@@ -140,6 +161,11 @@ public final class WitchCauldronScreen extends AbstractContainerScreen<WitchCaul
             catalog=menu.clientCatalog; effects=BrewCatalog.groups(catalog,BrewCatalog.EFFECT);
             modifiers=BrewCatalog.groups(catalog,BrewCatalog.MODIFIER); indexSearch(); filter();
         }
+        if (craftData != menu.clientCrafts) {
+            craftData = menu.clientCrafts;
+            crafts = craftData.stream().map(tag -> CauldronCraftRow.read((CompoundTag) tag)).toList();
+            filter();
+        }
         var s=menu.clientState; int rev=s.getInt("revision");
         if (rev==menu.clientRevision && accepted!=rev && s.contains("selected")) {
             selected.clear();
@@ -147,15 +173,30 @@ public final class WitchCauldronScreen extends AbstractContainerScreen<WitchCaul
             accepted=rev;
         }
         boolean ready=rev==menu.clientRevision && !s.getBoolean("ordersBusy");
-        if (!hasEffect() && page>0) changePage(0);
-        search.visible=page<2; search.setEditable(ready);
-        back.visible=page>0; back.active=ready;
+        String mode = s.getString("mode");
+        boolean finished = mode.equals("CRAFTED");
+        boolean running = mode.equals("CRAFTING");
+        if (finished || running) {
+            if (page != 3) changePage(3);
+            craft = crafts.stream().filter(row -> row.id().toString().equals(s.getString("craftId"))).findFirst().orElse(null);
+        }
+        if (!hasEffect() && (page == 1 || page == 2)) changePage(0);
+        switchMode.visible = s.getBoolean("supportsCrafts") && !mode.equals("FAILED");
+        switchMode.active = ready && mode.equals("IDLE");
+        switchMode.setMessage(tr(page == 3 ? "brew_mode" : "craft_mode"));
+        clear.visible = !switchMode.visible;
+        search.visible=page!=2; search.setEditable(ready && !running && !finished);
+        search.setHint(tr(page == 3 ? "craft_search" : "notebook.search"));
+        back.visible=page==1 || page==2; back.active=ready;
         next.visible=page<2; next.active=ready && hasEffect();
         clear.active=ready && s.getString("mode").equals("FAILED");
         water.active=ready && s.getString("mode").equals("IDLE") && s.getInt("water")<3;
         bottle.active=ready && (s.getString("mode").equals("IDLE") || s.getString("mode").equals("COMPLETED"))
                 && s.getInt("water")>0;
         brew.active=page==2 && ready && s.getBoolean("valid") && s.getString("mode").equals("IDLE");
+        brew.setMessage(tr(page != 3 ? "brew" : finished ? "craft_collect" : craft == null && stockId() != null ? "craft_stock" : "craft_start"));
+        if (page == 3) brew.active = ready && (finished || mode.equals("IDLE")
+                && (craft != null || stockId() != null));
         var tiers=focus==null?List.<Integer>of():focus.levels();
         levelOffset=Math.min(levelOffset, Math.max(0,tiers.size()-4));
         for(int i=0;i<levels.size();i++) {
@@ -163,8 +204,13 @@ public final class WitchCauldronScreen extends AbstractContainerScreen<WitchCaul
             if(b.visible) { int t=tiers.get(i+levelOffset); b.setMessage(Component.literal((tier(focus)==t?"• ":"")+(t+1))); }
         }
         remove.visible=page==1 && focus!=null; remove.active=ready && focus!=null && chosen(focus);
-        listScroll.setExtent(filtered.size(), 4);
-        offset=Math.min(offset,Math.max(0,filtered.size()-4));
+        int size = page == 3 ? shownCrafts.size() : filtered.size();
+        listScroll.setExtent(size, 4);
+        offset=Math.min(offset,Math.max(0,size-4));
+    }
+    private ItemStack preview() {
+        if (page != 3 || menu.clientState.contains("craftId")) return ItemStack.of(menu.clientState.getCompound("output"));
+        return craft == null ? ItemStack.EMPTY : craft.output();
     }
     private void text(GuiGraphics g, Component t, int x,int y,int color) { g.drawString(font,t,leftPos+x,topPos+y,color,false); }
     private void text(GuiGraphics g, String t, int x,int y,int color) { g.drawString(font,t,leftPos+x,topPos+y,color,false); }
@@ -180,19 +226,33 @@ public final class WitchCauldronScreen extends AbstractContainerScreen<WitchCaul
         text(g,tr("notebook.tools"),10,19,INK);
         text(g,tr("notebook.water"),10,33,MUTED);
         text(g,menu.clientState.getInt("water")+"/3",45,48,GREEN);
-        var preview=ItemStack.of(menu.clientState.getCompound("output"));
+        var preview=preview();
         if(!preview.isEmpty()) g.renderItem(preview,leftPos+68,topPos+44);
-        text(g,tr("notebook.bottling"),10,72,MUTED); text(g,"→",45,90,MUTED);
+        text(g,tr(page == 3 ? "craft_collect" : "notebook.bottling"),10,72,MUTED); text(g,"→",45,90,MUTED);
         for(var slot:menu.slots) {
             rect(g,slot.x-1,slot.y-1,18,18,0xFF9B8969);
             rect(g,slot.x,slot.y,16,16,slot.index<3?0xFFF6ECD5:0xFFE2D8C1);
             rect(g,slot.x,slot.y,16,1,0xFFB7A788);
         }
-        text(g,"0"+(page+1),113,17,GREEN);
+        if (page != 3) text(g,"0"+(page+1),113,17,GREEN);
         text(g,tr("notebook.page."+page),140,17,INK);
-        text(g,(page+1)+" / 3",333,18,MUTED);
+        if (page != 3) text(g,(page+1)+" / 3",333,18,MUTED);
         rect(g,112,33,248,1,0x55877552);
-        if(page<2) {
+        if (page == 3) {
+            rect(g,112,43,248,17,0x55B49A6B);
+            for (int i = 0; i < 4 && offset+i < shownCrafts.size(); i++) {
+                var row = shownCrafts.get(offset+i);
+                int y = 66+i*20;
+                if (row == craft) rect(g,112,y,248,19,0x445C8058);
+                g.renderItem(row.output(),leftPos+115,topPos+y+1);
+                text(g,font.plainSubstrByWidth(row.output().getHoverName().getString(),214),136,y+1,INK);
+                text(g,Component.translatable("gui.rs_integration.craft_yield", row.output().getCount(),
+                        row.portions(), row.souls()),136,y+10,MUTED);
+            }
+            if (shownCrafts.isEmpty()) text(g,tr("notebook.empty"),120,78,MUTED);
+            text(g,tr("craft_hint"),115,156,MUTED);
+            text(g,(shownCrafts.isEmpty()?0:offset+1)+"/"+shownCrafts.size(),324,156,MUTED);
+        } else if(page<2) {
             rect(g,112,43,248,17,0x55B49A6B);
             for(int i=0;i<4 && offset+i<filtered.size();i++) {
                 var group=filtered.get(offset+i); int y=66+i*20; int w=page==0?248:157;
@@ -226,11 +286,11 @@ public final class WitchCauldronScreen extends AbstractContainerScreen<WitchCaul
             }
         }
         int chosen=(int)effects.stream().filter(this::chosen).count();
-        text(g,Component.translatable("gui.rs_integration.notebook.chosen",chosen),181,156,MUTED);
+        if (page != 3) text(g,Component.translatable("gui.rs_integration.notebook.chosen",chosen),181,156,MUTED);
         var s=menu.clientState;
         text(g,tr(s.getBoolean("online")?"network_online":"network_offline"),10,211,MUTED);
         text(g,tr(s.getBoolean("heated")?"hot":"cold"),10,225,MUTED);
-        text(g,tr("souls").getString()+": "+s.getInt("souls"),10,239,MUTED);
+        text(g,tr("souls").getString()+": "+(page == 3 ? craft == null ? 0 : craft.souls() : s.getInt("souls")),10,239,MUTED);
         text(g,font.plainSubstrByWidth(tr("mode."+s.getString("mode")).getString(),78),10,251,MUTED);
         // Single-line status with full text on hover; long errors never spill outside the window.
         if(s.contains("message")) {
@@ -241,6 +301,12 @@ public final class WitchCauldronScreen extends AbstractContainerScreen<WitchCaul
     @Override protected void renderLabels(GuiGraphics g,int x,int y) { }
     @Override public boolean mouseClicked(double x,double y,int button) {
         x/=scale; y/=scale; int px=(int)x-leftPos, py=(int)y-topPos;
+        if (button == 0 && page == 3 && new UiRect(112,66,248,80).contains(px,py)
+                && menu.clientState.getString("mode").equals("IDLE")) {
+            int index = offset + (py-66)/20;
+            if (index < shownCrafts.size()) craft = shownCrafts.get(index);
+            return true;
+        }
         if (button == 0 && page < 2) {
             listScroll.setExtent(filtered.size(), 4);
             listScroll.setOffset(offset);
@@ -267,7 +333,11 @@ public final class WitchCauldronScreen extends AbstractContainerScreen<WitchCaul
     @Override public boolean mouseScrolled(double x,double y,double d) {
         int px=(int)(x/scale)-leftPos,py=(int)(y/scale)-topPos; int delta=d>0?-1:1;
         if(px>=112 && px<=366 && py>=64 && py<146) {
-            if(page==2) needsOffset=Math.max(0,needsOffset+delta);
+            if (page == 3) {
+                listScroll.setOffset(offset);
+                listScroll.wheel(d, 1);
+                offset = listScroll.offset();
+            } else if(page==2) needsOffset=Math.max(0,needsOffset+delta);
             else if(page==1 && px>=277) levelOffset=Math.max(0,levelOffset+delta);
             else offset=Math.max(0,offset+delta);
             return true;
@@ -290,11 +360,14 @@ public final class WitchCauldronScreen extends AbstractContainerScreen<WitchCaul
         renderTooltip(g,mx,my);
         int x=(int)(mx/scale)-leftPos,y=(int)(my/scale)-topPos;
         if(x>=68 && x<84 && y>=44 && y<60) {
-            var preview=ItemStack.of(menu.clientState.getCompound("output"));
+            var preview=preview();
             if(!preview.isEmpty()) g.renderTooltip(font,preview,mx,my);
         } else if(y>=267 && y<281 && menu.clientState.contains("message")) {
             var c=Component.Serializer.fromJson(menu.clientState.getString("message"));
             if(c!=null) g.renderComponentTooltip(font,List.of(c),mx,my);
+        } else if (page == 3 && new UiRect(112,66,248,80).contains(x,y)) {
+            int index = offset+(y-66)/20;
+            if (index < shownCrafts.size()) g.renderComponentTooltip(font,shownCrafts.get(index).tooltip(),mx,my);
         } else if(page<2 && x>=112 && x<(page==0?360:269) && y>=66 && y<146) {
             int i=offset+(y-66)/20;
             if(i<filtered.size()) {

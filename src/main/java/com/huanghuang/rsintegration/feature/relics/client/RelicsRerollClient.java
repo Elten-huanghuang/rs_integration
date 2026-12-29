@@ -30,6 +30,7 @@ public final class RelicsRerollClient {
     private static final RelicRerollHold HOLD = new RelicRerollHold();
     private static AbilityDescriptionScreen activeScreen;
     private static Item targetItem;
+    private static String targetAbility;
 
     private RelicsRerollClient() {}
 
@@ -43,14 +44,16 @@ public final class RelicsRerollClient {
         Minecraft minecraft = Minecraft.getInstance();
         LocalPlayer player = minecraft.player;
         if (player == null || player.containerMenu.containerId != screen.getContainer()) return;
-        if (activeScreen != screen) clearTarget();
+        if (screen.rerollButton == null) return;
+        if (activeScreen != screen || !screen.rerollButton.getAbility().equals(targetAbility)) clearTarget();
         if (!HOLD.press()) return;
         activeScreen = screen;
+        targetAbility = screen.rerollButton.getAbility();
         targetItem = DescriptionUtils.gatherRelicStack(player, screen.getSlot()).getItem();
         advance(minecraft);
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(receiveCanceled = true)
     public static void keyReleased(ScreenEvent.KeyReleased.Pre event) {
         if (event.getKeyCode() == GLFW.GLFW_KEY_SPACE) HOLD.release();
     }
@@ -85,6 +88,10 @@ public final class RelicsRerollClient {
 
         RerollActionWidget button = activeScreen.rerollButton;
         String ability = button.getAbility();
+        if (!ability.equals(targetAbility)) {
+            clearTarget();
+            return;
+        }
         AbilityData data = relic.getAbilityData(ability);
         if (data == null || data.getStats().isEmpty()) {
             HOLD.clearTarget();
@@ -127,5 +134,6 @@ public final class RelicsRerollClient {
         HOLD.clearTarget();
         activeScreen = null;
         targetItem = null;
+        targetAbility = null;
     }
 }

@@ -33,6 +33,21 @@ public final class NativeCauldronActions {
         if (!changed || result.isEmpty() || result.is(Items.GLASS_BOTTLE)) return ItemStack.EMPTY;
         return result;
     }
+    /** 原生 takeBrew 可能因装备或附魔额外产出，每次交互只结算一次。 */
+    public static ItemStack collectCraft(ServerPlayer player, BrewCauldronBlockEntity be, ItemStack tool) {
+        if (!GoetyCauldronCompat.isCrafted(be) || be.getLevel() == null
+                || be.getBlockState().getValue(BrewCauldronBlock.LEVEL) <= 0) return ItemStack.EMPTY;
+        var output = GoetyCauldronCompat.craftedOutput(be);
+        if (output.isEmpty()) return ItemStack.EMPTY;
+        int remaining = be.getTargetLevel(tool, player);
+        if (remaining < 0) return ItemStack.EMPTY;
+        if (tool.is(Items.GLASS_BOTTLE)) SEHelper.increaseBottling(player);
+        if (remaining == 0) be.mode = be.reset();
+        be.getLevel().setBlockAndUpdate(be.getBlockPos(), be.getBlockState().setValue(BrewCauldronBlock.LEVEL, remaining));
+        be.markUpdated();
+        return output;
+    }
+
     public static boolean water(ItemStack stack) {
         return stack.is(Items.WATER_BUCKET) || stack.is(Items.POTION) && PotionUtils.getPotion(stack) == Potions.WATER;
     }

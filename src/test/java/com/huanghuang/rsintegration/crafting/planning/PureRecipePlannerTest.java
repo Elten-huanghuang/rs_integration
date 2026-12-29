@@ -1826,8 +1826,12 @@ class PureRecipePlannerTest extends BootstrapTest {
         final MaterialRef iron = mc("iron_ingot");
 
         private IngredientRef delegated(long count) {
-            return req(iron, count).withPatternBoundary(
+            return req(iron, count).withRawTagIdentity(RawTagIdentity.ABSENT).withPatternBoundary(
                     new PatternBoundary(PatternTarget.of(Items.IRON_INGOT.getDefaultInstance()), false));
+        }
+
+        private IngredientRef plainReq(MaterialRef material, long count) {
+            return new IngredientRef(List.of(material), count, NbtMatchMode.ANY).withRawTagIdentity(RawTagIdentity.ABSENT);
         }
 
         private Result solvePattern(ImmutableRecipeGraph graph, Map<MaterialRef, Long> stock,
@@ -2031,7 +2035,8 @@ class PureRecipePlannerTest extends BootstrapTest {
         private IngredientRef delegatedItem(Item item, long amount) {
             var stack = item.getDefaultInstance();
             var ref = ImmutableRecipeGraphProjector.material(stack, true);
-            return req(ref, amount).withPatternBoundary(new PatternBoundary(PatternTarget.of(stack), false));
+            return req(ref, amount).withRawTagIdentity(RawTagIdentity.ABSENT)
+                    .withPatternBoundary(new PatternBoundary(PatternTarget.of(stack), false));
         }
 
         private PatternInitialUse initialUse(Result result, Map<StackKey, Long> initial) {
@@ -2060,7 +2065,7 @@ class PureRecipePlannerTest extends BootstrapTest {
         }
 
         @Test void sharedNativeAndOrdinaryDemandUsesOneCurrentNetworkBudget() {
-            var ordinary = req(iron, 50);
+            var ordinary = plainReq(iron, 50);
             var result = solvePattern(emptyGraph(), Map.of(iron, 100L),
                     List.of(ordinary, delegatedItem(Items.GOLD_INGOT, 1), delegatedItem(Items.DIAMOND, 1)),
                     StockSnapshot.EMPTY, PlanningPreferences.empty());
@@ -2091,7 +2096,7 @@ class PureRecipePlannerTest extends BootstrapTest {
 
         @Test void carriedStockAndQuoteCannotPayNativeExternalDemand() {
             var result = solvePattern(emptyGraph(), Map.of(iron, 50L),
-                    List.of(req(iron, 50), delegatedItem(Items.GOLD_INGOT, 1)),
+                    List.of(plainReq(iron, 50), delegatedItem(Items.GOLD_INGOT, 1)),
                     StockSnapshot.EMPTY, PlanningPreferences.empty());
             var raw = FrozenKey.item(Items.IRON_INGOT.getDefaultInstance());
             var key = StackKey.plain(Items.IRON_INGOT);
@@ -2122,7 +2127,7 @@ class PureRecipePlannerTest extends BootstrapTest {
             var goldKey = StackKey.plain(Items.GOLD_INGOT);
             var rawIron = FrozenKey.item(Items.IRON_INGOT.getDefaultInstance());
             var carriedResult = solvePattern(emptyGraph(), Map.of(gold, 50L),
-                    List.of(req(gold, 50), delegatedItem(Items.DIAMOND, 1)),
+                    List.of(plainReq(gold, 50), delegatedItem(Items.DIAMOND, 1)),
                     StockSnapshot.EMPTY, PlanningPreferences.empty());
             var carriedUse = initialUse(carriedResult, Map.of(goldKey, 50L));
             var check = checkStock(carriedUse, List.of(nativeExternal(Map.of(rawIron, 70L))),
@@ -2133,7 +2138,7 @@ class PureRecipePlannerTest extends BootstrapTest {
 
             var quote = DeepPlanningFixture.paidOffer(id("ordinary_explicit_quote"), Items.IRON_INGOT, 50L);
             var quotedResult = solvePattern(emptyGraph(), Map.of(),
-                    List.of(req(iron, 50), delegatedItem(Items.DIAMOND, 1)), quote, PlanningPreferences.empty());
+                    List.of(plainReq(iron, 50), delegatedItem(Items.DIAMOND, 1)), quote, PlanningPreferences.empty());
             var quotedUse = initialUse(quotedResult, Map.of());
             assertTrue(quotedUse.lines().isEmpty());
             var quotedCheck = checkStock(quotedUse, List.of(nativeExternal(Map.of(rawIron, 70L))),
@@ -2148,7 +2153,7 @@ class PureRecipePlannerTest extends BootstrapTest {
             var stamp = stamp();
             var gold = mc("gold_ingot");
             var result = solvePattern(emptyGraph(), Map.of(gold, 50L),
-                    List.of(req(gold, 50), delegatedItem(Items.DIAMOND, 1)), StockSnapshot.EMPTY, prefs);
+                    List.of(plainReq(gold, 50), delegatedItem(Items.DIAMOND, 1)), StockSnapshot.EMPTY, prefs);
             var snapshot = new PlanningSnapshot(stamp.player(), 1L, 1L, id("no_native_source"),
                     Map.of(StackKey.plain(Items.GOLD_INGOT), 50L), Map.of(),
                     emptyGraph(), "same_network", "same_binding", Set.of(), false, prefs).withPatternStamp(stamp);
@@ -2166,7 +2171,7 @@ class PureRecipePlannerTest extends BootstrapTest {
             var stamp = stamp();
             var coal = mc("coal");
             var key = StackKey.plain(Items.COAL);
-            var roots = List.of(req(coal, 5), delegatedItem(Items.DIAMOND, 1));
+            var roots = List.of(plainReq(coal, 5), delegatedItem(Items.DIAMOND, 1));
             var target = new CraftNode.MachineTarget(mc("overworld").itemId(), BlockPos.ZERO, new Fingerprint());
             var frozen = new FrozenTerminalPlan(roots, List.of(new FrozenTerminalPlan.Run(1, 2,
                     List.of(new FrozenTerminalPlan.Fuel(key, 2)), target)));
@@ -2186,7 +2191,7 @@ class PureRecipePlannerTest extends BootstrapTest {
 
         @Test void normalizingEmptyTagsCannotCertifyTwoIndependentMaterialSources() {
             var result = solvePattern(emptyGraph(), Map.of(iron, 10L),
-                    List.of(req(iron, 10), delegatedItem(Items.GOLD_INGOT, 1)),
+                    List.of(plainReq(iron, 10), delegatedItem(Items.GOLD_INGOT, 1)),
                     StockSnapshot.EMPTY, PlanningPreferences.empty());
             var plain = FrozenKey.item(Items.IRON_INGOT.getDefaultInstance());
             var emptyStack = Items.IRON_INGOT.getDefaultInstance();
@@ -2216,6 +2221,11 @@ class PureRecipePlannerTest extends BootstrapTest {
                     List.of(strictExact, delegatedItem(Items.DIAMOND, 1)), StockSnapshot.EMPTY, PlanningPreferences.empty());
             assertEquals(PatternInitialUse.Detail.RAW_IDENTITY_UNVERIFIED,
                     initialUse(exact, Map.of(plainKey, 1L)).detail());
+            var strictExactUnknown = new IngredientRef(List.of(iron), 1, NbtMatchMode.EXACT);
+            var exactUnknown = solvePattern(emptyGraph(), Map.of(iron, 1L),
+                    List.of(strictExactUnknown, delegatedItem(Items.DIAMOND, 1)), StockSnapshot.EMPTY, PlanningPreferences.empty());
+            assertEquals(PatternInitialUse.Detail.RAW_IDENTITY_UNVERIFIED,
+                    initialUse(exactUnknown, Map.of(plainKey, 1L)).detail());
             var emptyCheck = checkStock(emptyUse, List.of(nativeExternal(Map.of(rawPlain, 1L))),
                     Map.of(rawPlain, 10L), Map.of());
             assertEquals(PatternBatchStock.Status.UNKNOWN, emptyCheck.status());
@@ -2286,9 +2296,9 @@ class PureRecipePlannerTest extends BootstrapTest {
 
         @Test void fifoInitialPhysicalUseDoesNotCountPlannedIntermediateTwice() {
             var ore = mc("iron_ore");
-            var ordinary = rec("rsi_makes_two_iron", iron, 2, req(ore, 1));
+            var ordinary = rec("rsi_makes_two_iron", iron, 2, plainReq(ore, 1));
             var result = solvePattern(local(ordinary), Map.of(iron, 1L, ore, 1L),
-                    List.of(req(iron, 3), delegatedItem(Items.GOLD_INGOT, 1)),
+                    List.of(plainReq(iron, 3), delegatedItem(Items.GOLD_INGOT, 1)),
                     StockSnapshot.EMPTY, PlanningPreferences.empty());
             assertEquals(Status.PATTERN_PENDING, result.status());
             assertFalse(result.steps().isEmpty());

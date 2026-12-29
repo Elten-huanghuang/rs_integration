@@ -36,6 +36,7 @@ import org.mockito.MockedStatic;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Predicate;
@@ -118,7 +119,7 @@ class MachinePacketCodecTest extends BootstrapTest {
         MachineFavoriteKey favorite = key(1);
         MachineFavoriteKey blocked = key(2);
         MachineFavoritesSyncPacket original =
-                new MachineFavoritesSyncPacket(List.of(favorite), List.of(blocked));
+                new MachineFavoritesSyncPacket(List.of(favorite), List.of(blocked), Map.of(favorite, -7, blocked, 10));
         FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
 
         MachineFavoritesSyncPacket.encode(original, buffer);
@@ -126,6 +127,11 @@ class MachinePacketCodecTest extends BootstrapTest {
 
         assertEquals(List.of(favorite), decoded.favorites());
         assertEquals(List.of(blocked), decoded.blocked());
+        assertEquals(original.priorities(), decoded.priorities());
+        var adjust = new MachineAutomationBlockTogglePacket(favorite, -1);
+        MachineAutomationBlockTogglePacket.encode(adjust, buffer);
+        assertEquals(adjust, MachineAutomationBlockTogglePacket.decode(buffer));
+        buffer.release();
     }
 
     @Test

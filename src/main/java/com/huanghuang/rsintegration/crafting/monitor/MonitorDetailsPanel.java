@@ -513,7 +513,9 @@ public final class MonitorDetailsPanel {
             graphics.drawString(font, PlanWorkspaceChrome.fitText(font, entry.state().getString(), textW),
                     listX + 6, rowY + 13, alert ? Color.ERROR.value() : accent, false);
             if (execution != null) {
-                String meta = entry.machine().getString() + " · " + entry.counts().getString();
+                String counts = entry.counts().getString();
+                String meta = counts.isBlank() ? entry.machine().getString()
+                        : entry.machine().getString() + " · " + counts;
                 graphics.drawString(font, PlanWorkspaceChrome.fitText(font, meta, contentWidth - 10),
                         listX + 6, rowY + 25, Color.MUTED.value(), false);
             } else {

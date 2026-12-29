@@ -529,13 +529,14 @@ public final class PlanningStateValidator {
                     + (persisted == null ? "none" : persisted.blockKey());
         }
         long blockedHash = 0x9E3779B97F4A7C15L;
-        for (MachineFavoriteKey blocked : MachineFavoritesSavedData.get(player.server)
-                .getBlocked(player.getUUID())) {
+        var preferences = MachineFavoritesSavedData.get(player.server);
+        for (MachineFavoriteKey blocked : preferences.getBlocked(player.getUUID())) {
             blockedHash = blockedHash * 31 + blocked.dimension().hashCode();
             blockedHash = blockedHash * 31 + blocked.pos().asLong();
             blockedHash = blockedHash * 31 + blocked.blockKey().hashCode();
         }
         return dimension.location() + ":" + site + ":blocked=" + Long.toHexString(blockedHash)
+                + ":priority=" + Integer.toHexString(preferences.priorityFingerprint(player.getUUID()))
                 + ":catalysts=" + Integer.toHexString(virtualCatalystMask(player));
     }
 

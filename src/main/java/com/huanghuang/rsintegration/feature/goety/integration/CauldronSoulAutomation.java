@@ -5,6 +5,7 @@ import com.Polarice3.Goety.common.blocks.entities.BrewCauldronBlockEntity;
 import com.huanghuang.rsintegration.api.storage.StorageLink;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.feature.goety.brewing.NativeCauldronActions;
+import com.huanghuang.rsintegration.feature.goety.brewing.GoetyCauldronCompat;
 import com.huanghuang.rsintegration.mods.goety.magic.GoetySoulCraftingTask;
 import com.huanghuang.rsintegration.storage.transfer.PlayerUtils;
 import net.minecraft.server.level.ServerPlayer;
@@ -41,9 +42,9 @@ public final class CauldronSoulAutomation {
             boolean valid = RSIntegrationConfig.isGoetyCauldronEnabled() && !cauldron.isRemoved()
                     && level != null && level.hasChunkAt(cauldron.getBlockPos())
                     && level.getBlockEntity(cauldron.getBlockPos()) == cauldron;
-            if (valid && cauldron.isBrewing) continue;
-            if (!valid && cauldron.isBrewing) {
-                cauldron.isBrewing = false;
+            if (valid && GoetyCauldronCompat.isRunning(cauldron)) continue;
+            if (!valid && GoetyCauldronCompat.isRunning(cauldron)) {
+                GoetyCauldronCompat.pause(cauldron);
                 cauldron.setChanged();
             }
             if (valid && !cauldron.isBrewing && cauldron.mode == BrewCauldronBlockEntity.Mode.COMPLETED) {
@@ -87,7 +88,7 @@ public final class CauldronSoulAutomation {
         while (iterator.hasNext()) {
             var entry = iterator.next();
             if (!entry.getValue().owner().equals(event.getEntity().getUUID())) continue;
-            entry.getKey().isBrewing = false;
+            GoetyCauldronCompat.pause(entry.getKey());
             entry.getKey().markUpdated();
             entry.getValue().task().close();
             iterator.remove();
@@ -98,7 +99,7 @@ public final class CauldronSoulAutomation {
     public static void stop(ServerStoppingEvent event) {
         // 虚拟烛台与预留仅存于内存，存盘前暂停炼制，避免重启后无供能继续运行。
         ACTIVE.keySet().forEach(cauldron -> {
-            cauldron.isBrewing = false;
+            GoetyCauldronCompat.pause(cauldron);
             cauldron.setChanged();
         });
         ACTIVE.values().forEach(active -> active.task().close());

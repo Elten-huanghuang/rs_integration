@@ -87,4 +87,20 @@ class FoodOrderListProgressTest extends BootstrapTest {
         return new FoodOrderEntry(new ItemStack(food), FoodOrderKind.READY,
                 new ResourceLocation("test", "food"), Component.empty());
     }
+
+    @Test
+    void eatenFoodsRemainVisibleWithoutEnteringTheCraftQueueOrChangingUneatenTotal() {
+        var progress = new FoodOrderListProgress(List.of(Items.APPLE), List.of(Items.BREAD));
+        var initial = progress.snapshot(1, Component.empty(), true);
+        assertEquals(1, initial.totalUneaten());
+        assertEquals(2, initial.entries().size());
+        assertEquals(FoodOrderKind.EATEN, initial.entries().get(1).kind());
+        progress.advance(Long.MAX_VALUE, (food, deadline) -> new FoodOrderEntry(new ItemStack(food),
+                FoodOrderKind.NORECIPE, null, Component.empty()));
+        var result = progress.snapshot(2, Component.empty(), false);
+        assertEquals(0, result.totalOrderable());
+        assertTrue(result.entries().get(0).canSelectOne());
+        assertFalse(result.entries().get(1).canSelectOne());
+        assertTrue(result.entries().get(1).stack().is(Items.BREAD));
+    }
 }

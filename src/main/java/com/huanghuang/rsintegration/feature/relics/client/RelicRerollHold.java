@@ -3,6 +3,8 @@ package com.huanghuang.rsintegration.feature.relics.client;
 import java.util.Map;
 
 final class RelicRerollHold {
+    // 槽位和经验可能分开到达。单边同步时给另一包留出时间，不能永久等待随机值变化。
+    private static final int SYNC_GRACE_TICKS = 6;
     private static final int RESPONSE_TIMEOUT_TICKS = 100;
 
     enum Action { NONE, REROLL, FULL_QUALITY, UNAVAILABLE, TIMED_OUT }
@@ -10,27 +12,28 @@ final class RelicRerollHold {
     record Roll(Map<String, Double> stats, int quality, int maxQuality, int experienceLevel) {}
 
     private boolean held;
-    private boolean queued;
+    private int queuedPresses;
     private boolean suppressRepeat;
     private Map<String, Double> previousStats;
     private int expectedExperienceLevel;
     private int waitingTicks;
+    private int confirmedTicks;
 
     boolean press() {
         if (held) return false;
         held = true;
-        queued = true;
+        queuedPresses++;
         suppressRepeat = false;
         return true;
     }
 
     void release() {
-        // 同步期间的一次轻按仍可在收到结果后执行。
+        // 每次真实按下只排队一次。松开停止长按，保留同步期间的独立轻按。
         held = false;
     }
 
     void cancel() {
-        queued = false;
+        queuedPresses = 0;
         suppressRepeat = held;
     }
 
@@ -52,21 +55,26 @@ final class RelicRerollHold {
             return stop(Action.FULL_QUALITY);
         }
         if (previousStats != null) {
-            // 槽位与经验会分别同步，必须两者都到达才继续。
-            if (previousStats.equals(roll.stats()) || roll.experienceLevel() > expectedExperienceLevel) {
+            boolean changed = !roll.stats().isEmpty() && !previousStats.equals(roll.stats());
+            boolean paid = roll.experienceLevel() <= expectedExperienceLevel;
+            if (!changed && !paid) {
+                confirmedTicks = 0;
                 if (++waitingTicks < RESPONSE_TIMEOUT_TICKS) return Action.NONE;
                 previousStats = null;
                 return canRequest() ? stop(Action.TIMED_OUT) : Action.NONE;
             }
+            // 重掷可能得到相同属性，经验补偿也可能使等级高于预期。
+            if ((!changed || !paid) && ++confirmedTicks < SYNC_GRACE_TICKS) return Action.NONE;
             previousStats = null;
         }
         if (!canRequest()) return Action.NONE;
         if (!canReroll || cost <= 0) return stop(Action.UNAVAILABLE);
 
-        queued = false;
+        if (queuedPresses > 0) queuedPresses--;
         previousStats = Map.copyOf(roll.stats());
         expectedExperienceLevel = roll.experienceLevel() - cost;
         waitingTicks = 0;
+        confirmedTicks = 0;
         return Action.REROLL;
     }
 
@@ -76,6 +84,6 @@ final class RelicRerollHold {
     }
 
     private boolean canRequest() {
-        return queued || (held && !suppressRepeat);
+        return queuedPresses > 0 || (held && !suppressRepeat);
     }
 }

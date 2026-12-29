@@ -50,7 +50,8 @@ public final class PatternTarget {
         try {
             ItemStack stack = new ItemStack(item);
             stack.setTag(tag == null ? null : tag.copy());
-            return Objects.equals(tag, stack.getTag()) ? stack : ItemStack.EMPTY;
+            return Objects.equals(tag, stack.getTag()) && stack.areCapsCompatible((CapabilityDispatcher) null)
+                    ? stack : ItemStack.EMPTY;
         } catch (RuntimeException | LinkageError unsupported) {
             return ItemStack.EMPTY;
         }

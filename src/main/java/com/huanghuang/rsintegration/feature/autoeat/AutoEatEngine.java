@@ -57,7 +57,7 @@ public final class AutoEatEngine {
         }
     }
 
-    private static MethodHandle foodList_get, foodList_hasEaten, foodList_addFood, solConfig_shouldCount, maxHealth_update, solApi_sync;
+    private static MethodHandle foodList_get, foodList_hasEaten, foodList_addFood, maxHealth_update, solApi_sync;
     private static MethodHandle lazyOptional_orElse, dietCapability_get, dietApi_getInstance, dietApi_getGroupsForStack,
             dietTracker_getValues, dietTracker_consume, dietTracker_sync, dietGroup_getName;
 
@@ -72,7 +72,7 @@ public final class AutoEatEngine {
             foodList_get = l.findStatic(fl, "get", MethodType.methodType(fl, Player.class));
             foodList_hasEaten = l.findVirtual(fl, "hasEaten", MethodType.methodType(boolean.class, Item.class));
             foodList_addFood = l.findVirtual(fl, "addFood", MethodType.methodType(boolean.class, Item.class));
-            solConfig_shouldCount = l.findStatic(Class.forName("com.cazsius.solcarrot.SOLCarrotConfig"), "shouldCount", MethodType.methodType(boolean.class, Item.class));
+            if (!DiversityEligibility.available()) throw new NoSuchMethodException("shouldCount");
             maxHealth_update = l.findStatic(Class.forName("com.cazsius.solcarrot.tracking.MaxHealthHandler"), "updateFoodHPModifier", MethodType.methodType(boolean.class, Player.class));
             solApi_sync = l.findStatic(Class.forName("com.cazsius.solcarrot.api.SOLCarrotAPI"), "syncFoodList", MethodType.methodType(void.class, Player.class));
         } catch (Throwable e) { foodList_get = null; }
@@ -264,7 +264,7 @@ public final class AutoEatEngine {
         Item item = stack.getItem();
         if (stack.isEmpty() || !item.isEdible()) return ItemStack.EMPTY;
         try {
-            if (!(boolean) solConfig_shouldCount.invoke(item) || (boolean) foodList_hasEaten.invoke(foodList, item)) return ItemStack.EMPTY;
+            if (!DiversityEligibility.counts(item) || (boolean) foodList_hasEaten.invoke(foodList, item)) return ItemStack.EMPTY;
         } catch (Throwable e) { return ItemStack.EMPTY; }
         if (isFoodBlacklisted(stack, getBlacklist(player)) || hasBlacklistedEffect(stack, player, effectBlacklist)) return ItemStack.EMPTY;
         ItemStack taken = batch.take(c, food -> !isFoodBlacklisted(food, getBlacklist(player)) && !hasBlacklistedEffect(food, player, getEffectBlacklist(player)));

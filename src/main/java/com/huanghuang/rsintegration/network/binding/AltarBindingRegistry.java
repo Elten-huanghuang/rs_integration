@@ -661,7 +661,32 @@ public final class AltarBindingRegistry {
         if (result.isEmpty() && recipe != null) {
             collectRootTypeFallback(player, type, recipeId, recipe, blocked, result);
         }
+        orderByPriority(player, result);
         return result;
+    }
+
+    public static void orderByPriority(ServerPlayer player, List<BoundMachine> machines) {
+        if (machines.size() > 1 && player.server != null && player.server.overworld() != null) {
+            orderByPriority(machines, MachineFavoritesSavedData.get(player.server).priorities(player.getUUID()));
+        }
+    }
+
+    /** 同类机器只交换本组位置，保留其他种类机器的相对顺序。 */
+    static void orderByPriority(List<BoundMachine> machines, Map<MachineFavoriteKey, Integer> priorities) {
+        if (machines.size() < 2) return;
+        Map<String, List<Integer>> groups = new HashMap<>();
+        for (int i = 0; i < machines.size(); i++) {
+            String key = machines.get(i).blockKey();
+            if (key != null && !key.isBlank()) groups.computeIfAbsent(key, ignored -> new ArrayList<>()).add(i);
+        }
+        for (var indices : groups.values()) {
+            if (indices.size() < 2) continue;
+            var sorted = indices.stream().map(machines::get).sorted(Comparator
+                    .comparingInt((BoundMachine machine) -> priorities.getOrDefault(
+                            new MachineFavoriteKey(machine.dim(), machine.pos(), machine.blockKey()), 0))
+                    .reversed().thenComparing(BoundMachine::dim).thenComparing(BoundMachine::pos)).toList();
+            for (int i = 0; i < indices.size(); i++) machines.set(indices.get(i), sorted.get(i));
+        }
     }
 
     private static void collectRootTypeFallback(ServerPlayer player, ModType type,

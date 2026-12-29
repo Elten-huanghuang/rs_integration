@@ -26,7 +26,42 @@ public final class MachineFavoritesSavedData extends SavedData {
     private final Map<UUID, List<MachineFavoriteKey>> byPlayer = new LinkedHashMap<>();
     private final Map<UUID, Set<MachineFavoriteKey>> blockedByPlayer = new LinkedHashMap<>();
 
+    public static final int MAX_PRIORITY = 99;
+    private final Map<UUID, Map<MachineFavoriteKey, Integer>> priorities = new LinkedHashMap<>();
+
     MachineFavoritesSavedData() {}
+
+    public Map<MachineFavoriteKey, Integer> priorities(UUID player) {
+        return Map.copyOf(priorities.getOrDefault(player, Map.of()));
+    }
+
+    public int priority(UUID player, MachineFavoriteKey key) {
+        return priorities.getOrDefault(player, Map.of()).getOrDefault(key, 0);
+    }
+
+    public int priorityFingerprint(UUID player) {
+        int hash = 1;
+        for (var entry : priorities.getOrDefault(player, Map.of()).entrySet()) {
+            hash = hash * 31 + entry.getKey().hashCode();
+            hash = hash * 31 + entry.getValue();
+        }
+        return hash;
+    }
+
+    public boolean setPriority(UUID player, MachineFavoriteKey key, int priority) {
+        if (priority < -MAX_PRIORITY || priority > MAX_PRIORITY) return false;
+        if (priority == priority(player, key)) return false;
+        var values = priorities.computeIfAbsent(player, ignored -> new LinkedHashMap<>());
+        if (priority == 0) {
+            values.remove(key);
+            if (values.isEmpty()) priorities.remove(player);
+        } else {
+            if (values.size() >= MAX_BLOCKED && !values.containsKey(key)) return false;
+            values.put(key, priority);
+        }
+        setDirty();
+        return true;
+    }
 
     public static MachineFavoritesSavedData get(MinecraftServer server) {
         return server.overworld().getDataStorage().computeIfAbsent(
@@ -38,10 +73,12 @@ public final class MachineFavoritesSavedData extends SavedData {
         ListTag players = new ListTag();
         Set<UUID> playerIds = new LinkedHashSet<>(byPlayer.keySet());
         playerIds.addAll(blockedByPlayer.keySet());
+        playerIds.addAll(priorities.keySet());
         for (UUID playerId : playerIds) {
             List<MachineFavoriteKey> favorites = byPlayer.getOrDefault(playerId, List.of());
             Set<MachineFavoriteKey> blocked = blockedByPlayer.getOrDefault(playerId, Set.of());
-            if (favorites.isEmpty() && blocked.isEmpty()) continue;
+            var values = priorities.getOrDefault(playerId, Map.of());
+            if (favorites.isEmpty() && blocked.isEmpty() && values.isEmpty()) continue;
             CompoundTag encodedPlayer = new CompoundTag();
             encodedPlayer.putUUID("player", playerId);
             ListTag encodedFavorites = new ListTag();
@@ -50,6 +87,13 @@ public final class MachineFavoritesSavedData extends SavedData {
             ListTag encodedBlocked = new ListTag();
             for (MachineFavoriteKey key : blocked) encodedBlocked.add(key.save());
             encodedPlayer.put("blocked", encodedBlocked);
+            ListTag encodedPriorities = new ListTag();
+            values.forEach((key, priority) -> {
+                var entry = key.save();
+                entry.putInt("priority", priority);
+                encodedPriorities.add(entry);
+            });
+            encodedPlayer.put("priorities", encodedPriorities);
             players.add(encodedPlayer);
         }
         tag.put("players", players);
@@ -63,6 +107,16 @@ public final class MachineFavoritesSavedData extends SavedData {
             CompoundTag encodedPlayer = players.getCompound(playerIndex);
             if (!encodedPlayer.hasUUID("player")) continue;
             UUID playerId = encodedPlayer.getUUID("player");
+            var values = new LinkedHashMap<MachineFavoriteKey, Integer>();
+            for (var raw : encodedPlayer.getList("priorities", Tag.TAG_COMPOUND)) {
+                if (values.size() >= MAX_BLOCKED) break;
+                var entry = (CompoundTag) raw;
+                var key = MachineFavoriteKey.load(entry);
+                int priority = entry.getInt("priority");
+                if (key != null && priority != 0 && priority >= -MAX_PRIORITY && priority <= MAX_PRIORITY)
+                    values.put(key, priority);
+            }
+            if (!values.isEmpty()) data.priorities.put(playerId, values);
             ListTag encodedFavorites = encodedPlayer.getList("favorites", Tag.TAG_COMPOUND);
             List<MachineFavoriteKey> favorites = new ArrayList<>(MAX_FAVORITES);
             Set<MachineFavoriteKey> unique = new HashSet<>();
@@ -104,8 +158,9 @@ public final class MachineFavoritesSavedData extends SavedData {
 
     public boolean remove(UUID playerId, MachineFavoriteKey key) {
         boolean removedBlocked = removeBlocked(playerId, key);
+        boolean removedPriority = setPriority(playerId, key, 0);
         List<MachineFavoriteKey> favorites = byPlayer.get(playerId);
-        if (favorites == null || !favorites.remove(key)) return removedBlocked;
+        if (favorites == null || !favorites.remove(key)) return removedBlocked || removedPriority;
         if (favorites.isEmpty()) byPlayer.remove(playerId);
         setDirty();
         return true;
@@ -125,7 +180,11 @@ public final class MachineFavoritesSavedData extends SavedData {
         boolean removedBlocked = blocked != null && blocked.removeIf(key ->
                 key.dimension().equals(dimension) && key.pos().equals(pos));
         if (blocked != null && blocked.isEmpty()) blockedByPlayer.remove(playerId);
-        if (removed || removedBlocked) {
+        var values = priorities.get(playerId);
+        boolean removedPriority = values != null && values.keySet().removeIf(key ->
+                key.dimension().equals(dimension) && key.pos().equals(pos));
+        if (values != null && values.isEmpty()) priorities.remove(playerId);
+        if (removed || removedBlocked || removedPriority) {
             setDirty();
             return true;
         }

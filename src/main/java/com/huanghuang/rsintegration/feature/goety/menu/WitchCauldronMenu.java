@@ -2,6 +2,8 @@ package com.huanghuang.rsintegration.feature.goety.menu;
 import com.huanghuang.rsintegration.feature.goety.brewing.GoetyCauldronCompat;
 
 import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
+import com.huanghuang.rsintegration.feature.foodorder.FoodOrderStock;
+import com.huanghuang.rsintegration.mods.historystages.HistoryStagesCompat;
 
 import com.Polarice3.Goety.common.blocks.BrewCauldronBlock;
 import com.Polarice3.Goety.common.blocks.entities.BrewCauldronBlockEntity;
@@ -49,6 +51,8 @@ public final class WitchCauldronMenu extends AbstractContainerMenu {
     private final boolean remote;
     private BrewCatalog catalog;
     private BrewPlan plan;
+    private Map<ResourceLocation, CauldronCraft> crafts = Map.of();
+    public ListTag clientCrafts = new ListTag();
     private List<ResourceLocation> selected = List.of();
     private int capacityTier = -1, revision, ticks;
     private long requestTick = Long.MIN_VALUE;
@@ -100,6 +104,7 @@ public final class WitchCauldronMenu extends AbstractContainerMenu {
         for (int col = 0; col < 9; col++) addSlot(new Slot(inventory, col, 100 + col * 18, 244));
         owner = inventory.player instanceof ServerPlayer server ? server : null;
         if (target != null) {
+            crafts = GoetyCauldronCompat.discover(owner);
             catalog = BrewCatalog.discover(target.getLevel()); orders = new MissingMaterialOrders(); rebuild();
         }
     }
@@ -150,6 +155,18 @@ public final class WitchCauldronMenu extends AbstractContainerMenu {
         try {
             if (pendingBrew || orders.busy()) {
                 message = text("orders_busy"); sync(player); return;
+            }
+            if ("craft".equals(edit.action()) || "collect".equals(edit.action()) || "stock".equals(edit.action())) {
+                if (!GoetyCauldronCompat.supportsCrafts()) { message = text("notebook.empty"); sync(player); return; }
+                var link = RsiStorageLink.resolve(player).orElse(null);
+                if ("collect".equals(edit.action())) collect(player, link);
+                else if (edit.selected().size() == 1) {
+                    var id = edit.selected().get(0);
+                    if ("craft".equals(edit.action())) craft(player, link, id);
+                    else checkStock(player, link, id);
+                }
+                sync(player);
+                return;
             }
             if (capacityTier != edit.capacity() || !selected.equals(edit.selected())) {
                 capacityTier = edit.capacity(); selected = List.copyOf(edit.selected()); rebuild();
@@ -227,9 +244,12 @@ public final class WitchCauldronMenu extends AbstractContainerMenu {
         message = text("bottled");
     }
     public List<ItemStack> requirements() {
+        return plan == null ? List.of() : requirements(plan.sequence());
+    }
+
+    private static List<ItemStack> requirements(List<ItemStack> sequence) {
         var result = new ArrayList<ItemStack>();
-        if (plan == null) return result;
-        for (var stack : plan.sequence()) {
+        for (var stack : sequence) {
             var match = result.stream().filter(s -> ItemStack.isSameItemSameTags(s, stack)).findFirst();
             if (match.isPresent()) match.get().grow(stack.getCount()); else result.add(stack.copy());
         }
@@ -251,8 +271,9 @@ public final class WitchCauldronMenu extends AbstractContainerMenu {
     public static int inventoryCount(ServerPlayer player, ItemStack item) {
         return RsiStorageLink.inventoryCount(player, item);
     }
-    private boolean readyToBrew(ServerPlayer player, StorageLink link) {
-        if (!plan.valid()) { message = plan.error(); return false; }
+    private boolean readyToBrew(ServerPlayer player, StorageLink link, CauldronCraft craft) {
+        if (craft == null && !plan.valid()) { message = plan.error(); return false; }
+        int cost = craft == null ? Math.max(1, plan.soulCost()) : craft.souls();
         if (target.mode != BrewCauldronBlockEntity.Mode.IDLE || GoetyCauldronCompat.isBusy(target)
                 || GoetyCauldronCompat.hasIngredients(target)) { message = text("need_empty"); return false; }
         if (target.getBlockState().getValue(BrewCauldronBlock.LEVEL) != 3) { message = text("need_full_water"); return false; }
@@ -261,7 +282,7 @@ public final class WitchCauldronMenu extends AbstractContainerMenu {
         var endpoint = RsiStorageLink.endpoint(player, link);
         long souls = SaturatingLongMath.add(GoetySoulCraftingTask.nativeAvailableBrazier(player, target),
                 Math.max(0, GoetySoulCraftingTask.availableInEndpoint(player, endpoint)));
-        if (souls < Math.max(1, plan.soulCost())) { message = text("need_souls"); return false; }
+        if (souls < cost) { message = text("need_souls"); return false; }
         return true;
     }
     private boolean hasLadle(ServerPlayer player, StorageLink link) {
@@ -272,7 +293,7 @@ public final class WitchCauldronMenu extends AbstractContainerMenu {
     }
     private void brew(ServerPlayer player, StorageLink link) {
         rebuild();
-        if (!readyToBrew(player, link)) return;
+        if (!readyToBrew(player, link, null)) return;
         if (requirements().stream().allMatch(need ->
                 inventoryCount(player, need) + RsiStorageLink.count(player, link, need) >= need.getCount())) {
             feedAndBrew(player, link);
@@ -305,7 +326,7 @@ public final class WitchCauldronMenu extends AbstractContainerMenu {
         try {
             rebuild();
             var link = RsiStorageLink.resolve(player).orElse(null);
-            if (!readyToBrew(player, link)) {
+            if (!readyToBrew(player, link, null)) {
                 failPreview(player, request, message);
                 return;
             }
@@ -378,8 +399,75 @@ public final class WitchCauldronMenu extends AbstractContainerMenu {
     }
     private void feedAndBrew(ServerPlayer player, StorageLink link) {
         rebuild();
-        if (!readyToBrew(player, link)) return;
-        var needs = requirements();
+        if (!readyToBrew(player, link, null)) return;
+        feed(player, link, plan.sequence(), null);
+    }
+
+    private void checkStock(ServerPlayer player, StorageLink link, ResourceLocation itemId) {
+        var item = ForgeRegistries.ITEMS.getValue(itemId);
+        if (item == null || item == Items.AIR) { message = text("notebook.empty"); return; }
+        if (crafts.values().stream().anyMatch(craft -> craft.output().is(item))) {
+            message = text("select_craft");
+            return;
+        }
+        pickup(player, link, new ItemStack(item));
+    }
+
+    private void pickup(ServerPlayer player, StorageLink link, ItemStack product) {
+        var result = FoodOrderStock.takeOne(player, product, () -> RsiStorageLink.endpoint(player, link));
+        message = Component.translatable(result.key);
+    }
+
+    private void craft(ServerPlayer player, StorageLink link, ResourceLocation id) {
+        var choice = crafts.get(id);
+        if (choice == null) { message = text("notebook.empty"); return; }
+        var level = target.getLevel();
+        var recipe = level.getRecipeManager().byKey(id).orElse(null);
+        if (recipe == null) { pickup(player, link, choice.output()); return; }
+        if (HistoryStagesCompat.isRecipeLocked(recipe, player)) { message = text("recipes_changed"); return; }
+        var live = GoetyCauldronCompat.describe(recipe, recipe.getResultItem(level.registryAccess()));
+        if (live == null || !ItemStack.matches(choice.output(), live.output())
+                || live.souls() < 0 || live.portions() < 1) { message = text("recipes_changed"); return; }
+        if (!readyToBrew(player, link, live)) return;
+        var sequence = RsiStorageLink.select(player, link, live.inputs());
+        if (sequence.isEmpty()) { message = text("craft_inputs_missing"); return; }
+        feed(player, link, sequence, live);
+    }
+
+    private void collect(ServerPlayer player, StorageLink link) {
+        if (!containers.getItem(2).isEmpty()) { message = text("take_output"); return; }
+        if (!GoetyCauldronCompat.isCrafted(target)) { message = text("not_finished"); return; }
+        var recipe = GoetyCauldronCompat.currentRecipe(target);
+        var craft = recipe == null ? null : crafts.get(recipe.getId());
+        if (craft == null || HistoryStagesCompat.isRecipeLocked(recipe, player)
+                || !ItemStack.matches(craft.output(), GoetyCauldronCompat.craftedOutput(target))) {
+            message = text("recipes_changed");
+            return;
+        }
+        ItemStack tool = ItemStack.EMPTY;
+        if (!craft.takeWith().isEmpty()) {
+            if (craft.takeWith().test(containers.getItem(1))) tool = containers.removeItem(1, 1);
+            else {
+                var choices = RsiStorageLink.select(player, link, List.of(craft.takeWith()));
+                if (!choices.isEmpty()) tool = RsiStorageLink.takeOne(player, link, choices.get(0));
+            }
+            if (tool.isEmpty()) { message = text("craft_container"); return; }
+        }
+        boolean committed = false;
+        try {
+            var result = NativeCauldronActions.collectCraft(player, target, tool);
+            if (result.isEmpty()) { message = text("not_finished"); return; }
+            containers.setItem(2, result);
+            committed = true;
+            message = text("craft_taken");
+        } finally {
+            if (!committed && !tool.isEmpty()) RsiStorageLink.give(player, tool);
+            player.getInventory().setChanged();
+        }
+    }
+
+    private void feed(ServerPlayer player, StorageLink link, List<ItemStack> sequence, CauldronCraft craft) {
+        var needs = requirements(sequence);
         for (var need : needs) if (inventoryCount(player, need) + RsiStorageLink.count(player, link, need) < need.getCount()) {
             message = Component.translatable("gui.rs_integration.missing_item", need.getHoverName()); return;
         }
@@ -392,8 +480,11 @@ public final class WitchCauldronMenu extends AbstractContainerMenu {
                 }
                 if (missing > 0) {
                     var extracted = link == null ? List.<ItemStack>of() : RsiStorageLink.extract(player, link, need, missing);
-                    if (extracted.isEmpty()) { message = text("storage_changed"); return; }
                     reserved.addAll(extracted);
+                    if (extracted.stream().anyMatch(s -> !ItemStack.isSameItemSameTags(s, need))
+                            || extracted.stream().mapToLong(ItemStack::getCount).sum() != missing) {
+                        message = text("storage_changed"); return;
+                    }
                 }
             }
             var before = target.saveWithFullMetadata();
@@ -401,25 +492,40 @@ public final class WitchCauldronMenu extends AbstractContainerMenu {
             boolean committed = false;
             GoetySoulCraftingTask soulTask = null;
             try {
-                for (var step : plan.sequence()) {
+                for (var step : sequence) {
                     target.mode = target.insertItem(step.copy());
-                    if (target.mode == BrewCauldronBlockEntity.Mode.FAILED) { message = text("native_failed"); return; }
+                    if (target.mode == BrewCauldronBlockEntity.Mode.FAILED
+                            || (craft != null) != GoetyCauldronCompat.isCrafting(target)) {
+                        message = text("native_failed"); return;
+                    }
                 }
-                soulTask = GoetySoulCraftingTask.reserveCauldron(player, RsiStorageLink.endpoint(player, link),
-                        Math.max(1, target.getBrewCost()));
-                if (soulTask == null || !soulTask.prepareBeforeStart(target)) { message = text("need_souls"); return; }
-                if (!NativeCauldronActions.stir(player, target)) { message = text("cannot_start"); return; }
-                CauldronSoulAutomation.retain(target, player, soulTask);
+                if (craft != null && (!craft.id().equals(GoetyCauldronCompat.recipeId(target))
+                        || !ItemStack.matches(craft.output(), GoetyCauldronCompat.craftedOutput(target)))) {
+                    message = text("native_failed"); return;
+                }
+                int cost = craft == null ? Math.max(1, target.getBrewCost()) : craft.souls();
+                if (cost > 0) {
+                    soulTask = GoetySoulCraftingTask.reserveCauldron(player, RsiStorageLink.endpoint(player, link), cost);
+                    if (soulTask == null || !soulTask.prepareBeforeStart(target)) { message = text("need_souls"); return; }
+                }
+                if (craft == null) {
+                    if (!NativeCauldronActions.stir(player, target)) { message = text("cannot_start"); return; }
+                } else {
+                    GoetyCauldronCompat.brew(target, player);
+                    if (!GoetyCauldronCompat.isRunning(target)) { message = text("cannot_start"); return; }
+                }
+                if (soulTask != null) CauldronSoulAutomation.retain(target, player, soulTask);
                 committed = true;
             } finally {
                 if (!committed) {
                     if (soulTask != null) soulTask.close();
+                    if (craft != null) target.reset();
                     target.getLevel().setBlockAndUpdate(position, blockBefore);
                     target.load(before); target.markUpdated();
                 }
             }
             reserved.clear(); // 预留材料已全部转交给当前坩埚。
-            for (var step : plan.sequence()) if (step.hasCraftingRemainingItem()) RsiStorageLink.give(player, step.getCraftingRemainingItem());
+            for (var step : sequence) if (step.hasCraftingRemainingItem()) RsiStorageLink.give(player, step.getCraftingRemainingItem());
             target.markUpdated();
             player.getInventory().setChanged(); message = text("started");
         } finally {
@@ -477,7 +583,16 @@ public final class WitchCauldronMenu extends AbstractContainerMenu {
             stocks.putLong(e.item().toString(), counts.getOrDefault(e.item(), 0L));
         }
         data.put("stocks", stocks);
+        if (GoetyCauldronCompat.isCrafted(target) || GoetyCauldronCompat.isCrafting(target)) {
+            var id = GoetyCauldronCompat.recipeId(target);
+            if (id != null) data.putString("craftId", id.toString());
+            data.put("output", GoetyCauldronCompat.craftedOutput(target).save(new CompoundTag()));
+        }
+        data.putBoolean("supportsCrafts", GoetyCauldronCompat.supportsCrafts());
         if (!sentCatalog) {
+            var craftEntries = new ListTag();
+            crafts.values().forEach(craft -> craftEntries.add(craft.display()));
+            data.put("crafts", craftEntries);
             var entries = new ListTag();
             for (var e : catalog.entries()) {
                 var tag = new CompoundTag(); tag.putString("item", e.item().toString()); tag.putInt("kind", e.kind());
@@ -491,6 +606,7 @@ public final class WitchCauldronMenu extends AbstractContainerMenu {
     }
     public void accept(CompoundTag data) {
         if (data == null) return;
+        if (data.contains("crafts")) clientCrafts = data.getList("crafts", Tag.TAG_COMPOUND);
         if (data.contains("catalog")) {
             var entries = new ArrayList<BrewCatalog.Entry>();
             for (var tag : data.getList("catalog", Tag.TAG_COMPOUND)) {

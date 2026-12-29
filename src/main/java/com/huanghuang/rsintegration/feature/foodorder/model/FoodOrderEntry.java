@@ -20,6 +20,10 @@ public record FoodOrderEntry(
         detail = detail == null ? Component.empty() : detail;
     }
 
+    public boolean canSelectOne() {
+        return orderable() || kind == FoodOrderKind.NORECIPE;
+    }
+
     public boolean orderable() {
         return kind.orderable() && recipeId != null;
     }

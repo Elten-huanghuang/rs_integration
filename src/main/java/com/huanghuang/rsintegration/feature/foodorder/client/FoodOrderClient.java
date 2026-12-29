@@ -53,7 +53,8 @@ public final class FoodOrderClient {
         } else {
             message = Component.translatable(packet.messageKey(), packet.accepted());
         }
-        Minecraft.getInstance().gui.setOverlayMessage(message, false);
+        if (Minecraft.getInstance().screen instanceof FoodOrderScreen screen) screen.showResult(message);
+        else Minecraft.getInstance().gui.setOverlayMessage(message, false);
         if (packet.code() == FoodOrderResultPacket.SUCCESS
                 || packet.code() == FoodOrderResultPacket.PARTIAL) {
             requestList();

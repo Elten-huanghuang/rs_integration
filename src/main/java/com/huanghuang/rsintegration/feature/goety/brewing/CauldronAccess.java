@@ -15,7 +15,7 @@ public final class CauldronAccess {
     }
 
     public static boolean canOpen(String mode, boolean hasIngredients, boolean busy) {
-        // 清水可以保留；药液、废液及已投料的锅由原生状态区分。
-        return "IDLE".equals(mode) && !hasIngredients && !busy;
+        // 已完成的合成锅允许重新打开取出成品。未完成的投料、药液和废液仍交给原生交互。
+        return !busy && ("IDLE".equals(mode) && !hasIngredients || "CRAFTED".equals(mode) && hasIngredients);
     }
 }

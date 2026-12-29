@@ -15,16 +15,34 @@ import net.minecraft.resources.ResourceLocation;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 
 /** Client-neutral machine favorite and automation-block state. */
 public final class MachinePreferenceClient {
     private static List<MachineFavoriteKey> favorites = List.of();
     private static List<MachineFavoriteKey> blocked = List.of();
 
+    private static Map<MachineFavoriteKey, Integer> priorities = Map.of();
+
     private MachinePreferenceClient() {}
+
+    public static int priority(BindingInfo info) {
+        return priorities.getOrDefault(MachineFavoriteKey.from(info), 0);
+    }
+
+    public static void adjustPriority(BindingInfo info, int delta) {
+        NetworkHandler.CHANNEL.sendToServer(new MachineAutomationBlockTogglePacket(MachineFavoriteKey.from(info), delta));
+    }
 
     public static void update(List<MachineFavoriteKey> synchronizedFavorites,
                               List<MachineFavoriteKey> synchronizedBlocked) {
+        update(synchronizedFavorites, synchronizedBlocked, Map.of());
+    }
+
+    public static void update(List<MachineFavoriteKey> synchronizedFavorites,
+                              List<MachineFavoriteKey> synchronizedBlocked,
+                              Map<MachineFavoriteKey, Integer> synchronizedPriorities) {
+        priorities = Map.copyOf(synchronizedPriorities);
         favorites = List.copyOf(synchronizedFavorites);
         blocked = List.copyOf(synchronizedBlocked);
     }
@@ -117,6 +135,7 @@ public final class MachinePreferenceClient {
     }
 
     public static void clear() {
+        priorities = Map.of();
         favorites = List.of();
         blocked = List.of();
     }

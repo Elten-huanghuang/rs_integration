@@ -11,7 +11,8 @@ public enum FoodOrderKind {
     NO_MACHINE(3),
     LOCKED(4),
     NORECIPE(5),
-    INDEXING(6);
+    INDEXING(6),
+    EATEN(7);
 
     private final int wireId;
 
@@ -37,6 +38,7 @@ public enum FoodOrderKind {
             case LOCKED -> 4;
             case NORECIPE -> 5;
             case INDEXING -> 6;
+            case EATEN -> 7;
         };
     }
 

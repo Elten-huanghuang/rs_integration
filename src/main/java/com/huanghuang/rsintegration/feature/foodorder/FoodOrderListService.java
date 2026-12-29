@@ -202,7 +202,7 @@ public final class FoodOrderListService {
         long epoch = player.serverLevel().getGameTime();
         BuildState state = BUILDS.get(player.getUUID());
         if (state == null) {
-            state = new BuildState(new FoodOrderListProgress(FoodOrderFoods.uneaten(player)),
+            state = new BuildState(new FoodOrderListProgress(FoodOrderFoods.uneaten(player), FoodOrderFoods.history(player)),
                     sourcesComponent(null, apiVersion()));
             BUILDS.put(player.getUUID(), state);
         }
@@ -246,7 +246,7 @@ public final class FoodOrderListService {
                 .orElse("-");
     }
 
-    private static CraftStorageEndpoint resolveEndpoint(ServerPlayer player) {
+    static CraftStorageEndpoint resolveEndpoint(ServerPlayer player) {
         CraftStorageEndpoint endpoint = null;
         try {
             endpoint = StorageRestockSupport.resolve(player).orElse(null);
@@ -272,7 +272,7 @@ public final class FoodOrderListService {
         ResourceLocation chosenRecipe = null;
         List<IngredientSpec> missingSpecs = List.of();
         if (recipes != null && !recipes.isEmpty()) {
-            kind = FoodOrderKind.WAITING;
+            boolean waiting = false;
             int attempted = 0;
             for (RecipeCatalogEntry entry : recipes) {
                 if (attempted++ >= maxRecipes) {
@@ -289,12 +289,17 @@ public final class FoodOrderListService {
                     }
                     break;
                 }
+                if (evaluated == FoodOrderKind.WAITING) {
+                    waiting = true;
+                    continue;
+                }
                 if (evaluated.rank() < kind.rank()) {
                     kind = evaluated;
                     chosenRecipe = entry.recipe() == null ? null : entry.recipe().getId();
                     missingSpecs = evaluation.specs();
                 }
             }
+            if (kind == FoodOrderKind.NORECIPE && (waiting || attempted > maxRecipes)) kind = FoodOrderKind.WAITING;
         }
         Component detail = Component.translatable(kind.detailKey());
         if (kind == FoodOrderKind.MISSING && !missingSpecs.isEmpty()) {

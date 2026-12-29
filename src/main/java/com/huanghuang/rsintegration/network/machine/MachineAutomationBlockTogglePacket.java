@@ -10,15 +10,20 @@ import net.minecraftforge.network.NetworkEvent;
 
 import java.util.function.Supplier;
 
-/** 切换一台已绑定机器是否允许被递归合成自动使用。 */
-public record MachineAutomationBlockTogglePacket(MachineFavoriteKey key) {
+/** 单台机器的自动化设置。增量为零切换禁用状态，正负一调整使用优先级。 */
+public record MachineAutomationBlockTogglePacket(MachineFavoriteKey key, int priorityDelta) {
+    public MachineAutomationBlockTogglePacket(MachineFavoriteKey key) {
+        this(key, 0);
+    }
+
 
     public static void encode(MachineAutomationBlockTogglePacket packet, FriendlyByteBuf buf) {
         packet.key.encode(buf);
+        buf.writeByte(packet.priorityDelta);
     }
 
     public static MachineAutomationBlockTogglePacket decode(FriendlyByteBuf buf) {
-        return new MachineAutomationBlockTogglePacket(MachineFavoriteKey.decode(buf));
+        return new MachineAutomationBlockTogglePacket(MachineFavoriteKey.decode(buf), buf.readByte());
     }
 
     public static void handle(MachineAutomationBlockTogglePacket packet,
@@ -30,6 +35,16 @@ public record MachineAutomationBlockTogglePacket(MachineFavoriteKey key) {
                 var binding = AltarBindingRegistry.findBindingEntry(
                         player, packet.key.dimension(), packet.key.pos());
                 if (binding == null || !packet.key.blockKey().equals(binding.blockKey())) {
+                    return;
+                }
+                if (packet.priorityDelta != 0) {
+                    if (Math.abs(packet.priorityDelta) != 1) return;
+                    var data = MachineFavoritesSavedData.get(player.server);
+                    int current = data.priority(player.getUUID(), packet.key);
+                    if (data.setPriority(player.getUUID(), packet.key, current + packet.priorityDelta)) {
+                        AltarBindingRegistry.invalidateScanCache();
+                    }
+                    MachineFavoritesSyncPacket.sendTo(player);
                     return;
                 }
                 MachineFavoritesSavedData.ToggleResult result =

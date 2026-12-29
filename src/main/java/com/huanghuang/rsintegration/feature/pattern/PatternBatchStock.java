@@ -158,10 +158,10 @@ public final class PatternBatchStock {
                         // 严格槽位的原始空 Tag 与无 Tag 不可由归一后的普通键猜测。
                         var demand = use.demand();
                         boolean strict = demand.slotBinding() != null || demand.nbtMatchMode() == NbtMatchMode.STACK_IDENTITY
+                                || demand.nbtMatchMode() == NbtMatchMode.EXACT
                                 || demand.mixedModes() && (demand.branchModes().contains(NbtMatchMode.EXACT)
                                 || demand.branchModes().contains(NbtMatchMode.STACK_IDENTITY));
-                        if (material.nbt().isEmpty() && (strict && demand.rawTagIdentity() != RawTagIdentity.ABSENT
-                                || demand.nbtMatchMode() == NbtMatchMode.EXACT && demand.rawTagIdentity() == RawTagIdentity.EMPTY)) {
+                        if (material.nbt().isEmpty() && strict && demand.rawTagIdentity() != RawTagIdentity.ABSENT) {
                             return new PatternInitialUse(stamp, sources, Map.of(), Detail.RAW_IDENTITY_UNVERIFIED);
                         }
                         consumed.put(logical, Math.addExact(before, amount));

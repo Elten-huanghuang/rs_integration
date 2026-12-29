@@ -22,8 +22,10 @@ final class NativePatternCheckpoint {
         ListTag right = b.getList("Crafts", Tag.TAG_COMPOUND);
         if (left.size() != right.size()) return false;
         for (int i = 0; i < left.size(); i++) {
-            if (!tables(left.getCompound(i), right.getCompound(i), "ItemsReceived", "FluidsReceived",
-                    "SingleItemSetToRequire", "SingleFluidSetToRequire")) return false;
+            CompoundTag lc = left.getCompound(i), rc = right.getCompound(i);
+            if (!tables(lc, rc, "ItemsReceived", "FluidsReceived",
+                    "SingleItemSetToRequire", "SingleFluidSetToRequire")
+                    || !nestedTables(lc, rc, "ItemsToUse", "FluidsToUse")) return false;
         }
         return a.equals(b);
     }
@@ -32,18 +34,40 @@ final class NativePatternCheckpoint {
         for (String key : keys) {
             if (!(a.get(key) instanceof ListTag left) || !(b.get(key) instanceof ListTag right)
                     || left.equals(right)) continue;
-            if (left.size() != right.size() || left.getElementType() != Tag.TAG_COMPOUND
-                    || right.getElementType() != Tag.TAG_COMPOUND) return false;
-            Map<Tag, Integer> counts = new HashMap<>();
-            for (Tag row : left) counts.merge(row, 1, Integer::sum);
-            for (Tag row : right) {
-                Integer n = counts.get(row);
-                if (n == null) return false;
-                if (n == 1) counts.remove(row);
-                else counts.put(row, n - 1);
+            if (!sameMultiset(left, right)) return false;
+            a.remove(key);
+            b.remove(key);
+        }
+        return true;
+    }
+
+    /** NodeRequirements 的槽位外层保序，每个槽位内的 IStackList 为无序多重集。 */
+    private static boolean nestedTables(CompoundTag a, CompoundTag b, String... keys) {
+        for (String key : keys) {
+            if (!(a.get(key) instanceof ListTag left) || !(b.get(key) instanceof ListTag right)
+                    || left.equals(right)) continue;
+            if (left.size() != right.size() || left.getElementType() != Tag.TAG_LIST
+                    || right.getElementType() != Tag.TAG_LIST) return false;
+            for (int i = 0; i < left.size(); i++) {
+                if (!sameMultiset(left.getList(i), right.getList(i))) return false;
             }
             a.remove(key);
             b.remove(key);
+        }
+        return true;
+    }
+
+    private static boolean sameMultiset(ListTag left, ListTag right) {
+        if (left.equals(right)) return true;
+        if (left.size() != right.size() || left.getElementType() != Tag.TAG_COMPOUND
+                || right.getElementType() != Tag.TAG_COMPOUND) return false;
+        Map<Tag, Integer> counts = new HashMap<>();
+        for (Tag row : left) counts.merge(row, 1, Integer::sum);
+        for (Tag row : right) {
+            Integer n = counts.get(row);
+            if (n == null) return false;
+            if (n == 1) counts.remove(row);
+            else counts.put(row, n - 1);
         }
         return true;
     }

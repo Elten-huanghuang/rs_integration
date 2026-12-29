@@ -51,6 +51,10 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 
 import java.util.ArrayList;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
+import com.huanghuang.rsintegration.feature.autoeat.DiversityEligibility;
+import com.huanghuang.rsintegration.storage.service.StorageRestockSupport;
+import net.minecraft.world.entity.player.Inventory;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -408,6 +412,53 @@ class FoodOrderServiceTest extends BootstrapTest {
 
         assertEquals("rsi.food_order.error.timeout", lastMessage().messageKey());
         assertTrue(sessions.isEmpty());
+    }
+
+    @Test
+    void manualEatingWhileQueuedDiscardsThePlannedDish() {
+        submitAll(1);
+        FoodOrderService.eaten(player, Items.APPLE);
+        runUntilFinished(100);
+        assertEquals(0, submitCalls);
+        assertEquals(1, discarded);
+    }
+
+    @Test
+    void diversityRuleIsRecheckedEvenWithAnOldReadySnapshot() {
+        try (var eligibility = mockStatic(DiversityEligibility.class)) {
+            eligibility.when(() -> DiversityEligibility.counts(Items.APPLE)).thenReturn(false);
+            submitAll(1);
+            assertEquals(FoodOrderResultPacket.FAILED, lastMessage().code());
+            assertTrue(inspections.isEmpty());
+        }
+    }
+
+    @Test
+    void noRecipeReportsMissingStockInsteadOfPlanningAnOrder() {
+        var entry = new FoodOrderEntry(new ItemStack(Items.APPLE), FoodOrderKind.NORECIPE, null, Component.empty());
+        lists.when(() -> FoodOrderListService.cached(player)).thenReturn(
+                new FoodOrderSnapshot(1, List.of(entry), Component.empty(), 1, 0, false, false));
+        FoodOrderService.submit(player, new ItemStack(Items.APPLE), false, null, 1);
+        assertEquals("rsi.food_order.error.no_stock", lastMessage().messageKey());
+        assertTrue(inspections.isEmpty());
+    }
+
+    @Test
+    void extractingOneServingDoesNotExtractAgainWhenAlreadyCarried() {
+        var inventory = new Inventory(player);
+        when(player.getInventory()).thenReturn(inventory);
+        var endpoint = mock(CraftStorageEndpoint.class);
+        var product = new ItemStack(Items.APPLE, 8);
+        var stored = new ItemStack(Items.APPLE, 3);
+        try (var storage = mockStatic(StorageRestockSupport.class)) {
+            storage.when(() -> StorageRestockSupport.canExtract(endpoint, player)).thenReturn(true);
+            storage.when(() -> StorageRestockSupport.extractStackable(eq(endpoint), eq(player), any(), eq(1)))
+                    .thenAnswer(call -> stored.split(1));
+            assertEquals(FoodOrderStock.TAKEN, FoodOrderStock.takeOne(player, product, () -> endpoint));
+            assertEquals(FoodOrderStock.CARRIED, FoodOrderStock.takeOne(player, product, () -> endpoint));
+            assertEquals(2, stored.getCount());
+            assertEquals(1, inventory.countItem(Items.APPLE));
+        }
     }
 
     private void submitAll(int size) {

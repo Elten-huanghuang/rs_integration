@@ -1,10 +1,13 @@
 package com.huanghuang.rsintegration.network.binding;
 
+import com.huanghuang.rsintegration.crafting.runtime.MachineDispatchPlanner;
+import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry.BoundMachine;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -112,5 +115,39 @@ class MachineFavoritesSavedDataTest {
     private static MachineFavoriteKey key(int index) {
         return new MachineFavoriteKey(new ResourceLocation("minecraft", "overworld"),
                 new BlockPos(index, 64, -index), "block.example.machine_" + index);
+    }
+
+    @Test
+    void prioritiesPersistAndOnlyReorderPeersWithStableFallbackAndImmediateUpdates() {
+        var data = new MachineFavoritesSavedData();
+        UUID player = UUID.randomUUID();
+        var first = key(1);
+        var second = new MachineFavoriteKey(first.dimension(), first.pos().above(), first.blockKey());
+        var other = key(3);
+        var a = new BoundMachine(first.dimension(), first.pos(), null, first.blockKey());
+        var b = new BoundMachine(second.dimension(), second.pos(), null, second.blockKey());
+        var c = new BoundMachine(other.dimension(), other.pos(), null, other.blockKey());
+        var machines = new ArrayList<>(List.of(b, c, a));
+        AltarBindingRegistry.orderByPriority(machines, data.priorities(player));
+        assertEquals(List.of(a, c, b), machines);
+        assertTrue(data.setPriority(player, second, 8));
+        assertTrue(data.setPriority(player, other, 9));
+        assertFalse(data.setPriority(player, first, Integer.MIN_VALUE));
+        var loaded = MachineFavoritesSavedData.load(data.save(new CompoundTag()));
+        AltarBindingRegistry.orderByPriority(machines, loaded.priorities(player));
+        assertEquals(List.of(b, c, a), machines);
+        assertTrue(loaded.priorities(UUID.randomUUID()).isEmpty());
+        var fallback = MachineDispatchPlanner.filterCandidates(machines, m -> m != b, m -> m != c);
+        assertEquals(List.of(a), fallback.usable());
+        assertTrue(MachineDispatchPlanner.filterCandidates(machines, m -> false, m -> true).usable().isEmpty());
+        assertEquals(data.priorityFingerprint(player), loaded.priorityFingerprint(player));
+        assertTrue(loaded.setPriority(player, first, 10));
+        assertFalse(data.priorityFingerprint(player) == loaded.priorityFingerprint(player));
+        AltarBindingRegistry.orderByPriority(machines, loaded.priorities(player));
+        assertEquals(List.of(a, c, b), machines);
+        assertTrue(loaded.removeAt(player, first.dimension(), first.pos()));
+        assertFalse(loaded.priorities(player).containsKey(first));
+        AltarBindingRegistry.orderByPriority(machines, loaded.priorities(player));
+        assertEquals(List.of(b, c, a), machines);
     }
 }

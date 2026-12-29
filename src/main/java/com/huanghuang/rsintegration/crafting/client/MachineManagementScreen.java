@@ -64,6 +64,7 @@ import com.huanghuang.rsintegration.util.SharedText;
 
 import net.minecraft.ChatFormatting;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 
 import net.minecraft.client.gui.components.Button;
@@ -1100,6 +1101,7 @@ public final class MachineManagementScreen extends ControlCenterScreen {
 
                 blocked ? "rsi.control_center.flag.blocked" : "rsi.control_center.tooltip.auto_enabled"));
 
+        if (view == View.ALL_BOUND) body.add(PlanTooltips.body("rsi.machine.priority", MachinePreferenceClient.priority(info)));
         String hintKey = view == View.GUI_ONLY ? "rsi.control_center.tooltip.card_gui_hint"
 
                 : MachineEntryPolicy.isSelectable(info) ? (blocked ? "rsi.control_center.tooltip.card_open_allow_hint" : "rsi.control_center.tooltip.card_open_block_hint")
@@ -1337,6 +1339,14 @@ public final class MachineManagementScreen extends ControlCenterScreen {
     public boolean centerMouseScrolled(double mx, double my, double delta) {
 
         if (themeButton != null && themeButton.wheelScrolled(delta)) return true;
+        if (view == View.ALL_BOUND && !selectingBlacklist && delta != 0
+                && Minecraft.getInstance() != null && Screen.hasShiftDown()) {
+            TileBounds tile = hoveredTileBounds(mx, my);
+            if (tile != null) {
+                MachinePreferenceClient.adjustPriority(tile.info(), delta > 0 ? 1 : -1);
+                return true;
+            }
+        }
 
         if (selectingBlacklist) clearSelection();
 

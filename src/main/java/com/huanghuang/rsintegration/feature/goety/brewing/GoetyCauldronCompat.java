@@ -1,21 +1,35 @@
 package com.huanghuang.rsintegration.feature.goety.brewing;
 
 import com.Polarice3.Goety.common.blocks.entities.BrewCauldronBlockEntity;
+import com.huanghuang.rsintegration.mods.historystages.HistoryStagesCompat;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.item.crafting.Recipe;
+import net.minecraft.world.item.crafting.RecipeType;
+import net.minecraft.world.level.block.entity.BlockEntity;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /** 可选的新版本坩埚 API 统一通过此适配层访问。 */
 public final class GoetyCauldronCompat {
+    private static final ResourceLocation TYPE = ResourceLocation.parse("goety:cauldron");
     private static final Field IS_CRAFTING = optionalField("isCrafting");
     private static final Field RECIPE_ID = optionalField("recipeId");
     private static final Method BREW_FOR_PLAYER = optionalMethod("brew", Player.class);
+    private static final Method GET_RECIPE = optionalMethod("getRecipe");
+    private static final Class<?> CRAFT_RECIPE = optionalClass("com.Polarice3.Goety.common.crafting.CauldronRecipe");
+    private static final Method GET_TAKE_WITH = optionalMethod(CRAFT_RECIPE, "getTakeWith");
+    private static final Method GET_SOUL_COST = optionalMethod(CRAFT_RECIPE, "getSoulCost");
+    private static final Method GET_LEVEL_LEFT = optionalMethod(CRAFT_RECIPE, "getLevelLeft");
     private static final Method GET_CRAFT_CONTAINER = optionalMethod("getCraftContainer");
     private static final Method GET_CRAFTED_ITEM = optionalMethod("getCraftedItem");
     private static final Class<?> SOUL_CANDLE_API = optionalClass(
@@ -40,6 +54,57 @@ public final class GoetyCauldronCompat {
 
     public static boolean isRunning(BrewCauldronBlockEntity cauldron) {
         return cauldron.isBrewing || booleanField(IS_CRAFTING, cauldron);
+    }
+
+    @SuppressWarnings("unchecked") // 旧版 Goety 没有 CauldronRecipe 类型，仅按已注册的配方类型访问。
+    public static Map<ResourceLocation, CauldronCraft> discover(ServerPlayer player) {
+        Map<ResourceLocation, CauldronCraft> crafts = new LinkedHashMap<>();
+        if (!supportsCrafts()) return crafts;
+        var type = BuiltInRegistries.RECIPE_TYPE.getOptional(TYPE).orElse(null);
+        var level = player.serverLevel();
+        if (type == null) return crafts;
+        var recipes = level.getRecipeManager().getAllRecipesFor((RecipeType<Recipe<Container>>) type);
+        for (var recipe : recipes) {
+            if (HistoryStagesCompat.isRecipeLocked(recipe, player)) continue;
+            var craft = describe(recipe, recipe.getResultItem(level.registryAccess()));
+            if (craft != null && craft.souls() >= 0 && craft.portions() > 0) crafts.put(craft.id(), craft);
+        }
+        return crafts;
+    }
+
+    public static boolean supportsCrafts() {
+        return GET_RECIPE != null && GET_TAKE_WITH != null && GET_SOUL_COST != null
+                && GET_LEVEL_LEFT != null && GET_CRAFTED_ITEM != null && IS_CRAFTING != null;
+    }
+
+    public static void pause(BrewCauldronBlockEntity cauldron) {
+        cauldron.isBrewing = false;
+        try {
+            if (IS_CRAFTING != null) IS_CRAFTING.setBoolean(cauldron, false);
+        } catch (IllegalAccessException failure) {
+            throw new IllegalStateException(failure);
+        }
+    }
+
+    public static Recipe<?> currentRecipe(BrewCauldronBlockEntity cauldron) {
+        if (!supportsCrafts()) return null;
+        try {
+            return (Recipe<?>) GET_RECIPE.invoke(cauldron);
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException(failure);
+        }
+    }
+
+    public static CauldronCraft describe(Recipe<?> recipe, ItemStack output) {
+        if (!supportsCrafts() || !CRAFT_RECIPE.isInstance(recipe) || output.isEmpty()
+                || recipe.getIngredients().isEmpty() || recipe.getIngredients().size() > 32) return null;
+        try {
+            return new CauldronCraft(recipe.getId(), output.copy(), recipe.getIngredients(),
+                    (Ingredient) GET_TAKE_WITH.invoke(recipe), (int) GET_SOUL_COST.invoke(recipe),
+                    (int) GET_LEVEL_LEFT.invoke(recipe));
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException(failure);
+        }
     }
 
     public static ItemStack craftedOutput(BrewCauldronBlockEntity cauldron) {
@@ -69,6 +134,10 @@ public final class GoetyCauldronCompat {
     }
 
     public static ResourceLocation recipeId(BrewCauldronBlockEntity cauldron) {
+        if (isCrafting(cauldron) || isCrafted(cauldron)) {
+            var recipe = currentRecipe(cauldron);
+            if (recipe != null) return recipe.getId();
+        }
         if (RECIPE_ID == null) return null;
         try {
             Object value = RECIPE_ID.get(cauldron);

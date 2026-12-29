@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.feature.foodorder;
 
+import com.huanghuang.rsintegration.feature.autoeat.DiversityEligibility;
 import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import net.minecraft.resources.ResourceLocation;
@@ -57,21 +58,27 @@ public final class FoodOrderFoods {
         return eaten;
     }
 
-    /** 当前玩家未吃过的食物；关闭“跳过已吃”时返回全部食物。 */
+    /** 当前玩家未吃过的食物；关闭“跳过已吃”时仍须满足多样饮食要求。 */
     public static List<Item> uneaten(ServerPlayer player) {
         List<Item> all = edibleItems();
-        if (!RSIntegrationConfig.FOOD_ORDER_SKIP_EATEN.get()) {
-            return all;
-        }
-        Set<String> eaten = eaten(player);
+        Set<String> eaten = RSIntegrationConfig.FOOD_ORDER_SKIP_EATEN.get() ? eaten(player) : Set.of();
         List<Item> result = new ArrayList<>(all.size());
         for (Item item : all) {
             ResourceLocation id = ForgeRegistries.ITEMS.getKey(item);
-            if (id == null || !eaten.contains(id.toString())) {
+            if (DiversityEligibility.counts(item) && (id == null || !eaten.contains(id.toString()))) {
                 result.add(item);
             }
         }
         return result;
+    }
+
+    /** 历史独立于下单资格，含手动吃过但不计入生命上限的食物。 */
+    static List<Item> history(ServerPlayer player) {
+        Set<String> ids = eaten(player);
+        return edibleItems().stream().filter(item -> {
+            ResourceLocation id = ForgeRegistries.ITEMS.getKey(item);
+            return id != null && ids.contains(id.toString());
+        }).toList();
     }
 
     /** 记录一次进食；同时用于旧附属存档语义的迁移。 */

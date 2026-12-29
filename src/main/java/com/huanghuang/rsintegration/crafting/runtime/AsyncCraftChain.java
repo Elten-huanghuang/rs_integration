@@ -2062,6 +2062,8 @@ public final class AsyncCraftChain {
                 });
             }
         }
+        // 跨维度同种机器也按玩家设置排序，显式指定和锁定仍然优先。
+        AltarBindingRegistry.orderByPriority(online, machines);
         var node = graphNodes.get(nodeId);
         machines = MachineDispatchPlanner.frozenCandidates(applyMachineSelection(machines, step.recipeId()), node.physicalRun());
         String label = machines.isEmpty() ? "" : machines.get(0).dim() + "@" + machines.get(0).pos().toShortString()
@@ -2105,7 +2107,7 @@ public final class AsyncCraftChain {
                     AltarBindingRegistry.diagnoseMachines(online, step.modType(),
                             step.recipeId(), recipeForDiagnostics(step.recipeId())));
             return PreparationResult.fatal("No bound machine matches " + step.recipeId()
-                    + " (type=" + step.modType().id() + ")", null, Reason.NO_BOUND_MACHINE);
+                    + " (type=" + step.modType().id() + ")", Component.translatable("rsi.machine.none_available"), Reason.NO_BOUND_MACHINE);
         }
         boolean single = step.executions() == 1;
         String logicalType = step.modType().id();
@@ -2216,7 +2218,8 @@ public final class AsyncCraftChain {
                 int leased = rememberWaitingMachines(nodeId, machines, logicalType);
                 Reason reason = !anyLoaded ? Reason.CHUNK_UNLOADED : leased == machines.size()
                         ? Reason.MACHINE_BUSY : Reason.UNKNOWN;
-                return PreparationResult.retry(MACHINE_BUSY_DETAIL, reason);
+                return new PreparationResult(PreparationState.RETRY, null, MACHINE_BUSY_DETAIL,
+                        Component.translatable("rsi.machine.none_available"), reason);
             }
             if (protectionRejection && !retryableRejection && !validationThrew) {
                 return PreparationResult.fatal("all loaded machines denied by protection provider",

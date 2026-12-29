@@ -16,7 +16,8 @@ public final class MachineFavoritesSyncClientPacketHandler {
                 MachineFavoritesSyncPacket.class, MachineFavoritesSyncClientPacketHandler::handle);
     }
 
-    public static void handle(MachineFavoritesSyncPacket packet) {        MachinePreferenceClient.update(packet.favorites(), packet.blocked());
+    public static void handle(MachineFavoritesSyncPacket packet) {
+        MachinePreferenceClient.update(packet.favorites(), packet.blocked(), packet.priorities());
         MachineHub.refreshMachines();
     }
 }
