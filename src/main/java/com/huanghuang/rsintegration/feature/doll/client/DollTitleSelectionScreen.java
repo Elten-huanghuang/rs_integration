@@ -29,7 +29,7 @@ abstract class DollTitleSelectionScreen extends DollGalleryScreen {
     private final Component wearing;
 
     protected DollTitleSelectionScreen(Component title, int titleCount, Component wearing) {
-        super(title, INITIAL_YAW);
+        super(title, INITIAL_YAW, true);
         labels = new Component[titleCount];
         previews = new Component[titleCount + 1];
         this.wearing = wearing;

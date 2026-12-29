@@ -32,14 +32,16 @@ abstract class DollGalleryScreen extends Screen {
     protected int left, top, vw, vh;
     protected float scale, yaw;
     protected boolean dragging;
+    private final boolean arrowScrollAtEdges;
     private ListScrollState listScroll;
     private AbstractWidget[] listRows;
     private UiRect listBounds;
     private Runnable bindList;
 
-    protected DollGalleryScreen(Component title, float initialYaw) {
+    protected DollGalleryScreen(Component title, float initialYaw, boolean arrowScrollAtEdges) {
         super(title);
         this.yaw = initialYaw;
+        this.arrowScrollAtEdges = arrowScrollAtEdges;
     }
 
     protected static Component common(String key, Object... args) {
@@ -183,7 +185,7 @@ abstract class DollGalleryScreen extends Screen {
     public boolean keyPressed(int key, int scanCode, int modifiers) {
         if (listKeyboardActive() && listRows != null) {
             int step = listKeyStep(key, listRows.length,
-                    getFocused() == listRows[0], getFocused() == listRows[listRows.length - 1]);
+                    getFocused() == listRows[0], getFocused() == listRows[listRows.length - 1], arrowScrollAtEdges);
             if (step != 0) {
                 int previous = listScroll.offset();
                 listScroll.scroll(step);
@@ -196,12 +198,12 @@ abstract class DollGalleryScreen extends Screen {
         return super.keyPressed(key, scanCode, modifiers);
     }
 
-    static int listKeyStep(int key, int rows, boolean firstFocused, boolean lastFocused) {
+    static int listKeyStep(int key, int rows, boolean firstFocused, boolean lastFocused, boolean arrowScrollAtEdges) {
         return switch (key) {
             case GLFW.GLFW_KEY_PAGE_UP -> -rows;
             case GLFW.GLFW_KEY_PAGE_DOWN -> rows;
-            case GLFW.GLFW_KEY_UP -> firstFocused ? -1 : 0;
-            case GLFW.GLFW_KEY_DOWN -> lastFocused ? 1 : 0;
+            case GLFW.GLFW_KEY_UP -> arrowScrollAtEdges && firstFocused ? -1 : 0;
+            case GLFW.GLFW_KEY_DOWN -> arrowScrollAtEdges && lastFocused ? 1 : 0;
             default -> 0;
         };
     }

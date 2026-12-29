@@ -54,7 +54,8 @@ public final class GooseBookScreen extends DollGalleryScreen {
     private final Runnable closeParent;
 
     private GooseBookScreen(Runnable closeParent) {
-        super(Component.translatable("screen.rs_integration.goose.book.title"), INITIAL_YAW);
+        // 图鉴沿用原版交互，仅 PageUp/PageDown 翻页；方向键交给控件。
+        super(Component.translatable("screen.rs_integration.goose.book.title"), INITIAL_YAW, false);
         this.closeParent = closeParent;
     }
 
