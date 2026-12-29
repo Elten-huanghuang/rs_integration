@@ -104,24 +104,24 @@ public abstract class ReflectiveMenuBatchDelegate extends MenuMachineBatchDelega
             return false;
         }
         if (created == null || !created.getClass().getName().equals(menuClass)) return false;
-        this.menu = created;
         int[] remaining = new int[materials.size()];
         for (int i = 0; i < materials.size(); i++) {
             ItemStack material = materials.get(i);
             if (material == null || material.isEmpty() || material.getCount() < specs.get(i).count()
                     || !IngredientMatcher.test(specs.get(i).ingredient(), material)) {
-                clearMenu();
                 return false;
             }
             remaining[i] = material.getCount();
         }
 
         for (int execution = 0; execution < preparedExecutions(); execution++) {
-            if (!machineSlotsEmpty()) {
+            // 启动前已在槽里的物品不属于本次操作，拒绝时也不能由 cleanup 清空。
+            if (!machineSlotsEmpty(created)) {
                 results.clear();
-                clearMenu();
+                menu = null;
                 return false;
             }
+            menu = created;
             for (int i = 0; i < specs.size(); i++) {
                 IngredientSpec spec = specs.get(i);
                 if (remaining[i] < spec.count()) {
@@ -168,7 +168,7 @@ public abstract class ReflectiveMenuBatchDelegate extends MenuMachineBatchDelega
         return !strictResultNbt || IngredientMatcher.matchesProducedOutput(expected, actual);
     }
 
-    private boolean machineSlotsEmpty() {
+    private boolean machineSlotsEmpty(AbstractContainerMenu menu) {
         for (int i = 0; i < inputCount; i++) {
             if (menu.getSlot(menuInputSlotIndex(i)).hasItem()) return false;
         }

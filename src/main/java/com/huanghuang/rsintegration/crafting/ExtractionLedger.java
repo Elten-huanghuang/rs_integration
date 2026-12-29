@@ -187,6 +187,27 @@ public final class ExtractionLedger implements AutoCloseable {
         return entries.stream().flatMap(entry -> entry.extracted.stream()).map(ItemStack::copy).toList();
     }
 
+    /** 私有机器按预留顺序逐槽投放。单个槽位的代表栈必须能无损表示该槽的全部实扣片段。 */
+    public boolean committedMatchesSlots(List<ItemStack> slots) {
+        requireState(State.COMMITTED);
+        int next = 0;
+        int remaining = 0;
+        ItemStack slot = ItemStack.EMPTY;
+        for (Entry entry : entries) {
+            for (ItemStack fragment : entry.extracted) {
+                if (remaining == 0) {
+                    if (next >= slots.size()) return false;
+                    slot = slots.get(next++);
+                    remaining = slot.getCount();
+                }
+                if (fragment.isEmpty() || fragment.getCount() > remaining
+                        || !MaterialMatcher.equivalentRuntimeFragment(slot, fragment)) return false;
+                remaining -= fragment.getCount();
+            }
+        }
+        return remaining == 0 && next == slots.size();
+    }
+
     public static StorageOperationResult takeFromAccount(MaterialAccountView account, ServerPlayer player,
                                                              Ingredient ingredient,
                                                              @Nullable ItemStack exact, long amount,

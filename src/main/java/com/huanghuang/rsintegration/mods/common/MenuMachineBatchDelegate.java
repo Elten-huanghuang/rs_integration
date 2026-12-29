@@ -31,24 +31,28 @@ public abstract class MenuMachineBatchDelegate extends InstantBatchDelegate {
     /** 菜单委托原有私有账本路径允许端点解析，不能用普通槽位预分配路径替代。 */
     protected final boolean startPrivateMenuOperation(ServerPlayer player, List<IngredientSpec> specs,
                                                       ResourceKey<Level> dimension) {
-        ExtractionLedger privateLedger = materialAccess().newLedger();
-        this.ledger = privateLedger;
-        this.usingSharedLedger = false;
-        if (storageEndpoint() == null) {
-            setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, dimension, pos).orElse(null));
+        try (ExtractionLedger privateLedger = materialAccess().newLedger()) {
+            this.ledger = privateLedger;
+            this.usingSharedLedger = false;
+            if (storageEndpoint() == null) {
+                setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, dimension, pos).orElse(null));
+            }
+            privateLedger.setStorageEndpoint(storageEndpoint());
+            List<ItemStack> materials = new ArrayList<>(specs.size());
+            for (IngredientSpec spec : specs) {
+                ItemStack stack = MaterialAccess.ensureMaterialAvailable(player, dimension, pos,
+                        spec.ingredient(), spec.count(), privateLedger);
+                if (stack.isEmpty()) {
+                    privateLedger.cancelUncommittedReservations();
+                    return false;
+                }
+                materials.add(stack.copy());
+            }
+            if (!privateLedger.commitToEndpoint(storageEndpoint(), player)) return false;
+            if (privateLedger.committedMatchesSlots(materials) && startMenuOperation(player, materials)) return true;
+            privateLedger.refundCommittedToEndpoint(storageEndpoint(), player);
+            return false;
         }
-        privateLedger.setStorageEndpoint(storageEndpoint());
-        List<ItemStack> materials = new ArrayList<>(specs.size());
-        for (IngredientSpec spec : specs) {
-            ItemStack stack = MaterialAccess.ensureMaterialAvailable(player, dimension, pos,
-                    spec.ingredient(), spec.count(), privateLedger);
-            if (stack.isEmpty()) { privateLedger.close(); return false; }
-            materials.add(stack.copy());
-        }
-        if (!privateLedger.commitToEndpoint(storageEndpoint(), player)) return false;
-        if (startMenuOperation(player, materials)) return true;
-        privateLedger.refundCommittedToEndpoint(storageEndpoint(), player);
-        return false;
     }
 
     @Override public boolean startPreparedOperation(@Nonnull ServerPlayer player,

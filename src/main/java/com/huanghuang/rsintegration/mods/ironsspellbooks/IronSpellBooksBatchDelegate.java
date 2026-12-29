@@ -117,17 +117,14 @@ public final class IronSpellBooksBatchDelegate extends MenuMachineBatchDelegate 
         if (created == null || !ARCANE_ANVIL_MENU_CLASS.equals(created.getClass().getName())) {
             return fail("machine created an unexpected menu type", ItemStack.EMPTY, materials);
         }
-        this.menu = created;
-        if (!machineSlotsEmpty(created)) {
-            return fail("machine inventory is occupied", ItemStack.EMPTY, materials);
-        }
         results.clear();
         int[] remaining = {materials.get(0).getCount(), materials.get(1).getCount()};
         for (int execution = 0; execution < executions; execution++) {
             if (!machineSlotsEmpty(created)) {
-                return fail("Arcane Anvil inventory did not reset between operations",
-                        ItemStack.EMPTY, materials);
+                menu = null;
+                return fail("machine inventory is occupied", ItemStack.EMPTY, materials);
             }
+            menu = created;
             for (int i = 0; i < 2; i++) {
                 int required = specs.get(i).count();
                 if (remaining[i] < required) {

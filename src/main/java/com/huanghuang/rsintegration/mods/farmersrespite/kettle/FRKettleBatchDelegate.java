@@ -92,20 +92,20 @@ public final class FRKettleBatchDelegate extends BufferedSlotMachineDelegate {
         this.player = player;
         resetTransientState();
         forceMachineChunk(myLevel, myPos, true);
-        if (!myLevel.hasChunkAt(myPos)) return false;
+        if (!myLevel.hasChunkAt(myPos)) return abortStart();
 
         BlockEntity be = myLevel.getBlockEntity(myPos);
         if (be == null || !isFRKettleBE(be)) {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.machine_not_found"));
-            return abortStart(null);
+            return abortStart();
         }
         if (!callBooleanMethod(be, "isHeated")) {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.youkaishomecoming.no_heat"));
-            return abortStart(null);
+            return abortStart();
         }
         ItemStackHandler inventory = getInventory(be);
         IFluidHandler fluidHandler = findFluidHandler(be);
-        if (inventory == null || inventory.getSlots() < 3 || fluidHandler == null) return abortStart(null);
+        if (inventory == null || inventory.getSlots() < 3 || fluidHandler == null) return abortStart();
 
         List<ItemStack> remaining = new ArrayList<>();
         for (ItemStack m : materials) if (m != null && !m.isEmpty()) remaining.add(m.copy());
@@ -121,7 +121,7 @@ public final class FRKettleBatchDelegate extends BufferedSlotMachineDelegate {
         for (Ingredient ing : recipe.getIngredients()) {
             if (ing.isEmpty()) continue;
             List<ItemStack> matched = takeMatchingMaterials(remaining, ing, 1);
-            if (countItems(matched) != 1) return abortStart(materials);
+            if (countItems(matched) != 1) return abortStart();
             solidMats.add(matched.get(0));
         }
         if (input != null) {
@@ -134,13 +134,13 @@ public final class FRKettleBatchDelegate extends BufferedSlotMachineDelegate {
         }
         remaining.removeIf(ItemStack::isEmpty);
         if (reqInputBottles > 0 || reqContainers > 0 || !remaining.isEmpty() || solidMats.size() > 2) {
-            return abortStart(materials);
+            return abortStart();
         }
-        for (int i = 0; i < 2; i++) if (!inventory.getStackInSlot(i).isEmpty()) return abortStart(materials);
+        for (int i = 0; i < 2; i++) if (!inventory.getStackInSlot(i).isEmpty()) return abortStart();
         if ((!containerMats.isEmpty() || !inputFluidMats.isEmpty())
                 && (inventory.getSlots() < 5 || !inventory.getStackInSlot(3).isEmpty()
                 || !inventory.getStackInSlot(4).isEmpty())) {
-            return abortStart(materials);
+            return abortStart();
         }
 
         FluidStack tankFluid = fluidHandler.getFluidInTank(0);
@@ -148,18 +148,18 @@ public final class FRKettleBatchDelegate extends BufferedSlotMachineDelegate {
         if (input != null) {
             if (!tankFluid.isEmpty()) {
                 CraftChatNotifier.sendError(player, Component.translatable("rsi.farmersrespite.kettle.native_input_requires_empty"));
-                return abortStart(materials);
+                return abortStart();
             }
         } else if (!recipeFluidIn.isEmpty()) {
             if (!tankFluid.isEmpty() && tankFluid.getFluid() != recipeFluidIn.getFluid()) {
                 CraftChatNotifier.sendError(player, Component.translatable("rsi.farmersrespite.kettle.wrong_fluid"));
-                return abortStart(materials);
+                return abortStart();
             }
             int missing = Math.max(0, recipeFluidIn.getAmount() - tankFluid.getAmount());
             if (missing > 0) {
                 fluidToFill = new FluidStack(recipeFluidIn.getFluid(), missing);
                 if (fluidHandler.fill(fluidToFill.copy(), IFluidHandler.FluidAction.SIMULATE) < missing) {
-                    return abortStart(materials);
+                    return abortStart();
                 }
             }
         }
@@ -167,7 +167,7 @@ public final class FRKettleBatchDelegate extends BufferedSlotMachineDelegate {
         if (!fluidToFill.isEmpty()) {
             if (MachineWaterSupply.fill(materialAccess(), "farmersrespite_kettle", fluidHandler,
                     fluidToFill.getAmount(), storageEndpoint(), player) < fluidToFill.getAmount()) {
-                return abortStart(materials);
+                return abortStart();
             }
             machineMutated = true;
         }
@@ -175,7 +175,7 @@ public final class FRKettleBatchDelegate extends BufferedSlotMachineDelegate {
         if (input != null) {
             for (ItemStack s : solidMats) pendingNativeSolidMats.add(s.copy());
             ItemStack bottledInput = mergeStacks(inputFluidMats);
-            if (bottledInput.isEmpty() || bottledInput.getCount() != input.drink().getCount()) return abortStart(materials);
+            if (bottledInput.isEmpty() || bottledInput.getCount() != input.drink().getCount()) return abortStart();
             inventory.setStackInSlot(3, bottledInput);
             deferredOutputContainers = mergeStacks(containerMats);
             nativeInputRefund = bottledInput.copy();
@@ -196,10 +196,8 @@ public final class FRKettleBatchDelegate extends BufferedSlotMachineDelegate {
         return true;
     }
 
-    private boolean abortStart(@Nullable List<ItemStack> materials) {
-        if (materials != null && !usingSharedLedger) {
-            for (ItemStack mat : materials) if (!mat.isEmpty()) refundToStorageOrPlayer(mat);
-        }
+    // 尚未投放的材料由私有账本或共享执行链统一退回，这里只释放区块票据。
+    private boolean abortStart() {
         forceMachineChunk(myLevel, myPos, false);
         return false;
     }

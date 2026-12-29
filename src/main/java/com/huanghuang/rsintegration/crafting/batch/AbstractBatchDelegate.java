@@ -70,7 +70,7 @@ public abstract class AbstractBatchDelegate implements IBatchDelegate, MachineOp
         return materialAccess.refund(player, endpoint, stack).remainder().orElse(stack);
     }
 
-    /** 私有账本只领取已分配材料；启动失败时按原有归属模式退料，异常不推测物理投放结果。 */
+    /** 私有账本只领取已分配材料。启动器明确拒绝前须撤回投放，不自行退款；异常时不猜测实物归属。 */
     protected final boolean startPrivateMaterialOperation(ServerPlayer player, @Nullable List<IngredientSpec> specs,
             @Nullable ResourceKey<Level> dimension, @Nullable BlockPos pos,
             BiPredicate<ServerPlayer, List<ItemStack>> starter, boolean retainLedger) {
@@ -85,22 +85,20 @@ public abstract class AbstractBatchDelegate implements IBatchDelegate, MachineOp
                 ItemStack reserved = privateLedger.usesTaskAccount()
                         ? privateLedger.reserveAssigned(spec.ingredient(), spec.count(), player, endpoint)
                         : privateLedger.reserve(spec.ingredient(), spec.count(), endpoint, player, dimension, pos);
-                if (reserved.isEmpty()) return false;
+                if (reserved.isEmpty()) {
+                    privateLedger.cancelUncommittedReservations();
+                    return false;
+                }
                 materials.add(reserved.copy());
             }
             if (!privateLedger.commitToEndpoint(endpoint, player)) return false;
             this.usingSharedLedger = false;
-            if (starter.test(player, materials)) {
+            if (privateLedger.committedMatchesSlots(materials) && starter.test(player, materials)) {
                 if (retainLedger) ledger = privateLedger;
                 return true;
             }
-            if (retainLedger) {
-                privateLedger.refundCommittedToEndpoint(endpoint, player);
-            } else {
-                for (ItemStack mat : materials) {
-                    if (!mat.isEmpty()) refundMaterial(player, mat);
-                }
-            }
+            // 预留返回的单个代表栈可能合并了多种材料，只能按实际扣料明细原路退回。
+            privateLedger.refundCommittedToEndpoint(endpoint, player);
             return false;
         }
     }

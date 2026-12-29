@@ -76,11 +76,15 @@ public final class ApotheosisGemCuttingBatchDelegate extends MenuMachineBatchDel
         if (menuInputs == null) return false;
         AbstractContainerMenu created = createMenu(player);
         if (!(created instanceof GemCuttingMenu cutting)) return false;
-        this.menu = cutting;
-        for (int i = 0; i < 4; i++) if (cutting.getSlot(i).hasItem()) return failStart();
-
         results.clear();
         for (int execution = 0; execution < preparedExecutions(); execution++) {
+            for (int i = 0; i < 4; i++) {
+                if (cutting.getSlot(i).hasItem()) {
+                    menu = null;
+                    return failStart();
+                }
+            }
+            menu = cutting;
             cutting.getSlot(0).set(menuInputs.gem().copy());
             cutting.getSlot(1).set(menuInputs.dust().copy());
             cutting.getSlot(2).set(menuInputs.gem().copy());

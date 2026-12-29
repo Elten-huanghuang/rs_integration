@@ -18,6 +18,12 @@ import com.huanghuang.rsintegration.mods.ironsspellbooks.IronSpellBooksBatchDele
 import com.huanghuang.rsintegration.mods.isscsw.IssCswSpellForgeBatchDelegate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.MenuProvider;
+import net.minecraft.world.SimpleContainer;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
@@ -27,6 +33,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiPredicate;
@@ -125,6 +132,90 @@ class PrivateMachineLedgerTest extends BootstrapTest {
                 () -> fixture.start((p, materials) -> { throw failure; })));
         verify(fixture.account, times(2)).take(any(), anyInt());
         verify(fixture.account, never()).add(any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void mixedVariantsCannotEnterOnePhysicalSlotAndEachIsReturned(boolean worldDrop) {
+        var f = new Fixture(worldDrop);
+        var stock = new LinkedHashMap<StackKey, Long>();
+        stock.put(StackKey.plain(Items.OAK_PLANKS), 1L);
+        stock.put(StackKey.plain(Items.BIRCH_PLANKS), 1L);
+        when(f.account.heldMaterials()).thenReturn(stock);
+        var specs = List.of(new IngredientSpec(Ingredient.of(Items.OAK_PLANKS, Items.BIRCH_PLANKS), 2));
+        assertFalse(f.start(specs, (p, materials) -> fail("不能将两种木板作为两块橡木木板交付")));
+        var returned = ArgumentCaptor.forClass(ItemStack.class);
+        verify(f.account, times(2)).add(returned.capture());
+        assertEquals(List.of(Items.OAK_PLANKS, Items.BIRCH_PLANKS),
+                returned.getAllValues().stream().map(ItemStack::getItem).toList());
+        assertTrue(returned.getAllValues().stream().allMatch(stack -> stack.getCount() == 1));
+    }
+
+    @Test void privateMenuCannotTurnDifferentTagsIntoOneStack() {
+        var f = new Fixture(false);
+        var named = new ItemStack(Items.IRON_INGOT);
+        named.getOrCreateTag().putString("batch", "A");
+        var stock = new LinkedHashMap<StackKey, Long>();
+        stock.put(StackKey.of(named, true), 1L);
+        stock.put(StackKey.plain(Items.IRON_INGOT), 2L);
+        stock.put(StackKey.plain(Items.GOLD_INGOT), 2L);
+        when(f.account.heldMaterials()).thenReturn(stock);
+        ProbeMenu menu = new ProbeMenu(f, true);
+        assertFalse(menu.startSingleOperation(f.player));
+        assertTrue(menu.outputSource().collectFinal(f.player).stacks().isEmpty());
+        var returned = ArgumentCaptor.forClass(ItemStack.class);
+        verify(f.account, times(3)).add(returned.capture());
+        assertTrue(ItemStack.matches(named, returned.getAllValues().get(0)));
+        assertTrue(ItemStack.matches(new ItemStack(Items.IRON_INGOT, 2), returned.getAllValues().get(1)));
+        assertTrue(ItemStack.matches(new ItemStack(Items.GOLD_INGOT, 2), returned.getAllValues().get(2)));
+    }
+
+    @Test void menuExceptionBeforeCommitReleasesEarlierReservationImmediately() {
+        Fixture f = new Fixture(false);
+        var failure = new IllegalStateException("第二个槽位读取失败");
+        when(f.account.heldMaterials()).thenReturn(f.stock).thenThrow(failure);
+        ProbeMenu menu = new ProbeMenu(f, true);
+        assertSame(failure, assertThrows(IllegalStateException.class,
+                () -> menu.startSingleOperation(f.player)));
+        var returned = ArgumentCaptor.forClass(ItemStack.class);
+        verify(f.account).add(returned.capture());
+        assertTrue(ItemStack.matches(new ItemStack(Items.IRON_INGOT, 3), returned.getValue()));
+        menu.cleanup(f.player);
+        verify(f.account).add(any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1})
+    void occupiedMenuDoesNotLoseExistingInputOrOutputOnRejection(int occupied) {
+        var env = mockEnv();
+        var contents = new SimpleContainer(2);
+        var existing = new ItemStack(Items.DIAMOND, 5);
+        existing.getOrCreateTag().putString("owner", "other");
+        contents.setItem(occupied, existing.copy());
+        var nativeMenu = mock(AbstractContainerMenu.class);
+        for (int i = 0; i < 2; i++) when(nativeMenu.getSlot(i)).thenReturn(new Slot(contents, i, 0, 0));
+        var state = mock(BlockState.class);
+        var provider = mock(MenuProvider.class);
+        when(state.getBlock()).thenReturn(Blocks.CRAFTING_TABLE);
+        when(env.level().hasChunkAt(BlockPos.ZERO)).thenReturn(true);
+        when(env.level().getBlockState(BlockPos.ZERO)).thenReturn(state);
+        when(state.getMenuProvider(env.level(), BlockPos.ZERO)).thenReturn(provider);
+        when(provider.createMenu(-1, env.inventory(), env.player())).thenReturn(nativeMenu);
+        var delegate = new ReflectiveMenuBatchDelegate("unused", nativeMenu.getClass().getName(),
+                "minecraft:crafting_table", 1, 1, false) {
+            @Override List<IngredientSpec> recipeSlots() {
+                return List.of(new IngredientSpec(Ingredient.of(Items.IRON_INGOT), 1));
+            }
+        };
+        delegate.level = env.level();
+        delegate.pos = BlockPos.ZERO;
+        try (var ledger = new ExtractionLedger(null)) {
+            assertFalse(delegate.startPreparedOperation(env.player(), List.of(new ItemStack(Items.IRON_INGOT)), ledger));
+            delegate.cleanup(env.player());
+            verify(provider).createMenu(-1, env.inventory(), env.player());
+            assertTrue(ItemStack.matches(existing, contents.getItem(occupied)));
+            assertTrue(contents.getItem(1 - occupied).isEmpty());
+        }
     }
 
     @Test void recoverablePrivateLedgerUsesActualCommittedFragmentsOnRejection() {
@@ -260,6 +351,10 @@ class PrivateMachineLedgerTest extends BootstrapTest {
         }
 
         boolean start(BiPredicate<ServerPlayer, List<ItemStack>> starter) {
+            return start(specs, starter);
+        }
+
+        boolean start(List<IngredientSpec> specs, BiPredicate<ServerPlayer, List<ItemStack>> starter) {
             return delegate instanceof WorldDropRitualDelegate ritual
                     ? ritual.runSingleWithPrivateLedger(player, specs, starter)
                     : ((BufferedSlotMachineDelegate) delegate).runSingleWithPrivateLedger(player, specs, starter);
