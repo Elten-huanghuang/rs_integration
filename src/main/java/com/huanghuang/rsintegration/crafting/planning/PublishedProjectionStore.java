@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.planning;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
+import com.huanghuang.rsintegration.crafting.planning.model.PlanningThreadContext;
 
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
@@ -39,9 +40,14 @@ public final class PublishedProjectionStore {
 
     @Nullable
     static RecipeProducerIndex publishedProducerIndex(ImmutableRecipeGraph graph) {
+        return publishedProducerIndex(graph, PlanningThreadContext::throwIfCancelled);
+    }
+
+    @Nullable
+    static RecipeProducerIndex publishedProducerIndex(ImmutableRecipeGraph graph, Runnable budgetCheck) {
         CompiledIndexes indexes = compiledIndexes;
         GraphIndexes found = indexes == null ? null : indexes.forGraph(graph);
-        return found == null ? null : found.producers();
+        return found == null ? null : found.producers(budgetCheck);
     }
 
     /** 分片采集构造时只取就绪索引，不能同步展开整个派生图。 */
@@ -54,16 +60,21 @@ public final class PublishedProjectionStore {
 
     @Nullable
     static List<RecipeNode> publishedProducers(ImmutableRecipeGraph graph, ResourceLocation itemId) {
+        return publishedProducers(graph, itemId, PlanningThreadContext::throwIfCancelled);
+    }
+
+    @Nullable
+    static List<RecipeNode> publishedProducers(ImmutableRecipeGraph graph, ResourceLocation itemId, Runnable budgetCheck) {
         CompiledIndexes indexes = compiledIndexes;
         GraphIndexes graphIndexes = indexes == null ? null : indexes.forGraph(graph);
-        return graphIndexes == null ? null : graphIndexes.producers().producers(itemId);
+        return graphIndexes == null ? null : graphIndexes.producers(budgetCheck).producers(itemId);
     }
 
     @Nullable
     static List<MaterialRef> publishedRecipeOutputs(ImmutableRecipeGraph graph, ResourceLocation recipeId) {
         CompiledIndexes indexes = compiledIndexes;
         GraphIndexes graphIndexes = indexes == null ? null : indexes.forGraph(graph);
-        return graphIndexes == null ? null : graphIndexes.producers().outputs(graph, recipeId);
+        return graphIndexes == null ? null : graphIndexes.producers(PlanningThreadContext::throwIfCancelled).outputs(graph, recipeId);
     }
 
     @Nullable
@@ -104,11 +115,12 @@ public final class PublishedProjectionStore {
 
         Map<ResourceLocation, List<MaterialRef>> outputs() { return outputs; }
 
-        RecipeProducerIndex producers() {
+        RecipeProducerIndex producers(Runnable budgetCheck) {
             RecipeProducerIndex ready = producers;
             if (ready != null) return ready;
-            // 构建会经过协作式暂停点，锁内只发布完整结果，取消时不留下半成品。
-            RecipeProducerIndex built = RecipeProducerIndex.build(graph);
+            // 派生图的冷索引必须遵守正在规划的调用方期限/工作预算；超限或取消不发布半成品。
+            RecipeProducerIndex built = RecipeProducerIndex.build(graph, budgetCheck);
+            budgetCheck.run();
             synchronized (this) {
                 if (producers == null) producers = built;
                 return producers;

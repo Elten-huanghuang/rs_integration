@@ -2,6 +2,10 @@ package com.huanghuang.rsintegration.crafting.planning;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
 
 import com.huanghuang.rsintegration.crafting.model.StackKey;
+import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnosticCode;
+import com.huanghuang.rsintegration.crafting.plan.PlanOutcome;
+import com.huanghuang.rsintegration.crafting.service.CraftPlanDecisionRules;
+import com.huanghuang.rsintegration.crafting.service.CraftPlanOutcomeResolver;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
@@ -13,6 +17,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -46,6 +51,34 @@ class PureSupplyRoutedPlanningTest extends BootstrapTest {
         var stocked = routed(graph, Map.of(new StackKey(Items.IRON_INGOT, null), 1L), Map.of());
         assertNull(stocked.coverage().noSupply());
         assertTrue(stocked.plan().feasible());
+    }
+
+    @Test
+    void previewOfWideSuppliedBranchAndOneImpossibleRawPortPublishesProvenMissingNotBudgetLimit() {
+        var root = recipe("root", TARGET, demand(INTERMEDIATE), demand(RAW));
+        var alternatives = new ArrayList<RecipeNode>();
+        for (int i = 0; i < 384; i++) {
+            alternatives.add(recipe("unseeded_" + i, INTERMEDIATE, demand(material("test:absent_input_" + i))));
+        }
+        alternatives.add(GOOD);
+        var graph = new ImmutableRecipeGraph(Map.of(TARGET, List.of(root), INTERMEDIATE, alternatives));
+        var stock = Map.of(new StackKey(Items.GOLD_INGOT, null), 1L);
+        var preview = routed(graph, stock, Map.of());
+        var pure = preview.plan();
+        assertEquals(PureRecipePlanner.Status.UNRESOLVABLE, pure.status(), pure::toString);
+        assertEquals(PureRecipePlanner.FailureReason.MISSING_INPUTS, pure.failureReason());
+        assertEquals(List.of(demand(RAW)), pure.missing());
+        assertNotNull(pure.previewTrace());
+        assertEquals(CraftPlanDecisionRules.FrozenPlanAssessment.PROVEN_INFEASIBLE,
+                CraftPlanDecisionRules.assessFrozenPlan(preview.snapshot(), preview.forcedRecipesProjected(),
+                        preview.inspection(), pure));
+        var outcome = CraftPlanOutcomeResolver.resolve(false, false, false, false, false, false,
+                false, false, !pure.missing().isEmpty(), false);
+        assertEquals(PlanOutcome.MISSING_INPUTS, outcome.outcome());
+        assertEquals(IntegrationDiagnosticCode.MISSING_MATERIALS, outcome.diagnostic());
+        var restocked = routed(graph, Map.of(new StackKey(Items.GOLD_INGOT, null), 1L,
+                new StackKey(Items.IRON_INGOT, null), 1L), Map.of());
+        assertTrue(restocked.plan().feasible(), restocked.plan()::toString);
     }
 
     @Test

@@ -19,6 +19,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /** 在本次纯图及其完整初始库存中证明必经依赖无供给或总量不足。 */
 public final class PureSupplyProof {
@@ -55,6 +56,49 @@ public final class PureSupplyProof {
             // 超出局部探测额度时，保留原来的搜索与状态判定。
         }
         return null;
+    }
+
+    /**
+     * 聚合之前只查直接、单材料的可疑缺口。扩展源可能直接提供该物品时不作证明；
+     * 未确认的转换或其他根的返还也不能被当作没有供给。
+     */
+    @Nullable
+    static IngredientRef findEarlyMissingRoot(ImmutableRecipeGraph graph, Map<MaterialRef, Long> stock,
+            List<IngredientRef> roots, int work, Runnable check, Predicate<IngredientRef> mayHaveExtension) {
+        if (roots.isEmpty()) return null;
+        var proof = new RootProof(graph, stock, work, check);
+        try {
+            for (var root : roots) {
+                proof.tick();
+                if (root.transition() != null || root.slotBinding() != null || root.patternBoundary() != null) return null;
+            }
+            for (var root : roots) {
+                proof.tick();
+                if (root.role() != DemandRole.CONSUMED || root.alternatives().size() != 1) continue;
+                MaterialRef wanted = root.alternatives().get(0);
+                if (wanted.runtimeNbt() || wanted.constrainedNbt() || stock.getOrDefault(wanted, 0L) >= root.count()
+                        || !graph.recipesByOutput().getOrDefault(wanted, List.of()).isEmpty()
+                        || !graph.coProductsByItem().getOrDefault(wanted.resourceId(), Set.of()).isEmpty()
+                        || mayHaveExtension.test(root)) continue;
+                // 这里只是常量时间提示；仍需完整核对变体、库存、联产与输入转换。
+                if (proof.directUnproducible(root, true)) return root;
+            }
+        } catch (Limit ignored) {
+            // 浅检耗尽不是缺料证明。
+        }
+        return null;
+    }
+
+    /** 单位数守恒证书：不足则无需建立反向生产者索引或逐个展开宽族生产路线。 */
+    @Nullable
+    static IngredientRef findUnitCountShortage(ImmutableRecipeGraph graph, Map<MaterialRef, Long> stock,
+            IngredientRef root, int work, Runnable check) {
+        var proof = new RootProof(graph, stock, work, check);
+        try {
+            return PureQuantitySupplyProof.findUnitCountShortage(graph, stock, root, proof::tick);
+        } catch (Limit ignored) {
+            return null;
+        }
     }
 
     /** 首次分支失败后，用初始库存尝试证明整单数量不足，成功请求无需承担证明成本。 */
@@ -114,6 +158,7 @@ public final class PureSupplyProof {
         private final Set<RecipeNode> possible = Collections.newSetFromMap(new IdentityHashMap<>());
         private RecipeProducerIndex producers;
         private boolean transitionsIndexed;
+        private boolean earlyOutputScanUsed;
         private Map<ResourceLocation, Set<MaterialRef>> replaceTransitions;
         private Set<ResourceLocation> wearTransitions;
         private boolean hasUnknownTransition;
@@ -374,6 +419,10 @@ public final class PureSupplyProof {
 
         /** 不构建全图生产者索引，快速判定单根是否既缺库存又无任何主产物/副产物/转换余物可产出。 */
         private boolean directUnproducible(IngredientRef demand) {
+            return directUnproducible(demand, false);
+        }
+
+        private boolean directUnproducible(IngredientRef demand, boolean avoidIndexBuild) {
             tick();
             if (hasStock(demand)) return false;
             for (int i = 0; i < demand.alternatives().size(); i++) {
@@ -385,19 +434,48 @@ public final class PureSupplyProof {
                     tick();
                     if (coProduct.kind() == wanted.kind()) return false;
                 }
-                for (var output : PlanningLookupCache.outputVariants(graph, wanted.resourceId(), this::tick)) {
-                    tick();
-                    if (output.kind() != wanted.kind()) continue;
-                    for (var recipe : graph.recipesByOutput().getOrDefault(output, List.of())) {
-                        tick();
-                        boolean dynamic = recipe.dynamicIdentityTargetable() || recipe.outputNbtCopy() != null
-                                || recipe.output().runtimeNbt() || recipe.output().constrainedNbt()
-                                || "smithing".equals(recipe.modTypeId());
-                        if (dynamic || possibleSupply(output, wanted, mode)) return false;
+                if (!graph.hasTaggedOutputs()) {
+                    // 全部产物键均为稳定的无标签身份，同种资源只有一个匹配桶；不为一个缺料物品构建全图索引。
+                    var plain = wanted.nbt().isEmpty() && !wanted.runtimeNbt() && !wanted.constrainedNbt()
+                            ? wanted : new MaterialRef(wanted.kind(), wanted.resourceId(), "", false, false);
+                    if (mayProducePrimary(plain, wanted, mode)) return false;
+                } else {
+                    var published = PublishedProjectionStore.publishedOutputVariants(graph.outputKeySource(), wanted.resourceId());
+                    if (published != null) {
+                        for (var output : published) {
+                            tick();
+                            if (mayProducePrimary(output, wanted, mode)) return false;
+                        }
+                    } else if (avoidIndexBuild) {
+                        // 未发布的带标签图只允许一次有界顺扫；绝不按多个可疑根反复扫全图。
+                        if (earlyOutputScanUsed) return false;
+                        earlyOutputScanUsed = true;
+                        for (var output : graph.recipesByOutput().keySet()) {
+                            tick();
+                            if (output.resourceId().equals(wanted.resourceId())
+                                    && mayProducePrimary(output, wanted, mode)) return false;
+                        }
+                    } else {
+                        for (var output : PlanningLookupCache.outputVariants(graph, wanted.resourceId(), this::tick)) {
+                            tick();
+                            if (mayProducePrimary(output, wanted, mode)) return false;
+                        }
                     }
                 }
             }
             return true;
+        }
+
+        private boolean mayProducePrimary(MaterialRef output, MaterialRef wanted, NbtMatchMode mode) {
+            if (output.kind() != wanted.kind()) return false;
+            for (var recipe : graph.recipesByOutput().getOrDefault(output, List.of())) {
+                tick();
+                boolean dynamic = recipe.dynamicIdentityTargetable() || recipe.outputNbtCopy() != null
+                        || recipe.output().runtimeNbt() || recipe.output().constrainedNbt()
+                        || "smithing".equals(recipe.modTypeId());
+                if (dynamic || possibleSupply(output, wanted, mode)) return true;
+            }
+            return false;
         }
 
         @Nullable

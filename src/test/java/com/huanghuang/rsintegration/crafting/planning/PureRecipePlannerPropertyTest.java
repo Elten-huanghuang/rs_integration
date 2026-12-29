@@ -30,6 +30,7 @@ class PureRecipePlannerPropertyTest {
         var materials = List.of(material("cycle_a"), material("cycle_b"),
                 material("cycle_c"), material("cycle_d"));
         int certificates = 0;
+        int unitCertificates = 0;
         for (int caseIndex = 0; caseIndex < CASES; caseIndex++) {
             Map<MaterialRef, List<RecipeNode>> indexed = new LinkedHashMap<>();
             for (int index = 0; index < materials.size(); index++) {
@@ -81,6 +82,12 @@ class PureRecipePlannerPropertyTest {
             for (long count = 2; count <= 7; count++) {
                 for (var alternatives : List.of(List.of(materials.get(0)), materials.subList(1, 3))) {
                     var root = new IngredientRef(alternatives, count);
+                    var unitMissing = PureSupplyProof.findUnitCountShortage(graph, supply, root, 10000, () -> {});
+                    if (unitMissing != null) {
+                        unitCertificates++;
+                        assertTrue(consume(reachable, root).isEmpty(),
+                                "unit case=" + caseIndex + " stock=" + initial + " root=" + root);
+                    }
                     var missing = PureSupplyProof.findQuantityShortage(
                             graph, supply, List.of(root), 10000, () -> {});
                     if (missing == null) continue;
@@ -91,6 +98,7 @@ class PureRecipePlannerPropertyTest {
             }
         }
         assertTrue(certificates > CASES, "必须实际验证数量不足证书，避免全部回退而空过测试");
+        assertTrue(unitCertificates > CASES, "单位证书必须实际证明数百个独立穷举案例");
     }
 
     @Test
