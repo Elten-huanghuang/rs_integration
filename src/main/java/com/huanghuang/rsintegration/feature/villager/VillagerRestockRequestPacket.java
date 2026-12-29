@@ -10,7 +10,6 @@ import net.minecraft.world.inventory.MerchantMenu;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.trading.MerchantOffer;
-import net.minecraftforge.network.NetworkEvent;
 import net.minecraftforge.network.PacketDistributor;
 
 import java.util.ArrayList;
@@ -24,13 +23,7 @@ public record VillagerRestockRequestPacket(int offerIndex) {
 
     public static void encode(VillagerRestockRequestPacket p, FriendlyByteBuf b) { b.writeVarInt(p.offerIndex); }
     public static VillagerRestockRequestPacket decode(FriendlyByteBuf b) { return new VillagerRestockRequestPacket(b.readVarInt()); }
-    public static void handle(VillagerRestockRequestPacket p, Supplier<NetworkEvent.Context> cs) {
-        NetworkEvent.Context c=cs.get(); c.enqueueWork(() -> run(c.getSender(), p.offerIndex)); c.setPacketHandled(true);
-    }
-
-    static void runFor(ServerPlayer player, int index) { run(player, index); }
-
-    private static void run(ServerPlayer player, int index) {
+    static void runFor(ServerPlayer player, int index) {
         if (player == null || !(player.containerMenu instanceof MerchantMenu menu)
                 || index < 0 || index >= menu.getOffers().size()) {
             send(player, new VillagerRestockResultPacket(VillagerRestockResultPacket.Status.INVALID, 0, 0, List.of()));

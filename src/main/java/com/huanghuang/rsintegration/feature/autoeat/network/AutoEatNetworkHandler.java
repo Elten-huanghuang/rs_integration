@@ -1,4 +1,6 @@
 package com.huanghuang.rsintegration.feature.autoeat.network;
+
+import com.huanghuang.rsintegration.network.packet.PacketRegistrar;
 import com.huanghuang.rsintegration.feature.autoeat.model.AutoEatSyncPacket;
 
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
@@ -20,7 +22,7 @@ public final class AutoEatNetworkHandler {
                 AutoEatPacket::encode, AutoEatPacket::decode, AutoEatPacket::handle,
                 Optional.of(NetworkDirection.PLAY_TO_SERVER));
         ch.registerMessage(NetworkPacketIds.AUTO_EAT_SYNC, AutoEatSyncPacket.class,
-                AutoEatSyncPacket::encode, AutoEatSyncPacket::decode, AutoEatSyncPacket::handle,
+                AutoEatSyncPacket::encode, AutoEatSyncPacket::decode, PacketRegistrar::handleS2C,
                 Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         ch.registerMessage(NetworkPacketIds.AUTO_EAT_BLACKLIST_UPDATE, UpdateBlacklistPacket.class,
                 UpdateBlacklistPacket::encode, UpdateBlacklistPacket::decode, UpdateBlacklistPacket::handle,
@@ -29,7 +31,7 @@ public final class AutoEatNetworkHandler {
                 RequestBlacklistPacket::encode, RequestBlacklistPacket::decode, RequestBlacklistPacket::handle,
                 Optional.of(NetworkDirection.PLAY_TO_SERVER));
         ch.registerMessage(NetworkPacketIds.AUTO_EAT_BLACKLIST_SYNC, BlacklistSyncPacket.class,
-                BlacklistSyncPacket::encode, BlacklistSyncPacket::decode, BlacklistSyncPacket::handle,
+                BlacklistSyncPacket::encode, BlacklistSyncPacket::decode, PacketRegistrar::handleS2C,
                 Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         ch.registerMessage(NetworkPacketIds.AUTO_EAT_PREFERENCES_UPDATE,
                 UpdateAutoEatPreferencesPacket.class,

@@ -7,17 +7,12 @@ import net.minecraft.network.FriendlyByteBuf;
 import io.netty.buffer.Unpooled;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.fml.DistExecutor;
-import net.minecraftforge.network.NetworkEvent;
 import net.minecraftforge.network.PacketDistributor;
 import io.netty.handler.codec.DecoderException;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import java.util.function.Supplier;
-import com.huanghuang.rsintegration.network.packet.ClientPacketBridge;
 
 /**
  * 服务端→客户端增量批量更新。单包携带多条增量（对应 RS 原生
@@ -213,11 +208,4 @@ public final class RSSidePanelDeltaPacket {
     }
 
     @SuppressWarnings("resource")
-    public static void handle(RSSidePanelDeltaPacket packet,
-                       Supplier<NetworkEvent.Context> contextSupplier) {
-        NetworkEvent.Context context = contextSupplier.get();
-        context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(
-                Dist.CLIENT, () -> () -> ClientPacketBridge.dispatch(packet)));
-        context.setPacketHandled(true);
-    }
 }

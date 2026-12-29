@@ -3,13 +3,8 @@ package com.huanghuang.rsintegration.network.machine;
 import com.huanghuang.rsintegration.network.binding.BindingSyncCodec;
 import com.huanghuang.rsintegration.network.binding.model.BindingInfo;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.fml.DistExecutor;
-import net.minecraftforge.network.NetworkEvent;
 
 import java.util.List;
-import java.util.function.Supplier;
-import com.huanghuang.rsintegration.network.packet.ClientPacketBridge;
 
 /**
  * Server → Client: pushes updated machine bindings after bind/unbind.
@@ -46,12 +41,6 @@ public final class RSBindingSyncPacket {
         return new RSBindingSyncPacket(
                 payload.bindings(), payload.generation(),
                 payload.chunkIndex(), payload.totalChunks());
-    }
-
-    public static void handle(RSBindingSyncPacket packet, Supplier<NetworkEvent.Context> ctx) {
-        ctx.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(
-                Dist.CLIENT, () -> () -> ClientPacketBridge.dispatch(packet)));
-        ctx.get().setPacketHandled(true);
     }
 
     public List<BindingInfo> bindings() { return bindings; }    public int chunkIndex() { return chunkIndex; }    public int totalChunks() { return totalChunks; }    public long generation() { return generation; }}

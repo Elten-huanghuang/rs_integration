@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.network.machine;
 
+import com.huanghuang.rsintegration.network.packet.PacketRegistrar;
+
 import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.machine.MachineInteractType;
 import com.huanghuang.rsintegration.machine.MachineStatus;
@@ -65,13 +67,13 @@ public final class MachineNetworkHandler {
         reg(channel, NetworkPacketIds.MACHINE_INSERT, MachineInsertPacket.class,
                 MachineInsertPacket::encode, MachineInsertPacket::decode, MachineInsertPacket::handle, NetworkDirection.PLAY_TO_SERVER);
         reg(channel, NetworkPacketIds.RS_BINDING_SYNC, RSBindingSyncPacket.class,
-                RSBindingSyncPacket::encode, RSBindingSyncPacket::decode, RSBindingSyncPacket::handle, NetworkDirection.PLAY_TO_CLIENT);
+                RSBindingSyncPacket::encode, RSBindingSyncPacket::decode, PacketRegistrar::handleS2C, NetworkDirection.PLAY_TO_CLIENT);
         reg(channel, NetworkPacketIds.UNBIND_MACHINE, UnbindMachinePacket.class,
                 UnbindMachinePacket::encode, UnbindMachinePacket::decode, UnbindMachinePacket::handle, NetworkDirection.PLAY_TO_SERVER);
         reg(channel, NetworkPacketIds.MACHINE_FAVORITE_TOGGLE, MachineFavoriteTogglePacket.class,
                 MachineFavoriteTogglePacket::encode, MachineFavoriteTogglePacket::decode, MachineFavoriteTogglePacket::handle, NetworkDirection.PLAY_TO_SERVER);
         reg(channel, NetworkPacketIds.MACHINE_FAVORITES_SYNC, MachineFavoritesSyncPacket.class,
-                MachineFavoritesSyncPacket::encode, MachineFavoritesSyncPacket::decode, MachineFavoritesSyncPacket::handle, NetworkDirection.PLAY_TO_CLIENT);
+                MachineFavoritesSyncPacket::encode, MachineFavoritesSyncPacket::decode, PacketRegistrar::handleS2C, NetworkDirection.PLAY_TO_CLIENT);
         reg(channel, NetworkPacketIds.MACHINE_AUTOMATION_BLOCK_TOGGLE, MachineAutomationBlockTogglePacket.class,
                 MachineAutomationBlockTogglePacket::encode, MachineAutomationBlockTogglePacket::decode, MachineAutomationBlockTogglePacket::handle, NetworkDirection.PLAY_TO_SERVER);
         reg(channel, NetworkPacketIds.MACHINE_AUTOMATION_BLOCK_BATCH, MachineAutomationBlockBatchPacket.class,

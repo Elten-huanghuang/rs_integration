@@ -2,11 +2,8 @@ package com.huanghuang.rsintegration.mods.distantworlds;
 
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.network.NetworkEvent;
 import net.minecraftforge.fml.DistExecutor;
 
-import java.util.function.Supplier;
-import com.huanghuang.rsintegration.network.packet.ClientPacketBridge;
 
 public final class LithumAltarStatusPacket {
     private final LithumAltarStatusSnapshot snapshot;
@@ -40,9 +37,4 @@ public final class LithumAltarStatusPacket {
      */
     public LithumAltarStatusSnapshot snapshot() { return snapshot; }
 
-    public static void handle(LithumAltarStatusPacket packet, Supplier<NetworkEvent.Context> ctx) {
-        ctx.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(
-                Dist.CLIENT, () -> () -> ClientPacketBridge.dispatch(packet)));
-        ctx.get().setPacketHandled(true);
-    }
 }

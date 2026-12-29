@@ -3,15 +3,10 @@ package com.huanghuang.rsintegration.feature.sidepanel;
 import io.netty.handler.codec.DecoderException;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.item.ItemStack;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.fml.DistExecutor;
-import net.minecraftforge.network.NetworkEvent;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import java.util.function.Supplier;
-import com.huanghuang.rsintegration.network.packet.ClientPacketBridge;
 
 public final class RSSidePanelSyncPacket {
 
@@ -173,11 +168,4 @@ public final class RSSidePanelSyncPacket {
 
     public boolean isChunked() { return totalChunks == 0 || totalChunks > 1; }
     @SuppressWarnings("resource")
-    public static void handle(RSSidePanelSyncPacket packet,
-                       Supplier<NetworkEvent.Context> contextSupplier) {
-        NetworkEvent.Context context = contextSupplier.get();
-        context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(
-                Dist.CLIENT, () -> () -> ClientPacketBridge.dispatch(packet)));
-        context.setPacketHandled(true);
-    }
 }

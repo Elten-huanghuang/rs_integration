@@ -7,10 +7,8 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.inventory.EnchantmentMenu;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraftforge.network.NetworkEvent;
 import net.minecraftforge.network.PacketDistributor;
 
-import java.util.function.Supplier;
 
 /** Client request to refill the open enchanting table's lapis slot from RS. */
 public final class EnchantingRestockRequestPacket {
@@ -20,16 +18,7 @@ public final class EnchantingRestockRequestPacket {
         return new EnchantingRestockRequestPacket();
     }
 
-    public static void handle(EnchantingRestockRequestPacket packet,
-                              Supplier<NetworkEvent.Context> contextSupplier) {
-        NetworkEvent.Context context = contextSupplier.get();
-        context.enqueueWork(() -> run(context.getSender()));
-        context.setPacketHandled(true);
-    }
-
-    static void runFor(ServerPlayer player) { run(player); }
-
-    private static void run(ServerPlayer player) {
+    static void runFor(ServerPlayer player) {
         if (player == null || !(player.containerMenu instanceof EnchantmentMenu menu)) {
             send(player, new EnchantingRestockResultPacket(
                     EnchantingRestockResultPacket.Status.INVALID, 0, 0));

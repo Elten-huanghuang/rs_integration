@@ -6,16 +6,11 @@ import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.fml.DistExecutor;
-import net.minecraftforge.network.NetworkEvent;
 import net.minecraftforge.network.PacketDistributor;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.Supplier;
-import com.huanghuang.rsintegration.network.packet.ClientPacketBridge;
 
 /** 服务端下发的点餐列表。 */
 public final class FoodOrderListPacket {
@@ -140,13 +135,6 @@ public final class FoodOrderListPacket {
         int totalEntries = buffer.readVarInt();
         return new FoodOrderListPacket(epoch, entries, sources,
                 totalUneaten, totalOrderable, indexing, partial, offset, totalEntries);
-    }
-
-    public static void handle(FoodOrderListPacket packet,
-                              Supplier<NetworkEvent.Context> context) {
-        context.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> ClientPacketBridge.dispatch(packet)));
-        context.get().setPacketHandled(true);
     }
 
     private static String toJson(Component component) {

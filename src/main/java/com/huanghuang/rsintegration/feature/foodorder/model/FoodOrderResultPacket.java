@@ -3,13 +3,8 @@ package com.huanghuang.rsintegration.feature.foodorder.model;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.fml.DistExecutor;
-import net.minecraftforge.network.NetworkEvent;
 import net.minecraftforge.network.PacketDistributor;
 
-import java.util.function.Supplier;
-import com.huanghuang.rsintegration.network.packet.ClientPacketBridge;
 
 /** 下单状态机的结果提示。 */
 public final class FoodOrderResultPacket {
@@ -85,13 +80,6 @@ public final class FoodOrderResultPacket {
         String messageKey = buffer.readUtf(MAX_MESSAGE_KEY);
         String extra = buffer.readUtf(MAX_EXTRA);
         return new FoodOrderResultPacket(code, accepted, skipped, messageKey, extra);
-    }
-
-    public static void handle(FoodOrderResultPacket packet,
-                              Supplier<NetworkEvent.Context> context) {
-        context.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> ClientPacketBridge.dispatch(packet)));
-        context.get().setPacketHandled(true);
     }
 
     public int code() {

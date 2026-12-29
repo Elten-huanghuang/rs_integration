@@ -2,15 +2,10 @@ package com.huanghuang.rsintegration.feature.anvilmemory;
 
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.item.ItemStack;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.fml.DistExecutor;
-import net.minecraftforge.network.NetworkEvent;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.function.Supplier;
-import com.huanghuang.rsintegration.network.packet.ClientPacketBridge;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.network.PacketDistributor;
@@ -101,10 +96,4 @@ public record AnvilMemorySyncPacket(String adapterId, Status status, int invento
                 syncEntries(adapter.id(), AnvilMemoryData.getEntries(player, adapter.id())));
     }
 
-    public static void handle(AnvilMemorySyncPacket packet, Supplier<NetworkEvent.Context> contextSupplier) {
-        NetworkEvent.Context context = contextSupplier.get();
-        context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> ClientPacketBridge.dispatch(packet)));
-        context.setPacketHandled(true);
-    }
 }

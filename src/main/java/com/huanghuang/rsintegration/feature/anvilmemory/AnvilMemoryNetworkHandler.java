@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.feature.anvilmemory;
 
+import com.huanghuang.rsintegration.network.packet.PacketRegistrar;
+
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.network.packet.NetworkPacketIds;
 import net.minecraft.server.level.ServerPlayer;
@@ -20,7 +22,7 @@ public final class AnvilMemoryNetworkHandler {
                 Optional.of(NetworkDirection.PLAY_TO_SERVER));
         NetworkHandler.CHANNEL.registerMessage(NetworkPacketIds.ANVIL_MEMORY_SYNC,
                 AnvilMemorySyncPacket.class, AnvilMemorySyncPacket::encode,
-                AnvilMemorySyncPacket::decode, AnvilMemorySyncPacket::handle,
+                AnvilMemorySyncPacket::decode, PacketRegistrar::handleS2C,
                 Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         registered = true;
     }

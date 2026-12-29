@@ -29,30 +29,18 @@ public final class PacketRegistrar {
         NetworkHandler.CHANNEL.registerMessage(id, type, encoder, decoder, handler, Optional.of(direction));
     }
 
-    public static <P> void registerC2S(int id, Class<P> type, WireCodec<P> codec,
-                                       BiConsumer<ServerPlayer, P> handler) {
-        registerC2S(id, type, codec::encode, codec::decode, handler);
-    }
-
     public static <P> void registerC2S(int id, Class<P> type,
                                        BiConsumer<P, FriendlyByteBuf> encoder,
                                        Function<FriendlyByteBuf, P> decoder,
                                        BiConsumer<ServerPlayer, P> handler) {
-        NetworkHandler.CHANNEL.registerMessage(id, type, encoder, decoder,
-                (pkt, ctxSupplier) -> handleC2S(pkt, ctxSupplier, handler),
-                Optional.of(NetworkDirection.PLAY_TO_SERVER));
-    }
-
-    public static <P> void registerS2C(int id, Class<P> type, WireCodec<P> codec) {
-        registerS2C(id, type, codec::encode, codec::decode);
+        register(id, type, encoder, decoder,
+                (pkt, ctxSupplier) -> handleC2S(pkt, ctxSupplier, handler), NetworkDirection.PLAY_TO_SERVER);
     }
 
     public static <P> void registerS2C(int id, Class<P> type,
                                        BiConsumer<P, FriendlyByteBuf> encoder,
                                        Function<FriendlyByteBuf, P> decoder) {
-        NetworkHandler.CHANNEL.registerMessage(id, type, encoder, decoder,
-                PacketRegistrar::handleS2C,
-                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        register(id, type, encoder, decoder, PacketRegistrar::handleS2C, NetworkDirection.PLAY_TO_CLIENT);
     }
 
     public static <P> void handleC2S(P packet, Supplier<NetworkEvent.Context> ctxSupplier,

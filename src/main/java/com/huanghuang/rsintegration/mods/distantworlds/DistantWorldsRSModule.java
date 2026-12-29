@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.mods.distantworlds;
 
+import com.huanghuang.rsintegration.network.packet.PacketRegistrar;
+
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mods.IModIntegration;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
@@ -50,7 +52,7 @@ public final class DistantWorldsRSModule implements IModIntegration {
                 Optional.of(NetworkDirection.PLAY_TO_SERVER));
         channel.registerMessage(NetworkPacketIds.LITHUM_ALTAR_STATUS_SYNC,
                 LithumAltarStatusPacket.class, LithumAltarStatusPacket::encode,
-                LithumAltarStatusPacket::decode, LithumAltarStatusPacket::handle,
+                LithumAltarStatusPacket::decode, PacketRegistrar::handleS2C,
                 Optional.of(NetworkDirection.PLAY_TO_CLIENT));
     }
 

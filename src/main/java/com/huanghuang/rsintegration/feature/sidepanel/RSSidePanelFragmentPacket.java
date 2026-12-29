@@ -1,15 +1,10 @@
 package com.huanghuang.rsintegration.feature.sidepanel;
 
-import com.huanghuang.rsintegration.network.packet.ClientPacketBridge;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import io.netty.handler.codec.DecoderException;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.fml.DistExecutor;
-import net.minecraftforge.network.NetworkEvent;
 import net.minecraftforge.network.PacketDistributor;
-import java.util.function.Supplier;
 
 /** 仅传输无法装进常规页的一条已编码身份。重组后仍走标准全量/增量入口。 */
 public final class RSSidePanelFragmentPacket {
@@ -63,10 +58,5 @@ public final class RSSidePanelFragmentPacket {
     }
     static void send(ServerPlayer player, RSSidePanelFragmentPacket packet) {
         NetworkHandler.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), packet);
-    }
-    static void handle(RSSidePanelFragmentPacket packet, Supplier<NetworkEvent.Context> supplier) {
-        var context = supplier.get();
-        context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> ClientPacketBridge.dispatch(packet)));
-        context.setPacketHandled(true);
     }
 }

@@ -1,13 +1,8 @@
 package com.huanghuang.rsintegration.feature.sidepanel;
 
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.fml.DistExecutor;
-import net.minecraftforge.network.NetworkEvent;
 
 import java.util.UUID;
-import java.util.function.Supplier;
-import com.huanghuang.rsintegration.network.packet.ClientPacketBridge;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import javax.annotation.Nullable;
 import net.minecraft.server.level.ServerPlayer;
@@ -100,11 +95,4 @@ public final class RSSidePanelOperationResultPacket {
         return new RSSidePanelOperationResultPacket(id, success, stackId, count, code, shelf);
     }
 
-    static void handle(RSSidePanelOperationResultPacket packet,
-                       Supplier<NetworkEvent.Context> contextSupplier) {
-        NetworkEvent.Context context = contextSupplier.get();
-        context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> ClientPacketBridge.dispatch(packet)));
-        context.setPacketHandled(true);
-    }
 }

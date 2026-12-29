@@ -5,16 +5,11 @@ import com.huanghuang.rsintegration.feature.autoeat.AutoEatBlacklistPolicy;
 import io.netty.handler.codec.DecoderException;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.fml.DistExecutor;
-import net.minecraftforge.network.NetworkEvent;
 
 import java.util.HashSet;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
-import java.util.function.Supplier;
-import com.huanghuang.rsintegration.network.packet.ClientPacketBridge;
 
 public class BlacklistSyncPacket {
     public final Set<ResourceLocation> blacklist;
@@ -47,12 +42,6 @@ public class BlacklistSyncPacket {
         AutoEatMode mode = buf.readEnum(AutoEatMode.class);
         return new BlacklistSyncPacket(blacklist, effectBlacklist, mode,
                 AutoEatSelectionCodec.read(buf));
-    }
-
-    public static void handle(BlacklistSyncPacket packet, Supplier<NetworkEvent.Context> ctx) {
-        ctx.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> ClientPacketBridge.dispatch(packet)));
-        ctx.get().setPacketHandled(true);
     }
 
     private static void writeSet(FriendlyByteBuf buf, Set<ResourceLocation> set) {

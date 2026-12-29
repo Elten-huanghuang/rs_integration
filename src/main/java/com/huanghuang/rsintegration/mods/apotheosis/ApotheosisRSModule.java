@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.mods.apotheosis;
 
+import com.huanghuang.rsintegration.network.packet.PacketRegistrar;
+
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mods.IModIntegration;
 import com.huanghuang.rsintegration.mods.apotheosis.model.ApothSpawnerStatePacket;
@@ -84,15 +86,15 @@ public final class ApotheosisRSModule implements IModIntegration {
                 ApotheosisLibraryScanRequestPacket::handle, toServer);
         ch.registerMessage(NetworkPacketIds.APOTHEOSIS_LIBRARY_SCAN_RESPONSE, ApotheosisLibraryScanResponsePacket.class,
                 ApotheosisLibraryScanResponsePacket::encode, ApotheosisLibraryScanResponsePacket::decode,
-                ApotheosisLibraryScanResponsePacket::handle, toClient);
+                PacketRegistrar::handleS2C, toClient);
         ch.registerMessage(NetworkPacketIds.APOTHEOSIS_LIBRARY_IMPORT_REQUEST, ApotheosisLibraryImportRequestPacket.class,
                 ApotheosisLibraryImportRequestPacket::encode, ApotheosisLibraryImportRequestPacket::decode,
                 ApotheosisLibraryImportRequestPacket::handle, toServer);
         ch.registerMessage(NetworkPacketIds.APOTHEOSIS_LIBRARY_IMPORT_RESULT, ApotheosisLibraryImportResultPacket.class,
                 ApotheosisLibraryImportResultPacket::encode, ApotheosisLibraryImportResultPacket::decode,
-                ApotheosisLibraryImportResultPacket::handle, toClient);
+                PacketRegistrar::handleS2C, toClient);
         ch.registerMessage(NetworkPacketIds.APOTHEOSIS_SPAWNER_STATE, ApothSpawnerStatePacket.class,
-                ApothSpawnerStatePacket::encode, ApothSpawnerStatePacket::decode, ApothSpawnerStatePacket::handle, toClient);
+                ApothSpawnerStatePacket::encode, ApothSpawnerStatePacket::decode, PacketRegistrar::handleS2C, toClient);
         ch.registerMessage(NetworkPacketIds.APOTHEOSIS_SPAWNER_EXECUTE, ApothSpawnerExecutePacket.class,
                 ApothSpawnerExecutePacket::encode, ApothSpawnerExecutePacket::decode, ApothSpawnerExecutePacket::handle, toServer);
         ch.registerMessage(NetworkPacketIds.APOTHEOSIS_SPAWNER_REFRESH, ApothSpawnerRefreshPacket.class,

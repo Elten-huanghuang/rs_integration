@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.storage.disk.rs;
 
+import com.huanghuang.rsintegration.network.packet.PacketRegistrar;
+
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.network.packet.NetworkPacketIds;
 import net.minecraft.world.entity.player.Player;
@@ -25,6 +27,6 @@ public final class UnifiedDiskTooltipPackets {
         NetworkHandler.CHANNEL.registerMessage(NetworkPacketIds.UNIFIED_DISK_TOOLTIP_REQUEST, UnifiedDiskTooltipRequestPacket.class,
                 UnifiedDiskTooltipRequestPacket::encode, UnifiedDiskTooltipRequestPacket::decode, UnifiedDiskTooltipRequestPacket::handle, Optional.of(NetworkDirection.PLAY_TO_SERVER));
         NetworkHandler.CHANNEL.registerMessage(NetworkPacketIds.UNIFIED_DISK_TOOLTIP_RESPONSE, UnifiedDiskTooltipResponsePacket.class,
-                UnifiedDiskTooltipResponsePacket::encode, UnifiedDiskTooltipResponsePacket::decode, UnifiedDiskTooltipResponsePacket::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+                UnifiedDiskTooltipResponsePacket::encode, UnifiedDiskTooltipResponsePacket::decode, PacketRegistrar::handleS2C, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
     }
 }

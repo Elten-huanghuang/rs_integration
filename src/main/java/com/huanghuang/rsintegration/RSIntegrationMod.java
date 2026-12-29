@@ -676,8 +676,8 @@ public final class RSIntegrationMod {
         JeiStoragePullPacket.register();
         WorldPickPacket.register();
         StorageSearchTextPacket.register();
-        PacketRegistrar.register(NetworkPacketIds.JEI_NETWORK_INVENTORY, JeiNetworkInventoryPacket.class,
-                JeiNetworkInventoryPacket::encode, JeiNetworkInventoryPacket::decode, JeiNetworkInventoryPacket::handle, NetworkDirection.PLAY_TO_CLIENT);
+        PacketRegistrar.registerS2C(NetworkPacketIds.JEI_NETWORK_INVENTORY, JeiNetworkInventoryPacket.class,
+                JeiNetworkInventoryPacket::encode, JeiNetworkInventoryPacket::decode);
         PacketRegistrar.register(NetworkPacketIds.JEI_NETWORK_INVENTORY_RESYNC, JeiNetworkInventoryResyncRequestPacket.class,
                 JeiNetworkInventoryResyncRequestPacket::encode, JeiNetworkInventoryResyncRequestPacket::decode, JeiNetworkInventoryResyncRequestPacket::handle, NetworkDirection.PLAY_TO_SERVER);
         AutoEatNetworkHandler.register();

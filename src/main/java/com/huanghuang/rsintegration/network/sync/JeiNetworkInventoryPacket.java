@@ -1,5 +1,4 @@
 package com.huanghuang.rsintegration.network.sync;
-import com.huanghuang.rsintegration.network.packet.ClientPacketBridge;
 
 import com.huanghuang.rsintegration.storage.StorageReference;
 import com.huanghuang.rsintegration.storage.StorageReferenceCodec;
@@ -7,14 +6,10 @@ import io.netty.handler.codec.DecoderException;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.item.ItemStack;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.fml.DistExecutor;
-import net.minecraftforge.network.NetworkEvent;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.Supplier;
 
 /** Initial/chunked inventory snapshot and ordered incremental JEI updates. */
 public final class JeiNetworkInventoryPacket {
@@ -86,13 +81,6 @@ public final class JeiNetworkInventoryPacket {
         for (int i = 0; i < count; i++) entries.add(new Entry(buf.readItem(), buf.readVarLong()));
         return new JeiNetworkInventoryPacket(full, epoch, sequence, chunkIndex, chunkCount,
                 reference, entries);
-    }
-
-    public static void handle(JeiNetworkInventoryPacket packet, Supplier<NetworkEvent.Context> supplier) {
-        NetworkEvent.Context ctx = supplier.get();
-        ctx.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> ClientPacketBridge.dispatch(packet)));
-        ctx.setPacketHandled(true);
     }
 
     public boolean full() { return full; }

@@ -1,16 +1,10 @@
 package com.huanghuang.rsintegration.network.packet;
 
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.fml.DistExecutor;
-import net.minecraftforge.network.NetworkEvent;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.config.RSStorageConfig;
 import com.huanghuang.rsintegration.config.ServerConfigSnapshot;
-import java.util.Optional;
-import net.minecraftforge.network.NetworkDirection;
 
-import java.util.function.Supplier;
 
 /**
  * 服务端→客户端：把服务端权威配置同步给客户端。
@@ -137,15 +131,9 @@ public class ConfigSyncPacket implements ServerConfigSnapshot {
 
     public static void register() {
         if (registered) return;
-        NetworkHandler.CHANNEL.registerMessage(NetworkPacketIds.CONFIG_SYNC, ConfigSyncPacket.class,
-                ConfigSyncPacket::encode, ConfigSyncPacket::decode, ConfigSyncPacket::handle,
-                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        PacketRegistrar.registerS2C(NetworkPacketIds.CONFIG_SYNC, ConfigSyncPacket.class,
+                ConfigSyncPacket::encode, ConfigSyncPacket::decode);
         registered = true;
     }
 
-    public static void handle(ConfigSyncPacket packet, Supplier<NetworkEvent.Context> ctx) {
-        ctx.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> ClientPacketBridge.dispatch(packet)));
-        ctx.get().setPacketHandled(true);
-    }
 }

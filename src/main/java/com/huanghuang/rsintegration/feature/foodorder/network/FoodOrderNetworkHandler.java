@@ -1,4 +1,6 @@
 package com.huanghuang.rsintegration.feature.foodorder.network;
+
+import com.huanghuang.rsintegration.network.packet.PacketRegistrar;
 import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderListPacket;
 import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderResultPacket;
 
@@ -35,13 +37,13 @@ public final class FoodOrderNetworkHandler {
                 FoodOrderListPacket.class,
                 FoodOrderListPacket::encode,
                 FoodOrderListPacket::decode,
-                FoodOrderListPacket::handle,
+                PacketRegistrar::handleS2C,
                 Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         channel.registerMessage(NetworkPacketIds.FOOD_ORDER_RESULT,
                 FoodOrderResultPacket.class,
                 FoodOrderResultPacket::encode,
                 FoodOrderResultPacket::decode,
-                FoodOrderResultPacket::handle,
+                PacketRegistrar::handleS2C,
                 Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         registered = true;
     }

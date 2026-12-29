@@ -8,11 +8,9 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.item.ItemStack;
-import net.minecraftforge.network.NetworkEvent;
 import net.minecraftforge.network.PacketDistributor;
 
 import java.util.Set;
-import java.util.function.Supplier;
 
 public final class ReforgingRestockRequestPacket {
     private static final ResourceLocation SIGIL_ID = new ResourceLocation("apotheosis", "sigil_of_rebirth");
@@ -26,15 +24,7 @@ public final class ReforgingRestockRequestPacket {
         return new ReforgingRestockRequestPacket();
     }
 
-    public static void handle(ReforgingRestockRequestPacket packet, Supplier<NetworkEvent.Context> contextSupplier) {
-        NetworkEvent.Context context = contextSupplier.get();
-        context.enqueueWork(() -> run(context.getSender()));
-        context.setPacketHandled(true);
-    }
-
-    static void runFor(ServerPlayer player) { run(player); }
-
-    private static void run(ServerPlayer player) {
+    static void runFor(ServerPlayer player) {
         if (player == null || !isSupported(player.containerMenu) || player.containerMenu.slots.size() < 3) {
             send(player, new ReforgingRestockResultPacket(ReforgingRestockResultPacket.Status.INVALID, 0, 0));
             return;

@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.feature.experience;
 
-import com.huanghuang.rsintegration.network.packet.ClientPacketBridge;
+import com.huanghuang.rsintegration.network.packet.PacketRegistrar;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.network.packet.NetworkPacketIds;
 import com.huanghuang.rsintegration.storage.StorageSession;
@@ -9,8 +9,6 @@ import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.fml.DistExecutor;
 import net.minecraftforge.network.NetworkDirection;
 import net.minecraftforge.network.NetworkEvent;
 import net.minecraftforge.network.PacketDistributor;
@@ -39,9 +37,8 @@ public final class ExperienceWandNetwork {
         NetworkHandler.CHANNEL.registerMessage(NetworkPacketIds.EXPERIENCE_WAND_CONTROL,
                 ControlPacket.class, ControlPacket::encode, ControlPacket::decode, ControlPacket::handle,
                 Optional.of(NetworkDirection.PLAY_TO_SERVER));
-        NetworkHandler.CHANNEL.registerMessage(NetworkPacketIds.EXPERIENCE_WAND_STATE,
-                StatePacket.class, StatePacket::encode, StatePacket::decode, StatePacket::handle,
-                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        PacketRegistrar.registerS2C(NetworkPacketIds.EXPERIENCE_WAND_STATE,
+                StatePacket.class, StatePacket::encode, StatePacket::decode);
         registered = true;
     }
 
@@ -158,12 +155,6 @@ public final class ExperienceWandNetwork {
                     buffer.readBoolean(), buffer.readBoolean());
         }
 
-        static void handle(StatePacket packet, Supplier<NetworkEvent.Context> supplier) {
-            NetworkEvent.Context context = supplier.get();
-            context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                    () -> () -> ClientPacketBridge.dispatch(packet)));
-            context.setPacketHandled(true);
-        }
     }
 
     private static void writeSettings(FriendlyByteBuf buffer, ExperienceWandSettings settings) {
