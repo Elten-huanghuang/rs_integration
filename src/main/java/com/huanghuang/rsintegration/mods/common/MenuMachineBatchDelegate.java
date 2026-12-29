@@ -34,7 +34,9 @@ public abstract class MenuMachineBatchDelegate extends InstantBatchDelegate {
         ExtractionLedger privateLedger = materialAccess().newLedger();
         this.ledger = privateLedger;
         this.usingSharedLedger = false;
-        resolveStorageEndpointIfMissing(() -> CraftEndpointSelection.resolveEndpointForCraft(player, dimension, pos).orElse(null));
+        if (storageEndpoint() == null) {
+            setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, dimension, pos).orElse(null));
+        }
         privateLedger.setStorageEndpoint(storageEndpoint());
         List<ItemStack> materials = new ArrayList<>(specs.size());
         for (IngredientSpec spec : specs) {
