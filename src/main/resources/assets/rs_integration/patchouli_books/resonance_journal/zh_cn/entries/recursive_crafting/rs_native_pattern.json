@@ -18,6 +18,18 @@
     },
     {
       "type": "rs_integration:section_page",
+      "flag": "rs_integration:native_pattern",
+      "header": "从同一网络取料",
+      "text": "若预览提示需要随身材料，请先把缺少的数量存入选中的网络，再刷新计划。$(br2)系统只计算能核实来源和数量的材料。若网络中还有其他存储设备，仅凭终端显示的总量无法确认能否派单。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "flag": "rs_integration:native_pattern",
+      "header": "重启后核对归墟盘",
+      "text": "若任务用过归墟盘，重启后还会核对相关盘的存档。$(br2)若有盘回档、保存失败或记录不全，系统会暂停自动退料。请先核对任务记录和实际库存，避免重复下单。"
+    },
+    {
+      "type": "rs_integration:section_page",
       "header": "安全恢复提示，不重复下单",
       "text": "若受区块卸载或重启影响，原生任务出现$(item)未启动、等待交付或归属未知$()状态，监控界面会给出对应恢复建议。$(br2)系统不会擅自自动重新下单，防止重复消耗库存材料。"
     },

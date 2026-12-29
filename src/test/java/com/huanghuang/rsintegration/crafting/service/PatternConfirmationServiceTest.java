@@ -39,7 +39,9 @@ import com.huanghuang.rsintegration.storage.StorageReference;
 import com.huanghuang.rsintegration.storage.disk.core.FrozenKey;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.huanghuang.rsintegration.testutil.RsiTestKit;
+import io.netty.buffer.Unpooled;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -174,7 +176,9 @@ class PatternConfirmationServiceTest extends BootstrapTest {
         var stamp = stamp();
         when(player.getUUID()).thenReturn(stamp.player());
         var recipe = ResourceLocation.parse("test:target");
-        var prefs = new PlanningPreferences(Map.of(), Map.of(), Set.of(), MaterialSourceSelection.ALL);
+        var otherKey = MaterialLocks.key(ResourceLocation.parse("test:other"), Ingredient.of(Items.GOLD_INGOT));
+        var selected = new ItemStack(Items.GOLD_INGOT);
+        var prefs = new PlanningPreferences(Map.of(), Map.of(otherKey, selected), Set.of(), MaterialSourceSelection.ALL);
         var snapshot = new PlanningSnapshot(stamp.player(), 1, CraftPlanningRevision.current(), recipe,
                 Map.of(), Map.of(), new ImmutableRecipeGraph(Map.of()), "network", "binding", Set.of(),
                 false, prefs).withBindingAnchor(Level.OVERWORLD, null).withPatternStamp(stamp);
@@ -187,6 +191,19 @@ class PatternConfirmationServiceTest extends BootstrapTest {
         var entry = new PlanCache.Entry(plan, snapshot, null, null, false, 1, proof);
 
         assertTrue(matches(entry, player, recipe, 1, output, stamp.reference(), prefs));
+        var buffer = new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            prefs.write(buffer);
+            var decoded = PlanningPreferences.read(buffer);
+            assertEquals(prefs, decoded);
+            assertEquals(prefs.hashCode(), decoded.hashCode());
+            assertTrue(matches(entry, player, recipe, 1, output, stamp.reference(), decoded));
+        } finally {
+            buffer.release();
+        }
+        selected.getOrCreateTag().putInt("variant", 1);
+        var changedTag = new PlanningPreferences(Map.of(), Map.of(otherKey, selected), Set.of());
+        assertFalse(matches(entry, player, recipe, 1, output, stamp.reference(), changedTag));
         var locks = Map.of(MaterialLocks.key(recipe, Ingredient.of(Items.IRON_INGOT, Items.GOLD_INGOT)), output);
         assertFalse(PatternConfirmationService.matchesConfirmation(entry, player, recipe, Map.of(),
                 Level.OVERWORLD.location(), null, 1, false, null, output, OutputDestination.RS_NETWORK,
@@ -197,7 +214,7 @@ class PatternConfirmationServiceTest extends BootstrapTest {
         assertFalse(matches(entry, player, recipe, 2, output, stamp.reference(), prefs));
         assertFalse(matches(entry, player, recipe, 1, output,
                 new StorageReference(stamp.reference().backendId(), "another-network"), prefs));
-        var changedSources = new PlanningPreferences(Map.of(), Map.of(), Set.of(), NETWORK);
+        var changedSources = new PlanningPreferences(Map.of(), prefs.ingredientChoices(), Set.of(), NETWORK);
         assertFalse(matches(entry, player, recipe, 1, output, stamp.reference(), changedSources));
         var mismatchedProof = new PatternExecutionProof(stamp, target, 1, target, 1,
                 new PatternInitialUse(stamp, NETWORK, Map.of(), PatternInitialUse.Detail.NONE), Map.of(), Map.of());

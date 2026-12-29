@@ -18,6 +18,18 @@
     },
     {
       "type": "rs_integration:section_page",
+      "flag": "rs_integration:native_pattern",
+      "header": "One Network for All Inputs",
+      "text": "If the preview needs items you carry, deposit the missing amount in the selected network and refresh the plan.$(br2)Only verified sources count. With mixed storage devices, the grid total alone cannot confirm that an order can run."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "flag": "rs_integration:native_pattern",
+      "header": "Disk Checks After Restart",
+      "text": "For orders that used Guixu Disks, the server checks the saved data for each disk after restart.$(br2)A rollback, failed save or incomplete record pauses automatic refunds. Check the task and stock before ordering again."
+    },
+    {
+      "type": "rs_integration:section_page",
       "header": "Safe Recovery Without Re-Order",
       "text": "If a native task is $(item)not started, awaiting delivery, or has unknown ownership$(), the monitor provides clear recovery hints.$(br2)It never auto-reorders on its own, preventing duplicate material drains."
     },

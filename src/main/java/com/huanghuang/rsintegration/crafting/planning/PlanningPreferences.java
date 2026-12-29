@@ -15,6 +15,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /** 服务端规划使用的不可变持久偏好快照。 */
@@ -120,6 +121,34 @@ public record PlanningPreferences(
 
     public boolean hasRoutePreferences() {
         return !recipeChoices.isEmpty() || !ingredientChoices.isEmpty() || !excludedRecipes.isEmpty();
+    }
+
+    // 预览和确认分别解码，ItemStack 的对象身份不能作为选材是否变化的依据。
+    @Override
+    public boolean equals(Object other) {
+        if (this == other) return true;
+        if (!(other instanceof PlanningPreferences that)
+                || !materialSources.equals(that.materialSources) || !recipeChoices.equals(that.recipeChoices)
+                || !excludedRecipes.equals(that.excludedRecipes)
+                || ingredientChoices.size() != that.ingredientChoices.size()) return false;
+        for (var entry : ingredientChoices.entrySet()) {
+            ItemStack selected = that.ingredientChoices.get(entry.getKey());
+            if (selected == null || !ItemStack.matches(entry.getValue(), selected)) return false;
+        }
+        return true;
+    }
+
+    @Override
+    public int hashCode() {
+        int ingredients = 0;
+        for (var entry : ingredientChoices.entrySet()) {
+            var stack = entry.getValue();
+            // 与 Map 一致，条目哈希求和以消除迭代顺序的影响。选材数量已归一为 1。
+            int stackHash = 31 * stack.getItem().hashCode() + Objects.hashCode(stack.getTag());
+            ingredients += entry.getKey().hashCode() ^ stackHash;
+        }
+        int routes = 31 * recipeChoices.hashCode() + ingredients;
+        return 31 * (31 * routes + excludedRecipes.hashCode()) + materialSources.hashCode();
     }
 
     /** 偏好键沿用已保存及网络传输的格式，带 NBT 的物品优先匹配具体变体。 */

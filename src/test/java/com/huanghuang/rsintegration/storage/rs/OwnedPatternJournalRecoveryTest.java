@@ -87,6 +87,34 @@ class OwnedPatternJournalRecoveryTest extends BootstrapTest {
         return new UnifiedSaved(files, root, disk, before, after, files.capturePatternCheckpoint(disk, after));
     }
 
+    @Test void incompleteDiskSetAndMalformedDuplicateBlockOnlyTheirOwnNetworks() throws Exception {
+        var server = server();
+        var first = unifiedWithSixExtracted();
+        var second = unifiedWithSixExtracted();
+        UUID partial = UUID.randomUUID(), duplicate = UUID.randomUUID(), intact = UUID.randomUUID();
+        UUID epoch = UUID.randomUUID();
+        var journal = new OwnedPatternJournal();
+        journal.sealCleanCheckpoint(server, Set.of(partial, duplicate, intact), epoch,
+                Map.of(partial, List.of(first.proof(), second.proof()), intact, List.of(first.proof())));
+        var saved = disk();
+        var rows = saved.getList("cleanNetworks", Tag.TAG_COMPOUND);
+        for (var raw : rows) {
+            var row = (CompoundTag) raw;
+            if (partial.equals(row.getUUID("anchor"))) {
+                row.getList("unifiedDisks", Tag.TAG_COMPOUND).remove(1);
+            }
+        }
+        var broken = new CompoundTag();
+        broken.putUUID("anchor", duplicate);
+        rows.add(broken);
+
+        var reopened = new OwnedPatternJournal(saved);
+        assertNull(reopened.openRecovery(server, partial));
+        assertNull(reopened.openRecovery(server, duplicate));
+        assertEquals(epoch, reopened.openRecovery(server, intact));
+        assertEquals(2, disk().getList("rejectedUnifiedCheckpoints", Tag.TAG_COMPOUND).size());
+    }
+
     @Test void verifiedUnifiedDiskPermitsOnlyOriginalNetworkExactlyOnce() throws Exception {
         var server = server();
         var unified = unifiedWithSixExtracted();
