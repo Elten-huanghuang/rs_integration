@@ -41,6 +41,7 @@ import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.anyInt;
+import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -101,11 +102,18 @@ class PrivateMachineLedgerTest extends BootstrapTest {
         var fixture = new Fixture(worldDrop);
         when(fixture.account.heldMaterials()).thenReturn(Map.of(StackKey.plain(Items.IRON_INGOT), 3L));
         assertFalse(fixture.start((p, materials) -> fail("后续缺料不得投放已预留材料")));
-        verify(fixture.account, never()).take(any(), anyInt());
-        verify(fixture.account, never()).add(any());
+        // reserveAssigned 先领取账户实物，后续缺料时 close 必须准确退回该笔预留。
+        var reserved = ArgumentCaptor.forClass(ItemStack.class);
+        var restored = ArgumentCaptor.forClass(ItemStack.class);
+        verify(fixture.account).take(reserved.capture(), eq(3));
+        verify(fixture.account).add(restored.capture());
+        assertTrue(ItemStack.matches(reserved.getValue(), restored.getValue()));
+        assertEquals(Items.IRON_INGOT, restored.getValue().getItem());
+        assertEquals(3, restored.getValue().getCount());
         when(fixture.account.heldMaterials()).thenReturn(fixture.stock);
         assertTrue(fixture.start((p, materials) -> true));
-        verify(fixture.account, times(2)).take(any(), anyInt());
+        verify(fixture.account, times(3)).take(any(), anyInt());
+        verify(fixture.account).add(any());
     }
 
     @ParameterizedTest

@@ -49,7 +49,7 @@ public abstract class MenuMachineBatchDelegate extends InstantBatchDelegate {
         return false;
     }
 
-    @Override public final boolean startPreparedOperation(@Nonnull ServerPlayer player,
+    @Override public boolean startPreparedOperation(@Nonnull ServerPlayer player,
             @Nonnull List<ItemStack> materials, @Nonnull ExtractionLedger sharedLedger) {
         this.ledger = sharedLedger;
         this.sharedLedger = sharedLedger;
