@@ -89,6 +89,59 @@ class AetherworksForgeBatchDelegateTest extends BootstrapTest {
         }
     }
 
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void removedForgeCannotKeepRunningThroughItsCachedParts(boolean tool) {
+        Fixture f = new Fixture(tool, false);
+        try (var ledger = new ExtractionLedger(null)) {
+            assertTrue(f.delegate.machineOperation().start(f.context(ledger)));
+            doReturn(null).when(f.env.level()).getBlockEntity(f.forge.getBlockPos());
+            assertFalse(f.delegate.refreshRunningForge(f.env.level(), f.machine));
+        }
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void collectingAgainCannotTakeAnotherPlayersStack(boolean tool) {
+        Fixture f = new Fixture(tool, false);
+        try (var ledger = new ExtractionLedger(null)) {
+            assertTrue(f.delegate.machineOperation().start(f.context(ledger)));
+            int slot = tool ? 5 : 0;
+            f.machine.inventory.setStackInSlot(slot, new ItemStack(Items.DIAMOND));
+            assertTrue(f.delegate.outputSource().collectFinal(f.env.player()).stacks().get(0).is(Items.DIAMOND));
+            f.machine.inventory.setStackInSlot(slot, new ItemStack(Items.GOLD_INGOT));
+            assertTrue(f.delegate.outputSource().collectFinal(f.env.player()).stacks().isEmpty());
+            assertTrue(f.machine.inventory.getStackInSlot(slot).is(Items.GOLD_INGOT));
+        }
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void rejectedExtractionAndClearNeverPublishACopy(boolean tool) {
+        Fixture f = new Fixture(tool, false);
+        try (var ledger = new ExtractionLedger(null)) {
+            assertTrue(f.delegate.machineOperation().start(f.context(ledger)));
+            int slot = tool ? 5 : 0;
+            f.machine.inventory.setStackInSlot(slot, new ItemStack(Items.DIAMOND));
+            f.machine.inventory.locked = true;
+            assertTrue(f.delegate.outputSource().collectFinal(f.env.player()).stacks().isEmpty());
+            assertTrue(f.machine.inventory.getStackInSlot(slot).is(Items.DIAMOND));
+        }
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void replacementAtSamePositionKeepsItsOwnInputsAndOutputs(boolean tool) {
+        Fixture f = new Fixture(tool, false);
+        try (var ledger = new ExtractionLedger(null)) {
+            assertTrue(f.delegate.machineOperation().start(f.context(ledger)));
+            var replacement = new ProbeMachine(BlockPos.ZERO);
+            replacement.inventory.setStackInSlot(0, new ItemStack(Items.IRON_INGOT));
+            f.env.withBlockEntity(BlockPos.ZERO, replacement);
+            assertFalse(f.delegate.refreshRunningForge(f.env.level(), replacement));
+            assertTrue(f.delegate.outputSource().collectFinal(f.env.player()).stacks().isEmpty());
+            f.delegate.machineOperation().recover(f.env.player(), "replaced");
+            assertTrue(replacement.inventory.getStackInSlot(0).is(Items.IRON_INGOT));
+            assertTrue(f.delegate.failureRecoveredInputs().isEmpty());
+        }
+    }
+
     @Test void sharedHeatPolicyPreservesBothNativeThresholdsAndOperationCounts() {
         // 边界、远离阈值、负值、NaN/Infinity 均与原先两个温控分支逐项对照。
         double[] edges = {Double.NEGATIVE_INFINITY, -1, 0, 949, 950, 969, 970, 999,
@@ -153,8 +206,19 @@ class AetherworksForgeBatchDelegateTest extends BootstrapTest {
         }
     }
 
+    public static final class ProbeInventory extends ItemStackHandler {
+        boolean locked;
+        ProbeInventory() { super(6); }
+        @Override public ItemStack extractItem(int slot, int amount, boolean simulate) {
+            return locked ? ItemStack.EMPTY : super.extractItem(slot, amount, simulate);
+        }
+        @Override public void setStackInSlot(int slot, ItemStack stack) {
+            if (!locked) super.setStackInSlot(slot, stack);
+        }
+    }
+
     public static final class ProbeMachine extends BlockEntity {
-        public final ItemStackHandler inventory = new ItemStackHandler(6);
+        public final ProbeInventory inventory = new ProbeInventory();
         ProbeMachine(BlockPos pos) { super(BlockEntityType.FURNACE, pos, Blocks.FURNACE.defaultBlockState()); }
     }
     public static final class ProbeForge extends BlockEntity {

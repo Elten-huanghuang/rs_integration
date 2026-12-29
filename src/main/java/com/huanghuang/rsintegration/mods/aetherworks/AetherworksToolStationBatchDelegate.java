@@ -227,23 +227,8 @@ public final class AetherworksToolStationBatchDelegate extends AetherworksForgeB
 
     @Override
     protected ItemStack takeResult(ServerPlayer player) {
-        if (craftTimedOut || machineBE == null) return ItemStack.EMPTY;
-
-        Object inv = Reflect.getField(machineBE, "inventory").orElse(null);
-        if (inv == null) return ItemStack.EMPTY;
-
-        ItemStack slot = Reflect.invoke(inv, "getStackInSlot", OUTPUT_SLOT)
-                .filter(ItemStack.class::isInstance).map(ItemStack.class::cast).orElse(ItemStack.EMPTY);
-        if (slot.isEmpty()) return ItemStack.EMPTY;
-        ItemStack result = Reflect.invoke(inv, "extractItem", OUTPUT_SLOT, 64, false)
-                .filter(ItemStack.class::isInstance).map(ItemStack.class::cast).orElse(ItemStack.EMPTY);
-        if (result.isEmpty()) {
-            Reflect.invoke(inv, "setStackInSlot", OUTPUT_SLOT, ItemStack.EMPTY);
-            result = slot.copy();
-        }
-        machineBE.setChanged();
-        materialsPlaced = false;
-        placedInputs.clear();
+        ItemStack result = takeForgeOutput(OUTPUT_SLOT, null);
+        if (!result.isEmpty()) placedInputs.clear();
         return result;
     }
 
@@ -252,7 +237,7 @@ public final class AetherworksToolStationBatchDelegate extends AetherworksForgeB
         // Remove only inputs that still match this operation. The output slot and
         // externally replaced stacks remain untouched and are never input refunds.
         failureRefundSafe = !materialsPlaced;
-        if (!materialsPlaced) {
+        if (!materialsPlaced || be != machineBE) {
             recordFailureRecoveredInputs(List.of());
             return;
         }

@@ -11,10 +11,13 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraftforge.items.IItemHandler;
+import net.minecraftforge.items.IItemHandlerModifiable;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -89,6 +92,7 @@ abstract class AetherworksForgeBatchDelegate extends DrivenMachineDelegate {
             for (int dz = -5; dz <= 5; dz++) {
                 for (int dy = -2; dy <= 2; dy++) {
                     mpos.set(center.getX() + dx, center.getY() + dy, center.getZ() + dz);
+                    if (!level.hasChunkAt(mpos)) continue;
                     BlockEntity be = level.getBlockEntity(mpos);
                     if (be != null && AetherworksReflection.coolerBEClass.isInstance(be)) {
                         out.add(mpos.immutable());
@@ -99,6 +103,7 @@ abstract class AetherworksForgeBatchDelegate extends DrivenMachineDelegate {
     }
 
     protected final boolean refreshPreparedForge(ServerPlayer player, Class<?> machineType) {
+        if (!level.hasChunkAt(machinePos)) return false;
         BlockEntity current = level.getBlockEntity(machinePos);
         if (current == null || current.isRemoved() || !machineType.isInstance(current)) {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.error.machine_missing"));
@@ -109,13 +114,13 @@ abstract class AetherworksForgeBatchDelegate extends DrivenMachineDelegate {
     }
 
     protected final boolean refreshRunningForge(ServerLevel level, BlockEntity machine) {
-        machineBE = machine;
-        if (forgePos != null) {
-            BlockEntity current = level.getBlockEntity(forgePos);
-            if (current != null && AetherworksReflection.forgeBEClass != null
-                    && AetherworksReflection.forgeBEClass.isInstance(current)) forgeBE = current;
-        }
-        return AetherworksMachineSafety.isAttachedToForge(forgeBE, machine);
+        if (machine != machineBE || forgePos == null || !level.hasChunkAt(forgePos)) return false;
+        BlockEntity current = level.getBlockEntity(forgePos);
+        if (current == null || current.isRemoved() || AetherworksReflection.forgeBEClass == null
+                || !AetherworksReflection.forgeBEClass.isInstance(current)
+                || !AetherworksMachineSafety.isAttachedToForge(current, machine)) return false;
+        forgeBE = current;
+        return true;
     }
 
     /** 冷却器的平衡调温完全相同；无冷却器时铁砧双向校准，工具台只升温至严格阈值。 */
@@ -127,6 +132,7 @@ abstract class AetherworksForgeBatchDelegate extends DrivenMachineDelegate {
         if (!coolerPositions.isEmpty()) {
             if (currentHeat > target + 50) {
                 for (BlockPos cp : coolerPositions) {
+                    if (!level.hasChunkAt(cp)) continue;
                     BlockEntity cbe = level.getBlockEntity(cp);
                     if (cbe != null && AetherworksReflection.coolerBEClass.isInstance(cbe)) {
                         Reflect.setField(cbe, "cooldown", Math.max(1.0, 100.0 - (currentHeat - target) / 5.0));
@@ -161,6 +167,27 @@ abstract class AetherworksForgeBatchDelegate extends DrivenMachineDelegate {
 
     @Override public final OperationOutputSource outputSource() {
         return OperationOutputSource.single(this::takeResult, outputContract());
+    }
+
+    /** 每轮只交付一次。原生槽拒绝提取时，必须确认清空成功才能交付副本。 */
+    protected final ItemStack takeForgeOutput(int slot, @Nullable Item unchangedInput) {
+        if (!materialsPlaced || craftTimedOut || machineBE == null || machineBE.isRemoved()
+                || !level.hasChunkAt(machinePos) || level.getBlockEntity(machinePos) != machineBE) return ItemStack.EMPTY;
+        if (!(Reflect.getField(machineBE, "inventory").orElse(null) instanceof IItemHandler inventory)
+                || slot >= inventory.getSlots()) return ItemStack.EMPTY;
+        ItemStack visible = inventory.getStackInSlot(slot);
+        if (visible.isEmpty() || visible.getItem() == unchangedInput) return ItemStack.EMPTY;
+        ItemStack result = inventory.extractItem(slot, visible.getCount(), false);
+        if (result.isEmpty()) {
+            if (!(inventory instanceof IItemHandlerModifiable writable)) return ItemStack.EMPTY;
+            result = inventory.getStackInSlot(slot).copy();
+            if (result.isEmpty() || result.getItem() == unchangedInput) return ItemStack.EMPTY;
+            writable.setStackInSlot(slot, ItemStack.EMPTY);
+            if (!inventory.getStackInSlot(slot).isEmpty()) return ItemStack.EMPTY;
+        }
+        materialsPlaced = false;
+        machineBE.setChanged();
+        return result;
     }
 
     protected abstract ItemStack takeResult(ServerPlayer player);

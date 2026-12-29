@@ -171,29 +171,8 @@ public final class AetherworksBatchDelegate extends AetherworksForgeBatchDelegat
 
     @Override
     protected ItemStack takeResult(ServerPlayer player) {
-        if (craftTimedOut || machineBE == null) return ItemStack.EMPTY;
-
-        Object inv = Reflect.getField(machineBE, "inventory").orElse(null);
-        if (inv == null) return ItemStack.EMPTY;
-
-        ItemStack result = Reflect.invoke(inv, "extractItem", 0, 64, false)
-                .map(o -> (ItemStack) o).orElse(ItemStack.EMPTY);
-
-        if (result.isEmpty()) {
-            result = Reflect.invoke(inv, "getStackInSlot", 0)
-                    .map(o -> (ItemStack) o).orElse(ItemStack.EMPTY);
-            if (!result.isEmpty()) {
-                Reflect.invoke(inv, "setStackInSlot", 0, ItemStack.EMPTY);
-                machineBE.setChanged();
-            }
-        } else {
-            machineBE.setChanged();
-        }
-
-        RsiCore.LOGGER.debug("[RSI-Aetherworks] Collected result: {}",
-                result.isEmpty() ? "EMPTY" : result.getHoverName().getString());
-        if (!result.isEmpty()) materialsPlaced = false;
-        recordedInputItem = null;
+        ItemStack result = takeForgeOutput(0, recordedInputItem);
+        if (!result.isEmpty()) recordedInputItem = null;
         return result;
     }
 
@@ -202,7 +181,7 @@ public final class AetherworksBatchDelegate extends AetherworksForgeBatchDelegat
         // Remove only the original input. A transformed stack is an output and
         // remains in the anvil; it must never be counted as an input refund.
         failureRefundSafe = !materialsPlaced;
-        if (!materialsPlaced) {
+        if (!materialsPlaced || be != machineBE) {
             recordFailureRecoveredInputs(List.of());
             return;
         }
