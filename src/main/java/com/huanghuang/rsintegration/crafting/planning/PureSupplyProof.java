@@ -65,6 +65,11 @@ public final class PureSupplyProof {
     @Nullable
     static IngredientRef findEarlyMissingRoot(ImmutableRecipeGraph graph, Map<MaterialRef, Long> stock,
             List<IngredientRef> roots, int work, Runnable check, Predicate<IngredientRef> mayHaveExtension) {
+        if (roots.size() == 1) {
+            var root = roots.get(0);
+            if (root.transition() != null || root.slotBinding() != null || root.patternBoundary() != null
+                    || !likelyDirectGap(graph, stock, root, mayHaveExtension)) return null;
+        }
         int first = -1;
         int remaining = work;
         // 正常足料/有直接生产者的请求不分配 RootProof 的任何集合，也不触碰库存变体索引。
