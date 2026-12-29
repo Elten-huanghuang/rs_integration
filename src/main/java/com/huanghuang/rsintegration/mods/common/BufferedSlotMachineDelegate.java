@@ -2,7 +2,6 @@ package com.huanghuang.rsintegration.mods.common;
 
 import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
-import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.service.ReceivingMachineDelegate;
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.InputBufferContract;
@@ -11,7 +10,6 @@ import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.crafting.batch.OutputContract;
 import com.huanghuang.rsintegration.crafting.batch.ParallelBatchSizing;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.util.Reflect;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
@@ -28,7 +26,6 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraftforge.common.ForgeConfigSpec;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
 import net.minecraftforge.items.IItemHandler;
-import net.minecraftforge.items.ItemHandlerHelper;
 
 import javax.annotation.Nullable;
 import java.lang.invoke.MethodHandle;
@@ -195,46 +192,13 @@ public abstract class BufferedSlotMachineDelegate extends ReceivingMachineDelega
 
     protected final boolean runSingleWithPrivateLedger(ServerPlayer player, List<IngredientSpec> specs,
                                                        BiPredicate<ServerPlayer, List<ItemStack>> starter) {
-        return runSingleWithPrivateLedger(player, specs, starter, false);
+        return startPrivateMaterialOperation(player, specs, myDim, myPos, starter, false);
     }
 
     /** 机器会用实际取回的输入结算此账本；拒绝启动时必须尚未接收材料。 */
     protected final boolean runSingleWithRecoverablePrivateLedger(ServerPlayer player, List<IngredientSpec> specs,
             BiPredicate<ServerPlayer, List<ItemStack>> starter) {
-        return runSingleWithPrivateLedger(player, specs, starter, true);
-    }
-
-    private boolean runSingleWithPrivateLedger(ServerPlayer player, List<IngredientSpec> specs,
-            BiPredicate<ServerPlayer, List<ItemStack>> starter, boolean retainLedger) {
-        if (specs == null || specs.isEmpty()) return false;
-        List<ItemStack> materials = new ArrayList<>(specs.size());
-        try (ExtractionLedger privateLedger = materialAccess().newLedger()) {
-            CraftStorageEndpoint endpoint = storageEndpoint();
-            if (endpoint == null) return false;
-            privateLedger.setStorageEndpoint(endpoint);
-            for (IngredientSpec spec : specs) {
-                if (spec == null || spec.isEmpty()) continue;
-                ItemStack reserved = privateLedger.usesTaskAccount()
-                        ? privateLedger.reserveAssigned(spec.ingredient(), spec.count(), player, endpoint)
-                        : privateLedger.reserve(spec.ingredient(), spec.count(), endpoint, player, myDim, myPos);
-                if (reserved.isEmpty()) return false;
-                materials.add(reserved.copy());
-            }
-            if (!privateLedger.commitToEndpoint(endpoint, player)) return false;
-            this.usingSharedLedger = false;
-            if (starter.test(player, materials)) {
-                if (retainLedger) ledger = privateLedger;
-                return true;
-            }
-            if (retainLedger) {
-                privateLedger.refundCommittedToEndpoint(endpoint, player);
-            } else {
-                for (ItemStack mat : materials) {
-                    if (!mat.isEmpty()) refundMaterial(player, mat);
-                }
-            }
-            return false;
-        }
+        return startPrivateMaterialOperation(player, specs, myDim, myPos, starter, true);
     }
 
     // ── Shared inventory, slot capacity, recovery & refund utils ─
@@ -268,10 +232,7 @@ public abstract class BufferedSlotMachineDelegate extends ReceivingMachineDelega
 
     protected void refundToStorageOrPlayer(ItemStack stack) {
         if (stack == null || stack.isEmpty()) return;
-        ItemStack leftover = insertIntoStorage(player, stack, false);
-        if (!leftover.isEmpty() && player != null) {
-            ItemHandlerHelper.giveItemToPlayer(player, leftover);
-        }
+        returnPhysicalItem(player, stack);
     }
 
     protected static ItemStack extractOwnedFromSlot(IItemHandler handler, int slot, @Nullable ItemStack expected) {

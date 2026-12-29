@@ -1,11 +1,9 @@
 package com.huanghuang.rsintegration.mods.common;
 
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
-import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.util.Reflect;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
@@ -21,7 +19,6 @@ import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.phys.AABB;
-import net.minecraftforge.items.ItemHandlerHelper;
 
 import javax.annotation.Nullable;
 import java.lang.invoke.MethodHandle;
@@ -101,30 +98,7 @@ public abstract class WorldDropRitualDelegate extends AbstractBatchDelegate {
 
     protected final boolean runSingleWithPrivateLedger(ServerPlayer player, List<IngredientSpec> specs,
                                                        BiPredicate<ServerPlayer, List<ItemStack>> starter) {
-        if (specs == null || specs.isEmpty()) return false;
-        List<ItemStack> materials = new ArrayList<>(specs.size());
-        try (ExtractionLedger privateLedger = materialAccess().newLedger()) {
-            CraftStorageEndpoint endpoint = storageEndpoint();
-            if (endpoint == null) return false;
-            privateLedger.setStorageEndpoint(endpoint);
-            for (IngredientSpec spec : specs) {
-                if (spec == null || spec.isEmpty()) continue;
-                ItemStack reserved = privateLedger.usesTaskAccount()
-                        ? privateLedger.reserveAssigned(spec.ingredient(), spec.count(), player, endpoint)
-                        : privateLedger.reserve(spec.ingredient(), spec.count(), endpoint, player, myDim, myPos);
-                if (reserved.isEmpty()) return false;
-                materials.add(reserved.copy());
-            }
-            if (!privateLedger.commitToEndpoint(endpoint, player)) return false;
-            this.usingSharedLedger = false;
-            if (!starter.test(player, materials)) {
-                for (ItemStack mat : materials) {
-                    if (!mat.isEmpty()) refundMaterial(player, mat);
-                }
-                return false;
-            }
-            return true;
-        }
+        return startPrivateMaterialOperation(player, specs, myDim, myPos, starter, false);
     }
 
     protected void snapshotBaselineDrops(ServerLevel level, AABB box) {
@@ -168,10 +142,7 @@ public abstract class WorldDropRitualDelegate extends AbstractBatchDelegate {
 
     protected void refundToStorageOrPlayer(ItemStack stack) {
         if (stack == null || stack.isEmpty()) return;
-        ItemStack leftover = insertIntoStorage(player, stack, false);
-        if (!leftover.isEmpty() && player != null) {
-            ItemHandlerHelper.giveItemToPlayer(player, leftover);
-        }
+        returnPhysicalItem(player, stack);
     }
 
     protected static boolean callBooleanMethod(@Nullable Object target, String methodName) {

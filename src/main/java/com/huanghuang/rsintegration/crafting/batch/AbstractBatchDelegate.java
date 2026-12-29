@@ -12,6 +12,7 @@ import net.minecraft.world.item.crafting.Recipe;
 import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
 import com.huanghuang.rsintegration.crafting.graph.TaskFluidAccess;
@@ -22,6 +23,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.phys.AABB;
 import net.minecraftforge.items.ItemHandlerHelper;
@@ -31,6 +33,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.BiPredicate;
 import java.util.function.Supplier;
 
 /** 机器委托的公共生命周期。子类通过完成检查和清理钩子接入，区块检查及失败结算由基类负责。 */
@@ -65,6 +68,41 @@ public abstract class AbstractBatchDelegate implements IBatchDelegate, MachineOp
         CraftStorageEndpoint endpoint = storageEndpoint();
         if (endpoint == null || player == null) return stack.copy();
         return materialAccess.refund(player, endpoint, stack).remainder().orElse(stack);
+    }
+
+    /** 私有账本只领取已分配材料；启动失败时按原有归属模式退料，异常不推测物理投放结果。 */
+    protected final boolean startPrivateMaterialOperation(ServerPlayer player, @Nullable List<IngredientSpec> specs,
+            @Nullable ResourceKey<Level> dimension, @Nullable BlockPos pos,
+            BiPredicate<ServerPlayer, List<ItemStack>> starter, boolean retainLedger) {
+        if (specs == null || specs.isEmpty()) return false;
+        List<ItemStack> materials = new ArrayList<>(specs.size());
+        try (ExtractionLedger privateLedger = materialAccess().newLedger()) {
+            CraftStorageEndpoint endpoint = storageEndpoint();
+            if (endpoint == null) return false;
+            privateLedger.setStorageEndpoint(endpoint);
+            for (IngredientSpec spec : specs) {
+                if (spec == null || spec.isEmpty()) continue;
+                ItemStack reserved = privateLedger.usesTaskAccount()
+                        ? privateLedger.reserveAssigned(spec.ingredient(), spec.count(), player, endpoint)
+                        : privateLedger.reserve(spec.ingredient(), spec.count(), endpoint, player, dimension, pos);
+                if (reserved.isEmpty()) return false;
+                materials.add(reserved.copy());
+            }
+            if (!privateLedger.commitToEndpoint(endpoint, player)) return false;
+            this.usingSharedLedger = false;
+            if (starter.test(player, materials)) {
+                if (retainLedger) ledger = privateLedger;
+                return true;
+            }
+            if (retainLedger) {
+                privateLedger.refundCommittedToEndpoint(endpoint, player);
+            } else {
+                for (ItemStack mat : materials) {
+                    if (!mat.isEmpty()) refundMaterial(player, mat);
+                }
+            }
+            return false;
+        }
     }
 
     protected ExtractionLedger ledger;
