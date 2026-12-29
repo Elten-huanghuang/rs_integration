@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_magic",
   "icon": "reliquary:pyromancer_staff",
-  "sortnum": 58,
+  "sortnum": 21,
   "read_by_default": true,
   "flag": "mod:reliquary",
   "name": "Reliquary",

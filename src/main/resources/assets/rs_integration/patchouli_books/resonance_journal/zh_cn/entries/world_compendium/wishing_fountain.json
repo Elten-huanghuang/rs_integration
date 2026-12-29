@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_magic",
   "icon": "wishing_fountain:wishing_fountain",
-  "sortnum": 17,
+  "sortnum": 15,
   "read_by_default": true,
   "flag": "mod:wishing_fountain",
   "name": "许愿泉",

@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_tech",
   "icon": "until_eternity:end_crafting_table",
-  "sortnum": 31,
+  "sortnum": 9,
   "read_by_default": true,
   "flag": "mod:until_eternity",
   "name": "Until Eternity",

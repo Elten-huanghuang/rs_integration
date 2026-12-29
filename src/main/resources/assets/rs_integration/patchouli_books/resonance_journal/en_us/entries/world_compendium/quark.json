@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_tech",
   "icon": "minecraft:oak_slab",
-  "sortnum": 43,
+  "sortnum": 20,
   "read_by_default": true,
   "flag": "mod:quark",
   "name": "Quark",

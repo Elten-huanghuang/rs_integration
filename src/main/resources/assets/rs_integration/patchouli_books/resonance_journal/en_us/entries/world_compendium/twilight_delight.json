@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_cooking",
   "icon": "twilightdelight:fiery_cooking_pot",
-  "sortnum": 50,
+  "sortnum": 6,
   "read_by_default": true,
   "flag": "mod:twilightdelight",
   "name": "Twilight Delight",

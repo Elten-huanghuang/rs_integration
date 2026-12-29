@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_tech",
   "icon": "tacz:ammo_box",
-  "sortnum": 29,
+  "sortnum": 7,
   "read_by_default": true,
   "flag": "mod:tacz",
   "name": "TaCZ 永恒枪械",

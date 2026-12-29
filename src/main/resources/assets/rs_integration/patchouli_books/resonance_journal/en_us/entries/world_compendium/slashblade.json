@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_tech",
   "icon": "slashblade:proudsoul",
-  "sortnum": 28,
+  "sortnum": 6,
   "read_by_default": true,
   "flag": "mod:slashblade",
   "name": "SlashBlade",

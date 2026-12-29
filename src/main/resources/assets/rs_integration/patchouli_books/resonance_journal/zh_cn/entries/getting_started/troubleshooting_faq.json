@@ -1,7 +1,7 @@
 {
   "category": "rs_integration:getting_started",
   "icon": "minecraft:compass",
-  "sortnum": 3,
+  "sortnum": 4,
   "read_by_default": true,
   "name": "常见问题排查",
   "pages": [

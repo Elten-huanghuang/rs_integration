@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_magic",
   "icon": "enigmaticlegacy:the_acknowledgment",
-  "sortnum": 21,
+  "sortnum": 19,
   "read_by_default": true,
   "flag": "mod:enigmaticlegacy",
   "name": "Enigmatic Legacy",

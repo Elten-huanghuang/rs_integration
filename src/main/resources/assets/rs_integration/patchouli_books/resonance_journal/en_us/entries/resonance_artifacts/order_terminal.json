@@ -27,7 +27,7 @@
     {
       "type": "rs_integration:section_page",
       "header": "Related Entries",
-      "text": "Combine with Auto-Eat and installed cooking guides:$(li)$(l:daily_utilities/auto_eat)Auto-Eat$()$(li)$(l:world_compendium/loaded_mods_overview)Active Mod Links$()"
+      "text": "Combine with Auto-Eat and machine binding:$(li)$(l:daily_utilities/auto_eat)Auto-Eat$()$(li)$(l:recursive_crafting/binding_basics)Bind & Manage Machines$()"
     }
   ]
 }

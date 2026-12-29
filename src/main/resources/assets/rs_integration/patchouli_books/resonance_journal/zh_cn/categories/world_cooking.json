@@ -1,0 +1,7 @@
+{
+  "name": "烹饪与农耕",
+  "description": "农夫乐事系列、妖怪归家、烹煮锅、懒人农场市场、生活调味料与四海一家等烹饪及饮食联动模组。",
+  "icon": "minecraft:campfire",
+  "sortnum": 2,
+  "parent": "rs_integration:world_compendium"
+}

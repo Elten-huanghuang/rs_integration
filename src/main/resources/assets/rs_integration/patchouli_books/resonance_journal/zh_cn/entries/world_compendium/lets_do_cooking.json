@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_cooking",
   "icon": "rs_integration:order_terminal",
-  "sortnum": 56,
+  "sortnum": 12,
   "read_by_default": true,
   "flag": "|mod:farm_and_charm,mod:candlelight,mod:bakery",
   "name": "田园与烘焙厨具",

@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_tech",
   "icon": "nameless_trinkets:super_magnet",
-  "sortnum": 40,
+  "sortnum": 17,
   "read_by_default": true,
   "flag": "mod:nameless_trinkets",
   "name": "Nameless Trinkets",

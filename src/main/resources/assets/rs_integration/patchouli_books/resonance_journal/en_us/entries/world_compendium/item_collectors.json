@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_tech",
   "icon": "minecraft:hopper",
-  "sortnum": 62,
+  "sortnum": 24,
   "read_by_default": true,
   "flag": "mod:itemcollectors",
   "name": "Item Collectors",

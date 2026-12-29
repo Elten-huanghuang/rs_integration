@@ -1,0 +1,7 @@
+{
+  "name": "Cooking & Farming",
+  "description": "Farmer's Delight addons, Youkai's Homecoming, Crock Pot, Market, SolCarrot, and Cosmopolitan.",
+  "icon": "minecraft:campfire",
+  "sortnum": 2,
+  "parent": "rs_integration:world_compendium"
+}

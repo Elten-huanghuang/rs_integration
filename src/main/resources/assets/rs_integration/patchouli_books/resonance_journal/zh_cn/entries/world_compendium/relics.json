@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_tech",
   "icon": "relics:researching_table",
-  "sortnum": 24,
+  "sortnum": 2,
   "read_by_default": true,
   "flag": "mod:relics",
   "name": "遗物 (Relics)",

@@ -1,0 +1,61 @@
+{
+  "category": "rs_integration:getting_started",
+  "icon": "minecraft:ender_chest",
+  "sortnum": 1,
+  "read_by_default": true,
+  "priority": true,
+  "name": "Storage Network Setup",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Choose Your Storage System",
+      "text": "RS Integration works with both $(item)Refined Storage (RS)$() and $(item)Beyond Dimensions (BD)$(), individually or together.$(br2)You can start crafting from your inventory first; the matching setup pages appear automatically for installed mods."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Why Link a Network",
+      "text": "$(li)Unifies items and fluids with remote access, chest dump, and auto-eat.$(li)Recursive crafting pulls inputs and fluids directly and returns outputs.$(li)Resonance Disks and Generators keep charms and ammo active inside storage."
+    },
+    {
+      "type": "patchouli:multiblock",
+      "name": "3D Setup: Minimal RS Network",
+      "multiblock": {
+        "pattern": [
+          [
+            "     ",
+            " D0G ",
+            "     "
+          ]
+        ],
+        "mapping": {
+          "D": "refinedstorage:disk_drive",
+          "0": "refinedstorage:controller",
+          "G": "refinedstorage:crafting_grid"
+        },
+        "symmetrical": true
+      },
+      "enable_visualize": false,
+      "text": "Power the Controller with FE and attach a Disk Drive (with a disk) plus a Crafting Grid.",
+      "flag": "mod:refinedstorage"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "RS Wireless & Upgrades",
+      "text": "$(li)Add a $(item)Wireless Transmitter$() and carry a Wireless Crafting Grid for remote access and machine binding.$(li)Upgrade drives with $(l:resonance_artifacts/unified_storage_disk)Guixu Disk$(), $(l:resonance_artifacts/infinity_water_disk)Infinity Water Disk$(), and $(l:resonance_artifacts/resonance_disk_rs)Resonance Disk$().",
+      "flag": "mod:refinedstorage"
+    },
+    {
+      "type": "patchouli:spotlight",
+      "item": "beyonddimensions:net_creater",
+      "title": "Unlock Beyond Dimensions",
+      "text": "Craft a $(item)Dimension Network Creator$() and right-click it to tear open your personal dimensional storage network.$(br2)Stores vast items and fluids across dimensions with no drives or power needed.",
+      "flag": "mod:beyonddimensions"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Daily Use & RSI Synergy",
+      "text": "$(li)Press the Beyond Dimensions network key (or bind a Portable Net Terminal) to access storage anywhere.$(li)Carry a $(l:resonance_artifacts/resonance_generator_bd)Resonance Generator$() and use the BD terminal tabs for Machine Hub and Auto-Eat.",
+      "flag": "mod:beyonddimensions"
+    }
+  ]
+}

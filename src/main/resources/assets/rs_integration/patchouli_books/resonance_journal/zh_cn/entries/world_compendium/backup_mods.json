@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_tech",
   "icon": "minecraft:clock",
-  "sortnum": 66,
+  "sortnum": 27,
   "read_by_default": true,
   "flag": "|mod:ftbbackups2,mod:simplebackups",
   "name": "存档自动备份",

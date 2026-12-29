@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_magic",
   "icon": "eidolon:crucible",
-  "sortnum": 9,
+  "sortnum": 8,
   "read_by_default": true,
   "flag": "mod:eidolon",
   "name": "Eidolon",

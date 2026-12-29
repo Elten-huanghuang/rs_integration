@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_cooking",
   "icon": "minecraft:honey_bottle",
-  "sortnum": 63,
+  "sortnum": 14,
   "read_by_default": true,
   "flag": "mod:cosmopolitan",
   "name": "四海一家",

@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_cooking",
   "icon": "farmersdelight:cooking_pot",
-  "sortnum": 45,
+  "sortnum": 1,
   "read_by_default": true,
   "flag": "mod:farmersdelight",
   "name": "农夫乐事",

@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_tech",
   "icon": "minecraft:cauldron",
-  "sortnum": 33,
+  "sortnum": 11,
   "read_by_default": true,
   "flag": "mod:lychee",
   "name": "Lychee 交互",

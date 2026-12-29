@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_magic",
   "icon": "botania:mana_pool",
-  "sortnum": 2,
+  "sortnum": 1,
   "read_by_default": true,
   "flag": "mod:botania",
   "name": "植物魔法",

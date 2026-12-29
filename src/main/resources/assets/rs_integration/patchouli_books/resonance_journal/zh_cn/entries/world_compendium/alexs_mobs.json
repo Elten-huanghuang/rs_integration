@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_tech",
   "icon": "alexsmobs:animal_dictionary",
-  "sortnum": 23,
+  "sortnum": 1,
   "read_by_default": true,
   "flag": "mod:alexsmobs",
   "name": "Alex 的生物",

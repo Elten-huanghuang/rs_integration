@@ -1,7 +1,7 @@
 {
   "category": "rs_integration:getting_started",
   "icon": "minecraft:book",
-  "sortnum": 5,
+  "sortnum": 6,
   "read_by_default": true,
   "name": "Config & Updates",
   "pages": [

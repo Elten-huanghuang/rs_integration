@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_magic",
   "icon": "tarotcards:tarot_deck",
-  "sortnum": 22,
+  "sortnum": 20,
   "read_by_default": true,
   "flag": "mod:tarotcards",
   "name": "塔罗牌",

@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_cooking",
   "icon": "crabbersdelight:crab_trap",
-  "sortnum": 55,
+  "sortnum": 11,
   "read_by_default": true,
   "flag": "mod:crabbersdelight",
   "name": "蟹农乐事",

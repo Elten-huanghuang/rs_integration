@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_magic",
   "icon": "moonstone:nine_sword_book",
-  "sortnum": 59,
+  "sortnum": 22,
   "read_by_default": true,
   "flag": "|mod:moonstone,mod:yuusha",
   "name": "Moonstone & Nine Swords",

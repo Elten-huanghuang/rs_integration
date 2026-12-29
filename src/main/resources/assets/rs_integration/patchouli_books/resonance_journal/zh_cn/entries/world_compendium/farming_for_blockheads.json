@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_cooking",
   "icon": "farmingforblockheads:market",
-  "sortnum": 34,
+  "sortnum": 0,
   "read_by_default": true,
   "flag": "mod:farmingforblockheads",
   "name": "懒人农场市场",

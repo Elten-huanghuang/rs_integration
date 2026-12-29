@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_magic",
   "icon": "cthulhu_creatures:flesh_altar",
-  "sortnum": 19,
+  "sortnum": 17,
   "read_by_default": true,
   "flag": "mod:cthulhu_creatures",
   "name": "Cthulhu Creatures",

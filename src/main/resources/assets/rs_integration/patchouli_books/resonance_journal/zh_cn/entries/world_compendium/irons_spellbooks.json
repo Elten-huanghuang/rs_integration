@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_magic",
   "icon": "irons_spellbooks:scroll_forge",
-  "sortnum": 5,
+  "sortnum": 4,
   "read_by_default": true,
   "flag": "mod:irons_spellbooks",
   "name": "铁魔法",

@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_magic",
   "icon": "aether:ambrosium_shard",
-  "sortnum": 13,
+  "sortnum": 12,
   "read_by_default": true,
   "flag": "mod:deep_aether",
   "name": "深层以太",

@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_tech",
   "icon": "distant_worlds:lithum_core",
-  "sortnum": 16,
+  "sortnum": 0,
   "read_by_default": true,
   "flag": "mod:distant_worlds",
   "name": "Distant Worlds",

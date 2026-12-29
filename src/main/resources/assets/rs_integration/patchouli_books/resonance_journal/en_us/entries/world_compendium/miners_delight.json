@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_cooking",
   "icon": "miners_delight:copper_pot",
-  "sortnum": 51,
+  "sortnum": 7,
   "read_by_default": true,
   "flag": "mod:miners_delight",
   "name": "Miner's Delight",

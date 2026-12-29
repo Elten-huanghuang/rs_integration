@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_magic",
   "icon": "iss_csw:spell_forge",
-  "sortnum": 7,
+  "sortnum": 6,
   "read_by_default": true,
   "flag": "mod:iss_csw",
   "name": "ISS CSW",

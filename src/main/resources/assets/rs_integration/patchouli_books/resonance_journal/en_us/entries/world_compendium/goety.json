@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_magic",
   "icon": "goety:witch_cauldron",
-  "sortnum": 1,
+  "sortnum": 0,
   "read_by_default": true,
   "flag": "mod:goety",
   "name": "Goety",

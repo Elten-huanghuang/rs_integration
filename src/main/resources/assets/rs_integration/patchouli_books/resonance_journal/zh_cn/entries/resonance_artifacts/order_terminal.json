@@ -27,7 +27,7 @@
     {
       "type": "rs_integration:section_page",
       "header": "相关条目",
-      "text": "搭配厨具联动与自动进食使用：$(li)$(l:daily_utilities/auto_eat)自动进食$()$(li)$(l:world_compendium/loaded_mods_overview)当前已启用联动$()"
+      "text": "搭配厨具绑定与自动进食使用：$(li)$(l:daily_utilities/auto_eat)自动进食$()$(li)$(l:recursive_crafting/binding_basics)绑定与管理机器$()"
     }
   ]
 }

@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_magic",
   "icon": "summoningrituals:altar",
-  "sortnum": 18,
+  "sortnum": 16,
   "read_by_default": true,
   "flag": "&mod:summoningrituals,mod:srfix",
   "name": "Summoning Rituals",

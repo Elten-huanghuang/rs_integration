@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_magic",
   "icon": "wizards_reborn:arcane_workbench",
-  "sortnum": 11,
+  "sortnum": 10,
   "read_by_default": true,
   "flag": "mod:wizards_reborn",
   "name": "巫师重生",

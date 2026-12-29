@@ -40,10 +40,10 @@
       "title": "常用目录入口",
       "text": "按需跳转至以下章节：",
       "entries": [
+        "rs_integration:getting_started/storage_network_setup",
         "rs_integration:getting_started/control_center",
         "rs_integration:getting_started/live_keybinds",
-        "rs_integration:getting_started/troubleshooting_faq",
-        "rs_integration:recursive_crafting/recursive_overview"
+        "rs_integration:getting_started/troubleshooting_faq"
       ]
     }
   ]

@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_cooking",
   "icon": "farmersrespite:kettle",
-  "sortnum": 46,
+  "sortnum": 2,
   "read_by_default": true,
   "flag": "mod:farmersrespite",
   "name": "农夫休憩",

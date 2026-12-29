@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_cooking",
   "icon": "casualness_delight:deep_frying_pan",
-  "sortnum": 53,
+  "sortnum": 9,
   "read_by_default": true,
   "flag": "mod:casualness_delight",
   "name": "Casualness Delight",

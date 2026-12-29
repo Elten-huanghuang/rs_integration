@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_magic",
   "icon": "aether:ambrosium_shard",
-  "sortnum": 12,
+  "sortnum": 11,
   "read_by_default": true,
   "flag": "mod:aether",
   "name": "The Aether",

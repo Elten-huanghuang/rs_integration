@@ -1,0 +1,7 @@
+{
+  "name": "魔法与神秘",
+  "description": "诡厄巫法、神化、铁魔法、灵灾、植物魔法、新生魔艺、各类遗物与祭坛等魔法联动模组。",
+  "icon": "minecraft:enchanted_book",
+  "sortnum": 0,
+  "parent": "rs_integration:world_compendium"
+}

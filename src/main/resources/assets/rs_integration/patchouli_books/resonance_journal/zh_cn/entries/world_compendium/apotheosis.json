@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_magic",
   "icon": "apotheosis:library",
-  "sortnum": 4,
+  "sortnum": 3,
   "read_by_default": true,
   "flag": "mod:apotheosis",
   "name": "神化",

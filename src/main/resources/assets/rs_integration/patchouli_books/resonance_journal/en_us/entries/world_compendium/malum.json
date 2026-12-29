@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_magic",
   "icon": "malum:spirit_altar",
-  "sortnum": 8,
+  "sortnum": 7,
   "read_by_default": true,
   "flag": "mod:malum",
   "name": "Malum",

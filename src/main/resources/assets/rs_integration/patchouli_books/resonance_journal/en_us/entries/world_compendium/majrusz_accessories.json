@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_tech",
   "icon": "minecraft:bundle",
-  "sortnum": 44,
+  "sortnum": 21,
   "read_by_default": true,
   "flag": "|mod:majruszsaccessories,mod:majruszsdifficulty",
   "name": "Majrusz's Accessories",

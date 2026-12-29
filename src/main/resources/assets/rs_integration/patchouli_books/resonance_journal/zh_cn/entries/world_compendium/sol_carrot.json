@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_cooking",
   "icon": "minecraft:carrot",
-  "sortnum": 61,
+  "sortnum": 13,
   "read_by_default": true,
   "flag": "mod:solcarrot",
   "name": "生活调味料：胡萝卜",

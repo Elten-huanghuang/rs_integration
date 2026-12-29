@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_magic",
   "icon": "forbidden_arcanus:hephaestus_forge",
-  "sortnum": 10,
+  "sortnum": 9,
   "read_by_default": true,
   "flag": "mod:forbidden_arcanus",
   "name": "禁忌与奥秘",

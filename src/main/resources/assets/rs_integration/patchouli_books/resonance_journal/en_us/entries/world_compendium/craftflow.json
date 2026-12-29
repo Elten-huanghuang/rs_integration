@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_tech",
   "icon": "minecraft:redstone",
-  "sortnum": 65,
+  "sortnum": 26,
   "read_by_default": true,
   "flag": "mod:craftflow",
   "name": "CraftFlow Compatibility",

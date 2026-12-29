@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_cooking",
   "icon": "youkaishomecoming:kettle",
-  "sortnum": 47,
+  "sortnum": 3,
   "read_by_default": true,
   "flag": "mod:youkaishomecoming",
   "name": "Youkai's Homecoming",

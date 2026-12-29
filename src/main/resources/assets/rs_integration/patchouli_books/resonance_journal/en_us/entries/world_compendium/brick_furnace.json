@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_tech",
   "icon": "minecraft:bricks",
-  "sortnum": 60,
+  "sortnum": 23,
   "read_by_default": true,
   "flag": "mod:brickfurnace",
   "name": "Brick Furnace",

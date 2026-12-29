@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_cooking",
   "icon": "dungeonsdelight:monster_pot",
-  "sortnum": 48,
+  "sortnum": 4,
   "read_by_default": true,
   "flag": "mod:dungeonsdelight",
   "name": "地下城乐事",

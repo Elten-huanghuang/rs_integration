@@ -1,0 +1,61 @@
+{
+  "category": "rs_integration:getting_started",
+  "icon": "minecraft:ender_chest",
+  "sortnum": 1,
+  "read_by_default": true,
+  "priority": true,
+  "name": "搭建存储网络",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "选择你的主存储系统",
+      "text": "本模组同时兼容$(item)精致存储（RS）$()与$(item)超越维度（BD）$()两套存储网络，单装其一或双装并用均可。$(br2)尚未搭建网络时，也可先凭背包发起基础自动合成；后文对应搭建指南将随已安装模组自动显示。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "连网后的核心收益",
+      "text": "$(li)将散落箱子与流体统一收口，解锁远程存取、箱子一键入仓与自动进食。$(li)递归合成直接从网络抽取原料与流体，并将成品回收入库。$(li)搭配共振存储盘或发生器，护符与弹药可在网络中直接生效。"
+    },
+    {
+      "type": "patchouli:multiblock",
+      "name": "3D 摆放：RS 最小网络",
+      "multiblock": {
+        "pattern": [
+          [
+            "     ",
+            " D0G ",
+            "     "
+          ]
+        ],
+        "mapping": {
+          "D": "refinedstorage:disk_drive",
+          "0": "refinedstorage:controller",
+          "G": "refinedstorage:crafting_grid"
+        },
+        "symmetrical": true
+      },
+      "enable_visualize": false,
+      "text": "控制器接通任意 FE 电源，旁接磁盘驱动器（插盘）与合成终端即可运行。",
+      "flag": "mod:refinedstorage"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "RS 无线访问与推荐升级",
+      "text": "$(li)在网络旁接入$(item)无线访问点$()并随身携带无线合成终端，即可远程存取与绑定机器。$(li)进阶推荐在驱动器中放入 $(l:resonance_artifacts/unified_storage_disk)万界归墟盘$()、$(l:resonance_artifacts/infinity_water_disk)无限水盘$() 与 $(l:resonance_artifacts/resonance_disk_rs)共振存储盘$()。",
+      "flag": "mod:refinedstorage"
+    },
+    {
+      "type": "patchouli:spotlight",
+      "item": "beyonddimensions:net_creater",
+      "title": "解锁超越维度网络",
+      "text": "合成$(item)维度网络发生器$()并手持右键撕开维度裂隙，即可创建个人专属的超越维度存储网络。$(br2)无需实体磁盘驱动器与电力，即可跨维度海量存放物品与流体。",
+      "flag": "mod:beyonddimensions"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "超越维度日常使用与联动",
+      "text": "$(li)按超越维度的打开网络键（或绑定便携网络终端）即可随身存取仓库与发起自动合成。$(li)制作 $(l:resonance_artifacts/resonance_generator_bd)共振网络发生器$() 随身携带，并可在新版终端侧栏直开机器中心与自动进食。",
+      "flag": "mod:beyonddimensions"
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_tech",
   "icon": "embers:alchemy_tablet",
-  "sortnum": 25,
+  "sortnum": 3,
   "read_by_default": true,
   "flag": "mod:embers",
   "name": "余烬重燃",

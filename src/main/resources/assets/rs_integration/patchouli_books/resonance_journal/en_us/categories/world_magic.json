@@ -1,0 +1,7 @@
+{
+  "name": "Magic & Arcana",
+  "description": "Goety, Apotheosis, Iron's Spellbooks, Malum, Botania, Ars Nouveau, relics, and ritual mods.",
+  "icon": "minecraft:enchanted_book",
+  "sortnum": 0,
+  "parent": "rs_integration:world_compendium"
+}

@@ -1,7 +1,7 @@
 {
   "category": "rs_integration:getting_started",
   "icon": "minecraft:lever",
-  "sortnum": 2,
+  "sortnum": 3,
   "read_by_default": true,
   "priority": true,
   "name": "按键与快捷手势",

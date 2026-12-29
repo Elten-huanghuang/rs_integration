@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_tech",
   "icon": "constructionwand:diamond_wand",
-  "sortnum": 37,
+  "sortnum": 14,
   "read_by_default": true,
   "flag": "mod:constructionwand",
   "name": "Construction Wand",

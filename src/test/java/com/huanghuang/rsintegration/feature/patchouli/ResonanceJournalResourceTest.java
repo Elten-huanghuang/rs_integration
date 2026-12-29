@@ -170,6 +170,8 @@ class ResonanceJournalResourceTest {
 
         assertFalse(validEntryIds.contains("secrets/skip_life"), "不应收录纯进度彩蛋 skip_life");
         assertTrue(validEntryIds.contains("getting_started/troubleshooting_faq"), "应包含常见问题排错条目");
+        assertTrue(validEntryIds.contains("getting_started/storage_network_setup"), "应包含 RS / 超越维度搭建入门条目");
+        assertFalse(validEntryIds.contains("world_compendium/loaded_mods_overview"), "不应保留纯文本重复总览条目");
         assertTrue(validEntryIds.contains("secrets/huang_love_doll"));
         assertTrue(validEntryIds.contains("secrets/goose_doll"));
         assertTrue(validEntryIds.contains("secrets/lovin_doll"));
@@ -489,6 +491,77 @@ class ResonanceJournalResourceTest {
             value = value.substring(1);
         }
         return values.getOrDefault(value.trim().toLowerCase(Locale.ROOT), false) == expected;
+    }
+
+    @Test
+    void optionalModPagesAreGuardedAgainstMissingModCrashes() throws IOException {
+        Set<String> alwaysPresentNamespaces = Set.of("minecraft", "rs_integration", "patchouli");
+        for (String lang : List.of("zh_cn", "en_us")) {
+            Path entryDir = BOOK_ROOT.resolve(lang).resolve("entries");
+            for (String rel : listRelativeJsonPaths(entryDir)) {
+                JsonObject entry = readJson(entryDir.resolve(rel));
+                String entryFlag = entry.has("flag") ? entry.get("flag").getAsString() : "";
+                JsonArray pages = entry.getAsJsonArray("pages");
+                for (int i = 0; i < pages.size(); i++) {
+                    JsonObject page = pages.get(i).getAsJsonObject();
+                    String pageFlag = page.has("flag") ? page.get("flag").getAsString() : "";
+                    String type = page.get("type").getAsString();
+                    List<String> referencedIds = new ArrayList<>();
+                    if ("patchouli:multiblock".equals(type) && page.has("multiblock")) {
+                        JsonObject mapping = page.getAsJsonObject("multiblock").getAsJsonObject("mapping");
+                        for (String key : mapping.keySet()) {
+                            referencedIds.add(mapping.get(key).getAsString());
+                        }
+                    } else if ("patchouli:spotlight".equals(type) && page.has("item")) {
+                        referencedIds.add(page.get("item").getAsString());
+                    }
+                    for (String rawId : referencedIds) {
+                        int colon = rawId.indexOf(':');
+                        if (colon <= 0) continue;
+                        String ns = rawId.substring(0, colon).toLowerCase(Locale.ROOT);
+                        if (alwaysPresentNamespaces.contains(ns)) continue;
+                        // 要求当 mod:<ns> 为 false 时，条目或页面至少有一方被隐藏，防止缺模组时 Patchouli 构建崩溃。
+                        String modAtom = "mod:" + ns;
+                        Set<String> atoms = new TreeSet<>();
+                        collectFlagAtoms(entryFlag, atoms);
+                        collectFlagAtoms(pageFlag, atoms);
+                        assertTrue(atoms.contains(modAtom),
+                                "页面引用了可选模组 " + rawId + " 但缺少 " + modAtom + " 保护，缺模组会导致书本崩溃: "
+                                        + lang + "/" + rel + " p" + i);
+                        Map<String, Boolean> withoutMod = new HashMap<>();
+                        for (String atom : atoms) {
+                            withoutMod.put(atom, !atom.equals(modAtom));
+                        }
+                        boolean visibleWithoutMod = (entryFlag.isEmpty() || evaluateFlag(entryFlag, withoutMod))
+                                && (pageFlag.isEmpty() || evaluateFlag(pageFlag, withoutMod));
+                        assertFalse(visibleWithoutMod,
+                                "缺少可选模组 " + ns + " 时页面仍会构建，可能导致书本崩溃: "
+                                        + lang + "/" + rel + " p" + i);
+                    }
+                }
+            }
+
+            // 显式穷举 RS 与超越维度 4 种安装组合：搭建存储网络条目在任意组合下均保持偶数页且不为空。
+            JsonObject setup = readJson(entryDir.resolve("getting_started/storage_network_setup.json"));
+            JsonArray setupPages = setup.getAsJsonArray("pages");
+            for (boolean hasRs : new boolean[]{false, true}) {
+                for (boolean hasBd : new boolean[]{false, true}) {
+                    Map<String, Boolean> env = Map.of(
+                            "mod:refinedstorage", hasRs,
+                            "mod:beyonddimensions", hasBd);
+                    int visible = 0;
+                    for (JsonElement el : setupPages) {
+                        JsonObject p = el.getAsJsonObject();
+                        if (!p.has("flag") || evaluateFlag(p.get("flag").getAsString(), env)) {
+                            visible++;
+                        }
+                    }
+                    assertTrue(visible >= 2 && visible % 2 == 0,
+                            "storage_network_setup 在 RS=" + hasRs + ", BD=" + hasBd
+                                    + " 下可见页数应为非零偶数，实际=" + visible);
+                }
+            }
+        }
     }
 
     @Test

@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_tech",
   "icon": "biomancy:primordial_core",
-  "sortnum": 32,
+  "sortnum": 10,
   "read_by_default": true,
   "flag": "mod:biomancy",
   "name": "Biomancy",

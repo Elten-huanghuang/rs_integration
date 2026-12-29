@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_magic",
   "icon": "ars_nouveau:source_jar",
-  "sortnum": 3,
+  "sortnum": 2,
   "read_by_default": true,
   "flag": "mod:ars_nouveau",
   "name": "新生魔艺",

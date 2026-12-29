@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_cooking",
   "icon": "immortalers_delight:enchantal_cooler",
-  "sortnum": 54,
+  "sortnum": 10,
   "read_by_default": true,
   "flag": "mod:immortalers_delight",
   "name": "Immortaler's Delight",

@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_tech",
   "icon": "betterfurnacesreforged:iron_furnace",
-  "sortnum": 42,
+  "sortnum": 19,
   "read_by_default": true,
   "flag": "mod:betterfurnacesreforged",
   "name": "更好熔炉",

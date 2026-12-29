@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_cooking",
   "icon": "bosses_delight:soul_cooking_pot",
-  "sortnum": 52,
+  "sortnum": 8,
   "read_by_default": true,
   "flag": "mod:bosses_delight",
   "name": "BOSS 乐事",

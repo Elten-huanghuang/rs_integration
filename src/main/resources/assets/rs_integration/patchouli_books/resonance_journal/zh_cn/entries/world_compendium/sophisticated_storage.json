@@ -1,7 +1,7 @@
 {
-  "category": "rs_integration:world_compendium",
+  "category": "rs_integration:world_tech",
   "icon": "sophisticatedstorage:basic_to_iron_tier_upgrade",
-  "sortnum": 38,
+  "sortnum": 15,
   "read_by_default": true,
   "flag": "mod:sophisticatedstorage",
   "name": "精妙存储",
