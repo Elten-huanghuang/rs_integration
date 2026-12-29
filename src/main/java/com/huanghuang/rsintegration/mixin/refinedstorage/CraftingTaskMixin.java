@@ -8,7 +8,9 @@ import com.refinedmods.refinedstorage.apiimpl.autocrafting.task.v6.CraftingTask;
 import com.refinedmods.refinedstorage.api.network.INetwork;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
@@ -17,6 +19,8 @@ import java.util.UUID;
 
 @Mixin(value = CraftingTask.class, remap = false)
 public abstract class CraftingTaskMixin {
+    @Shadow @Final private INetwork network;
+
     @Inject(method = "update", at = @At("RETURN"), remap = false)
     private void rsi$reportCompletedOutput(CallbackInfoReturnable<Boolean> cir) {
         if (!cir.getReturnValueZ()) return;
@@ -36,7 +40,6 @@ public abstract class CraftingTaskMixin {
             forgetSafely(task.getId());
             return;
         }
-        INetwork network = ((CraftingTaskAccessor) task).rsi$getNetwork();
         if (network == null) {
             forgetSafely(task.getId());
             return;

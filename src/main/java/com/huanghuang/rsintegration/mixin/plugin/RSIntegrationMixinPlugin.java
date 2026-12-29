@@ -202,16 +202,16 @@ public final class RSIntegrationMixinPlugin implements IMixinConfigPlugin {
                     && hasField(t, "fluidsNeededPerCraft", "Ljava/util/Map;")),
             ends(".refinedstorage.accessor.PatternRecipeAccessor", (t, m) -> isClassPresent(RS_NETWORK)
                     && hasField(t, "recipe", "Lnet/minecraft/world/item/crafting/CraftingRecipe;")),
-            ends(".refinedstorage.CraftingTaskAccessor", (t, m) -> allPresent(
+            ends(".refinedstorage.CraftingTaskMixin", (t, m) -> allPresent(
                     "com.refinedmods.refinedstorage.apiimpl.autocrafting.CraftingManager",
                     "dev.ftb.mods.ftbquests.quest.ServerQuestFile", "dev.ftb.mods.ftbquests.quest.TeamData")
-                    && hasField(t, "network")),
+                    && hasField(t, "network", "Lcom/refinedmods/refinedstorage/api/network/INetwork;")
+                    && hasMethod(t, "update", "()Z")),
             containsAny((t, m) -> allPresent(
                     "com.refinedmods.refinedstorage.apiimpl.autocrafting.CraftingManager",
                     "dev.ftb.mods.ftbquests.quest.ServerQuestFile", "dev.ftb.mods.ftbquests.quest.TeamData")
                     && isClassPresent(t),
-                    "refinedstorage.CraftingManagerMixin", "refinedstorage.CraftingTaskMixin",
-                    "refinedstorage.ItemGridHandlerMixin"),
+                    "refinedstorage.CraftingManagerMixin", "refinedstorage.ItemGridHandlerMixin"),
             ends(".refinedstorage.GridTransferMessageAccessor", (t, m) -> isClassPresent(RS_NETWORK)
                     && hasField(t, "recipe")),
             ends(".refinedstorage.GridViewImplLegacySortMixin", (t, m) -> isClassPresent(RS_NETWORK)
@@ -305,10 +305,13 @@ public final class RSIntegrationMixinPlugin implements IMixinConfigPlugin {
                     "sophisticatedbackpacks.PickupUpgradeWrapperMixin"),
             contains("sophisticatedbackpacks.MagnetUpgradeWrapperMixin", (t, m) -> hasMethods(t, "getFilterLogic", "shouldPickupItems")),
             contains("jei.accessor.BookmarkOverlayAccessor", (t, m) -> hasField(t, "bookmarkList")),
-            ends("jei.BookmarkOverlayConfigButtonMixin", (t, m) -> hasLegacyJeiInputApi() && isClassPresent("mezz.jei.gui.overlay.IngredientGridWithNavigation")
-                    && hasFields(t, "contents", "screenPropertiesCache") && hasMethods(t, "getDisplayArea", "updateBounds", "createInputHandler")),
-            ends("jei.BookmarkOverlayConfigButtonV15Mixin", (t, m) -> hasLegacyJeiInputApi() && isClassPresent("mezz.jei.gui.overlay.ingredients.IngredientGridWithNavigation")
-                    && hasFields(t, "contents", "screenPropertiesCache") && hasMethods(t, "getDisplayArea", "updateBounds", "createInputHandler")),
+            ends("jei.BookmarkOverlayConfigButtonMixin", (t, m) -> hasLegacyJeiInputApi()
+                    && (isClassPresent("mezz.jei.gui.overlay.IngredientGridWithNavigation")
+                        || isClassPresent("mezz.jei.gui.overlay.ingredients.IngredientGridWithNavigation"))
+                    && hasField(t, "bookmarkButton", "Lmezz/jei/gui/elements/GuiIconToggleButton;")
+                    && hasField("mezz.jei.gui.elements.GuiIconToggleButton", "button", "Lmezz/jei/gui/elements/GuiIconButton;")
+                    && hasField(t, "screenPropertiesCache", "Lmezz/jei/gui/overlay/ScreenPropertiesCache;")
+                    && hasMethods(t, "hasRoom:()Z", "getDisplayArea", "updateBounds", "createInputHandler")),
             ends("jei.BookmarkListChangeMixin", (t, m) -> isClassPresent("mezz.jei.gui.bookmarks.BookmarkList")
                     && hasMethods(t, "add:(Lmezz/jei/gui/bookmarks/IBookmark;)Z", "remove:(Lmezz/jei/gui/bookmarks/IBookmark;)Z")),
             contains("easyvillagers.EasyVillagersTradeLockMixin", (t, m) -> isClassPresent("de.maxhenkel.easyvillagers.events.GuiEvents") && hasMethod(t, "onCycleTrades")),
@@ -326,21 +329,20 @@ public final class RSIntegrationMixinPlugin implements IMixinConfigPlugin {
                     && hasField(t, "recipeTransferManager", "Lmezz/jei/api/recipe/transfer/IRecipeTransferManager;")
                     && hasField(t, "state", "Lmezz/jei/gui/recipes/lookups/ILookupState;")
                     && hasMethods(t, "setState:(Lmezz/jei/gui/recipes/lookups/ILookupState;Z)Z", "showCategories:(Ljava/util/List;)Z", "tick")),
-            containsAny((t, m) -> hasField(t, "ingredientListCached") && hasMethod(t, "notifyListenersOfChange"),
-                    "jei.IngredientFilterSolCarrotMixin", "jei.IngredientFilterTetraMixin"),
+            ends("jei.IngredientFilterMixin", (t, m) -> hasField(t, "ingredientListCached") && hasMethod(t, "notifyListenersOfChange")),
             contains("jei.GuiTextFieldFilterAccessor", (t, m) -> isClassPresent("mezz.jei.gui.input.GuiTextFieldFilter") && hasField(t, "area")),
-            contains("jei.IngredientListOverlayAccessor", (t, m) -> allPresent("mezz.jei.gui.elements.GuiIconToggleButton", "mezz.jei.gui.overlay.IngredientListOverlay")
-                    && hasFields(t, "searchField", "configButton")),
-            contains("jei.IngredientListOverlayTetraSortMixin", (t, m) -> allPresent("mezz.jei.gui.input.handlers.CombinedInputHandler", "mezz.jei.gui.overlay.IngredientListOverlay")
-                    && hasMethods(t, "drawScreen", "createInputHandler")),
+            contains("jei.IngredientListOverlayTetraSortMixin", (t, m) -> hasLegacyJeiInputApi()
+                    && hasField(t, "searchField", "Lmezz/jei/gui/input/GuiTextFieldFilter;")
+                    && hasField("mezz.jei.gui.input.GuiTextFieldFilter", "area", "Lmezz/jei/common/util/ImmutableRect2i;")
+                    && hasMethods(t, "updateBounds", "drawScreen", "createInputHandler")),
             ends("jei.RecipeBookmarkButtonControllerMixin", (t, m) -> allPresent("mezz.jei.gui.recipes.RecipeBookmarkButtonController",
                     "mezz.jei.api.gui.inputs.IJeiUserInput", "mezz.jei.api.gui.builder.ITooltipBuilder")),
             endsAny((t, m) -> hasLegacyJeiInputApi() && allPresent("mezz.jei.gui.recipes.RecipeBookmarkButton", "mezz.jei.gui.elements.GuiIconToggleButton"),
                     "jei.accessor.RecipeBookmarkButtonAccess", "jei.RecipeBookmarkButtonMixin", "jei.GuiIconToggleButtonInputHandlerMixin"),
             contains("tetra.WorkbenchScreenJeiPreviewMixin", (t, m) -> isClassPresent("se.mickelus.tetra.blocks.workbench.gui.WorkbenchScreen") && hasMethod(t, "m_88315_")),
-            containsAny((t, m) -> isClassPresent("mezz.jei.gui.search.IElementSearch")
-                    && implementsInterface(t, "mezz/jei/gui/search/IElementSearch") && hasMethod(t, "getSearchResults"),
-                    "jei.ElementSearchSolCarrotMixin", "jei.ElementSearchLowMemSolCarrotMixin"),
+            ends("jei.ElementSearchSolCarrotMixin", (t, m) -> isClassPresent("mezz.jei.gui.search.IElementSearch")
+                    && implementsInterface(t, "mezz/jei/gui/search/IElementSearch")
+                    && hasMethod(t, "getSearchResults", "(Lmezz/jei/gui/search/ElementPrefixParser$TokenInfo;)Ljava/util/Set;")),
             containsAny((t, m) -> isClassPresent(t) && hasMethod(t, "render"),
                     "jei.IngredientListRendererNetworkOverlayMixin", "jei.IngredientListRendererLegacyNetworkOverlayMixin"),
             contains("beyonddimensions.NetMagnetItemMixin", (t, m) -> isClassPresent("com.wintercogs.beyonddimensions.common.item.NetMagnetItem")

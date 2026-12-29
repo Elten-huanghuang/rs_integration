@@ -3,16 +3,18 @@ package com.huanghuang.rsintegration.mixin.jei;
 import com.huanghuang.rsintegration.mods.jei.SolCarrotJeiSearchResults;
 import mezz.jei.gui.ingredients.IListElement;
 import mezz.jei.gui.search.ElementPrefixParser;
-import mezz.jei.gui.search.ElementSearch;
 import mezz.jei.gui.search.IElementSearch;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.Set;
 
-@Mixin(value = ElementSearch.class, remap = false)
+// 两种搜索器都实现同一个接口；任一可选类缺失时只跳过该目标，不阻塞另一种搜索。
+@Pseudo
+@Mixin(targets = {"mezz.jei.gui.search.ElementSearch", "mezz.jei.gui.search.ElementSearchLowMem"}, remap = false)
 public abstract class ElementSearchSolCarrotMixin {
     // 元素集合一律通过 IElementSearch#getAllIngredients() 取用。
     // JEI 15.20.0.106 起 allElements 字段先被移除、15.20.0.112 又改回

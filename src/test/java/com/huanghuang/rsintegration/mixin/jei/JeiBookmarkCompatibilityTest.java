@@ -13,14 +13,17 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -58,6 +61,48 @@ class JeiBookmarkCompatibilityTest {
             assertTrue(constants.contains("mezz/jei/gui/bookmarks/RecipeBookmark"));
             assertTrue(constants.contains("clear"));
         }
+    }
+
+    @Test
+    void bookmarkConfigUsesTheSameNativeButtonContractAcrossLegacyJeiVersions() throws Exception {
+        String resource = BookmarkOverlayConfigButtonMixin.class.getName().replace('.', '/') + ".class";
+        try (InputStream input = BookmarkOverlayConfigButtonMixin.class.getClassLoader().getResourceAsStream(resource)) {
+            ClassShape mixin = shape(input);
+            assertTrue(mixin.fields().contains("bookmarkButton"));
+            assertFalse(mixin.fields().contains("contents"),
+                    "不再依赖两版 JEI 中不同包名的网格内部字段");
+        }
+        List<Path> jars = new ArrayList<>();
+        try (var candidates = Files.list(Path.of("libs"))) {
+            candidates.filter(path -> path.getFileName().toString().matches("jei-1\\.20\\.1-forge-.*\\.jar"))
+                    .sorted().forEach(jars::add);
+        }
+        String configured = System.getProperty("rsintegration.jei.compatibilityJar");
+        if (configured != null && !configured.isBlank() && Files.isRegularFile(Path.of(configured))) {
+            jars.add(Path.of(configured));
+        }
+        assumeTrue(!jars.isEmpty(), "没有实际 JEI 发行 jar");
+        int verified = 0;
+        for (Path path : jars.stream().distinct().toList()) {
+            try (JarFile jar = new JarFile(path.toFile())) {
+                // 15.74+ 输入接口已改变，本旧输入混入原先便不启用。
+                if (jar.getEntry("mezz/jei/gui/input/IUserInputHandler.class") == null
+                        || jar.getEntry("mezz/jei/gui/input/handlers/CombinedInputHandler.class") == null
+                        || jar.getEntry("mezz/jei/gui/input/UserInput.class") == null) continue;
+                ClassShape overlay = shape(jar, "mezz/jei/gui/overlay/bookmarks/BookmarkOverlay.class");
+                assertTrue(overlay.fields().containsAll(Set.of("bookmarkButton", "screenPropertiesCache")), path.toString());
+                assertTrue(overlay.methodDescriptors().get("hasRoom").contains("()Z"), path.toString());
+                assertTrue(overlay.methodDescriptors().get("updateBounds").contains("(Lmezz/jei/api/gui/handlers/IGuiProperties;)V"), path.toString());
+                assertTrue(shape(jar, "mezz/jei/gui/elements/GuiIconToggleButton.class").fields().contains("button"), path.toString());
+
+                ClassShape filter = shape(jar, "mezz/jei/gui/ingredients/IngredientFilter.class");
+                assertTrue(filter.methodDescriptors().get("invalidateCache").contains("()V"), path.toString());
+                assertTrue(filter.methodDescriptors().get("notifyListenersOfChange").contains("()V"), path.toString());
+                assertTrue(filter.methodDescriptors().get("getElements").contains("()Ljava/util/List;"), path.toString());
+                verified++;
+            }
+        }
+        assertTrue(verified > 0, "至少验证一个仍支持旧输入契约的真实 JEI 版本");
     }
 
     @Test

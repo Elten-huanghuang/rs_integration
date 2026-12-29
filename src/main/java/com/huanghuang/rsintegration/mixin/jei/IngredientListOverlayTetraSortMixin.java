@@ -16,7 +16,9 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -28,6 +30,7 @@ import java.util.Optional;
 
 @Mixin(value = IngredientListOverlay.class, remap = false)
 public abstract class IngredientListOverlayTetraSortMixin implements IUserInputHandler {
+    @Shadow @Final private GuiTextFieldFilter searchField;
     @Unique
     private static final int RSI_BUTTON_SIZE = 20;
     @Unique
@@ -47,8 +50,7 @@ public abstract class IngredientListOverlayTetraSortMixin implements IUserInputH
 
     @Inject(method = "updateBounds", at = @At("RETURN"))
     private void rsi$updateSortBounds(CallbackInfo ci) {
-        IngredientListOverlayAccessor overlay = (IngredientListOverlayAccessor) this;
-        GuiTextFieldFilter search = overlay.rsi$getSearchField();
+        GuiTextFieldFilter search = searchField;
         ImmutableRect2i searchArea = ((GuiTextFieldFilterAccessor) search).rsi$getArea();
         if (searchArea == null || searchArea.isEmpty()) {
             rsi$sortArea = ImmutableRect2i.EMPTY;
@@ -83,8 +85,7 @@ public abstract class IngredientListOverlayTetraSortMixin implements IUserInputH
 
     @Unique
     private void rsi$ensureSortBounds() {
-        IngredientListOverlayAccessor overlay = (IngredientListOverlayAccessor) this;
-        GuiTextFieldFilter search = overlay.rsi$getSearchField();
+        GuiTextFieldFilter search = searchField;
         ImmutableRect2i currentArea = ((GuiTextFieldFilterAccessor) search).rsi$getArea();
         if (!TetraWorkbenchMaterialState.isActive()) {
             if (!rsi$sortArea.isEmpty() && !rsi$baseSearchArea.isEmpty()) {

@@ -9,7 +9,7 @@ import mezz.jei.common.util.ImmutableRect2i;
 import mezz.jei.api.gui.handlers.IGuiProperties;
 import mezz.jei.gui.input.IUserInputHandler;
 import mezz.jei.gui.input.handlers.CombinedInputHandler;
-import mezz.jei.gui.overlay.IngredientGridWithNavigation;
+import mezz.jei.gui.elements.GuiIconToggleButton;
 import mezz.jei.gui.overlay.ScreenPropertiesCache;
 import mezz.jei.gui.overlay.bookmarks.BookmarkOverlay;
 import net.minecraft.client.Minecraft;
@@ -27,7 +27,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(value = BookmarkOverlay.class, remap = false)
 public abstract class BookmarkOverlayConfigButtonMixin {
-    @Shadow @Final private IngredientGridWithNavigation contents;
+    @Shadow @Final private GuiIconToggleButton bookmarkButton;
+    @Shadow public abstract boolean hasRoom();
     @Shadow @Final private ScreenPropertiesCache screenPropertiesCache;
     @Unique private final JeiConfigButton rsi$configButton = new JeiConfigButton();
 
@@ -41,7 +42,9 @@ public abstract class BookmarkOverlayConfigButtonMixin {
 
     @Inject(method = "updateBounds", at = @At("TAIL"), require = 0)
     private void rsi$updateConfigButtonBounds(IGuiProperties properties, CallbackInfo ci) {
-        int bookmarkX = contents.hasRoom() ? contents.getBackgroundArea().x() : 6;
+        // JEI 15.20/15.49 原生布局均把书签按钮的 x 对齐网格背景；直接读实际按钮，
+        // 不再按移动过的 IngredientGridWithNavigation 包名复制整套混入。
+        int bookmarkX = hasRoom() ? ((GuiIconToggleButtonAccessor) bookmarkButton).getButton().getX() : 6;
         Position position = JeiConfigButtonPlacement.position(bookmarkX, properties.getGuiLeft(),
                 properties.getScreenHeight(), ModList.get().isLoaded("extendedae_plus"));
         rsi$configButton.updateBounds(position.x(), position.y());

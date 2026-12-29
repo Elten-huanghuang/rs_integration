@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.mixin.jei;
 
 import org.junit.jupiter.api.Test;
+import org.objectweb.asm.AnnotationVisitor;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.FieldVisitor;
@@ -44,9 +45,34 @@ class JeiElementSearchCompatibilityTest {
     private static final String INJECTOR_NAME = "rsi$searchCurrentSolCarrotStatus";
 
     @Test
-    void solCarrotMixinsDoNotShadowInternalFields() throws Exception {
+    void oneOptionalSolCarrotMixinCoversBothSearchersWithoutInternalFields() throws Exception {
         assertMixinShape(ElementSearchSolCarrotMixin.class);
-        assertMixinShape(ElementSearchLowMemSolCarrotMixin.class);
+        String resource = ElementSearchSolCarrotMixin.class.getName().replace('.', '/') + ".class";
+        Set<String> targets = new HashSet<>();
+        Set<String> annotations = new HashSet<>();
+        try (InputStream input = ElementSearchSolCarrotMixin.class.getClassLoader().getResourceAsStream(resource)) {
+            new ClassReader(input).accept(new ClassVisitor(Opcodes.ASM9) {
+                @Override
+                public AnnotationVisitor visitAnnotation(String descriptor, boolean visible) {
+                    annotations.add(descriptor);
+                    if (!descriptor.equals("Lorg/spongepowered/asm/mixin/Mixin;")) return null;
+                    return new AnnotationVisitor(Opcodes.ASM9) {
+                        @Override
+                        public AnnotationVisitor visitArray(String name) {
+                            if (!name.equals("targets")) return null;
+                            return new AnnotationVisitor(Opcodes.ASM9) {
+                                @Override public void visit(String key, Object value) {
+                                    targets.add((String) value);
+                                }
+                            };
+                        }
+                    };
+                }
+            }, ClassReader.SKIP_CODE);
+        }
+        assertTrue(annotations.contains("Lorg/spongepowered/asm/mixin/Pseudo;"),
+                "任一搜索器缺失时不能因另一可选目标导致 JEI 启动失败");
+        assertEquals(Set.of("mezz.jei.gui.search.ElementSearch", "mezz.jei.gui.search.ElementSearchLowMem"), targets);
     }
 
     @Test

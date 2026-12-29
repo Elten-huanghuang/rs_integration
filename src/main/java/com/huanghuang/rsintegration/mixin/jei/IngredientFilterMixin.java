@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.mixin.jei;
 
 
+import com.huanghuang.rsintegration.mods.jei.SolCarrotJeiSearchRefresh;
 import com.huanghuang.rsintegration.mods.tetra.client.TetraWorkbenchMaterialState;
 import com.huanghuang.rsintegration.mods.jei.support.JeiIngredientFilterRefresh;
 import com.huanghuang.rsintegration.mods.jei.support.TetraWorkbenchJeiFilterRefreshRegistry;
@@ -10,6 +11,9 @@ import mezz.jei.gui.ingredients.IngredientFilter;
 import mezz.jei.gui.overlay.elements.IElement;
 import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.gen.Invoker;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
@@ -19,16 +23,28 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
-/** Restricts JEI's existing item list to Tetra's current workbench materials. */
+/** JEI 搜索刷新入口同时用于 SolCarrot 状态及 Tetra 工作台材料过滤，避免两个混入互相隐式依赖。 */
 @Mixin(value = IngredientFilter.class, remap = false)
-public abstract class IngredientFilterTetraMixin {
-    private static List<IElement<?>> rsi$tetraSource;
-    private static List<IElement<?>> rsi$tetraFiltered = List.of();
-    private static long rsi$tetraCandidateVersion = Long.MIN_VALUE;
+public abstract class IngredientFilterMixin implements JeiIngredientFilterRefresh {
+    @Shadow public abstract void invalidateCache();
+
+    @Invoker("notifyListenersOfChange")
+    protected abstract void rsi$notifyListenersOfChange();
+
+    @Unique private static List<IElement<?>> rsi$tetraSource;
+    @Unique private static List<IElement<?>> rsi$tetraFiltered = List.of();
+    @Unique private static long rsi$tetraCandidateVersion = Long.MIN_VALUE;
 
     @Inject(method = "<init>", at = @At("RETURN"))
-    private void rsi$registerTetraFilterRefresh(CallbackInfo ci) {
-        TetraWorkbenchJeiFilterRefreshRegistry.register((JeiIngredientFilterRefresh) this);
+    private void rsi$registerFilterRefresh(CallbackInfo ci) {
+        SolCarrotJeiSearchRefresh.register(this);
+        TetraWorkbenchJeiFilterRefreshRegistry.register(this);
+    }
+
+    @Override
+    public void rsi$refreshSolCarrotResults() {
+        invalidateCache();
+        rsi$notifyListenersOfChange();
     }
 
     @Inject(method = "getElements", at = @At("RETURN"), cancellable = true)
