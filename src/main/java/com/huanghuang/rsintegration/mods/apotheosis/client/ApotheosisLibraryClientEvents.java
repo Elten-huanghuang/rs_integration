@@ -6,9 +6,7 @@ import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.plan.client.VirtualPlanTargetHooks;
 import com.huanghuang.rsintegration.mods.apotheosis.model.ApothSpawnerPlanTarget;
 import com.huanghuang.rsintegration.mods.apotheosis.network.ApothSpawnerExecutePacket;
-import com.huanghuang.rsintegration.mods.apotheosis.service.ApotheosisLibraryService.LevelAction;
 import com.huanghuang.rsintegration.mods.apotheosis.network.ApotheosisLibraryImportResultPacket;
-import com.huanghuang.rsintegration.mods.apotheosis.network.ApotheosisLibraryLevelPacket;
 import com.huanghuang.rsintegration.mods.apotheosis.network.ApotheosisLibraryScanResponsePacket;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.machine.client.data.BindingCache;
@@ -21,10 +19,8 @@ import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraftforge.client.event.ScreenEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.registries.ForgeRegistries;
 import com.huanghuang.rsintegration.config.ClientSyncedConfig;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
@@ -39,10 +35,6 @@ public final class ApotheosisLibraryClientEvents {
             "dev.shadowsoffire.apotheosis.ench.library.EnchLibraryScreen";
     private static final ResourceLocation ICON = new ResourceLocation(
             RsiCore.MOD_ID, "textures/gui/apotheosis_library_import.png");
-    private static final int ROW_TOP = 31;
-    private static final int ROW_HEIGHT = 20;
-    private static final int BUTTON_SIZE = 9;
-    private static final int BUTTON_X = 124;
     private static ApotheosisLibraryImportScreen panel;
 
     private ApotheosisLibraryClientEvents() {}
@@ -78,7 +70,7 @@ public final class ApotheosisLibraryClientEvents {
         int importX = importButtonX(screen);
         int importY = Math.max(2, Math.min(screen.height - 20, screen.getGuiTop() + 4));
         event.addListener(new LibraryButton(importX, importY, 18, 18,
-                Component.translatable("rsi.apotheosis.library.import"), true, "", panel::toggle));
+                Component.translatable("rsi.apotheosis.library.import"), panel::toggle));
 
     }
 
@@ -124,39 +116,6 @@ public final class ApotheosisLibraryClientEvents {
         return panel.jeiExtraArea(screen).map(List::of).orElseGet(List::of);
     }
 
-    private static LibraryButton levelButton(AbstractContainerScreen<?> screen, int row,
-                                             int y, LevelAction action) {
-        Component message = Component.translatable(action == LevelAction.PREVIOUS
-                ? "rsi.apotheosis.library.level.previous"
-                : "rsi.apotheosis.library.level.next");
-        String glyph = action == LevelAction.PREVIOUS ? "−" : "+";
-        return new LibraryButton(screen.getGuiLeft() + BUTTON_X, y, BUTTON_SIZE, BUTTON_SIZE,
-                message, false, glyph, () -> sendLevelAction(screen, row, action));
-    }
-
-    private static void sendLevelAction(AbstractContainerScreen<?> screen, int row, LevelAction action) {
-        Enchantment enchantment = visibleEnchantment(screen, row);
-        ResourceLocation id = enchantment == null ? null : ForgeRegistries.ENCHANTMENTS.getKey(enchantment);
-        Minecraft minecraft = Minecraft.getInstance();
-        if (id == null || minecraft.level == null) return;
-        NetworkHandler.CHANNEL.sendToServer(new ApotheosisLibraryLevelPacket(
-                minecraft.level.dimension().location(), menuPos(screen), id, action));
-    }
-
-    private static Enchantment visibleEnchantment(AbstractContainerScreen<?> screen, int row) {
-        try {
-            var hovered = screen.getClass().getMethod("getHoveredSlot", int.class, int.class);
-            Object slot = hovered.invoke(screen, screen.getGuiLeft() + 30,
-                    screen.getGuiTop() + ROW_TOP + row * ROW_HEIGHT + 5);
-            if (slot == null) return null;
-            var enchantment = slot.getClass().getDeclaredMethod("ench");
-            enchantment.setAccessible(true);
-            return (Enchantment) enchantment.invoke(slot);
-        } catch (ReflectiveOperationException ignored) {
-            return null;
-        }
-    }
-
     private static BlockPos menuPos(AbstractContainerScreen<?> screen) {
         Class<?> type = screen.getMenu().getClass();
         while (type != null) {
@@ -197,15 +156,11 @@ public final class ApotheosisLibraryClientEvents {
 
     private static final class LibraryButton extends AbstractButton {
         private final Runnable action;
-        private final boolean icon;
-        private final String glyph;
 
         private LibraryButton(int x, int y, int width, int height, Component message,
-                              boolean icon, String glyph, Runnable action) {
+                              Runnable action) {
             super(x, y, width, height, message);
             this.action = action;
-            this.icon = icon;
-            this.glyph = glyph;
             setTooltip(Tooltip.create(message));
         }
 
@@ -217,13 +172,8 @@ public final class ApotheosisLibraryClientEvents {
             graphics.fill(getX(), getY(), getX() + width, getY() + height, border);
             graphics.fill(getX() + 1, getY() + 1, getX() + width - 1, getY() + height - 1,
                     active ? 0xFF321A12 : 0xFF241F1D);
-            if (icon) {
-                graphics.blit(ICON, getX() + 1, getY() + 1, 16, 16,
-                        0, 0, 32, 32, 32, 32);
-            } else {
-                graphics.drawCenteredString(Minecraft.getInstance().font, glyph,
-                        getX() + width / 2, getY(), active ? 0xFFE0B965 : 0xFF796B61);
-            }
+            graphics.blit(ICON, getX() + 1, getY() + 1, 16, 16,
+                    0, 0, 32, 32, 32, 32);
         }
 
         @Override

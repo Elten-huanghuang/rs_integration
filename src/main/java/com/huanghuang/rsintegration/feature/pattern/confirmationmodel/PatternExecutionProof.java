@@ -19,11 +19,15 @@ public record PatternExecutionProof(PatternStamp stamp, PatternTarget requestedT
         required = Map.copyOf(required);
         sameNetworkRsi = Map.copyOf(sameNetworkRsi);
         if (stamp.mode() != PatternStamp.Mode.AUTHORIZED || stamp.player() == null || stamp.reference() == null
-                || !stamp.equals(initial.stamp()) || initial.detail() != PatternInitialUse.Detail.NONE
+                || !stamp.equals(initial.stamp()) || !initial.fullyNetworkFunded(sameNetworkRsi)
                 || requestedCount <= 0 || outputCount <= 0
-                || required.values().stream().anyMatch(n -> n <= 0)
-                || sameNetworkRsi.values().stream().anyMatch(n -> n <= 0)) {
+                || required.values().stream().anyMatch(n -> n <= 0)) {
             throw new IllegalArgumentException("invalid native execution proof");
+        }
+        for (var entry : sameNetworkRsi.entrySet()) {
+            if (required.getOrDefault(entry.getKey(), 0L) < entry.getValue()) {
+                throw new IllegalArgumentException("incomplete native execution material proof");
+            }
         }
     }
 

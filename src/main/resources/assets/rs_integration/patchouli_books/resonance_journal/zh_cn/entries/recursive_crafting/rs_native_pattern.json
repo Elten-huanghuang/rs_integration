@@ -9,7 +9,7 @@
     {
       "type": "rs_integration:section_page",
       "header": "只读预览与委托前置",
-      "text": "只读预览 RS 原生样板子单、精确身份、标签状态、原生可用量与待制作数。$(br2)$(warn)需在服务端开启 enableNativePatternPreview（默认关），且仅选「存储网络」方可委托。$()"
+      "text": "预览 RS 样板子单、精确身份、标签及可用量、待制作量。$(br2)$(warn)服务端启用 enableNativePatternPreview（默认关），勾选存储网络。可同时勾选物品栏/背包；初料实际须来自该网络，不会自动转移随身物品。$()"
     },
     {
       "type": "rs_integration:section_page",

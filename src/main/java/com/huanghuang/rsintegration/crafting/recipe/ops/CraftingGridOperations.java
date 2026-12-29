@@ -1,7 +1,6 @@
 package com.huanghuang.rsintegration.crafting.recipe.ops;
 import com.huanghuang.rsintegration.crafting.recipe.CraftTweakerRecipeInputs;
 import com.huanghuang.rsintegration.crafting.recipe.CraftingGridLayout;
-import com.huanghuang.rsintegration.crafting.recipe.CraftingIngredientRoles;
 import com.huanghuang.rsintegration.crafting.recipe.KubeJsCraftingSemantics;
 
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
@@ -22,34 +21,10 @@ import javax.annotation.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
-import net.minecraftforge.common.crafting.StrictNBTIngredient;
 
 /** 按实际投入或配方模板重建工作台，用于组装产物和获取余物。 */
 public final class CraftingGridOperations {
     private CraftingGridOperations() {}
-
-    /** 提取不含自定义优先处理器分派的原版/CT/KubeJS 工作台原料。 */
-    public static List<IngredientSpec> extractRawCraftingIngredientSpecs(CraftingRecipe recipe) {
-        List<IngredientSpec> craftTweakerSpecs = CraftTweakerRecipeInputs.tryExtractCraftTweakerSpecs(recipe);
-        if (craftTweakerSpecs != null) return craftTweakerSpecs;
-        List<IngredientSpec> kubeJsSpecs = KubeJsCraftingSemantics.extractSpecs(recipe);
-        if (kubeJsSpecs != null) return kubeJsSpecs;
-        return recipe.getIngredients().stream()
-                .map(ingredient -> ingredient.isEmpty()
-                        ? IngredientSpec.EMPTY
-                        : new IngredientSpec(ingredient, 1, CraftingIngredientRoles.craftingDemandRole(ingredient)))
-                .toList();
-    }
-
-    public static Ingredient ingredientOf(ItemStack stack, boolean strictNbt) {
-        if (strictNbt && stack.hasTag()) {
-            return StrictNBTIngredient.of(stack.copy());
-        }
-        if (stack.hasTag()) {
-            return Ingredient.of(new ItemStack(stack.getItem()));
-        }
-        return Ingredient.of(stack.copy());
-    }
 
     /** 在同一个工作台中验证匹配（含第三方配方的冲突检查）并组装。 */
     public static ItemStack assembleMatchingCraftingOutput(CraftingRecipe recipe,

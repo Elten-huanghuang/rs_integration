@@ -36,13 +36,41 @@
       },
       "enable_visualize": false,
       "text": "Power the Controller with FE and attach a Disk Drive (with a disk) plus a Crafting Grid.",
-      "flag": "mod:refinedstorage"
+      "flag": "&mod:refinedstorage,rs_integration:unified_disk"
+    },
+    {
+      "type": "patchouli:multiblock",
+      "name": "3D Setup: Minimal RS Network",
+      "multiblock": {
+        "pattern": [
+          [
+            "     ",
+            " D0G ",
+            "     "
+          ]
+        ],
+        "mapping": {
+          "D": "refinedstorage:disk_drive",
+          "0": "refinedstorage:controller",
+          "G": "refinedstorage:crafting_grid"
+        },
+        "symmetrical": true
+      },
+      "enable_visualize": false,
+      "text": "Power the Controller with FE and attach a Disk Drive (with a disk) plus a Crafting Grid.",
+      "flag": "&mod:refinedstorage,!rs_integration:unified_disk"
     },
     {
       "type": "rs_integration:section_page",
       "header": "RS Wireless & Upgrades",
       "text": "$(li)Add a $(item)Wireless Transmitter$() and carry a Wireless Crafting Grid for remote access and machine binding.$(li)Upgrade drives with $(l:resonance_artifacts/unified_storage_disk)Guixu Disk$(), $(l:resonance_artifacts/infinity_water_disk)Infinity Water Disk$(), and $(l:resonance_artifacts/resonance_disk_rs)Resonance Disk$().",
-      "flag": "mod:refinedstorage"
+      "flag": "&mod:refinedstorage,rs_integration:unified_disk"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "RS Wireless & Upgrades",
+      "text": "$(li)Add a $(item)Wireless Transmitter$() and carry a Wireless Crafting Grid for remote access and machine binding.$(li)Upgrade drives with $(l:resonance_artifacts/infinity_water_disk)Infinity Water Disk$(), and $(l:resonance_artifacts/resonance_disk_rs)Resonance Disk$().",
+      "flag": "&mod:refinedstorage,!rs_integration:unified_disk"
     },
     {
       "type": "patchouli:spotlight",

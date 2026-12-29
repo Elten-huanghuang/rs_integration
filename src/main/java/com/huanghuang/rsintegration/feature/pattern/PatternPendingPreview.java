@@ -79,7 +79,7 @@ public final class PatternPendingPreview {
             }
             for (var row : grouping.unverified()) {
                 if (diagnostics.size() == MAX_VISIBLE_DEMANDS) break;
-                diagnostics.add(diagnostic(row.boundary().target(), row.amount(), true));
+                diagnostics.add(diagnostic(row.boundary(), row.amount()));
             }
             int rows = Math.addExact(grouping.groups().size(), grouping.unverified().size());
             if (rows > MAX_VISIBLE_DEMANDS) {
@@ -118,7 +118,7 @@ public final class PatternPendingPreview {
         var diagnostics = certified ? new ArrayList<IntegrationDiagnostic>() : new ArrayList<>(base.diagnostics());
         if (!certified && batch.initialUse() != null) {
             var sources = batch.initialUse().sources();
-            if (!sources.storageNetwork() || sources.inventory() || sources.backpacks()) {
+            if (!sources.storageNetwork()) {
                 diagnostics.add(IntegrationDiagnostic.patternNetworkOnlyRequired());
             }
         }
@@ -149,6 +149,24 @@ public final class PatternPendingPreview {
 
         var stock = batch.stock();
         diagnostics.add(IntegrationDiagnostic.patternPreviewStock(stock.status().name(), stock.detail().name(), certified));
+        // 随身来源勾选本身不影响执行。只在真实分配过且核验过时，展示普通路线需要补入同网的数量。
+        if (!certified && batch.initialUse() != null
+                && batch.initialUse().sources().storageNetwork()
+                && (stock.status() == PatternBatchStock.Status.VERIFIED || stock.status() == PatternBatchStock.Status.CONFLICT)) {
+            int rows = 0;
+            for (var line : batch.initialUse().lines().entrySet()) {
+                long carried = line.getValue().amount() - stock.sameNetworkRsi().getOrDefault(line.getKey(), 0L);
+                if (carried <= 0L) continue;
+                if (++rows <= MAX_VISIBLE_CONFLICTS) {
+                    var key = line.getKey();
+                    diagnostics.add(IntegrationDiagnostic.patternCarriedInput(
+                            key.resourceId().toString(), conflictTagKind(key), carried));
+                }
+            }
+            if (rows > MAX_VISIBLE_CONFLICTS) {
+                diagnostics.add(IntegrationDiagnostic.patternCarriedInputsOmitted(rows - MAX_VISIBLE_CONFLICTS));
+            }
+        }
         // 只有权威外部物料核验确实指出短缺时，才显示真实缺额；绝不从上面的展示行计算。
         if (stock.status() == PatternBatchStock.Status.CONFLICT) {
             int rows = 0;
@@ -195,7 +213,11 @@ public final class PatternPendingPreview {
     }
 
     private static IntegrationDiagnostic diagnostic(PatternBoundary boundary, long quantity) {
-        return diagnostic(boundary.target(), quantity, boundary.unknown());
+        return switch (boundary.reason()) {
+            case LOOKUP_UNVERIFIED -> IntegrationDiagnostic.patternLookupUnverified(itemId(boundary.target()), quantity);
+            case ACTIVE_CONSTRAINT -> IntegrationDiagnostic.patternActiveConstraint(itemId(boundary.target()), quantity);
+            default -> diagnostic(boundary.target(), quantity, boundary.unknown());
+        };
     }
 
     private static IntegrationDiagnostic diagnostic(@Nullable PatternTarget target, long quantity, boolean unknown) {

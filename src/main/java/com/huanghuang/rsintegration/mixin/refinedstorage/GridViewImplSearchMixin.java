@@ -20,12 +20,6 @@ public class GridViewImplSearchMixin {
     @Shadow @Final
     private GridScreen screen;
 
-    @Inject(method = "forceSort", at = @At("HEAD"), cancellable = true)
-    private void rsi$deferSpecialSearch(CallbackInfo ci) {
-        IGridView view = (IGridView) (Object) this;
-        if (!RSGridSearchCache.beforeForceSort(this.screen, view)) ci.cancel();
-    }
-
     @Inject(method = "setStacks", at = @At("RETURN"))
     private void rsi$resetSearchIndex(List<IGridStack> stacks, CallbackInfo ci) {
         RSGridSearchCache.onGridReset(this.screen, (IGridView) (Object) this);

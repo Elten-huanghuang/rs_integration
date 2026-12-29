@@ -5,6 +5,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import net.minecraft.network.chat.Component;
+import com.refinedmods.refinedstorage.screen.grid.view.IGridView;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
@@ -12,9 +13,31 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockingDetails;
 
 /** 合并同包小型回归测试，减少碎片测试类数量。 */
 class ModsRsConsolidatedTest {
+    @Nested
+    class VerifiedGridSortAbiTest {
+        @Test
+        void sortsUsingTheActualSelectedNativeEntryAndDoesNotRefreshWhileLegacyDragging() {
+            String version = System.getProperty("rsintegration.refinedstorage.compatibilityVersion", "1.12.4");
+            var view = mock(IGridView.class);
+            boolean legacy = "1.12.3".equals(version);
+            assertEquals(!legacy, RSGridSortCompat.canRefresh(false, version));
+            assertTrue(RSGridSortCompat.canRefresh(true, version));
+            RSGridSortCompat.refresh(view, version);
+            assertEquals(List.of(legacy ? "sort" : "forceSort"),
+                    mockingDetails(view).getInvocations().stream()
+                            .map(call -> call.getMethod().getName()).toList());
+            if (legacy) {
+                assertThrows(IllegalStateException.class, () -> RSGridSortCompat.canRefresh(true, "1.12.2"));
+            }
+        }
+    }
+
     @Nested
     class GridSearchQueryTest {
         @Test

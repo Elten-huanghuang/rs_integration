@@ -17,6 +17,11 @@ public final class MachineFavoritesSyncClientPacketHandler {
     }
 
     public static void handle(MachineFavoritesSyncPacket packet) {
+        if (packet.priorityDelta()) {
+            // 与全量同步共用有序的 Forge 通道；重连仍由全量快照建立新状态。
+            packet.priorities().forEach(MachinePreferenceClient::updatePriority);
+            return;
+        }
         MachinePreferenceClient.update(packet.favorites(), packet.blocked(), packet.priorities());
         MachineHub.refreshMachines();
     }

@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.mixin.plugin;
 
 import com.huanghuang.rsintegration.mixin.tacz.TaczMixinTargets;
+import net.minecraftforge.fml.loading.FMLLoader;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.MethodInsnNode;
@@ -213,6 +214,10 @@ public final class RSIntegrationMixinPlugin implements IMixinConfigPlugin {
                     "refinedstorage.ItemGridHandlerMixin"),
             ends(".refinedstorage.GridTransferMessageAccessor", (t, m) -> isClassPresent(RS_NETWORK)
                     && hasField(t, "recipe")),
+            ends(".refinedstorage.GridViewImplLegacySortMixin", (t, m) -> isClassPresent(RS_NETWORK)
+                    && isClassPresent(t) && isVerifiedLegacyGridSort()),
+            ends(".refinedstorage.GridViewImplForceSortMixin", (t, m) -> isClassPresent(RS_NETWORK)
+                    && isClassPresent(t) && !isVerifiedLegacyGridSort()),
             contains(".refinedstorage.", (t, m) -> isClassPresent(RS_NETWORK) && isClassPresent(t)),
             contains("goetydelight.BlockFinderCompatMixin", (t, m) -> allPresent("com.Polarice3.Goety.utils.BlockFinder", "net.v_black_cat.goetydelight.effect.ModEffects")),
             contains("goety.DarkAltarSoulSourceMixin", (t, m) -> isClassPresent(t) && hasMethod(t, "checkCage")),
@@ -399,6 +404,15 @@ public final class RSIntegrationMixinPlugin implements IMixinConfigPlugin {
             }
         }
         return true;
+    }
+
+    private static boolean isVerifiedLegacyGridSort() {
+        // 早期 Mixin 选择使用 Forge 已发现的真实 Mod 元数据，不能加载 RS 客户端类。
+        var loading = FMLLoader.getLoadingModList();
+        if (loading == null) return false;
+        var file = loading.getModFileById("refinedstorage");
+        return file != null && file.getMods().stream().anyMatch(mod ->
+                "refinedstorage".equals(mod.getModId()) && "1.12.3".equals(mod.getVersion().toString()));
     }
 
     static boolean hasMatchingRule(String mixinClassName) {

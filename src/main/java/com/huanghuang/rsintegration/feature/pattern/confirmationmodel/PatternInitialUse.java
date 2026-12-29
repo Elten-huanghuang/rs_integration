@@ -19,6 +19,16 @@ public record PatternInitialUse(PatternStamp stamp, MaterialSourceSelection sour
         lines = Map.copyOf(lines);
     }
 
+    /** 认证只允许真实网络支付，不要求用户关闭未使用的可选随身来源。 */
+    public boolean fullyNetworkFunded(Map<FrozenKey, Long> networkShares) {
+        if (detail != Detail.NONE || !sources.storageNetwork() || lines.size() != networkShares.size()) return false;
+        for (var entry : lines.entrySet()) {
+            if (entry.getValue().amount() <= 0
+                    || !Objects.equals(networkShares.get(entry.getKey()), entry.getValue().amount())) return false;
+        }
+        return true;
+    }
+
     public enum Detail {
         NONE, INCOMPLETE_PREVIEW, UNKNOWN_RSI_SOURCE, RAW_IDENTITY_UNVERIFIED, AMBIGUOUS_RAW_TAG,
         STOCK_UNAVAILABLE, CARRIED_UNVERIFIED, NETWORK_SOURCE_DISABLED, AMOUNT_LIMIT,

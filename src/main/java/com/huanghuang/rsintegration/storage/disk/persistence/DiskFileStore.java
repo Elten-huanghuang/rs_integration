@@ -35,6 +35,7 @@ import java.util.BitSet;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Objects;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
@@ -81,6 +82,22 @@ public final class DiskFileStore {
     }
     public record Saved(Manifest manifest, int keySegmentsWritten, int amountPagesWritten) {}
     public record Loaded(Manifest manifest, UnifiedDiskCore core, boolean recovered) {}
+
+    /** 样板归属跨独立存档水位使用的真实盘身份与完整当前清单摘要，不含库存副本。 */
+    public record PatternDisk(UUID world, UUID disk) {
+        public PatternDisk {
+            Objects.requireNonNull(world);
+            Objects.requireNonNull(disk);
+        }
+    }
+    public record PatternCheckpoint(PatternDisk disk, String manifestHash) {
+        public PatternCheckpoint {
+            Objects.requireNonNull(disk);
+            if (manifestHash == null || !manifestHash.matches("[0-9a-f]{64}")) {
+                throw new IllegalArgumentException("归墟盘样板检查点摘要非法");
+            }
+        }
+    }
     @FunctionalInterface public interface BeforeCommit { void run() throws IOException; }
     private final Path root;
     private final BeforeCommit beforeCommit;
@@ -109,7 +126,11 @@ public final class DiskFileStore {
     }
 
     private Manifest manifest(Path file, UUID id) throws IOException {
-        try (DataInputStream input = input(readChecked(file, MANIFEST_BYTES))) {
+        return decodeManifest(readChecked(file, MANIFEST_BYTES), id);
+    }
+
+    private Manifest decodeManifest(byte[] body, UUID id) throws IOException {
+        try (DataInputStream input = input(body)) {
             int format = input.readInt();
             if (format != FORMAT && format != MANIFEST_WITH_MAGIC) throw new IOException("不支持的统一盘格式");
             UUID world = uuid(input), disk = uuid(input), owner = input.readBoolean() ? uuid(input) : null;
@@ -130,6 +151,48 @@ public final class DiskFileStore {
             }
             if (input.available() != 0) throw new IOException("manifest 尾随字节");
             return new Manifest(world, disk, owner, limits, commit, items, fluids, magic);
+        }
+    }
+
+    /**
+     * 保存协调器确认库存已无脏页后，绑定实际 current 的完整字节。提交号可在回退后重用，
+     * 必须包含所有内容地址及盘/世界身份；不读取或修复 previous 检查点。
+     */
+    public PatternCheckpoint capturePatternCheckpoint(PatternDisk disk, Manifest expected) throws IOException {
+        requirePatternWorld(disk.world());
+        byte[] body = readChecked(directory(disk.disk()).resolve(CURRENT_MANIFEST), MANIFEST_BYTES);
+        Manifest current = decodeManifest(body, disk.disk());
+        checkWorld(disk.world(), current);
+        if (!current.equals(expected)) throw new IOException("归墟盘当前检查点与已保存库存不一致");
+        return new PatternCheckpoint(disk, HexFormat.of().formatHex(digest(body)));
+    }
+
+    /**
+     * 正常关闭及跨进程恢复时验证实际当前清单和每个内容寻址页面，不构造第二份库存，
+     * 不接受 loadCheckpoint 的回退。清单在读取页面期间变化也必须拒绝。
+     */
+    public boolean verifyPatternCheckpoint(PatternCheckpoint proof, Manifest expected) throws IOException {
+        PatternDisk disk = proof.disk();
+        requirePatternWorld(disk.world());
+        Path dir = directory(disk.disk());
+        Path currentFile = dir.resolve(CURRENT_MANIFEST);
+        byte[] body = readChecked(currentFile, MANIFEST_BYTES);
+        if (!proof.manifestHash().equals(HexFormat.of().formatHex(digest(body)))) return false;
+        Manifest current = decodeManifest(body, disk.disk());
+        checkWorld(disk.world(), current);
+        if (expected != null && !current.equals(expected)) return false;
+        for (Path page : referencedPages(dir, current)) {
+            readReferencedPage(dir, page.getFileName().toString(), SEGMENT_BYTES);
+        }
+        return Arrays.equals(body, readChecked(currentFile, MANIFEST_BYTES));
+    }
+
+    private void requirePatternWorld(UUID expected) throws IOException {
+        // 恢复验证绝不重建世界身份或进行文件修复。
+        try (DataInputStream input = input(readChecked(root.resolve("world.bin"), 16))) {
+            if (!expected.equals(uuid(input)) || input.available() != 0) {
+                throw new IOException("归墟盘样板检查点世界身份不一致");
+            }
         }
     }
 

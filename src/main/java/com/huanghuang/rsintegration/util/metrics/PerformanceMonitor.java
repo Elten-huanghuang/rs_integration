@@ -83,9 +83,6 @@ public final class PerformanceMonitor {
     private static final AtomicLong demandTreeMaxNanos = new AtomicLong();
     private static final AtomicLong purePlanningNanos = new AtomicLong();
     private static final AtomicLong purePlanningMaxNanos = new AtomicLong();
-    private static final AtomicLong typedResolverCalls = new AtomicLong();
-    private static final AtomicLong typedResolverNanos = new AtomicLong();
-    private static final AtomicLong typedResolverMaxNanos = new AtomicLong();
     private static final AtomicLong planningLookupScopes = new AtomicLong();
     private static final AtomicLong planningNbtParses = new AtomicLong();
     private static final AtomicLong planningNbtCacheHits = new AtomicLong();
@@ -261,11 +258,6 @@ public final class PerformanceMonitor {
         demandTreeNanos.addAndGet(Math.max(0L, nanosElapsed));
         demandTreeMaxNanos.updateAndGet(previous -> Math.max(previous, nanosElapsed));
     }
-    public static void recordTypedResolver(long nanosElapsed) {
-        typedResolverCalls.incrementAndGet();
-        typedResolverNanos.addAndGet(Math.max(0L, nanosElapsed));
-        typedResolverMaxNanos.updateAndGet(previous -> Math.max(previous, nanosElapsed));
-    }
     public static void recordVanillaTickBudget(int used, int budget, int deferredChains) {
         vanillaTickOperations.addAndGet(Math.max(0, used));
         vanillaTickBudget.addAndGet(Math.max(0, budget));
@@ -401,10 +393,6 @@ public final class PerformanceMonitor {
              + (purePlanningSearches.get() == 0 ? 0
                      : purePlanningNanos.get() / purePlanningSearches.get() / 1000) + "/"
              + purePlanningMaxNanos.get() / 1000 + "us"
-             + " phaseTyped=" + typedResolverCalls.get() + "/"
-             + (typedResolverCalls.get() == 0 ? 0
-                     : typedResolverNanos.get() / typedResolverCalls.get() / 1000) + "/"
-             + typedResolverMaxNanos.get() / 1000 + "us"
              + " lookupScopes=" + planningLookupScopes.get()
              + " lookupNbt=" + planningNbtParses.get() + "/" + planningNbtCacheHits.get()
              + " lookupOutputs=" + planningOutputIndexBuilds.get() + "/"

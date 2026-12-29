@@ -280,9 +280,12 @@ public final class RSGridSearchCache {
             String expectedQuery = deferredQueryText;
             IGridView view = currentView;
             if (view != null && currentScreen != null && expectedQuery.equals(currentScreen.getSearchFieldText())) {
-                renderedMatchRevision = publishedMatchRevision;
-                lastPartialRefreshNanos = System.nanoTime();
-                view.forceSort();
+                // 旧原版 sort 在拖拽等不可排序状态直接返回，不能提前宣布匹配结果已经渲染。
+                if (RSGridSortCompat.canRefresh(currentScreen.canSort())) {
+                    renderedMatchRevision = publishedMatchRevision;
+                    lastPartialRefreshNanos = System.nanoTime();
+                    RSGridSortCompat.refresh(view);
+                }
             } else {
                 clearDeferredRequest();
             }

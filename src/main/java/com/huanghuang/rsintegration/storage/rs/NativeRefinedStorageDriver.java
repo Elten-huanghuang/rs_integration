@@ -482,6 +482,11 @@ public final class NativeRefinedStorageDriver implements RefinedStorageDriver {
     }
 
     @Override
+    public NativePatternPreview previewPattern(ItemStack target, long amount, boolean captureRoutes) {
+        return NativePatternPreviewReader.calculate(network, target, amount, captureRoutes);
+    }
+
+    @Override
     @Nullable
     public Map<FrozenKey, Long> readPatternStock(Set<FrozenKey> keys) {
         return NativePatternPreviewReader.readStock(network, keys);
@@ -545,7 +550,7 @@ public final class NativeRefinedStorageDriver implements RefinedStorageDriver {
         ItemStack offered = exact.copy();
         if (!NativePatternExtractionFence.exact(exact, offered)) return exact.copy();
         ItemStack rest = NativePatternWriteFence.item(network, offered, offered.getCount(), Action.PERFORM,
-                () -> InternalStorageWrite.run(() -> network.insertItem(offered, offered.getCount(), Action.PERFORM)));
+                OwnedPatternTasks::noteUnifiedDiskUse, () -> InternalStorageWrite.run(() -> network.insertItem(offered, offered.getCount(), Action.PERFORM)));
         // 已经过实际目的盘逐项核对的余量仍真实有效，即使回调使下一次授权失效也不能丢弃。
         if (!patternTransferCurrent(player, original, expectedPatternVersion)) {
             RsiCore.LOGGER.debug("[RSI-Pattern] 父图实物写回后原网授权变化，保留实际回执");
@@ -568,7 +573,7 @@ public final class NativeRefinedStorageDriver implements RefinedStorageDriver {
         }
         NativePatternExtractionFence.Scope fence;
         try {
-            fence = NativePatternExtractionFence.open(network, Action.PERFORM);
+            fence = NativePatternExtractionFence.open(network, Action.PERFORM, OwnedPatternTasks::noteUnifiedDiskUse);
         } catch (RuntimeException | LinkageError unavailable) {
             return patternUnavailable(amount, List.of());
         }

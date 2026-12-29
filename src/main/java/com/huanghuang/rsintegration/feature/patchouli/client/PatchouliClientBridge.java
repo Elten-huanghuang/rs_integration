@@ -1,7 +1,6 @@
 package com.huanghuang.rsintegration.feature.patchouli.client;
 
 import com.huanghuang.rsintegration.feature.patchouli.PatchouliCompat;
-import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
 
@@ -22,8 +21,4 @@ public final class PatchouliClientBridge {
         PatchouliClientAccess.openJournal();
     }
 
-    public static ItemStack journalStack() {
-        if (!PatchouliCompat.isLoaded()) return ItemStack.EMPTY;
-        return PatchouliClientAccess.journalStack();
-    }
 }

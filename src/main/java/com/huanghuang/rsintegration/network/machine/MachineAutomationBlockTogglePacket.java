@@ -41,10 +41,11 @@ public record MachineAutomationBlockTogglePacket(MachineFavoriteKey key, int pri
                     if (Math.abs(packet.priorityDelta) != 1) return;
                     var data = MachineFavoritesSavedData.get(player.server);
                     int current = data.priority(player.getUUID(), packet.key);
-                    if (data.setPriority(player.getUUID(), packet.key, current + packet.priorityDelta)) {
-                        AltarBindingRegistry.invalidateScanCache();
+                    int next = current + packet.priorityDelta;
+                    if (data.setPriority(player.getUUID(), packet.key, next)) {
+                        // 优先级属于玩家的选择策略，原始机器扫描仍然有效。
+                        MachineFavoritesSyncPacket.sendPriority(player, packet.key, next);
                     }
-                    MachineFavoritesSyncPacket.sendTo(player);
                     return;
                 }
                 MachineFavoritesSavedData.ToggleResult result =

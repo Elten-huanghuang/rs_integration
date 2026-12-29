@@ -6,6 +6,7 @@ import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.network.binding.model.BindingStorage;
 import com.huanghuang.rsintegration.network.binding.model.BindingInfo;
 import com.huanghuang.rsintegration.network.binding.MachineFavoriteKey;
+import com.huanghuang.rsintegration.network.binding.MachineFavoritesSavedData;
 import com.huanghuang.rsintegration.network.machine.MachineAutomationBlockTogglePacket;
 import com.huanghuang.rsintegration.network.machine.MachineAutomationBlockBatchPacket;
 import com.huanghuang.rsintegration.network.machine.MachineFavoriteTogglePacket;
@@ -13,6 +14,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -22,7 +24,8 @@ public final class MachinePreferenceClient {
     private static List<MachineFavoriteKey> favorites = List.of();
     private static List<MachineFavoriteKey> blocked = List.of();
 
-    private static Map<MachineFavoriteKey, Integer> priorities = Map.of();
+    // 仅在客户端主线程访问；增量回包无需重建整个偏好快照。
+    private static final Map<MachineFavoriteKey, Integer> priorities = new HashMap<>();
 
     private MachinePreferenceClient() {}
 
@@ -31,7 +34,11 @@ public final class MachinePreferenceClient {
     }
 
     public static void adjustPriority(BindingInfo info, int delta) {
-        NetworkHandler.CHANNEL.sendToServer(new MachineAutomationBlockTogglePacket(MachineFavoriteKey.from(info), delta));
+        if (info == null || (delta != -1 && delta != 1)) return;
+        var key = MachineFavoriteKey.from(info);
+        int next = priorities.getOrDefault(key, 0) + delta;
+        if (next < -MachineFavoritesSavedData.MAX_PRIORITY || next > MachineFavoritesSavedData.MAX_PRIORITY) return;
+        NetworkHandler.CHANNEL.sendToServer(new MachineAutomationBlockTogglePacket(key, delta));
     }
 
     public static void update(List<MachineFavoriteKey> synchronizedFavorites,
@@ -42,9 +49,15 @@ public final class MachinePreferenceClient {
     public static void update(List<MachineFavoriteKey> synchronizedFavorites,
                               List<MachineFavoriteKey> synchronizedBlocked,
                               Map<MachineFavoriteKey, Integer> synchronizedPriorities) {
-        priorities = Map.copyOf(synchronizedPriorities);
+        priorities.clear();
+        priorities.putAll(synchronizedPriorities);
         favorites = List.copyOf(synchronizedFavorites);
         blocked = List.copyOf(synchronizedBlocked);
+    }
+
+    public static void updatePriority(MachineFavoriteKey key, int value) {
+        if (value == 0) priorities.remove(key);
+        else priorities.put(key, value);
     }
 
     public static List<MachineFavoriteKey> favorites() {
@@ -135,7 +148,7 @@ public final class MachinePreferenceClient {
     }
 
     public static void clear() {
-        priorities = Map.of();
+        priorities.clear();
         favorites = List.of();
         blocked = List.of();
     }

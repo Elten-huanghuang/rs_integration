@@ -16,6 +16,8 @@ import com.huanghuang.rsintegration.crafting.graph.MaterialSource;
 import com.huanghuang.rsintegration.crafting.graph.ExecutionEquivalence;
 import com.huanghuang.rsintegration.crafting.graph.PatternGraphBudget;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
+import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnostic;
+import com.huanghuang.rsintegration.crafting.plan.RecipeChoice;
 import com.huanghuang.rsintegration.crafting.planning.PlanCache;
 import com.huanghuang.rsintegration.crafting.planning.PlanRequestService;
 import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
@@ -61,69 +63,115 @@ public final class PatternConfirmationService {
     private static final String STALE = "rsi.plan.failure.stale";
     private static final String UNSUPPORTED = "rsi.plan.failure.native_pattern_unsupported";
     private static final String BUSY = "rsi.plan.failure.planner_busy";
+    private static final String ROUTE_CONFLICT = "rsi.plan.failure.native_pattern_route_conflict";
 
     private PatternConfirmationService() {}
 
-    /** 只有真实隔离服务器的完整单叶计划能暂时获得阶段三确认资格。其余继续原只读预览。 */
-    static boolean publish(ServerPlayer player, PlanCache.Key key, PlanningSnapshot snapshot,
-                           PlanResponse ready, CraftPlanGraph certified, PatternPreviewBatch batch,
-                           CraftPlanResultDispatcher.Sink sink) {
-        if (!PatternExecutionGate.enabled(player) || !ready.canConfirmExecution()
-                || batch.incomplete() || batch.entries().isEmpty()
+    /** 仅完整、实物可核验的同网委托图授予确认资格；失败返回可显示的只读理由。 */
+    @Nullable
+    static IntegrationDiagnostic publish(ServerPlayer player, PlanCache.Key key, PlanningSnapshot snapshot,
+                                         PlanResponse ready, CraftPlanGraph certified, PatternPreviewBatch batch,
+                                         CraftPlanResultDispatcher.Sink sink) {
+        if (!PatternExecutionGate.enabled(player)) return IntegrationDiagnostic.patternCertificationBlocked("GATE");
+        if (!ready.canConfirmExecution() || batch.incomplete() || batch.entries().isEmpty()
                 || batch.entries().size() > PatternGraphBudget.MAX_PATTERN_GROUPS
-                || batch.stock().status() != PatternBatchStock.Status.VERIFIED
-                || !SAME_NETWORK_ONLY.equals(snapshot.preferences().materialSources())
-                || !snapshot.forcedRecipes().isEmpty() || !noRouteChoices(snapshot.preferences())
-                || snapshot.extensionPlanning() || !snapshot.extensionStock().isEmpty()
-                || snapshot.bindingAnchor() == null
-                || !CraftPlanningRevision.isCurrent(snapshot.recipeRevision())
+                || batch.stock().status() != PatternBatchStock.Status.VERIFIED) {
+            return IntegrationDiagnostic.patternCertificationBlocked("STOCK");
+        }
+        if (!snapshot.preferences().materialSources().storageNetwork()) {
+            return IntegrationDiagnostic.patternCertificationBlocked("SOURCE");
+        }
+        if (!snapshot.forcedRecipes().isEmpty() || snapshot.preferences().excludes(snapshot.recipeId())
+                || snapshot.preferences().isNoRecipe(ready.targetResult())
+                || snapshot.preferences().isNoRecipe(ready.clickedOutput())) {
+            return IntegrationDiagnostic.patternRouteConflict();
+        }
+        if (snapshot.bindingAnchor() == null || !CraftPlanningRevision.isCurrent(snapshot.recipeRevision())
                 || !CraftPlanningRuntime.planRequests().isCurrent(player.getUUID(), snapshot.requestGeneration())) {
-            return false;
+            return IntegrationDiagnostic.patternCertificationBlocked("STALE");
         }
         var leaves = eligibleLeaves(player, certified, snapshot.recipeRevision());
+        if (leaves.isEmpty()) return IntegrationDiagnostic.patternCertificationBlocked("GRAPH");
         var initial = batch.initialUse();
-        if (leaves.isEmpty() || initial == null || !sameNetworkOnly(initial, batch.stock())
-                || leaves.size() != batch.entries().size()
-                || !snapshot.patternStamp().equals(initial.stamp())
-                || !player.getUUID().equals(snapshot.patternStamp().player())
-                || !matchesBatch(leaves, batch)
-                || ready.baseItem() != null && !ready.baseItem().isEmpty()) return false;
+        if (initial == null || !sameNetworkOnly(initial, batch.stock())
+                || !snapshot.preferences().materialSources().equals(initial.sources())) {
+            return IntegrationDiagnostic.patternCertificationBlocked("SOURCE");
+        }
+        if (leaves.size() != batch.entries().size() || !snapshot.patternStamp().equals(initial.stamp())
+                || !player.getUUID().equals(snapshot.patternStamp().player()) || !matchesBatch(leaves, batch)) {
+            return IntegrationDiagnostic.patternCertificationBlocked("EVIDENCE");
+        }
+        if (!compatibleNativeRoutes(snapshot, certified, batch.entries().stream().map(PatternPreviewBatch.Entry::preview).toList())) {
+            return IntegrationDiagnostic.patternRouteConflict();
+        }
         var leaf = leaves.get(0);
-        if (!leaf.stamp().equals(snapshot.patternStamp())) return false;
+        if (!leaf.stamp().equals(snapshot.patternStamp())) return IntegrationDiagnostic.patternCertificationBlocked("STALE");
         var requested = ready.clickedOutput() == null || ready.clickedOutput().isEmpty()
                 ? ready.targetResult() : ready.clickedOutput();
         var requestedTarget = PatternTarget.of(requested);
         var output = PatternTarget.of(ready.targetResult());
-        if (requestedTarget == null || output == null
-                || !newlyProducedRoot(player, certified, output, ready.targetResult().getCount(), ready.repeatCount())
-                || freshEndpoint(player, leaf) == null) return false;
+        if (ready.baseItem() != null && !ready.baseItem().isEmpty() || requestedTarget == null || output == null
+                || !newlyProducedRoot(player, certified, output, ready.targetResult().getCount(), ready.repeatCount())) {
+            return IntegrationDiagnostic.patternCertificationBlocked("TARGET");
+        }
+        if (freshEndpoint(player, leaf) == null) return IntegrationDiagnostic.patternCertificationBlocked("NETWORK");
         var proof = new PatternExecutionProof(leaf.stamp(), requestedTarget, requested.getCount(),
                 output, ready.targetResult().getCount(), initial, batch.stock().required(), batch.stock().sameNetworkRsi());
         long requestId = CraftPlanningRuntime.planRequests().requestIdForGeneration(
                 player.getUUID(), snapshot.requestGeneration());
-        if (!PatternPreviewRuntime.fitsConfirmation(ready, certified, proof, snapshot, batch)
-                || !CraftPlanningRuntime.planCache().putCertifiedPattern(key, ready, snapshot, certified, proof,
-                        requestId, System.nanoTime())) {
-            return false;
+        if (!PatternPreviewRuntime.fitsConfirmation(ready, certified, proof, snapshot, batch)) {
+            return IntegrationDiagnostic.patternCertificationBlocked("BUDGET");
+        }
+        if (!CraftPlanningRuntime.planCache().putCertifiedPattern(key, ready, snapshot, certified, proof,
+                requestId, System.nanoTime())) {
+            return IntegrationDiagnostic.patternCertificationBlocked("CACHE");
         }
         sink.success(ready, snapshot);
-        return true;
+        return null;
     }
 
-    private static boolean noRouteChoices(PlanningPreferences preferences) {
-        return preferences.recipeChoices().isEmpty() && preferences.ingredientChoices().isEmpty()
-                && preferences.excludedRecipes().isEmpty();
+    /** 仅判定实际交给原生的已证明产出和配方，历史中的未访问路线不阻断当前请求。 */
+    static boolean compatibleNativeRoutes(PlanningSnapshot snapshot, @Nullable CraftPlanGraph graph,
+                                         List<NativePatternPreview> previews) {
+        var preferences = snapshot.preferences();
+        if (!preferences.hasRoutePreferences()) return true;
+        if (preferences.excludes(snapshot.recipeId())) return false;
+        var materialConsumers = new HashSet<ResourceLocation>();
+        for (String key : preferences.ingredientChoices().keySet()) {
+            int separator = key.indexOf('#');
+            if (separator <= 0) continue;
+            var recipe = ResourceLocation.tryParse(key.substring(0, separator));
+            if (recipe != null) materialConsumers.add(recipe);
+        }
+        // 持久选材若确实涉及本次普通消费配方，但未能证明原生/普通联合图遵守每个具体锁，则保守拒绝。
+        if (materialConsumers.contains(snapshot.recipeId())) return false;
+        if (graph != null) {
+            for (var node : graph.nodes()) {
+                if (!node.isPatternLeaf() && (preferences.excludes(node.recipeId())
+                        || materialConsumers.contains(node.recipeId()))) return false;
+            }
+        }
+        for (var preview : previews) {
+            var scope = preview.routeScope();
+            if (scope == null) return false; // 不完整的实际原生节点范围不可认定为无交集。
+            for (var route : scope.outputs()) {
+                var recipe = route.recipeId();
+                if (recipe != null && (preferences.excludes(recipe) || materialConsumers.contains(recipe))) return false;
+                var choice = preferences.recipeChoices().get(route.preferenceKey().toString());
+                if (choice == null && !route.preferenceKey().equals(route.itemId())) {
+                    choice = preferences.recipeChoices().get(route.itemId().toString());
+                }
+                // 已证实际标准配方与偏好一致时不误拒；禁止制作、处理样板无法证实配方、或另一路线均不兼容。
+                if (choice != null && (!(choice instanceof RecipeChoice.Normal normal)
+                        || !Objects.equals(normal.recipeId(), recipe))) return false;
+            }
+        }
+        return !previews.isEmpty();
     }
 
     static boolean sameNetworkOnly(PatternInitialUse initial, PatternBatchStock.Check check) {
-        if (initial.detail() != PatternInitialUse.Detail.NONE || !SAME_NETWORK_ONLY.equals(initial.sources())
-                || check.status() != PatternBatchStock.Status.VERIFIED
-                || check.sameNetworkRsi().size() != initial.lines().size()) return false;
-        // 原生空标签别名不能冒充普通账本的实际物品键。当前阶段仅接收唯一精确同网份额。
-        for (var entry : initial.lines().entrySet()) {
-            if (!Objects.equals(check.sameNetworkRsi().get(entry.getKey()), entry.getValue().amount())) return false;
-        }
-        return true;
+        return check.status() == PatternBatchStock.Status.VERIFIED
+                && initial.fullyNetworkFunded(check.sameNetworkRsi());
     }
 
     static boolean matchesNative(PatternLeaf leaf, NativePatternPreview current) {
@@ -301,6 +349,9 @@ public final class PatternConfirmationService {
                 || !recipeId.equals(snapshot.recipeId()) || repeat != entry.plan().repeatCount()
                 || !proof.stamp().player().equals(player.getUUID()) || !proof.stamp().equals(snapshot.patternStamp())
                 || !proof.stamp().reference().equals(storage) || !snapshot.preferences().equals(preferences)
+                || !proof.initial().sources().equals(preferences.materialSources())
+                || preferences.excludes(recipeId) || preferences.isNoRecipe(requested)
+                || preferences.isNoRecipe(entry.plan().targetResult())
                 || anchor == null || !Objects.equals(anchor.position(), position)
                 || proof.requestedCount() != requested.getCount()
                 || !proof.requestedTarget().equals(PatternTarget.of(requested))) return false;
@@ -379,7 +430,8 @@ public final class PatternConfirmationService {
                 return;
             }
             boolean submitted = false;
-            try (var sourceScope = SAME_NETWORK_ONLY.enter()) {
+            // 联合复验使用原请求的真实可选来源，确认实际网络份额和冻结凭据一致。
+            try (var sourceScope = proof.initial().sources().enter()) {
                 var anchor = snapshot.bindingAnchor();
                 BlockPos lookup = position == null ? player.blockPosition() : position;
                 if (anchor == null || PlanningStateValidator.executionGraphState(player, snapshot, entry.resolvedGraph(),
@@ -389,7 +441,9 @@ public final class PatternConfirmationService {
                 }
                 var request = PatternRequest.open(player, endpoint.session());
                 long started = System.nanoTime();
-                var fresh = request.preview(leaf.target(), leaf.amount());
+                var fresh = snapshot.preferences().hasRoutePreferences()
+                        ? request.preview(leaf.target(), leaf.amount(), true)
+                        : request.preview(leaf.target(), leaf.amount());
                 long elapsed = System.nanoTime() - started;
                 if (!matchesNative(leaf, fresh) || !current()) {
                     finishFailure(STALE);
@@ -404,6 +458,10 @@ public final class PatternConfirmationService {
                     // 同步原生计算不能抢占；首次超出整 tick 就停止重算其它组，不提前执行任何部分。
                     if (elapsed > 50_000_000L) finishFailure(BUSY);
                     else enqueue();
+                    return;
+                }
+                if (!compatibleNativeRoutes(snapshot, entry.resolvedGraph(), results)) {
+                    finishFailure(ROUTE_CONFLICT);
                     return;
                 }
                 var checked = PatternBatchStock.verify(proof.initial(), results,
@@ -427,9 +485,13 @@ public final class PatternConfirmationService {
                 submitted = true;
                 output.setCount(proof.outputCount());
                 // 确认不派原生单；原图工作者再次进入同队列并在普通实物已经入账后才创建 native task。
-                CraftExecutionService.launchGraph(player, endpoint, entry.resolvedGraph(), snapshot.recipeId(), null,
-                        output, OutputDestination.RS_NETWORK, MachineSelectionMode.AUTO, dimension, position,
-                        Map.of(), Map.of(), previewId, ignored -> {});
+                // 已证明普通初料全由同网支付。将执行实际范围固定为该证据，而非用户的可选来源：
+                // 确认后若网络余额变化，不能自动使用背包/随身物料或将其退款到公共存储。
+                try (var networkScope = SAME_NETWORK_ONLY.enter()) {
+                    CraftExecutionService.launchGraph(player, endpoint, entry.resolvedGraph(), snapshot.recipeId(), null,
+                            output, OutputDestination.RS_NETWORK, MachineSelectionMode.AUTO, dimension, position,
+                            Map.of(), Map.of(), previewId, ignored -> {});
+                }
             } catch (RuntimeException | LinkageError failure) {
                 if (submitted) CraftChatNotifier.sendError(player, "rsi.progress.reason.internal_error");
                 else finishFailure(STALE);

@@ -2,7 +2,6 @@ package com.huanghuang.rsintegration.feature.foodorder.client;
 import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderEntry;
 
 import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderListPacket;
-import com.huanghuang.rsintegration.feature.foodorder.network.FoodOrderRequestListPacket;
 import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderResultPacket;
 import com.huanghuang.rsintegration.feature.foodorder.network.FoodOrderSubmitPacket;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
@@ -23,7 +22,7 @@ public final class FoodOrderClient {
     }
 
     public static void requestList() {
-        NetworkHandler.CHANNEL.sendToServer(new FoodOrderRequestListPacket());
+        if (Minecraft.getInstance().screen instanceof FoodOrderScreen screen) screen.requestList();
     }
 
     public static void submit(FoodOrderEntry entry, boolean all, long epoch) {
@@ -53,11 +52,13 @@ public final class FoodOrderClient {
         } else {
             message = Component.translatable(packet.messageKey(), packet.accepted());
         }
-        if (Minecraft.getInstance().screen instanceof FoodOrderScreen screen) screen.showResult(message);
-        else Minecraft.getInstance().gui.setOverlayMessage(message, false);
-        if (packet.code() == FoodOrderResultPacket.SUCCESS
-                || packet.code() == FoodOrderResultPacket.PARTIAL) {
-            requestList();
+        if (Minecraft.getInstance().screen instanceof FoodOrderScreen screen) {
+            screen.showResult(message);
+            if (packet.code() == FoodOrderResultPacket.SUCCESS || packet.code() == FoodOrderResultPacket.PARTIAL) {
+                screen.requestList();
+            }
+        } else {
+            Minecraft.getInstance().gui.setOverlayMessage(message, false);
         }
     }
 }

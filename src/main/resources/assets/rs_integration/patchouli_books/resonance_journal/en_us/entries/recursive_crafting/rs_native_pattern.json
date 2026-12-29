@@ -9,7 +9,7 @@
     {
       "type": "rs_integration:section_page",
       "header": "Read-Only Preview & Delegation",
-      "text": "Previews native RS patterns read-only—displaying sub-orders, exact item/fluid identity, tag status, available stock, and required counts.$(br2)$(warn)Enable enableNativePatternPreview in server config (off by default); requires Storage-only source.$()"
+      "text": "Preview RS pattern sub-orders, exact identity, tags, available/to-craft counts.$(br2)$(warn)Enable enableNativePatternPreview (off by default) on the server; select the storage network. Inventory/backpacks may stay selected. Actual initial inputs must come from that network; no automatic transfer of carried items.$()"
     },
     {
       "type": "rs_integration:section_page",

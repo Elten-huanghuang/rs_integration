@@ -10,6 +10,7 @@ import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.client.PlanMaterialTableModel.Cell;
+import com.huanghuang.rsintegration.crafting.tree.PlanMachineLabels;
 import com.huanghuang.rsintegration.crafting.tree.PlanTreeNode;
 import com.huanghuang.rsintegration.crafting.ui.PlanControlIcon;
 import com.huanghuang.rsintegration.crafting.ui.PlanMoonArt;
@@ -373,8 +374,8 @@ final class PlanInspectorSummary {
     }
 
     private void input(GuiGraphics g, Rect box, int y, Cell c, boolean draft, int mx, int my) {
-        String stock = c.available() < 0 ? "—" : PlanRenderEngine.formatCompact(c.available());
-        String need = c.needed() > 0 ? PlanRenderEngine.formatCompact(c.needed()) : "—";
+        String stock = c.available() < 0 ? "—" : PlanMachineLabels.formatCompact(c.available());
+        String need = c.needed() > 0 ? PlanMachineLabels.formatCompact(c.needed()) : "—";
         boolean missing = c.missing() > 0;
         Runnable mark = missing && !draft && !c.stack().isEmpty() ? () -> bookmark.accept(c.stack(), c.missing()) : null;
         List<Component> tips = List.of();
@@ -400,7 +401,7 @@ final class PlanInspectorSummary {
 
     private void step(GuiGraphics g, Rect box, int y, PlanTreeNode step, int index, int mx, int my) {
         String count = step.prerequisiteBlocked ? workspace("tag_unbound").getString()
-                : label("batch_count", PlanRenderEngine.formatCompact(step.step.batches())).getString();
+                : label("batch_count", PlanMachineLabels.formatCompact(step.step.batches())).getString();
         String prefix = index == 0 ? "" : index + "  ";
         row(g, box, y, step.displayStack, prefix + step.displayStack.getHoverName().getString(), count, null,
                 step.prerequisiteBlocked ? Color.ERROR : Color.ACCENT, step, null,
@@ -522,7 +523,7 @@ final class PlanInspectorSummary {
     }
 
     private static String quantity(ItemStack stack, long amount) {
-        return PlanRenderEngine.formatCompact(amount) + (FluidTokenItem.isToken(stack) ? " mB" : "");
+        return PlanMachineLabels.formatCompact(amount) + (FluidTokenItem.isToken(stack) ? " mB" : "");
     }
 
     private static MutableComponent label(String key, Object... args) {

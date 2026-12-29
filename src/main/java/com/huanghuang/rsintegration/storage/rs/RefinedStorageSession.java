@@ -102,11 +102,17 @@ public final class RefinedStorageSession implements StorageSession {
     }
 
     public NativePatternPreview previewPattern(ServerPlayer player, ItemStack target, long amount, long expectedVersion) {
+        return previewPattern(player, target, amount, expectedVersion, false);
+    }
+
+    public NativePatternPreview previewPattern(ServerPlayer player, ItemStack target, long amount, long expectedVersion,
+                                               boolean captureRoutes) {
         if (expectedVersion <= 0 || patternVersion(player) != expectedVersion) {
             return NativePatternPreview.failure(NativePatternPreview.Status.STALE);
         }
         try {
-            NativePatternPreview result = driver.previewPattern(target, amount);
+            NativePatternPreview result = captureRoutes ? driver.previewPattern(target, amount, true)
+                    : driver.previewPattern(target, amount);
             return patternVersion(player) == expectedVersion ? result
                     : NativePatternPreview.failure(NativePatternPreview.Status.STALE, result.calculationNanos());
         } catch (RuntimeException | LinkageError failure) {

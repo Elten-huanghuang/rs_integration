@@ -483,8 +483,10 @@ public final class RecipeDependencyCapture {
                 if (before.patternBoundary() == null) continue;
                 boolean same = before.rawTagIdentity() == after.rawTagIdentity()
                         && before.withCount(after.count()).equals(after.withPatternBoundary(before.patternBoundary()));
-                // 更换精确目标、消耗契约或角色后不能继承上次已核验的原生结论。
-                if (!same || after.patternBoundary() != null && after.patternBoundary().unknown()) {
+                // 只有本端口真实契约改变或上下文擅自替换边界才使结论未决。
+                // 未改变的未知边仍可保有精确目标与原失败理由；兄弟端口锁定不应擦除它。
+                var projectedBoundary = after.patternBoundary();
+                if (!same || projectedBoundary != null && !projectedBoundary.equals(before.patternBoundary())) {
                     preserved.set(i, after.withPatternBoundary(new PatternBoundary(null, true)));
                 } else {
                     preserved.set(i, after.withPatternBoundary(before.patternBoundary()));

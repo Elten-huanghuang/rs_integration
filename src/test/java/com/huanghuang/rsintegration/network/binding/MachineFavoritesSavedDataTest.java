@@ -129,7 +129,7 @@ class MachineFavoritesSavedDataTest {
         var c = new BoundMachine(other.dimension(), other.pos(), null, other.blockKey());
         var machines = new ArrayList<>(List.of(b, c, a));
         AltarBindingRegistry.orderByPriority(machines, data.priorities(player));
-        assertEquals(List.of(a, c, b), machines);
+        assertEquals(List.of(b, c, a), machines);
         assertTrue(data.setPriority(player, second, 8));
         assertTrue(data.setPriority(player, other, 9));
         assertFalse(data.setPriority(player, first, Integer.MIN_VALUE));
@@ -150,4 +150,48 @@ class MachineFavoritesSavedDataTest {
         AltarBindingRegistry.orderByPriority(machines, loaded.priorities(player));
         assertEquals(List.of(b, c, a), machines);
     }
+
+    @Test
+    void defaultAndEqualPriorityPreserveLocalDimensionAndDontDirtyNoOps() {
+        var data = new MachineFavoritesSavedData();
+        UUID player = UUID.randomUUID();
+        var remote = key(1);
+        var local = new MachineFavoriteKey(new ResourceLocation("minecraft", "the_nether"),
+                remote.pos(), remote.blockKey());
+        var a = new BoundMachine(local.dimension(), local.pos(), null, local.blockKey());
+        var b = new BoundMachine(remote.dimension(), remote.pos(), null, remote.blockKey());
+        var ordered = new ArrayList<>(List.of(a, b));
+        AltarBindingRegistry.orderByPriority(ordered, data.priorities(player));
+        assertEquals(List.of(a, b), ordered);
+        assertTrue(data.setPriority(player, local, 9));
+        assertTrue(data.setPriority(player, remote, 9));
+        AltarBindingRegistry.orderByPriority(ordered, data.priorities(player));
+        assertEquals(List.of(a, b), ordered);
+        assertTrue(data.setPriority(player, remote, MachineFavoritesSavedData.MAX_PRIORITY));
+        data.setDirty(false);
+        assertFalse(data.setPriority(player, remote, MachineFavoritesSavedData.MAX_PRIORITY + 1));
+        assertFalse(data.setPriority(player, remote, MachineFavoritesSavedData.MAX_PRIORITY));
+        assertFalse(data.isDirty());
+        AltarBindingRegistry.orderByPriority(ordered, data.priorities(player));
+        assertEquals(List.of(b, a), ordered);
+    }
+
+    @Test
+    void destroyingBindingClearsOfflinePreferencesAcrossPlayersOnlyAtThatPosition() {
+        var data = new MachineFavoritesSavedData();
+        UUID player1 = UUID.randomUUID();
+        UUID player2 = UUID.randomUUID();
+        var removed = key(1);
+        var unaffected = key(2);
+        data.toggle(player1, removed);
+        data.toggleBlocked(player2, removed);
+        data.setPriority(player2, removed, -12);
+        data.toggle(player2, unaffected);
+        data.removeEverywhereAt(removed.dimension(), removed.pos());
+        assertTrue(data.getFavorites(player1).isEmpty());
+        assertTrue(data.getBlocked(player2).isEmpty());
+        assertTrue(data.priorities(player2).isEmpty());
+        assertEquals(List.of(unaffected), data.getFavorites(player2));
+    }
+
 }

@@ -201,6 +201,9 @@ public final class UnifiedMountCoordinator {
 
     public boolean mounted(UUID id) { return leases.containsKey(id); }
 
+    /** 委托逐源验证只做当前唯一租约的点查询。 */
+    boolean isCurrent(Lease lease) { return leases.get(lease.root.id()) == lease; }
+
     /** 返回指定 RS 网络上的归墟盘；网络之间严格隔离。 */
     public List<UnifiedDiskCore> disksForNetwork(INetwork network) {
         if (network == null) return List.of();

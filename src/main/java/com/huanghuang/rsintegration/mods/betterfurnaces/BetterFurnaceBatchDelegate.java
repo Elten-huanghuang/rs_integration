@@ -14,6 +14,7 @@ import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
 import com.huanghuang.rsintegration.crafting.progress.model.MachineCycleProgress;
 import com.huanghuang.rsintegration.crafting.recipe.ops.RecipeIngredients;
 import com.huanghuang.rsintegration.crafting.service.ReceivingMachineDelegate;
+import com.huanghuang.rsintegration.storage.StorageSnapshot;
 import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import net.minecraft.core.BlockPos;
@@ -37,9 +38,9 @@ import java.util.function.BiFunction;
 
 public final class BetterFurnaceBatchDelegate extends ReceivingMachineDelegate {
     private static final String OUTPUT = "betterfurnacesreforged:output";
-    private final BiFunction<List<ItemStack>, RecipeType<?>, ItemStack> selectFuel;
+    private final BiFunction<StorageSnapshot, RecipeType<?>, ItemStack> selectFuel;
 
-    public BetterFurnaceBatchDelegate(BiFunction<List<ItemStack>, RecipeType<?>, ItemStack> selectFuel) {
+    public BetterFurnaceBatchDelegate(BiFunction<StorageSnapshot, RecipeType<?>, ItemStack> selectFuel) {
         this.selectFuel = selectFuel;
     }
 
@@ -242,11 +243,7 @@ public final class BetterFurnaceBatchDelegate extends ReceivingMachineDelegate {
         retryFuelAt = level.getGameTime() + 20;
         var snapshot = materialAccess().snapshot(player, storageEndpoint()).snapshot().orElse(null);
         if (snapshot == null) return false;
-        List<ItemStack> candidates = new ArrayList<>();
-        for (var entry : snapshot.items()) {
-            if (entry.amount() > 0) candidates.add(entry.stack().copyWithCount(1));
-        }
-        ItemStack fuel = selectFuel.apply(candidates, recipe.getType());
+        ItemStack fuel = selectFuel.apply(snapshot, recipe.getType());
         if (fuel.isEmpty()) return false;
         suppliedFuel = extractExactFromStorage(player, fuel, 1, false);
         if (suppliedFuel.isEmpty()) return false;

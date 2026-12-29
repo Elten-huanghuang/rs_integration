@@ -19,15 +19,36 @@ import net.minecraftforge.network.PacketDistributor;
 
 public record MachineFavoritesSyncPacket(List<MachineFavoriteKey> favorites,
                                          List<MachineFavoriteKey> blocked,
-                                         Map<MachineFavoriteKey, Integer> priorities) {
+                                         Map<MachineFavoriteKey, Integer> priorities,
+                                         boolean priorityDelta) {
+    private static final int PRIORITY_DELTA_MARKER = -1;
+
     public MachineFavoritesSyncPacket(List<MachineFavoriteKey> favorites, List<MachineFavoriteKey> blocked) {
         this(favorites, blocked, Map.of());
+    }
+
+    public MachineFavoritesSyncPacket(List<MachineFavoriteKey> favorites, List<MachineFavoriteKey> blocked,
+                                      Map<MachineFavoriteKey, Integer> priorities) {
+        this(favorites, blocked, priorities, false);
+    }
+
+    public static MachineFavoritesSyncPacket priorityUpdate(MachineFavoriteKey key, int priority) {
+        return new MachineFavoritesSyncPacket(List.of(), List.of(), Map.of(key, priority), true);
     }
 
     public MachineFavoritesSyncPacket {
         favorites = List.copyOf(favorites);
         blocked = List.copyOf(blocked);
         priorities = Map.copyOf(priorities);
+        if (priorityDelta && (!favorites.isEmpty() || !blocked.isEmpty() || priorities.size() != 1)) {
+            throw new IllegalArgumentException("A priority delta must contain exactly one machine");
+        }
+        for (int value : priorities.values()) {
+            if (value < -MachineFavoritesSavedData.MAX_PRIORITY
+                    || value > MachineFavoritesSavedData.MAX_PRIORITY || (!priorityDelta && value == 0)) {
+                throw new IllegalArgumentException("Invalid machine priority");
+            }
+        }
         if (priorities.size() > MachineFavoritesSavedData.MAX_BLOCKED) {
             throw new IllegalArgumentException("Too many machine priorities");
         }
@@ -40,6 +61,13 @@ public record MachineFavoritesSyncPacket(List<MachineFavoriteKey> favorites,
     }
 
     public static void encode(MachineFavoritesSyncPacket packet, FriendlyByteBuf buf) {
+        if (packet.priorityDelta) {
+            buf.writeVarInt(PRIORITY_DELTA_MARKER);
+            var entry = packet.priorities.entrySet().iterator().next();
+            entry.getKey().encode(buf);
+            buf.writeByte(entry.getValue());
+            return;
+        }
         buf.writeVarInt(packet.favorites.size());
         for (MachineFavoriteKey key : packet.favorites) key.encode(buf);
         buf.writeVarInt(packet.blocked.size());
@@ -55,6 +83,9 @@ public record MachineFavoritesSyncPacket(List<MachineFavoriteKey> favorites,
 
     public static MachineFavoritesSyncPacket decode(FriendlyByteBuf buf) {
         int count = buf.readVarInt();
+        if (count == PRIORITY_DELTA_MARKER) {
+            return priorityUpdate(MachineFavoriteKey.decode(buf), buf.readByte());
+        }
         if (count < 0 || count > MachineFavoritesSavedData.MAX_FAVORITES) {
             throw new IllegalArgumentException("Invalid machine favorite count: " + count);
         }
@@ -76,6 +107,10 @@ public record MachineFavoritesSyncPacket(List<MachineFavoriteKey> favorites,
             priorities.put(MachineFavoriteKey.decode(buf), (int) buf.readByte());
         }
         return new MachineFavoritesSyncPacket(favorites, blocked, priorities);
+    }
+
+    public static void sendPriority(ServerPlayer player, MachineFavoriteKey key, int priority) {
+        NetworkHandler.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), priorityUpdate(key, priority));
     }
 
     public static void sendTo(ServerPlayer player) {

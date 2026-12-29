@@ -35,9 +35,11 @@ import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.Recipe;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import com.huanghuang.rsintegration.core.RsiItems;
 import java.util.function.Predicate;
@@ -53,6 +55,8 @@ public final class FoodOrderListService {
     private static final long REQUEST_COOLDOWN_TICKS = 10L;
     private static final long UPDATE_INTERVAL_TICKS = 10L;
 
+    /** 只有已打开界面的玩家需要服务器主动更新目录。服务器主线程拥有此集合。 */
+    private static final Set<UUID> SUBSCRIBED = new HashSet<>();
     private static final Map<UUID, FoodOrderSnapshot> CACHE = new HashMap<>();
     private static final Map<UUID, Long> LAST_REQUEST = new HashMap<>();
     private static final Map<UUID, BuildState> BUILDS = new HashMap<>();
@@ -60,6 +64,7 @@ public final class FoodOrderListService {
     /** 待构建队列，每 tick 最多取一个玩家，避免多人同时刷新叠加。 */
     private static final Map<UUID, Long> PENDING = new LinkedHashMap<>();
     private static long lastBuildTick = Long.MIN_VALUE;
+    private static long lastSubscriptionCheck = Long.MIN_VALUE;
 
     private FoodOrderListService() {}
 
@@ -74,11 +79,20 @@ public final class FoodOrderListService {
         return player.getMainHandItem().is(item) || player.getOffhandItem().is(item);
     }
 
+    /** 按连接实例而非仅 UUID 接受订阅，旧连接排队中的工作不能影响重连后的玩家。 */
+    public static void updateSubscription(ServerPlayer player, boolean subscribed) {
+        if (player == null || player.hasDisconnected() || player.server == null
+                || player.server.getPlayerList().getPlayer(player.getUUID()) != player) return;
+        if (subscribed) request(player);
+        else close(player.getUUID());
+    }
+
     /** 客户端请求刷新；冷却期内的请求合并到队列，不能直接丢弃导致界面一直加载。 */
     public static void request(ServerPlayer player) {
         if (player == null || !holding(player)) {
             return;
         }
+        SUBSCRIBED.add(player.getUUID());
         long now = player.serverLevel().getGameTime();
         Long last = LAST_REQUEST.get(player.getUUID());
         if (last != null && now - last < REQUEST_COOLDOWN_TICKS) {
@@ -91,21 +105,48 @@ public final class FoodOrderListService {
         PENDING.putIfAbsent(player.getUUID(), now);
     }
 
-    /** 立即请求一次列表；实际构建仍在 tick 队列中串行执行。 */
-    public static void sendNow(ServerPlayer player) {
-        if (player == null || !holding(player)) {
+    /** 进食后丢弃旧目录；只有实际订阅者才排队刷新。 */
+    public static void foodChanged(ServerPlayer player) {
+        if (player == null) return;
+        clearCatalog(player.getUUID());
+        sendNow(player);
+    }
+
+    private static void sendNow(ServerPlayer player) {
+        if (!SUBSCRIBED.contains(player.getUUID())) return;
+        if (!holding(player)) {
+            close(player.getUUID());
             return;
         }
         PENDING.put(player.getUUID(), player.serverLevel().getGameTime());
         LAST_SENT.remove(player.getUUID());
     }
 
+    /** 关闭界面不取消已下的订单；仅释放目录计算及推送。刷新冷却继续有效。 */
+    public static void close(UUID playerId) {
+        SUBSCRIBED.remove(playerId);
+        clearCatalog(playerId);
+    }
+
     /** 每 tick 最多处理一个玩家的列表构建，把主线程成本摊开。 */
     public static void tick(MinecraftServer server) {
-        if (PENDING.isEmpty()) {
-            return;
-        }
+        if (SUBSCRIBED.isEmpty() && PENDING.isEmpty()) return;
         long now = server.overworld().getGameTime();
+        // 玩家即使在完整目录已发完后丢失终端，也要释放订阅和缓存。只检查持有状态，不读库存。
+        if (!SUBSCRIBED.isEmpty() && (lastSubscriptionCheck == Long.MIN_VALUE
+                || now < lastSubscriptionCheck || now - lastSubscriptionCheck >= UPDATE_INTERVAL_TICKS)) {
+            lastSubscriptionCheck = now;
+            var subscriptions = SUBSCRIBED.iterator();
+            while (subscriptions.hasNext()) {
+                UUID id = subscriptions.next();
+                ServerPlayer player = server.getPlayerList().getPlayer(id);
+                if (player == null || player.hasDisconnected() || !holding(player)) {
+                    subscriptions.remove();
+                    clearCatalog(id);
+                }
+            }
+        }
+        if (PENDING.isEmpty()) return;
         if (now <= lastBuildTick) {
             return;
         }
@@ -118,9 +159,8 @@ public final class FoodOrderListService {
             iterator.remove();
             ServerPlayer player = server.getPlayerList().getPlayer(entry.getKey());
             if (player == null || player.hasDisconnected()
-                    || !holding(player)) {
-                BUILDS.remove(entry.getKey());
-                LAST_SENT.remove(entry.getKey());
+                    || !SUBSCRIBED.contains(entry.getKey()) || !holding(player)) {
+                close(entry.getKey());
                 continue;
             }
             lastBuildTick = now;
@@ -170,7 +210,7 @@ public final class FoodOrderListService {
                     0, 0, false, false);
         }
         CACHE.put(player.getUUID(), snapshot);
-        if (snapshot.indexing() || snapshot.partial()) {
+        if (SUBSCRIBED.contains(player.getUUID()) && (snapshot.indexing() || snapshot.partial())) {
             // 放到队尾，下一 tick 接着算；多人刷新时仍然轮流推进。
             PENDING.putIfAbsent(player.getUUID(), player.serverLevel().getGameTime());
         } else {
@@ -181,18 +221,38 @@ public final class FoodOrderListService {
     }
 
     public static void invalidate() {
-        CACHE.clear();
+        SUBSCRIBED.clear();
         LAST_REQUEST.clear();
+        clearCatalogs();
+        lastBuildTick = Long.MIN_VALUE;
+        lastSubscriptionCheck = Long.MIN_VALUE;
+    }
+
+    /** 数据包全量重载后刷新仍打开的界面；单人登录同步不应使其他玩家退订。 */
+    public static void recipesReloaded(MinecraftServer server) {
+        clearCatalogs();
+        for (UUID playerId : List.copyOf(SUBSCRIBED)) {
+            ServerPlayer player = server.getPlayerList().getPlayer(playerId);
+            if (player == null || player.hasDisconnected()) clearPlayer(playerId);
+            else sendNow(player);
+        }
+    }
+
+    private static void clearCatalogs() {
+        CACHE.clear();
         BUILDS.clear();
         LAST_SENT.clear();
         PENDING.clear();
-        lastBuildTick = Long.MIN_VALUE;
         FoodOrderFoods.invalidate();
     }
 
     public static void clearPlayer(UUID playerId) {
-        CACHE.remove(playerId);
+        close(playerId);
         LAST_REQUEST.remove(playerId);
+    }
+
+    private static void clearCatalog(UUID playerId) {
+        CACHE.remove(playerId);
         BUILDS.remove(playerId);
         LAST_SENT.remove(playerId);
         PENDING.remove(playerId);

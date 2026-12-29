@@ -373,9 +373,9 @@ public final class AltarBindingRegistry {
         RsiCore.LOGGER.debug("[RSI-Bind] Lazy-cleaned ghost binding at dim={} pos={} (block is air)", dimLoc, pos);
 
         MachineFavoritesSavedData favorites = MachineFavoritesSavedData.get(server);
+        favorites.removeEverywhereAt(dimLoc, pos);
         for (ServerPlayer p : server.getPlayerList().getPlayers()) {
             cleanupPlayerNBT(p, dimLoc, pos);
-            favorites.removeAt(p.getUUID(), dimLoc, pos);
         }
     }
 
@@ -581,20 +581,14 @@ public final class AltarBindingRegistry {
             }
             boolean hadBinding = cachedBinding || indexedEntries > 0;
             List<ServerPlayer> players = server.getPlayerList().getPlayers();
-            MachineFavoritesSavedData favorites = hadBinding ? MachineFavoritesSavedData.get(server) : null;
             for (ServerPlayer p : players) {
                 if (hadBinding || MachineBindingService.mayCarryLegacyBindings(p)) {
                     for (BlockPos target : positions) removedEntries += cleanupPlayerNBT(p, dimLoc, target);
                 }
-                if (favorites != null) {
-                    for (BlockPos target : positions) favorites.removeAt(p.getUUID(), dimLoc, target);
-                }
             }
-            if (!hadBinding && removedEntries > 0) {
-                MachineFavoritesSavedData lateFavorites = MachineFavoritesSavedData.get(server);
-                for (ServerPlayer p : players) {
-                    for (BlockPos target : positions) lateFavorites.removeAt(p.getUUID(), dimLoc, target);
-                }
+            if (hadBinding || removedEntries > 0) {
+                MachineFavoritesSavedData favorites = MachineFavoritesSavedData.get(server);
+                for (BlockPos target : positions) favorites.removeEverywhereAt(dimLoc, target);
             }
         }
         if (!cachedBinding && indexedEntries == 0 && removedEntries == 0) return;
@@ -671,9 +665,9 @@ public final class AltarBindingRegistry {
         }
     }
 
-    /** 同类机器只交换本组位置，保留其他种类机器的相对顺序。 */
+    /** 同类机器只交换本组位置，同优先级保持调用方既有的本维/种类/坐标顺序。 */
     static void orderByPriority(List<BoundMachine> machines, Map<MachineFavoriteKey, Integer> priorities) {
-        if (machines.size() < 2) return;
+        if (machines.size() < 2 || priorities.isEmpty()) return;
         Map<String, List<Integer>> groups = new HashMap<>();
         for (int i = 0; i < machines.size(); i++) {
             String key = machines.get(i).blockKey();
@@ -684,7 +678,7 @@ public final class AltarBindingRegistry {
             var sorted = indices.stream().map(machines::get).sorted(Comparator
                     .comparingInt((BoundMachine machine) -> priorities.getOrDefault(
                             new MachineFavoriteKey(machine.dim(), machine.pos(), machine.blockKey()), 0))
-                    .reversed().thenComparing(BoundMachine::dim).thenComparing(BoundMachine::pos)).toList();
+                    .reversed()).toList();
             for (int i = 0; i < indices.size(); i++) machines.set(indices.get(i), sorted.get(i));
         }
     }

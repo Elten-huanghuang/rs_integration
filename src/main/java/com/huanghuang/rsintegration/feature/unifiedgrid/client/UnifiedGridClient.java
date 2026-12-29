@@ -5,6 +5,7 @@ import com.huanghuang.rsintegration.magic.MagicGridItemTransfer;
 import com.huanghuang.rsintegration.magic.model.MagicResourceKind;
 import com.huanghuang.rsintegration.magic.MagicResourceInteraction;
 import com.huanghuang.rsintegration.mods.rs.RSGridSearchCache;
+import com.huanghuang.rsintegration.mods.rs.RSGridSortCompat;
 import com.huanghuang.rsintegration.mods.rs.RSBulkTransfer;
 import com.huanghuang.rsintegration.mods.rs.RSBulkTransferPacket;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
@@ -46,7 +47,7 @@ public final class UnifiedGridClient {
         if (!packet.enabled()) {
             screen.getView().removed();
             screen.setView(new GridViewImpl(screen, GridScreen.getDefaultSorter(), GridScreen.getSorters()));
-            screen.getView().forceSort();
+            RSGridSortCompat.refresh(screen.getView());
             return;
         }
         UnifiedGridView view;

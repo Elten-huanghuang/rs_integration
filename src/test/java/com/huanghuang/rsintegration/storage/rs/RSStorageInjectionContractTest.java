@@ -167,7 +167,8 @@ class RSStorageInjectionContractTest {
     }
 
     private static ClassNode readRelease(String type) throws IOException {
-        try (JarFile jar = new JarFile(Path.of("libs", "refinedstorage-1.12.4.jar").toFile());
+        try (JarFile jar = new JarFile(Path.of(System.getProperty("rsintegration.refinedstorage.compatibilityJar",
+                "libs/refinedstorage-1.12.4.jar")).toFile());
              InputStream input = jar.getInputStream(jar.getJarEntry(type + ".class"))) {
             ClassNode release = new ClassNode();
             new ClassReader(input).accept(release, 0);

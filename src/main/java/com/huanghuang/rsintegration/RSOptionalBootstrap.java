@@ -112,7 +112,8 @@ public final class RSOptionalBootstrap {
     public static void registerCommon() {
         MinecraftForge.EVENT_BUS.addListener(EventPriority.LOWEST,
                 (ServerStoppingEvent event) -> OwnedPatternTasks.beginNormalStop(event.getServer()));
-        MinecraftForge.EVENT_BUS.addListener((ServerStoppedEvent event) ->
+        // 正常关闭凭据必须在普通归墟管理器完成最终保存、解除挂载之后消费。
+        MinecraftForge.EVENT_BUS.addListener(EventPriority.LOWEST, (ServerStoppedEvent event) ->
                 OwnedPatternTasks.finishNormalStop(event.getServer()));
         MinecraftForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedInEvent event) -> {
             if (event.getEntity() instanceof ServerPlayer player) {

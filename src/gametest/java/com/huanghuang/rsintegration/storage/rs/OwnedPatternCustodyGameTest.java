@@ -28,6 +28,7 @@ import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.level.storage.LevelResource;
 import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.fluids.FluidStack;
+import net.minecraftforge.fml.ModList;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
@@ -81,6 +82,11 @@ public final class OwnedPatternCustodyGameTest {
     }
 
     private static Running start(GameTestHelper test, Fixture fixture, ItemStack target, int quantity) {
+        return start(test, fixture, target, quantity, true);
+    }
+
+    private static Running start(GameTestHelper test, Fixture fixture, ItemStack target, int quantity,
+                                 boolean cancelImmediately) {
         var network = fixture.network();
         var manager = network.getCraftingManager();
         var result = manager.create(target, quantity);
@@ -101,7 +107,7 @@ public final class OwnedPatternCustodyGameTest {
         manager.start(task);
         var accessor = (PatternTaskAccessor) task;
         claim.startReturned(accessor.rsi$getToExtractInitial().isEmpty() && accessor.rsi$getToExtractInitialFluids().isEmpty());
-        claim.requestCancel();
+        if (cancelImmediately) claim.requestCancel();
         test.assertTrue(manager.getTask(task.getId()) == null && !claim.isRegistered() && !claim.markCancelEnqueued(),
                 "待登记不能提前取消或宣称失败重发");
         return new Running(task, claim);
@@ -124,6 +130,86 @@ public final class OwnedPatternCustodyGameTest {
         var claim = running.claim();
         test.assertTrue(claim.isRegistered() && claim.cancelEnqueued(), "等待真实 active 后自主补排己有 UUID");
         test.assertTrue(!claim.markCancelEnqueued(), "补排以后不能重复取消入队");
+    }
+
+    @GameTest(template = "infinite_water", timeoutTicks = 400)
+    public static void missingNativeRequirementNeverDuplicatesOrLosesHeldMaterial(GameTestHelper test) {
+        var fixture = fixture(test);
+        var pattern = pattern();
+        PatternItem.setInputSlot(pattern, 0, new ItemStack(Items.OAK_LOG));
+        fixture.install(test, pattern);
+        var version = ModList.get().getModContainerById("refinedstorage").orElseThrow()
+                .getModInfo().getVersion().toString();
+        test.assertTrue(NativePatternExtractionFence.supportedVersion(version), "实际原生版本不在已验证名单");
+        boolean throwsBadRequirement = "1.12.3".equals(version);
+        final Running[] running = {null};
+        test.startSequence().thenIdle(80).thenWaitUntil(() -> fixture.ready(test))
+                .thenExecute(() -> {
+                    var network = fixture.network();
+                    test.assertTrue(network.insertItem(new ItemStack(Items.OAK_LOG), 1, Action.PERFORM).isEmpty(),
+                            "故障注入前原木未入库");
+                    running[0] = start(test, fixture, new ItemStack(Items.OAK_PLANKS), 4, false);
+                    var task = (PatternTaskAccessor) running[0].task();
+                    var root = task.rsi$getNodes().all().stream().filter(node -> node.isRoot()).findFirst().orElseThrow();
+                    // 故意损坏原生“需求声明”，不是从实物私盘提取。真实 1.12.3 此状态抛 Bad!，
+                    // 1.12.4 返回 null；两者均不能消耗尚在私盘中的原木或给父图交付虚假木板。
+                    var requirements = root.getRequirements();
+                    var declared = requirements.getSingleItemRequirementSet(false);
+                    test.assertTrue(declared != null && declared.size() == 1
+                                    && declared.get(0).is(Items.OAK_LOG) && declared.get(0).getCount() == 1,
+                            "应成功制造单槽原生需求不足");
+                    try {
+                        var missing = requirements.getSingleItemRequirementSet(true);
+                        test.assertTrue(!throwsBadRequirement && missing == null,
+                                "1.12.4 缺失需求应返回 null，1.12.3 应抛出原生异常");
+                    } catch (IllegalStateException failure) {
+                        test.assertTrue(throwsBadRequirement && "Bad!".equals(failure.getMessage()),
+                                "并非审计确认的原生缺槽异常");
+                    }
+                }).thenWaitUntil(() -> test.assertTrue(running[0].claim().isRegistered(), "等待真实原生登记"))
+                .thenIdle(45)
+                .thenExecute(() -> {
+                    Running own = running[0];
+                    var claim = own.claim();
+                    var network = fixture.network();
+                    var items = ((PatternTaskAccessor) own.task()).rsi$getInitialHoldingItems().getStacks();
+                    test.assertTrue(items.size() == 1 && items.iterator().next().is(Items.OAK_LOG)
+                                    && items.iterator().next().getCount() == 1,
+                            "真实原木必须仍然在独立私盘，不能转化成需求声明或虚假回件");
+                    test.assertTrue(network.getItemStorageCache().getList().getCount(new ItemStack(Items.OAK_LOG)) == 0
+                                    && network.getItemStorageCache().getList().getCount(new ItemStack(Items.OAK_PLANKS)) == 0
+                                    && claim.confirmed() == 0 && claim.published() == 0 && !claim.hasPending()
+                                    && !claim.nativeCompleted() && !claim.markStartAttempted(),
+                            "缺槽故障不能生成、交付或重启任务");
+                    test.assertTrue(claim.unknown() == throwsBadRequirement,
+                            "1.12.3 的原生异常须冻结归属，1.12.4 正常等待不应冻结");
+                    if (throwsBadRequirement) {
+                        test.assertTrue(persisted(test, own.task().getId()).getBoolean("unknown")
+                                        && !OwnedPatternTasks.beforeNativeUpdate(own.task(), network)
+                                        && !OwnedPatternTasks.canCancel(claim),
+                                "失去原生执行证明时须持久封存，不能重新执行或无证明退料");
+                    } else {
+                        claim.requestCancel();
+                    }
+                }).thenIdle(50)
+                .thenExecute(() -> {
+                    var own = running[0];
+                    var network = fixture.network();
+                    test.assertTrue(network.getItemStorageCache().getList().getCount(new ItemStack(Items.OAK_PLANKS)) == 0,
+                            "失败任务不得在后续 tick 突然交付");
+                    if (throwsBadRequirement) {
+                        test.assertTrue(own.claim().unknown()
+                                        && network.getCraftingManager().getTask(own.task().getId()) == own.task()
+                                        && ((PatternTaskAccessor) own.task()).rsi$getInitialHoldingItems().getStacks()
+                                            .stream().mapToInt(ItemStack::getCount).sum() == 1,
+                                "冻结任务真实私盘不得遗失或重复执行");
+                    } else {
+                        test.assertTrue(own.claim().cancelled() && !own.claim().unknown()
+                                        && network.getCraftingManager().getTask(own.task().getId()) == null
+                                        && network.getItemStorageCache().getList().getCount(new ItemStack(Items.OAK_LOG)) == 1,
+                                "1.12.4 可确认的普通等待必须能原样取消退款一次");
+                    }
+                }).thenSucceed();
     }
 
     @GameTest(template = "infinite_water", timeoutTicks = 300)
@@ -216,4 +302,62 @@ public final class OwnedPatternCustodyGameTest {
                         "流体退款不得重复"))
                 .thenSucceed();
     }
+
+    @GameTest(template = "infinite_water", timeoutTicks = 400)
+    public static void mixedRefundDoesNotStarveFluidBehindFullItemDisk(GameTestHelper test) {
+        var fixture = fixture(test);
+        ItemStack pattern = pattern();
+        PatternItem.setProcessing(pattern, true);
+        PatternItem.setInputSlot(pattern, 0, new ItemStack(Items.RAW_IRON));
+        var water = new FluidStack(Fluids.WATER, 100);
+        PatternItem.setFluidInputSlot(pattern, 0, water);
+        PatternItem.setOutputSlot(pattern, 0, new ItemStack(Items.IRON_INGOT));
+        fixture.install(test, pattern);
+        final Running[] running = {null};
+        test.startSequence().thenIdle(80).thenWaitUntil(() -> fixture.ready(test))
+                .thenExecute(() -> {
+                    INetwork network = fixture.network();
+                    test.assertTrue(network.insertItem(new ItemStack(Items.RAW_IRON), 1, Action.PERFORM).isEmpty(), "原矿未入库");
+                    test.assertTrue(network.insertFluid(water, 100, Action.PERFORM).isEmpty(), "流体未入库");
+                    running[0] = start(test, fixture, new ItemStack(Items.IRON_INGOT), 1);
+                    int items = ItemStorageType.ONE_K.getCapacity();
+                    int fluids = FluidStorageType.SIXTY_FOUR_K.getCapacity();
+                    test.assertTrue(network.insertItem(new ItemStack(Items.DIRT), items, Action.PERFORM).isEmpty(), "物品盘填满失败");
+                    test.assertTrue(network.insertFluid(new FluidStack(Fluids.LAVA, fluids), fluids, Action.PERFORM).isEmpty(),
+                            "流体盘填满失败");
+                })
+                .thenWaitUntil(() -> registeredCancel(test, fixture, running[0]))
+                .thenWaitUntil(() -> test.assertTrue(running[0].claim().cancelled()
+                        && !running[0].claim().unknown() && fixture.network().getCraftingManager()
+                        .getTask(running[0].task().getId()) == null, "等待实际混合退料"))
+                .thenExecute(() -> {
+                    var saved = persisted(test, running[0].task().getId());
+                    test.assertTrue(saved.getList("refundItems", Tag.TAG_COMPOUND).getCompound(0).getInt("amount") == 1,
+                            "原矿真实拒收");
+                    test.assertTrue(saved.getList("refundFluids", Tag.TAG_COMPOUND).getCompound(0).getInt("Amount") == 100,
+                            "水真实拒收");
+                    running[0].claim().parentSettled();
+                    test.assertTrue(fixture.network().extractFluid(new FluidStack(Fluids.LAVA, 100), 100, Action.PERFORM)
+                            .getAmount() == 100, "只释放流体空间");
+                })
+                .thenIdle(60)
+                .thenExecute(() -> {
+                    var network = fixture.network();
+                    test.assertTrue(network.getFluidStorageCache().getList().getCount(water) == 100,
+                            "物品盘一直满时，流体仍须在有限时间内全部返还");
+                    test.assertTrue(network.getItemStorageCache().getList().getCount(new ItemStack(Items.RAW_IRON)) == 0,
+                            "未释放物品空间之前仍保管真实原矿");
+                    test.assertTrue(network.extractItem(new ItemStack(Items.DIRT), 1, Action.PERFORM).getCount() == 1,
+                            "现在释放物品空间");
+                })
+                .thenWaitUntil(() -> test.assertTrue(fixture.network().getItemStorageCache().getList()
+                        .getCount(new ItemStack(Items.RAW_IRON)) == 1, "原矿仍须归还"))
+                .thenIdle(40)
+                .thenExecute(() -> {
+                    var network = fixture.network();
+                    test.assertTrue(network.getItemStorageCache().getList().getCount(new ItemStack(Items.RAW_IRON)) == 1
+                            && network.getFluidStorageCache().getList().getCount(water) == 100, "重复返还或物料短缺");
+                }).thenSucceed();
+    }
+
 }

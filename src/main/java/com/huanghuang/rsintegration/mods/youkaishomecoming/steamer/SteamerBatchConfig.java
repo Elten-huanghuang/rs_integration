@@ -49,8 +49,7 @@ public final class SteamerBatchConfig {
      * 按单份蒸制耗时反推可预载份数。
      * <p>
      * 格子够多不等于应该一次填满：格子全部占满时最后一份的完成时间是首份的 N 倍，
-     * 整批结算被最慢的那份拖住。因此以"等效一个基准窗口"折算份数，
-     * 与烹饪锅 {@code CookingPotBatchConfig.parallelOperationLimit} 的口径一致。
+     * 整批结算被最慢的那份拖住。因此以"等效一个基准窗口"折算份数。
      *
      * @param processTime 单份蒸制耗时（tick），&lt;=0 时回退到基准耗时
      * @param limit       配置的操作上限

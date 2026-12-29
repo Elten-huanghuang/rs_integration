@@ -10,6 +10,8 @@ import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.*;
 import com.huanghuang.rsintegration.crafting.planning.model.PatternBoundary;
+import com.huanghuang.rsintegration.crafting.plan.RecipeChoice;
+import com.huanghuang.rsintegration.crafting.MaterialLocks;
 import com.huanghuang.rsintegration.feature.pattern.model.PatternTarget;
 import com.huanghuang.rsintegration.feature.pattern.PatternDependencyBoundaries;
 import com.huanghuang.rsintegration.feature.pattern.lookup.PatternRequest;
@@ -37,6 +39,7 @@ import java.util.ArrayList;
 import java.util.function.Function;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.IntStream;
@@ -50,6 +53,7 @@ import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.ArgumentMatchers.nullable;
 
 class ImmutableRecipeGraphProjectorTest extends BootstrapTest {
@@ -446,6 +450,44 @@ class ImmutableRecipeGraphProjectorTest extends BootstrapTest {
             }
         }
 
+        @Test void contextualSiblingNarrowingPreservesExistingUnknownButCannotUpgradeOrReplaceItsProof() {
+            var oak = mcMat("oak_planks");
+            var birch = mcMat("birch_planks");
+            var iron = mcMat("iron_ingot");
+            var first = new IngredientRef(List.of(oak, birch), 1L, NbtMatchMode.ANY);
+            var narrowed = any(oak);
+            var target = PatternTarget.of(new ItemStack(Items.IRON_INGOT));
+            var unknown = new PatternBoundary(target, true, PatternBoundary.Reason.ACTIVE_CONSTRAINT);
+            var second = new IngredientRef(List.of(iron), 1L, NbtMatchMode.EXACT)
+                    .withRawTagIdentity(RawTagIdentity.ABSENT).withPatternBoundary(unknown);
+            var root = new RecipeNode(id("contextual_unknown_sibling"), testMat("result"), 1L, List.of(first, second));
+            var graph = new ImmutableRecipeGraph(Map.of(root.output(), List.of(root)), Map.of(root.recipeId(), root), true);
+            var server = mock(MinecraftServer.class);
+            when(server.isSameThread()).thenReturn(true);
+            try (var lifecycle = mockStatic(ServerLifecycleHooks.class)) {
+                lifecycle.when(ServerLifecycleHooks::getCurrentServer).thenReturn(server);
+                var unchanged = ImmutableRecipeGraphProjector.captureContextualDependencies(graph, root.recipeId(),
+                        node -> List.of(narrowed, second.withCount(2)));
+                var preserved = unchanged.recipesById().get(root.recipeId()).inputs().get(1);
+                assertEquals(unknown, preserved.patternBoundary());
+                assertEquals(2L, preserved.count());
+                assertTrue(preserved.patternBoundary().unknown());
+                assertEquals(target, preserved.patternBoundary().target());
+                var changedTarget = PatternTarget.of(new ItemStack(Items.GOLD_INGOT));
+                for (var unproven : List.of(
+                        second.withPatternBoundary(new PatternBoundary(target, false)),
+                        second.withPatternBoundary(new PatternBoundary(changedTarget, true, PatternBoundary.Reason.LOOKUP_UNVERIFIED)),
+                        second.withRawTagIdentity(RawTagIdentity.EMPTY))) {
+                    var changed = ImmutableRecipeGraphProjector.captureContextualDependencies(graph, root.recipeId(),
+                            node -> List.of(narrowed, unproven));
+                    var boundary = changed.recipesById().get(root.recipeId()).inputs().get(1).patternBoundary();
+                    assertNotNull(boundary);
+                    assertTrue(boundary.unknown(), "上下文投影不能授予新的证书或恢复普通递归");
+                    assertNull(boundary.target(), "不同原始身份或被替换的证据不能继承原生边界");
+                }
+            }
+        }
+
         @Test void unresolvedProductionIdentityUsesFullStockOrStopsBeforeOrdinaryProducers() {
             var iron = new MaterialRef(ResourceLocation.parse("minecraft:iron_ingot"), "");
             var gold = new MaterialRef(ResourceLocation.parse("minecraft:gold_ingot"), "");
@@ -455,7 +497,7 @@ class ImmutableRecipeGraphProjectorTest extends BootstrapTest {
             var graph = new ImmutableRecipeGraph(Map.of(root.output(), List.of(root), iron, List.of(ordinary)));
             var request = mock(PatternRequest.class);
             when(request.stamp()).thenReturn(new PatternStamp(null, null, PatternStamp.Mode.AUTHORIZED, 1L, 0L));
-            var resolver = new PatternDependencyBoundaries(request, Map.of(), PlanningPreferences.empty(), Map.of());
+            var resolver = new PatternDependencyBoundaries(request, Map.of(), PlanningPreferences.empty(), Map.of(), id -> Map.of());
 
             var cut = ImmutableRecipeGraphProjector.captureRequestDependencies(graph, root.recipeId(),
                     resource -> fail("身份未知的消费边不得采集普通或动态生产者"), resolver);
@@ -484,13 +526,60 @@ class ImmutableRecipeGraphProjectorTest extends BootstrapTest {
             when(request.probe(target)).thenReturn(PatternRequest.Decision.HIT);
             var resolver = new PatternDependencyBoundaries(request,
                     Map.of(ResourceLocation.parse("minecraft:gold_ingot"), id("ordinary")),
-                    PlanningPreferences.empty(), Map.of());
+                    PlanningPreferences.empty(), Map.of(), id -> Map.of());
             var hit = resolver.rootBoundary(stack);
             assertNotNull(hit);
             assertTrue(hit.unknown());
+            assertEquals(PatternBoundary.Reason.ACTIVE_CONSTRAINT, hit.reason());
             assertEquals(target, hit.target());
             assertNull(resolver.rootBoundary(new ItemStack(Items.GOLD_INGOT)));
             verify(request).probe(target);
+        }
+
+        @Test void exactLookupFailureAndIdentityUnknownHaveDifferentReasons() {
+            var request = mock(PatternRequest.class);
+            when(request.stamp()).thenReturn(new PatternStamp(null, null, PatternStamp.Mode.AUTHORIZED, 1L, 0L));
+            var stack = new ItemStack(Items.OAK_STAIRS, 4);
+            var target = PatternTarget.of(stack);
+            when(request.probe(target)).thenReturn(PatternRequest.Decision.UNKNOWN);
+            var resolver = new PatternDependencyBoundaries(request, Map.of(), PlanningPreferences.empty(), Map.of(), id -> Map.of());
+            var boundary = resolver.rootBoundary(stack);
+            assertNotNull(boundary);
+            assertEquals(target, boundary.target());
+            assertEquals(PatternBoundary.Reason.LOOKUP_UNVERIFIED, boundary.reason());
+            assertTrue(boundary.unknown());
+        }
+
+        @Test void unrelatedSavedChoicesDoNotTurnExactRootOrConsumerHitsIntoIdentityUnknown() {
+            var history = new HashMap<String, RecipeChoice>();
+            for (int i = 0; i < 26; i++) {
+                history.put("rsi_test:other_output_" + i, new RecipeChoice.Normal(id("other_recipe_" + i)));
+            }
+            var ingredients = new HashMap<String, ItemStack>();
+            for (int i = 0; i < 3; i++) {
+                ingredients.put(MaterialLocks.key(id("other_material_recipe_" + i), Ingredient.of(Items.GOLD_INGOT)),
+                        new ItemStack(Items.GOLD_INGOT));
+            }
+            var preferences = new PlanningPreferences(history, ingredients, Set.of(id("other_excluded")));
+            var request = mock(PatternRequest.class);
+            when(request.stamp()).thenReturn(new PatternStamp(null, null, PatternStamp.Mode.AUTHORIZED, 1L, 0L));
+            var stairs = new ItemStack(Items.OAK_STAIRS, 4);
+            var target = PatternTarget.of(stairs);
+            when(request.probe(target)).thenReturn(PatternRequest.Decision.HIT);
+            var input = new IngredientRef(List.of(mcMat("oak_stairs")), 1, NbtMatchMode.EXACT)
+                    .withRawTagIdentity(RawTagIdentity.ABSENT);
+            var parent = new RecipeNode(id("consumer"), testMat("out"), 1L, List.of(input));
+            var resolver = new PatternDependencyBoundaries(request, Map.of(), preferences, Map.of(), id -> Map.of());
+            assertEquals(new PatternBoundary(target, false), resolver.rootBoundary(stairs));
+            assertEquals(new PatternBoundary(target, false), resolver.resolve(parent, 0, input));
+
+            // 实际要求普通/禁止制作的目标仍走原有普通规划约束，不探原生。
+            history.put("minecraft:oak_stairs", RecipeChoice.NoRecipe.INSTANCE);
+            var ordinary = new PatternDependencyBoundaries(request, Map.of(),
+                    new PlanningPreferences(history, ingredients, Set.of(id("other_excluded"))), Map.of(), id -> Map.of());
+            assertNull(ordinary.rootBoundary(stairs));
+            assertNull(ordinary.resolve(parent, 0, input));
+            verify(request, times(2)).probe(target);
         }
 
         @Test void unsupportedIdentitiesAreNotMissesButExplicitOrdinaryAndDisabledPathsStayOrdinary() {
@@ -506,7 +595,7 @@ class ImmutableRecipeGraphProjectorTest extends BootstrapTest {
             var root = new RecipeNode(id("root"), testMat("output"), 1L, unsupported);
             var request = mock(PatternRequest.class);
             when(request.stamp()).thenReturn(new PatternStamp(null, null, PatternStamp.Mode.AUTHORIZED, 1L, 0L));
-            var resolver = new PatternDependencyBoundaries(request, Map.of(), PlanningPreferences.empty(), Map.of());
+            var resolver = new PatternDependencyBoundaries(request, Map.of(), PlanningPreferences.empty(), Map.of(), id -> Map.of());
             for (var input : unsupported) {
                 var boundary = resolver.resolve(root, 0, input);
                 assertNotNull(boundary);
@@ -515,10 +604,10 @@ class ImmutableRecipeGraphProjectorTest extends BootstrapTest {
             }
             assertNull(resolver.resolve(root, 0, multiple.withPolicy(false, null)));
             var forced = new PatternDependencyBoundaries(request, Map.of(iron.itemId(), id("local_iron"),
-                    gold.itemId(), id("local_gold")), PlanningPreferences.empty(), Map.of());
+                    gold.itemId(), id("local_gold")), PlanningPreferences.empty(), Map.of(), id -> Map.of());
             assertNull(forced.resolve(root, 0, multiple));
             assertNull(forced.resolve(root, 0, any(iron)));
-            var partlyForced = new PatternDependencyBoundaries(request, Map.of(iron.itemId(), id("local_iron")), PlanningPreferences.empty(), Map.of());
+            var partlyForced = new PatternDependencyBoundaries(request, Map.of(iron.itemId(), id("local_iron")), PlanningPreferences.empty(), Map.of(), id -> Map.of());
             assertTrue(partlyForced.resolve(root, 0, multiple).unknown());
             for (var mode : List.of(PatternStamp.Mode.DISABLED, PatternStamp.Mode.UNAVAILABLE)) {
                 when(request.stamp()).thenReturn(new PatternStamp(null, null, mode, 0L, 0L));
@@ -621,7 +710,7 @@ class ImmutableRecipeGraphProjectorTest extends BootstrapTest {
             when(request.stamp()).thenReturn(new PatternStamp(null, null, PatternStamp.Mode.AUTHORIZED, 1L, 0L));
             when(request.probe(PatternTarget.of(absent))).thenReturn(PatternRequest.Decision.MISS);
             when(request.probe(PatternTarget.of(empty))).thenReturn(PatternRequest.Decision.HIT);
-            var resolver = new PatternDependencyBoundaries(request, Map.of(), PlanningPreferences.empty(), Map.of());
+            var resolver = new PatternDependencyBoundaries(request, Map.of(), PlanningPreferences.empty(), Map.of(), id -> Map.of());
             var root = new RecipeNode(id("raw_identity"), testMat("result"), 1, List.of(absentInput, emptyInput));
             assertNull(resolver.resolve(root, 0, absentInput));
             assertEquals(PatternTarget.of(empty), resolver.resolve(root, 1, emptyInput).target());

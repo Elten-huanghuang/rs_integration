@@ -3,6 +3,7 @@ package com.huanghuang.rsintegration.crafting.planning;
 import com.huanghuang.rsintegration.crafting.MaterialLocks;
 import com.huanghuang.rsintegration.crafting.MaterialSourceSelection;
 import com.huanghuang.rsintegration.crafting.plan.RecipeChoice;
+import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
@@ -10,13 +11,11 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.registries.ForgeRegistries;
 
 import javax.annotation.Nullable;
-import java.nio.charset.StandardCharsets;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 /** 服务端规划使用的不可变持久偏好快照。 */
 public record PlanningPreferences(
@@ -116,26 +115,23 @@ public record PlanningPreferences(
     }
 
     public boolean isEmpty() {
-        return recipeChoices.isEmpty() && ingredientChoices.isEmpty() && excludedRecipes.isEmpty()
-                && materialSources.equals(MaterialSourceSelection.ALL);
+        return !hasRoutePreferences() && materialSources.equals(MaterialSourceSelection.ALL);
+    }
+
+    public boolean hasRoutePreferences() {
+        return !recipeChoices.isEmpty() || !ingredientChoices.isEmpty() || !excludedRecipes.isEmpty();
     }
 
     /** 偏好键沿用已保存及网络传输的格式，带 NBT 的物品优先匹配具体变体。 */
     @Nullable
     public static ResourceLocation preferenceKey(ItemStack stack) {
         ResourceLocation itemId = ForgeRegistries.ITEMS.getKey(stack.getItem());
-        return itemId == null || !stack.hasTag() ? itemId : taggedPreferenceKey(itemId, stack.getTag().toString());
+        return itemId == null || !stack.hasTag() ? itemId
+                : MaterialKey.planningPreferenceKey(itemId, stack.getTag().toString());
     }
 
     public static ResourceLocation preferenceKey(MaterialRef output) {
-        return output.nbt().isEmpty()
-                ? output.itemId() : taggedPreferenceKey(output.itemId(), output.nbt());
-    }
-
-    private static ResourceLocation taggedPreferenceKey(ResourceLocation itemId, String nbt) {
-        String identity = itemId + "|" + nbt;
-        UUID hash = UUID.nameUUIDFromBytes(identity.getBytes(StandardCharsets.UTF_8));
-        return new ResourceLocation("rs_integration", "stack/" + hash.toString().replace("-", ""));
+        return MaterialKey.planningPreferenceKey(output.itemId(), output.nbt());
     }
 
     public static boolean isStackPreferenceKey(ResourceLocation key) {

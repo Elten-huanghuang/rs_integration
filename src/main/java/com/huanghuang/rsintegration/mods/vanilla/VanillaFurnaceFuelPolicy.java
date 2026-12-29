@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.mods.vanilla;
 
 import com.huanghuang.rsintegration.crafting.consumption.FuelMath;
+import com.huanghuang.rsintegration.storage.StorageSnapshot;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -91,6 +92,44 @@ public final class VanillaFurnaceFuelPolicy {
             }
         }
         return best.isEmpty() ? null : new Selection(best.copyWithCount(1), best.getCount(), true);
+    }
+
+    /** 原生炉每次只续燃一件。先按既有优先级精准查询，未命中才回退到全部候选。 */
+    public static ItemStack selectOne(StorageSnapshot snapshot, List<? extends String> priorityIds,
+                                      RecipeType<?> recipeType) {
+        return selectOne(snapshot, priorityIds, stack -> ForgeHooks.getBurnTime(stack, recipeType));
+    }
+
+    static ItemStack selectOne(StorageSnapshot snapshot, List<? extends String> priorityIds,
+                               ToIntFunction<ItemStack> burnTime) {
+        Set<ResourceLocation> tried = new HashSet<>();
+        for (String id : priorityIds) {
+            ResourceLocation key = ResourceLocation.tryParse(id);
+            if (key == null || !tried.add(key)) continue;
+            Item item = ForgeRegistries.ITEMS.getValue(key);
+            if (item == null || item == Items.AIR) continue;
+            for (var stored : snapshot.itemsOfType(item)) {
+                ItemStack candidate = stored.stack();
+                if (isSafeAutoFuel(candidate, burnTime.applyAsInt(candidate))) return candidate;
+            }
+        }
+
+        // Forge 的燃烧时间可依赖完整实物，未知燃料不能用物品 ID 猜测。
+        // 不构建全仓 ItemStack 列表，也不合并不同精确身份；单遍保留注册 ID 最小的合法候选。
+        ItemStack best = ItemStack.EMPTY;
+        String bestId = null;
+        for (var stored : snapshot.items()) {
+            ResourceLocation key = stored.key().itemType();
+            if (tried.contains(key)) continue;
+            String id = key.toString();
+            if (bestId != null && id.compareTo(bestId) >= 0) continue;
+            ItemStack candidate = stored.stack();
+            if (isSafeAutoFuel(candidate, burnTime.applyAsInt(candidate))) {
+                best = candidate;
+                bestId = id;
+            }
+        }
+        return best;
     }
 
     public static int requiredAmount(int requiredTicks, int singleBurnTime) {

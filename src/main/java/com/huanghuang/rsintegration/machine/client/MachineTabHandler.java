@@ -18,8 +18,6 @@ import net.minecraftforge.fml.ModList;
 /** Handles machine tab click events and dispatches GUI open requests. */
 public final class MachineTabHandler {
 
-    private static final List<BindingInfo> EMPTY = List.of();
-    private static int hoveredTabIndex = -1;
     private static boolean machineCenterHovered;
     private static boolean resonanceBackpackHovered;
     private static long lastClickTime;
@@ -37,10 +35,6 @@ public final class MachineTabHandler {
     public static List<BindingInfo> getAllBoundMachinesForManagement() {
         return BindingCache.getInstance().getAll();
     }
-
-    public static int getHoveredTabIndex() { return hoveredTabIndex; }
-
-    public static void setHoveredTabIndex(int idx) { hoveredTabIndex = idx; }
 
     public static boolean isMachineCenterHovered() { return machineCenterHovered; }
 

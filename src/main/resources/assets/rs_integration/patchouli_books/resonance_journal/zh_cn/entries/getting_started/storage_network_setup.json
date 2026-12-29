@@ -36,13 +36,41 @@
       },
       "enable_visualize": false,
       "text": "控制器接通任意 FE 电源，旁接磁盘驱动器（插盘）与合成终端即可运行。",
-      "flag": "mod:refinedstorage"
+      "flag": "&mod:refinedstorage,rs_integration:unified_disk"
+    },
+    {
+      "type": "patchouli:multiblock",
+      "name": "3D 摆放：RS 最小网络",
+      "multiblock": {
+        "pattern": [
+          [
+            "     ",
+            " D0G ",
+            "     "
+          ]
+        ],
+        "mapping": {
+          "D": "refinedstorage:disk_drive",
+          "0": "refinedstorage:controller",
+          "G": "refinedstorage:crafting_grid"
+        },
+        "symmetrical": true
+      },
+      "enable_visualize": false,
+      "text": "控制器接通任意 FE 电源，旁接磁盘驱动器（插盘）与合成终端即可运行。",
+      "flag": "&mod:refinedstorage,!rs_integration:unified_disk"
     },
     {
       "type": "rs_integration:section_page",
       "header": "RS 无线访问与推荐升级",
       "text": "$(li)在网络旁接入$(item)无线访问点$()并随身携带无线合成终端，即可远程存取与绑定机器。$(li)进阶推荐在驱动器中放入 $(l:resonance_artifacts/unified_storage_disk)万界归墟盘$()、$(l:resonance_artifacts/infinity_water_disk)无限水盘$() 与 $(l:resonance_artifacts/resonance_disk_rs)共振存储盘$()。",
-      "flag": "mod:refinedstorage"
+      "flag": "&mod:refinedstorage,rs_integration:unified_disk"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "RS 无线访问与推荐升级",
+      "text": "$(li)在网络旁接入$(item)无线访问点$()并随身携带无线合成终端，即可远程存取与绑定机器。$(li)进阶推荐在驱动器中放入 $(l:resonance_artifacts/infinity_water_disk)无限水盘$() 与 $(l:resonance_artifacts/resonance_disk_rs)共振存储盘$()。",
+      "flag": "&mod:refinedstorage,!rs_integration:unified_disk"
     },
     {
       "type": "patchouli:spotlight",

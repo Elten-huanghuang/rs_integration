@@ -54,8 +54,7 @@ public final class FoodOrderEvents {
         // 未安装 Sol Carrot 时用自带存档记录；安装时两边都记，切模组也不丢进度。
         FoodOrderFoods.markEaten(player, stack);
         FoodOrderService.eaten(player, stack.getItem());
-        FoodOrderListService.clearPlayer(player.getUUID());
-        FoodOrderListService.sendNow(player);
+        FoodOrderListService.foodChanged(player);
     }
 
     @SubscribeEvent
@@ -67,8 +66,8 @@ public final class FoodOrderEvents {
 
     @SubscribeEvent
     public static void onDatapackSync(OnDatapackSyncEvent event) {
-        // 配方索引会在同一批事件里重建，清掉旧列表避免展示过期配方。
-        FoodOrderListService.invalidate();
+        // 配方索引仅在全量重载时重建，更新真实订阅者。
+        if (event.getPlayer() == null) FoodOrderListService.recipesReloaded(event.getPlayerList().getServer());
     }
 
     @SubscribeEvent

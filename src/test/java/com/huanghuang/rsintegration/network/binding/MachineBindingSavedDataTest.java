@@ -26,17 +26,50 @@ class MachineBindingSavedDataTest {
         String id = "block.betterfurnacesreforged.iron_furnace";
         UUID first = UUID.randomUUID(), second = UUID.randomUUID(), stale = UUID.randomUUID();
         MachineEndpointId endpoint = MachineEndpointId.create();
-        data.put(first, endpoint, entry(pos, "vanilla_furnace||" + id).withCustomName("主炉"));
-        data.put(second, MachineEndpointId.create(), entry(pos, "vanilla_furnace||" + id));
-        data.put(stale, MachineEndpointId.create(), entry(pos, "vanilla_furnace||block.minecraft.furnace"));
+        String registryKey = "betterfurnacesreforged:iron_furnace";
+        String oldKey = "vanilla_furnace||" + id;
+        var oldEntry = new BindingStorage.BindingEntry(OVERWORLD, pos, oldKey, registryKey, null);
+        data.put(first, endpoint, oldEntry.withCustomName("主炉"));
+        data.put(second, MachineEndpointId.create(), oldEntry);
+        data.put(stale, MachineEndpointId.create(),
+                new BindingStorage.BindingEntry(OVERWORLD, pos, oldKey, "example:other", null));
         long revision = data.endpoints(first).get(0).revision();
-        assertTrue(data.updateMachinePrefix(OVERWORLD, pos, id, "vanilla_smoker"));
-        assertFalse(data.updateMachinePrefix(OVERWORLD, pos, id, "vanilla_smoker"));
+        var prefs = new MachineFavoritesSavedData();
+        UUID offlinePlayer = UUID.randomUUID();
+        var oldFavorite = new MachineFavoriteKey(OVERWORLD, pos, oldKey);
+        var expectedFavorite = new MachineFavoriteKey(OVERWORLD, pos, "vanilla_smoker||" + id);
+        var unrelated = new MachineFavoriteKey(OVERWORLD, pos.east(), oldKey);
+        prefs.toggle(offlinePlayer, oldFavorite);
+        prefs.toggle(offlinePlayer, unrelated);
+        prefs.toggleBlocked(offlinePlayer, oldFavorite);
+        prefs.setPriority(offlinePlayer, oldFavorite, 56);
+
+        assertFalse(data.updateMachinePrefix(OVERWORLD, pos, "block.example.another", registryKey,
+                "vanilla_smoker", prefs));
+        assertTrue(data.updateMachinePrefix(OVERWORLD, pos, id, registryKey, "vanilla_smoker", prefs));
+        assertFalse(data.updateMachinePrefix(OVERWORLD, pos, id, registryKey, "vanilla_smoker", prefs));
         assertTrue(data.endpoints(first).get(0).revision() > revision);
         assertEquals("主炉", data.bindings(first).get(0).customName());
         assertEquals(endpoint, data.endpointId(first, OVERWORLD, pos));
         assertEquals("vanilla_smoker||" + id, data.bindings(second).get(0).blockKey());
-        assertEquals("vanilla_furnace||block.minecraft.furnace", data.bindings(stale).get(0).blockKey());
+        assertEquals(oldKey, data.bindings(stale).get(0).blockKey());
+
+        var restored = MachineFavoritesSavedData.load(prefs.save(new CompoundTag()));
+        assertEquals(List.of(expectedFavorite, unrelated), restored.getFavorites(offlinePlayer));
+        assertTrue(restored.isBlocked(offlinePlayer, expectedFavorite));
+        assertFalse(restored.isBlocked(offlinePlayer, oldFavorite));
+        assertEquals(56, restored.priority(offlinePlayer, expectedFavorite));
+        assertEquals(0, restored.priority(offlinePlayer, oldFavorite));
+
+        assertTrue(data.updateMachinePrefix(OVERWORLD, pos, id, registryKey, "vanilla_furnace", restored));
+        assertEquals(List.of(oldFavorite, unrelated), restored.getFavorites(offlinePlayer));
+        assertEquals(56, restored.priority(offlinePlayer, oldFavorite));
+        restored.removeEverywhereAt(OVERWORLD, pos);
+        data.remove(first, OVERWORLD, pos);
+        data.put(first, MachineEndpointId.create(), oldEntry);
+        assertEquals(List.of(unrelated), restored.getFavorites(offlinePlayer));
+        assertFalse(restored.isBlocked(offlinePlayer, oldFavorite));
+        assertEquals(0, restored.priority(offlinePlayer, oldFavorite));
     }
 
     @Test

@@ -111,6 +111,10 @@ public final class PatternRequest {
 
     /** 只给净缺口汇总后的主线程队列调用；采集片/搜索不得进入原生计算。 */
     public NativePatternPreview preview(PatternTarget target, long amount) {
+        return preview(target, amount, false);
+    }
+
+    public NativePatternPreview preview(PatternTarget target, long amount, boolean captureRoutes) {
         if (activeSlice != null) throw new IllegalStateException("样板采集期间不得原生计算");
         if (stamp.mode() != PatternStamp.Mode.AUTHORIZED || session == null || player == null) {
             return NativePatternPreview.failure(NativePatternPreview.Status.UNSUPPORTED);
@@ -122,7 +126,8 @@ public final class PatternRequest {
         }
         var stack = target.toStack();
         if (stack.isEmpty()) return NativePatternPreview.failure(NativePatternPreview.Status.UNSUPPORTED);
-        var preview = session.previewPattern(player, stack, amount, stamp.version());
+        var preview = captureRoutes ? session.previewPattern(player, stack, amount, stamp.version(), true)
+                : session.previewPattern(player, stack, amount, stamp.version());
         if (!configCurrent()) {
             stale = true;
             return NativePatternPreview.failure(NativePatternPreview.Status.STALE, preview.calculationNanos());
@@ -162,7 +167,7 @@ public final class PatternRequest {
             throw new IllegalStateException("样板采集片只能在原服务器线程使用");
         }
         Decision cached = decisions.get(target);
-        // 已命中或确定未命中只在同一受控采集片内复用；出口会再次核验整片。
+        // 同代次的命中、未命中及未决只在受控采集片内直接复用；出口会再次核验整片。
         if (owner != null && cached != null) return cached;
         if (!configCurrent()) {
             stale = true;
@@ -176,7 +181,10 @@ public final class PatternRequest {
             return cached;
         }
         var stack = target.toStack();
-        if (stack.isEmpty()) return Decision.UNKNOWN;
+        if (stack.isEmpty()) {
+            decisions.put(target, Decision.UNKNOWN);
+            return Decision.UNKNOWN;
+        }
         Boolean present = session.probePattern(player, stack, stamp.version());
         if (!configCurrent()) {
             stale = true;
@@ -184,6 +192,7 @@ public final class PatternRequest {
         }
         if (present == null) {
             if (session.patternVersion(player) != stamp.version()) stale = true;
+            else decisions.put(target, Decision.UNKNOWN); // 未决只可阻止本次请求执行，不能伪装未命中。
             return Decision.UNKNOWN;
         }
         Decision decision = present ? Decision.HIT : Decision.MISS;

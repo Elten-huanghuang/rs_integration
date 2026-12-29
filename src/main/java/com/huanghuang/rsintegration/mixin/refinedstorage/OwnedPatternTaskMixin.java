@@ -114,7 +114,7 @@ public abstract class OwnedPatternTaskMixin implements OwnedPatternMarker {
         if (left == 0) return ItemStack.EMPTY;
         ItemStack offered = accepted == 0 ? stack : stack.copyWithCount(left);
         return NativePatternWriteFence.item(targetNetwork, offered, left, action,
-                () -> original.call(targetNetwork, offered, left, action));
+                OwnedPatternTasks::noteUnifiedDiskUse, () -> original.call(targetNetwork, offered, left, action));
     }
 
     @WrapOperation(method = "onTrackedInsert(Lnet/minecraftforge/fluids/FluidStack;I)I",
@@ -124,7 +124,7 @@ public abstract class OwnedPatternTaskMixin implements OwnedPatternMarker {
         if (rsi$patternNonce == null) return original.call(targetNetwork, stack, amount, action);
         if (!OwnedPatternTasks.canWriteOwned(rsi$task(), targetNetwork)) return new FluidStack(stack, amount);
         return NativePatternWriteFence.fluid(targetNetwork, stack, amount, action,
-                () -> original.call(targetNetwork, stack, amount, action));
+                OwnedPatternTasks::noteUnifiedDiskUse, () -> original.call(targetNetwork, stack, amount, action));
     }
 
     // v6 在节点全部结束后逐项将内部剩余物写入网络；只限制自有任务目的写入。
@@ -135,7 +135,7 @@ public abstract class OwnedPatternTaskMixin implements OwnedPatternMarker {
         if (rsi$patternNonce == null) return original.call(targetNetwork, stack, amount, action);
         if (!OwnedPatternTasks.canWriteOwned(rsi$task(), targetNetwork)) return stack.copyWithCount(amount);
         return NativePatternWriteFence.item(targetNetwork, stack, amount, action,
-                () -> original.call(targetNetwork, stack, amount, action));
+                OwnedPatternTasks::noteUnifiedDiskUse, () -> original.call(targetNetwork, stack, amount, action));
     }
 
     @WrapOperation(method = "update()Z", at = @At(value = "INVOKE",
@@ -145,7 +145,7 @@ public abstract class OwnedPatternTaskMixin implements OwnedPatternMarker {
         if (rsi$patternNonce == null) return original.call(targetNetwork, stack, amount, action);
         if (!OwnedPatternTasks.canWriteOwned(rsi$task(), targetNetwork)) return new FluidStack(stack, amount);
         return NativePatternWriteFence.fluid(targetNetwork, stack, amount, action,
-                () -> original.call(targetNetwork, stack, amount, action));
+                OwnedPatternTasks::noteUnifiedDiskUse, () -> original.call(targetNetwork, stack, amount, action));
     }
 
     @WrapOperation(method = "onCancelled()V", at = @At(value = "INVOKE",
@@ -155,7 +155,7 @@ public abstract class OwnedPatternTaskMixin implements OwnedPatternMarker {
         ItemStack remainder = rsi$patternNonce == null ? original.call(targetNetwork, stack, amount, action)
                 : !OwnedPatternTasks.canWriteOwned(rsi$task(), targetNetwork) ? stack.copyWithCount(amount)
                 : NativePatternWriteFence.item(targetNetwork, stack, amount, action,
-                        () -> original.call(targetNetwork, stack, amount, action));
+                        OwnedPatternTasks::noteUnifiedDiskUse, () -> original.call(targetNetwork, stack, amount, action));
         if (rsi$patternNonce != null) OwnedPatternTasks.rejectedItem(rsi$task(), targetNetwork, stack, amount, remainder);
         return remainder;
     }
@@ -167,7 +167,7 @@ public abstract class OwnedPatternTaskMixin implements OwnedPatternMarker {
         FluidStack remainder = rsi$patternNonce == null ? original.call(targetNetwork, stack, amount, action)
                 : !OwnedPatternTasks.canWriteOwned(rsi$task(), targetNetwork) ? new FluidStack(stack, amount)
                 : NativePatternWriteFence.fluid(targetNetwork, stack, amount, action,
-                        () -> original.call(targetNetwork, stack, amount, action));
+                        OwnedPatternTasks::noteUnifiedDiskUse, () -> original.call(targetNetwork, stack, amount, action));
         if (rsi$patternNonce != null) OwnedPatternTasks.rejectedFluid(rsi$task(), targetNetwork, stack, amount, remainder);
         return remainder;
     }

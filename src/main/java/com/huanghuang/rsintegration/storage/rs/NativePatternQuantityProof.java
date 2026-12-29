@@ -1,6 +1,8 @@
 package com.huanghuang.rsintegration.storage.rs;
 
 import com.huanghuang.rsintegration.crafting.fluid.token.ExperienceFluidNormalization;
+import com.huanghuang.rsintegration.crafting.model.MaterialKey;
+import com.huanghuang.rsintegration.feature.pattern.model.NativePatternPreview;
 import com.huanghuang.rsintegration.mixin.refinedstorage.accessor.PatternTaskAccessor;
 import com.huanghuang.rsintegration.mixin.refinedstorage.accessor.PatternNodeRequirementsAccessor;
 import com.huanghuang.rsintegration.mixin.refinedstorage.accessor.PatternRecipeAccessor;
@@ -16,6 +18,8 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.core.RegistryAccess;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.ShapedRecipe;
 import net.minecraft.world.item.crafting.ShapelessRecipe;
@@ -29,6 +33,7 @@ import javax.annotation.Nullable;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -49,9 +54,11 @@ final class NativePatternQuantityProof {
 
     private record Batch(Set<FrozenKey> consumed, Set<FrozenKey> produced) {}
 
+    record Evidence(String fingerprint, @Nullable NativePatternPreview.RouteScope routes) {}
+
     @Nullable
-    static String fingerprint(PatternTaskAccessor access, ItemStack requested, int amount,
-                          Map<FrozenKey, Long> external) {
+    static Evidence prove(PatternTaskAccessor access, ItemStack requested, int amount,
+                          Map<FrozenKey, Long> external, boolean captureRoutes) {
         try {
             var nodeList = access.rsi$getNodes();
             if (nodeList == null) return null;
@@ -67,6 +74,7 @@ final class NativePatternQuantityProof {
             var batches = new ArrayList<Batch>(nodes.size());
             var signatures = new ArrayList<String>(nodes.size());
             Set<FrozenKey> rootOutputs = null;
+            Set<NativePatternPreview.ProducedRoute> routes = captureRoutes ? new HashSet<>() : null;
             long steps = 0;
             for (var node : nodes) {
                 var pattern = node.getPattern();
@@ -88,6 +96,7 @@ final class NativePatternQuantityProof {
                         raw -> fluidKey(raw, budget), FluidStack::getAmount, declaredInputs)
                         || !declaredInputs.equals(actualInputs)) return null;
 
+                ResourceLocation recipeId = null;
                 if (pattern.isProcessing()) {
                     if (node.getClass() != ProcessingNode.class) return null;
                 } else {
@@ -96,6 +105,7 @@ final class NativePatternQuantityProof {
                             || !staticCraftingOutput(recipeAccess, pattern, network.getLevel().registryAccess(), budget)) {
                         return null;
                     }
+                    recipeId = recipeAccess.rsi$getRecipe().getId();
                 }
                 var outputs = new HashMap<FrozenKey, Long>();
                 output(pattern.getOutputs(), crafts, ItemStack::isEmpty,
@@ -103,6 +113,24 @@ final class NativePatternQuantityProof {
                 output(pattern.getFluidOutputs(), crafts, FluidStack::isEmpty,
                         raw -> fluidKey(raw, budget), FluidStack::getAmount, outputs);
                 if (outputs.isEmpty()) return null;
+                if (routes != null) {
+                    // 遍历本节点已经验证的实际产出，不枚举其它样板。无历史偏好时不生成摘要。
+                    for (ItemStack raw : pattern.getOutputs()) {
+                        if (raw.isEmpty()) continue;
+                        var itemId = ForgeRegistries.ITEMS.getKey(raw.getItem());
+                        if (itemId == null) {
+                            routes = null;
+                            break;
+                        }
+                        var preferred = MaterialKey.planningPreferenceKey(itemId,
+                                raw.hasTag() ? raw.getTag().toString() : null);
+                        routes.add(new NativePatternPreview.ProducedRoute(itemId, preferred, recipeId));
+                        if (routes.size() > NativePatternPreview.RouteScope.MAX_OUTPUTS) {
+                            routes = null;
+                            break;
+                        }
+                    }
+                }
 
                 if (node.isRoot()) {
                     if (rootOutputs != null) return null;
@@ -139,8 +167,10 @@ final class NativePatternQuantityProof {
             identity.put("Nodes", actual);
             identity.put("External", counts(external, budget));
             // 精确外料仍可只读展示；没有可保真回写的身份或原网目的地则不签发执行指纹。
-            return budget.writeSafe && NativePatternWriteFence.canWriteKnown(network, budget.needFluid)
+            String fingerprint = budget.writeSafe && NativePatternWriteFence.canWriteKnown(network, budget.needFluid)
                     ? hash(identity) : "";
+            var scope = routes == null || routes.isEmpty() ? null : new NativePatternPreview.RouteScope(routes);
+            return new Evidence(fingerprint, scope);
         } catch (RuntimeException | LinkageError unverified) {
             return null;
         }

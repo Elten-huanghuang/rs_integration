@@ -22,7 +22,8 @@ class BucketTerminalInjectionContractTest {
     @Test
     void bucketHooksMatchDevelopmentAndReleaseDependency() throws IOException {
         assertHooks(read(RS + "util/StackUtils"), read(RS + "apiimpl/network/grid/handler/FluidGridHandler"));
-        try (JarFile jar = new JarFile(Path.of("libs", "refinedstorage-1.12.4.jar").toFile())) {
+        try (JarFile jar = new JarFile(Path.of(System.getProperty("rsintegration.refinedstorage.compatibilityJar",
+                "libs/refinedstorage-1.12.4.jar")).toFile())) {
             assertHooks(read(jar, RS + "util/StackUtils"),
                     read(jar, RS + "apiimpl/network/grid/handler/FluidGridHandler"));
         }

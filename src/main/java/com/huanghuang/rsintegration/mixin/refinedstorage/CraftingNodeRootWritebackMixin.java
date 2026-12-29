@@ -31,6 +31,6 @@ public abstract class CraftingNodeRootWritebackMixin implements NativePatternHoo
         if (left == 0) return ItemStack.EMPTY;
         ItemStack offered = accepted == 0 ? stack : stack.copyWithCount(left);
         return NativePatternWriteFence.item(network, offered, left, action,
-                () -> original.call(network, offered, left, action));
+                OwnedPatternTasks::noteUnifiedDiskUse, () -> original.call(network, offered, left, action));
     }
 }

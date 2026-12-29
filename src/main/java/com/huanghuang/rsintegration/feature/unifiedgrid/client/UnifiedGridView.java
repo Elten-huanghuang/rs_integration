@@ -277,7 +277,8 @@ public final class UnifiedGridView implements IGridView {
         quantityListeners.clear();
     }
 
-    @Override public void forceSort() {
+    /** 1.12.4 的公开强制排序；旧版仍供本视图内部排序使用。 */
+    public void forceSort() {
         if (!RSGridSearchCache.beforeForceSort(screen, this)) return;
         IGrid grid = screen.getGrid();
         if (!grid.isGridActive()) {

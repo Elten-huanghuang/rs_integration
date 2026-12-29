@@ -1,12 +1,20 @@
 package com.huanghuang.rsintegration.storage.rs;
 
+import com.huanghuang.rsintegration.ModItems;
 import com.huanghuang.rsintegration.feature.pattern.model.PatternTarget;
+import com.huanghuang.rsintegration.mixin.refinedstorage.accessor.PatternItemWrapperAccessor;
+import com.huanghuang.rsintegration.storage.disk.rs.UnifiedDiskItem;
+import com.huanghuang.rsintegration.storage.disk.rs.UnifiedBoundDisk;
+import com.huanghuang.rsintegration.storage.disk.rs.UnifiedDiskManager;
+import com.huanghuang.rsintegration.storage.disk.core.FrozenKey;
 import com.huanghuang.rsintegration.mixin.refinedstorage.accessor.PatternTaskAccessor;
 import com.mojang.authlib.GameProfile;
 import com.refinedmods.refinedstorage.RSBlocks;
 import com.refinedmods.refinedstorage.RSItems;
 import com.refinedmods.refinedstorage.api.autocrafting.task.ICraftingTask;
 import com.refinedmods.refinedstorage.api.network.INetwork;
+import com.refinedmods.refinedstorage.api.storage.cache.InvalidateCause;
+import com.refinedmods.refinedstorage.api.storage.disk.IStorageDisk;
 import com.refinedmods.refinedstorage.api.util.Action;
 import com.refinedmods.refinedstorage.apiimpl.storage.ItemStorageType;
 import com.refinedmods.refinedstorage.blockentity.ControllerBlockEntity;
@@ -21,19 +29,26 @@ import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.storage.LevelResource;
 import net.minecraftforge.common.util.FakePlayer;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.UUID;
+import java.util.Map;
 
 /** 只在指定的两次独立测试服使用固定、与结构测试隔离的两个真实网络。 */
 final class PatternRestartFixture {
     static final BlockPos POSITIVE = new BlockPos(96, 80, 96);
     static final BlockPos REPLACEMENT = new BlockPos(112, 80, 96);
+    static final BlockPos UNIFIED_OK = new BlockPos(128, 80, 96);
+    static final BlockPos UNIFIED_FAILED = new BlockPos(144, 80, 96);
     static final UUID OWNER = id("owner");
     static final UUID ACTIVE = id("active");
     static final UUID ESCROW = id("escrow");
     static final UUID OLD_NETWORK = id("oldNetwork");
+    static final UUID UNIFIED_POSITIVE = id("unified-positive");
+    static final UUID UNIFIED_UNCERTAIN = id("unified-uncertain");
 
     record Fixture(ControllerBlockEntity controller, DiskDriveBlockEntity drive,
                    CrafterBlockEntity crafter, FakePlayer player) {
@@ -84,6 +99,47 @@ final class PatternRestartFixture {
         return fixture;
     }
 
+    static Fixture installUnified(GameTestHelper test, BlockPos pos) {
+        Fixture fixture = install(test, pos, true);
+        var disk = (UnifiedDiskItem) ModItems.UNIFIED_STORAGE_DISK.get();
+        var stack = new ItemStack(disk);
+        test.assertTrue(disk.initialize(stack, test.getLevel(), OWNER), "真实归墟盘初始化失败");
+        test.assertTrue(fixture.drive().getNode().getDisks().insertItem(1, stack, false).isEmpty(),
+                "真实归墟盘装入失败");
+        return fixture;
+    }
+
+    static void unifiedReady(GameTestHelper test, Fixture fixture) {
+        fixture.ready(test);
+        var disk = fixture.drive().getNode().getItemDisks()[1];
+        test.assertTrue(disk instanceof PatternItemWrapperAccessor accessor
+                && accessor.rsi$getPatternParent() instanceof UnifiedBoundDisk<?> bound && bound.ready(),
+                "等待真实归墟盘挂载");
+    }
+
+    static void seedUnified(GameTestHelper test, Fixture fixture) {
+        IStorageDisk<ItemStack> disk = fixture.drive().getNode().getItemDisks()[1];
+        test.assertTrue(disk.insert(new ItemStack(Items.RAW_IRON), 600, Action.PERFORM).isEmpty()
+                && disk.insert(new ItemStack(Items.COAL), 600, Action.PERFORM).isEmpty(), "归墟实际预置失败");
+        fixture.network().getItemStorageCache().invalidate(InvalidateCause.UNKNOWN);
+        UnifiedDiskManager.existing(test.getLevel().getServer()).flush();
+    }
+
+    static UUID unifiedDiskId(Fixture fixture) {
+        ItemStack stack = fixture.drive().getNode().getDisks().getStackInSlot(1);
+        return ((UnifiedDiskItem) stack.getItem()).getId(stack);
+    }
+
+    static Path unifiedDirectory(GameTestHelper test, Fixture fixture) {
+        return test.getLevel().getServer().getWorldPath(LevelResource.ROOT)
+                .resolve("data/rs_integration/unified_disks").resolve(unifiedDiskId(fixture).toString());
+    }
+
+    static int held(ICraftingTask task, Item item) {
+        return ((PatternTaskAccessor) task).rsi$getInitialHoldingItems().getStacks().stream()
+                .filter(stack -> stack.getItem() == item).mapToInt(ItemStack::getCount).sum();
+    }
+
     static Fixture loaded(GameTestHelper test, BlockPos pos) {
         ServerLevel level = test.getLevel();
         level.getChunkAt(pos);
@@ -104,6 +160,15 @@ final class PatternRestartFixture {
     }
 
     static Running begin(GameTestHelper test, Fixture fixture, UUID parent, Item item, int quantity) {
+        return begin(test, fixture, parent, item, quantity, false);
+    }
+
+    static Running beginUnified(GameTestHelper test, Fixture fixture, UUID parent) {
+        return begin(test, fixture, parent, Items.IRON_INGOT, 6, true);
+    }
+
+    private static Running begin(GameTestHelper test, Fixture fixture, UUID parent, Item item, int quantity,
+                                 boolean verifyUnifiedSource) {
         var network = fixture.network();
         var manager = network.getCraftingManager();
         var target = new ItemStack(item);
@@ -115,9 +180,26 @@ final class PatternRestartFixture {
                 id("nonce:" + parent), RefinedStorageReference.fromNetwork(network), PatternTarget.of(target), quantity), task, network);
         test.assertTrue(claim != null, "持久归属意图失败");
         test.assertTrue(claim.markStartAttempted(), "持久可能副作用围栏失败");
-        manager.start(task);
         var accessor = (PatternTaskAccessor) task;
-        claim.startReturned(accessor.rsi$getToExtractInitial().isEmpty() && accessor.rsi$getToExtractInitialFluids().isEmpty());
+        if (verifyUnifiedSource) {
+            var expected = Map.of(FrozenKey.item(new ItemStack(Items.RAW_IRON)), (long) quantity,
+                    FrozenKey.item(new ItemStack(Items.COAL)), (long) quantity);
+            test.assertTrue(expected.equals(NativePatternPreviewReader.simulateStock(network, expected)),
+                    "真实归墟源模拟取料未完成证明");
+            // 真实生产逐源 scope，绝不人工标记归墟盘；钩子须在实际 PERFORM 前自行登记。
+            var fence = NativePatternExtractionFence.initial(network, accessor, expected, OwnedPatternTasks::noteUnifiedDiskUse);
+            test.assertTrue(fence != null, "真实归墟初始取料 scope 不可建立");
+            try (fence) { manager.start(task); }
+            var actualHolding = NativePatternPreviewReader.initialHolding(accessor);
+            test.assertTrue(!fence.uncertain() && fence.complete() && actualHolding != null
+                    && fence.holdingMatches(actualHolding) && expected.equals(actualHolding), "实际归墟源回执未证实");
+            NativePatternTaskCommands.finishObservedStart(claim, fence, accessor.rsi$getToExtractInitial().isEmpty()
+                    && accessor.rsi$getToExtractInitialFluids().isEmpty());
+            test.assertTrue(!claim.unknown(), "实际归墟初始物料不得进入未知状态");
+        } else {
+            manager.start(task);
+            claim.startReturned(accessor.rsi$getToExtractInitial().isEmpty() && accessor.rsi$getToExtractInitialFluids().isEmpty());
+        }
         return new Running(task, claim);
     }
 }

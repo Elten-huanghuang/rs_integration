@@ -4,7 +4,6 @@ import com.Polarice3.Goety.common.blocks.BrewCauldronBlock;
 import com.Polarice3.Goety.common.blocks.entities.BrewCauldronBlockEntity;
 import com.Polarice3.Goety.utils.BrewUtils;
 import com.Polarice3.Goety.utils.SEHelper;
-import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -26,43 +25,48 @@ public final class NativeCauldronActions {
             return ItemStack.EMPTY;
         }
         int beforeWater = be.getBlockState().getValue(BrewCauldronBlock.LEVEL);
+        int beforeBonus = GoetyCauldronCompat.takeBrewCount(be);
         var beforeMode = be.mode;
         ItemStack result = useContainer(player, be, new ItemStack(Items.GLASS_BOTTLE));
         boolean changed = beforeWater != be.getBlockState().getValue(BrewCauldronBlock.LEVEL)
-                || beforeMode != be.mode;
+                || beforeMode != be.mode
+                || beforeBonus >= 0 && (long) GoetyCauldronCompat.takeBrewCount(be) == (long) beforeBonus + 1L;
         if (!changed || result.isEmpty() || result.is(Items.GLASS_BOTTLE)) return ItemStack.EMPTY;
         return result;
     }
     /** 原生 takeBrew 可能因装备或附魔额外产出，每次交互只结算一次。 */
     public static ItemStack collectCraft(ServerPlayer player, BrewCauldronBlockEntity be, ItemStack tool) {
-        if (!GoetyCauldronCompat.isCrafted(be) || be.getLevel() == null
-                || be.getBlockState().getValue(BrewCauldronBlock.LEVEL) <= 0) return ItemStack.EMPTY;
-        var output = GoetyCauldronCompat.craftedOutput(be);
-        if (output.isEmpty()) return ItemStack.EMPTY;
+        var level = be.getLevel();
+        if (!GoetyCauldronCompat.isCrafted(be) || level == null
+                || level.getBlockEntity(be.getBlockPos()) != be) return ItemStack.EMPTY;
+        var state = level.getBlockState(be.getBlockPos());
+        if (!state.hasProperty(BrewCauldronBlock.LEVEL)) return ItemStack.EMPTY;
+        int beforeWater = state.getValue(BrewCauldronBlock.LEVEL);
+        int beforeBonus = GoetyCauldronCompat.takeBrewCount(be);
+        if (beforeWater <= 0 || beforeBonus < 0) return ItemStack.EMPTY;
+        // 容器预留后重新验证；变动或无权领取时由调用方退回容器，未执行原生 takeBrew。
+        var craft = GoetyCauldronCompat.claimableCraft(player, be);
+        if (craft == null || !craft.acceptsContainer(tool)) return ItemStack.EMPTY;
+        var output = craft.output().copy();
         int remaining = be.getTargetLevel(tool, player);
-        if (remaining < 0) return ItemStack.EMPTY;
+        if (!CauldronAccess.craftTakeAccepted(beforeWater, beforeBonus, remaining,
+                GoetyCauldronCompat.takeBrewCount(be))) return ItemStack.EMPTY;
+        // 普通非末份领取必须真正更新液位；奖励份由已增长的原生计数证明。
+        if (remaining != beforeWater && remaining > 0
+                && !level.setBlockAndUpdate(be.getBlockPos(), state.setValue(BrewCauldronBlock.LEVEL, remaining))) {
+            return ItemStack.EMPTY;
+        }
+        if (remaining == 0) {
+            be.mode = be.reset();
+            level.setBlockAndUpdate(be.getBlockPos(), state.setValue(BrewCauldronBlock.LEVEL, 0));
+        }
         if (tool.is(Items.GLASS_BOTTLE)) SEHelper.increaseBottling(player);
-        if (remaining == 0) be.mode = be.reset();
-        be.getLevel().setBlockAndUpdate(be.getBlockPos(), be.getBlockState().setValue(BrewCauldronBlock.LEVEL, remaining));
         be.markUpdated();
         return output;
     }
 
     public static boolean water(ItemStack stack) {
         return stack.is(Items.WATER_BUCKET) || stack.is(Items.POTION) && PotionUtils.getPotion(stack) == Potions.WATER;
-    }
-    /** 搜索范围与 Goety 的烛台查找一致；不会加载未加载区块，仅在玩家操作时调用。 */
-    public static long availableSouls(BrewCauldronBlockEntity be) {
-        var level = be.getLevel();
-        if (level == null) return 0;
-        long souls = 0;
-        for (var pos : BlockPos.betweenClosed(be.getBlockPos().offset(-8, -8, -8), be.getBlockPos().offset(8, 8, 8))) {
-            if (level.hasChunkAt(pos)) {
-                int candleSouls = GoetyCauldronCompat.soulCount(level.getBlockEntity(pos));
-                if (candleSouls >= 0) souls += candleSouls;
-            }
-        }
-        return souls;
     }
     /** 执行一次明确的容器交互，不经过空坩埚的异常处理路径。 */
     public static ItemStack useContainer(ServerPlayer player, BrewCauldronBlockEntity be, ItemStack one) {

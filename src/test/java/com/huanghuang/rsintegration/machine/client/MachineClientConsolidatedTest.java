@@ -10,6 +10,7 @@ import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.refinedmods.refinedstorage.api.network.grid.GridType;
 import com.refinedmods.refinedstorage.screen.grid.GridScreen;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.IntStream;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
@@ -142,6 +143,33 @@ class MachineClientConsolidatedTest {
                 assertTrue(MachineHubInputHandler.mouseScrolled(track.x(), track.y(), 1));
                 assertTrue(MachineHub.getScrollOffset() < MachineHub.scroll().maxOffset());
             }
+        }
+
+        @Test
+        void orderedPriorityUpdatesKeepOtherPreferencesAndFullSyncReplacesThemOnReconnect() {
+            var first = new BindingInfo("example:terminal", ResourceLocation.parse("minecraft:overworld"),
+                    new BlockPos(7, 64, 9), "||block.example.gui", "Machine", null, null);
+            var second = new BindingInfo("example:terminal", ResourceLocation.parse("minecraft:overworld"),
+                    new BlockPos(8, 64, 9), "||block.example.gui", "Other", null, null);
+            var key = MachineFavoriteKey.from(first);
+            var otherKey = MachineFavoriteKey.from(second);
+            MachineFavoritesSyncClientPacketHandler.handle(new MachineFavoritesSyncPacket(
+                    List.of(key), List.of(otherKey), Map.of(otherKey, 7)));
+            MachineFavoritesSyncClientPacketHandler.handle(MachineFavoritesSyncPacket.priorityUpdate(key, 1));
+            MachineFavoritesSyncClientPacketHandler.handle(MachineFavoritesSyncPacket.priorityUpdate(key, 2));
+            assertEquals(2, MachinePreferenceClient.priority(first));
+            assertEquals(7, MachinePreferenceClient.priority(second));
+            assertEquals(List.of(key), MachinePreferenceClient.favorites());
+            assertEquals(List.of(otherKey), MachinePreferenceClient.blockedSnapshot());
+            MachineFavoritesSyncClientPacketHandler.handle(MachineFavoritesSyncPacket.priorityUpdate(key, 0));
+            assertEquals(0, MachinePreferenceClient.priority(first));
+            MachinePreferenceClient.clear();
+            MachineFavoritesSyncClientPacketHandler.handle(new MachineFavoritesSyncPacket(
+                    List.of(otherKey), List.of(), Map.of(key, -9)));
+            assertEquals(-9, MachinePreferenceClient.priority(first));
+            assertEquals(0, MachinePreferenceClient.priority(second));
+            assertEquals(List.of(otherKey), MachinePreferenceClient.favorites());
+            assertTrue(MachinePreferenceClient.blockedSnapshot().isEmpty());
         }
 
         private static boolean wheel(GridScreen screen, int x, int y, double delta) {

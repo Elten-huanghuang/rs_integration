@@ -28,6 +28,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 
 /** 同次主线程请求的消费边判定。仅冻结值边界，原生查询对象绝不进入后台图。 */
 public final class PatternDependencyBoundaries implements RecipeDependencyCapture.BoundaryResolver {
@@ -36,6 +37,7 @@ public final class PatternDependencyBoundaries implements RecipeDependencyCaptur
     private final Map<ResourceLocation, ResourceLocation> forced;
     private final PlanningPreferences preferences;
     private final Set<ResourceLocation> lockedConsumers;
+    private final Function<ResourceLocation, Map<Integer, IngredientRef>> lockedPorts;
     private final boolean unconstrained;
     private final Map<MaterialRef, Boolean> explicitOrdinary;
     // 同一个冻结材料描述无需为每个消费者再次解析、复制 NBT。
@@ -46,13 +48,16 @@ public final class PatternDependencyBoundaries implements RecipeDependencyCaptur
     private record TargetKey(MaterialRef material, RawTagIdentity identity) {}
 
     public PatternDependencyBoundaries(PatternRequest request, Map<ResourceLocation, ResourceLocation> forced,
-                                      PlanningPreferences preferences, Map<String, ItemStack> locks) {
+                                      PlanningPreferences preferences, Map<String, ItemStack> locks,
+                                      Function<ResourceLocation, Map<Integer, IngredientRef>> lockedPorts) {
         this.request = request;
         this.forced = Map.copyOf(forced);
         this.preferences = preferences;
+        this.lockedPorts = lockedPorts;
         this.lockedConsumers = locks.isEmpty() ? Set.of() : new HashSet<>();
-        this.unconstrained = locks.isEmpty() && forced.isEmpty() && preferences.recipeChoices().isEmpty()
-                && preferences.ingredientChoices().isEmpty() && preferences.excludedRecipes().isEmpty();
+        // 显式本次修改仍需保护；历史偏好不等于当前全部消费边受约束。
+        // 后续基于原生实际产出与配方证据判断历史偏好是否涉及委托子树。
+        this.unconstrained = locks.isEmpty() && forced.isEmpty();
         this.explicitOrdinary = forced.isEmpty() && preferences.recipeChoices().isEmpty()
                 ? null : new HashMap<>();
         for (String key : locks.keySet()) {
@@ -80,7 +85,13 @@ public final class PatternDependencyBoundaries implements RecipeDependencyCaptur
     @Override
     @Nullable
     public PatternBoundary resolve(RecipeNode consumer, int port, IngredientRef input) {
-        if (!authorized() || !input.recursive() || lockedConsumers.contains(consumer.recipeId())) return null;
+        if (!authorized() || !input.recursive()) return null;
+        // 选材锁只约束具有相同候选指纹的逻辑材料口，不能让同配方的其它材料绕过样板。
+        if (lockedConsumers.contains(consumer.recipeId())) {
+            var lock = lockedPorts.apply(consumer.recipeId()).get(port);
+            // 动态输入布局可能与声明不同；无法和实际冻结输入交集的锁不能证明这条边应走普通配方。
+            if (lock != null && ImmutableRecipeGraphProjector.narrowFrozenInput(input, lock) != null) return null;
+        }
         if (input.alternatives().size() != 1 || input.mixedModes()) {
             // 只有所有候选均明确选择普通/禁止递归，才可保证不绕过玩家的样板优先规则。
             // 只检查已冻结的候选，不枚举或猜测原生样板；全现货仍由普通供料规则判断。
@@ -104,7 +115,8 @@ public final class PatternDependencyBoundaries implements RecipeDependencyCaptur
             return absent == PatternRequest.Decision.MISS && empty == PatternRequest.Decision.MISS
                     ? null : UNKNOWN;
         }
-        // 当前阶段无法核验原生子树内部的其它锁、催化剂与输入转换，不授予执行资格。
+        // 活跃选材/强制路线及特殊消费契约仍不授予未经验证的执行资格；
+        // 历史偏好仅在完整原生任务证据取得后检查真正相关的产出或配方。
         boolean supported = input.role() == DemandRole.CONSUMED && input.transition() == null
                 && input.slotBinding() == null && unconstrained;
         return target == null ? UNKNOWN : probe(target, supported);
@@ -124,10 +136,12 @@ public final class PatternDependencyBoundaries implements RecipeDependencyCaptur
 
     @Nullable
     private PatternBoundary probe(@Nullable PatternTarget target, boolean supported) {
+        if (target == null) return UNKNOWN;
         return switch (request.probe(target)) {
             case MISS -> null;
-            case HIT -> new PatternBoundary(target, !supported);
-            case UNKNOWN -> new PatternBoundary(target, true);
+            case HIT -> supported ? new PatternBoundary(target, false)
+                    : new PatternBoundary(target, true, PatternBoundary.Reason.ACTIVE_CONSTRAINT);
+            case UNKNOWN -> new PatternBoundary(target, true, PatternBoundary.Reason.LOOKUP_UNVERIFIED);
         };
     }
 

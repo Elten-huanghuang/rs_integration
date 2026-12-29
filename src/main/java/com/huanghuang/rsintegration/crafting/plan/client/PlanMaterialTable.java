@@ -18,6 +18,7 @@ import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.client.PlanMaterialTableModel.Alternative;
 import com.huanghuang.rsintegration.crafting.plan.client.PlanMaterialTableModel.Cell;
 import com.huanghuang.rsintegration.crafting.plan.client.PlanMaterialTableModel.Kind;
+import com.huanghuang.rsintegration.crafting.tree.PlanMachineLabels;
 import com.huanghuang.rsintegration.crafting.tree.PlanTreeNode;
 import com.huanghuang.rsintegration.crafting.tree.RecipePreviewRenderer;
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
@@ -441,7 +442,7 @@ public final class PlanMaterialTable {
         int gap = bounds.width() < 250 ? 1 : 3, required = gap * (tabs.length - 1);
         int[] widths = new int[tabs.length];
         for (int i = 0; i < tabs.length; i++) {
-            String count = PlanRenderEngine.formatCompact(counts[i]);
+            String count = PlanMachineLabels.formatCompact(counts[i]);
             if (lunar || (!classic && tabs[i] == Filter.FAVORITES)) widths[i] = font.width(labels[i]) + font.width(count) + (tabs[i] == Filter.FAVORITES ? 28 : 17);
             else {
                 labels[i] += " " + count;
@@ -490,7 +491,7 @@ public final class PlanMaterialTable {
             int fill = active ? PlanUiDraw.blend(Color.BACKGROUND.value(), ink, .14f) : Color.HOVER.value();
             PlanSurface.button(g, r.x(), r.y(), r.width(), r.height(), fill, 0);
         }
-        String number = PlanRenderEngine.formatCompact(count);
+        String number = PlanMachineLabels.formatCompact(count);
         int badgeW = font.width(number) + 5;
         if (favorite && ("★".equals(label) || font.width(label) + 17 > r.width())) label = "";
         int labelW = font.width(label) + (favorite ? 11 : 0);
@@ -1052,18 +1053,18 @@ public final class PlanMaterialTable {
     private String resolveWorkstationLabel(PlanTreeNode sn) {
         if (sn.step == null) return "";
         if (sn.step.modType() != null) {
-            String bound = PlanRenderEngine.findBoundMachineLabel(sn.step.modType().id(), sn.step.recipeId());
+            String bound = PlanMachineLabels.findBoundMachineLabel(sn.step.modType().id(), sn.step.recipeId());
             if (bound != null && !bound.isBlank()) return bound;
         }
         if (recipePreview != null) {
             var st = recipePreview.workstationName(sn.step.recipeId());
             if (st.isPresent() && !st.get().getString().isBlank()) return st.get().getString();
         }
-        return sn.step.modType() != null ? PlanRenderEngine.formatMachineLabel(sn.step) : text("recursive_crafting");
+        return sn.step.modType() != null ? PlanMachineLabels.formatMachineLabel(sn.step) : text("recursive_crafting");
     }
 
     private static String plainQty(ItemStack stack, long amount) {
-        String n = PlanRenderEngine.formatCompact(amount);
+        String n = PlanMachineLabels.formatCompact(amount);
         return FluidTokenItem.isToken(stack) ? n + " mB" : n;
     }
 

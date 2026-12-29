@@ -92,12 +92,6 @@ public final class SlashBladeRecipeHandler extends AbstractRecipeHandler {
         return specs.isEmpty() ? null : specs;
     }
 
-    // ── NBT requirement hint for crafting plan missing-materials display ──
-
-    private static final String SB_INGREDIENT_CLASS =
-            "mods.flammpfeil.slashblade.recipe.SlashBladeIngredient";
-    private static final String SB_INGREDIENT_TYPE = "slashblade:blade";
-
     public static boolean isShapedBladeRecipe(Recipe<?> recipe) {
         for (Class<?> type = recipe.getClass(); type != null; type = type.getSuperclass()) {
             if ("mods.flammpfeil.slashblade.recipe.SlashBladeShapedRecipe".equals(type.getName())) return true;
@@ -126,82 +120,6 @@ public final class SlashBladeRecipeHandler extends AbstractRecipeHandler {
     /** Check by implementation class first, then by the stable Forge serializer id. */
     public static boolean isSlashBladeIngredient(Ingredient ingredient) {
         return SlashBladePlanning.isSlashBladeIngredient(ingredient);
-    }
-
-    /**
-     * Extract human-readable NBT requirements from a SlashBladeIngredient.
-     * Returns null if this isn't a SlashBladeIngredient or has no requirements.
-     */
-    @Nullable
-    public static String describeNbtRequirements(Ingredient ingredient) {
-        if (!isSlashBladeIngredient(ingredient)) return null;
-
-        JsonElement json = ingredient.toJson();
-        if (!json.isJsonObject()) return null;
-        JsonObject obj = json.getAsJsonObject();
-        if (!obj.has("request")) return null;
-        JsonObject req = obj.getAsJsonObject("request");
-
-        List<String> parts = new ArrayList<>();
-
-        // name (ResourceLocation) — "slashblade:none" 要求无名刀。
-        if (req.has("name")) {
-            String name = req.get("name").getAsString();
-            if (!"slashblade:none".equals(name)) {
-                parts.add("刀名: " + name);
-            } else {
-                parts.add("无名刀");
-            }
-        }
-
-        // proud_soul
-        if (req.has("proud_soul")) {
-            int v = req.get("proud_soul").getAsInt();
-            if (v > 0) parts.add("荣耀之魂≥" + v);
-        }
-
-        // kill
-        if (req.has("kill")) {
-            int v = req.get("kill").getAsInt();
-            if (v > 0) parts.add("杀敌数≥" + v);
-        }
-
-        // refine
-        if (req.has("refine")) {
-            int v = req.get("refine").getAsInt();
-            if (v > 0) parts.add("精炼≥" + v);
-        }
-
-        // enchantments — array of { id, level }
-        if (req.has("enchantments")) {
-            JsonArray arr = req.getAsJsonArray("enchantments");
-            for (JsonElement e : arr) {
-                if (e.isJsonObject()) {
-                    JsonObject ench = e.getAsJsonObject();
-                    String id = ench.has("id") ? ench.get("id").getAsString() : null;
-                    if (id != null) {
-                        int lvl = ench.has("lvl") ? ench.get("lvl").getAsInt() : 1;
-                        parts.add("附魔: " + id + " Lv" + lvl);
-                    }
-                }
-            }
-        }
-
-        // sword_type — array of strings
-        if (req.has("sword_type")) {
-            JsonArray arr = req.getAsJsonArray("sword_type");
-            List<String> types = new ArrayList<>();
-            for (JsonElement e : arr) {
-                String s = e.getAsString();
-                if (!s.isEmpty()) types.add(s);
-            }
-            if (!types.isEmpty()) {
-                parts.add("刀类型: " + String.join("/", types));
-            }
-        }
-
-        if (parts.isEmpty()) return null;
-        return " §7(" + String.join(", ", parts) + ")§r";
     }
 
     /**

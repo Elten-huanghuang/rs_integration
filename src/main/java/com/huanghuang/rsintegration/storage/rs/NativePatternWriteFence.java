@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.storage.rs;
 
 import com.huanghuang.rsintegration.crafting.fluid.token.ExperienceFluidNormalization;
+import com.huanghuang.rsintegration.storage.disk.rs.UnifiedBoundDisk;
 import com.refinedmods.refinedstorage.api.network.INetwork;
 import com.refinedmods.refinedstorage.api.storage.AccessType;
 import com.refinedmods.refinedstorage.api.storage.IStorage;
@@ -32,16 +33,16 @@ public final class NativePatternWriteFence {
     static boolean canWriteKnown(INetwork network, boolean needFluid) {
         if (!supported(network)) return false;
         try {
-            if (!knownDestination(network.getItemStorageCache().getStorages(), ItemStack.EMPTY)) return false;
-            return !needFluid || knownDestination(network.getFluidStorageCache().getStorages(), FluidStack.EMPTY);
+            if (!knownDestination(network, network.getItemStorageCache().getStorages(), ItemStack.EMPTY)) return false;
+            return !needFluid || knownDestination(network, network.getFluidStorageCache().getStorages(), FluidStack.EMPTY);
         } catch (RuntimeException | LinkageError unknown) {
             return false;
         }
     }
 
-    private static boolean knownDestination(Iterable<? extends IStorage<?>> storages, Object resource) {
+    private static boolean knownDestination(INetwork network, Iterable<? extends IStorage<?>> storages, Object resource) {
         for (IStorage<?> candidate : storages) {
-            if (NativePatternExtractionFence.physicalSource(candidate, resource) != null
+            if (NativePatternExtractionFence.physicalSource(network, candidate, resource) != null
                     && candidate.getAccessType() != AccessType.EXTRACT) return true;
         }
         return false;
@@ -50,6 +51,11 @@ public final class NativePatternWriteFence {
     /** 只可由已验证自有任务/原网托管调用；original 必须转发 offered 这个原对象。 */
     public static ItemStack item(INetwork network, ItemStack offered, int count, Action action,
                                  Supplier<ItemStack> original) {
+        return item(network, offered, count, action, null, original);
+    }
+
+    public static ItemStack item(INetwork network, ItemStack offered, int count, Action action,
+                                 @Nullable NativePatternDiskUse diskUse, Supplier<ItemStack> original) {
         if (count == 0) return ItemStack.EMPTY;
         if (count < 0 || offered.isEmpty() || !offered.areCapsCompatible((CapabilityDispatcher) null)) {
             throw new IllegalStateException("原生回写物品身份不明");
@@ -58,11 +64,16 @@ public final class NativePatternWriteFence {
         if (offered.getTag() != null && offered.getTag().isEmpty() || !supported(network)) {
             return offered.copyWithCount(count);
         }
-        return write(network, offered, offered.copyWithCount(1), count, action, original);
+        return write(network, offered, offered.copyWithCount(1), count, action, diskUse, original);
     }
 
     public static FluidStack fluid(INetwork network, FluidStack offered, int count, Action action,
                                     Supplier<FluidStack> original) {
+        return fluid(network, offered, count, action, null, original);
+    }
+
+    public static FluidStack fluid(INetwork network, FluidStack offered, int count, Action action,
+                                    @Nullable NativePatternDiskUse diskUse, Supplier<FluidStack> original) {
         if (count == 0) return FluidStack.EMPTY;
         if (count < 0 || offered.isEmpty()) throw new IllegalStateException("原生回写流体身份不明");
         if (ExperienceFluidNormalization.canNormalize(offered)
@@ -71,13 +82,13 @@ public final class NativePatternWriteFence {
             rest.setAmount(count);
             return rest;
         }
-        return write(network, offered, offered.copy(), count, action, original);
+        return write(network, offered, offered.copy(), count, action, diskUse, original);
     }
 
     private static <T> T write(INetwork network, T offered, T template, int count, Action action,
-                               Supplier<T> original) {
+                               @Nullable NativePatternDiskUse diskUse, Supplier<T> original) {
         if (ACTIVE.get() != null) throw new IllegalStateException("自有原生回写意外重入");
-        Scope scope = new Scope(network, offered, template, count, action);
+        Scope scope = new Scope(network, offered, template, count, action, diskUse);
         ACTIVE.set(scope);
         ACTIVE_COUNT.incrementAndGet();
         try {
@@ -120,12 +131,18 @@ public final class NativePatternWriteFence {
         private final Object offered;
         private final Object template;
         private final Action action;
+        @Nullable private final NativePatternDiskUse diskUse;
         private int remaining;
         private int depth;
         private boolean entered;
         private boolean inSource;
+        @Nullable private UnifiedBoundDisk<?> activeUnified;
+        @Nullable private IStorage<?> activeWrapper;
+        private long unifiedBefore;
 
-        private Scope(INetwork network, Object offered, Object template, int count, Action action) {
+        private Scope(INetwork network, Object offered, Object template, int count, Action action,
+                      @Nullable NativePatternDiskUse diskUse) {
+            this.diskUse = diskUse;
             this.network = network;
             this.offered = offered;
             this.template = template;
@@ -137,14 +154,24 @@ public final class NativePatternWriteFence {
 
         /** 先在 accessType 调用点排除未知目的源，避免在拒写后触发它的 cacheDelta 等方法。 */
         public boolean acceptsDestination(IStorage<?> source) {
-            return NativePatternExtractionFence.physicalSource(source, template) != null;
+            return NativePatternExtractionFence.physicalSource(network, source, template) != null;
         }
 
         public void beforeSource(IStorage<?> source, Object resource, int count, Action actualAction) {
+            IStorage<?> parent = NativePatternExtractionFence.physicalSource(network, source, template);
             if (inSource || actualAction != action || count <= 0 || count != remaining
-                    || !acceptsDestination(source) || !NativePatternExtractionFence.exact(resource, template)
+                    || parent == null || !NativePatternExtractionFence.exact(resource, template)
                     || NativePatternExtractionFence.amount(resource) != count) {
                 throw new IllegalStateException("原生回写来源、身份或剩余数量不一致");
+            }
+            if (parent instanceof UnifiedBoundDisk<?> unified) {
+                unifiedBefore = unified.patternAmount(template);
+                if (action == Action.PERFORM && (diskUse == null || !diskUse.record(network,
+                        unified.patternWorldId(), unified.patternDiskId()))) {
+                    throw new IllegalStateException("归墟实际回写前原网归属无法记录");
+                }
+                activeUnified = unified;
+                activeWrapper = source;
             }
             inSource = true;
         }
@@ -152,6 +179,17 @@ public final class NativePatternWriteFence {
         public void afterSource(Object remainder) {
             if (!inSource || !validRemainder(remainder, remaining)) {
                 throw new IllegalStateException("实物目的盘真实回执非法");
+            }
+            if (activeUnified != null) {
+                long accepted = remaining - NativePatternExtractionFence.amount(remainder);
+                long expected = action == Action.PERFORM ? Math.addExact(unifiedBefore, accepted) : unifiedBefore;
+                if (activeWrapper == null
+                        || NativePatternExtractionFence.physicalSource(network, activeWrapper, template) != activeUnified
+                        || activeUnified.patternAmount(template) != expected) {
+                    throw new IllegalStateException("归墟实际回写长数量或挂载回执无法核对");
+                }
+                activeUnified = null;
+                activeWrapper = null;
             }
             inSource = false;
             remaining = NativePatternExtractionFence.amount(remainder);

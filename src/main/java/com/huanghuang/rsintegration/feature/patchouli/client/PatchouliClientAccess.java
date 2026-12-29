@@ -1,7 +1,6 @@
 package com.huanghuang.rsintegration.feature.patchouli.client;
 
 import com.huanghuang.rsintegration.feature.patchouli.ResonanceJournalIds;
-import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
 import vazkii.patchouli.api.PatchouliAPI;
@@ -22,10 +21,4 @@ final class PatchouliClientAccess {
         api.openBookGUI(ResonanceJournalIds.BOOK_ID);
     }
 
-    static ItemStack journalStack() {
-        var api = PatchouliAPI.get();
-        if (api == null || api.isStub()) return ItemStack.EMPTY;
-        ItemStack stack = api.getBookStack(ResonanceJournalIds.BOOK_ID);
-        return stack == null ? ItemStack.EMPTY : stack;
-    }
 }

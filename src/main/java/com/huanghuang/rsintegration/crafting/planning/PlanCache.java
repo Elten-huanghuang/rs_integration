@@ -17,6 +17,7 @@ import javax.annotation.Nullable;
 import java.util.Comparator;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.LinkedHashMap;
 import net.minecraft.world.item.ItemStack;
 import java.util.Map;
 import java.util.UUID;
@@ -38,7 +39,10 @@ public final class PlanCache {
             new ConcurrentHashMap<>();
     /** 已发布预览按请求保存，后台完成另一个任务不能替换玩家正在确认的路线。 */
     private final ConcurrentHashMap<PreviewKey, ExecutionLease> requestLeases = new ConcurrentHashMap<>();
-    /** 每位玩家最新发布的计划不参与历史缓存淘汰，避免发出一个已经不能确认的计划。 */
+    /** 原生认证凭据（包括最新及历史）共用全局预算；避免重复遍历已完成的认证图计算权重。
+     * 仅由同步的发布、回收、消费方法访问，按发布顺序尝试回收旧凭据。 */
+    private final Map<PreviewKey, Long> certifiedWeights = new LinkedHashMap<>();
+    /** 每位玩家最新发布的普通计划不参与历史缓存淘汰，原生认证另受全局预算和 TTL 限制。 */
     private final ConcurrentHashMap<UUID, PreviewKey> latestPublished = new ConcurrentHashMap<>();
     /** 只记最近几个只读请求的身份，不永久保留原生预览数据，也不允许迟到包重新计算。 */
     private static final int PATTERN_TOMBSTONES_PER_PLAYER = 64;
@@ -113,10 +117,11 @@ public final class PlanCache {
     }
 
     /** 只在认证图、证据和公开预览一起保存成功时授予显式确认资格。普通执行租约永不含原生叶。 */
-    public boolean putCertifiedPattern(Key key, PlanResponse plan, PlanningSnapshot snapshot,
+    public synchronized boolean putCertifiedPattern(Key key, PlanResponse plan, PlanningSnapshot snapshot,
                                        CraftPlanGraph graph, PatternExecutionProof proof, long requestId, long now) {
         if (requestId <= 0 || !plan.canConfirmExecution() || !isPatternPresentation(plan)
                 || !proof.stamp().equals(snapshot.patternStamp()) || !PatternGraphBudget.supports(graph)
+                || !proof.initial().sources().equals(snapshot.preferences().materialSources())
                 || !key.playerId().equals(snapshot.playerId()) || !key.recipeId().equals(snapshot.recipeId())
                 || !snapshot.playerId().equals(proof.stamp().player())
                 || graph.planningRevision() != snapshot.recipeRevision()) return false;
@@ -128,12 +133,18 @@ public final class PlanCache {
         }
         if (leaves == 0) return false;
         Entry entry = new Entry(plan, snapshot, null, graph, false, now, proof);
-        if (entryWeight(entry) > maxNodes.getAsInt()) return false;
+        long weight = entryWeight(entry);
+        if (weight > maxNodes.getAsInt()) return false;
         // 认证记录直接按显式请求发布，避免普通预览缓存淘汰或同快照的其它请求抢占。
         PreviewKey id = new PreviewKey(key.playerId(), requestId);
         long generation = snapshot.requestGeneration();
         var lease = new ExecutionLease(key.withoutPreferences(), entry, generation);
-        if (requestLeases.putIfAbsent(id, lease) != null) return false;
+        expireCertifiedPatterns(now);
+        if (requestLeases.containsKey(id) || isPatternReadOnlyRequest(key.playerId(), requestId)
+                || !reserveCertifiedSpace(key.playerId(), weight)) return false;
+        // 所有已发布请求的写入共用同一锁，保留空间和安装凭据必须原子完成。
+        requestLeases.put(id, lease);
+        certifiedWeights.put(id, weight);
         executionLeases.remove(key.playerId());
         rememberPatternRequest(key.playerId(), requestId, generation);
         latestPublished.put(key.playerId(), id);
@@ -141,9 +152,48 @@ public final class PlanCache {
         return true;
     }
 
+    /** 新认证优先回收历史或当前玩家即将替换的凭据。其它玩家的最新凭据仍有效时，不以其为代价强行发布。 */
+    private boolean reserveCertifiedSpace(UUID playerId, long weight) {
+        int maximum = maxEntries.getAsInt();
+        long budget = maxNodes.getAsInt();
+        int count = certifiedWeights.size() + 1;
+        long total = weight + certifiedWeights.values().stream().mapToLong(Long::longValue).sum();
+        if (count <= maximum && total <= budget) return true;
+        var reclaim = new ArrayList<PreviewKey>();
+        for (var existing : certifiedWeights.entrySet()) {
+            var id = existing.getKey();
+            if (!id.playerId().equals(playerId) && id.equals(latestPublished.get(id.playerId()))) continue;
+            reclaim.add(id);
+            count--;
+            total -= existing.getValue();
+            if (count <= maximum && total <= budget) break;
+        }
+        if (count > maximum || total > budget) return false;
+        for (var id : reclaim) discardPreview(id.playerId(), id.requestId());
+        return true;
+    }
+
+    /** 服务端 tick 清理闲置玩家的过期认证凭据，只访问有界原生索引。
+     * 短小重放标记继续保留，旧请求不能因图被回收而重新解释为普通合成。 */
+    public synchronized void expireCertifiedPatterns(long now) {
+        if (certifiedWeights.isEmpty()) return;
+        long ttl = ttlNanos.getAsLong();
+        var iterator = certifiedWeights.keySet().iterator();
+        while (iterator.hasNext()) {
+            var id = iterator.next();
+            var lease = requestLeases.get(id);
+            if (lease != null && now - lease.entry().createdNanos() < ttl
+                    && CraftPlanningRevision.isCurrent(lease.entry().snapshot().recipeRevision())) continue;
+            // 认证图只存于发布凭据，不进入普通复用缓存或执行租约。
+            requestLeases.remove(id);
+            latestPublished.remove(id.playerId(), id);
+            iterator.remove();
+        }
+    }
+
     /** 专属显式确认，过期或已消费后不得借普通执行租约重派。 */
     @Nullable
-    public Entry peekCertifiedPattern(UUID playerId, long requestId, long now) {
+    public synchronized Entry peekCertifiedPattern(UUID playerId, long requestId, long now) {
         var key = new PreviewKey(playerId, requestId);
         var lease = requestLeases.get(key);
         if (lease == null || lease.entry().patternProof() == null) return null;
@@ -156,15 +206,13 @@ public final class PlanCache {
         return entry;
     }
 
-    public boolean consumeCertifiedPattern(UUID playerId, long requestId, Entry expected, long now) {
+    public synchronized boolean consumeCertifiedPattern(UUID playerId, long requestId, Entry expected, long now) {
         if (expected == null || expected.patternProof() == null
                 || peekCertifiedPattern(playerId, requestId, now) != expected) return false;
         var key = new PreviewKey(playerId, requestId);
         var lease = requestLeases.get(key);
-        if (lease == null || lease.entry() != expected || !requestLeases.remove(key, lease)) return false;
+        if (lease == null || lease.entry() != expected || !removePublishedLease(key, lease)) return false;
         rememberPatternRequest(playerId, requestId, lease.generation());
-        latestPublished.remove(playerId, key);
-        entries.entrySet().removeIf(entry -> entry.getValue() == expected);
         return true;
     }
 
@@ -213,7 +261,7 @@ public final class PlanCache {
         retainForRequest(playerId, requestId, snapshot, snapshot.requestGeneration());
     }
 
-    public void retainForRequest(UUID playerId, long requestId, PlanningSnapshot snapshot, long generation,
+    public synchronized void retainForRequest(UUID playerId, long requestId, PlanningSnapshot snapshot, long generation,
                                  PlanResponse displayed) {
         // 即使摘要超过缓存预算已经被淘汰，实际发布过的只读 ID 也应拒绝立即重放。
         if (playerId.equals(snapshot.playerId()) && requestId > 0 && isPatternPresentation(displayed)) {
@@ -239,7 +287,7 @@ public final class PlanCache {
         });
     }
 
-    public void retainForRequest(UUID playerId, long requestId, PlanningSnapshot snapshot, long generation) {
+    public synchronized void retainForRequest(UUID playerId, long requestId, PlanningSnapshot snapshot, long generation) {
         if (requestId <= 0L || !playerId.equals(snapshot.playerId())) return;
         ExecutionLease lease = executionLeases.get(playerId);
         if (lease == null || !lease.entry().snapshot().equals(snapshot)) {
@@ -266,17 +314,29 @@ public final class PlanCache {
                         || !entry.getKey().equals(latestPublished.get(entry.getKey().playerId())))
                 .toList();
         int count = history.size();
-        long weight = history.stream().mapToLong(entry -> entryWeight(entry.getValue().entry())).sum();
+        long weight = history.stream().mapToLong(entry -> publishedWeight(entry.getKey(), entry.getValue())).sum();
         if (count <= maximum && weight <= nodeBudget) return;
         for (var oldest : history.stream()
                 .sorted(Comparator.comparingLong(entry -> entry.getValue().entry().createdNanos())).toList()) {
             if (count <= maximum && weight <= nodeBudget) break;
-            if (requestLeases.remove(oldest.getKey(), oldest.getValue())) {
-                latestPublished.remove(oldest.getKey().playerId(), oldest.getKey());
+            long removedWeight = publishedWeight(oldest.getKey(), oldest.getValue());
+            if (removePublishedLease(oldest.getKey(), oldest.getValue())) {
                 count--;
-                weight -= entryWeight(oldest.getValue().entry());
+                weight -= removedWeight;
             }
         }
+    }
+
+    private long publishedWeight(PreviewKey id, ExecutionLease lease) {
+        Long weight = certifiedWeights.get(id);
+        return weight == null ? entryWeight(lease.entry()) : weight;
+    }
+
+    private boolean removePublishedLease(PreviewKey id, ExecutionLease lease) {
+        if (!requestLeases.remove(id, lease)) return false;
+        latestPublished.remove(id.playerId(), id);
+        certifiedWeights.remove(id);
+        return true;
     }
 
     /** 仅用于恢复库存提示；不授予执行权限，也不消费任务凭据。 */
@@ -312,23 +372,21 @@ public final class PlanCache {
         return lease.entry();
     }
 
-    public boolean consumeForRequest(UUID playerId, long requestId, Entry expected) {
+    public synchronized boolean consumeForRequest(UUID playerId, long requestId, Entry expected) {
         PreviewKey key = new PreviewKey(playerId, requestId);
         ExecutionLease lease = requestLeases.get(key);
         if (expected == null || expected.hasPendingPatterns() || lease == null
-                || lease.entry() != expected || !requestLeases.remove(key, lease)) return false;
-        latestPublished.remove(playerId, key);
+                || lease.entry() != expected || !removePublishedLease(key, lease)) return false;
         executionLeases.computeIfPresent(playerId,
                 (ignored, current) -> current.entry() == expected ? null : current);
         return true;
     }
 
-    public void discardPreview(UUID playerId, long requestId) {
+    public synchronized void discardPreview(UUID playerId, long requestId) {
         PreviewKey key = new PreviewKey(playerId, requestId);
-        ExecutionLease lease = requestLeases.remove(key);
-        if (lease == null) return;
-        latestPublished.remove(playerId, key);
-        if (lease.entry().patternProof() != null) entries.entrySet().removeIf(entry -> entry.getValue() == lease.entry());
+        ExecutionLease lease = requestLeases.get(key);
+        if (lease == null || !removePublishedLease(key, lease)) return;
+        if (lease.entry().patternProof() != null) return; // 认证凭据从不进入普通缓存或执行租约。
         if (requestLeases.values().stream().noneMatch(other -> other.entry() == lease.entry())) {
             executionLeases.computeIfPresent(playerId,
                     (ignored, current) -> current.entry() == lease.entry() ? null : current);
@@ -367,18 +425,20 @@ public final class PlanCache {
         return true;
     }
 
-    public void clear() {
+    public synchronized void clear() {
         entries.clear();
         executionLeases.clear();
         requestLeases.clear();
+        certifiedWeights.clear();
         latestPublished.clear();
         patternTombstones.clear();
     }
 
-    public void removePlayer(UUID playerId) {
+    public synchronized void removePlayer(UUID playerId) {
         entries.keySet().removeIf(key -> key.playerId().equals(playerId));
         executionLeases.remove(playerId);
         requestLeases.keySet().removeIf(key -> key.playerId().equals(playerId));
+        certifiedWeights.keySet().removeIf(key -> key.playerId().equals(playerId));
         latestPublished.remove(playerId);
         patternTombstones.remove(playerId);
     }

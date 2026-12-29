@@ -289,6 +289,7 @@ public final class PatternPreviewRuntime {
 
     private static long resultWeight(NativePatternPreview preview) {
         long weight = 256;
+        if (preview.routeScope() != null) weight = addWeight(weight, preview.routeScope().estimatedBytes());
         for (var row : preview.rows()) {
             weight = addWeight(weight, 128L + 2L * row.variant().length());
             if (weight > MAX_BATCH_WEIGHT) return weight;
@@ -496,7 +497,9 @@ public final class PatternPreviewRuntime {
             var probe = ticket.probes().get(entries.size());
             long before = now.getAsLong();
             long availableBudget = queue.remainingTickNanos();
-            NativePatternPreview preview = request.preview(probe.target(), probe.amount());
+            NativePatternPreview preview = ticket.preferences().hasRoutePreferences()
+                    ? request.preview(probe.target(), probe.amount(), true)
+                    : request.preview(probe.target(), probe.amount());
             long elapsed = Math.max(0L, now.getAsLong() - before);
             nativeNanos += Math.max(0L, preview.calculationNanos());
             // 同步 create 无法被 tick 预算抢占：记录实际超时，不假装异步或继续在本 tick 计算。
