@@ -7,13 +7,17 @@ import net.minecraft.resources.ResourceLocation;
 
 import java.util.List;
 
-/** 共用画幅的等比右下定位；文字遮罩与过渡颜色仍由各款自己的美术代码决定。 */
+/** 共用画幅的等比右下定位，保留月夜/雨夜各自的文字遮罩、过渡颜色与插画比例。 */
 final class DollTooltipArt {
     private DollTooltipArt() {}
 
     static void draw(GuiGraphics graphics, ResourceLocation texture, int left, int top,
-                     int width, int height, List<ClientTooltipComponent> components,
-                     DollTooltipPanel panel, int base, int clear, int textShade, boolean goose) {
+                     int width, int height, List<ClientTooltipComponent> components, boolean goose) {
+        DollTooltipPanel panel = goose ? GooseTooltipPanel.find(components) : LovinTooltipPanel.find(components);
+        if (panel == null) return;
+        int base = goose ? 0xFF07111A : 0xFF031619;
+        int clear = goose ? 0x0007111A : 0x00031619;
+        int textShade = goose ? 0x6A07111A : 0xBD031619;
         graphics.fill(left, top, left + width, top + height, base);
         graphics.flush();
         int bottom = top + height, space = height;

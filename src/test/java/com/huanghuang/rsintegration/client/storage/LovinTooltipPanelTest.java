@@ -224,8 +224,7 @@ class LovinTooltipPanelTest {
             when(graphics.pose()).thenReturn(pose);
             var texture = ResourceLocation.parse("rsi_test:doll_art");
             int left = 10, top = 20;
-            if (goose) GooseTooltipArt.draw(graphics, texture, left, top, width, height, components);
-            else LovinTooltipArt.draw(graphics, texture, left, top, width, height, components);
+            DollTooltipArt.draw(graphics, texture, left, top, width, height, components, goose);
 
             int base = goose ? 0xFF07111A : 0xFF031619;
             int space = panel.bottomArt() > 0 ? panel.bottomArt() : height;

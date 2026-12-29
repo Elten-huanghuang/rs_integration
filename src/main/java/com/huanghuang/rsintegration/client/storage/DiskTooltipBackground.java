@@ -272,10 +272,9 @@ public final class DiskTooltipBackground {
                 ItemTooltipArt.draw(graphics, left, top, width, height, theme, phase);
             } else if (theme.artwork() == Artwork.FLUID_STORY) {
                 FluidDiskTooltipArt.draw(graphics, theme.background(), left, top, width, height);
-            } else if (theme.artwork() == Artwork.LOVIN_STORY) {
-                LovinTooltipArt.draw(graphics, theme.background(), left, top, width, height, components);
-            } else if (theme.artwork() == Artwork.GOOSE_STORY) {
-                GooseTooltipArt.draw(graphics, theme.background(), left, top, width, height, components);
+            } else if (theme.artwork() == Artwork.LOVIN_STORY || theme.artwork() == Artwork.GOOSE_STORY) {
+                DollTooltipArt.draw(graphics, theme.background(), left, top, width, height, components,
+                        theme.artwork() == Artwork.GOOSE_STORY);
             } else {
                 EquipmentTooltipArt.draw(graphics, left, top, width, height, theme, phase);
             }

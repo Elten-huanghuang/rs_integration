@@ -6,6 +6,7 @@ import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
 import net.minecraftforge.client.event.RenderTooltipEvent;
 
+import javax.annotation.Nullable;
 import java.util.List;
 
 /** 保留 Lovin 专属提示组件注册及美术参数。 */
@@ -19,6 +20,7 @@ public final class LovinTooltipPanel extends DollTooltipPanel {
         gather(event, Skin.LOVIN, LovinTooltipPanel::new);
     }
 
+    @Nullable
     static LovinTooltipPanel find(List<ClientTooltipComponent> components) {
         return find(components, LovinTooltipPanel.class);
     }
