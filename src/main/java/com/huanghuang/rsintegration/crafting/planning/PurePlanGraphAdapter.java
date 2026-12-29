@@ -33,6 +33,8 @@ import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.NbtMatchMode;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.feature.pattern.model.PatternLeaf;
+import com.huanghuang.rsintegration.feature.pattern.model.PatternTarget;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
@@ -75,6 +77,32 @@ public final class PurePlanGraphAdapter {
             PureRecipePlanner.Result result, Map<StackKey, ? extends Number> available) {
         return replay(result, available).finishOutput(
                 result.materialFlow().roots(), result.materialFlow().additionalOutput());
+    }
+
+    /** 冻结待证图，沿用普通材料流重放；原生待收货只在消费端绑定 ProducerOutput。 */
+    public static CraftPlanGraph preparePatternGraph(PureRecipePlanner.Result result,
+            Map<StackKey, ? extends Number> available, List<PatternLeaf> leaves,
+            @Nullable List<ScaledIngredientSpec> terminalInputs) {
+        if (!result.hasPendingPatterns() || result.materialFlow() == null || leaves.isEmpty()) {
+            throw new IllegalArgumentException("样板图缺少冻结委托需求");
+        }
+        var flow = result.materialFlow();
+        Builder builder = initialStock(available, flow.events(), flow.excludedInitialOutput());
+        for (var leaf : leaves) builder.nativeLeaf(leaf);
+        for (var event : flow.events()) {
+            PlanningThreadContext.throwIfCancelled();
+            if (event instanceof PureRecipePlanner.MaterialUse use) builder.consume(use);
+            else if (event instanceof PureRecipePlanner.Production production) builder.produce(production);
+            else if (event instanceof PureRecipePlanner.PatternDemand pending) builder.delegate(pending);
+        }
+        if (terminalInputs == null || flow.outputTarget()) {
+            return builder.finishOutput(flow.roots(), flow.additionalOutput());
+        }
+        // 委托根端口保留原记录，不以归一化库存键为不同原始标签的叶重新选路。
+        if (flow.roots().stream().anyMatch(input -> input.patternBoundary() != null)) {
+            return builder.finishPatternInputs(flow.roots(), terminalInputs);
+        }
+        return builder.finish(terminalInputs);
     }
 
     public static List<IngredientRef> normalizedRoots(List<IngredientRef> roots) {
@@ -358,6 +386,7 @@ public final class PurePlanGraphAdapter {
         private final List<MaterialAllocation> allocations = new ArrayList<>();
         private final Map<Integer, List<RootAllocation>> rootSupply = new LinkedHashMap<>();
         private final Map<MaterialKey, Ingredient> strictIngredientCache = new HashMap<>();
+        private Map<PatternTarget, PatternPort> nativePorts;
         private long nextAllocation;
         private int nextNode;
 
@@ -377,6 +406,53 @@ public final class PurePlanGraphAdapter {
         private void publish(MaterialRef ref, MaterialKey material, MaterialSource source, long amount) {
             stock.computeIfAbsent(ref, ignored -> new ArrayDeque<>())
                     .add(new Lot(material, source, amount));
+        }
+
+        private void nativeLeaf(PatternLeaf leaf) {
+            if (leaf.certified()) throw new IllegalArgumentException("候选图不得跳过原生证书核验");
+            if (nativePorts == null) nativePorts = new LinkedHashMap<>();
+            var node = CraftNode.nativePattern(new NodeId(nextNode++), leaf);
+            if (nativePorts.putIfAbsent(leaf.target(), new PatternPort(node)) != null) {
+                throw new IllegalArgumentException("重复的原生委托组");
+            }
+            nodes.add(node);
+        }
+
+        private void delegate(PureRecipePlanner.PatternDemand pending) {
+            var boundary = pending.boundary();
+            if (boundary.unknown() || boundary.target() == null || nativePorts == null) {
+                throw new IllegalArgumentException("样板身份未核验");
+            }
+            var port = nativePorts.get(boundary.target());
+            var demand = pending.demand();
+            if (port == null || pending.amount() > port.remaining || demand.role() != DemandRole.CONSUMED
+                    || demand.slotBinding() != null || demand.transition() != null
+                    || !RecipeMaterialProjection.matchesIngredient(port.material, demand)) {
+                throw new IllegalArgumentException("样板委托不能满足记录的消费端口");
+            }
+            port.remaining -= pending.amount();
+            var output = port.node.outputs().get(0);
+            var supply = new RootAllocation(new MaterialSource.ProducerOutput(output.id()), output.material(), pending.amount());
+            if (pending.consumer() < 0) {
+                rootSupply.computeIfAbsent(pending.port(), ignored -> new ArrayList<>()).add(supply);
+                return;
+            }
+            var recorded = inputs.get(pending.consumer());
+            PendingInput previous = recorded == null ? null : recorded.get(pending.port());
+            if (previous == null) {
+                // 仅记录既有消费契约，不产生实际库存或普通取料事件。
+                addInput(new PureRecipePlanner.MaterialUse(pending.consumer(), pending.port(), demand, Map.of()),
+                        List.of(supply));
+            } else {
+                var used = previous.use();
+                if (Math.addExact(used.demand().count(), pending.amount()) != demand.count()
+                        || !used.demand().withCount(demand.count()).equals(demand)) {
+                    throw new IllegalArgumentException("样板消费契约变化");
+                }
+                previous.supply().addLast(new Lot(supply.material(), supply.source(), supply.quantity()));
+                recorded.put(pending.port(), new PendingInput(new PureRecipePlanner.MaterialUse(
+                        used.consumer(), used.port(), demand, used.materials(), used.sourceShares()), previous.supply()));
+            }
         }
 
         private void consume(PureRecipePlanner.MaterialUse use) {
@@ -544,6 +620,31 @@ public final class PurePlanGraphAdapter {
             return graph(roots);
         }
 
+        private CraftPlanGraph finishPatternInputs(List<IngredientRef> demands, List<ScaledIngredientSpec> terminalInputs) {
+            var specs = terminalInputs.stream().filter(spec -> !spec.isEmpty()).toList();
+            if (specs.size() != demands.size()) throw new IllegalArgumentException("样板终端输入端口布局未核验");
+            var graph = finishOutput(demands, false);
+            var byId = graph.nodesById();
+            for (int i = 0; i < specs.size(); i++) {
+                var spec = specs.get(i);
+                var root = graph.rootDemands().get(i);
+                if (spec.count() != root.quantity() || spec.role() != root.role()) {
+                    throw new IllegalArgumentException("样板终端消费数量或角色变化");
+                }
+                for (var allocation : root.allocations()) {
+                    ItemStack actual = allocation.material().toStack(1);
+                    if (allocation.source() instanceof MaterialSource.ProducerOutput producer) {
+                        var source = byId.get(producer.outputPort().nodeId());
+                        if (source != null && source.isPatternLeaf()) actual = source.patternLeaf().target().toStack();
+                    }
+                    if (actual.isEmpty() || !IngredientMatcher.test(spec.ingredient(), actual)) {
+                        throw new IllegalArgumentException("样板终端精确实物不满足原端口");
+                    }
+                }
+            }
+            return graph;
+        }
+
         private CraftPlanGraph finishOutput(List<IngredientRef> demands, boolean additionalOutput) {
             List<RootDemand> roots = new ArrayList<>();
             for (int index = 0; index < demands.size(); index++) {
@@ -557,6 +658,7 @@ public final class PurePlanGraphAdapter {
                     quantity = supply.stream().mapToLong(RootAllocation::quantity).reduce(0L, Math::addExact);
                     if (quantity == 0L) throw new IllegalArgumentException("Additional output plan has no production");
                 }
+                if (supply.isEmpty()) throw new IllegalArgumentException("产物根缺少完整消费分配");
                 roots.add(new RootDemand(executionIngredient(demand, supply), quantity, 0L,
                         supply.get(0).material().toStack(1), supply, demand.role(), demand.slotBinding()));
             }
@@ -579,6 +681,9 @@ public final class PurePlanGraphAdapter {
 
         private CraftPlanGraph graph(List<RootDemand> roots) {
             if (!inputs.isEmpty()) throw new IllegalArgumentException("Recorded consumer did not complete");
+            if (nativePorts != null && nativePorts.values().stream().anyMatch(port -> port.remaining != 0L)) {
+                throw new IllegalArgumentException("原生委托组与消费数量不一致");
+            }
             CraftPlanGraph graph = new CraftPlanGraph(CraftPlanGraph.CURRENT_VERSION,
                     nodes, allocations, roots, List.of(), nodes.stream().map(CraftNode::id).toList());
             CraftPlanValidator.validate(graph);
@@ -607,6 +712,18 @@ public final class PurePlanGraphAdapter {
             }
             if (remaining != 0L) throw new IllegalArgumentException("Missing recorded material supply");
             return supply;
+        }
+
+        private static final class PatternPort {
+            private final CraftNode node;
+            private final MaterialRef material;
+            private long remaining;
+
+            private PatternPort(CraftNode node) {
+                this.node = node;
+                this.material = ImmutableRecipeGraphProjector.material(node.patternLeaf().target().toStack(), true);
+                this.remaining = node.patternLeaf().amount();
+            }
         }
 
         private record PendingInput(PureRecipePlanner.MaterialUse use, Deque<Lot> supply) {}

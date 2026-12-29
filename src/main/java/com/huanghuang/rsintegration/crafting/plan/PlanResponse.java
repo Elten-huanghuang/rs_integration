@@ -209,7 +209,8 @@ public record PlanResponse(
     /** FTB 提交还需检查任务进度、过滤器和钱包，固定物品库存同步无法覆盖，提交时由服务端重新核对。 */
     public boolean supportsLiveInventory() {
         return graph != null && recipeId != null && !recipeId.isEmpty()
-                && !outcome.incomplete() && !isQuestSubmission();
+                && !outcome.incomplete() && !isQuestSubmission()
+                && diagnostics.stream().noneMatch(IntegrationDiagnostic::patternReadOnly);
     }
 
     /** 客户端可确认的路线；服务端仍需验证实际分配、库存和机器。 */

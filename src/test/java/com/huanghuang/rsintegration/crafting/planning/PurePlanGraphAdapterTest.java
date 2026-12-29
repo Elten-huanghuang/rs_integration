@@ -17,6 +17,20 @@ import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner.*;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.*;
 import com.huanghuang.rsintegration.crafting.service.PlanGraphProjection;
+import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources.StockSnapshot;
+import com.huanghuang.rsintegration.crafting.planning.model.PatternBoundary;
+import com.huanghuang.rsintegration.feature.pattern.PatternBatchStock;
+import com.huanghuang.rsintegration.feature.pattern.PatternCertifiedGraph;
+import com.huanghuang.rsintegration.feature.pattern.PatternDemandGroups;
+import com.huanghuang.rsintegration.feature.pattern.PatternPendingPreview;
+import com.huanghuang.rsintegration.feature.pattern.PatternPreviewBatch;
+import com.huanghuang.rsintegration.feature.pattern.model.NativePatternPreview;
+import com.huanghuang.rsintegration.feature.pattern.confirmationmodel.PatternInitialUse;
+import com.huanghuang.rsintegration.feature.pattern.model.PatternStamp;
+import com.huanghuang.rsintegration.feature.pattern.model.PatternTarget;
+import com.huanghuang.rsintegration.storage.StorageBackendId;
+import com.huanghuang.rsintegration.storage.StorageReference;
+import com.huanghuang.rsintegration.storage.disk.core.FrozenKey;
 import com.huanghuang.rsintegration.crafting.service.PlanMaterialSummary;
 import com.huanghuang.rsintegration.crafting.tree.PlanTreeModel;
 import com.huanghuang.rsintegration.mods.farmersdelight.CuttingBoardRecipeHandler;
@@ -80,6 +94,86 @@ class PurePlanGraphAdapterTest extends BootstrapTest {
     }
     private static CraftNode nodeOf(CraftPlanGraph g, ResourceLocation rid) {
         return g.nodes().stream().filter(n -> n.recipeId().equals(rid)).findFirst().orElseThrow();
+    }
+
+    @Nested
+    class PatternLeafGraph {
+        private final PatternStamp stamp = new PatternStamp(
+                new StorageReference(new StorageBackendId("refinedstorage"), "test-pattern-network"),
+                new UUID(0L, 1L), PatternStamp.Mode.AUTHORIZED, 1L, 0L);
+
+        private IngredientRef delegated(long amount) {
+            return dem(Items.IRON_INGOT, amount).withPatternBoundary(
+                    new PatternBoundary(PatternTarget.of(st(Items.IRON_INGOT)), false));
+        }
+
+        @Test void rootRequestsNewOutputAndNeverTreatsExistingStockAsDelegatedReceipt() {
+            var result = PureRecipePlanner.pendingFreshOutput(delegated(17), Map.of(mat(Items.IRON_INGOT), 100L));
+            var grouping = PatternDemandGroups.collect(stamp, result);
+            var graph = PatternCertifiedGraph.prepare(result, Map.of(key(Items.IRON_INGOT), 100L), grouping, null);
+            var node = graph.nodes().get(0);
+            assertTrue(node.isPatternLeaf());
+            assertFalse(node.patternLeaf().certified());
+            assertTrue(node.inputs().isEmpty());
+            assertEquals(17L, node.outputs().get(0).quantity());
+            var root = graph.rootDemands().get(0);
+            assertEquals(17L, root.quantity());
+            assertEquals(1, root.allocations().size());
+            assertEquals(new MaterialSource.ProducerOutput(node.outputs().get(0).id()), root.allocations().get(0).source());
+
+            var ore = FrozenKey.item(st(Items.RAW_IRON));
+            var external = Map.of(ore, 17L);
+            var check = new PatternBatchStock.Check(PatternBatchStock.Status.VERIFIED, external, Map.of(),
+                    Map.of(), PatternInitialUse.Detail.NONE);
+            var entry = new PatternPreviewBatch.Entry(node.patternLeaf().target(), 17L,
+                    new NativePatternPreview(NativePatternPreview.Status.OK, List.of(), 0, external, true, 1L, "a".repeat(64)));
+            var batch = new PatternPreviewBatch(List.of(entry), check, false);
+            var certified = PatternCertifiedGraph.certify(graph, batch);
+            assertTrue(certified.nodes().get(0).patternLeaf().certified());
+            assertEquals(external, certified.nodes().get(0).patternLeaf().external());
+            assertEquals(graph.rootDemands(), certified.rootDemands());
+            var base = PatternPendingPreview.root(id("root_pattern"), st(Items.IRON_INGOT), 17,
+                    null, null, null, null, stamp.reference(), delegated(17).patternBoundary());
+            var ready = PatternPendingPreview.certifiedResponse(base, batch, PlanGraphProjection.from(certified));
+            assertTrue(ready.canConfirmExecution());
+            assertFalse(ready.supportsLiveInventory());
+            var decoded = roundTrip(ready, 42);
+            assertTrue(decoded.canConfirmExecution());
+            assertEquals("native_pattern", decoded.graph().nodes().get(0).modTypeId());
+            assertEquals(17L, decoded.graph().nodes().get(0).outputs().get(0).quantity());
+
+            var over = new PatternPreviewBatch.Entry(node.patternLeaf().target(), 18L, entry.preview());
+            assertThrows(IllegalArgumentException.class, () -> PatternCertifiedGraph.certify(graph,
+                    new PatternPreviewBatch(List.of(over), check, false)));
+            var falseCertificate = new PatternBatchStock.Check(PatternBatchStock.Status.VERIFIED, Map.of(), Map.of(),
+                    Map.of(), PatternInitialUse.Detail.NONE);
+            assertThrows(IllegalArgumentException.class, () -> PatternCertifiedGraph.certify(graph,
+                    new PatternPreviewBatch(List.of(entry), falseCertificate, false)));
+        }
+
+        @Test void oneLeafSuppliesTwoOrdinaryConsumersWithPartialInitialStock() {
+            var left = rec("pattern_left", Items.STICK, 1, delegated(5));
+            var right = rec("pattern_right", Items.PAPER, 1, delegated(7));
+            var local = new ImmutableRecipeGraph(Map.of(left.output(), List.of(left), right.output(), List.of(right)),
+                    Map.of(left.recipeId(), left, right.recipeId(), right), true);
+            var stock = Map.of(key(Items.IRON_INGOT), 2L);
+            var result = PureRecipePlanner.resolveWithSourceStock(local, ImmutableRecipeGraphProjector.projectAvailability(stock),
+                    List.of(dem(Items.STICK, 1), dem(Items.PAPER, 1)), 80, 5000, 100, Long.MAX_VALUE,
+                    Set.of(), Map.of(), PlanningPreferences.empty(), true, StockSnapshot.EMPTY);
+            assertEquals(Status.PATTERN_PENDING, result.status());
+            var grouping = PatternDemandGroups.collect(stamp, result);
+            assertEquals(10L, grouping.groups().get(0).amount());
+            var graph = PatternCertifiedGraph.prepare(result, stock, grouping, null);
+            var leaf = graph.nodes().stream().filter(CraftNode::isPatternLeaf).findFirst().orElseThrow();
+            assertEquals(1L, graph.nodes().stream().filter(CraftNode::isPatternLeaf).count());
+            var source = new MaterialSource.ProducerOutput(leaf.outputs().get(0).id());
+            var routed = graph.allocations().stream().filter(a -> source.equals(a.source())).toList();
+            assertEquals(2L, routed.stream().map(a -> a.consumer().nodeId()).distinct().count());
+            assertEquals(10L, routed.stream().mapToLong(MaterialAllocation::quantity).sum());
+            assertEquals(2L, graph.allocations().stream().filter(a -> a.source() instanceof MaterialSource.InitialPool)
+                    .mapToLong(MaterialAllocation::quantity).sum());
+            CraftPlanValidator.validate(graph);
+        }
     }
 
     @ParameterizedTest @ValueSource(ints = {0, 10})

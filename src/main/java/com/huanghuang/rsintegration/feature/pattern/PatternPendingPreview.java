@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.feature.pattern;
 
 import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnostic;
 import com.huanghuang.rsintegration.crafting.plan.PlanOutcome;
+import com.huanghuang.rsintegration.crafting.plan.PlanGraphView;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.PlanStep;
 import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
@@ -92,7 +93,29 @@ public final class PatternPendingPreview {
     /** 原生显示汇总与真实合计取料分开。任一信息失效都不得授予执行资格。 */
     public static PlanResponse withNativeResults(PlanResponse base, PatternPreviewBatch batch) {
         requireReadOnly(base);
-        var diagnostics = new ArrayList<>(base.diagnostics());
+        return base.withDiagnostics(nativeDiagnostics(base, batch, false));
+    }
+
+    /** 仅供确认服务提交经过证书核验的完整 DAG；最终许可仍由服务端决定。 */
+    public static PlanResponse certifiedResponse(PlanResponse base, PatternPreviewBatch batch, PlanGraphView graph) {
+        requireReadOnly(base);
+        if (batch.incomplete() || batch.stock().status() != PatternBatchStock.Status.VERIFIED
+                || graph == null || graph.nodes().isEmpty() || graph.hasUnresolvedDemands()) {
+            throw new IllegalArgumentException("原生委托图尚不可确认");
+        }
+        return new PlanResponse(true, base.targetName(), base.targetResult(), List.of(),
+                base.materials(), base.missing(), base.recipeId(), base.executionModTypeId(), base.executionDim(),
+                base.executionPosX(), base.executionPosY(), base.executionPosZ(), base.modWarnings(),
+                base.repeatCount(), base.embersCode(), base.embersAspectNames(), base.embersInputNames(), base.embersSeed(),
+                base.embersCanInfer(), base.embersCodeFromCache(), base.executionMachineSupportsGui(), base.baseItem(),
+                base.boundMachineTypes(), base.leftovers(), base.clickedOutput(), graph, false, base.machineCandidates(),
+                base.stepIssues(), base.storageReference(), base.storageNetworks(), PlanOutcome.READY,
+                nativeDiagnostics(base, batch, true));
+    }
+
+    private static List<IntegrationDiagnostic> nativeDiagnostics(PlanResponse base, PatternPreviewBatch batch,
+                                                                  boolean certified) {
+        var diagnostics = certified ? new ArrayList<IntegrationDiagnostic>() : new ArrayList<>(base.diagnostics());
         var network = base.storageReference();
         if (network != null) {
             diagnostics.add(IntegrationDiagnostic.patternPreviewNetwork(network.backendId().value(), network.networkId()));
@@ -106,7 +129,7 @@ public final class PatternPendingPreview {
             int group = i + 1;
             diagnostics.add(IntegrationDiagnostic.patternPreviewGroup(group, itemId(entry.target()), entry.amount(),
                     entry.target().tagKind().name(), preview.status().name(), preview.calculationNanos(),
-                    preview.externalVerified()));
+                    preview.externalVerified(), certified));
             int rowCount = Math.min(perGroup, preview.rows().size());
             for (int j = 0; j < rowCount; j++) {
                 var row = preview.rows().get(j);
@@ -119,7 +142,7 @@ public final class PatternPendingPreview {
         if (entries.size() > visible) diagnostics.add(IntegrationDiagnostic.patternMore(entries.size() - visible));
 
         var stock = batch.stock();
-        diagnostics.add(IntegrationDiagnostic.patternPreviewStock(stock.status().name(), stock.detail().name()));
+        diagnostics.add(IntegrationDiagnostic.patternPreviewStock(stock.status().name(), stock.detail().name(), certified));
         // 只有权威外部物料核验确实指出短缺时，才显示真实缺额；绝不从上面的展示行计算。
         if (stock.status() == PatternBatchStock.Status.CONFLICT) {
             int rows = 0;
@@ -134,7 +157,7 @@ public final class PatternPendingPreview {
             }
         }
         if (batch.incomplete()) diagnostics.add(IntegrationDiagnostic.patternPreviewIncomplete());
-        return base.withDiagnostics(diagnostics);
+        return List.copyOf(diagnostics);
     }
 
     private static String conflictTagKind(FrozenKey key) {

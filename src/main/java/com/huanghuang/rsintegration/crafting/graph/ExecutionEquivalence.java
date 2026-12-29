@@ -18,12 +18,22 @@ public final class ExecutionEquivalence {
 
     /** Projects the authoritative graph order into a diagnostic flat shape. */
     public static List<ResolutionStep> projectFlatSteps(CraftPlanGraph graph) {
+        return project(graph, false);
+    }
+
+    /** 只供已显式包含原生叶的真实终端追加等价性校验，不能代替完整 DAG 执行。 */
+    public static List<ResolutionStep> projectOrdinarySteps(CraftPlanGraph graph) {
+        return project(graph, true);
+    }
+
+    private static List<ResolutionStep> project(CraftPlanGraph graph, boolean omitPatternLeaves) {
         Map<NodeId, CraftNode> nodes = graph.nodesById();
         List<ResolutionStep> projected = new ArrayList<>(
                 graph.topologicalOrder().size());
         for (NodeId nodeId : graph.topologicalOrder()) {
             CraftNode node = nodes.get(nodeId);
             if (node == null) throw new IllegalArgumentException("missing graph node " + nodeId);
+            if (omitPatternLeaves && node.isPatternLeaf()) continue;
             projected.add(projectStep(node));
         }
         return List.copyOf(projected);
@@ -31,6 +41,7 @@ public final class ExecutionEquivalence {
 
     /** 直接投影执行图节点，不依赖列表位置或节点编号。 */
     public static ResolutionStep projectStep(CraftNode node) {
+        if (node.isPatternLeaf()) throw new IllegalArgumentException("原生委托不可投影为普通配方步骤");
         ModType modType = ModType.findById(node.modTypeId());
         if (modType == null) {
             throw new IllegalArgumentException("unknown graph mod type " + node.modTypeId());
@@ -49,9 +60,18 @@ public final class ExecutionEquivalence {
 
     public static Report compare(CraftPlanGraph graph,
                                   List<ResolutionStep> flatSteps) {
+        return compare(graph, flatSteps, false);
+    }
+
+    public static Report compareOrdinarySteps(CraftPlanGraph graph, List<ResolutionStep> flatSteps) {
+        return compare(graph, flatSteps, true);
+    }
+
+    private static Report compare(CraftPlanGraph graph, List<ResolutionStep> flatSteps, boolean omitPatternLeaves) {
         Map<NodeId, CraftNode> nodes = graph.nodesById();
         List<Mismatch> mismatches = new ArrayList<>();
-        List<NodeId> order = graph.topologicalOrder();
+        List<NodeId> order = omitPatternLeaves ? graph.topologicalOrder().stream()
+                .filter(id -> !nodes.get(id).isPatternLeaf()).toList() : graph.topologicalOrder();
         if (order.size() != flatSteps.size()) {
             mismatches.add(new Mismatch(-1, "node count " + order.size()
                     + " != flat step count " + flatSteps.size()));
@@ -59,6 +79,10 @@ public final class ExecutionEquivalence {
         int count = Math.min(order.size(), flatSteps.size());
         for (int i = 0; i < count; i++) {
             CraftNode node = nodes.get(order.get(i));
+            if (node.isPatternLeaf()) {
+                mismatches.add(new Mismatch(i, "native pattern is not a flat step"));
+                continue;
+            }
             ResolutionStep step = flatSteps.get(i);
             if (!node.recipeId().equals(step.recipeId())) {
                 mismatches.add(new Mismatch(i, "recipe " + node.recipeId() + " != " + step.recipeId()));

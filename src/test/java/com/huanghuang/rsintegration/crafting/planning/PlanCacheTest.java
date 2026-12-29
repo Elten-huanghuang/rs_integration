@@ -6,6 +6,24 @@ import com.huanghuang.rsintegration.crafting.planning.model.PatternBoundary;
 import net.minecraft.world.item.Items;
 
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
+import com.huanghuang.rsintegration.crafting.graph.CraftNode;
+import com.huanghuang.rsintegration.crafting.graph.NodeId;
+import com.huanghuang.rsintegration.crafting.graph.OutputPortId;
+import com.huanghuang.rsintegration.crafting.graph.MaterialSource;
+import com.huanghuang.rsintegration.crafting.graph.RootAllocation;
+import com.huanghuang.rsintegration.crafting.graph.RootDemand;
+import com.huanghuang.rsintegration.crafting.model.MaterialKey;
+import com.huanghuang.rsintegration.crafting.MaterialSourceSelection;
+import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnostic;
+import com.huanghuang.rsintegration.crafting.plan.PlanOutcome;
+import com.huanghuang.rsintegration.feature.pattern.model.PatternStamp;
+import com.huanghuang.rsintegration.feature.pattern.model.PatternLeaf;
+import com.huanghuang.rsintegration.feature.pattern.confirmationmodel.PatternInitialUse;
+import com.huanghuang.rsintegration.feature.pattern.confirmationmodel.PatternExecutionProof;
+import com.huanghuang.rsintegration.storage.StorageReference;
+import com.huanghuang.rsintegration.storage.StorageBackendId;
+import com.huanghuang.rsintegration.storage.disk.core.FrozenKey;
+import net.minecraft.world.item.crafting.Ingredient;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.PlanGraphView;
 import com.huanghuang.rsintegration.crafting.plan.RecipeChoice;
@@ -537,6 +555,66 @@ class PlanCacheTest extends BootstrapTest {
         assertTrue(cache.isPatternReadOnlyRequest(key.playerId(), 99));
         cache.discardPreview(key.playerId(), 99);
         assertTrue(cache.isPatternReadOnlyRequest(key.playerId(), 99));
+    }
+
+    @Test
+    void certifiedPatternHasSeparateExpiringOneTimeExplicitLease() {
+        var cache = new PlanCache(100, 8, 65536);
+        var key = key("pattern_certified");
+        var fixture = certified(key);
+        assertTrue(cache.putCertifiedPattern(key, fixture.plan(), fixture.snapshot(), fixture.graph(), fixture.proof(), 1));
+        assertNull(cache.peekForExecution(key));
+        assertFalse(cache.grantExecutionLease(key, 2));
+        cache.retainForRequest(key.playerId(), 11, fixture.snapshot(), 1, fixture.plan());
+        assertNull(cache.peekCertifiedPattern(UUID.randomUUID(), 11, 2));
+        var entry = cache.peekCertifiedPattern(key.playerId(), 11, 2);
+        assertNotNull(entry);
+        assertFalse(cache.consumeForRequest(key.playerId(), 11, entry));
+        assertTrue(cache.consumeCertifiedPattern(key.playerId(), 11, entry, 2));
+        assertFalse(cache.consumeCertifiedPattern(key.playerId(), 11, entry, 2));
+        assertTrue(cache.isPatternReadOnlyRequest(key.playerId(), 11));
+        assertNull(cache.peekCertifiedPattern(key.playerId(), 11, 2));
+    }
+
+    @Test
+    void expiredCertifiedPatternCannotBeConsumedEvenByOriginalPlayer() {
+        var cache = new PlanCache(10, 8, 65536);
+        var key = key("pattern_certified_expired");
+        var fixture = certified(key);
+        assertTrue(cache.putCertifiedPattern(key, fixture.plan(), fixture.snapshot(), fixture.graph(), fixture.proof(), 1));
+        cache.retainForRequest(key.playerId(), 12, fixture.snapshot(), 1, fixture.plan());
+        var entry = cache.peekCertifiedPattern(key.playerId(), 12, 2);
+        assertNotNull(entry);
+        assertNull(cache.peekCertifiedPattern(key.playerId(), 12, 12));
+        assertFalse(cache.consumeCertifiedPattern(key.playerId(), 12, entry, 12));
+        assertTrue(cache.isPatternReadOnlyRequest(key.playerId(), 12));
+    }
+
+    private record Certified(PlanResponse plan, PlanningSnapshot snapshot, CraftPlanGraph graph,
+                             PatternExecutionProof proof) {}
+
+    private static Certified certified(PlanCache.Key key) {
+        var stamp = new PatternStamp(new StorageReference(new StorageBackendId("refinedstorage"), "test"),
+                key.playerId(), PatternStamp.Mode.AUTHORIZED, 1, 1);
+        var snap = snapshot(key).withPatternStamp(stamp);
+        var output = new ItemStack(Items.SANDSTONE);
+        var target = PatternTarget.of(output);
+        var sand = FrozenKey.item(new ItemStack(Items.SAND));
+        var leaf = new PatternLeaf(stamp, target, 1, Map.of(sand, 4L), "a".repeat(64));
+        var node = CraftNode.nativePattern(new NodeId(0), leaf);
+        var root = new RootDemand(Ingredient.of(output), 1, 0, output,
+                List.of(new RootAllocation(new MaterialSource.ProducerOutput(new OutputPortId(node.id(), 0)),
+                        MaterialKey.of(output), 1)));
+        var graph = new CraftPlanGraph(CraftPlanGraph.CURRENT_VERSION, List.of(node), List.of(),
+                List.of(root), List.of(), List.of(node.id()), key.recipeRevision());
+        var plan = new PlanResponse(true, "", output, List.of(), Map.of(), List.of(),
+                key.recipeId().toString(), List.of(), 1, PlanOutcome.READY,
+                List.of(IntegrationDiagnostic.patternPending("minecraft:sandstone", 1, false)));
+        var initial = new PatternInitialUse(stamp, new MaterialSourceSelection(false, true, false),
+                Map.of(), PatternInitialUse.Detail.NONE);
+        var proof = new PatternExecutionProof(stamp, target, 1, target, 1, initial,
+                Map.of(sand, 4L), Map.of());
+        return new Certified(plan, snap, graph, proof);
     }
 
     private static PlanningSnapshot snapshot(PlanCache.Key key) {

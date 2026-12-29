@@ -72,7 +72,14 @@ public record IntegrationDiagnostic(
     public static IntegrationDiagnostic patternPreviewGroup(int group, String target, long quantity,
                                                              String tagKind, String status, long elapsedNanos,
                                                              boolean externalVerified) {
-        return warning(IntegrationDiagnosticCode.UNSUPPORTED_RECIPE, PATTERN_CONTEXT, "native_group",
+        return patternPreviewGroup(group, target, quantity, tagKind, status, elapsedNanos, externalVerified, false);
+    }
+
+    public static IntegrationDiagnostic patternPreviewGroup(int group, String target, long quantity,
+                                                             String tagKind, String status, long elapsedNanos,
+                                                             boolean externalVerified, boolean certified) {
+        return warning(IntegrationDiagnosticCode.UNSUPPORTED_RECIPE, PATTERN_CONTEXT,
+                certified ? "native_group_certified" : "native_group",
                 Integer.toString(group), boundedPatternDisplay(target), Long.toString(quantity),
                 boundedPatternDisplay(tagKind), boundedPatternDisplay(status),
                 Long.toString(Math.max(0L, elapsedNanos) / 1_000_000L), externalVerified ? "verified" : "unknown");
@@ -92,8 +99,13 @@ public record IntegrationDiagnostic(
     }
 
     public static IntegrationDiagnostic patternPreviewStock(String status, String detail) {
+        return patternPreviewStock(status, detail, false);
+    }
+
+    public static IntegrationDiagnostic patternPreviewStock(String status, String detail, boolean certified) {
         return warning(IntegrationDiagnosticCode.UNSUPPORTED_RECIPE, PATTERN_CONTEXT,
-                "native_stock", boundedPatternDisplay(status), boundedPatternDisplay(detail));
+                certified ? "native_stock_certified" : "native_stock",
+                boundedPatternDisplay(status), boundedPatternDisplay(detail));
     }
 
     public static IntegrationDiagnostic patternPreviewConflict(int row, boolean fluid, String resource,
@@ -188,8 +200,10 @@ public record IntegrationDiagnostic(
             if (arguments.size() == 4 && "native_network".equals(arguments.get(1))) {
                 return Component.translatable("rsi.plan.native_preview.network", arguments.get(2), arguments.get(3));
             }
-            if (arguments.size() == 9 && "native_group".equals(arguments.get(1))) {
-                return Component.translatable("rsi.plan.native_preview.group", arguments.get(2),
+            if (arguments.size() == 9 && ("native_group".equals(arguments.get(1))
+                    || "native_group_certified".equals(arguments.get(1)))) {
+                return Component.translatable("native_group_certified".equals(arguments.get(1))
+                        ? "rsi.plan.native_preview.group_certified" : "rsi.plan.native_preview.group", arguments.get(2),
                         itemName(arguments.get(3)), arguments.get(4), patternTagKind(arguments.get(5)),
                         patternNativeStatus(arguments.get(6)), arguments.get(7),
                         Component.translatable("verified".equals(arguments.get(8))
@@ -205,6 +219,10 @@ public record IntegrationDiagnostic(
             }
             if (arguments.size() == 4 && "native_rows_omitted".equals(arguments.get(1))) {
                 return Component.translatable("rsi.plan.native_preview.rows_omitted", arguments.get(2), arguments.get(3));
+            }
+            if (arguments.size() == 4 && "native_stock_certified".equals(arguments.get(1))
+                    && "VERIFIED".equals(arguments.get(2))) {
+                return Component.translatable("rsi.plan.native_preview.stock_certified");
             }
             if (arguments.size() == 4 && "native_stock".equals(arguments.get(1))) {
                 var message = Component.translatable(switch (arguments.get(2)) {

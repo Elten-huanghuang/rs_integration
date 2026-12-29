@@ -135,11 +135,38 @@ public final class RSIntegrationMixinPlugin implements IMixinConfigPlugin {
             endsAny((t, m) -> allPresent(RS_NETWORK, t, "mezz.jei.api.gui.ingredient.IRecipeSlotView"),
                     ".refinedstorage.UnifiedGridIngredientTrackerMixin",
                     ".refinedstorage.GridRecipeTransferSmithingMixin"),
+            ends(".refinedstorage.OwnedPatternTaskMixin", (t, m) -> isClassPresent(RS_NETWORK)
+                    && hasField(t, "network", "Lcom/refinedmods/refinedstorage/api/network/INetwork;")
+                    && hasMethods(t, "writeToNbt", "update", "onCancelled", "onTrackedInsert")
+                    && exactlyOneCall(t, "onTrackedInsert", "(Lnet/minecraft/world/item/ItemStack;I)I",
+                            "com/refinedmods/refinedstorage/api/network/INetwork", "insertItem",
+                            "(Lnet/minecraft/world/item/ItemStack;ILcom/refinedmods/refinedstorage/api/util/Action;)Lnet/minecraft/world/item/ItemStack;")
+                    && exactlyOneCall(t, "onCancelled", "()V",
+                            "com/refinedmods/refinedstorage/api/network/INetwork", "insertItem",
+                            "(Lnet/minecraft/world/item/ItemStack;ILcom/refinedmods/refinedstorage/api/util/Action;)Lnet/minecraft/world/item/ItemStack;")
+                    && exactlyOneCall(t, "onCancelled", "()V",
+                            "com/refinedmods/refinedstorage/api/network/INetwork", "insertFluid",
+                            "(Lnet/minecraftforge/fluids/FluidStack;ILcom/refinedmods/refinedstorage/api/util/Action;)Lnet/minecraftforge/fluids/FluidStack;")),
+            ends(".refinedstorage.CraftingNodeRootWritebackMixin", (t, m) -> isClassPresent(RS_NETWORK)
+                    && exactlyOneCall(t, "update",
+                            "(Lcom/refinedmods/refinedstorage/api/network/INetwork;ILcom/refinedmods/refinedstorage/apiimpl/autocrafting/task/v6/node/NodeList;Lcom/refinedmods/refinedstorage/api/storage/disk/IStorageDisk;Lcom/refinedmods/refinedstorage/api/storage/disk/IStorageDisk;Lcom/refinedmods/refinedstorage/apiimpl/autocrafting/task/v6/node/NodeListener;)V",
+                            "com/refinedmods/refinedstorage/api/network/INetwork", "insertItem",
+                            "(Lnet/minecraft/world/item/ItemStack;ILcom/refinedmods/refinedstorage/api/util/Action;)Lnet/minecraft/world/item/ItemStack;")),
+            ends(".refinedstorage.PatternCraftingManagerMixin", (t, m) -> isClassPresent(RS_NETWORK)
+                    && hasField(t, "network", "Lcom/refinedmods/refinedstorage/api/network/INetwork;")
+                    && exactlyOneCall(t, "updateTasks", "()Z",
+                            "com/refinedmods/refinedstorage/api/autocrafting/task/ICraftingTask", "update", "()Z")
+                    && exactlyOneCall(t, "processTasksToCancel", "()V",
+                            "java/util/Map", "containsKey", "(Ljava/lang/Object;)Z")
+                    && exactlyOneCall(t, "processTasksToCancel", "()V",
+                            "java/util/Map", "remove", "(Ljava/lang/Object;)Ljava/lang/Object;")),
             ends(".refinedstorage.accessor.PatternTaskAccessor", (t, m) -> isClassPresent(RS_NETWORK)
                     && hasField(t, "network", "Lcom/refinedmods/refinedstorage/api/network/INetwork;")
                     && hasField(t, "nodes", "Lcom/refinedmods/refinedstorage/apiimpl/autocrafting/task/v6/node/NodeList;")
                     && hasField(t, "toExtractInitial", "Lcom/refinedmods/refinedstorage/api/util/IStackList;")
-                    && hasField(t, "toExtractInitialFluids", "Lcom/refinedmods/refinedstorage/api/util/IStackList;")),
+                    && hasField(t, "toExtractInitialFluids", "Lcom/refinedmods/refinedstorage/api/util/IStackList;")
+                    && hasField(t, "internalStorage", "Lcom/refinedmods/refinedstorage/api/storage/disk/IStorageDisk;")
+                    && hasField(t, "internalFluidStorage", "Lcom/refinedmods/refinedstorage/api/storage/disk/IStorageDisk;")),
             ends(".refinedstorage.accessor.PatternNodeRequirementsAccessor", (t, m) -> isClassPresent(RS_NETWORK)
                     && hasField(t, "itemRequirements", "Ljava/util/Map;")
                     && hasField(t, "fluidRequirements", "Ljava/util/Map;")
@@ -485,6 +512,20 @@ public final class RSIntegrationMixinPlugin implements IMixinConfigPlugin {
                                 && call.desc.equals("(Lnet/minecraft/world/entity/Entity;)Z")) count++;
                     }
                     return expected < 0 ? count > 0 : count == expected;
+                }));
+    }
+
+    private static boolean exactlyOneCall(String className, String method, String desc,
+                                          String owner, String name, String callDesc) {
+        return readClass(className, 0, node -> node.methods.stream()
+                .filter(candidate -> candidate.name.equals(method) && candidate.desc.equals(desc))
+                .anyMatch(candidate -> {
+                    int count = 0;
+                    for (var insn : candidate.instructions) {
+                        if (insn instanceof MethodInsnNode call && call.owner.equals(owner)
+                                && call.name.equals(name) && call.desc.equals(callDesc)) count++;
+                    }
+                    return count == 1;
                 }));
     }
 

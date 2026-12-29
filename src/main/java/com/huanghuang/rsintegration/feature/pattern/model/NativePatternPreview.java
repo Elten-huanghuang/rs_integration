@@ -10,7 +10,7 @@ import java.util.Objects;
 /** 原生计算报告的不可变投影；既不是执行凭据，也不是对原生内部整数算术的证明。 */
 public record NativePatternPreview(Status status, List<Row> rows, int omittedRows,
                                    Map<FrozenKey, Long> external, boolean externalVerified,
-                                   long calculationNanos) {
+                                   long calculationNanos, String planFingerprint) {
     public enum Status {
         OK, MISSING, NO_PATTERN, TOO_COMPLEX, RECURSIVE, UNSUPPORTED, STALE, UNSAFE_QUANTITY, FAILED
     }
@@ -25,8 +25,18 @@ public record NativePatternPreview(Status status, List<Row> rows, int omittedRow
         }
     }
 
+    public NativePatternPreview(Status status, List<Row> rows, int omittedRows,
+                                Map<FrozenKey, Long> external, boolean externalVerified, long calculationNanos) {
+        this(status, rows, omittedRows, external, externalVerified, calculationNanos, "");
+    }
+
     public NativePatternPreview {
         Objects.requireNonNull(status, "status");
+        Objects.requireNonNull(planFingerprint, "planFingerprint");
+        if (!externalVerified || status != Status.OK) planFingerprint = "";
+        if (!planFingerprint.isEmpty() && !planFingerprint.matches("[0-9a-f]{64}")) {
+            throw new IllegalArgumentException("原生计划指纹非法");
+        }
         if (omittedRows < 0 || calculationNanos < 0) throw new IllegalArgumentException("原生预览计数非法");
         rows = List.copyOf(rows);
         external = externalVerified && status == Status.OK ? Map.copyOf(external) : Map.of();

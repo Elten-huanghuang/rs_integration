@@ -160,7 +160,11 @@ public final class CraftPlanValidator {
 
             scan(outputs.values()::iterator, output -> {
                 long consumed = consumedByOutput.getOrDefault(output.id(), 0L);
-                if (consumed > output.quantity()) {
+                var producer = nodes.get(output.id().nodeId());
+            if (producer != null && producer.isPatternLeaf() && consumed != output.quantity()) {
+                errors.add("native pattern output allocation mismatch " + output.id());
+            }
+            if (consumed > output.quantity()) {
                     errors.add("output overallocated " + output.id() + " capacity="
                             + output.quantity() + " allocated=" + consumed);
                 }

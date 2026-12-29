@@ -4,6 +4,7 @@ import com.huanghuang.rsintegration.mixin.refinedstorage.accessor.PatternTaskAcc
 import com.huanghuang.rsintegration.mixin.refinedstorage.accessor.PatternNodeRequirementsAccessor;
 import com.huanghuang.rsintegration.mixin.refinedstorage.accessor.PatternRecipeAccessor;
 import com.huanghuang.rsintegration.storage.disk.core.FrozenKey;
+import com.huanghuang.rsintegration.storage.StorageIdentityBytes;
 import com.refinedmods.refinedstorage.api.autocrafting.ICraftingPattern;
 import com.refinedmods.refinedstorage.api.util.IStackList;
 import com.refinedmods.refinedstorage.apiimpl.autocrafting.CraftingPattern;
@@ -11,6 +12,8 @@ import com.refinedmods.refinedstorage.apiimpl.autocrafting.task.v6.CraftingTaskF
 import com.refinedmods.refinedstorage.apiimpl.autocrafting.task.v6.node.CraftingNode;
 import com.refinedmods.refinedstorage.apiimpl.autocrafting.task.v6.node.ProcessingNode;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.StringTag;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.ShapedRecipe;
@@ -18,6 +21,10 @@ import net.minecraft.world.item.crafting.ShapelessRecipe;
 import net.minecraftforge.common.capabilities.CapabilityDispatcher;
 import net.minecraftforge.fluids.FluidStack;
 
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+import javax.annotation.Nullable;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -41,50 +48,52 @@ final class NativePatternQuantityProof {
 
     private record Batch(Set<FrozenKey> consumed, Set<FrozenKey> produced) {}
 
-    static boolean verify(PatternTaskAccessor access, ItemStack requested, int amount,
+    @Nullable
+    static String fingerprint(PatternTaskAccessor access, ItemStack requested, int amount,
                           Map<FrozenKey, Long> external) {
         try {
             var nodeList = access.rsi$getNodes();
-            if (nodeList == null) return false;
+            if (nodeList == null) return null;
             var nodes = nodeList.all();
-            if (nodes.isEmpty() || nodes.size() > MAX_NODES) return false;
+            if (nodes.isEmpty() || nodes.size() > MAX_NODES) return null;
             var network = access.rsi$getPatternNetwork();
-            if (network == null || network.getLevel() == null) return false;
+            if (network == null || network.getLevel() == null) return null;
 
             var budget = new Budget();
             FrozenKey target = itemKey(requested, budget);
             var consumed = new HashMap<FrozenKey, Long>();
             var produced = new HashMap<FrozenKey, Long>();
             var batches = new ArrayList<Batch>(nodes.size());
+            var signatures = new ArrayList<String>(nodes.size());
             Set<FrozenKey> rootOutputs = null;
             long steps = 0;
             for (var node : nodes) {
                 var pattern = node.getPattern();
                 long crafts = node.getQuantity();
                 if (crafts <= 0 || crafts >= Integer.MAX_VALUE || pattern.getClass() != CraftingPattern.class
-                        || !CraftingTaskFactory.ID.equals(pattern.getCraftingTaskFactoryId())) return false;
+                        || !CraftingTaskFactory.ID.equals(pattern.getCraftingTaskFactoryId())) return null;
                 steps = Math.addExact(steps, crafts);
                 positiveNative(steps);
-                if (!(node.getRequirements() instanceof PatternNodeRequirementsAccessor requirements)) return false;
+                if (!(node.getRequirements() instanceof PatternNodeRequirementsAccessor requirements)) return null;
                 var actualInputs = new HashMap<FrozenKey, Long>();
                 if (!actual(requirements.rsi$getItemRequirements(), requirements.rsi$getItemsNeededPerCraft(),
                         crafts, raw -> itemKey(raw, budget), ItemStack::getCount, actualInputs)
                         || !actual(requirements.rsi$getFluidRequirements(), requirements.rsi$getFluidsNeededPerCraft(),
-                        crafts, raw -> fluidKey(raw, budget), FluidStack::getAmount, actualInputs)) return false;
+                        crafts, raw -> fluidKey(raw, budget), FluidStack::getAmount, actualInputs)) return null;
                 var declaredInputs = new HashMap<FrozenKey, Long>();
                 if (!declaredInputs(pattern.getInputs(), crafts, ItemStack::isEmpty,
                         raw -> itemKey(raw, budget), ItemStack::getCount, declaredInputs)
                         || !declaredInputs(pattern.getFluidInputs(), crafts, FluidStack::isEmpty,
                         raw -> fluidKey(raw, budget), FluidStack::getAmount, declaredInputs)
-                        || !declaredInputs.equals(actualInputs)) return false;
+                        || !declaredInputs.equals(actualInputs)) return null;
 
                 if (pattern.isProcessing()) {
-                    if (node.getClass() != ProcessingNode.class) return false;
+                    if (node.getClass() != ProcessingNode.class) return null;
                 } else {
                     // 普通合成只证明实际原生选定的标准静态工作台配方；动态合成、副产物返还另行验证。
                     if (node.getClass() != CraftingNode.class || !(pattern instanceof PatternRecipeAccessor recipeAccess)
                             || !staticCraftingOutput(recipeAccess, pattern, network.getLevel().registryAccess(), budget)) {
-                        return false;
+                        return null;
                     }
                 }
                 var outputs = new HashMap<FrozenKey, Long>();
@@ -92,38 +101,89 @@ final class NativePatternQuantityProof {
                         raw -> itemKey(raw, budget), ItemStack::getCount, outputs);
                 output(pattern.getFluidOutputs(), crafts, FluidStack::isEmpty,
                         raw -> fluidKey(raw, budget), FluidStack::getAmount, outputs);
-                if (outputs.isEmpty()) return false;
+                if (outputs.isEmpty()) return null;
 
                 if (node.isRoot()) {
-                    if (rootOutputs != null) return false;
+                    if (rootOutputs != null) return null;
                     long rootTotal = outputs.getOrDefault(target, 0L);
                     long perCraft = rootTotal / crafts;
                     if (rootTotal < amount || perCraft <= 0 || rootTotal % crafts != 0
-                            || ((amount - 1L) / perCraft + 1) != crafts) return false;
+                            || ((amount - 1L) / perCraft + 1) != crafts) return null;
                     rootOutputs = Set.copyOf(outputs.keySet());
                 }
                 actualInputs.forEach((key, value) -> merge(consumed, key, value));
                 outputs.forEach((key, value) -> merge(produced, key, value));
                 batches.add(new Batch(Set.copyOf(actualInputs.keySet()), Set.copyOf(outputs.keySet())));
+                signatures.add(nodeFingerprint(pattern, node.isRoot(), crafts, actualInputs, outputs, budget));
             }
-            if (rootOutputs == null) return false;
+            if (rootOutputs == null) return null;
             // 根产物原生实际写回公共网：不得再假定它是本原生任务内部的供料。
-            for (FrozenKey root : rootOutputs) if (consumed.containsKey(root)) return false;
+            for (FrozenKey root : rootOutputs) if (consumed.containsKey(root)) return null;
             for (var entry : external.entrySet()) {
-                if (entry.getValue() <= 0 || entry.getValue() > consumed.getOrDefault(entry.getKey(), 0L)) return false;
+                if (entry.getValue() <= 0 || entry.getValue() > consumed.getOrDefault(entry.getKey(), 0L)) return null;
             }
             // 精确键总供料必须满足实际全树消耗，不允许任何原生中间累计触达饱和值。
             var supply = new HashMap<>(produced);
             external.forEach((key, value) -> merge(supply, key, value));
             for (var entry : consumed.entrySet()) {
-                if (supply.getOrDefault(entry.getKey(), 0L) < entry.getValue()) return false;
+                if (supply.getOrDefault(entry.getKey(), 0L) < entry.getValue()) return null;
             }
-            return acyclicSupplyCertificate(batches);
+            if (!acyclicSupplyCertificate(batches)) return null;
+            signatures.sort(String::compareTo);
+            ListTag actual = new ListTag();
+            for (String signature : signatures) actual.add(StringTag.valueOf(signature));
+            CompoundTag identity = new CompoundTag();
+            identity.putString("Target", budget.identity(target));
+            identity.putInt("Amount", amount);
+            identity.put("Nodes", actual);
+            identity.put("External", counts(external, budget));
+            return hash(identity);
         } catch (RuntimeException | LinkageError unverified) {
-            return false;
+            return null;
         }
     }
 
+    private static String nodeFingerprint(ICraftingPattern pattern, boolean root, long crafts,
+                                          Map<FrozenKey, Long> actual, Map<FrozenKey, Long> outputs, Budget budget) {
+        var container = pattern.getContainer();
+        ItemStack encoded = pattern.getStack();
+        if (container == null || container.getPosition() == null || encoded.isEmpty()
+                || !encoded.areCapsCompatible((CapabilityDispatcher) null)) {
+            throw new IllegalArgumentException("原生样板载体身份不可复验");
+        }
+        budget.use(encoded.getTag());
+        var content = encoded.copyWithCount(1).save(new CompoundTag());
+        CompoundTag identity = new CompoundTag();
+        identity.put("Pattern", content);
+        identity.putLong("Container", container.getPosition().asLong());
+        identity.putBoolean("Root", root);
+        identity.putLong("Crafts", crafts);
+        identity.put("Consumed", counts(actual, budget));
+        identity.put("Produced", counts(outputs, budget));
+        if (!pattern.isProcessing()) {
+            var recipe = ((PatternRecipeAccessor) pattern).rsi$getRecipe();
+            identity.putString("Recipe", recipe.getId().toString());
+        }
+        return hash(identity);
+    }
+
+    private static CompoundTag counts(Map<FrozenKey, Long> entries, Budget budget) {
+        CompoundTag identity = new CompoundTag();
+        for (var entry : entries.entrySet()) {
+            String key = budget.identity(entry.getKey());
+            if (identity.contains(key)) throw new IllegalArgumentException("原生证明身份冲突");
+            identity.putLong(key, entry.getValue());
+        }
+        return identity;
+    }
+
+    private static String hash(CompoundTag identity) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(StorageIdentityBytes.exact(identity)));
+        } catch (NoSuchAlgorithmException failure) {
+            throw new IllegalStateException("缺少SHA-256", failure);
+        }
+    }
     private static boolean staticCraftingOutput(PatternRecipeAccessor access, ICraftingPattern pattern,
                                                  RegistryAccess registries, Budget budget) {
         var recipe = access.rsi$getRecipe();
@@ -205,18 +265,37 @@ final class NativePatternQuantityProof {
             throw new IllegalArgumentException("原生物品能力身份不确定");
         }
         budget.use(stack.getTag());
-        return FrozenKey.queryItem(stack);
+        FrozenKey key = FrozenKey.queryItem(stack);
+        budget.remember(key, stack.getTag());
+        return key;
     }
 
     private static FrozenKey fluidKey(FluidStack stack, Budget budget) {
         if (stack.isEmpty()) throw new IllegalArgumentException("空流体");
         budget.use(stack.getTag());
-        return FrozenKey.queryFluid(stack);
+        FrozenKey key = FrozenKey.queryFluid(stack);
+        budget.remember(key, stack.getTag());
+        return key;
     }
 
     private static final class Budget {
         private int references;
         private long bytes;
+        private final Map<FrozenKey, String> identities = new HashMap<>();
+        void remember(FrozenKey key, CompoundTag tag) {
+            identities.computeIfAbsent(key, ignored -> {
+                CompoundTag identity = new CompoundTag();
+                identity.putString("Kind", key.kind().name());
+                identity.putString("Resource", key.resourceId().toString());
+                if (tag != null) identity.put("RawTag", tag);
+                return hash(identity);
+            });
+        }
+        String identity(FrozenKey key) {
+            String known = identities.get(key);
+            if (known == null) throw new IllegalArgumentException("原生证书身份未登记");
+            return known;
+        }
         void use(CompoundTag tag) {
             if (++references > MAX_RESOURCE_REFERENCES) throw new IllegalArgumentException("原生证明资源过多");
             if (tag != null) bytes = Math.addExact(bytes, tag.sizeInBytes());

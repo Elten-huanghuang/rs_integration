@@ -965,6 +965,8 @@ public final class CraftPlanningApplicationService {
             return;
         }
         PlanCache.Entry cached = CraftPlanningRuntime.planCache().get(cacheKey, System.nanoTime());
+        // 样板凭据仅能按原预览代次确认，不能经普通缓存复制剥离证书。
+        if (cached != null && cached.hasPendingPatterns()) cached = null;
         // 失败的预览只供展示或提供路线提示，重新请求时必须从新库存再求解。
         boolean freshPreview = requiresFreshPreview(previewModType, cached == null ? null : cached.plan());
         if (freshPreview) {
@@ -1047,7 +1049,9 @@ public final class CraftPlanningApplicationService {
                         submitPatternPreview(player, cacheKey, snapshot,
                                 PatternPendingPreview.root(recipeId, targetOutput, repeatCount, dim, pos,
                                         baseItem, clickedOutput, planStorageReference, boundary),
-                                grouping, patternRoot, maxCraftableProbe, sink);
+                                grouping, patternRoot,
+                                PatternPreviewGraph.root(player, snapshot, grouping, patternRoot, maxCraftableProbe),
+                                maxCraftableProbe, sink);
                         return;
                     }
                 }
@@ -1177,10 +1181,16 @@ public final class CraftPlanningApplicationService {
 
         if (precomputedPlan != null && precomputedPlan.hasPendingPatterns()) {
             var grouping = PatternDemandGroups.collect(planningSnapshot.patternStamp(), precomputedPlan);
+            CraftPlanGraph candidate = dynamicTarget == null && !slotTarget && !frozenRoot
+                    && (recipeModType == null || recipeModType == ModType.GENERIC)
+                    && materialLocks.isEmpty() && !missingBinding
+                    ? PatternPreviewGraph.terminal(player, planningSnapshot, grouping, precomputedPlan,
+                            recipe, recipeSpecs, targetOutput, repeatCount, maxCraftableProbe)
+                    : null;
             submitPatternPreview(player, cacheKey, planningSnapshot,
                     PatternPendingPreview.result(recipeId, targetOutput, repeatCount, dim, pos,
                             baseItem, clickedOutput, planStorageReference, grouping),
-                    grouping, precomputedPlan, maxCraftableProbe, sink);
+                    grouping, precomputedPlan, candidate, maxCraftableProbe, sink);
             return;
         }
 
@@ -2343,7 +2353,8 @@ public final class CraftPlanningApplicationService {
 
     private static void submitPatternPreview(ServerPlayer player, PlanCache.Key key, PlanningSnapshot snapshot,
                                              PlanResponse base, PatternDemandGroups.Grouping grouping,
-                                             @Nullable PureRecipePlanner.Result materialPlan, boolean maximumProbe,
+                                             @Nullable PureRecipePlanner.Result materialPlan, @Nullable CraftPlanGraph candidate,
+                                             boolean maximumProbe,
                                              CraftPlanResultDispatcher.Sink sink) {
         var summary = patternSummary(snapshot);
         // 数量二分不得在每个探针计算原生计划；没有请求代次亦无法安全取消或发布异步结果。
@@ -2353,12 +2364,14 @@ public final class CraftPlanningApplicationService {
         }
         // 调度器同步提取本次普通实物账与精确目标，回调只持有瘦化快照和只读响应。
         PatternPreviewRuntime.submit(CraftPlanningRuntime::planRequests, CraftPlanningRuntime.planCache(),
-                CraftPlanningRuntime.typedPreviewRequests(), player, snapshot, grouping, materialPlan, base, completed -> {
+                CraftPlanningRuntime.typedPreviewRequests(), player, snapshot, grouping, materialPlan, base, candidate, completed -> {
             if (!isSnapshotActive(player, summary, summary.requestGeneration())) {
                 sink.error(PlanOutcome.STALE, IntegrationDiagnostic.error(IntegrationDiagnosticCode.STALE_PLAN));
                 return;
             }
-            publishPatternPreview(key, summary, PatternPendingPreview.withNativeResults(base, completed), sink);
+            if (!PatternPreviewGraph.publish(player, key, summary, base, candidate, completed, sink)) {
+                publishPatternPreview(key, summary, PatternPendingPreview.withNativeResults(base, completed), sink);
+            }
         }, failure -> {
             if (!isSnapshotActive(player, summary, summary.requestGeneration())
                     || failure.code() == IntegrationDiagnosticCode.STALE_PLAN) {

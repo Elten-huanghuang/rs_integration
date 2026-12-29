@@ -8,6 +8,7 @@ import com.huanghuang.rsintegration.feature.pattern.PatternPreviewBatch;
 import com.huanghuang.rsintegration.feature.pattern.model.NativePatternPreview;
 import com.huanghuang.rsintegration.feature.pattern.model.PatternTarget;
 import com.huanghuang.rsintegration.feature.pattern.model.PatternStamp;
+import com.huanghuang.rsintegration.feature.pattern.confirmationmodel.PatternInitialUse.Detail;
 import com.huanghuang.rsintegration.storage.StorageBackendId;
 import com.huanghuang.rsintegration.storage.StorageReference;
 import com.huanghuang.rsintegration.storage.disk.core.FrozenKey;
@@ -89,7 +90,7 @@ class PlanResponsePacketBoundsTest extends BootstrapTest {
         var second = new NativePatternPreview(NativePatternPreview.Status.MISSING, List.of(fluid),
                 0, Map.of(), false, 2_000_000L);
         var stock = new PatternBatchStock.Check(PatternBatchStock.Status.UNKNOWN, Map.of(), Map.of(), Map.of(),
-                PatternBatchStock.Detail.INCOMPLETE_PREVIEW);
+                Detail.INCOMPLETE_PREVIEW);
         var batch = new PatternPreviewBatch(List.of(new PatternPreviewBatch.Entry(absent, 15L, first),
                 new PatternPreviewBatch.Entry(empty, 2L, second)), stock, true);
         var plan = PatternPendingPreview.withNativeResults(base, batch);
@@ -135,7 +136,7 @@ class PlanResponsePacketBoundsTest extends BootstrapTest {
         var copper = FrozenKey.item(new ItemStack(Items.COPPER_INGOT));
         long deficit = 5_000_000_000L;
         var stock = new PatternBatchStock.Check(PatternBatchStock.Status.CONFLICT, Map.of(copper, deficit + 7L),
-                Map.of(), Map.of(copper, deficit), PatternBatchStock.Detail.SHORTAGE);
+                Map.of(), Map.of(copper, deficit), Detail.SHORTAGE);
         var preview = new NativePatternPreview(NativePatternPreview.Status.OK, Collections.nCopies(32, row),
                 5, Map.of(copper, deficit + 7L), true, 0L);
         var batch = new PatternPreviewBatch(List.of(new PatternPreviewBatch.Entry(target, 1L, preview),

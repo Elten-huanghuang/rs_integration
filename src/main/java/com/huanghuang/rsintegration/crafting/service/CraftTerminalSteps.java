@@ -341,6 +341,18 @@ public final class CraftTerminalSteps {
     public static CraftPlanGraph composeEquivalentTerminalGraph(
             CraftPlanGraph inputGraph, ResolutionStep terminalStep, ItemStack output,
             Level level) {
+        return composeEquivalentTerminalGraph(inputGraph, terminalStep, output, level, false);
+    }
+
+    /** 向已冻结原生依赖图追加真实普通工作台终端，仅校验普通步骤的等价性，委托仍由 DAG 管理。 */
+    public static CraftPlanGraph composePatternTerminal(
+            CraftPlanGraph inputGraph, ResolutionStep terminalStep, ItemStack output, Level level) {
+        return composeEquivalentTerminalGraph(inputGraph, terminalStep, output, level, true);
+    }
+
+    private static CraftPlanGraph composeEquivalentTerminalGraph(
+            CraftPlanGraph inputGraph, ResolutionStep terminalStep, ItemStack output,
+            Level level, boolean patternAware) {
         Recipe<?> recipe = resolveTerminalRecipe(level, terminalStep.recipeId());
         TerminalMode terminalMode = recipe == null ? null : mode(recipe, output);
         boolean preparationOnly = ModIds.ID_SUMMONING_RITUALS.equals(terminalStep.modType().id())
@@ -369,7 +381,7 @@ public final class CraftTerminalSteps {
                 ? TerminalGraphComposer.composePreparation(inputGraph, terminalStep)
                 : TerminalGraphComposer.compose(inputGraph, terminalStep, terminalOutputs);
         List<ResolutionStep> expectedFlat = new ArrayList<>(
-                ExecutionEquivalence.projectFlatSteps(inputGraph));
+                patternAware ? ExecutionEquivalence.projectOrdinarySteps(inputGraph) : ExecutionEquivalence.projectFlatSteps(inputGraph));
         if (feedback != null) {
             for (ResolutionStep stage : feedback.stages()) {
                 expectedFlat.add(expectedTerminalStep(stage, feedback.outputs()));
@@ -378,7 +390,7 @@ public final class CraftTerminalSteps {
             expectedFlat.add(preparationOnly ? terminalStep : expectedTerminalStep(terminalStep, terminalOutputs));
         }
         ExecutionEquivalence.Report equivalence =
-                ExecutionEquivalence.compare(completeGraph, expectedFlat);
+                patternAware ? ExecutionEquivalence.compareOrdinarySteps(completeGraph, expectedFlat) : ExecutionEquivalence.compare(completeGraph, expectedFlat);
         if (!equivalence.equivalent()) {
             throw new IllegalArgumentException(
                     "终端执行图与步骤不一致：" + equivalence.mismatches());

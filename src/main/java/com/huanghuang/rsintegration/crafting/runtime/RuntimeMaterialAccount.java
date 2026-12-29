@@ -54,6 +54,12 @@ public final class RuntimeMaterialAccount implements MaterialAccountView {
     private final MinecraftServer server;
     private final CraftStorageEndpoint endpoint;
     private MaterialSourceSelection materialSources = MaterialSourceSelection.current();
+    @Nullable private PatternChainExecution patternNetworkRecovery;
+
+    void setPatternNetworkRecovery(PatternChainExecution recovery) {
+        if (acquiring || !acquisitions.isEmpty()) throw new IllegalStateException("网络限定退款必须先于取料");
+        patternNetworkRecovery = recovery;
+    }
     private final Map<MaterialKey, Long> heldItems = new LinkedHashMap<>();
     private final Map<TaskFluidKey, Long> heldFluids = new LinkedHashMap<>();
     private final List<ExtractionLedger> acquisitions = new ArrayList<>();
@@ -243,6 +249,7 @@ public final class RuntimeMaterialAccount implements MaterialAccountView {
         }
         try {
             acquisition.setStorageEndpoint(endpoint);
+            if (patternNetworkRecovery != null) acquisition.setOwnedNetworkRefund(patternNetworkRecovery::returnOwned);
             acquisition.useRegisteredSources(player, endpoint, missingTypes, craftId, plan);
             if (!InitialMaterialPlan.reserveBatch(acquisition, player, quote, missing, reusable, sourceShares)) {
                 admissionFailure = acquisition.reservationFailure();
@@ -259,6 +266,13 @@ public final class RuntimeMaterialAccount implements MaterialAccountView {
             List<ItemStack> fragments = acquisition.committedFragments();
             Map<MaterialKey, Long> received = new LinkedHashMap<>();
             for (ItemStack stack : fragments) {
+                if (patternNetworkRecovery != null && !patternNetworkRecovery.acceptedOrdinary(stack)) {
+                    // 已实际取得但无法证明精确原网身份；只退真实分片，不自动改用其他来源。
+                    acquisition.refundCommittedToEndpoint(endpoint, player);
+                    admissionFailure = Component.translatable("rsi.async.abort.material_transfer_unknown");
+                    if (acquisition.hasUncertainTransfers()) freeze(acquisition, "原生委托普通初料身份核验失败");
+                    return false;
+                }
                 received.merge(MaterialKey.of(stack), (long) stack.getCount(), Math::addExact);
             }
             if (!received.equals(missing)) {
@@ -307,6 +321,14 @@ public final class RuntimeMaterialAccount implements MaterialAccountView {
     private void recordUnknown(UUID transferId, ResourceType type, @Nullable ItemStack item,
                                @Nullable FluidStack fluid, long amount, String reason) {
         try {
+            if (patternNetworkRecovery != null) {
+                ItemStack evidence = item;
+                if (type == ResourceType.FLUID && fluid != null && !fluid.isEmpty()) {
+                    evidence = FluidTokenItem.token(fluid);
+                }
+                patternNetworkRecovery.recordUnknown(evidence, amount, reason);
+                return;
+            }
             MaterialTransferAuditLedger ledger = MaterialTransferAuditLedger.get(server);
             long now = server.overworld().getGameTime();
             ResourceLocation resourceId = null;
@@ -486,6 +508,11 @@ public final class RuntimeMaterialAccount implements MaterialAccountView {
             while (remaining > 0) {
                 int amount = (int) Math.min(Integer.MAX_VALUE, remaining);
                 ItemStack stack = entry.getKey().toStack(amount);
+                if (patternNetworkRecovery != null) {
+                    patternNetworkRecovery.returnOwned(stack);
+                    remaining -= amount;
+                    continue;
+                }
                 if (endpoint != null && online != null) {
                     try {
                         StorageOperationResult receipt = CraftStorageEndpoint.insertInternal(endpoint, online, stack.copy(), false);
@@ -517,6 +544,13 @@ public final class RuntimeMaterialAccount implements MaterialAccountView {
             while (remaining > 0L) {
                 int amount = (int) Math.min(Integer.MAX_VALUE, remaining);
                 FluidStack stack = entry.getKey().toStack(amount);
+                if (patternNetworkRecovery != null) {
+                    ItemStack token = FluidTokenItem.token(stack);
+                    if (!token.isEmpty()) patternNetworkRecovery.escrowOwned(token);
+                    else patternNetworkRecovery.recordUnknown(ItemStack.EMPTY, amount, "无法封存非预期流体余料");
+                    remaining -= amount;
+                    continue;
+                }
                 if (endpoint != null && online != null && !stack.isEmpty()) {
                     try {
                         StorageFluidOperationResult receipt = CraftStorageEndpoint.insertFluidInternal(endpoint, online, stack.copy(), false);

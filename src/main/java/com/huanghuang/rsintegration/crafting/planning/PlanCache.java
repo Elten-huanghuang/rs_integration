@@ -8,6 +8,8 @@ import com.huanghuang.rsintegration.config.CraftingPreviewPolicy;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
+import com.huanghuang.rsintegration.crafting.graph.PatternGraphBudget;
+import com.huanghuang.rsintegration.feature.pattern.confirmationmodel.PatternExecutionProof;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import net.minecraft.resources.ResourceLocation;
 
@@ -110,6 +112,56 @@ public final class PlanCache {
         prune(now);
     }
 
+    /** 只在认证图、证据和公开预览一起保存成功时授予显式确认资格。普通执行租约永不含原生叶。 */
+    public boolean putCertifiedPattern(Key key, PlanResponse plan, PlanningSnapshot snapshot,
+                                       CraftPlanGraph graph, PatternExecutionProof proof, long now) {
+        if (!plan.canConfirmExecution() || !isPatternPresentation(plan)
+                || !proof.stamp().equals(snapshot.patternStamp()) || !PatternGraphBudget.supports(graph)
+                || !key.playerId().equals(snapshot.playerId()) || !key.recipeId().equals(snapshot.recipeId())
+                || !snapshot.playerId().equals(proof.stamp().player())
+                || graph.planningRevision() != snapshot.recipeRevision()) return false;
+        int leaves = 0;
+        for (var node : graph.nodes()) {
+            var leaf = node.patternLeaf();
+            if (leaf == null) continue;
+            if (++leaves != 1 || !leaf.certified() || !leaf.stamp().equals(proof.stamp())) return false;
+        }
+        if (leaves != 1) return false;
+        Entry entry = new Entry(plan, snapshot, null, graph, false, now, proof);
+        if (entryWeight(entry) > maxNodes.getAsInt()) return false;
+        entries.put(key, entry);
+        executionLeases.remove(key.playerId());
+        prune(now);
+        return entries.get(key) == entry;
+    }
+
+    /** 专属显式确认，过期或已消费后不得借普通执行租约重派。 */
+    @Nullable
+    public Entry peekCertifiedPattern(UUID playerId, long requestId, long now) {
+        var key = new PreviewKey(playerId, requestId);
+        var lease = requestLeases.get(key);
+        if (lease == null || lease.entry().patternProof() == null) return null;
+        Entry entry = lease.entry();
+        if (now - entry.createdNanos() >= ttlNanos.getAsLong()
+                || !CraftPlanningRevision.isCurrent(entry.snapshot().recipeRevision())) {
+            discardPreview(playerId, requestId);
+            return null;
+        }
+        return entry;
+    }
+
+    public boolean consumeCertifiedPattern(UUID playerId, long requestId, Entry expected, long now) {
+        if (expected == null || expected.patternProof() == null
+                || peekCertifiedPattern(playerId, requestId, now) != expected) return false;
+        var key = new PreviewKey(playerId, requestId);
+        var lease = requestLeases.get(key);
+        if (lease == null || lease.entry() != expected || !requestLeases.remove(key, lease)) return false;
+        rememberPatternRequest(playerId, requestId, lease.generation());
+        latestPublished.remove(playerId, key);
+        entries.entrySet().removeIf(entry -> entry.getValue() == expected);
+        return true;
+    }
+
     /**
      * Consumes the plan currently displayed by this player, independently of
      * the short preview deduplication TTL. The caller must still revalidate the
@@ -144,7 +196,7 @@ public final class PlanCache {
     public Entry findForReplan(Key expected) {
         Key identity = expected.withoutPreferences();
         return requestLeases.values().stream()
-                .filter(lease -> lease.key().equals(identity)
+                .filter(lease -> !lease.entry().hasPendingPatterns() && lease.key().equals(identity)
                         && lease.entry().snapshot().preferences().equals(expected.preferences()))
                 .map(ExecutionLease::entry)
                 .max(Comparator.comparingLong(Entry::createdNanos)).orElse(null);
@@ -158,7 +210,7 @@ public final class PlanCache {
     public void retainForRequest(UUID playerId, long requestId, PlanningSnapshot snapshot, long generation,
                                  PlanResponse displayed) {
         // 即使摘要超过缓存预算已经被淘汰，实际发布过的只读 ID 也应拒绝立即重放。
-        if (playerId.equals(snapshot.playerId()) && requestId > 0 && isPatternReadOnly(displayed)) {
+        if (playerId.equals(snapshot.playerId()) && requestId > 0 && isPatternPresentation(displayed)) {
             rememberPatternRequest(playerId, requestId, generation);
         }
         retainForRequest(playerId, requestId, snapshot, generation);
@@ -268,6 +320,7 @@ public final class PlanCache {
         ExecutionLease lease = requestLeases.remove(key);
         if (lease == null) return;
         latestPublished.remove(playerId, key);
+        if (lease.entry().patternProof() != null) entries.entrySet().removeIf(entry -> entry.getValue() == lease.entry());
         if (requestLeases.values().stream().noneMatch(other -> other.entry() == lease.entry())) {
             executionLeases.computeIfPresent(playerId,
                     (ignored, current) -> current.entry() == lease.entry() ? null : current);
@@ -357,12 +410,19 @@ public final class PlanCache {
                 ? 0L : entry.plan().graph().nodes().size();
         long resolvedNodes = entry.resolvedGraph() == null
                 ? 0L : entry.resolvedGraph().nodes().size();
-        return Math.max(1L, planNodes + resolvedNodes
-                + (entry.hasPendingPatterns() ? readOnlyWeight(entry.plan()) : 0));
+        long pattern = entry.hasPendingPatterns() ? readOnlyWeight(entry.plan()) : 0;
+        if (entry.patternProof() != null) {
+            long graphBytes = PatternGraphBudget.estimatedBytes(entry.resolvedGraph());
+            long proofBytes = entry.patternProof().estimatedBytes();
+            if (graphBytes > (long) Integer.MAX_VALUE * 128L
+                    || proofBytes > (long) Integer.MAX_VALUE * 128L) return Integer.MAX_VALUE;
+            pattern += (graphBytes + 127L) / 128L + (proofBytes + 127L) / 128L;
+        }
+        return Math.max(1L, planNodes + resolvedNodes + pattern);
     }
 
-    private static boolean isPatternReadOnly(PlanResponse plan) {
-        return plan.outcome() == PlanOutcome.UNSUPPORTED_SEMANTICS
+    private static boolean isPatternPresentation(PlanResponse plan) {
+        return (plan.outcome() == PlanOutcome.UNSUPPORTED_SEMANTICS || plan.outcome().ready())
                 && plan.diagnostics().stream().anyMatch(IntegrationDiagnostic::patternReadOnly);
     }
 
@@ -463,9 +523,16 @@ public final class PlanCache {
 
     public record Entry(PlanResponse plan, PlanningSnapshot snapshot,
                         PureRecipePlanner.Result purePlan,
-                        CraftPlanGraph resolvedGraph, boolean terminalEmbedded, long createdNanos) {
+                        CraftPlanGraph resolvedGraph, boolean terminalEmbedded, long createdNanos,
+                        @Nullable PatternExecutionProof patternProof) {
+        public Entry(PlanResponse plan, PlanningSnapshot snapshot, PureRecipePlanner.Result purePlan,
+                     CraftPlanGraph resolvedGraph, boolean terminalEmbedded, long createdNanos) {
+            this(plan, snapshot, purePlan, resolvedGraph, terminalEmbedded, createdNanos, null);
+        }
+
         public boolean hasPendingPatterns() {
-            return purePlan != null && purePlan.hasPendingPatterns() || isPatternReadOnly(plan);
+            return patternProof != null || purePlan != null && purePlan.hasPendingPatterns()
+                    || isPatternPresentation(plan);
         }
         public Entry(PlanResponse plan, PlanningSnapshot snapshot,
                      PureRecipePlanner.Result purePlan,

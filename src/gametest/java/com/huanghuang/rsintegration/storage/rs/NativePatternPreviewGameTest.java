@@ -3,6 +3,7 @@ package com.huanghuang.rsintegration.storage.rs;
 import com.huanghuang.rsintegration.feature.pattern.model.NativePatternPreview;
 import com.huanghuang.rsintegration.crafting.MaterialSourceSelection;
 import com.huanghuang.rsintegration.feature.pattern.PatternBatchStock;
+import com.huanghuang.rsintegration.feature.pattern.confirmationmodel.PatternInitialUse;
 import com.huanghuang.rsintegration.feature.pattern.model.PatternStamp;
 import com.refinedmods.refinedstorage.apiimpl.API;
 import com.huanghuang.rsintegration.storage.disk.core.FrozenKey;
@@ -141,8 +142,8 @@ public final class NativePatternPreviewGameTest {
                             && other.external().equals(expected), "第二个真实原生子单应各自足料");
             var patternStamp = new PatternStamp(session.reference(), fixture.player.getUUID(),
                     PatternStamp.Mode.AUTHORIZED, stamp, 0);
-            var initial = new PatternBatchStock.InitialUse(patternStamp, new MaterialSourceSelection(false, true, false),
-                    Map.of(), PatternBatchStock.Detail.NONE);
+            var initial = new PatternInitialUse(patternStamp, new MaterialSourceSelection(false, true, false),
+                    Map.of(), PatternInitialUse.Detail.NONE);
             var combined = PatternBatchStock.verify(initial, List.of(result, other),
                     keys -> session.readPatternStock(fixture.player, keys, stamp),
                     ignored -> { throw new AssertionError("纯原生子单不可查询随身货物"); },

@@ -2,6 +2,9 @@ package com.huanghuang.rsintegration.storage.rs;
 
 import com.huanghuang.rsintegration.storage.StorageOutputReception;
 import com.huanghuang.rsintegration.feature.pattern.model.NativePatternPreview;
+import com.huanghuang.rsintegration.feature.pattern.model.PatternLeaf;
+import com.huanghuang.rsintegration.storage.rs.OwnedPatternTasks.Claim;
+import com.huanghuang.rsintegration.storage.rs.OwnedPatternTasks.OwnerKey;
 import com.huanghuang.rsintegration.storage.disk.core.FrozenKey;
 import java.util.Map;
 import com.huanghuang.rsintegration.util.LogSampler;
@@ -130,6 +133,21 @@ public final class RefinedStorageSession implements StorageSession {
         } catch (RuntimeException | LinkageError failure) {
             return null;
         }
+    }
+
+    /** null 表示明确没有启动；取得归属后即使结果未知也返回该归属，不能自动重发。 */
+    @Nullable
+    public Claim startPatternTask(ServerPlayer player, PatternLeaf leaf, OwnerKey key) {
+        StorageThreadGuard.requireServerThread(player);
+        if (!reference.equals(leaf.stamp().reference()) || !reference.equals(key.network())) return null;
+        return driver.startPatternTask(player, leaf, key);
+    }
+
+    /** 取消仅接受已验证由本玩家持有的原生 UUID，不受新功能开关关闭的影响。 */
+    public boolean cancelPatternTask(ServerPlayer player, Claim claim) {
+        StorageThreadGuard.requireServerThread(player);
+        if (!reference.equals(claim.key().network())) return false;
+        return driver.cancelPatternTask(player, claim);
     }
 
     @Override

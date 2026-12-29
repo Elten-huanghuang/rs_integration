@@ -1,6 +1,9 @@
 package com.huanghuang.rsintegration.storage.rs;
 
 import com.huanghuang.rsintegration.feature.pattern.model.NativePatternPreview;
+import com.huanghuang.rsintegration.feature.pattern.model.PatternLeaf;
+import com.huanghuang.rsintegration.storage.rs.OwnedPatternTasks.Claim;
+import com.huanghuang.rsintegration.storage.rs.OwnedPatternTasks.OwnerKey;
 import com.huanghuang.rsintegration.storage.disk.core.FrozenKey;
 import com.huanghuang.rsintegration.storage.StorageOutputReception;
 import java.util.Map;
@@ -39,6 +42,12 @@ public interface RefinedStorageDriver {
 
     @Nullable
     default Map<FrozenKey, Long> simulatePatternStock(Map<FrozenKey, Long> required) { return null; }
+
+    /** 仅在明确确认后，由统一执行账户的原生委托阶段调用。 */
+    @Nullable
+    default Claim startPatternTask(ServerPlayer player, PatternLeaf leaf, OwnerKey key) { return null; }
+
+    default boolean cancelPatternTask(ServerPlayer player, Claim claim) { return false; }
 
     default void bindOutputReception(StorageOutputReception reception) {}
 

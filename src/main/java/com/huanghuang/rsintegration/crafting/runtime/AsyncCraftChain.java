@@ -322,6 +322,7 @@ public final class AsyncCraftChain {
     private record NodeDiagnostic(Reason reason, String detail, String machineLabel) {}
     @Nullable
     private final MaterialBroker graphMaterials;
+    @Nullable private final PatternChainExecution patternExecution;
     private long graphRefreshedAvailabilityRevision = -1L;
     @Nullable
     private final NodeAdmissionCoordinator graphAdmissions;
@@ -400,6 +401,7 @@ public final class AsyncCraftChain {
         materialCoordinator = coordinator;
         materialAccount = coordinator.open(craftId, playerId, server, storageEndpoint);
         materialAccount.setMaterialSources(materialSources);
+        if (patternExecution != null) materialAccount.setPatternNetworkRecovery(patternExecution);
         materialAccess = materialAccount.access;
         ledger = materialAccess.newLedger();
         ledger.setLogContext(ctx);
@@ -555,7 +557,7 @@ public final class AsyncCraftChain {
             materialWakeKeys = Set.of();
             fluidWakeKeys = Set.of();
             closeMaterialStorageSubscription();
-            if (storageEndpoint == null || CraftStorageEndpoints.isRefinedStorage(storageEndpoint)) {
+            if (patternExecution == null && (storageEndpoint == null || CraftStorageEndpoints.isRefinedStorage(storageEndpoint))) {
                 long magicStart = System.nanoTime();
                 try {
                     magicResourceTaskReservation = MagicResourceTaskReservation.reserve(
@@ -593,6 +595,7 @@ public final class AsyncCraftChain {
         this.server = server;
         this.storageEndpoint = storageEndpoint;
         this.graph = Objects.requireNonNull(graph, "graph");
+        this.patternExecution = PatternChainExecution.create(craftId, playerId, server, storageEndpoint, graph);
         this.initialMaterialPlan = InitialMaterialPlan.from(graph);
         ResourceLocation primaryRecipe = graph.nodes().isEmpty() ? new ResourceLocation("rsintegration", "empty_chain")
                 : graph.nodes().get(0).recipeId();
@@ -626,8 +629,8 @@ public final class AsyncCraftChain {
         initialiseGraphMaterialFlow(graph);
         logGraphNodeMappings(graph);
         this.magicResourceTaskReservation =
-                this.storageEndpoint == null
-                        || CraftStorageEndpoints.isRefinedStorage(this.storageEndpoint)
+                patternExecution == null && (this.storageEndpoint == null
+                        || CraftStorageEndpoints.isRefinedStorage(this.storageEndpoint))
                 ? MagicResourceTaskReservation.reserve(server, craftId, magicCostsForPlan())
                 : null;
     }
@@ -658,6 +661,8 @@ public final class AsyncCraftChain {
             }
         }
         for (CraftNode node : plan.nodes()) {
+            // 原生叶有独立一次性启动与产物契约，不参与普通目标产出重试。
+            if (node.isPatternLeaf()) continue;
             OutputDeclaration target = targetPort(node);
             if (target != null) {
                 var production = new TargetNodeProduction(node, target,
@@ -809,6 +814,13 @@ public final class AsyncCraftChain {
                  BooleanSupplier dispatchAllowed) {
         if (isDone()) return true;
         try (MaterialSourceSelection.Scope sources = materialSources.enter()) {
+            if (patternExecution != null && (materialAccount == null
+                    || !patternExecution.mayAdvance(resolvePlayer(), materialSources))) {
+                abort("原生样板任务的同网来源或授权已失效",
+                        Component.translatable("rsi.async.abort.graph_node_failed", "原生样板任务的同网来源或授权已失效"),
+                        CraftFailureCode.CONTRACT_INCOMPATIBLE);
+                return true;
+            }
             if (!acquireInitialMaterials()) return isDone();
             if (!dispatchAllowed.getAsBoolean()) return false;
             return tickWithMaterials(vanillaAllowance, dispatchAllowed);
@@ -1512,12 +1524,14 @@ public final class AsyncCraftChain {
     }
 
     private boolean isVanillaGraphNode(NodeId nodeId) {
+        if (graphNodes.get(nodeId).isPatternLeaf()) return false;
         ResolutionStep step = graphStep(nodeId);
         return !productionAttempts.containsKey(nodeId) && step.modType() == ModType.GENERIC
                 && !step.recipeId().equals(ResolutionStep.TAINT_EARTH_HEART_STEP);
     }
 
     private boolean isConcurrentGraphNode(NodeId nodeId) {
+        if (graphNodes.get(nodeId).isPatternLeaf()) return true;
         ResolutionStep step = graphStep(nodeId);
         // 大地之心污染虽然不是 GENERIC 普通批处理，但也不能交给
         // settleReadyVanillaNodes 的批处理路径；把它交给图执行器，
@@ -1536,6 +1550,7 @@ public final class AsyncCraftChain {
      * reach this oracle.
      */
     private boolean isNodeExclusive(NodeId nodeId) {
+        if (graphNodes.get(nodeId).isPatternLeaf()) return true;
         Boolean cached = nodeExclusiveCache.get(nodeId);
         if (cached != null) return cached;
         ResolutionStep step = graphStep(nodeId);
@@ -1687,6 +1702,20 @@ public final class AsyncCraftChain {
             graphFailureDetails.put(nodeId, "Crafting plan is stale after recipe or matcher reload");
             graphFailureCodes.put(nodeId, CraftFailureCode.CONTRACT_INCOMPATIBLE);
             return ConcurrentNodeExecutor.StartResult.failed();
+        }
+        CraftNode node = graphNodes.get(nodeId);
+        if (node != null && node.isPatternLeaf()) {
+            // 必须先实际提取普通初料进已有任务账户；原生外料由原生任务自身一次性提取。
+            PatternNodeWorker worker = patternExecution == null || !initialMaterialsReady ? null
+                    : patternExecution.start(node, online, graphAdmissions, operationKernel);
+            if (worker == null) {
+                graphFailureDetails.put(nodeId, "原生样板启动前复核未通过，未进入普通重试");
+                graphFailureCodes.put(nodeId, CraftFailureCode.START_REJECTED);
+                return ConcurrentNodeExecutor.StartResult.failed();
+            }
+            executionClock.markProgress();
+            graphProgressWatchdog.markProgress();
+            return ConcurrentNodeExecutor.StartResult.started(worker);
         }
         ResolutionStep step = graphStep(nodeId);
 
@@ -2619,6 +2648,23 @@ public final class AsyncCraftChain {
     }
 
     public void publishIncrementalGraphOutputs(NodeId nodeId, ConcurrentNodeExecutor.Worker worker) {
+        if (worker instanceof PatternNodeWorker nativeWorker) {
+            if (patternExecution == null || !patternExecution.authorized(resolvePlayer())) {
+                nativeWorker.stopDispatch();
+                return;
+            }
+            nativeWorker.publish(graphMaterials, () -> state != State.ABORTED && dispatchAllowed.getAsBoolean(),
+                    stack -> {
+                        recordPublishedOutput(nativeWorker.output().id(), stack);
+                        productionHistory.record(stack, nativeWorker.output().kind());
+                        ExternalItemProgressHooks.enqueueCrafted(resolvePlayer(), stack);
+                        executionClock.markProgress();
+                        graphProgressWatchdog.markProgress();
+                    });
+            if (nativeWorker.consumeProgressSignal()) graphProgressWatchdog.markProgress();
+            refreshBlockedGraphNodes();
+            return;
+        }
         if (!(worker instanceof CraftNodeRuntime runtime) || graphMaterials == null) return;
         runtime.prepareGraphPublications();
         List<CollectedOutput> delivered = runtime.drainDeliveredReports();
@@ -2684,7 +2730,8 @@ public final class AsyncCraftChain {
     }
 
     private void recordGraphRuntimeFailure(NodeId nodeId, ConcurrentNodeExecutor.Worker worker) {
-        String detail = worker instanceof CraftNodeRuntime runtime ? runtime.failureReason() : null;
+        String detail = worker instanceof PatternNodeWorker nativeWorker ? nativeWorker.failureReason()
+                : worker instanceof CraftNodeRuntime runtime ? runtime.failureReason() : null;
         if (detail == null || detail.isBlank()) detail = "runtime worker failed without detail";
         if (worker instanceof CraftNodeRuntime runtime) {
             rememberGraphMachineLabel(nodeId, runtime.machineLabel());
@@ -2697,6 +2744,17 @@ public final class AsyncCraftChain {
 
     public ConcurrentNodeExecutor.CompletionStatus completeGraphNode(
             NodeId nodeId, ConcurrentNodeExecutor.Worker worker) {
+        if (worker instanceof PatternNodeWorker nativeWorker) {
+            var completion = nativeWorker.complete();
+            if (completion != ConcurrentNodeExecutor.CompletionStatus.SUCCEEDED) {
+                graphFailureDetails.put(nodeId, nativeWorker.failureReason());
+                graphFailureCodes.put(nodeId, CraftFailureCode.OUTPUT_MISSING);
+            } else {
+                snapshotCommittedVirtual();
+                graphProgressWatchdog.markProgress();
+            }
+            return completion;
+        }
         if (!(worker instanceof CraftNodeRuntime runtime) || graphAdmissions == null
                 || graphMaterials == null) {
             return ConcurrentNodeExecutor.CompletionStatus.SUCCEEDED;
@@ -3775,7 +3833,12 @@ public final class AsyncCraftChain {
     private void recoverCommittedVirtual(@Nullable ServerPlayer online) {
         virtualInventory.clear();
         ServerPlayer storageActor = online != null ? online : resolvePlayer();
-        for (ItemStack owed : committedVirtual) recoverSettledOutput(owed, storageActor, online);
+        if (patternExecution != null) {
+            // 这一阶段仅同原网实物来源。所有已确认父图剩余实物只回原网或原网专属托管。
+            for (ItemStack owed : committedVirtual) patternExecution.returnOwned(owed);
+        } else {
+            for (ItemStack owed : committedVirtual) recoverSettledOutput(owed, storageActor, online);
+        }
         committedVirtual.clear();
     }
 
@@ -3839,6 +3902,10 @@ public final class AsyncCraftChain {
 
     private boolean finish(ServerPlayer online) {
         if (!dispatchAllowed.getAsBoolean()) return false;
+        if (patternExecution != null && !patternExecution.authorized(online)) {
+            abort("原生样板产物交付授权失效", Component.translatable("rsi.async.abort.material_transfer_unknown"));
+            return true;
+        }
         if (!finalSettlementPrepared) {
             for (ItemStack stack : graphMaterials.drainAvailableProducerAssets()) {
                 addToVirtualInventory(stack);
@@ -3859,6 +3926,11 @@ public final class AsyncCraftChain {
                 && dispatchAllowed.getAsBoolean()) {
             ItemStack vi = virtualInventory.get(finalSettlementCursor++);
             if (!vi.isEmpty()) {
+                if (patternExecution != null && !patternExecution.authorized(online)) {
+                    finalSettlementCursor--;
+                    abort("原生样板产物交付授权失效", Component.translatable("rsi.async.abort.material_transfer_unknown"));
+                    return true;
+                }
                 boolean fluid = FluidTokenItem.isToken(vi);
                 boolean playerFirst = !fluid && (storageEndpoint == null
                         || outputDestination == OutputDestination.PLAYER_INVENTORY
@@ -3881,6 +3953,14 @@ public final class AsyncCraftChain {
                     return false;
                 }
                 virtualInventory.set(slot, ItemStack.EMPTY);
+                if (patternExecution != null && !remainder.isEmpty()) {
+                    // 已知拒收的原始实物只进入专属托管，不能冒充已交付或退给个人。
+                    patternExecution.escrowOwned(remainder);
+                    recordFinalDelivery(remainder, false);
+                    abort("原网未接收完整样板产物，余物已托管",
+                            Component.translatable("rsi.async.abort.material_transfer_unknown"));
+                    return true;
+                }
                 deliverRemainder(online, remainder, playerFirst);
             }
         }
@@ -3973,13 +4053,16 @@ public final class AsyncCraftChain {
     }
 
     private Optional<ItemStack> insertIntoStorage(@Nullable ServerPlayer player, ItemStack stack) {
-        var receipt = SettledOutputDelivery.store(server, craftId, playerId, storageEndpoint, player, stack);
+        var receipt = patternExecution == null
+                ? SettledOutputDelivery.store(server, craftId, playerId, storageEndpoint, player, stack)
+                : patternExecution.store(player, stack);
         receipt.ifPresent(rest -> recordFinalDelivery(stack.copyWithCount(stack.getCount() - rest.getCount()), true));
         return receipt;
     }
 
     private void fireOnDone() {
         releaseMaterialAccount();
+        if (patternExecution != null) patternExecution.parentSettled();
         terminalListeners.fireOnce();
     }
 
@@ -4159,6 +4242,7 @@ public final class AsyncCraftChain {
         if (graphExecutor != null) {
             graphExecutor.stopScheduling();
         }
+        if (patternExecution != null) patternExecution.stop();
         for (GraphVanillaJob job : List.copyOf(graphVanillaJobs.values())) {
             RsiCore.LOGGER.debug(ctx.format(
                     "Recovering interrupted graph vanilla node {} after {}"),

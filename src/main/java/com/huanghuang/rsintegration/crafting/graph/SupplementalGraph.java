@@ -12,6 +12,7 @@ public final class SupplementalGraph {
 
     public static CraftPlanGraph relocate(CraftPlanGraph plan, int firstNode) {
         CraftPlanValidator.validate(plan);
+        if (plan.nodes().stream().anyMatch(CraftNode::isPatternLeaf)) throw new IllegalArgumentException("原生委托暂不能作为补料图重新派发");
         if (!plan.unresolvedDemands().isEmpty()
                 || plan.rootDemands().stream().anyMatch(root -> root.unresolvedQuantity() != 0)) {
             throw new IllegalArgumentException("不能追加未解决的补料图");

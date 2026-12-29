@@ -11,6 +11,7 @@ import com.huanghuang.rsintegration.feature.pattern.PatternPreviewBatch;
 import com.huanghuang.rsintegration.feature.pattern.lookup.PatternRequest;
 import com.huanghuang.rsintegration.feature.pattern.model.NativePatternPreview;
 import com.huanghuang.rsintegration.feature.pattern.model.PatternStamp;
+import com.huanghuang.rsintegration.feature.pattern.confirmationmodel.PatternInitialUse;
 import com.huanghuang.rsintegration.feature.pattern.model.PatternTarget;
 import com.huanghuang.rsintegration.storage.StorageBackendId;
 import com.huanghuang.rsintegration.storage.StorageReference;
@@ -221,8 +222,8 @@ class PatternPreviewRuntimeTest extends BootstrapTest {
         var queue = new TypedPreviewAdmissionQueue(4);
         var jobs = new PatternPreviewRuntime.Jobs();
         var stamp = stamp();
-        var ordinary = new PatternBatchStock.InitialUse(stamp, MaterialSourceSelection.ALL, Map.of(),
-                PatternBatchStock.Detail.NONE);
+        var ordinary = new PatternInitialUse(stamp, MaterialSourceSelection.ALL, Map.of(),
+                PatternInitialUse.Detail.NONE);
         var stack = new ItemStack(Items.IRON_INGOT);
         stack.getOrCreateTag().putByteArray("oversized", new byte[(int) PatternPreviewRuntime.MAX_BATCH_WEIGHT]);
         var target = PatternTarget.of(stack);
@@ -257,8 +258,8 @@ class PatternPreviewRuntimeTest extends BootstrapTest {
             stack.getOrCreateTag().putInt("variant", i);
             probes.add(new PatternPreviewRuntime.Probe(PatternTarget.of(stack), amount));
         }
-        var ordinary = new PatternBatchStock.InitialUse(stamp, MaterialSourceSelection.ALL, Map.of(),
-                PatternBatchStock.Detail.NONE);
+        var ordinary = new PatternInitialUse(stamp, MaterialSourceSelection.ALL, Map.of(),
+                PatternInitialUse.Detail.NONE);
         return new PatternPreviewRuntime.Ticket(new PlanningRequestKey(stamp.player(), generation), requestId,
                 1, stamp, ResourceLocation.parse("test:recipe"), PlanningPreferences.empty(), Map.of(),
                 "binding", probes, ordinary, false, 512L);

@@ -24,6 +24,9 @@ import com.huanghuang.rsintegration.feature.pattern.PatternPreviewBatch;
 import com.huanghuang.rsintegration.feature.pattern.lookup.PatternRequest;
 import com.huanghuang.rsintegration.feature.pattern.model.NativePatternPreview;
 import com.huanghuang.rsintegration.feature.pattern.model.PatternStamp;
+import com.huanghuang.rsintegration.feature.pattern.confirmationmodel.PatternInitialUse;
+import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
+import com.huanghuang.rsintegration.crafting.graph.PatternGraphBudget;
 import com.huanghuang.rsintegration.feature.pattern.model.PatternTarget;
 import com.huanghuang.rsintegration.storage.disk.core.FrozenKey;
 import net.minecraft.server.level.ServerPlayer;
@@ -58,6 +61,7 @@ public final class PatternPreviewRuntime {
                               TypedPreviewAdmissionQueue queue, ServerPlayer player, PlanningSnapshot snapshot,
                               PatternDemandGroups.Grouping grouping,
                               @Nullable PureRecipePlanner.Result materialPlan, PlanResponse presentation,
+                              @Nullable CraftPlanGraph candidate,
                               Consumer<PatternPreviewBatch> completed,
                               Consumer<IntegrationDiagnostic> failed) {
         var stamp = snapshot.patternStamp();
@@ -84,13 +88,13 @@ public final class PatternPreviewRuntime {
             return;
         }
         // 只在此刻提取普通消费端的材料流。队列里无整图、库存或求解器 Result。
-        PatternBatchStock.InitialUse ordinary = materialPlan == null
-                ? new PatternBatchStock.InitialUse(stamp, snapshot.preferences().materialSources(),
-                        Map.of(), PatternBatchStock.Detail.UNKNOWN_RSI_SOURCE)
+        PatternInitialUse ordinary = materialPlan == null
+                ? new PatternInitialUse(stamp, snapshot.preferences().materialSources(),
+                        Map.of(), PatternInitialUse.Detail.UNKNOWN_RSI_SOURCE)
                 : PatternBatchStock.capture(snapshot, materialPlan);
         if (ordinary.lines().size() > MAX_EXTERNAL_ENTRIES || initialWeight(ordinary) > MAX_BATCH_WEIGHT) {
-            ordinary = new PatternBatchStock.InitialUse(stamp, ordinary.sources(), Map.of(),
-                    PatternBatchStock.Detail.AMOUNT_LIMIT);
+            ordinary = new PatternInitialUse(stamp, ordinary.sources(), Map.of(),
+                    PatternInitialUse.Detail.AMOUNT_LIMIT);
         }
         var probes = grouping.groups().stream().map(group -> new Probe(group.target(), group.amount())).toList();
         var seen = new HashSet<PatternTarget>();
@@ -105,7 +109,8 @@ public final class PatternPreviewRuntime {
         String binding = snapshot.bindingFingerprint();
         var ticket = new Ticket(new PlanningRequestKey(playerId, generation), requestId, revision,
                 stamp, snapshot.recipeId(), snapshot.preferences(), snapshot.forcedRecipes(), binding, probes,
-                ordinary, !grouping.unverified().isEmpty(), presentationWeight(presentation));
+                ordinary, !grouping.unverified().isEmpty(),
+                addWeight(presentationWeight(presentation), PatternGraphBudget.estimatedBytes(candidate)));
 
         // Lambda 只握小凭据和此次在线玩家；绝不捕获完整快照或原生网络。
         BooleanSupplier current = () -> !player.hasDisconnected() && !player.isRemoved()
@@ -151,7 +156,7 @@ public final class PatternPreviewRuntime {
     record Ticket(PlanningRequestKey key, long requestId, long revision, PatternStamp stamp,
                   ResourceLocation recipe, PlanningPreferences preferences,
                   Map<ResourceLocation, ResourceLocation> forced, String binding, List<Probe> probes,
-                  PatternBatchStock.InitialUse ordinary, boolean unverified, long presentationWeight) {
+                  PatternInitialUse ordinary, boolean unverified, long presentationWeight) {
         Ticket {
             forced = Map.copyOf(forced);
             probes = List.copyOf(probes);
@@ -230,7 +235,7 @@ public final class PatternPreviewRuntime {
         return bytes;
     }
 
-    private static long initialWeight(PatternBatchStock.InitialUse initial) {
+    private static long initialWeight(PatternInitialUse initial) {
         long weight = 0;
         for (var entry : initial.lines().entrySet()) {
             weight += keyWeight(entry.getKey());
@@ -453,7 +458,7 @@ public final class PatternPreviewRuntime {
                     entries.stream().map(PatternPreviewBatch.Entry::preview).toList(),
                     request::readStock, carried, request::simulateStock);
             if (fresh() == null) return;
-            var result = new PatternPreviewBatch(entries, stock, incomplete);
+            var result = new PatternPreviewBatch(entries, stock, incomplete, ticket.ordinary());
             RsiCore.debug("[RSI-pattern-preview] generation={} requestedGroups={} completedGroups={} nativeMs={} incomplete={}",
                     ticket.key().generation(), ticket.probes().size(), entries.size(),
                     nativeNanos / 1_000_000L, incomplete);

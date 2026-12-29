@@ -2,6 +2,8 @@ package com.huanghuang.rsintegration.mixin.refinedstorage;
 
 import com.huanghuang.rsintegration.crafting.runtime.RefinedStorageOutputReception;
 import com.huanghuang.rsintegration.crafting.TaskOutputReception;
+import com.huanghuang.rsintegration.storage.rs.OwnedPatternTasks;
+import com.huanghuang.rsintegration.storage.rs.NativePatternHookMarker;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.refinedmods.refinedstorage.api.network.INetwork;
@@ -15,7 +17,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(value = Network.class, remap = false)
-public abstract class NetworkOutputReceptionMixin implements INetwork {
+public abstract class NetworkOutputReceptionMixin implements INetwork, NativePatternHookMarker {
     // RS 1.12.4 在 INetwork 默认方法中实现 tracked；Network 自身没有实现。
     // 在具体类补充覆盖，避免向接口注入（Mixin 不支持），并在原生 track 之前分流。
     @Override
@@ -43,11 +45,15 @@ public abstract class NetworkOutputReceptionMixin implements INetwork {
     @Inject(method = "onRemoved", at = @At("HEAD"), require = 1)
     private void rsi$removeReception(CallbackInfo callback) {
         TaskOutputReception.invalidateNetwork(this);
+        OwnedPatternTasks.networkRemoved(this);
     }
 
     @Inject(method = "update", at = @At("TAIL"), require = 1)
     private void rsi$pruneReception(CallbackInfo callback) {
         if (!((INetwork) (Object) this).canRun()) TaskOutputReception.invalidateNetwork(this);
-        else TaskOutputReception.pruneNetwork(this);
+        else {
+            TaskOutputReception.pruneNetwork(this);
+            OwnedPatternTasks.tickRefunds(this);
+        }
     }
 }

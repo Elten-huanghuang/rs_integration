@@ -2,6 +2,9 @@ package com.huanghuang.rsintegration.storage.rs;
 
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.feature.pattern.model.NativePatternPreview;
+import com.huanghuang.rsintegration.feature.pattern.model.PatternLeaf;
+import com.huanghuang.rsintegration.storage.rs.OwnedPatternTasks.Claim;
+import com.huanghuang.rsintegration.storage.rs.OwnedPatternTasks.OwnerKey;
 import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.storage.StorageOutputReception;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
@@ -478,6 +481,19 @@ public final class NativeRefinedStorageDriver implements RefinedStorageDriver {
     @Nullable
     public Map<FrozenKey, Long> simulatePatternStock(Map<FrozenKey, Long> required) {
         return NativePatternPreviewReader.simulateStock(network, required);
+    }
+
+    @Override
+    @Nullable
+    public Claim startPatternTask(ServerPlayer player, PatternLeaf leaf, OwnerKey key) {
+        return NativePatternTaskCommands.start(network, () -> patternVersion(player) == leaf.stamp().version()
+                && hasPermission(player, StoragePermission.EXTRACT)
+                && hasPermission(player, StoragePermission.INSERT), player, leaf, key);
+    }
+
+    @Override
+    public boolean cancelPatternTask(ServerPlayer player, Claim claim) {
+        return NativePatternTaskCommands.cancel(network, player, claim);
     }
 
     @Override

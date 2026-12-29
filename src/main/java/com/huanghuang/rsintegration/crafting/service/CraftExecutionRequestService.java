@@ -263,6 +263,9 @@ public final class CraftExecutionRequestService {
             @Nullable StorageReference storageReference, Map<String, ItemStack> materialLocks,
             boolean partialPreparation, PlanningPreferences safePreferences, long confirmedPreviewRequestId,
             @Nullable Runnable refreshQuote) {
+        if (PatternConfirmationService.tryHandle(player, recipeId, forcedRecipes, dim, pos, repeatCount, inferMode,
+                baseItem, targetOutput, outputDestination, machineSelectionMode, storageReference, materialLocks,
+                partialPreparation, safePreferences, confirmedPreviewRequestId)) return;
         CraftForcedRecipeOverrides.Resolution forcedResolution =
                 CraftForcedRecipeOverrides.resolve(player, forcedRecipes);
         if (!forcedResolution.valid()) {

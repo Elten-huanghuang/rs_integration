@@ -6,7 +6,7 @@ import com.huanghuang.rsintegration.storage.disk.core.FrozenKey;
 
 import com.huanghuang.rsintegration.feature.pattern.model.PatternTarget;
 
-import com.huanghuang.rsintegration.config.RSIntegrationConfig;
+import com.huanghuang.rsintegration.feature.pattern.guard.PatternConfigRevision;
 import com.huanghuang.rsintegration.storage.StorageReference;
 import com.huanghuang.rsintegration.storage.StorageSession;
 import com.huanghuang.rsintegration.storage.StorageThreadGuard;
@@ -20,13 +20,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.Objects;
 import java.util.concurrent.CancellationException;
-import java.util.concurrent.atomic.AtomicLong;
 
 /** 服务端请求级只读点查。规划线程只能持有 PatternStamp 和已冻结的结果，不能持有本对象。 */
 public final class PatternRequest {
     public enum Decision { HIT, MISS, UNKNOWN }
-    private static final AtomicLong CONFIG_VERSION = new AtomicLong();
-    private static boolean lastEnabled;
     private static final PatternRequest DISABLED_REQUEST = new PatternRequest(null, null, PatternStamp.DISABLED);
     @Nullable private final ServerPlayer player;
     @Nullable private final RefinedStorageSession session;
@@ -42,29 +39,14 @@ public final class PatternRequest {
         this.decisions = stamp.mode() == PatternStamp.Mode.AUTHORIZED ? new HashMap<>() : Map.of();
     }
 
-    public static boolean enabled() {
-        try {
-            return RSIntegrationConfig.ENABLE_NATIVE_PATTERN_PREVIEW != null
-                    && RSIntegrationConfig.ENABLE_NATIVE_PATTERN_PREVIEW.get();
-        } catch (IllegalStateException ignored) {
-            return false;
-        }
-    }
+    public static boolean enabled() { return PatternConfigRevision.enabled(); }
 
     /** 开关变化使启用及关闭路径旧计划都失效；无关配置重载不污染默认热路径。 */
-    public static synchronized boolean configChanged() {
-        boolean next = enabled();
-        if (next != lastEnabled) {
-            lastEnabled = next;
-            CONFIG_VERSION.incrementAndGet();
-            return true;
-        }
-        return false;
-    }
+    public static boolean configChanged() { return PatternConfigRevision.configChanged(); }
 
     /** 单次请求可用的原版空目录证明；不用于遍历、选择或查找样板。 */
     public boolean isKnownEmpty() {
-        return !stale && enabled() && CONFIG_VERSION.get() == stamp.configVersion()
+        return !stale && enabled() && PatternConfigRevision.current() == stamp.configVersion()
                 && stamp.mode() == PatternStamp.Mode.AUTHORIZED && session != null && player != null
                 && session.isPatternDirectoryKnownEmpty(player, stamp.version());
     }
@@ -78,7 +60,7 @@ public final class PatternRequest {
     private static PatternStamp capture(ServerPlayer player, @Nullable StorageSession storage) {
         if (!enabled()) return PatternStamp.DISABLED;
         StorageThreadGuard.requireServerThread(player);
-        long config = CONFIG_VERSION.get();
+        long config = PatternConfigRevision.current();
         StorageReference reference = storage == null ? null : storage.reference();
         long version = storage instanceof RefinedStorageSession rs ? rs.patternVersion(player)
                 : reference != null && ModIds.REFINED_STORAGE.equals(reference.backendId().value()) ? -1 : 0;
@@ -113,7 +95,7 @@ public final class PatternRequest {
     }
 
     private boolean configCurrent() {
-        return enabled() && CONFIG_VERSION.get() == stamp.configVersion();
+        return enabled() && PatternConfigRevision.current() == stamp.configVersion();
     }
 
     private boolean validateSlice() {

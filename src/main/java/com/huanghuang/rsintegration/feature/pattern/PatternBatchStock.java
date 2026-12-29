@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.feature.pattern;
 
-import com.huanghuang.rsintegration.crafting.MaterialSourceSelection;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.planning.PlanningSnapshot;
 import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
@@ -10,6 +9,9 @@ import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RawTagIdentity;
 import com.huanghuang.rsintegration.feature.pattern.model.NativePatternPreview;
 import com.huanghuang.rsintegration.feature.pattern.model.PatternStamp;
+import com.huanghuang.rsintegration.feature.pattern.confirmationmodel.PatternInitialUse;
+import com.huanghuang.rsintegration.feature.pattern.confirmationmodel.PatternInitialUse.Detail;
+import com.huanghuang.rsintegration.feature.pattern.confirmationmodel.PatternInitialUse.InitialLine;
 import com.huanghuang.rsintegration.storage.disk.core.FrozenKey;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
@@ -31,25 +33,6 @@ public final class PatternBatchStock {
     private PatternBatchStock() {}
 
     public enum Status { VERIFIED, CONFLICT, UNKNOWN, OVERFLOW }
-
-    public enum Detail {
-        NONE, INCOMPLETE_PREVIEW, UNKNOWN_RSI_SOURCE, RAW_IDENTITY_UNVERIFIED, AMBIGUOUS_RAW_TAG,
-        STOCK_UNAVAILABLE, CARRIED_UNVERIFIED, NETWORK_SOURCE_DISABLED, AMOUNT_LIMIT,
-        AMOUNT_OVERFLOW, SIMULATION_UNVERIFIED, STOCK_CHANGED, SHORTAGE
-    }
-
-    /** 普通消费端的真实初始物料，而不是该端口计划产生的中间物或外部报价。 */
-    public record InitialLine(StackKey logical, long amount, @Nullable FrozenKey emptyTagAlias) {}
-
-    public record InitialUse(PatternStamp stamp, MaterialSourceSelection sources,
-                             Map<FrozenKey, InitialLine> lines, Detail detail) {
-        public InitialUse {
-            Objects.requireNonNull(stamp);
-            Objects.requireNonNull(sources);
-            Objects.requireNonNull(detail);
-            lines = Map.copyOf(lines);
-        }
-    }
 
     /** 已核准的同网需求、普通初料份额及实测不足数量。UNKNOWN 不伪造缺口。 */
     public record Check(Status status, Map<FrozenKey, Long> required, Map<FrozenKey, Long> sameNetworkRsi,
@@ -101,11 +84,11 @@ public final class PatternBatchStock {
      * 因此每个精确规划键的初始实物支付量等于累计 MaterialUse 的实物份额，封顶于初始余额。
      * 不重建图，不复制全库存；燃料已先从求解库存扣除，在此计回普通订单的初料。
      */
-    public static InitialUse capture(PlanningSnapshot snapshot, PureRecipePlanner.Result plan) {
+    public static PatternInitialUse capture(PlanningSnapshot snapshot, PureRecipePlanner.Result plan) {
         var stamp = snapshot.patternStamp();
         var sources = snapshot.preferences().materialSources();
         if (plan.materialFlow() == null || !plan.hasPendingPatterns()) {
-            return new InitialUse(stamp, sources, Map.of(), Detail.UNKNOWN_RSI_SOURCE);
+            return new PatternInitialUse(stamp, sources, Map.of(), Detail.UNKNOWN_RSI_SOURCE);
         }
         var flow = plan.materialFlow();
         if (snapshot.frozenTerminal() == null && snapshot.extensionStock().isEmpty()
@@ -115,10 +98,10 @@ public final class PatternBatchStock {
                 && demand.consumer() == -1 && demand.port() == 0 && demand.demand().equals(flow.roots().get(0))
                 && demand.amount() == demand.demand().count()) {
             // 明确新做的整根直接委托，没有普通支付项，不需要伪造普通库存读取成功。
-            return new InitialUse(stamp, sources, Map.of(), Detail.NONE);
+            return new PatternInitialUse(stamp, sources, Map.of(), Detail.NONE);
         }
         if (!snapshot.networkStockReadable()) {
-            return new InitialUse(stamp, sources, Map.of(), Detail.UNKNOWN_RSI_SOURCE);
+            return new PatternInitialUse(stamp, sources, Map.of(), Detail.UNKNOWN_RSI_SOURCE);
         }
         Map<StackKey, Long> consumed = new LinkedHashMap<>();
         Map<StackKey, Long> initial = snapshot.availableItems();
@@ -128,7 +111,7 @@ public final class PatternBatchStock {
                     for (var fuel : run.fuel()) {
                         consumed.merge(fuel.key(), (long) fuel.quantity(), Math::addExact);
                         if (consumed.get(fuel.key()) > initial.getOrDefault(fuel.key(), 0L)) {
-                            return new InitialUse(stamp, sources, Map.of(), Detail.UNKNOWN_RSI_SOURCE);
+                            return new PatternInitialUse(stamp, sources, Map.of(), Detail.UNKNOWN_RSI_SOURCE);
                         }
                     }
                 }
@@ -154,17 +137,17 @@ public final class PatternBatchStock {
                     if (dynamic(material)) {
                         // 真实初始库存投影只含确定身份。此类预测状态必须有之前的产物/返还事件证据。
                         if (!predictedDynamic.contains(material)) {
-                            return new InitialUse(stamp, sources, Map.of(), Detail.UNKNOWN_RSI_SOURCE);
+                            return new PatternInitialUse(stamp, sources, Map.of(), Detail.UNKNOWN_RSI_SOURCE);
                         }
                         continue;
                     }
                     // 原规划流体凭据会归一化原始身份及来源；此处不猜测其同网份额。
                     if (!material.isItem()) {
-                        return new InitialUse(stamp, sources, Map.of(), Detail.UNKNOWN_RSI_SOURCE);
+                        return new PatternInitialUse(stamp, sources, Map.of(), Detail.UNKNOWN_RSI_SOURCE);
                     }
                     Item item = BuiltInRegistries.ITEM.getOptional(material.itemId()).orElse(null);
                     if (item == null || item == Items.AIR) {
-                        return new InitialUse(stamp, sources, Map.of(), Detail.RAW_IDENTITY_UNVERIFIED);
+                        return new PatternInitialUse(stamp, sources, Map.of(), Detail.RAW_IDENTITY_UNVERIFIED);
                     }
                     StackKey logical = StackKey.fromCanonical(item, material.nbt());
                     long before = consumed.getOrDefault(logical, 0L);
@@ -176,7 +159,7 @@ public final class PatternBatchStock {
                                 && (use.demand().slotBinding() != null
                                     || use.demand().nbtMatchMode() == NbtMatchMode.STACK_IDENTITY)
                                 && use.demand().rawTagIdentity() != RawTagIdentity.ABSENT) {
-                            return new InitialUse(stamp, sources, Map.of(), Detail.RAW_IDENTITY_UNVERIFIED);
+                            return new PatternInitialUse(stamp, sources, Map.of(), Detail.RAW_IDENTITY_UNVERIFIED);
                         }
                         consumed.put(logical, Math.addExact(before, amount));
                     }
@@ -187,12 +170,12 @@ public final class PatternBatchStock {
                 StackKey logical = entry.getKey();
                 // 水/岩浆桶的规划可用量还可能含后端派生容器。不能根据聚合余额猜实物份额。
                 if (logical.item() == Items.WATER_BUCKET || logical.item() == Items.LAVA_BUCKET) {
-                    return new InitialUse(stamp, sources, Map.of(), Detail.UNKNOWN_RSI_SOURCE);
+                    return new PatternInitialUse(stamp, sources, Map.of(), Detail.UNKNOWN_RSI_SOURCE);
                 }
                 ItemStack stack = logical.toStack();
                 if (stack.isEmpty() || !logical.equals(StackKey.of(stack, true))
                         || !stack.areCapsCompatible((CapabilityDispatcher) null)) {
-                    return new InitialUse(stamp, sources, Map.of(), Detail.RAW_IDENTITY_UNVERIFIED);
+                    return new PatternInitialUse(stamp, sources, Map.of(), Detail.RAW_IDENTITY_UNVERIFIED);
                 }
                 FrozenKey key = FrozenKey.item(stack);
                 FrozenKey alias = null;
@@ -200,22 +183,22 @@ public final class PatternBatchStock {
                     ItemStack emptyTag = stack.copy();
                     emptyTag.setTag(new CompoundTag());
                     if (emptyTag.getTag() == null || !emptyTag.getTag().isEmpty()) {
-                        return new InitialUse(stamp, sources, Map.of(), Detail.RAW_IDENTITY_UNVERIFIED);
+                        return new PatternInitialUse(stamp, sources, Map.of(), Detail.RAW_IDENTITY_UNVERIFIED);
                     }
                     alias = FrozenKey.item(emptyTag);
                     if (alias.equals(key)) {
-                        return new InitialUse(stamp, sources, Map.of(), Detail.RAW_IDENTITY_UNVERIFIED);
+                        return new PatternInitialUse(stamp, sources, Map.of(), Detail.RAW_IDENTITY_UNVERIFIED);
                     }
                 }
                 if (lines.putIfAbsent(key, new InitialLine(logical, entry.getValue(), alias)) != null) {
-                    return new InitialUse(stamp, sources, Map.of(), Detail.RAW_IDENTITY_UNVERIFIED);
+                    return new PatternInitialUse(stamp, sources, Map.of(), Detail.RAW_IDENTITY_UNVERIFIED);
                 }
             }
-            return new InitialUse(stamp, sources, lines, Detail.NONE);
+            return new PatternInitialUse(stamp, sources, lines, Detail.NONE);
         } catch (ArithmeticException overflow) {
-            return new InitialUse(stamp, sources, Map.of(), Detail.AMOUNT_OVERFLOW);
+            return new PatternInitialUse(stamp, sources, Map.of(), Detail.AMOUNT_OVERFLOW);
         } catch (RuntimeException | LinkageError unsupported) {
-            return new InitialUse(stamp, sources, Map.of(), Detail.RAW_IDENTITY_UNVERIFIED);
+            return new PatternInitialUse(stamp, sources, Map.of(), Detail.RAW_IDENTITY_UNVERIFIED);
         }
     }
 
@@ -223,7 +206,7 @@ public final class PatternBatchStock {
      * 调用方只可在同一授权请求的所有分组均已取得预览后调用。验证按一次当前原网余额、
      * 原有网络优先分配规则及真实随身来源进行，再按合计数量做精确模拟；不持有物料锁。
      */
-    public static Check verify(InitialUse initial, List<NativePatternPreview> previews,
+    public static Check verify(PatternInitialUse initial, List<NativePatternPreview> previews,
                                StockReader stocks, InventoryReader carried, SimulationReader simulate) {
         if (initial.detail() == Detail.AMOUNT_OVERFLOW) return failed(Status.OVERFLOW, initial.detail());
         if (initial.detail() != Detail.NONE) return unknown(initial.detail());

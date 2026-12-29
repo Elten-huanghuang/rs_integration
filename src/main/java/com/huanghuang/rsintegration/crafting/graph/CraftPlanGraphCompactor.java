@@ -80,7 +80,7 @@ public final class CraftPlanGraphCompactor {
             Map<NodeId, NodeSignature> signatures = new HashMap<>();
             Map<NodeId, NodeId> remap = new LinkedHashMap<>();
             scan(() -> repeatedRecipes.isEmpty() ? Collections.<CraftNode>emptyIterator() : graph.nodes().iterator(), node -> {
-                if (node.physicalRun() != null || !repeatedRecipes.contains(node.recipeId()) || !mergeEligible.test(node)) {
+                if (node.isPatternLeaf() || node.physicalRun() != null || !repeatedRecipes.contains(node.recipeId()) || !mergeEligible.test(node)) {
                     remap.put(node.id(), node.id());
                     return;
                 }

@@ -54,6 +54,7 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 import static com.huanghuang.rsintegration.crafting.support.CraftingText.describeIngredient;
 
@@ -144,6 +145,14 @@ public final class ExtractionLedger implements AutoCloseable {
                              @Nullable Set<Item> acquisitionItemTypes) {
         this.materialAccount = account;
         this.acquisitionItemTypes = acquisitionItemTypes;
+    }
+
+    /** 同源原生委托父单的真实公库余料只能交回原网络限定恢复入口。 */
+    @Nullable private Consumer<ItemStack> ownedNetworkRefund;
+
+    public void setOwnedNetworkRefund(Consumer<ItemStack> refund) {
+        if (state != State.IDLE) throw new IllegalStateException("退款目标必须在取料前固定");
+        ownedNetworkRefund = Objects.requireNonNull(refund, "refund");
     }
 
     public static ExtractionLedger external() { return new ExtractionLedger(null); }
@@ -1308,6 +1317,10 @@ public final class ExtractionLedger implements AutoCloseable {
             if (entry != null) releaseAccountReservation(entry);
             return;
         }
+        if (ownedNetworkRefund != null) {
+            ownedNetworkRefund.accept(s);
+            return;
+        }
         CraftStorageEndpoint destination = rec.sourceEndpoint != null
                 ? rec.sourceEndpoint : storageEndpoint;
         if (rec.source == Source.REGISTERED) {
@@ -2393,6 +2406,10 @@ public final class ExtractionLedger implements AutoCloseable {
                                 @Nullable ServerPlayer player) {
         if (e.source == Source.TASK_ACCOUNT) {
             materialAccount.add(refund);
+            return;
+        }
+        if (ownedNetworkRefund != null) {
+            ownedNetworkRefund.accept(refund);
             return;
         }
         CraftStorageEndpoint destination = e.sourceEndpoint != null

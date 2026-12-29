@@ -13,6 +13,7 @@ import com.huanghuang.rsintegration.feature.pattern.model.PatternTarget;
 import com.huanghuang.rsintegration.feature.pattern.model.PatternStamp;
 import com.huanghuang.rsintegration.feature.pattern.PatternDemandGroups;
 import com.huanghuang.rsintegration.feature.pattern.PatternBatchStock;
+import com.huanghuang.rsintegration.feature.pattern.confirmationmodel.PatternInitialUse;
 import com.huanghuang.rsintegration.feature.pattern.model.NativePatternPreview;
 import com.huanghuang.rsintegration.storage.disk.core.FrozenKey;
 import net.minecraft.world.item.Item;
@@ -2004,7 +2005,7 @@ class PureRecipePlannerTest extends BootstrapTest {
             return req(ref, amount).withPatternBoundary(new PatternBoundary(PatternTarget.of(stack), false));
         }
 
-        private PatternBatchStock.InitialUse initialUse(Result result, Map<StackKey, Long> initial) {
+        private PatternInitialUse initialUse(Result result, Map<StackKey, Long> initial) {
             var stamp = stamp();
             var snapshot = new PlanningSnapshot(stamp.player(), 1L, 1L, id("pattern_stock"),
                     initial, Map.of(), emptyGraph(), "same_network", "same_binding", false).withPatternStamp(stamp);
@@ -2015,7 +2016,7 @@ class PureRecipePlannerTest extends BootstrapTest {
             return new NativePatternPreview(NativePatternPreview.Status.OK, List.of(), 0, external, true, 1L);
         }
 
-        private PatternBatchStock.Check checkStock(PatternBatchStock.InitialUse initial,
+        private PatternBatchStock.Check checkStock(PatternInitialUse initial,
                                                    List<NativePatternPreview> previews,
                                                    Map<FrozenKey, Long> stock, Map<StackKey, Long> carried) {
             return PatternBatchStock.verify(initial, previews, keys -> {
@@ -2036,7 +2037,7 @@ class PureRecipePlannerTest extends BootstrapTest {
                     StockSnapshot.EMPTY, PlanningPreferences.empty());
             var raw = FrozenKey.item(Items.IRON_INGOT.getDefaultInstance());
             var initial = initialUse(result, Map.of(StackKey.plain(Items.IRON_INGOT), 100L));
-            assertEquals(PatternBatchStock.Detail.NONE, initial.detail());
+            assertEquals(PatternInitialUse.Detail.NONE, initial.detail());
             assertEquals(50L, initial.lines().get(raw).amount());
             var check = checkStock(initial, List.of(nativeExternal(Map.of(raw, 40L)), nativeExternal(Map.of(raw, 30L))),
                     Map.of(raw, 100L), Map.of());
@@ -2128,7 +2129,7 @@ class PureRecipePlannerTest extends BootstrapTest {
                     keys -> fail("network disabled"), items -> fail("network disabled"),
                     keys -> fail("network disabled"));
             assertEquals(PatternBatchStock.Status.UNKNOWN, check.status());
-            assertEquals(PatternBatchStock.Detail.NETWORK_SOURCE_DISABLED, check.detail());
+            assertEquals(PatternInitialUse.Detail.NETWORK_SOURCE_DISABLED, check.detail());
         }
 
         @Test void terminalFuelAndPhysicalInputCompeteWithNativeExternalMaterialOnceEach() {
@@ -2167,7 +2168,7 @@ class PureRecipePlannerTest extends BootstrapTest {
             var check = checkStock(initial, List.of(nativeExternal(Map.of(empty, 5L))),
                     Map.of(plain, 10L, empty, 5L), Map.of());
             assertEquals(PatternBatchStock.Status.UNKNOWN, check.status());
-            assertEquals(PatternBatchStock.Detail.AMBIGUOUS_RAW_TAG, check.detail());
+            assertEquals(PatternInitialUse.Detail.AMBIGUOUS_RAW_TAG, check.detail());
             assertTrue(check.deficits().isEmpty());
         }
 
@@ -2179,7 +2180,7 @@ class PureRecipePlannerTest extends BootstrapTest {
             var result = solvePattern(emptyGraph(), Map.of(iron, 1L),
                     List.of(strictEmpty, delegatedItem(Items.DIAMOND, 1)), StockSnapshot.EMPTY, PlanningPreferences.empty());
             var emptyUse = initialUse(result, Map.of(plainKey, 1L));
-            assertEquals(PatternBatchStock.Detail.RAW_IDENTITY_UNVERIFIED, emptyUse.detail());
+            assertEquals(PatternInitialUse.Detail.RAW_IDENTITY_UNVERIFIED, emptyUse.detail());
             var emptyCheck = checkStock(emptyUse, List.of(nativeExternal(Map.of(rawPlain, 1L))),
                     Map.of(rawPlain, 10L), Map.of());
             assertEquals(PatternBatchStock.Status.UNKNOWN, emptyCheck.status());
@@ -2195,7 +2196,7 @@ class PureRecipePlannerTest extends BootstrapTest {
             var absentCheck = checkStock(absentUse, List.of(nativeExternal(Map.of(rawEmpty, 1L))),
                     Map.of(rawEmpty, 10L), Map.of());
             assertEquals(PatternBatchStock.Status.UNKNOWN, absentCheck.status());
-            assertEquals(PatternBatchStock.Detail.AMBIGUOUS_RAW_TAG, absentCheck.detail());
+            assertEquals(PatternInitialUse.Detail.AMBIGUOUS_RAW_TAG, absentCheck.detail());
         }
 
         @Test void runtimeIdentityWithoutEarlierProductionIsNotAssumedFreeInitialStock() {
@@ -2209,7 +2210,7 @@ class PureRecipePlannerTest extends BootstrapTest {
                     List.of(), Status.PATTERN_PENDING, 0, 0, 0, FailureReason.NONE, materialFlow);
             var actual = Map.of(StackKey.plain(Items.IRON_INGOT), 1L);
             assertFalse(ImmutableRecipeGraphProjector.projectAvailability(actual).containsKey(runtime));
-            assertEquals(PatternBatchStock.Detail.UNKNOWN_RSI_SOURCE, initialUse(malformed, actual).detail());
+            assertEquals(PatternInitialUse.Detail.UNKNOWN_RSI_SOURCE, initialUse(malformed, actual).detail());
         }
 
         @Test void freshRootNeedsNoOrdinaryInventoryReadButMixedOrderDoes() {
@@ -2219,14 +2220,14 @@ class PureRecipePlannerTest extends BootstrapTest {
                     .withPatternStamp(stamp).withNetworkStockReadable(false);
             var fresh = PureRecipePlanner.pendingFreshOutput(delegated(1), Map.of());
             var initial = PatternBatchStock.capture(unavailableOrdinary, fresh);
-            assertEquals(PatternBatchStock.Detail.NONE, initial.detail());
+            assertEquals(PatternInitialUse.Detail.NONE, initial.detail());
             assertTrue(initial.lines().isEmpty());
             var raw = FrozenKey.item(Items.IRON_INGOT.getDefaultInstance());
             var check = checkStock(initial, List.of(nativeExternal(Map.of(raw, 2L))), Map.of(raw, 2L), Map.of());
             assertEquals(PatternBatchStock.Status.VERIFIED, check.status());
             var multiple = solvePattern(emptyGraph(), Map.of(), List.of(delegated(1), delegatedItem(Items.DIAMOND, 1)),
                     StockSnapshot.EMPTY, PlanningPreferences.empty());
-            assertEquals(PatternBatchStock.Detail.UNKNOWN_RSI_SOURCE,
+            assertEquals(PatternInitialUse.Detail.UNKNOWN_RSI_SOURCE,
                     PatternBatchStock.capture(unavailableOrdinary, multiple).detail());
         }
 

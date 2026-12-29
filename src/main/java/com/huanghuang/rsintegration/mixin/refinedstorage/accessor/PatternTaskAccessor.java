@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.mixin.refinedstorage.accessor;
 
 import com.refinedmods.refinedstorage.api.network.INetwork;
+import com.refinedmods.refinedstorage.api.storage.disk.IStorageDisk;
 import com.refinedmods.refinedstorage.api.util.IStackList;
 import com.refinedmods.refinedstorage.apiimpl.autocrafting.task.v6.CraftingTask;
 import com.refinedmods.refinedstorage.apiimpl.autocrafting.task.v6.node.NodeList;
@@ -23,4 +24,9 @@ public interface PatternTaskAccessor {
 
     @Accessor("toExtractInitialFluids")
     IStackList<FluidStack> rsi$getToExtractInitialFluids();
+    @Accessor("internalStorage")
+    IStorageDisk<ItemStack> rsi$getInitialHoldingItems();
+
+    @Accessor("internalFluidStorage")
+    IStorageDisk<FluidStack> rsi$getInitialHoldingFluids();
 }

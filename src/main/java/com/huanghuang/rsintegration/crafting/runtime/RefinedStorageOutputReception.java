@@ -3,6 +3,7 @@ package com.huanghuang.rsintegration.crafting.runtime;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey.ResourceKind;
 import com.huanghuang.rsintegration.crafting.TaskOutputReception;
+import com.huanghuang.rsintegration.storage.rs.OwnedPatternTasks;
 import com.huanghuang.rsintegration.crafting.fluid.token.ExperienceFluidNormalization;
 import com.refinedmods.refinedstorage.api.network.INetwork;
 import com.refinedmods.refinedstorage.api.util.Action;
@@ -19,6 +20,11 @@ public final class RefinedStorageOutputReception {
 
     /** 保留 RS 1.12.4 默认实现的 track -> 普通 insert 顺序，只让它接收任务未认领的部分。 */
     public static ItemStack insertItemTracked(INetwork network, ItemStack stack, int amount) {
+        if (!OwnedPatternTasks.hasTrackedOwners(network)) return insertTrackedItem(network, stack, amount);
+        return OwnedPatternTasks.trackedIngress(network, () -> insertTrackedItem(network, stack, amount));
+    }
+
+    private static ItemStack insertTrackedItem(INetwork network, ItemStack stack, int amount) {
         return insertItem(network, stack, amount, Action.PERFORM, (remaining, size) -> {
             int left = network.getCraftingManager().track(remaining, size);
             return left == 0 ? ItemStack.EMPTY : network.insertItem(remaining, left, Action.PERFORM);

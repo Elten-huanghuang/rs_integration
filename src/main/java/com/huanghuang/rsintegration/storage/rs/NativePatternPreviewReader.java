@@ -36,6 +36,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.ToIntFunction;
+import java.util.function.Consumer;
 
 /** RS 1.12.4 的只读计算及原始外料投影。原生任务只在本调用栈内存活。 */
 final class NativePatternPreviewReader {
@@ -47,7 +48,22 @@ final class NativePatternPreviewReader {
 
     private NativePatternPreviewReader() {}
 
+    record Prepared(@Nullable ICraftingTask task, NativePatternPreview preview) {}
+    private record Evidence(Map<FrozenKey, Long> external, String fingerprint) {}
+
     static NativePatternPreview calculate(INetwork network, ItemStack target, long amount) {
+        return calculate(network, target, amount, null);
+    }
+
+    /** 确认时只在本原生层重新创建已证 task；未核准的对象不得进入持有态。 */
+    static Prepared prepare(INetwork network, ItemStack target, long amount) {
+        ICraftingTask[] task = new ICraftingTask[1];
+        NativePatternPreview preview = calculate(network, target, amount, accepted -> task[0] = accepted);
+        return new Prepared(task[0], preview);
+    }
+
+    private static NativePatternPreview calculate(INetwork network, ItemStack target, long amount,
+                                                   @Nullable Consumer<ICraftingTask> prepared) {
         long started = System.nanoTime();
         try {
             if (amount <= 0 || amount > Integer.MAX_VALUE) return failed(Status.UNSAFE_QUANTITY, started);
@@ -96,10 +112,12 @@ final class NativePatternPreviewReader {
                     if (row != null) rows.add(row);
                 }
             }
-            Map<FrozenKey, Long> external = status == Status.OK
+            Evidence evidence = status == Status.OK
                     ? initialMaterials(result.getTask(), selected, target, (int) amount) : null;
+            if (evidence != null && prepared != null) prepared.accept(result.getTask());
             return new NativePatternPreview(status, rows, totalRows - rows.size(),
-                    external == null ? Map.of() : external, external != null, System.nanoTime() - started);
+                    evidence == null ? Map.of() : evidence.external(), evidence != null, System.nanoTime() - started,
+                    evidence == null ? "" : evidence.fingerprint());
         } catch (ArithmeticException overflow) {
             return failed(Status.UNSAFE_QUANTITY, started);
         } catch (RuntimeException | LinkageError failure) {
@@ -155,13 +173,34 @@ final class NativePatternPreviewReader {
         return total;
     }
 
+    /** start 后、首次 native update 之前，实际两私盘必须恰好持有已核准的全部原始外料。 */
+    static boolean initialHoldingMatches(PatternTaskAccessor access, Map<FrozenKey, Long> expected) {
+        try {
+            var itemDisk = access.rsi$getInitialHoldingItems();
+            var fluidDisk = access.rsi$getInitialHoldingFluids();
+            if (itemDisk == null || fluidDisk == null) return false;
+            var items = itemDisk.getStacks();
+            var fluids = fluidDisk.getStacks();
+            if ((long) items.size() + fluids.size() > MAX_EXTERNAL_KEYS) return false;
+            Map<FrozenKey, Long> actual = new LinkedHashMap<>();
+            for (ItemStack item : items) {
+                if (!capFree(item) || !add(actual, FrozenKey.queryItem(item), item.getCount())) return false;
+            }
+            for (FluidStack fluid : fluids) {
+                if (fluid.isEmpty() || !add(actual, FrozenKey.queryFluid(fluid), fluid.getAmount())) return false;
+            }
+            return actual.equals(expected);
+        } catch (RuntimeException | LinkageError unknown) {
+            return false;
+        }
+    }
     private static boolean capFree(ItemStack stack) {
         return !stack.isEmpty() && stack.areCapsCompatible((CapabilityDispatcher) null);
     }
 
     /** 由实际 task.start 使用的两张原始表冻结 material；不能使用会丢空 Tag 的 task NBT 或预览行。 */
     @Nullable
-    static Map<FrozenKey, Long> initialMaterials(@Nullable ICraftingTask task,
+    private static Evidence initialMaterials(@Nullable ICraftingTask task,
                                                   ICraftingPattern selected, ItemStack target, int amount) {
         if (task == null || task.getClass() != CraftingTask.class || !(task instanceof PatternTaskAccessor access)
                 || task.getPattern() != selected || task.getQuantity() != amount || task.getRequested() == null) {
@@ -191,7 +230,8 @@ final class NativePatternPreviewReader {
                 bytes = Math.addExact(bytes, key.payloadBytes());
                 if (bytes > MAX_EXTERNAL_BYTES || !add(external, key, raw.getAmount())) return null;
             }
-            return NativePatternQuantityProof.verify(access, target, amount, external) ? Map.copyOf(external) : null;
+            String fingerprint = NativePatternQuantityProof.fingerprint(access, target, amount, external);
+            return fingerprint == null ? null : new Evidence(Map.copyOf(external), fingerprint);
         } catch (RuntimeException | LinkageError unsupported) {
             return null;
         }
