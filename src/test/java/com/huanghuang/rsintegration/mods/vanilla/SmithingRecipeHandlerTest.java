@@ -2,6 +2,9 @@ package com.huanghuang.rsintegration.mods.vanilla;
 
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.MaterialLocks;
+import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
+import com.huanghuang.rsintegration.crafting.batch.VanillaSmithingSupport;
+import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 import com.huanghuang.rsintegration.crafting.batch.CountedOperationMaterials;
 import com.huanghuang.rsintegration.crafting.batch.CountedOperationMaterials.Origin;
@@ -267,6 +270,38 @@ class SmithingRecipeHandlerTest extends BootstrapTest {
         assertFalse(IngredientMatcher.test(specs.get(1).ingredient(), damagedBase));
         assertThrows(IllegalArgumentException.class, () -> new CountedOperationMaterials.Builder(1, 1)
                 .add(MaterialPlan.graphSlot(1, specs.get(1)), pool(damagedBase)));
+    }
+
+    @Test
+    void oldSmithingEntrypointsShareTheExactBaseAndKeepLongScaledCounts() {
+        var recipe = recipe();
+        var base = taggedChestplate("shared_base");
+        var other = taggedChestplate("other_base");
+        var declared = HANDLER.getIngredients(recipe);
+        assertEquals(3, declared.size());
+        assertTrue(declared.get(0).ingredient().test(template()));
+        assertTrue(declared.get(1).ingredient().test(base));
+        assertTrue(declared.get(2).ingredient().test(addition()));
+        long amount = 3_000_000_000L;
+        var scaled = List.of(ScaledIngredientSpec.of(declared.get(0), amount),
+                ScaledIngredientSpec.of(new IngredientSpec(declared.get(1).ingredient(), 1, DemandRole.CATALYST), amount),
+                ScaledIngredientSpec.of(declared.get(2), amount));
+        for (var specs : List.of(SmithingRecipeHandler.requireExactScaledBase(recipe, scaled, base),
+                VanillaSmithingSupport.requireExactScaledBase(recipe, scaled, base))) {
+            assertEquals(amount, specs.get(1).count());
+            assertEquals(DemandRole.CATALYST, specs.get(1).role());
+            assertTrue(IngredientMatcher.test(specs.get(1).ingredient(), base));
+            assertFalse(IngredientMatcher.test(specs.get(1).ingredient(), other));
+            assertSame(scaled.get(0), specs.get(0));
+            assertSame(scaled.get(2), specs.get(2));
+        }
+        var legacy = SmithingRecipeHandler.assembleTransform(recipe, List.of(addition(), base, template()), RegistryAccess.EMPTY);
+        var shared = VanillaSmithingSupport.assembleTransform(recipe, List.of(template(), addition(), base), RegistryAccess.EMPTY);
+        assertTrue(legacy.is(Items.NETHERITE_CHESTPLATE));
+        assertTrue(ItemStack.isSameItemSameTags(legacy, shared));
+        assertEquals(base.getTag(), legacy.getTag());
+        assertEquals(1, base.getCount());
+        assertTrue(SmithingRecipeHandler.assembleTransform(recipe, List.of(base, template()), RegistryAccess.EMPTY).isEmpty());
     }
 
     private static ItemStack template() { return new ItemStack(Items.NETHERITE_UPGRADE_SMITHING_TEMPLATE); }

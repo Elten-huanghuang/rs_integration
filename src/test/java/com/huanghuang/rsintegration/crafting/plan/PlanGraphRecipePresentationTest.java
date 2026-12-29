@@ -7,19 +7,25 @@ import com.huanghuang.rsintegration.crafting.tree.PlanTreeModel;
 import com.huanghuang.rsintegration.crafting.tree.PlanTreeNode;
 import com.huanghuang.rsintegration.crafting.tree.SelectedPath;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PlanGraphRecipePresentationTest extends BootstrapTest {
@@ -205,6 +211,155 @@ class PlanGraphRecipePresentationTest extends BootstrapTest {
             assertEquals(children.get(i).step.recipeWidth(), plan.steps().get(i).recipeWidth());
             assertEquals(children.get(i).step.alternatives(), plan.steps().get(i).alternatives());
         }
+    }
+
+    @Test
+    void detachedDraftPreservesEveryGraphIdentityAndDoesNotExposeItsFrozenStacks() {
+        var producer = new ResourceLocation("test", "detached_producer");
+        var target = new ResourceLocation("test", "detached_target");
+        var input = snapshotStack(Items.IRON_NUGGET);
+        var output = snapshotStack(Items.IRON_INGOT);
+        var clicked = snapshotStack(Items.DIAMOND);
+        var base = snapshotStack(Items.GOLD_INGOT);
+        long amount = 3_000_000_000L;
+        var stock = new PlanGraphView.SourceView(true, -1, -1);
+        var graph = new PlanGraphView(1,
+                List.of(new PlanGraphView.NodeView(0, producer, "generic", 1, output,
+                        List.of(new PlanGraphView.InputView(0, input, amount, DemandRole.CONSUMED.ordinal())),
+                        List.of(new PlanGraphView.OutputView(0, output, 1, 0)))),
+                List.of(new PlanGraphView.EdgeView(0, 0, stock, input, amount - 1)),
+                List.of(new PlanGraphView.RootView(output, 1, 0, List.of(
+                        new PlanGraphView.RootEdgeView(new PlanGraphView.SourceView(false, 0, 0), output, 1)))),
+                List.of(new PlanGraphView.UnresolvedView(0, 0, input, 1)), List.of(0));
+        var terminal = new PlanStep(target, clicked, 1, List.of(output))
+                .withTraceInputs(List.of(new PlanStep.TraceInput(input, amount, DemandRole.CONSUMED, -1,
+                        PlanStep.TraceSource.MISSING, null)));
+        int[] code = {2, 3};
+        Component[] names = {Component.literal("before")};
+        var materials = new LinkedHashMap<IngredientKey, PlanResponse.Availability>();
+        var inputKey = IngredientKey.of(input);
+        var outputKey = IngredientKey.of(output);
+        materials.put(inputKey, new PlanResponse.Availability(amount, amount - 1, 1));
+        materials.put(outputKey, new PlanResponse.Availability(1, 1, 0));
+        var draft = new PlanResponseDraft(false, null, clicked, List.of(terminal), materials, List.of(),
+                target.toString(), null, null, 0, 0, 0, List.of(), 0, code, names, names, 0L,
+                false, false, false, base, Set.of(), Map.of(), clicked, graph, true,
+                null, null, null, null, PlanOutcome.BUDGET_EXHAUSTED, null);
+
+        // 原始值和通过防御性访问器取得的值都不能改变后续发布内容。
+        graphStacks(graph).forEach(PlanGraphRecipePresentationTest::changeSnapshot);
+        List.of(clicked, base, output, terminal.traceInputs().get(0).material())
+                .forEach(PlanGraphRecipePresentationTest::changeSnapshot);
+        code[0] = 99;
+        names[0] = Component.literal("after");
+        materials.clear();
+        var exposedGraph = draft.graph();
+        graphStacks(exposedGraph).forEach(PlanGraphRecipePresentationTest::changeSnapshot);
+        var exposedStep = draft.steps().get(0);
+        changeSnapshot(exposedStep.output());
+        changeSnapshot(exposedStep.inputs().get(0));
+        changeSnapshot(exposedStep.traceInputs().get(0).material());
+        changeSnapshot(draft.targetResult());
+
+        var first = draft.toResponse();
+        var expectedPayload = PlanResponsePacket.encodePayload(first, 37L);
+        assertEquals(1, draft.steps().size());
+        assertEquals(List.of(producer, target), first.steps().stream().map(PlanStep::recipeId).toList());
+        assertEquals(List.of(target), first.standaloneSteps().stream().map(PlanStep::recipeId).toList());
+        assertEquals(amount, first.graph().nodes().get(0).inputs().get(0).quantity());
+        assertEquals(amount - 1, first.graph().edges().get(0).quantity());
+        assertEquals(2, first.embersCode()[0]);
+        assertEquals("before", first.embersInputNames()[0].getString());
+        assertEquals(amount, first.materials().values().iterator().next().needed());
+        assertSame(draft.materials(), first.materials());
+        assertEquals(List.of(inputKey, outputKey), List.copyOf(first.materials().keySet()));
+        assertEquals("", first.targetName());
+        assertEquals(1, first.repeatCount());
+        assertTrue(first.machineCandidates().isEmpty());
+        assertTrue(first.stepIssues().isEmpty());
+        assertTrue(first.storageNetworks().isEmpty());
+        assertTrue(first.diagnostics().isEmpty());
+        // 图卡片只是投影；它的显示值可以被渲染代码写入，但不能污染原图。
+        var card = first.steps().get(0);
+        changeSnapshot(card.output());
+        changeSnapshot(card.inputs().get(0));
+        assertEquals("before", first.steps().get(0).output().getTag().getString("snapshot"));
+        assertEquals("before", first.steps().get(0).inputs().get(0).getTag().getString("snapshot"));
+        graphStacks(first.graph()).forEach(PlanGraphRecipePresentationTest::changeSnapshot);
+        var standalone = first.standaloneSteps().get(0);
+        List.of(first.targetResult(), first.baseItem(), first.clickedOutput(), standalone.output(),
+                standalone.inputs().get(0), standalone.traceInputs().get(0).material())
+                .forEach(PlanGraphRecipePresentationTest::changeSnapshot);
+        first.embersCode()[0] = 55;
+        first.embersInputNames()[0] = Component.literal("after");
+
+        var second = draft.toResponse();
+        for (var stack : graphStacks(second.graph())) assertEquals("before", stack.getTag().getString("snapshot"));
+        assertEquals("before", second.targetResult().getTag().getString("snapshot"));
+        assertEquals("before", second.baseItem().getTag().getString("snapshot"));
+        assertEquals("before", second.clickedOutput().getTag().getString("snapshot"));
+        assertEquals("before", second.standaloneSteps().get(0).output().getTag().getString("snapshot"));
+        assertEquals("before", second.standaloneSteps().get(0).inputs().get(0).getTag().getString("snapshot"));
+        assertEquals("before", second.standaloneSteps().get(0).traceInputs().get(0).material().getTag().getString("snapshot"));
+        assertEquals(PlanOutcome.BUDGET_EXHAUSTED, second.outcome());
+        assertFalse(second.canConfirmExecution());
+        assertFalse(second.supportsLiveInventory());
+        assertArrayEquals(expectedPayload, PlanResponsePacket.encodePayload(second, 37L));
+    }
+
+    @Test
+    void presentationUpdatesShareTheRouteAndKeepExplicitIncompleteOutcome() {
+        var recipe = new ResourceLocation("test", "incomplete_route");
+        var terminal = new PlanStep(recipe, new ItemStack(Items.DIAMOND), 1, List.of());
+        var graph = new PlanGraphView(1, List.of(new PlanGraphView.NodeView(0, recipe, "generic", 1,
+                terminal.output(), List.of(), List.of())), List.of(), List.of(), List.of(), List.of(0));
+        var plan = new PlanResponse(false, "", terminal.output(), List.of(terminal), Map.of(), List.of(),
+                recipe.toString(), null, null, 0, 0, 0, List.of(), 1, null, null, null,
+                0L, false, false, false, null, Set.of(), Map.of(), null, graph, true,
+                List.of(), Map.of(), null, List.of(), PlanOutcome.BUDGET_EXHAUSTED, List.of());
+        var changed = plan.withMaterialAvailability(Map.of(IngredientKey.of(terminal.output()),
+                        new PlanResponse.Availability(1, 1, 0)))
+                .withDiagnostics(List.of(IntegrationDiagnostic.error(IntegrationDiagnosticCode.PLANNING_TIMEOUT)))
+                .withRepeatCount(4).withInventoryChangeNotice();
+        assertSame(plan.graph(), changed.graph());
+        assertSame(plan.steps(), changed.steps());
+        assertSame(plan.standaloneSteps(), changed.standaloneSteps());
+        assertEquals(PlanOutcome.BUDGET_EXHAUSTED, changed.outcome());
+        assertFalse(changed.canConfirmExecution());
+        assertTrue(changed.executionBlocked());
+        assertEquals(4, changed.repeatCount());
+        assertEquals(1, changed.modWarnings().size());
+        assertEquals(1, changed.diagnostics().size());
+        assertTrue(plan.modWarnings().isEmpty());
+        assertTrue(plan.diagnostics().isEmpty());
+        assertTrue(plan.materials().isEmpty());
+        assertEquals(1, plan.repeatCount());
+    }
+
+    private static ItemStack snapshotStack(Item item) {
+        var stack = new ItemStack(item);
+        stack.getOrCreateTag().putString("snapshot", "before");
+        return stack;
+    }
+
+    private static void changeSnapshot(ItemStack stack) {
+        stack.getOrCreateTag().putString("snapshot", "after");
+    }
+
+    private static List<ItemStack> graphStacks(PlanGraphView graph) {
+        var result = new ArrayList<ItemStack>();
+        graph.nodes().forEach(node -> {
+            result.add(node.primaryOutput());
+            node.inputs().forEach(input -> result.add(input.display()));
+            node.outputs().forEach(output -> result.add(output.display()));
+        });
+        graph.edges().forEach(edge -> result.add(edge.material()));
+        graph.roots().forEach(root -> {
+            result.add(root.display());
+            root.allocations().forEach(edge -> result.add(edge.material()));
+        });
+        graph.unresolved().forEach(input -> result.add(input.display()));
+        return result;
     }
 
     private static PlanResponse response(PlanGraphView graph, List<PlanStep> steps,

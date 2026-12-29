@@ -63,16 +63,28 @@ public record PlanResponse(
         } else {
             steps = graph == null || graph.nodes().isEmpty() ? List.copyOf(steps) : new GraphCards(graph, steps);
         }
-        machineCandidates = machineCandidates == null ? List.of() : List.copyOf(machineCandidates);
-        stepIssues = stepIssues == null ? Map.of()
-                : Collections.unmodifiableMap(new LinkedHashMap<>(stepIssues));
-        storageNetworks = storageNetworks == null ? List.of() : List.copyOf(storageNetworks);
-        diagnostics = diagnostics == null ? List.of() : List.copyOf(diagnostics);
-        if (outcome == null) {
-            boolean hasShortage = materials != null && materials.values().stream()
-                    .anyMatch(availability -> availability != null && availability.missingCount() > 0);
-            outcome = PlanOutcome.infer(success, hasShortage, missing, executionBlocked);
-        }
+        machineCandidates = immutableOptionalList(machineCandidates);
+        stepIssues = immutableStepIssues(stepIssues);
+        storageNetworks = immutableOptionalList(storageNetworks);
+        diagnostics = immutableOptionalList(diagnostics);
+        outcome = resolvedOutcome(outcome, success, materials, missing, executionBlocked);
+    }
+
+    // 草稿和网络展示共享同一终态及可选集合契约；草稿仍单独冻结可变的 Minecraft 值。
+    static <T> List<T> immutableOptionalList(@Nullable List<T> values) {
+        return values == null ? List.of() : List.copyOf(values);
+    }
+
+    static Map<ResourceLocation, StepIssue> immutableStepIssues(@Nullable Map<ResourceLocation, StepIssue> issues) {
+        return issues == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(issues));
+    }
+
+    static PlanOutcome resolvedOutcome(@Nullable PlanOutcome explicit, boolean success,
+                                       Map<IngredientKey, Availability> materials, List<String> missing, boolean blocked) {
+        if (explicit != null) return explicit;
+        boolean hasShortage = materials != null && materials.values().stream()
+                .anyMatch(availability -> availability != null && availability.missingCount() > 0);
+        return PlanOutcome.infer(success, hasShortage, missing, blocked);
     }
 
     /** 返回用于客户端名称、图标和提示展示的副本，避免模组渲染或提示原地写入默认 NBT 污染确认目标。 */
@@ -192,7 +204,7 @@ public record PlanResponse(
 
     public record StepIssue(List<Component> warnings, boolean blocked) {
         public StepIssue {
-            warnings = warnings == null ? List.of() : List.copyOf(warnings);
+            warnings = immutableOptionalList(warnings);
         }
     }
 
@@ -237,48 +249,36 @@ public record PlanResponse(
     }
 
     public PlanResponse withMaterialAvailability(Map<IngredientKey, Availability> updated) {
-        return new PlanResponse(success, targetName, targetResult, steps, updated, missing,
-                recipeId, executionModTypeId, executionDim, executionPosX, executionPosY,
-                executionPosZ, modWarnings, repeatCount, embersCode, embersAspectNames,
-                embersInputNames, embersSeed, embersCanInfer, embersCodeFromCache,
-                executionMachineSupportsGui, baseItem, boundMachineTypes, leftovers, clickedOutput,
-                graph, executionBlocked, machineCandidates, stepIssues, storageReference,
-                storageNetworks, outcome, diagnostics);
+        return withPresentation(updated, modWarnings, repeatCount, diagnostics);
     }
 
     /** 仅替换展示诊断，不改变规划、材料账、成功状态或执行资格。 */
     public PlanResponse withDiagnostics(List<IntegrationDiagnostic> updated) {
-        return new PlanResponse(success, targetName, targetResult, steps, materials, missing,
-                recipeId, executionModTypeId, executionDim, executionPosX, executionPosY,
-                executionPosZ, modWarnings, repeatCount, embersCode, embersAspectNames,
-                embersInputNames, embersSeed, embersCanInfer, embersCodeFromCache,
-                executionMachineSupportsGui, baseItem, boundMachineTypes, leftovers, clickedOutput,
-                graph, executionBlocked, machineCandidates, stepIssues, storageReference,
-                storageNetworks, outcome, updated);
+        return withPresentation(materials, modWarnings, repeatCount, updated);
     }
 
     /** 仅更新重复次数，保持已求解的任务预览结果不变。 */
     public PlanResponse withRepeatCount(int updatedRepeatCount) {
-        return new PlanResponse(success, targetName, targetResult, steps, materials, missing,
-                recipeId, executionModTypeId, executionDim, executionPosX, executionPosY,
-                executionPosZ, modWarnings, updatedRepeatCount, embersCode, embersAspectNames,
-                embersInputNames, embersSeed, embersCanInfer, embersCodeFromCache,
-                executionMachineSupportsGui, baseItem, boundMachineTypes, leftovers, clickedOutput,
-                graph, executionBlocked, machineCandidates, stepIssues, storageReference,
-                storageNetworks, outcome, diagnostics);
+        return withPresentation(materials, modWarnings, updatedRepeatCount, diagnostics);
     }
 
     /** 保留本次完整计算结果，明确告知实时库存仍在变化。 */
     public PlanResponse withInventoryChangeNotice() {
         List<Component> warnings = new ArrayList<>(modWarnings);
         warnings.add(Component.translatable("rsi.plan.warning.inventory_changing"));
-        return new PlanResponse(success, targetName, targetResult, steps, materials, missing,
+        return withPresentation(materials, List.copyOf(warnings), repeatCount, diagnostics);
+    }
+
+    private PlanResponse withPresentation(Map<IngredientKey, Availability> updatedMaterials,
+                                          List<Component> warnings, int repeat,
+                                          List<IntegrationDiagnostic> updatedDiagnostics) {
+        return new PlanResponse(success, targetName, targetResult, steps, updatedMaterials, missing,
                 recipeId, executionModTypeId, executionDim, executionPosX, executionPosY,
-                executionPosZ, List.copyOf(warnings), repeatCount, embersCode, embersAspectNames,
+                executionPosZ, warnings, repeat, embersCode, embersAspectNames,
                 embersInputNames, embersSeed, embersCanInfer, embersCodeFromCache,
                 executionMachineSupportsGui, baseItem, boundMachineTypes, leftovers, clickedOutput,
                 graph, executionBlocked, machineCandidates, stepIssues, storageReference,
-                storageNetworks, outcome, diagnostics);
+                storageNetworks, outcome, updatedDiagnostics);
     }
 
     public PlanResponse(boolean success, String targetName, ItemStack targetResult,

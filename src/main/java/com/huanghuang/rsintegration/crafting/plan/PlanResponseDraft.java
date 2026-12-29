@@ -139,16 +139,11 @@ public record PlanResponseDraft(
         leftovers = Collections.unmodifiableMap(new LinkedHashMap<>(leftovers));
         clickedOutput = copyNullable(clickedOutput);
         graph = graph == null ? null : copyGraph(graph);
-        machineCandidates = machineCandidates == null ? List.of() : List.copyOf(machineCandidates);
-        stepIssues = stepIssues == null ? Map.of()
-                : Collections.unmodifiableMap(new LinkedHashMap<>(stepIssues));
-        storageNetworks = storageNetworks == null ? List.of() : List.copyOf(storageNetworks);
-        diagnostics = diagnostics == null ? List.of() : List.copyOf(diagnostics);
-        if (outcome == null) {
-            boolean hasShortage = materials != null && materials.values().stream()
-                    .anyMatch(availability -> availability != null && availability.missingCount() > 0);
-            outcome = PlanOutcome.infer(success, hasShortage, missing, executionBlocked);
-        }
+        machineCandidates = PlanResponse.immutableOptionalList(machineCandidates);
+        stepIssues = PlanResponse.immutableStepIssues(stepIssues);
+        storageNetworks = PlanResponse.immutableOptionalList(storageNetworks);
+        diagnostics = PlanResponse.immutableOptionalList(diagnostics);
+        outcome = PlanResponse.resolvedOutcome(outcome, success, materials, missing, executionBlocked);
     }
 
     /** 兼容旧调用：根据现有布尔字段和缺料信息推断终态。 */
@@ -224,18 +219,14 @@ public record PlanResponseDraft(
     }
 
     public PlanResponse toResponse() {
-        return new PlanResponse(success, targetName, targetResult.copy(),
-                steps.stream().map(PlanResponseDraft::copyStep).toList(),
-                materials, missing, recipeId, executionModTypeId, executionDim,
-                executionPosX, executionPosY, executionPosZ, modWarnings, repeatCount,
-                embersCode == null ? null : embersCode.clone(),
-                embersAspectNames == null ? null : embersAspectNames.clone(),
-                embersInputNames == null ? null : embersInputNames.clone(),
-                embersSeed, embersCanInfer, embersCodeFromCache,
-                executionMachineSupportsGui, copyNullable(baseItem), boundMachineTypes,
-                leftovers, copyNullable(clickedOutput), graph == null ? null : copyGraph(graph),
-                executionBlocked, machineCandidates, stepIssues, storageReference, storageNetworks,
-                outcome, diagnostics);
+        // 走草稿现有的防御性访问器，保证每次发布的可变值独立于草稿与其他响应。
+        return new PlanResponse(success, targetName, targetResult(), steps(), materials, missing,
+                recipeId, executionModTypeId, executionDim, executionPosX, executionPosY,
+                executionPosZ, modWarnings, repeatCount, embersCode(), embersAspectNames(),
+                embersInputNames(), embersSeed, embersCanInfer, embersCodeFromCache,
+                executionMachineSupportsGui, baseItem(), boundMachineTypes, leftovers, clickedOutput(),
+                graph(), executionBlocked, machineCandidates, stepIssues, storageReference,
+                storageNetworks, outcome, diagnostics);
     }
 
     private static PlanStep copyStep(PlanStep step) {
@@ -252,29 +243,29 @@ public record PlanResponseDraft(
     private static PlanGraphView copyGraph(PlanGraphView source) {
         List<PlanGraphView.NodeView> nodes = source.nodes().stream()
                 .map(node -> new PlanGraphView.NodeView(node.nodeId(), node.recipeId(),
-                        node.modTypeId(), node.executions(), node.primaryOutput().copy(),
+                        node.modTypeId(), node.executions(), node.primaryOutput(),
                         node.alternativeIds(), node.alternativeModTypeIds(),
                         node.inputs().stream().map(input -> new PlanGraphView.InputView(
-                                input.portIndex(), input.display().copy(), input.quantity(),
+                                input.portIndex(), input.display(), input.quantity(),
                                 input.roleOrdinal())).toList(),
                         node.outputs().stream().map(output -> new PlanGraphView.OutputView(
-                                output.portIndex(), output.display().copy(), output.quantity(),
+                                output.portIndex(), output.display(), output.quantity(),
                                 output.kindOrdinal())).toList(), node.parallelPlan(), node.grid()))
                 .toList();
         List<PlanGraphView.EdgeView> edges = source.edges().stream()
                 .map(edge -> new PlanGraphView.EdgeView(edge.consumerNodeId(),
-                        edge.consumerPortIndex(), edge.source(), edge.material().copy(),
+                        edge.consumerPortIndex(), edge.source(), edge.material(),
                         edge.quantity())).toList();
         List<PlanGraphView.RootView> roots = source.roots().stream()
-                .map(root -> new PlanGraphView.RootView(root.display().copy(), root.quantity(),
+                .map(root -> new PlanGraphView.RootView(root.display(), root.quantity(),
                         root.unresolvedQuantity(), root.allocations().stream()
                         .map(allocation -> new PlanGraphView.RootEdgeView(allocation.source(),
-                                allocation.material().copy(), allocation.quantity())).toList(),
+                                allocation.material(), allocation.quantity())).toList(),
                         root.roleOrdinal()))
                 .toList();
         List<PlanGraphView.UnresolvedView> unresolved = source.unresolved().stream()
                 .map(item -> new PlanGraphView.UnresolvedView(item.consumerNodeId(),
-                        item.consumerPortIndex(), item.display().copy(), item.quantity())).toList();
+                        item.consumerPortIndex(), item.display(), item.quantity())).toList();
         return new PlanGraphView(source.version(), nodes, edges, roots, unresolved,
                 source.topologicalOrder(), source.magicCosts(), source.recipeOptions());
     }
