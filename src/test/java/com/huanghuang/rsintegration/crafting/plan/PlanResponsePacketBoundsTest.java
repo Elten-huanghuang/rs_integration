@@ -1,10 +1,21 @@
 package com.huanghuang.rsintegration.crafting.plan;
 
 import com.huanghuang.rsintegration.crafting.plan.client.MissingMaterialBookmarkList;
+import com.huanghuang.rsintegration.crafting.planning.model.PatternBoundary;
+import com.huanghuang.rsintegration.feature.pattern.PatternPendingPreview;
+import com.huanghuang.rsintegration.feature.pattern.PatternBatchStock;
+import com.huanghuang.rsintegration.feature.pattern.PatternPreviewBatch;
+import com.huanghuang.rsintegration.feature.pattern.model.NativePatternPreview;
+import com.huanghuang.rsintegration.feature.pattern.model.PatternTarget;
+import com.huanghuang.rsintegration.feature.pattern.model.PatternStamp;
+import com.huanghuang.rsintegration.storage.StorageBackendId;
+import com.huanghuang.rsintegration.storage.StorageReference;
+import com.huanghuang.rsintegration.storage.disk.core.FrozenKey;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import io.netty.buffer.Unpooled;
 import io.netty.handler.codec.DecoderException;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
@@ -16,8 +27,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.Collections;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -46,6 +61,95 @@ class PlanResponsePacketBoundsTest extends BootstrapTest {
         } finally {
             buf.release();
         }
+    }
+
+    @Test
+    void nativePreviewUsesExistingDiagnosticWireAndDoesNotConvertDisplayRowsToStock() {
+        var recipe = ResourceLocation.parse("test:pattern_root");
+        var network = new StorageReference(new StorageBackendId("refinedstorage"), "authorized_network");
+        var stamp = new PatternStamp(network, UUID.randomUUID(), PatternStamp.Mode.AUTHORIZED, 1L, 0L);
+        ItemStack output = new ItemStack(Items.IRON_INGOT, 3);
+        var absent = PatternTarget.of(output);
+        var emptyStack = output.copy();
+        emptyStack.setTag(new CompoundTag());
+        var empty = PatternTarget.of(emptyStack);
+        var boundary = new PatternBoundary(absent, false);
+        var grouping = PatternPendingPreview.rootGrouping(stamp, output, 5, boundary);
+        assertEquals(15L, grouping.groups().get(0).amount());
+        assertEquals(-1, grouping.groups().get(0).allocations().get(0).consumer());
+        assertEquals(15L, grouping.groups().get(0).allocations().get(0).amount());
+
+        var base = PatternPendingPreview.root(recipe, output, 5, null, null, null, null, network, boundary);
+        var repeated = new NativePatternPreview.Row(false, ResourceLocation.parse("minecraft:iron_ingot"),
+                "same display", 17, false, 6);
+        var first = new NativePatternPreview(NativePatternPreview.Status.OK, List.of(repeated, repeated),
+                0, Map.of(), true, 1_000_000L);
+        var fluid = new NativePatternPreview.Row(true, ResourceLocation.parse("minecraft:water"),
+                "", 0, true, 200);
+        var second = new NativePatternPreview(NativePatternPreview.Status.MISSING, List.of(fluid),
+                0, Map.of(), false, 2_000_000L);
+        var stock = new PatternBatchStock.Check(PatternBatchStock.Status.UNKNOWN, Map.of(), Map.of(), Map.of(),
+                PatternBatchStock.Detail.INCOMPLETE_PREVIEW);
+        var batch = new PatternPreviewBatch(List.of(new PatternPreviewBatch.Entry(absent, 15L, first),
+                new PatternPreviewBatch.Entry(empty, 2L, second)), stock, true);
+        var plan = PatternPendingPreview.withNativeResults(base, batch);
+        FriendlyByteBuf buf = buffer();
+        try {
+            new PlanResponsePacket(plan).encode(buf);
+            var decoded = PlanResponsePacket.decode(buf).plan();
+            assertFalse(decoded.success());
+            assertTrue(decoded.executionBlocked());
+            assertEquals(PlanOutcome.UNSUPPORTED_SEMANTICS, decoded.outcome());
+            assertTrue(decoded.materials().isEmpty());
+            assertTrue(decoded.missing().isEmpty());
+            assertNull(decoded.graph());
+            assertEquals(network, decoded.storageReference());
+            assertEquals(plan.diagnostics(), decoded.diagnostics());
+            assertTrue(decoded.diagnostics().stream().allMatch(IntegrationDiagnostic::patternReadOnly));
+            var groups = decoded.diagnostics().stream().filter(d -> d.arguments().get(1).equals("native_group")).toList();
+            assertEquals(2, groups.size());
+            assertEquals(List.of("1","2"), groups.stream().map(d -> d.arguments().get(2)).toList());
+            assertEquals(List.of("ABSENT","EMPTY"), groups.stream().map(d -> d.arguments().get(5)).toList());
+            assertEquals(List.of("OK","MISSING"), groups.stream().map(d -> d.arguments().get(6)).toList());
+            var rows = decoded.diagnostics().stream().filter(d -> d.arguments().get(1).equals("native_row")).toList();
+            assertEquals(3, rows.size(), "碰撞的显示行不是物料账；不应被显示器再合并");
+            assertEquals("fluid", rows.get(2).arguments().get(4));
+            assertEquals("missing", rows.get(2).arguments().get(8));
+            assertEquals("200", rows.get(2).arguments().get(9));
+            var message = assertInstanceOf(TranslatableContents.class, rows.get(2).clientMessage().getContents());
+            assertEquals("rsi.plan.native_preview.row_fluid", message.getKey());
+            assertTrue(decoded.diagnostics().stream().noneMatch(d -> d.arguments().get(1).equals("native_conflict")));
+        } finally {
+            buf.release();
+        }
+    }
+
+    @Test
+    void nativePreviewBoundsVisibleRowsAndKeepsRealLongSharedDeficitSeparate() {
+        var output = new ItemStack(Items.GOLD_INGOT);
+        var target = PatternTarget.of(output);
+        var base = PatternPendingPreview.root(ResourceLocation.parse("test:pattern"), output, 1,
+                null, null, null, null, null, new PatternBoundary(target, false));
+        var row = new NativePatternPreview.Row(false, ResourceLocation.parse("minecraft:copper_ingot"), "", 7, false, 1);
+        var other = PatternTarget.of(new ItemStack(Items.IRON_INGOT));
+        var copper = FrozenKey.item(new ItemStack(Items.COPPER_INGOT));
+        long deficit = 5_000_000_000L;
+        var stock = new PatternBatchStock.Check(PatternBatchStock.Status.CONFLICT, Map.of(copper, deficit + 7L),
+                Map.of(), Map.of(copper, deficit), PatternBatchStock.Detail.SHORTAGE);
+        var preview = new NativePatternPreview(NativePatternPreview.Status.OK, Collections.nCopies(32, row),
+                5, Map.of(copper, deficit + 7L), true, 0L);
+        var batch = new PatternPreviewBatch(List.of(new PatternPreviewBatch.Entry(target, 1L, preview),
+                new PatternPreviewBatch.Entry(other, 1L, preview)), stock, false);
+        var plan = PatternPendingPreview.withNativeResults(base, batch);
+        assertEquals(24L, plan.diagnostics().stream().filter(d -> d.arguments().get(1).equals("native_row")).count());
+        var omitted = plan.diagnostics().stream().filter(d -> d.arguments().get(1).equals("native_rows_omitted")).toList();
+        assertEquals(List.of("25","25"), omitted.stream().map(d -> d.arguments().get(3)).toList());
+        var conflicts = plan.diagnostics().stream().filter(d -> d.arguments().get(1).equals("native_conflict")).toList();
+        assertEquals(1, conflicts.size());
+        assertEquals(Long.toString(deficit), conflicts.get(0).arguments().get(6));
+        assertFalse(plan.success());
+        assertTrue(plan.executionBlocked());
+        assertTrue(plan.materials().isEmpty());
     }
 
     @Test

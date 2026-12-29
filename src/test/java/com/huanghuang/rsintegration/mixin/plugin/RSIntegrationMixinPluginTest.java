@@ -89,6 +89,15 @@ class RSIntegrationMixinPluginTest {
         String base = "com.huanghuang.rsintegration.mixin.refinedstorage.";
         // 目标类不含期望字段时必须由特化规则拦截，不能被宽泛 .refinedstorage. 规则放行。
         assertFalse(plugin.shouldApplyMixin(getClass().getName(), base + "CraftingTaskAccessor"));
+        assertFalse(plugin.shouldApplyMixin(getClass().getName(), base + "accessor.PatternTaskAccessor"));
+        assertFalse(plugin.shouldApplyMixin(getClass().getName(), base + "accessor.PatternNodeRequirementsAccessor"));
+        assertFalse(plugin.shouldApplyMixin(getClass().getName(), base + "accessor.PatternRecipeAccessor"));
+        assertTrue(plugin.shouldApplyMixin("com.refinedmods.refinedstorage.apiimpl.autocrafting.task.v6.CraftingTask",
+                base + "accessor.PatternTaskAccessor"));
+        assertTrue(plugin.shouldApplyMixin("com.refinedmods.refinedstorage.apiimpl.autocrafting.task.v6.node.NodeRequirements",
+                base + "accessor.PatternNodeRequirementsAccessor"));
+        assertTrue(plugin.shouldApplyMixin("com.refinedmods.refinedstorage.apiimpl.autocrafting.CraftingPattern",
+                base + "accessor.PatternRecipeAccessor"));
         assertFalse(plugin.shouldApplyMixin(getClass().getName(), base + "GridTransferMessageAccessor"));
         assertTrue(plugin.shouldApplyMixin(
                 "com.refinedmods.refinedstorage.network.grid.GridTransferMessage",

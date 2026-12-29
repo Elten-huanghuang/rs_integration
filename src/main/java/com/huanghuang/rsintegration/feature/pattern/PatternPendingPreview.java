@@ -5,10 +5,14 @@ import com.huanghuang.rsintegration.crafting.plan.PlanOutcome;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.PlanStep;
 import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.NbtMatchMode;
 import com.huanghuang.rsintegration.crafting.planning.model.PatternBoundary;
 import com.huanghuang.rsintegration.feature.pattern.model.PatternStamp;
 import com.huanghuang.rsintegration.feature.pattern.model.PatternTarget;
 import com.huanghuang.rsintegration.storage.StorageReference;
+import com.huanghuang.rsintegration.storage.disk.core.FrozenKey;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
@@ -20,13 +24,28 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** 阶段一只读结果：不生成可执行图，展示有界的待交付净需求。 */
+/** 原生样板只读结果：不生成可执行图，分别展示需求、原生报告、共享外部材料核对。 */
 public final class PatternPendingPreview {
     private static final int MAX_VISIBLE_DEMANDS = 32;
+    private static final int MAX_VISIBLE_NATIVE_ROWS = 96;
+    private static final int MAX_VISIBLE_CONFLICTS = 16;
 
     private PatternPendingPreview() {}
 
     public static IntegrationDiagnostic unverified() { return IntegrationDiagnostic.patternUnsupported(); }
+
+    /** 根要求新制作的全部数量；根现货不参与扣减。沿用同一精确组与消费端记录。 */
+    public static PatternDemandGroups.Grouping rootGrouping(PatternStamp stamp, ItemStack output, int repeat,
+                                                            PatternBoundary boundary) {
+        return PatternDemandGroups.collect(stamp, rootPlan(output, repeat, boundary));
+    }
+
+    public static PureRecipePlanner.Result rootPlan(ItemStack output, int repeat, PatternBoundary boundary) {
+        long count = Math.multiplyExact((long) output.getCount(), repeat);
+        var demand = new IngredientRef(List.of(ImmutableRecipeGraphProjector.material(output, true)),
+                count, NbtMatchMode.STACK_IDENTITY).withPatternBoundary(boundary);
+        return PureRecipePlanner.pendingFreshOutput(demand, Map.of());
+    }
 
     public static PlanResponse root(ResourceLocation recipe, ItemStack output, int repeat,
                                     @Nullable ResourceLocation dimension, @Nullable BlockPos pos,
@@ -41,7 +60,14 @@ public final class PatternPendingPreview {
                                       @Nullable ResourceLocation dimension, @Nullable BlockPos pos,
                                       @Nullable ItemStack base, @Nullable ItemStack clicked,
                                       @Nullable StorageReference storage, PatternStamp stamp, PureRecipePlanner.Result result) {
-        var grouping = PatternDemandGroups.collect(stamp, result);
+        return result(recipe, output, repeat, dimension, pos, base, clicked, storage,
+                PatternDemandGroups.collect(stamp, result));
+    }
+
+    public static PlanResponse result(ResourceLocation recipe, ItemStack output, int repeat,
+                                      @Nullable ResourceLocation dimension, @Nullable BlockPos pos,
+                                      @Nullable ItemStack base, @Nullable ItemStack clicked,
+                                      @Nullable StorageReference storage, PatternDemandGroups.Grouping grouping) {
         List<IntegrationDiagnostic> diagnostics = new ArrayList<>();
         if (grouping.overflowed()) {
             diagnostics.add(IntegrationDiagnostic.patternOverflow(itemId(grouping.overflowTarget())));
@@ -61,6 +87,80 @@ public final class PatternPendingPreview {
         }
         if (diagnostics.isEmpty()) diagnostics.add(unverified());
         return response(recipe, output, repeat, dimension, pos, base, clicked, storage, diagnostics);
+    }
+
+    /** 原生显示汇总与真实合计取料分开。任一信息失效都不得授予执行资格。 */
+    public static PlanResponse withNativeResults(PlanResponse base, PatternPreviewBatch batch) {
+        requireReadOnly(base);
+        var diagnostics = new ArrayList<>(base.diagnostics());
+        var network = base.storageReference();
+        if (network != null) {
+            diagnostics.add(IntegrationDiagnostic.patternPreviewNetwork(network.backendId().value(), network.networkId()));
+        }
+        var entries = batch.entries();
+        int visible = Math.min(MAX_VISIBLE_DEMANDS, entries.size());
+        int perGroup = Math.min(12, MAX_VISIBLE_NATIVE_ROWS / Math.max(1, visible));
+        for (int i = 0; i < visible; i++) {
+            var entry = entries.get(i);
+            var preview = entry.preview();
+            int group = i + 1;
+            diagnostics.add(IntegrationDiagnostic.patternPreviewGroup(group, itemId(entry.target()), entry.amount(),
+                    entry.target().tagKind().name(), preview.status().name(), preview.calculationNanos(),
+                    preview.externalVerified()));
+            int rowCount = Math.min(perGroup, preview.rows().size());
+            for (int j = 0; j < rowCount; j++) {
+                var row = preview.rows().get(j);
+                diagnostics.add(IntegrationDiagnostic.patternPreviewRow(group, j + 1, row.fluid(),
+                        row.resourceId().toString(), row.variant(), row.available(), row.missing(), row.toCraft()));
+            }
+            long omitted = (long) preview.omittedRows() + preview.rows().size() - rowCount;
+            if (omitted > 0L) diagnostics.add(IntegrationDiagnostic.patternPreviewRowsOmitted(group, omitted));
+        }
+        if (entries.size() > visible) diagnostics.add(IntegrationDiagnostic.patternMore(entries.size() - visible));
+
+        var stock = batch.stock();
+        diagnostics.add(IntegrationDiagnostic.patternPreviewStock(stock.status().name(), stock.detail().name()));
+        // 只有权威外部物料核验确实指出短缺时，才显示真实缺额；绝不从上面的展示行计算。
+        if (stock.status() == PatternBatchStock.Status.CONFLICT) {
+            int rows = 0;
+            for (var deficit : stock.deficits().entrySet()) {
+                if (rows == MAX_VISIBLE_CONFLICTS) break;
+                FrozenKey key = deficit.getKey();
+                diagnostics.add(IntegrationDiagnostic.patternPreviewConflict(++rows, key.kind() == FrozenKey.Kind.FLUID,
+                        key.resourceId().toString(), conflictTagKind(key), deficit.getValue()));
+            }
+            if (stock.deficits().size() > rows) {
+                diagnostics.add(IntegrationDiagnostic.patternPreviewConflictsOmitted(stock.deficits().size() - rows));
+            }
+        }
+        if (batch.incomplete()) diagnostics.add(IntegrationDiagnostic.patternPreviewIncomplete());
+        return base.withDiagnostics(diagnostics);
+    }
+
+    private static String conflictTagKind(FrozenKey key) {
+        try {
+            // 精确键用于账本；界面仅显示轻量标签类别。大 NBT 不为展示再复制。
+            if (key.payloadBytes() > 8192) return "UNKNOWN";
+            var tag = key.kind() == FrozenKey.Kind.FLUID ? key.fluidStack(1).getTag() : key.itemStack(1).getTag();
+            return tag == null ? "ABSENT" : tag.isEmpty() ? "EMPTY" : "TAGGED";
+        } catch (RuntimeException | LinkageError unsupportedDisplay) {
+            return "UNKNOWN";
+        }
+    }
+
+    /** 失败仍返回原只读结果，不把异常伪装为成功的原生计划。 */
+    public static PlanResponse withFailure(PlanResponse base, IntegrationDiagnostic failure) {
+        requireReadOnly(base);
+        var diagnostics = new ArrayList<>(base.diagnostics());
+        diagnostics.add(failure);
+        return base.withDiagnostics(diagnostics);
+    }
+
+    private static void requireReadOnly(PlanResponse base) {
+        if (base.success() || !base.executionBlocked() || base.outcome() != PlanOutcome.UNSUPPORTED_SEMANTICS
+                || base.graph() != null || base.diagnostics().stream().noneMatch(IntegrationDiagnostic::patternReadOnly)) {
+            throw new IllegalArgumentException("原生报告只可附加于已禁止执行的样板预览");
+        }
     }
 
     private static IntegrationDiagnostic diagnostic(PatternBoundary boundary, long quantity) {

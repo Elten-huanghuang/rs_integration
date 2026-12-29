@@ -1,6 +1,9 @@
 package com.huanghuang.rsintegration.storage.rs;
 
 import com.huanghuang.rsintegration.storage.StorageOutputReception;
+import com.huanghuang.rsintegration.feature.pattern.model.NativePatternPreview;
+import com.huanghuang.rsintegration.storage.disk.core.FrozenKey;
+import java.util.Map;
 import com.huanghuang.rsintegration.util.LogSampler;
 import com.huanghuang.rsintegration.storage.StorageDiagnosticCode;
 import com.huanghuang.rsintegration.storage.StorageCapability;
@@ -90,6 +93,41 @@ public final class RefinedStorageSession implements StorageSession {
             Boolean result = driver.probePattern(target);
             return patternVersion(player) == expectedVersion ? result : null;
         } catch (RuntimeException | LinkageError ignored) {
+            return null;
+        }
+    }
+
+    public NativePatternPreview previewPattern(ServerPlayer player, ItemStack target, long amount, long expectedVersion) {
+        if (expectedVersion <= 0 || patternVersion(player) != expectedVersion) {
+            return NativePatternPreview.failure(NativePatternPreview.Status.STALE);
+        }
+        try {
+            NativePatternPreview result = driver.previewPattern(target, amount);
+            return patternVersion(player) == expectedVersion ? result
+                    : NativePatternPreview.failure(NativePatternPreview.Status.STALE, result.calculationNanos());
+        } catch (RuntimeException | LinkageError failure) {
+            return NativePatternPreview.failure(NativePatternPreview.Status.FAILED);
+        }
+    }
+
+    @Nullable
+    public Map<FrozenKey, Long> readPatternStock(ServerPlayer player, Set<FrozenKey> keys, long expectedVersion) {
+        if (expectedVersion <= 0 || patternVersion(player) != expectedVersion) return null;
+        try {
+            var counts = driver.readPatternStock(keys);
+            return patternVersion(player) == expectedVersion ? counts : null;
+        } catch (RuntimeException | LinkageError failure) {
+            return null;
+        }
+    }
+
+    @Nullable
+    public Map<FrozenKey, Long> simulatePatternStock(ServerPlayer player, Map<FrozenKey, Long> required, long expectedVersion) {
+        if (expectedVersion <= 0 || patternVersion(player) != expectedVersion) return null;
+        try {
+            var counts = driver.simulatePatternStock(required);
+            return patternVersion(player) == expectedVersion ? counts : null;
+        } catch (RuntimeException | LinkageError failure) {
             return null;
         }
     }

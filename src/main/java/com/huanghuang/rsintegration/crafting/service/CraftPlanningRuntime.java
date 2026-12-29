@@ -51,6 +51,7 @@ public final class CraftPlanningRuntime {
     }
 
     public static void removePlayer(UUID playerId) {
+        PatternPreviewRuntime.removePlayer(playerId);
         typedPreviewRequests.remove(playerId);
         planRequests.forget(playerId);
         PLAN_CACHE.removePlayer(playerId);
@@ -60,6 +61,7 @@ public final class CraftPlanningRuntime {
         PlanRequestService stopped = planRequests;
         planRequests = newPlanRequestService(CraftingPlanningConfig.defaults());
         stopped.close();
+        PatternPreviewRuntime.clear();
         typedPreviewRequests.clear();
     }
 
@@ -68,6 +70,7 @@ public final class CraftPlanningRuntime {
         PlanRequestService previous = planRequests;
         planRequests = newPlanRequestService(CraftingPlanningConfig.load());
         previous.close();
+        PatternPreviewRuntime.clear();
         TypedPreviewAdmissionQueue previousTyped = typedPreviewRequests;
         typedPreviewRequests = new TypedPreviewAdmissionQueue(
                 RSIntegrationConfig.CRAFTING_TYPED_PREVIEW_QUEUE_CAPACITY.get());

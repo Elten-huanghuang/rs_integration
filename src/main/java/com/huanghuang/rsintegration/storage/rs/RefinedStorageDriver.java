@@ -1,6 +1,9 @@
 package com.huanghuang.rsintegration.storage.rs;
 
+import com.huanghuang.rsintegration.feature.pattern.model.NativePatternPreview;
+import com.huanghuang.rsintegration.storage.disk.core.FrozenKey;
 import com.huanghuang.rsintegration.storage.StorageOutputReception;
+import java.util.Map;
 import com.huanghuang.rsintegration.storage.StoragePermission;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
@@ -26,6 +29,16 @@ public interface RefinedStorageDriver {
     /** 已验证网络上的精确样板点查，null 表示不能可靠判断。 */
     @Nullable
     default Boolean probePattern(ItemStack target) { return null; }
+
+    default NativePatternPreview previewPattern(ItemStack target, long amount) {
+        return NativePatternPreview.failure(NativePatternPreview.Status.UNSUPPORTED);
+    }
+
+    @Nullable
+    default Map<FrozenKey, Long> readPatternStock(Set<FrozenKey> keys) { return null; }
+
+    @Nullable
+    default Map<FrozenKey, Long> simulatePatternStock(Map<FrozenKey, Long> required) { return null; }
 
     default void bindOutputReception(StorageOutputReception reception) {}
 

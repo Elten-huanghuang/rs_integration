@@ -1,6 +1,8 @@
 package com.huanghuang.rsintegration.feature.pattern.lookup;
 
 import com.huanghuang.rsintegration.feature.pattern.model.PatternStamp;
+import com.huanghuang.rsintegration.feature.pattern.model.NativePatternPreview;
+import com.huanghuang.rsintegration.storage.disk.core.FrozenKey;
 
 import com.huanghuang.rsintegration.feature.pattern.model.PatternTarget;
 
@@ -15,6 +17,7 @@ import net.minecraft.server.level.ServerPlayer;
 import javax.annotation.Nullable;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.Objects;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicLong;
@@ -121,6 +124,48 @@ public final class PatternRequest {
 
     public static final class StaleCaptureException extends CancellationException {
         public StaleCaptureException() { super("样板网络、权限、配置或目录已变化"); }
+    }
+
+    /** 只给净缺口汇总后的主线程队列调用；采集片/搜索不得进入原生计算。 */
+    public NativePatternPreview preview(PatternTarget target, long amount) {
+        if (activeSlice != null) throw new IllegalStateException("样板采集期间不得原生计算");
+        if (stamp.mode() != PatternStamp.Mode.AUTHORIZED || session == null || player == null) {
+            return NativePatternPreview.failure(NativePatternPreview.Status.UNSUPPORTED);
+        }
+        StorageThreadGuard.requireServerThread(player);
+        if (stale || !configCurrent()) return NativePatternPreview.failure(NativePatternPreview.Status.STALE);
+        if (amount <= 0 || amount > Integer.MAX_VALUE) {
+            return NativePatternPreview.failure(NativePatternPreview.Status.UNSAFE_QUANTITY);
+        }
+        var stack = target.toStack();
+        if (stack.isEmpty()) return NativePatternPreview.failure(NativePatternPreview.Status.UNSUPPORTED);
+        var preview = session.previewPattern(player, stack, amount, stamp.version());
+        if (!configCurrent()) {
+            stale = true;
+            return NativePatternPreview.failure(NativePatternPreview.Status.STALE, preview.calculationNanos());
+        }
+        if (preview.status() == NativePatternPreview.Status.STALE) stale = true;
+        return preview;
+    }
+
+    @Nullable
+    public Map<FrozenKey, Long> readStock(Set<FrozenKey> keys) {
+        if (activeSlice != null) throw new IllegalStateException("样板采集期间不得核验原生外料");
+        if (stamp.mode() != PatternStamp.Mode.AUTHORIZED || session == null || player == null
+                || stale || !configCurrent()) return null;
+        StorageThreadGuard.requireServerThread(player);
+        var counts = session.readPatternStock(player, keys, stamp.version());
+        return configCurrent() ? counts : null;
+    }
+
+    @Nullable
+    public Map<FrozenKey, Long> simulateStock(Map<FrozenKey, Long> required) {
+        if (activeSlice != null) throw new IllegalStateException("样板采集期间不得核验原生外料");
+        if (stamp.mode() != PatternStamp.Mode.AUTHORIZED || session == null || player == null
+                || stale || !configCurrent()) return null;
+        StorageThreadGuard.requireServerThread(player);
+        var counts = session.simulatePatternStock(player, required, stamp.version());
+        return configCurrent() ? counts : null;
     }
 
     public Decision probe(@Nullable PatternTarget target) {

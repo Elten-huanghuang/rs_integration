@@ -488,6 +488,57 @@ class PlanCacheTest extends BootstrapTest {
         assertFalse(cache.consumeForRequest(key.playerId(), 7L, published));
     }
 
+    @Test
+    void readOnlyLatestSummariesUseHistoryBudgetButKeepSmallRetryMarkers() {
+        var cache = new PlanCache(100, 1, 256);
+        var ordinary = key("ordinary_latest");
+        var older = key("older_pattern");
+        var newer = key("newer_pattern");
+        var ordinarySnapshot = snapshot(ordinary);
+        var ordinaryPlan = planWithGraph(1023);
+        cache.put(ordinary, ordinaryPlan, ordinarySnapshot, 1);
+        cache.retainForRequest(ordinary.playerId(), 1, ordinarySnapshot);
+
+        var oldSnapshot = snapshot(older);
+        var newSnapshot = snapshot(newer);
+        var output = new ItemStack(Items.IRON_INGOT);
+        var oldPlan = PatternPendingPreview.root(older.recipeId(), output, 1, null, null,
+                null, null, null, new PatternBoundary(PatternTarget.of(output), false));
+        var newPlan = PatternPendingPreview.root(newer.recipeId(), output, 2, null, null,
+                null, null, null, new PatternBoundary(PatternTarget.of(output), false));
+        cache.put(older, oldPlan, oldSnapshot, 2);
+        cache.retainForRequest(older.playerId(), 2, oldSnapshot, 2, oldPlan);
+        cache.put(newer, newPlan, newSnapshot, 3);
+        cache.retainForRequest(newer.playerId(), 3, newSnapshot, 3, newPlan);
+        assertNull(cache.publishedPlan(older.playerId(), 2));
+        assertTrue(cache.isPatternReadOnlyRequest(older.playerId(), 2));
+        assertNotNull(cache.publishedPlan(newer.playerId(), 3));
+        assertNotNull(cache.peekForRequest(ordinary, 1));
+        assertNotNull(cache.peekForExecution(ordinary));
+
+        cache.removePlayer(older.playerId());
+        assertFalse(cache.isPatternReadOnlyRequest(older.playerId(), 2));
+        cache.clear();
+        assertFalse(cache.isPatternReadOnlyRequest(newer.playerId(), 3));
+    }
+
+    @Test
+    void immediatelyEvictedReadOnlySummaryStillRecordsActuallyPublishedRequestId() {
+        var cache = new PlanCache(100, 1, 1);
+        var key = key("tiny_pattern_budget");
+        var snapshot = snapshot(key);
+        var output = new ItemStack(Items.IRON_INGOT);
+        var response = PatternPendingPreview.root(key.recipeId(), output, 1, null, null,
+                null, null, null, new PatternBoundary(PatternTarget.of(output), false));
+        cache.put(key, response, snapshot, 1);
+        assertNull(cache.get(key, 2));
+        cache.retainForRequest(key.playerId(), 99, snapshot, 1, response);
+        assertNull(cache.publishedPlan(key.playerId(), 99));
+        assertTrue(cache.isPatternReadOnlyRequest(key.playerId(), 99));
+        cache.discardPreview(key.playerId(), 99);
+        assertTrue(cache.isPatternReadOnlyRequest(key.playerId(), 99));
+    }
+
     private static PlanningSnapshot snapshot(PlanCache.Key key) {
         return new PlanningSnapshot(key.playerId(), 1, key.recipeRevision(), key.recipeId(),
                 Map.of(), Map.of(), new ImmutableRecipeGraph(Map.of()), "", "", false);

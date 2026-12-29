@@ -51,6 +51,8 @@ import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
 import com.huanghuang.rsintegration.crafting.planning.PlanCache;
 import com.huanghuang.rsintegration.feature.pattern.PatternDependencyBoundaries;
+import com.huanghuang.rsintegration.feature.pattern.PatternDemandGroups;
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.feature.pattern.lookup.PatternRequest;
 import com.huanghuang.rsintegration.feature.pattern.PatternPendingPreview;
 import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
@@ -1026,6 +1028,11 @@ public final class CraftPlanningApplicationService {
                         && !safePreferences.isNoRecipe(targetOutput)) {
                     var boundary = boundaries.rootBoundary(targetOutput);
                     if (boundary != null) {
+                        if (targetOutput.getItem() instanceof FluidTokenItem) {
+                            // 不用标记物品数量冒充真实流体根需求（mB），只报告尚未支持。
+                            sink.error(PlanOutcome.UNSUPPORTED_SEMANTICS, PatternPendingPreview.unverified());
+                            return;
+                        }
                         if (!PatternRequest.isCurrent(player, planningEndpoint.session(), stamp)) {
                             sink.error(PlanOutcome.STALE, IntegrationDiagnostic.error(IntegrationDiagnosticCode.STALE_PLAN));
                             return;
@@ -1034,10 +1041,13 @@ public final class CraftPlanningApplicationService {
                                 Map.of(), effectiveOverrides, new ImmutableRecipeGraph(Map.of()),
                                 PlanningStateValidator.networkFingerprint(planStorageReference, Map.of()),
                                 PlanningStateValidator.bindingFingerprint(player, planDimKey, pos),
-                                Set.of(), false, safePreferences).withPatternStamp(stamp).withBindingAnchor(planDimKey, pos);
-                        publishPatternPreview(cacheKey, snapshot,
+                                Set.of(), false, safePreferences).withPatternStamp(stamp).withBindingAnchor(planDimKey, pos).withNetworkStockReadable(false);
+                        var patternRoot = PatternPendingPreview.rootPlan(targetOutput, repeatCount, boundary);
+                        var grouping = PatternDemandGroups.collect(stamp, patternRoot);
+                        submitPatternPreview(player, cacheKey, snapshot,
                                 PatternPendingPreview.root(recipeId, targetOutput, repeatCount, dim, pos,
-                                        baseItem, clickedOutput, planStorageReference, boundary), sink);
+                                        baseItem, clickedOutput, planStorageReference, boundary),
+                                grouping, patternRoot, maxCraftableProbe, sink);
                         return;
                     }
                 }
@@ -1166,9 +1176,11 @@ public final class CraftPlanningApplicationService {
         }
 
         if (precomputedPlan != null && precomputedPlan.hasPendingPatterns()) {
-            publishPatternPreview(cacheKey, planningSnapshot,
+            var grouping = PatternDemandGroups.collect(planningSnapshot.patternStamp(), precomputedPlan);
+            submitPatternPreview(player, cacheKey, planningSnapshot,
                     PatternPendingPreview.result(recipeId, targetOutput, repeatCount, dim, pos,
-                            baseItem, clickedOutput, planStorageReference, planningSnapshot.patternStamp(), precomputedPlan), sink);
+                            baseItem, clickedOutput, planStorageReference, grouping),
+                    grouping, precomputedPlan, maxCraftableProbe, sink);
             return;
         }
 
@@ -2329,15 +2341,49 @@ public final class CraftPlanningApplicationService {
                 responseGraphNodes, responseFeasible, planStartNanos, sink);
     }
 
-    private static void publishPatternPreview(PlanCache.Key key, PlanningSnapshot snapshot,
-                                              PlanResponse response, CraftPlanResultDispatcher.Sink sink) {
-        // 只读条目保留客户端请求身份，防止伪造普通确认与部分准备；绝不授予执行资格。
-        // 预览详情已转成有界的只读诊断；不把完整求解流、裁剪图和库存留在历史租约中。
-        var summary = new PlanningSnapshot(snapshot.playerId(), snapshot.requestGeneration(),
+    private static void submitPatternPreview(ServerPlayer player, PlanCache.Key key, PlanningSnapshot snapshot,
+                                             PlanResponse base, PatternDemandGroups.Grouping grouping,
+                                             @Nullable PureRecipePlanner.Result materialPlan, boolean maximumProbe,
+                                             CraftPlanResultDispatcher.Sink sink) {
+        var summary = patternSummary(snapshot);
+        // 数量二分不得在每个探针计算原生计划；没有请求代次亦无法安全取消或发布异步结果。
+        if (maximumProbe || snapshot.requestGeneration() <= 0 || grouping.overflowed() || grouping.groups().isEmpty()) {
+            publishPatternPreview(key, summary, base, sink);
+            return;
+        }
+        // 调度器同步提取本次普通实物账与精确目标，回调只持有瘦化快照和只读响应。
+        PatternPreviewRuntime.submit(CraftPlanningRuntime::planRequests, CraftPlanningRuntime.planCache(),
+                CraftPlanningRuntime.typedPreviewRequests(), player, snapshot, grouping, materialPlan, base, completed -> {
+            if (!isSnapshotActive(player, summary, summary.requestGeneration())) {
+                sink.error(PlanOutcome.STALE, IntegrationDiagnostic.error(IntegrationDiagnosticCode.STALE_PLAN));
+                return;
+            }
+            publishPatternPreview(key, summary, PatternPendingPreview.withNativeResults(base, completed), sink);
+        }, failure -> {
+            if (!isSnapshotActive(player, summary, summary.requestGeneration())
+                    || failure.code() == IntegrationDiagnosticCode.STALE_PLAN) {
+                sink.error(PlanOutcome.STALE, IntegrationDiagnostic.error(IntegrationDiagnosticCode.STALE_PLAN));
+            } else if (failure.code() == IntegrationDiagnosticCode.PLAN_CANCELLED) {
+                sink.cancelled(failure.clientMessage());
+            } else {
+                // 在原有详情中呈现失败原因；只读状态不变，绝不将失败换成普通路线。
+                publishPatternPreview(key, summary, PatternPendingPreview.withFailure(base, failure), sink);
+            }
+        });
+    }
+
+    private static PlanningSnapshot patternSummary(PlanningSnapshot snapshot) {
+        // 预览详情已转成有界的只读诊断；不把完整求解流、裁剪图和库存留在异步闭包或历史租约中。
+        return new PlanningSnapshot(snapshot.playerId(), snapshot.requestGeneration(),
                 snapshot.recipeRevision(), snapshot.recipeId(), Map.of(), snapshot.forcedRecipes(),
                 new ImmutableRecipeGraph(Map.of()), snapshot.networkFingerprint(), snapshot.bindingFingerprint(),
                 Set.of(), false, snapshot.preferences(), snapshot.bindingAnchor())
                 .withPatternStamp(snapshot.patternStamp());
+    }
+
+    private static void publishPatternPreview(PlanCache.Key key, PlanningSnapshot summary,
+                                              PlanResponse response, CraftPlanResultDispatcher.Sink sink) {
+        // 只读条目保留客户端请求身份，防止伪造普通确认与部分准备；绝不授予执行资格。
         CraftPlanningRuntime.planCache().put(key, response, summary, null, null, System.nanoTime());
         sink.success(response, summary);
     }

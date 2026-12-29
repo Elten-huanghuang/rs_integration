@@ -34,6 +34,7 @@ public final class CraftPreviewLifecycle {
         if (!(cancelWork ? requests.cancel(playerId, generation) : requests.complete(playerId, generation))) {
             return false;
         }
+        PatternPreviewRuntime.remove(playerId, generation);
         CraftPlanningRuntime.typedPreviewRequests().remove(playerId, generation);
         CraftRequestQueues.cancelPreview(playerId, generation);
         return true;

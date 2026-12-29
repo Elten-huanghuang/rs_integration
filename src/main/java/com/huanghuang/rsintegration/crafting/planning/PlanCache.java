@@ -13,6 +13,9 @@ import net.minecraft.resources.ResourceLocation;
 
 import javax.annotation.Nullable;
 import java.util.Comparator;
+import java.util.ArrayList;
+import java.util.List;
+import net.minecraft.world.item.ItemStack;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -35,6 +38,10 @@ public final class PlanCache {
     private final ConcurrentHashMap<PreviewKey, ExecutionLease> requestLeases = new ConcurrentHashMap<>();
     /** 每位玩家最新发布的计划不参与历史缓存淘汰，避免发出一个已经不能确认的计划。 */
     private final ConcurrentHashMap<UUID, PreviewKey> latestPublished = new ConcurrentHashMap<>();
+    /** 只记最近几个只读请求的身份，不永久保留原生预览数据，也不允许迟到包重新计算。 */
+    private static final int PATTERN_TOMBSTONES_PER_PLAYER = 4;
+    private record PatternTombstone(long requestId, long generation) {}
+    private final ConcurrentHashMap<UUID, List<PatternTombstone>> patternTombstones = new ConcurrentHashMap<>();
 
     public PlanCache() {
         this(PlanCache::configuredTtlNanos, PlanCache::configuredMaxEntries,
@@ -148,6 +155,31 @@ public final class PlanCache {
         retainForRequest(playerId, requestId, snapshot, snapshot.requestGeneration());
     }
 
+    public void retainForRequest(UUID playerId, long requestId, PlanningSnapshot snapshot, long generation,
+                                 PlanResponse displayed) {
+        // 即使摘要超过缓存预算已经被淘汰，实际发布过的只读 ID 也应拒绝立即重放。
+        if (playerId.equals(snapshot.playerId()) && requestId > 0 && isPatternReadOnly(displayed)) {
+            rememberPatternRequest(playerId, requestId, generation);
+        }
+        retainForRequest(playerId, requestId, snapshot, generation);
+    }
+
+    private void rememberPatternRequest(UUID playerId, long requestId, long generation) {
+        patternTombstones.compute(playerId, (ignored, previous) -> {
+            var markers = new ArrayList<PatternTombstone>(PATTERN_TOMBSTONES_PER_PLAYER + 1);
+            var marker = new PatternTombstone(requestId, generation);
+            if (previous != null) {
+                for (var existing : previous) {
+                    if (existing.requestId() != requestId) markers.add(existing);
+                    else if (existing.generation() > generation) marker = existing;
+                }
+            }
+            markers.add(marker);
+            markers.sort(Comparator.comparingLong(PatternTombstone::generation).reversed());
+            return List.copyOf(markers.subList(0, Math.min(markers.size(), PATTERN_TOMBSTONES_PER_PLAYER)));
+        });
+    }
+
     public void retainForRequest(UUID playerId, long requestId, PlanningSnapshot snapshot, long generation) {
         if (requestId <= 0L || !playerId.equals(snapshot.playerId())) return;
         ExecutionLease lease = executionLeases.get(playerId);
@@ -159,6 +191,7 @@ public final class PlanCache {
                     .findFirst().orElse(null);
         }
         if (lease == null) return;
+        if (lease.entry().hasPendingPatterns()) rememberPatternRequest(playerId, requestId, generation);
         PreviewKey key = new PreviewKey(playerId, requestId);
         if (requestLeases.putIfAbsent(key, new ExecutionLease(lease.key(), lease.entry(), generation)) != null) return;
         latestPublished.put(playerId, key);
@@ -169,7 +202,8 @@ public final class PlanCache {
         int maximum = maxEntries.getAsInt();
         long nodeBudget = maxNodes.getAsInt();
         var history = requestLeases.entrySet().stream()
-                .filter(entry -> !entry.getKey().equals(latestPublished.get(entry.getKey().playerId())))
+                .filter(entry -> entry.getValue().entry().hasPendingPatterns()
+                        || !entry.getKey().equals(latestPublished.get(entry.getKey().playerId())))
                 .toList();
         int count = history.size();
         long weight = history.stream().mapToLong(entry -> entryWeight(entry.getValue().entry())).sum();
@@ -178,6 +212,7 @@ public final class PlanCache {
                 .sorted(Comparator.comparingLong(entry -> entry.getValue().entry().createdNanos())).toList()) {
             if (count <= maximum && weight <= nodeBudget) break;
             if (requestLeases.remove(oldest.getKey(), oldest.getValue())) {
+                latestPublished.remove(oldest.getKey().playerId(), oldest.getKey());
                 count--;
                 weight -= entryWeight(oldest.getValue().entry());
             }
@@ -202,7 +237,9 @@ public final class PlanCache {
 
     public boolean isPatternReadOnlyRequest(UUID playerId, long requestId) {
         ExecutionLease lease = requestLeases.get(new PreviewKey(playerId, requestId));
-        return lease != null && lease.entry().hasPendingPatterns();
+        if (lease != null && lease.entry().hasPendingPatterns()) return true;
+        var markers = patternTombstones.get(playerId);
+        return markers != null && markers.stream().anyMatch(marker -> marker.requestId() == requestId);
     }
 
     public Entry peekForRequest(Key expected, long requestId) {
@@ -274,6 +311,7 @@ public final class PlanCache {
         executionLeases.clear();
         requestLeases.clear();
         latestPublished.clear();
+        patternTombstones.clear();
     }
 
     public void removePlayer(UUID playerId) {
@@ -281,6 +319,7 @@ public final class PlanCache {
         executionLeases.remove(playerId);
         requestLeases.keySet().removeIf(key -> key.playerId().equals(playerId));
         latestPublished.remove(playerId);
+        patternTombstones.remove(playerId);
     }
 
     /** 重算前清理复用缓存；已发布的确认凭据仍由执行侧按真实库存复验。 */
@@ -319,7 +358,29 @@ public final class PlanCache {
         long resolvedNodes = entry.resolvedGraph() == null
                 ? 0L : entry.resolvedGraph().nodes().size();
         return Math.max(1L, planNodes + resolvedNodes
-                + (entry.hasPendingPatterns() ? entry.plan().diagnostics().size() : 0));
+                + (entry.hasPendingPatterns() ? readOnlyWeight(entry.plan()) : 0));
+    }
+
+    private static boolean isPatternReadOnly(PlanResponse plan) {
+        return plan.outcome() == PlanOutcome.UNSUPPORTED_SEMANTICS
+                && plan.diagnostics().stream().anyMatch(IntegrationDiagnostic::patternReadOnly);
+    }
+
+    /** 只读摘要按有界字符串和显示栈大小计费；普通计划仍用既有图节点权重。 */
+    private static long readOnlyWeight(PlanResponse plan) {
+        long bytes = 512L + displayBytes(plan.targetResult()) * 2L
+                + displayBytes(plan.clickedOutput()) + displayBytes(plan.baseItem());
+        for (var diagnostic : plan.diagnostics()) {
+            bytes += 128L + 2L * diagnostic.code().name().length();
+            for (String arg : diagnostic.arguments()) bytes += 64L + arg.length() * 2L;
+        }
+        return Math.min(Integer.MAX_VALUE, (bytes + 127L) / 128L);
+    }
+
+    private static long displayBytes(@Nullable ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return 128;
+        int size = stack.getTag() == null ? 0 : stack.getTag().sizeInBytes();
+        return size < 0 ? (long) Integer.MAX_VALUE * 128L : 128L + 2L * size;
     }
 
     private static long configuredTtlNanos() {
@@ -404,9 +465,7 @@ public final class PlanCache {
                         PureRecipePlanner.Result purePlan,
                         CraftPlanGraph resolvedGraph, boolean terminalEmbedded, long createdNanos) {
         public boolean hasPendingPatterns() {
-            return purePlan != null && purePlan.hasPendingPatterns()
-                    || plan.outcome() == PlanOutcome.UNSUPPORTED_SEMANTICS
-                    && plan.diagnostics().stream().anyMatch(IntegrationDiagnostic::patternReadOnly);
+            return purePlan != null && purePlan.hasPendingPatterns() || isPatternReadOnly(plan);
         }
         public Entry(PlanResponse plan, PlanningSnapshot snapshot,
                      PureRecipePlanner.Result purePlan,

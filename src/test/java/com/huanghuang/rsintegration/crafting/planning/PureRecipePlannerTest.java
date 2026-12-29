@@ -2,12 +2,20 @@ package com.huanghuang.rsintegration.crafting.planning;
 
 import com.huanghuang.rsintegration.config.PurePlannerLimits;
 import com.huanghuang.rsintegration.crafting.DeepPlanningFixture;
+import com.huanghuang.rsintegration.crafting.MaterialSourceSelection;
+import com.huanghuang.rsintegration.crafting.graph.CraftNode;
+import com.huanghuang.rsintegration.crafting.planning.model.FrozenTerminalPlan;
+import net.minecraft.core.BlockPos;
 import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources.Share;
 import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources.StockSnapshot;
 import com.huanghuang.rsintegration.crafting.planning.model.PatternBoundary;
 import com.huanghuang.rsintegration.feature.pattern.model.PatternTarget;
 import com.huanghuang.rsintegration.feature.pattern.model.PatternStamp;
 import com.huanghuang.rsintegration.feature.pattern.PatternDemandGroups;
+import com.huanghuang.rsintegration.feature.pattern.PatternBatchStock;
+import com.huanghuang.rsintegration.feature.pattern.model.NativePatternPreview;
+import com.huanghuang.rsintegration.storage.disk.core.FrozenKey;
+import net.minecraft.world.item.Item;
 import com.huanghuang.rsintegration.feature.pattern.PatternPendingPreview;
 import com.huanghuang.rsintegration.crafting.plan.PlanOutcome;
 import com.huanghuang.rsintegration.storage.StorageBackendId;
@@ -23,6 +31,7 @@ import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.NbtMatchMode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RawTagIdentity;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
 import com.huanghuang.rsintegration.magic.model.MagicResourceCost;
 import com.huanghuang.rsintegration.magic.model.MagicResourceKind;
@@ -1987,6 +1996,276 @@ class PureRecipePlannerTest extends BootstrapTest {
             assertEquals(PlanOutcome.UNSUPPORTED_SEMANTICS, preview.outcome());
             assertEquals(1, preview.diagnostics().size());
             assertTrue(preview.diagnostics().get(0).arguments().contains("overflow"));
+        }
+
+        private IngredientRef delegatedItem(Item item, long amount) {
+            var stack = item.getDefaultInstance();
+            var ref = ImmutableRecipeGraphProjector.material(stack, true);
+            return req(ref, amount).withPatternBoundary(new PatternBoundary(PatternTarget.of(stack), false));
+        }
+
+        private PatternBatchStock.InitialUse initialUse(Result result, Map<StackKey, Long> initial) {
+            var stamp = stamp();
+            var snapshot = new PlanningSnapshot(stamp.player(), 1L, 1L, id("pattern_stock"),
+                    initial, Map.of(), emptyGraph(), "same_network", "same_binding", false).withPatternStamp(stamp);
+            return PatternBatchStock.capture(snapshot, result);
+        }
+
+        private NativePatternPreview nativeExternal(Map<FrozenKey, Long> external) {
+            return new NativePatternPreview(NativePatternPreview.Status.OK, List.of(), 0, external, true, 1L);
+        }
+
+        private PatternBatchStock.Check checkStock(PatternBatchStock.InitialUse initial,
+                                                   List<NativePatternPreview> previews,
+                                                   Map<FrozenKey, Long> stock, Map<StackKey, Long> carried) {
+            return PatternBatchStock.verify(initial, previews, keys -> {
+                Map<FrozenKey, Long> counts = new HashMap<>();
+                for (FrozenKey key : keys) counts.put(key, stock.getOrDefault(key, 0L));
+                return counts;
+            }, keys -> carried, required -> {
+                Map<FrozenKey, Long> extracted = new HashMap<>();
+                required.forEach((key, amount) -> extracted.put(key, Math.min(amount, stock.getOrDefault(key, 0L))));
+                return extracted;
+            });
+        }
+
+        @Test void sharedNativeAndOrdinaryDemandUsesOneCurrentNetworkBudget() {
+            var ordinary = req(iron, 50);
+            var result = solvePattern(emptyGraph(), Map.of(iron, 100L),
+                    List.of(ordinary, delegatedItem(Items.GOLD_INGOT, 1), delegatedItem(Items.DIAMOND, 1)),
+                    StockSnapshot.EMPTY, PlanningPreferences.empty());
+            var raw = FrozenKey.item(Items.IRON_INGOT.getDefaultInstance());
+            var initial = initialUse(result, Map.of(StackKey.plain(Items.IRON_INGOT), 100L));
+            assertEquals(PatternBatchStock.Detail.NONE, initial.detail());
+            assertEquals(50L, initial.lines().get(raw).amount());
+            var check = checkStock(initial, List.of(nativeExternal(Map.of(raw, 40L)), nativeExternal(Map.of(raw, 30L))),
+                    Map.of(raw, 100L), Map.of());
+            assertEquals(PatternBatchStock.Status.CONFLICT, check.status());
+            assertEquals(Map.of(raw, 120L), check.required());
+            assertEquals(Map.of(raw, 50L), check.sameNetworkRsi());
+            assertEquals(Map.of(raw, 20L), check.deficits());
+        }
+
+        @Test void twoNativeOrdersCannotBothSpendTheSameFiveIngots() {
+            var result = solvePattern(emptyGraph(), Map.of(),
+                    List.of(delegatedItem(Items.GOLD_INGOT, 1), delegatedItem(Items.DIAMOND, 1)),
+                    StockSnapshot.EMPTY, PlanningPreferences.empty());
+            var initial = initialUse(result, Map.of());
+            var raw = FrozenKey.item(Items.IRON_INGOT.getDefaultInstance());
+            var check = checkStock(initial, List.of(nativeExternal(Map.of(raw, 3L)), nativeExternal(Map.of(raw, 3L))),
+                    Map.of(raw, 5L), Map.of());
+            assertEquals(PatternBatchStock.Status.CONFLICT, check.status());
+            assertEquals(Map.of(raw, 1L), check.deficits());
+            assertTrue(check.sameNetworkRsi().isEmpty());
+        }
+
+        @Test void carriedStockAndQuoteCannotPayNativeExternalDemand() {
+            var result = solvePattern(emptyGraph(), Map.of(iron, 50L),
+                    List.of(req(iron, 50), delegatedItem(Items.GOLD_INGOT, 1)),
+                    StockSnapshot.EMPTY, PlanningPreferences.empty());
+            var raw = FrozenKey.item(Items.IRON_INGOT.getDefaultInstance());
+            var key = StackKey.plain(Items.IRON_INGOT);
+            var initial = initialUse(result, Map.of(key, 50L));
+            var check = checkStock(initial, List.of(nativeExternal(Map.of(raw, 20L))),
+                    Map.of(raw, 30L), Map.of(key, 80L));
+            assertEquals(PatternBatchStock.Status.CONFLICT, check.status());
+            assertEquals(Map.of(raw, 30L), check.sameNetworkRsi());
+            assertEquals(Map.of(raw, 20L), check.deficits());
+            var unknown = checkStock(initial, List.of(nativeExternal(Map.of(raw, 20L))),
+                    Map.of(raw, 30L), Map.of(key, 19L));
+            assertEquals(PatternBatchStock.Status.UNKNOWN, unknown.status());
+            assertTrue(unknown.deficits().isEmpty());
+
+            var quote = DeepPlanningFixture.paidOffer(id("same_network_quote_separate"), Items.IRON_INGOT, 20L);
+            var partlyQuoted = solvePattern(emptyGraph(), Map.of(iron, 30L), List.of(delegated(100)),
+                    quote, PlanningPreferences.empty());
+            var quotedInitial = initialUse(partlyQuoted, Map.of(key, 30L));
+            assertEquals(30L, quotedInitial.lines().get(raw).amount());
+            var quotedCheck = checkStock(quotedInitial, List.of(nativeExternal(Map.of(raw, 10L))),
+                    Map.of(raw, 30L), Map.of());
+            assertEquals(Map.of(raw, 40L), quotedCheck.required());
+            assertEquals(Map.of(raw, 10L), quotedCheck.deficits());
+        }
+
+        @Test void provenCarriedAndExplicitQuoteDoNotBlockUnrelatedNativeStock() {
+            var gold = mc("gold_ingot");
+            var goldKey = StackKey.plain(Items.GOLD_INGOT);
+            var rawIron = FrozenKey.item(Items.IRON_INGOT.getDefaultInstance());
+            var carriedResult = solvePattern(emptyGraph(), Map.of(gold, 50L),
+                    List.of(req(gold, 50), delegatedItem(Items.DIAMOND, 1)),
+                    StockSnapshot.EMPTY, PlanningPreferences.empty());
+            var carriedUse = initialUse(carriedResult, Map.of(goldKey, 50L));
+            var check = checkStock(carriedUse, List.of(nativeExternal(Map.of(rawIron, 70L))),
+                    Map.of(rawIron, 100L), Map.of(goldKey, 50L));
+            assertEquals(PatternBatchStock.Status.VERIFIED, check.status());
+            assertTrue(check.sameNetworkRsi().isEmpty());
+            assertEquals(Map.of(rawIron, 70L), check.required());
+
+            var quote = DeepPlanningFixture.paidOffer(id("ordinary_explicit_quote"), Items.IRON_INGOT, 50L);
+            var quotedResult = solvePattern(emptyGraph(), Map.of(),
+                    List.of(req(iron, 50), delegatedItem(Items.DIAMOND, 1)), quote, PlanningPreferences.empty());
+            var quotedUse = initialUse(quotedResult, Map.of());
+            assertTrue(quotedUse.lines().isEmpty());
+            var quotedCheck = checkStock(quotedUse, List.of(nativeExternal(Map.of(rawIron, 70L))),
+                    Map.of(rawIron, 100L), Map.of());
+            assertEquals(PatternBatchStock.Status.VERIFIED, quotedCheck.status());
+            assertEquals(Map.of(rawIron, 70L), quotedCheck.required());
+        }
+
+        @Test void explicitlyDisablingNetworkMaterialSourceNeverAuthorizesNativeInput() {
+            var prefs = new PlanningPreferences(Map.of(), Map.of(), Set.of(),
+                    new MaterialSourceSelection(true, false, true));
+            var stamp = stamp();
+            var gold = mc("gold_ingot");
+            var result = solvePattern(emptyGraph(), Map.of(gold, 50L),
+                    List.of(req(gold, 50), delegatedItem(Items.DIAMOND, 1)), StockSnapshot.EMPTY, prefs);
+            var snapshot = new PlanningSnapshot(stamp.player(), 1L, 1L, id("no_native_source"),
+                    Map.of(StackKey.plain(Items.GOLD_INGOT), 50L), Map.of(),
+                    emptyGraph(), "same_network", "same_binding", Set.of(), false, prefs).withPatternStamp(stamp);
+            var initial = PatternBatchStock.capture(snapshot, result);
+            var raw = FrozenKey.item(Items.IRON_INGOT.getDefaultInstance());
+            var check = PatternBatchStock.verify(initial, List.of(nativeExternal(Map.of(raw, 70L))),
+                    keys -> fail("network disabled"), items -> fail("network disabled"),
+                    keys -> fail("network disabled"));
+            assertEquals(PatternBatchStock.Status.UNKNOWN, check.status());
+            assertEquals(PatternBatchStock.Detail.NETWORK_SOURCE_DISABLED, check.detail());
+        }
+
+        @Test void terminalFuelAndPhysicalInputCompeteWithNativeExternalMaterialOnceEach() {
+            record Fingerprint() implements CraftNode.MachineState {}
+            var stamp = stamp();
+            var coal = mc("coal");
+            var key = StackKey.plain(Items.COAL);
+            var roots = List.of(req(coal, 5), delegatedItem(Items.DIAMOND, 1));
+            var target = new CraftNode.MachineTarget(mc("overworld").itemId(), BlockPos.ZERO, new Fingerprint());
+            var frozen = new FrozenTerminalPlan(roots, List.of(new FrozenTerminalPlan.Run(1, 2,
+                    List.of(new FrozenTerminalPlan.Fuel(key, 2)), target)));
+            var result = solvePattern(emptyGraph(), Map.of(coal, 5L), roots,
+                    StockSnapshot.EMPTY, PlanningPreferences.empty());
+            var snapshot = new PlanningSnapshot(stamp.player(), 1L, 1L, id("pattern_fuel"),
+                    Map.of(key, 7L), Map.of(), emptyGraph(), "same_network", "same_binding", false)
+                    .withFrozenTerminal(frozen).withPatternStamp(stamp);
+            var initial = PatternBatchStock.capture(snapshot, result);
+            var raw = FrozenKey.item(Items.COAL.getDefaultInstance());
+            assertEquals(7L, initial.lines().get(raw).amount());
+            var check = checkStock(initial, List.of(nativeExternal(Map.of(raw, 2L))),
+                    Map.of(raw, 8L), Map.of());
+            assertEquals(Map.of(raw, 9L), check.required());
+            assertEquals(Map.of(raw, 1L), check.deficits());
+        }
+
+        @Test void normalizingEmptyTagsCannotCertifyTwoIndependentMaterialSources() {
+            var result = solvePattern(emptyGraph(), Map.of(iron, 10L),
+                    List.of(req(iron, 10), delegatedItem(Items.GOLD_INGOT, 1)),
+                    StockSnapshot.EMPTY, PlanningPreferences.empty());
+            var plain = FrozenKey.item(Items.IRON_INGOT.getDefaultInstance());
+            var emptyStack = Items.IRON_INGOT.getDefaultInstance();
+            emptyStack.setTag(new CompoundTag());
+            var empty = FrozenKey.item(emptyStack);
+            assertNotEquals(plain, empty);
+            var initial = initialUse(result, Map.of(StackKey.plain(Items.IRON_INGOT), 10L));
+            var check = checkStock(initial, List.of(nativeExternal(Map.of(empty, 5L))),
+                    Map.of(plain, 10L, empty, 5L), Map.of());
+            assertEquals(PatternBatchStock.Status.UNKNOWN, check.status());
+            assertEquals(PatternBatchStock.Detail.AMBIGUOUS_RAW_TAG, check.detail());
+            assertTrue(check.deficits().isEmpty());
+        }
+
+        @Test void strictRawEmptyAndStrictRawAbsentNeverSilentlyShareTheOtherIdentity() {
+            var rawPlain = FrozenKey.item(Items.IRON_INGOT.getDefaultInstance());
+            var plainKey = StackKey.plain(Items.IRON_INGOT);
+            var strictEmpty = new IngredientRef(List.of(iron), 1, NbtMatchMode.STACK_IDENTITY)
+                    .withRawTagIdentity(RawTagIdentity.EMPTY);
+            var result = solvePattern(emptyGraph(), Map.of(iron, 1L),
+                    List.of(strictEmpty, delegatedItem(Items.DIAMOND, 1)), StockSnapshot.EMPTY, PlanningPreferences.empty());
+            var emptyUse = initialUse(result, Map.of(plainKey, 1L));
+            assertEquals(PatternBatchStock.Detail.RAW_IDENTITY_UNVERIFIED, emptyUse.detail());
+            var emptyCheck = checkStock(emptyUse, List.of(nativeExternal(Map.of(rawPlain, 1L))),
+                    Map.of(rawPlain, 10L), Map.of());
+            assertEquals(PatternBatchStock.Status.UNKNOWN, emptyCheck.status());
+
+            var strictAbsent = new IngredientRef(List.of(iron), 1, NbtMatchMode.STACK_IDENTITY)
+                    .withRawTagIdentity(RawTagIdentity.ABSENT);
+            var absentResult = solvePattern(emptyGraph(), Map.of(iron, 1L),
+                    List.of(strictAbsent, delegatedItem(Items.DIAMOND, 1)), StockSnapshot.EMPTY, PlanningPreferences.empty());
+            var absentUse = initialUse(absentResult, Map.of(plainKey, 1L));
+            var stack = Items.IRON_INGOT.getDefaultInstance();
+            stack.setTag(new CompoundTag());
+            var rawEmpty = FrozenKey.item(stack);
+            var absentCheck = checkStock(absentUse, List.of(nativeExternal(Map.of(rawEmpty, 1L))),
+                    Map.of(rawEmpty, 10L), Map.of());
+            assertEquals(PatternBatchStock.Status.UNKNOWN, absentCheck.status());
+            assertEquals(PatternBatchStock.Detail.AMBIGUOUS_RAW_TAG, absentCheck.detail());
+        }
+
+        @Test void runtimeIdentityWithoutEarlierProductionIsNotAssumedFreeInitialStock() {
+            var runtime = new MaterialRef(iron.itemId(), "", true);
+            var ordinary = req(runtime, 1);
+            var nativeDemand = delegatedItem(Items.DIAMOND, 1);
+            var pending = new PatternDemand(-1, 1, nativeDemand, nativeDemand.patternBoundary(), 1);
+            var materialFlow = new MaterialFlow(List.of(ordinary, nativeDemand),
+                    List.of(new MaterialUse(-1, 0, ordinary, Map.of(runtime, 1L)), pending));
+            var malformed = new Result(Feasibility.UNKNOWN, List.of(), List.of(), Map.of(),
+                    List.of(), Status.PATTERN_PENDING, 0, 0, 0, FailureReason.NONE, materialFlow);
+            var actual = Map.of(StackKey.plain(Items.IRON_INGOT), 1L);
+            assertFalse(ImmutableRecipeGraphProjector.projectAvailability(actual).containsKey(runtime));
+            assertEquals(PatternBatchStock.Detail.UNKNOWN_RSI_SOURCE, initialUse(malformed, actual).detail());
+        }
+
+        @Test void freshRootNeedsNoOrdinaryInventoryReadButMixedOrderDoes() {
+            var stamp = stamp();
+            var unavailableOrdinary = new PlanningSnapshot(stamp.player(), 1L, 1L, id("fresh_root_pattern"),
+                    Map.of(), Map.of(), emptyGraph(), "same_network", "same_binding", false)
+                    .withPatternStamp(stamp).withNetworkStockReadable(false);
+            var fresh = PureRecipePlanner.pendingFreshOutput(delegated(1), Map.of());
+            var initial = PatternBatchStock.capture(unavailableOrdinary, fresh);
+            assertEquals(PatternBatchStock.Detail.NONE, initial.detail());
+            assertTrue(initial.lines().isEmpty());
+            var raw = FrozenKey.item(Items.IRON_INGOT.getDefaultInstance());
+            var check = checkStock(initial, List.of(nativeExternal(Map.of(raw, 2L))), Map.of(raw, 2L), Map.of());
+            assertEquals(PatternBatchStock.Status.VERIFIED, check.status());
+            var multiple = solvePattern(emptyGraph(), Map.of(), List.of(delegated(1), delegatedItem(Items.DIAMOND, 1)),
+                    StockSnapshot.EMPTY, PlanningPreferences.empty());
+            assertEquals(PatternBatchStock.Detail.UNKNOWN_RSI_SOURCE,
+                    PatternBatchStock.capture(unavailableOrdinary, multiple).detail());
+        }
+
+        @Test void checkedLongOverflowAndUnverifiedNativeRowsNeverReachStockReaders() {
+            var result = PureRecipePlanner.pendingFreshOutput(delegated(1), Map.of());
+            var initial = initialUse(result, Map.of());
+            var raw = FrozenKey.item(Items.IRON_INGOT.getDefaultInstance());
+            var check = PatternBatchStock.verify(initial,
+                    List.of(nativeExternal(Map.of(raw, Long.MAX_VALUE)), nativeExternal(Map.of(raw, 1L))),
+                    keys -> fail("overflow must not read stock"), items -> fail("overflow must not read inventory"),
+                    keys -> fail("overflow must not simulate"));
+            assertEquals(PatternBatchStock.Status.OVERFLOW, check.status());
+            var unknown = PatternBatchStock.verify(initial,
+                    List.of(new NativePatternPreview(NativePatternPreview.Status.OK, List.of(), 0,
+                            Map.of(raw, 1L), false, 1L)),
+                    keys -> fail("unverified external input"), items -> fail("unverified external input"),
+                    keys -> fail("unverified external input"));
+            assertEquals(PatternBatchStock.Status.UNKNOWN, unknown.status());
+            assertTrue(unknown.deficits().isEmpty());
+        }
+
+        @Test void fifoInitialPhysicalUseDoesNotCountPlannedIntermediateTwice() {
+            var ore = mc("iron_ore");
+            var ordinary = rec("rsi_makes_two_iron", iron, 2, req(ore, 1));
+            var result = solvePattern(local(ordinary), Map.of(iron, 1L, ore, 1L),
+                    List.of(req(iron, 3), delegatedItem(Items.GOLD_INGOT, 1)),
+                    StockSnapshot.EMPTY, PlanningPreferences.empty());
+            assertEquals(Status.PATTERN_PENDING, result.status());
+            assertFalse(result.steps().isEmpty());
+            var rawIron = FrozenKey.item(Items.IRON_INGOT.getDefaultInstance());
+            var rawOre = FrozenKey.item(Items.IRON_ORE.getDefaultInstance());
+            var initial = initialUse(result, Map.of(StackKey.plain(Items.IRON_INGOT), 1L,
+                    StackKey.plain(Items.IRON_ORE), 1L));
+            assertEquals(1L, initial.lines().get(rawIron).amount());
+            assertEquals(1L, initial.lines().get(rawOre).amount());
+            var check = checkStock(initial, List.of(nativeExternal(Map.of(rawIron, 1L))),
+                    Map.of(rawIron, 2L, rawOre, 1L), Map.of());
+            assertEquals(PatternBatchStock.Status.VERIFIED, check.status());
+            assertEquals(Map.of(rawIron, 2L, rawOre, 1L), check.required());
         }
 
         @Test void fullyStockedDelegablePortRequiresNoNativeTask() {

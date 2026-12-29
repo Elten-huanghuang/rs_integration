@@ -16,12 +16,19 @@ import java.util.function.Predicate;
 /** 有界的服务器线程准入队列，每个预览请求独立排队。 */
 public final class TypedPreviewAdmissionQueue {
     public record Request(UUID playerId, long generation, long queuedNanos,
-                          Runnable task, Runnable expired, Consumer<Throwable> failed) {
+                          Runnable task, Runnable expired, Consumer<Throwable> failed,
+                          boolean nativePreview, Runnable discarded) {
+        public Request(UUID playerId, long generation, long queuedNanos, Runnable task,
+                       Runnable expired, Consumer<Throwable> failed) {
+            this(playerId, generation, queuedNanos, task, expired, failed, false, () -> {});
+        }
+
         public Request {
             Objects.requireNonNull(playerId, "playerId");
             Objects.requireNonNull(task, "task");
             Objects.requireNonNull(expired, "expired");
             Objects.requireNonNull(failed, "failed");
+            Objects.requireNonNull(discarded, "discarded");
         }
     }
 
@@ -63,13 +70,17 @@ public final class TypedPreviewAdmissionQueue {
     public int run(int maximum, long nowNanos, long maxQueueNanos, long budgetNanos,
                    Predicate<Request> current) {
         int executed = 0;
+        boolean nativeAdmitted = false;
         tickStarted = System.nanoTime();
         tickBudgetNanos = budgetNanos;
         Set<PlanningRequestKey> ranThisTick = new HashSet<>();
         while (executed < Math.max(0, maximum) && remainingTickNanos() > 0L) {
-            Request request = poll(ranThisTick);
+            Request request = nativeAdmitted ? pollOrdinary(ranThisTick) : poll(ranThisTick);
             if (request == null) break;
-            if (!current.test(request)) continue;
+            if (!current.test(request)) {
+                request.discarded().run();
+                continue;
+            }
             if (maxQueueNanos >= 0L && nowNanos - request.queuedNanos() > maxQueueNanos) {
                 request.expired().run();
                 continue;
@@ -77,6 +88,7 @@ public final class TypedPreviewAdmissionQueue {
             synchronized (this) {
                 admitted = request;
             }
+            nativeAdmitted |= request.nativePreview();
             try {
                 PerformanceMonitor.recordPlanningLatency(PlanningLatencyPhase.TYPED_QUEUE_WAIT,
                         nowNanos - request.queuedNanos());
@@ -126,6 +138,25 @@ public final class TypedPreviewAdmissionQueue {
         order.clear();
         latest.clear();
         admitted = null;
+    }
+
+    /** 原生同步计算不可抢占：每 tick 只准入一次，后面的普通切片仍可使用剩余预算。 */
+    private synchronized Request pollOrdinary(Set<PlanningRequestKey> ranThisTick) {
+        // 原地跳过本 tick 不能运行的原生任务，保留它们之间的 FIFO 次序。
+        var pending = order.iterator();
+        while (pending.hasNext()) {
+            PlanningRequestKey key = pending.next();
+            Request request = latest.get(key);
+            if (request == null) {
+                pending.remove();
+                continue;
+            }
+            if (request.nativePreview() || ranThisTick.contains(key)) continue;
+            pending.remove();
+            latest.remove(key);
+            return request;
+        }
+        return null;
     }
 
     private synchronized Request poll(Set<PlanningRequestKey> ranThisTick) {

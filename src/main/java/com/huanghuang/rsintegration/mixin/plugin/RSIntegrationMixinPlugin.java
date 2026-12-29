@@ -135,6 +135,18 @@ public final class RSIntegrationMixinPlugin implements IMixinConfigPlugin {
             endsAny((t, m) -> allPresent(RS_NETWORK, t, "mezz.jei.api.gui.ingredient.IRecipeSlotView"),
                     ".refinedstorage.UnifiedGridIngredientTrackerMixin",
                     ".refinedstorage.GridRecipeTransferSmithingMixin"),
+            ends(".refinedstorage.accessor.PatternTaskAccessor", (t, m) -> isClassPresent(RS_NETWORK)
+                    && hasField(t, "network", "Lcom/refinedmods/refinedstorage/api/network/INetwork;")
+                    && hasField(t, "nodes", "Lcom/refinedmods/refinedstorage/apiimpl/autocrafting/task/v6/node/NodeList;")
+                    && hasField(t, "toExtractInitial", "Lcom/refinedmods/refinedstorage/api/util/IStackList;")
+                    && hasField(t, "toExtractInitialFluids", "Lcom/refinedmods/refinedstorage/api/util/IStackList;")),
+            ends(".refinedstorage.accessor.PatternNodeRequirementsAccessor", (t, m) -> isClassPresent(RS_NETWORK)
+                    && hasField(t, "itemRequirements", "Ljava/util/Map;")
+                    && hasField(t, "fluidRequirements", "Ljava/util/Map;")
+                    && hasField(t, "itemsNeededPerCraft", "Ljava/util/Map;")
+                    && hasField(t, "fluidsNeededPerCraft", "Ljava/util/Map;")),
+            ends(".refinedstorage.accessor.PatternRecipeAccessor", (t, m) -> isClassPresent(RS_NETWORK)
+                    && hasField(t, "recipe", "Lnet/minecraft/world/item/crafting/CraftingRecipe;")),
             ends(".refinedstorage.CraftingTaskAccessor", (t, m) -> allPresent(
                     "com.refinedmods.refinedstorage.apiimpl.autocrafting.CraftingManager",
                     "dev.ftb.mods.ftbquests.quest.ServerQuestFile", "dev.ftb.mods.ftbquests.quest.TeamData")

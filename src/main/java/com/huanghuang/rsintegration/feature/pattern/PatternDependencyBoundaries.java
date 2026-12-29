@@ -7,6 +7,7 @@ import com.huanghuang.rsintegration.feature.pattern.model.PatternStamp;
 import com.huanghuang.rsintegration.feature.pattern.model.PatternTarget;
 
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.model.CanonicalNbt;
 import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
 import com.huanghuang.rsintegration.crafting.planning.RecipeDependencyCapture;
@@ -67,6 +68,8 @@ public final class PatternDependencyBoundaries implements RecipeDependencyCaptur
     @Nullable
     public PatternBoundary rootBoundary(ItemStack verifiedTarget) {
         if (!authorized() || verifiedTarget == null || verifiedTarget.isEmpty() || !unconstrained) return null;
+        // 流体标记不是原生物品生产目标；当前原生桥未提供流体根请求契约。
+        if (verifiedTarget.getItem() instanceof FluidTokenItem) return UNKNOWN;
         return probe(PatternTarget.of(verifiedTarget), true);
     }
 

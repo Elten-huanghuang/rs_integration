@@ -39,7 +39,7 @@ public final class CraftPlanResultDispatcher {
             public void success(PlanResponse plan, PlanningSnapshot snapshot) {
                 if (!CraftPreviewLifecycle.finishPreview(player, previewGeneration)) return;
                 logIncomplete(plan, requestId, previewGeneration);
-                CraftPlanningRuntime.planCache().retainForRequest(player.getUUID(), requestId, snapshot, previewGeneration);
+                CraftPlanningRuntime.planCache().retainForRequest(player.getUUID(), requestId, snapshot, previewGeneration, plan);
                 PlanResponsePublisher.send(player, plan, requestId, previewGeneration, snapshot.preferences().materialSources());
             }
 

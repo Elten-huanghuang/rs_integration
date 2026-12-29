@@ -333,6 +333,8 @@ public final class PlanDetailsPanel {
     }
 
     public void update(PlanResponse plan, PlanResponse preview, PlanTreeNode root, List<Component> warnings) {
+        boolean openNativePreview = plan != null && this.plan != plan && plan.diagnostics().stream()
+                .anyMatch(IntegrationDiagnostic::patternReadOnly);
         this.plan = plan; this.root = root; previewFailure = List.of();
         summary.bindRoot(root);
         unitemizedShortages = MissingMaterialBookmarkList.unitemizedShortages(preview);
@@ -343,6 +345,7 @@ public final class PlanDetailsPanel {
         selectedWasStep = node != null && node.step != null && !node.referenceOnly;
         rebuildIndexes(warnings);
         if (mode == Mode.DETAIL && node != null) bindRecipes();
+        if (openNativePreview) showReadOnlyConditions();
     }
 
     public void updateInventory(PlanResponse plan) { this.plan = plan; rebuildBlockers(); }
@@ -356,6 +359,25 @@ public final class PlanDetailsPanel {
 
     public void showPreviewFailure(List<Component> messages) {
         List<Component> filtered = filterPreviewFailures(messages);
+        if (filtered.stream().anyMatch(PlanDetailsPanel::isNativePreviewMessage)) {
+            // 候选编辑失败时保留旧树供撤回；原生汇总仍完整显示在独立滚动详情页，
+            // 不能把原生行指向旧树节点，也不把整个长报告塞进一个错误横幅 tooltip。
+            previewFailure = List.of(filtered.get(0));
+            var details = new ArrayList<ConditionRow>();
+            String title = Component.translatable("rsi.plan.native_preview.read_only_title").getString();
+            Set<String> seen = new HashSet<>();
+            for (Component msg : filtered) {
+                String value = cleanMessage(msg);
+                if (!value.isEmpty() && seen.add(value)) {
+                    Severity severity = classifySeverity(msg, false, Set.of());
+                    details.add(new ConditionRow(title, value, severity, colorFor(severity), null));
+                }
+            }
+            details.addAll(conditionRows);
+            conditionRows = List.copyOf(details);
+            showReadOnlyConditions();
+            return;
+        }
         previewFailure = filtered.isEmpty() ? List.of(text("switch_failed")) : filtered;
         List<ConditionRow> updated = new ArrayList<>(conditionRows);
         Set<String> existing = new HashSet<>();
@@ -367,6 +389,20 @@ public final class PlanDetailsPanel {
             }
         }
         conditionRows = List.copyOf(updated);
+    }
+
+    private void showReadOnlyConditions() {
+        if (!conditions) toggleConditions();
+        else {
+            conditionScroll.reset();
+            tipsExpanded = true;
+        }
+    }
+
+    private static boolean isNativePreviewMessage(Component message) {
+        return message.getContents() instanceof TranslatableContents contents
+                && (contents.getKey().startsWith("rsi.plan.native_preview.")
+                    || contents.getKey().startsWith("rsi.plan.failure.native_pattern_"));
     }
 
     private static List<Component> filterPreviewFailures(List<Component> messages) {

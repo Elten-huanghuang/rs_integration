@@ -2,6 +2,11 @@ package com.huanghuang.rsintegration.crafting.service;
 
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
+import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnostic;
+import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnosticCode;
+import com.huanghuang.rsintegration.crafting.plan.PlanOutcome;
+import com.huanghuang.rsintegration.crafting.plan.server.PlanResponsePublisher;
+import com.huanghuang.rsintegration.feature.pattern.lookup.PatternRequest;
 import com.huanghuang.rsintegration.crafting.CraftingPlanningTimeoutException;
 import com.huanghuang.rsintegration.crafting.MachineSelectionMode;
 import com.huanghuang.rsintegration.crafting.MaterialVariantPreferences;
@@ -55,6 +60,15 @@ public final class CraftRequestCoordinator {
 
     public static void accept(ServerPlayer player, Request request, boolean preparationRequest) {
         if (player.hasDisconnected() || player.isRemoved()) return;
+        // C2S 重用已进入原生预览的 requestId 不允许重复计算。参数/代次可能不同，明确要求新请求，
+        // 而不是把旧只读摘要冒充新材料结论。独立 requestId 不受影响。
+        if (request.preview && request.requestId > 0L && PatternRequest.enabled()
+                && (PatternPreviewRuntime.hasRequest(player.getUUID(), request.requestId)
+                || CraftPlanningRuntime.planCache().isPatternReadOnlyRequest(player.getUUID(), request.requestId))) {
+            PlanResponsePublisher.sendError(player, PlanOutcome.STALE,
+                    IntegrationDiagnostic.error(IntegrationDiagnosticCode.STALE_PLAN), request.requestId);
+            return;
+        }
         long previewGeneration = request.preview ? beginPreview(player, request.requestId, request.recipeId) : 0L;
         if (request.preview && previewGeneration == 0L) {
             PlanningProgressServer.failDirect(player, request.requestId, request.recipeId,

@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.storage.rs;
 
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
+import com.huanghuang.rsintegration.feature.pattern.model.NativePatternPreview;
 import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.storage.StorageOutputReception;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
@@ -460,6 +461,23 @@ public final class NativeRefinedStorageDriver implements RefinedStorageDriver {
         var pattern = manager.getPattern(target);
         if (pattern == null) return false;
         return pattern.isValid() ? Boolean.TRUE : null;
+    }
+
+    @Override
+    public NativePatternPreview previewPattern(ItemStack target, long amount) {
+        return NativePatternPreviewReader.calculate(network, target, amount);
+    }
+
+    @Override
+    @Nullable
+    public Map<FrozenKey, Long> readPatternStock(Set<FrozenKey> keys) {
+        return NativePatternPreviewReader.readStock(network, keys);
+    }
+
+    @Override
+    @Nullable
+    public Map<FrozenKey, Long> simulatePatternStock(Map<FrozenKey, Long> required) {
+        return NativePatternPreviewReader.simulateStock(network, required);
     }
 
     @Override

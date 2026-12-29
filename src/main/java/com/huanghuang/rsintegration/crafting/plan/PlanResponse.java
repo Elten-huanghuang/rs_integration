@@ -241,6 +241,17 @@ public record PlanResponse(
                 storageNetworks, outcome, diagnostics);
     }
 
+    /** 仅替换展示诊断，不改变规划、材料账、成功状态或执行资格。 */
+    public PlanResponse withDiagnostics(List<IntegrationDiagnostic> updated) {
+        return new PlanResponse(success, targetName, targetResult, steps, materials, missing,
+                recipeId, executionModTypeId, executionDim, executionPosX, executionPosY,
+                executionPosZ, modWarnings, repeatCount, embersCode, embersAspectNames,
+                embersInputNames, embersSeed, embersCanInfer, embersCodeFromCache,
+                executionMachineSupportsGui, baseItem, boundMachineTypes, leftovers, clickedOutput,
+                graph, executionBlocked, machineCandidates, stepIssues, storageReference,
+                storageNetworks, outcome, updated);
+    }
+
     /** 仅更新重复次数，保持已求解的任务预览结果不变。 */
     public PlanResponse withRepeatCount(int updatedRepeatCount) {
         return new PlanResponse(success, targetName, targetResult, steps, materials, missing,

@@ -1,6 +1,13 @@
 package com.huanghuang.rsintegration.storage.rs;
 
 import com.huanghuang.rsintegration.feature.pattern.model.PatternStamp;
+import com.huanghuang.rsintegration.feature.pattern.model.NativePatternPreview;
+import com.huanghuang.rsintegration.storage.disk.core.FrozenKey;
+import com.refinedmods.refinedstorage.api.util.Action;
+import com.refinedmods.refinedstorage.apiimpl.autocrafting.preview.FluidCraftingPreviewElement;
+import com.refinedmods.refinedstorage.apiimpl.autocrafting.preview.ItemCraftingPreviewElement;
+import net.minecraft.world.level.material.Fluids;
+import net.minecraftforge.fluids.FluidStack;
 
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.feature.pattern.lookup.PatternRequest;
@@ -34,6 +41,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -305,6 +313,97 @@ class NativePatternLookupTest extends BootstrapTest {
         } finally {
             request.endSlice();
         }
+    }
+
+    @Test
+    void stage2OnlyCallsVerifiedFinalFactoryAndRejectsRootPositiveOverflow() {
+        Fixture fixture = new Fixture();
+        ItemStack target = new ItemStack(Items.DIAMOND);
+        fixture.outputs(target);
+        var request = PatternRequest.open(player, fixture.session);
+        var exact = PatternTarget.of(target);
+        assertEquals(NativePatternPreview.Status.UNSUPPORTED, request.preview(exact, 1).status());
+        assertEquals(NativePatternPreview.Status.UNSAFE_QUANTITY, request.preview(exact, Integer.MAX_VALUE + 1L).status());
+        request.beginSlice();
+        try {
+            assertThrows(IllegalStateException.class, () -> request.preview(exact, 1));
+        } finally {
+            request.endSlice();
+        }
+        verify(fixture.manager, never()).create(any(ItemStack.class), anyInt());
+
+        ICraftingPattern pattern = mock(ICraftingPattern.class);
+        when(pattern.isProcessing()).thenReturn(true);
+        when(pattern.getOutputs()).thenReturn(NonNullList.of(ItemStack.EMPTY, target));
+        when(pattern.getInputs()).thenReturn(List.of(NonNullList.of(ItemStack.EMPTY, new ItemStack(Items.COAL, 32))));
+        when(pattern.getFluidInputs()).thenReturn(List.of());
+        when(pattern.getFluidOutputs()).thenReturn(NonNullList.create());
+        assertTrue(NativePatternPreviewReader.rootQuantitySafe(pattern, target, 1));
+        assertFalse(NativePatternPreviewReader.rootQuantitySafe(pattern, target, 134_217_729L));
+        assertFalse(NativePatternPreviewReader.rootQuantitySafe(pattern, target, Integer.MAX_VALUE + 1L));
+    }
+
+    @Test
+    void stage2NativeDisplayValuesRemainDistinctFromExactMaterialIdentity() {
+        ItemStack emptyTag = new ItemStack(Items.IRON_INGOT);
+        emptyTag.setTag(new CompoundTag());
+        var item = NativePatternPreviewReader.display(new ItemCraftingPreviewElement(emptyTag, 3, true, 11));
+        assertNotNull(item);
+        assertFalse(item.fluid());
+        assertEquals("minecraft:iron_ingot", item.resourceId().toString());
+        assertEquals("{}", item.variant());
+        assertEquals(3, item.available());
+        assertTrue(item.missing());
+        assertEquals(11, item.toCraft());
+
+        FluidStack water = new FluidStack(Fluids.WATER, 100);
+        var fluid = NativePatternPreviewReader.display(new FluidCraftingPreviewElement(water, 50, false, 200));
+        assertNotNull(fluid);
+        assertTrue(fluid.fluid());
+        assertEquals(50, fluid.available());
+        assertFalse(fluid.missing());
+        assertEquals(200, fluid.toCraft());
+    }
+
+    @Test
+    void stage2StockAndSimulatedExtractionDoNotMergeEmptyAndAbsentTags() {
+        Fixture fixture = new Fixture();
+        ItemStack plain = new ItemStack(Items.IRON_INGOT);
+        ItemStack empty = new ItemStack(Items.IRON_INGOT);
+        empty.setTag(new CompoundTag());
+        FluidStack water = new FluidStack(Fluids.WATER, 1);
+        FluidStack taggedWater = new FluidStack(Fluids.WATER, 1);
+        taggedWater.setTag(new CompoundTag());
+        assertFalse(FluidStack.areFluidStackTagsEqual(water, taggedWater));
+        assertNotEquals(FrozenKey.fluid(water), FrozenKey.fluid(taggedWater));
+        fixture.items.add(plain, 3, false, false);
+        fixture.items.add(empty, 5, false, false);
+        fixture.network.getFluidStorageCache().add(water, 100, false, false);
+        fixture.network.getFluidStorageCache().add(taggedWater, 200, false, false);
+        var request = PatternRequest.open(player, fixture.session);
+        var expected = Map.of(FrozenKey.item(plain), 3L, FrozenKey.item(empty), 5L,
+                FrozenKey.fluid(water), 100L, FrozenKey.fluid(taggedWater), 200L);
+        assertEquals(expected, request.readStock(expected.keySet()));
+
+        when(fixture.network.extractItem(any(ItemStack.class), anyInt(), eq(Action.SIMULATE)))
+                .thenAnswer(call -> ((ItemStack) call.getArgument(0)).copyWithCount(call.getArgument(1)));
+        when(fixture.network.extractFluid(any(FluidStack.class), anyInt(), eq(Action.SIMULATE)))
+                .thenAnswer(call -> {
+                    FluidStack stack = ((FluidStack) call.getArgument(0)).copy();
+                    stack.setAmount(call.getArgument(1));
+                    return stack;
+                });
+        clearInvocations(fixture.network);
+        assertEquals(expected, request.simulateStock(expected));
+        verify(fixture.network, times(2)).extractItem(any(ItemStack.class), anyInt(), eq(Action.SIMULATE));
+        verify(fixture.network, times(2)).extractFluid(any(FluidStack.class), anyInt(), eq(Action.SIMULATE));
+        verify(fixture.network, never()).extractItem(any(ItemStack.class), anyInt(), eq(Action.PERFORM));
+        verify(fixture.network, never()).extractFluid(any(FluidStack.class), anyInt(), eq(Action.PERFORM));
+        clearInvocations(fixture.network);
+        assertNull(request.simulateStock(Map.of(FrozenKey.item(plain), Integer.MAX_VALUE + 1L,
+                FrozenKey.fluid(water), 1L)));
+        verify(fixture.network, never()).extractItem(any(ItemStack.class), anyInt(), any(Action.class));
+        verify(fixture.network, never()).extractFluid(any(FluidStack.class), anyInt(), any(Action.class));
     }
 
     private static ItemStack tagged(String key, int amount) {

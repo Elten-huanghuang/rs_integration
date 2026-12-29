@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.locks.LockSupport;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -103,6 +104,63 @@ class TypedPreviewAdmissionQueueTest {
         assertEquals(1, queue.run(1, 1, 10, ignored -> true));
         assertEquals(List.of("invalid graph"), events);
         assertFalse(queue.isAdmitted(player, 1));
+    }
+
+    @Test
+    void nativeAdmissionsShareTickBudgetWithoutBlockingOtherRequests() {
+        var queue = new TypedPreviewAdmissionQueue(4);
+        var events = new ArrayList<String>();
+        UUID first = UUID.randomUUID(), second = UUID.randomUUID();
+        queue.offer(nativeRequest(first, 1, 0, () -> {
+            events.add("native A1");
+            queue.offer(nativeRequest(first, 1, 0, () -> events.add("native A2")));
+        }));
+        queue.offer(nativeRequest(second, 1, 0, () -> events.add("native B")));
+        queue.offer(request(UUID.randomUUID(), 1, 0, () -> events.add("ordinary")));
+        assertEquals(2, queue.run(10, 1, 100, ignored -> true));
+        assertEquals(List.of("native A1", "ordinary"), events);
+        assertEquals(1, queue.run(10, 2, 100, ignored -> true));
+        assertEquals(List.of("native A1", "ordinary", "native B"), events);
+        assertEquals(1, queue.run(10, 3, 100, ignored -> true));
+        assertEquals(List.of("native A1", "ordinary", "native B", "native A2"), events);
+    }
+
+    @Test
+    void cancelledNativeAdmissionDropsWithoutComputingOrOccupyingTheNativeSlot() {
+        var queue = new TypedPreviewAdmissionQueue(2);
+        var events = new ArrayList<String>();
+        UUID old = UUID.randomUUID();
+        queue.offer(new TypedPreviewAdmissionQueue.Request(old, 1, 0,
+                () -> events.add("old create"), () -> {}, ignored -> {}, true, () -> events.add("discarded")));
+        queue.offer(nativeRequest(UUID.randomUUID(), 1, 0, () -> events.add("new create")));
+        assertEquals(1, queue.run(10, 1, 10, request -> !request.playerId().equals(old)));
+        assertEquals(List.of("discarded", "new create"), events);
+    }
+
+    @Test
+    void synchronousNativeTaskCannotBePreemptedButNoOtherWorkRunsAfterItsBudget() {
+        var queue = new TypedPreviewAdmissionQueue(2);
+        var events = new ArrayList<String>();
+        var player = UUID.randomUUID();
+        queue.offer(nativeRequest(player, 1, 0, () -> {
+            events.add("started");
+            // 正确模拟同步调用的不透明阻塞：超过真实剩余 tick 预算后才返回。
+            long deadline = System.nanoTime() + queue.remainingTickNanos() + 5_000_000L;
+            do {
+                LockSupport.parkNanos(Math.max(1L, deadline - System.nanoTime()));
+            } while (System.nanoTime() < deadline);
+            events.add("returned");
+        }));
+        queue.offer(request(UUID.randomUUID(), 2, 0, () -> events.add("ordinary")));
+        assertEquals(1, queue.run(10, 0, Long.MAX_VALUE, 100_000_000L, ignored -> true));
+        assertEquals(List.of("started", "returned"), events);
+        assertEquals(1, queue.run(10, 0, Long.MAX_VALUE, ignored -> true));
+        assertEquals(List.of("started", "returned", "ordinary"), events);
+    }
+
+    private static TypedPreviewAdmissionQueue.Request nativeRequest(UUID player, long generation,
+                                                                     long now, Runnable task) {
+        return new TypedPreviewAdmissionQueue.Request(player, generation, now, task, () -> {}, ignored -> {}, true, () -> {});
     }
 
     private static TypedPreviewAdmissionQueue.Request request(
