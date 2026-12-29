@@ -436,18 +436,34 @@ public final class ImmutableRecipeGraphProjector {
             DynamicTargetRecipeProvider.CaptureBudget budget,
             @Nullable Function<ResourceLocation, List<RecipeNode>> captureProducers,
             @Nullable Function<RecipeNode, List<IngredientRef>> captureInputs) {
+        return captureDynamicTarget(graph, root, variants, budget, captureProducers, captureInputs, null);
+    }
+
+    public static ImmutableRecipeGraph captureDynamicTarget(
+            ImmutableRecipeGraph graph, RecipeNode root, List<RecipeNode> variants,
+            DynamicTargetRecipeProvider.CaptureBudget budget,
+            @Nullable Function<ResourceLocation, List<RecipeNode>> captureProducers,
+            @Nullable Function<RecipeNode, List<IngredientRef>> captureInputs,
+            @Nullable RecipeDependencyCapture.BoundaryResolver resolver) {
         PlanningThreadContext.requireMainThread("动态目标投影");
         return PlanningLookupCache.run(() -> restrictToDependencies(
-                graph, root.recipeId(), captureInputs, root, variants, budget::checkpointTraversal, captureProducers));
+                graph, root.recipeId(), captureInputs, root, variants, budget::checkpointTraversal, captureProducers, resolver));
     }
 
     /** 只在遍历请求所需的材料时询问主线程目录；冻结节点可以继续引入自己的前驱。 */
     public static ImmutableRecipeGraph captureRequestDependencies(
             ImmutableRecipeGraph graph, ResourceLocation rootId,
             Function<ResourceLocation, List<RecipeNode>> captureProducers) {
+        return captureRequestDependencies(graph, rootId, captureProducers, null);
+    }
+
+    public static ImmutableRecipeGraph captureRequestDependencies(
+            ImmutableRecipeGraph graph, ResourceLocation rootId,
+            @Nullable Function<ResourceLocation, List<RecipeNode>> captureProducers,
+            @Nullable RecipeDependencyCapture.BoundaryResolver resolver) {
         PlanningThreadContext.requireMainThread("库存相关配方投影");
         return PlanningLookupCache.run(() -> restrictToDependencies(graph, rootId, null, null,
-                List.of(), PlanningThreadContext::throwIfCancelled, captureProducers));
+                List.of(), PlanningThreadContext::throwIfCancelled, captureProducers, resolver));
     }
 
     private static ImmutableRecipeGraph restrictToDependenciesUncached(
@@ -472,9 +488,20 @@ public final class ImmutableRecipeGraphProjector {
             @Nullable Function<RecipeNode, List<IngredientRef>> captureInputs) {
         PlanningThreadContext.requireMainThread("动态目标投影");
         budget.allowSlicing();
+        return startDynamicTargetCapture(graph, root, variants, budget, captureProducers, captureInputs, null);
+    }
+
+    public static RecipeDependencyCapture startDynamicTargetCapture(
+            ImmutableRecipeGraph graph, RecipeNode root, List<RecipeNode> variants,
+            DynamicTargetRecipeProvider.CaptureBudget budget,
+            @Nullable Function<ResourceLocation, List<RecipeNode>> captureProducers,
+            @Nullable Function<RecipeNode, List<IngredientRef>> captureInputs,
+            @Nullable RecipeDependencyCapture.BoundaryResolver resolver) {
+        PlanningThreadContext.requireMainThread("动态目标投影");
+        budget.allowSlicing();
         return new RecipeDependencyCapture(graph, root.recipeId(), captureInputs, root, variants,
                 budget::checkpointTraversal,
-                captureProducers == null ? null : id -> budget.runNative(() -> captureProducers.apply(id)), true);
+                captureProducers == null ? null : id -> budget.runNative(() -> captureProducers.apply(id)), true, resolver);
     }
 
     private static ImmutableRecipeGraph restrictToDependencies(
@@ -482,8 +509,18 @@ public final class ImmutableRecipeGraphProjector {
             @Nullable Function<RecipeNode, List<IngredientRef>> captureInputs,
             @Nullable RecipeNode dynamicRoot, List<RecipeNode> variants, Runnable checkpoint,
             @Nullable Function<ResourceLocation, List<RecipeNode>> captureProducers) {
+        return restrictToDependencies(graph, targetRecipeId, captureInputs, dynamicRoot, variants,
+                checkpoint, captureProducers, null);
+    }
+
+    private static ImmutableRecipeGraph restrictToDependencies(
+            ImmutableRecipeGraph graph, ResourceLocation targetRecipeId,
+            @Nullable Function<RecipeNode, List<IngredientRef>> captureInputs, @Nullable RecipeNode dynamicRoot,
+            List<RecipeNode> variants, Runnable checkpoint,
+            @Nullable Function<ResourceLocation, List<RecipeNode>> captureProducers,
+            @Nullable RecipeDependencyCapture.BoundaryResolver resolver) {
         var capture = new RecipeDependencyCapture(graph, targetRecipeId, captureInputs, dynamicRoot, variants,
-                checkpoint, captureProducers, false);
+                checkpoint, captureProducers, false, resolver);
         capture.advance(() -> true);
         return capture.result();
     }

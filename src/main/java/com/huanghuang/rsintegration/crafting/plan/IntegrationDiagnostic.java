@@ -23,6 +23,7 @@ public record IntegrationDiagnostic(
     private static final String DEPENDENCY_CONTEXT = "dependency_context";
     private static final String INPUT_PREDICATE_CONTEXT = "input_predicate_context";
     private static final String TARGET_CONTEXT = "target_context";
+    private static final String PATTERN_CONTEXT = "pattern_context";
     private static final String BINDING_BLOCKED_DEPENDENCY_CONTEXT =
             "binding_blocked_dependency_context";
 
@@ -54,6 +55,29 @@ public record IntegrationDiagnostic(
 
     public static IntegrationDiagnostic unfreezableTarget(ResourceLocation recipe, String reason) {
         return error(IntegrationDiagnosticCode.UNSUPPORTED_RECIPE, TARGET_CONTEXT, recipe.toString(), reason);
+    }
+
+    /** 沿用既有诊断码和有界字符串协议；旧客户端只会显示通用不支持提示。 */
+    public static IntegrationDiagnostic patternPending(String itemId, long quantity, boolean unknown) {
+        return error(IntegrationDiagnosticCode.UNSUPPORTED_RECIPE, PATTERN_CONTEXT,
+                unknown ? "unknown" : "pending", itemId, Long.toString(quantity));
+    }
+
+    public boolean patternReadOnly() {
+        return code == IntegrationDiagnosticCode.UNSUPPORTED_RECIPE && !arguments.isEmpty()
+                && PATTERN_CONTEXT.equals(arguments.get(0));
+    }
+
+    public static IntegrationDiagnostic patternUnsupported() {
+        return error(IntegrationDiagnosticCode.UNSUPPORTED_RECIPE, PATTERN_CONTEXT, "unsupported");
+    }
+
+    public static IntegrationDiagnostic patternOverflow(String itemId) {
+        return error(IntegrationDiagnosticCode.UNSUPPORTED_RECIPE, PATTERN_CONTEXT, "overflow", itemId);
+    }
+
+    public static IntegrationDiagnostic patternMore(int count) {
+        return warning(IntegrationDiagnosticCode.UNSUPPORTED_RECIPE, PATTERN_CONTEXT, "more", Integer.toString(count));
     }
 
     /** 缺料预览中提示受绑定限制的生产途径，玩家也可直接补齐原料。 */
@@ -88,6 +112,24 @@ public record IntegrationDiagnostic(
                 return Component.translatable("rsi.plan.failure.displayed_variant_required");
             }
             return Component.translatable("rsi.plan.failure.target_unfreezable", arguments.get(1), arguments.get(2));
+        }
+        if (code == IntegrationDiagnosticCode.UNSUPPORTED_RECIPE && arguments.size() >= 2
+                && PATTERN_CONTEXT.equals(arguments.get(0))) {
+            if (arguments.size() == 4 && "pending".equals(arguments.get(1))) {
+                return Component.translatable("rsi.plan.failure.native_pattern_pending",
+                        itemName(arguments.get(2)), arguments.get(3));
+            }
+            if (arguments.size() == 4 && "unknown".equals(arguments.get(1))) {
+                return Component.translatable("rsi.plan.failure.native_pattern_unknown",
+                        itemName(arguments.get(2)), arguments.get(3));
+            }
+            if (arguments.size() == 3 && "overflow".equals(arguments.get(1))) {
+                return Component.translatable("rsi.plan.failure.native_pattern_overflow", itemName(arguments.get(2)));
+            }
+            if (arguments.size() == 3 && "more".equals(arguments.get(1))) {
+                return Component.translatable("rsi.plan.failure.native_pattern_more", arguments.get(2));
+            }
+            return Component.translatable("rsi.plan.failure.native_pattern_unsupported");
         }
         if (blockedMaterial() != null) {
             Component material = itemName(arguments.get(1));

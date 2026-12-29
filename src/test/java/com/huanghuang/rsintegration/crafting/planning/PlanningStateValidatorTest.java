@@ -1,8 +1,11 @@
 package com.huanghuang.rsintegration.crafting.planning;
+
+import com.huanghuang.rsintegration.feature.pattern.model.PatternStamp;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
 
 import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
+import com.huanghuang.rsintegration.feature.pattern.lookup.PatternRequest;
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
 import com.huanghuang.rsintegration.crafting.MaterialSources;
 import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources;
@@ -333,6 +336,52 @@ class PlanningStateValidatorTest extends BootstrapTest {
             assertEquals(PlanningStateValidator.ExecutionState.QUOTE_CHANGED,
                     PlanningStateValidator.executionState(player, original, quotedPlan.graph(),
                             Level.OVERWORLD, BlockPos.ZERO, reference));
+        }
+    }
+
+    @Test
+    void patternRevisionChangesInvalidateOrdinarySnapshotEvenWhenAllOtherStateMatches() {
+        var before = snapshot(Map.of(), "network");
+        var first = before.withPatternStamp(new PatternStamp(null, before.playerId(),
+                PatternStamp.Mode.AUTHORIZED, 1L, 1L));
+        var changed = first.withPatternStamp(new PatternStamp(null, before.playerId(),
+                PatternStamp.Mode.AUTHORIZED, 2L, 1L));
+        var revoked = first.withPatternStamp(new PatternStamp(null, before.playerId(),
+                PatternStamp.Mode.UNAVAILABLE, 0L, 1L));
+        var reenabled = first.withPatternStamp(new PatternStamp(null, before.playerId(),
+                PatternStamp.Mode.AUTHORIZED, 1L, 2L));
+        for (var newer : List.of(changed, revoked, reenabled, before)) {
+            assertFalse(PlanningStateValidator.sameState(first, newer));
+            assertFalse(PlanningStateValidator.sameRelevantState(first, newer, planRequiring(new ItemStack(Items.COAL), 1)));
+        }
+        assertTrue(PlanningStateValidator.sameState(first, first));
+        assertEquals(first.patternStamp(), first.withNetworkStockReadable(false)
+                .withBindingAnchor(Level.OVERWORLD, BlockPos.ZERO).withRecipeGraph(
+                        first.recipeGraph(), Set.of(), false, Map.of()).patternStamp());
+    }
+
+    @Test
+    void oldCallbackCannotUseValidCacheEntryFromNewPatternRevision() {
+        var player = mock(ServerPlayer.class);
+        UUID playerId = UUID.randomUUID();
+        var recipe = ResourceLocation.parse("test:target");
+        long revision = CraftPlanningRevision.current();
+        var first = new PlanningSnapshot(playerId, 1L, revision, recipe, Map.of(), Map.of(),
+                new ImmutableRecipeGraph(Map.of()), "network", "binding", false)
+                .withPatternStamp(new PatternStamp(null, playerId, PatternStamp.Mode.AUTHORIZED, 1L, 1L));
+        var newest = new PlanningSnapshot(playerId, 2L, revision, recipe, Map.of(), Map.of(),
+                first.recipeGraph(), "network", "binding", false)
+                .withPatternStamp(new PatternStamp(null, playerId, PatternStamp.Mode.AUTHORIZED, 2L, 1L));
+        var cache = new PlanCache(100L);
+        var key = new PlanCache.Key(playerId, recipe, Map.of(), 1, "");
+        cache.put(key, planRequiring(new ItemStack(Items.COAL), 1), newest, 1L);
+        try (var lookup = mockStatic(PatternRequest.class)) {
+            lookup.when(() -> PatternRequest.isCurrent(player, null, first.patternStamp())).thenReturn(false);
+            lookup.when(() -> PatternRequest.isCurrent(player, null, newest.patternStamp())).thenReturn(true);
+            assertFalse(PlanningStateValidator.callbackStateCurrent(player, first, null));
+            assertTrue(PlanningStateValidator.callbackStateCurrent(player, newest, null));
+            assertEquals(newest, cache.get(key, 2L).snapshot());
+            assertEquals(newest, cache.peekForExecution(key).snapshot());
         }
     }
 

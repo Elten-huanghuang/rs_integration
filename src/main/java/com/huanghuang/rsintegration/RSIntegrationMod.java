@@ -193,6 +193,7 @@ import net.minecraftforge.fml.ModList;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.config.ModConfig;
 import net.minecraftforge.fml.event.config.ModConfigEvent;
+import com.huanghuang.rsintegration.feature.pattern.lookup.PatternRequest;
 import net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.minecraftforge.fml.event.lifecycle.FMLLoadCompleteEvent;
 import net.minecraftforge.network.NetworkDirection;
@@ -321,6 +322,7 @@ public final class RSIntegrationMod {
                 refreshConfigCache();
             }
             if (e.getConfig().getType() == ModConfig.Type.SERVER) {
+                if (PatternRequest.configChanged()) CraftPlanningRevision.bump();
                 migrateServerConfig(e.getConfig());
                 CraftRequestCoordinator.reloadPlanningConfig();
             }
@@ -330,7 +332,10 @@ public final class RSIntegrationMod {
                 refreshConfigCache();
                 if (loaded(ModIds.REFINED_STORAGE)) RSSidePanelNetworkHandler.onSidePanelConfigReload();
             }
-            if (e.getConfig().getType() == ModConfig.Type.SERVER) CraftRequestCoordinator.reloadPlanningConfig();
+            if (e.getConfig().getType() == ModConfig.Type.SERVER) {
+                if (PatternRequest.configChanged()) CraftPlanningRevision.bump();
+                CraftRequestCoordinator.reloadPlanningConfig();
+            }
             ExternalItemProgressBridge.refreshEnabled();
             broadcastConfigSync();
         });

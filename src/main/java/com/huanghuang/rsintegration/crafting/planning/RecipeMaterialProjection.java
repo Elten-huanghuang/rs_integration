@@ -10,6 +10,7 @@ import com.huanghuang.rsintegration.crafting.model.CanonicalNbt;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.NbtMatchMode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RawTagIdentity;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
@@ -24,6 +25,7 @@ import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Map;
 import java.util.Set;
 
@@ -154,11 +156,29 @@ public final class RecipeMaterialProjection {
         boolean strictNbt = IngredientMatcher.requiresNbt(ingredient);
         NbtMatchMode matchMode = vanillaNbtMatchMode(ingredient);
         Set<MaterialRef> alternatives = new LinkedHashSet<>();
+        ItemStack prototype = null;
+        boolean unique = true;
         for (ItemStack candidate : ingredient.getItems()) {
-            if (!candidate.isEmpty()) alternatives.add(material(candidate, strictNbt));
+            if (candidate.isEmpty()) continue;
+            alternatives.add(material(candidate, strictNbt));
+            if (prototype == null) prototype = candidate;
+            else if (prototype.getItem() != candidate.getItem()
+                    || !Objects.equals(prototype.getTag(), candidate.getTag())) unique = false;
         }
-        return alternatives.isEmpty() ? null
-                : new IngredientRef(List.copyOf(alternatives), count, matchMode, role);
+        if (alternatives.isEmpty()) return null;
+        RawTagIdentity identity = null;
+        // 仅保存最小身份标记，避免为全局目录持有另一个 ItemStack/NBT 副本。
+        // 多选、部分匹配及未实际保留的标签不构成具体原生目标。
+        if (unique && prototype != null && alternatives.size() == 1
+                && (matchMode == NbtMatchMode.EXACT || matchMode == NbtMatchMode.ANY)
+                && alternatives.iterator().next().isItem()) {
+            CompoundTag tag = prototype.getTag();
+            if (tag == null) identity = RawTagIdentity.ABSENT;
+            else if (tag.isEmpty()) identity = RawTagIdentity.EMPTY;
+            else if (strictNbt) identity = RawTagIdentity.PRESENT;
+        }
+        return new IngredientRef(List.copyOf(alternatives), count, matchMode, role, true, null,
+                List.of(), null, identity, null);
     }
 
     private static boolean isPartialNbtIngredient(Ingredient ingredient) {

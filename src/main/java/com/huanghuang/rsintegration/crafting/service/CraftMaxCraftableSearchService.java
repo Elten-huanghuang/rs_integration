@@ -53,6 +53,10 @@ public final class CraftMaxCraftableSearchService {
                 new CraftPlanResultDispatcher.MaxCraftableProbe() {
                     @Override
                     public void success(PlanResponse prepared, PlanningSnapshot snapshot) {
+                        if (MaxCraftableSearch.patternUnknown(prepared.diagnostics())) {
+                            maximumUnknown(resultSink);
+                            return;
+                        }
                         if (!prepared.success()) {
                             resultSink.success(prepared, snapshot);
                             return;
@@ -109,7 +113,8 @@ public final class CraftMaxCraftableSearchService {
 
                     @Override
                     public void error(PlanOutcome outcome, IntegrationDiagnostic diagnostic) {
-                        resultSink.error(outcome, diagnostic);
+                        if (diagnostic.patternReadOnly()) maximumUnknown(resultSink);
+                        else resultSink.error(outcome, diagnostic);
                     }
 
                     @Override
@@ -118,6 +123,11 @@ public final class CraftMaxCraftableSearchService {
                     }
                 },
                 request.storageReference(), request.materialLocks(), null, request.preferences(), request.inferMode());
+    }
+
+    private static void maximumUnknown(CraftPlanResultDispatcher.Sink sink) {
+        sink.error(PlanOutcome.BUDGET_EXHAUSTED,
+                IntegrationDiagnostic.error(IntegrationDiagnosticCode.MAX_CRAFTABLE_UNKNOWN));
     }
 
     private static void finishSearch(
@@ -150,14 +160,19 @@ public final class CraftMaxCraftableSearchService {
         CraftPlanResultDispatcher.Sink probeSink = new CraftPlanResultDispatcher.MaxCraftableProbe() {
             @Override
             public void success(PlanResponse plan, PlanningSnapshot usedSnapshot) {
-                search.accept(candidate, plan.success());
+                search.accept(candidate, plan.success(), plan.diagnostics());
+                if (search.isUnknown()) {
+                    maximumUnknown(resultSink);
+                    return;
+                }
                 continueSearch(player, request, previewGeneration, search,
                         snapshot, resultSink);
             }
 
             @Override
             public void error(PlanOutcome outcome, IntegrationDiagnostic diagnostic) {
-                resultSink.error(outcome, diagnostic);
+                if (diagnostic.patternReadOnly()) maximumUnknown(resultSink);
+                else resultSink.error(outcome, diagnostic);
             }
 
             @Override

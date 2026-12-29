@@ -7,10 +7,13 @@ import com.huanghuang.rsintegration.crafting.model.MachineSlotBinding;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.NbtMatchMode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RawTagIdentity;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.core.NonNullList;
 import net.minecraft.core.RegistryAccess;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraftforge.common.crafting.StrictNBTIngredient;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -174,6 +177,43 @@ class CatalogCacheTest extends BootstrapTest {
         changedEnvironment[0] = 1;
         var changed = open(file, changedEnvironment);
         assertNull(changed.restore(changed.key(current, RegistryAccess.EMPTY), current));
+    }
+
+    @Test
+    void warmCatalogPreservesUnknownAbsentAndEmptyRawTagIdentity(@TempDir Path folder) throws Exception {
+        Path file = folder.resolve("recipe-catalog.bin");
+        byte[] environment = new byte[32];
+        ItemStack absentStack = new ItemStack(Items.IRON_INGOT);
+        ItemStack emptyStack = absentStack.copy();
+        emptyStack.setTag(new CompoundTag());
+        var type = ResourceLocation.parse("minecraft:crafting");
+        var id = ResourceLocation.parse("test:raw_tags");
+        var absent = new ShapelessRecipe(id, "", CraftingBookCategory.MISC, new ItemStack(Items.GOLD_INGOT),
+                NonNullList.of(Ingredient.EMPTY, StrictNBTIngredient.of(absentStack)));
+        var empty = new ShapelessRecipe(id, "", CraftingBookCategory.MISC, new ItemStack(Items.GOLD_INGOT),
+                NonNullList.of(Ingredient.EMPTY, StrictNBTIngredient.of(emptyStack)));
+        var source = new IngredientRef(List.of(new MaterialRef(ResourceLocation.parse("minecraft:iron_ingot"), "")), 1L);
+        var node = new RecipeNode(id, new MaterialRef(ResourceLocation.parse("minecraft:gold_ingot"), ""), 1L,
+                List.of(source, source.withRawTagIdentity(RawTagIdentity.ABSENT), source.withRawTagIdentity(RawTagIdentity.EMPTY)),
+                ModType.GENERIC.id(), type);
+        var cold = open(file, environment);
+        var absentKey = cold.key(absent, RegistryAccess.EMPTY);
+        var emptyKey = cold.key(empty, RegistryAccess.EMPTY);
+        assertNotNull(absentKey);
+        assertNotNull(emptyKey);
+        cold.remember(absentKey, List.of(Map.entry(Items.GOLD_INGOT, new RecipeCatalogEntry(absent, ModType.GENERIC, type))), List.of(node));
+        assertEquals(Boolean.TRUE, cold.finish().get(5, TimeUnit.SECONDS));
+
+        var warm = open(file, environment);
+        var restored = warm.restore(warm.key(absent, RegistryAccess.EMPTY), absent);
+        assertNotNull(restored);
+        var inputs = restored.nodes().get(0).inputs();
+        assertNull(inputs.get(0).rawTagIdentity());
+        assertEquals(RawTagIdentity.ABSENT, inputs.get(1).rawTagIdentity());
+        assertEquals(RawTagIdentity.EMPTY, inputs.get(2).rawTagIdentity());
+        // 旧 RSI 匹配语义相等，但原生精确身份不同，缓存不能复用错误的证明。
+        assertNull(warm.restore(warm.key(empty, RegistryAccess.EMPTY), empty));
+        warm.finish().get(5, TimeUnit.SECONDS);
     }
 
     private static NativeRecipeCatalogCache open(Path file, byte[] environment) throws Exception {

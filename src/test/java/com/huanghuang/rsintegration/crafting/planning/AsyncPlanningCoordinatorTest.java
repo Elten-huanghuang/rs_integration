@@ -1,8 +1,11 @@
 package com.huanghuang.rsintegration.crafting.planning;
+
+import com.huanghuang.rsintegration.feature.pattern.model.PatternStamp;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.model.PlanningThreadContext;
 
 import com.huanghuang.rsintegration.crafting.model.StackKey;
+import java.util.concurrent.LinkedBlockingQueue;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.resources.ResourceLocation;
 import org.junit.jupiter.api.Test;
@@ -276,6 +279,35 @@ class AsyncPlanningCoordinatorTest extends BootstrapTest {
             assertEquals(0, rejectedComputations.get());
             assertTrue(rejection.get() instanceof RejectedExecutionException);
             releaseWorker.countDown();
+        }
+    }
+
+    @Test
+    void sameShareKeyWithChangedPatternStampCannotPublishOldMissLast() throws Exception {
+        try (var coordinator = new AsyncPlanningCoordinator(1, 4)) {
+            UUID player = UUID.randomUUID();
+            var first = snapshot(player, 1).withPatternStamp(new PatternStamp(null, player,
+                    PatternStamp.Mode.AUTHORIZED, 1L, 1L));
+            var second = first.withPatternStamp(new PatternStamp(null, player,
+                    PatternStamp.Mode.AUTHORIZED, 2L, 1L));
+            var handoffs = new LinkedBlockingQueue<Runnable>();
+            var published = new AtomicReference<String>();
+            var oldResult = new AtomicInteger();
+            coordinator.submitShared("same request", first, ignored -> "old miss", handoffs::add,
+                    ignored -> true, result -> oldResult.incrementAndGet(), ignored -> {});
+            var firstHandoff = handoffs.poll(5, TimeUnit.SECONDS);
+            assertTrue(firstHandoff != null);
+            coordinator.submitShared("same request", second, ignored -> "new hit", handoffs::add,
+                    ignored -> true, published::set, ignored -> {});
+            // 取消旧请求可能另排回调，全部执行后仍只有新代次能发布。
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (published.get() == null && System.nanoTime() < deadline) {
+                var task = handoffs.poll(100, TimeUnit.MILLISECONDS);
+                if (task != null) task.run();
+            }
+            firstHandoff.run();
+            assertEquals("new hit", published.get());
+            assertEquals(0, oldResult.get());
         }
     }
 

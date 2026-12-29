@@ -105,8 +105,10 @@ public final class RecipeOutputNbtSpecializer {
     private static RecipeNode bind(RecipeNode recipe, int port, List<MaterialRef> sources, MaterialRef output) {
         List<IngredientRef> inputs = new ArrayList<>(recipe.inputs());
         IngredientRef base = inputs.get(port);
-        inputs.set(port, new IngredientRef(sources, base.count(), NbtMatchMode.EXACT,
-                base.role(), base.recursive(), base.slotBinding()));
+        var specializedInput = new IngredientRef(sources, base.count(), NbtMatchMode.EXACT,
+                base.role(), base.recursive(), base.slotBinding());
+        // 保留禁用/未命中时原有的冻结行为；只能在存在委托边时保留并重新核验边界。
+        inputs.set(port, base.patternBoundary() == null ? specializedInput : base.withPredicate(specializedInput));
         var specialized = recipe.withOutputAndInputs(output, inputs);
         return recipe.outputNbtCopy() == null ? specialized : specialized.withBoundExecutionOutput();
     }

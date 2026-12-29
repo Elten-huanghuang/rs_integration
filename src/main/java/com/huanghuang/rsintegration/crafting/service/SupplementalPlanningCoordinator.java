@@ -9,7 +9,9 @@ import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
 import com.huanghuang.rsintegration.crafting.MaterialLocks;
 import com.huanghuang.rsintegration.crafting.MaterialSources;
 import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftStorageEndpoints;
+import com.huanghuang.rsintegration.feature.pattern.lookup.PatternLegacyGate;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
 import com.huanghuang.rsintegration.crafting.graph.SupplementalPlanningPort;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
@@ -60,6 +62,8 @@ public final class SupplementalPlanningCoordinator implements SupplementalPlanni
     public Runnable request(ServerPlayer player, Request request, Consumer<Result> complete) {
         if (!CraftPlanningRevision.isCurrent(request.revision())) return finish(complete, Status.STALE);
         try (var selection = request.sources().enter()) {
+            var stamp = PatternLegacyGate.capture(player, request.endpoint());
+            if (stamp == null) return finish(complete, Status.UNSUPPORTED);
             var physical = MaterialSources.readAllAvailable(player, request.endpoint(), true);
             if (!physical.snapshotSuccessful()) return finish(complete, Status.RECAPTURE);
             var stock = new LinkedHashMap<>(physical.counts());
@@ -83,12 +87,17 @@ public final class SupplementalPlanningCoordinator implements SupplementalPlanni
             if (generation == 0L) return finish(complete, Status.RECAPTURE);
             var snapshot = PlanningSnapshotFactory.capture(playerId, generation, ROOT, stock,
                     request.forcedRecipes(), graph, "", binding, Set.of(), false, preferences)
-                    .withExtensionStock(quote, !quote.isEmpty());
+                    .withPatternStamp(stamp).withExtensionStock(quote, !quote.isEmpty());
             requests.submit(snapshot, 1, player.getServer()::execute,
                     RSIntegrationConfig.serverInt(RSIntegrationConfig.CRAFTING_MAX_STEPS), done -> {
                         requests.complete(playerId, generation);
                         var plan = done.result();
-                        if (!plan.feasible()) {
+                        var endpoint = reference == null ? null : CraftStorageEndpoints.resolve(reference, player).orElse(null);
+                        if (!PlanningStateValidator.patternStateCurrent(player, done.snapshot(), endpoint)) {
+                            finish(complete, Status.STALE);
+                            return;
+                        }
+                        if (!plan.feasible() || plan.hasPendingPatterns()) {
                             finish(complete, plan.feasibility() == Feasibility.UNKNOWN
                                     ? Status.BUDGET : Status.MISSING);
                             return;
@@ -98,6 +107,8 @@ public final class SupplementalPlanningCoordinator implements SupplementalPlanni
                             complete.accept(new Result(Status.READY, patch, quote,
                                     () -> !player.hasDisconnected() && !player.isRemoved()
                                             && (reference == null || CraftStorageEndpoints.resolve(reference, player).isPresent())
+                                            && PlanningStateValidator.patternStateCurrent(player, done.snapshot(),
+                                                    reference == null ? null : CraftStorageEndpoints.resolve(reference, player).orElse(null))
                                             && binding.equals(PlanningStateValidator.bindingFingerprint(player,
                                                     dimension, request.position()))
                                             && supportsCurrentMachines(player, patch)));

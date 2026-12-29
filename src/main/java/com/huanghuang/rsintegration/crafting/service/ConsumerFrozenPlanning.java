@@ -11,6 +11,7 @@ import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
+import com.huanghuang.rsintegration.feature.pattern.lookup.PatternLegacyGate;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
 import com.huanghuang.rsintegration.crafting.graph.MaterialSource;
 import com.huanghuang.rsintegration.crafting.model.MachineSlotBinding;
@@ -60,6 +61,8 @@ public final class ConsumerFrozenPlanning {
                             String networkFingerprint, String bindingFingerprint,
                             Map<ResourceLocation, ResourceLocation> forced, Map<String, ItemStack> locks,
                             PlanningPreferences preferences) {
+        var stamp = PatternLegacyGate.capture(player, endpoint);
+        if (stamp == null) throw new IllegalArgumentException("native pattern boundary not verified");
         var id = recipe.getId();
         boolean allowDependencies = RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get();
         var locked = MaterialLocks.narrowScaledSpecs(id, specs, locks);
@@ -110,7 +113,7 @@ public final class ConsumerFrozenPlanning {
                 RSICraftingMaterialSources.Phase.PLAN, new RSICraftingMaterialSources.Plan(id, 0L), null);
         var snapshot = PlanningSnapshotFactory.capture(player.getUUID(), 0L, id, available, forced, graph,
                 networkFingerprint, bindingFingerprint, binding.blockedOutputIds(), false, preferences)
-                .withBindingAnchor(dimension == null ? player.serverLevel().dimension()
+                .withPatternStamp(stamp).withBindingAnchor(dimension == null ? player.serverLevel().dimension()
                         : ResourceKey.create(Registries.DIMENSION, dimension), anchor)
                 .withExtensionStock(quote, !quote.isEmpty()).withFrozenTerminal(machine);
         return new Captured(snapshot, needsTerminal, dynamic != null && !targeted, ports != null, inputs);

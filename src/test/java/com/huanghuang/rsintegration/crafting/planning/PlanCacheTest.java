@@ -1,5 +1,9 @@
 package com.huanghuang.rsintegration.crafting.planning;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
+import com.huanghuang.rsintegration.feature.pattern.PatternPendingPreview;
+import com.huanghuang.rsintegration.feature.pattern.model.PatternTarget;
+import com.huanghuang.rsintegration.crafting.planning.model.PatternBoundary;
+import net.minecraft.world.item.Items;
 
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
@@ -461,6 +465,27 @@ class PlanCacheTest extends BootstrapTest {
                 null, null, null, 0L, false, false, false, null,
                 Set.of(), Map.of(), null, graph, false,
                 List.of(), Map.of());
+    }
+
+    @Test
+    void pendingPatternCanBePublishedButNeverGrantsLeaseOrConsumesConfirmedRequest() {
+        var cache = new PlanCache(100);
+        var key = key("pattern_read_only");
+        var snapshot = snapshot(key);
+        var output = new ItemStack(Items.IRON_INGOT);
+        var response = PatternPendingPreview.root(key.recipeId(), output, 3, null, null,
+                null, null, null, new PatternBoundary(PatternTarget.of(output), false));
+        assertFalse(response.canConfirmExecution());
+        assertTrue(response.executionBlocked());
+        assertEquals("3", response.diagnostics().get(0).arguments().get(3));
+        cache.put(key, response, snapshot, 1L);
+        assertNull(cache.peekForExecution(key));
+        assertFalse(cache.grantExecutionLease(key, 2L));
+        cache.retainForRequest(key.playerId(), 7L, snapshot);
+        assertTrue(cache.isPatternReadOnlyRequest(key.playerId(), 7L));
+        var published = cache.peekForRequest(key, 7L);
+        assertNotNull(published);
+        assertFalse(cache.consumeForRequest(key.playerId(), 7L, published));
     }
 
     private static PlanningSnapshot snapshot(PlanCache.Key key) {

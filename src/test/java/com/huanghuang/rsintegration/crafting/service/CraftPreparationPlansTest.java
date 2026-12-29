@@ -1,6 +1,12 @@
 package com.huanghuang.rsintegration.crafting.service;
 
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
+import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnostic;
+import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnosticCode;
+import com.huanghuang.rsintegration.crafting.plan.PlanOutcome;
+import com.huanghuang.rsintegration.feature.pattern.lookup.PatternRequest;
+import net.minecraft.world.item.crafting.Recipe;
+import java.util.concurrent.CancellationException;
 import com.huanghuang.rsintegration.crafting.graph.AllocationId;
 import com.huanghuang.rsintegration.crafting.graph.CraftNode;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
@@ -32,6 +38,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 class CraftPreparationPlansTest extends BootstrapTest {
     @Test
@@ -117,6 +127,21 @@ class CraftPreparationPlansTest extends BootstrapTest {
                 List.of(), List.of(terminalId), 11);
         CraftPlanValidator.validate(noOutputs);
         assertNull(CraftPreparationPlans.pruneValidatedPlan(noOutputs));
+    }
+
+    @Test
+    void stalePatternCaptureEndsActivePreviewButOrdinaryCancellationIsSilent() {
+        var recipe = mock(Recipe.class);
+        var active = mock(CraftPlanResultDispatcher.Sink.class);
+        assertTrue(CraftPlanningApplicationService.reportRootCaptureFailure(
+                recipe, active, new PatternRequest.StaleCaptureException()));
+        verify(active).error(PlanOutcome.STALE, IntegrationDiagnostic.error(IntegrationDiagnosticCode.STALE_PLAN));
+        verifyNoMoreInteractions(active);
+
+        var cancelled = mock(CraftPlanResultDispatcher.Sink.class);
+        assertTrue(CraftPlanningApplicationService.reportRootCaptureFailure(
+                recipe, cancelled, new CancellationException()));
+        verifyNoInteractions(cancelled);
     }
 
     private static void assertEquivalent(CraftPlanGraph expected, CraftPlanGraph actual) {

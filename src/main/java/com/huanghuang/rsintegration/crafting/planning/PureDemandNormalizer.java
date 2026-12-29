@@ -19,6 +19,8 @@ public final class PureDemandNormalizer {
     static List<IngredientRef> mergeEquivalent(List<IngredientRef> demands) {
         int size = demands.size();
         if (size < 2) return List.copyOf(demands);
+        // 委托分配必须保留各原始消费端口（含普通锁定的兄弟端口）。
+        for (var demand : demands) if (demand.patternBoundary() != null) return List.copyOf(demands);
 
         // 快速路径：若端口均无重复单选项且无需去重，直接零分配返回。
         boolean canFastReturn = true;

@@ -1,8 +1,11 @@
 package com.huanghuang.rsintegration.crafting.planning;
+
+import com.huanghuang.rsintegration.feature.pattern.model.PatternStamp;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
 
 import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
+import com.huanghuang.rsintegration.feature.pattern.lookup.PatternRequest;
 import com.huanghuang.rsintegration.api.RSICraftingMaterialSources;
 import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources;
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
@@ -48,6 +51,23 @@ import com.huanghuang.rsintegration.crafting.graph.InitialMaterialPlan;
 public final class PlanningStateValidator {
     private static final Logger LOGGER = LogUtils.getLogger();
 
+    /** 旧后台回调不得先使用新代际的缓存捷径。 */
+    public static boolean callbackStateCurrent(ServerPlayer player, PlanningSnapshot snapshot,
+                                               @Nullable CraftStorageEndpoint endpoint) {
+        return CraftPlanningRevision.isCurrent(snapshot.recipeRevision())
+                && patternStateCurrent(player, snapshot, endpoint);
+    }
+
+    public static boolean patternStateCurrent(ServerPlayer player, PlanningSnapshot snapshot,
+                                              @Nullable CraftStorageEndpoint endpoint) {
+        if (snapshot.patternStamp().mode() == PatternStamp.Mode.INDETERMINATE) return false;
+        if (snapshot.patternStamp().equals(PatternStamp.DISABLED)) {
+            return !PatternRequest.enabled();
+        }
+        return PatternRequest.isCurrent(player, endpoint == null ? null : endpoint.session(),
+                snapshot.patternStamp());
+    }
+
     public enum ExecutionState { CURRENT, STALE, STOCK_UNAVAILABLE, QUOTE_CHANGED }
 
     private PlanningStateValidator() {}
@@ -75,10 +95,12 @@ public final class PlanningStateValidator {
         if (selectedReference != null) {
             var endpoint = CraftStorageEndpoints
                     .resolve(selectedReference, player);
+            if (!patternStateCurrent(player, snapshot, endpoint.orElse(null))) return false;
             currentAvailable = endpoint.isPresent()
                     ? MaterialSources.listAllAvailable(player, endpoint.orElseThrow())
                     : Map.of();
         } else {
+            if (!patternStateCurrent(player, snapshot, currentEndpoint)) return false;
             currentAvailable = MaterialSources.listAllAvailable(player, currentEndpoint);
         }
         String fingerprint = selectedReference == null
@@ -175,6 +197,9 @@ public final class PlanningStateValidator {
                 return rejectState(snapshot, execution, "storage-unavailable", selectedReference, "unavailable");
             }
             endpoint = resolved.orElseThrow();
+        }
+        if (!patternStateCurrent(player, snapshot, endpoint)) {
+            return rejectState(snapshot, execution, "pattern-state-changed", snapshot.patternStamp(), "changed");
         }
         String fingerprint = selectedReference == null
                 ? networkFingerprint(reference(endpoint), Map.of())
@@ -320,7 +345,8 @@ public final class PlanningStateValidator {
     }
 
     public static boolean sameState(PlanningSnapshot left, PlanningSnapshot right) {
-        return left.recipeRevision() == right.recipeRevision()
+        return left.patternStamp().equals(right.patternStamp())
+                && left.recipeRevision() == right.recipeRevision()
                 && left.recipeId().equals(right.recipeId())
                 && left.availableItems().equals(right.availableItems())
                 && left.networkStockReadable() == right.networkStockReadable()
@@ -335,7 +361,8 @@ public final class PlanningStateValidator {
     /** 缓存预览只有在原计划的初始材料仍能满足时才可复用；执行前会再核验。 */
     public static boolean sameRelevantState(PlanningSnapshot cached, PlanningSnapshot current,
                                             PlanResponse plan) {
-        if (cached.recipeRevision() != current.recipeRevision()
+        if (!cached.patternStamp().equals(current.patternStamp())
+                || cached.recipeRevision() != current.recipeRevision()
                 || !cached.recipeId().equals(current.recipeId())
                 || !cached.forcedRecipes().equals(current.forcedRecipes())
                 || !cached.preferences().equals(current.preferences())

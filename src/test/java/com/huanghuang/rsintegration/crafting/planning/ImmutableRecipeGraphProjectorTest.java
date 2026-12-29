@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.crafting.planning;
 
+import com.huanghuang.rsintegration.feature.pattern.model.PatternStamp;
+
 import com.google.gson.JsonParser;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
@@ -7,6 +9,10 @@ import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.*;
+import com.huanghuang.rsintegration.crafting.planning.model.PatternBoundary;
+import com.huanghuang.rsintegration.feature.pattern.model.PatternTarget;
+import com.huanghuang.rsintegration.feature.pattern.PatternDependencyBoundaries;
+import com.huanghuang.rsintegration.feature.pattern.lookup.PatternRequest;
 import com.huanghuang.rsintegration.crafting.service.PreviewBindingCapture;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.nbt.CompoundTag;
@@ -20,11 +26,15 @@ import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.RecipeSerializer;
 import net.minecraft.world.level.Level;
 import net.minecraft.core.RegistryAccess;
+import net.minecraft.server.MinecraftServer;
+import net.minecraftforge.server.ServerLifecycleHooks;
 import net.minecraftforge.common.crafting.StrictNBTIngredient;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;
+import java.util.ArrayList;
+import java.util.function.Function;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CancellationException;
@@ -35,6 +45,12 @@ import java.util.stream.Stream;
 import static com.huanghuang.rsintegration.testutil.RsiTestKit.id;
 import static com.huanghuang.rsintegration.testutil.RsiTestKit.mcMat;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.never;
+import static org.mockito.ArgumentMatchers.nullable;
 
 class ImmutableRecipeGraphProjectorTest extends BootstrapTest {
     private static IngredientRef any(MaterialRef m) { return new IngredientRef(List.of(m), 1, NbtMatchMode.ANY); }
@@ -262,6 +278,341 @@ class ImmutableRecipeGraphProjectorTest extends BootstrapTest {
         var deadline = assertThrows(DynamicTargetRecipeProvider.FreezeLimit.class, budget::checkpointTraversal);
         assertTrue(deadline.timedOut());
         assertTrue(deadline.getMessage().contains("主线程耗时"));
+    }
+
+    @Nested class PatternBoundaries {
+        private PatternBoundary boundary(ItemStack stack) {
+            return new PatternBoundary(PatternTarget.of(stack), false);
+        }
+
+        @Test void sameResourceOrdinaryAndDelegatedConsumersKeepTheirOwnEdgesInBothOrders() {
+            var board = testMat("board");
+            var first = testMat("first");
+            var second = testMat("second");
+            var end = testMat("end");
+            var deep = testMat("deep");
+            var ordinary = new RecipeNode(id("ordinary"), first, 1, List.of(any(board)));
+            var delegated = new RecipeNode(id("delegated"), second, 1, List.of(any(board)));
+            var producer = new RecipeNode(id("produce_board"), board, 1, List.of(any(deep)));
+            var nativeBoundary = boundary(new ItemStack(Items.IRON_INGOT));
+            for (boolean reverse : List.of(false, true)) {
+                var inputs = reverse ? List.of(any(second), any(first)) : List.of(any(first), any(second));
+                var root = new RecipeNode(id("root"), end, 1, inputs);
+                var graph = new ImmutableRecipeGraph(Map.of(end, List.of(root), first, List.of(ordinary),
+                        second, List.of(delegated), board, List.of(producer)));
+                var dynamicCalls = new HashMap<ResourceLocation, Integer>();
+                var cut = ImmutableRecipeGraphProjector.captureRequestDependencies(graph, root.recipeId(), item -> {
+                    dynamicCalls.merge(item, 1, Integer::sum);
+                    return List.of();
+                }, (consumer, port, input) -> consumer.recipeId().equals(delegated.recipeId()) ? nativeBoundary : null);
+                assertTrue(cut.requestLocal());
+                assertTrue(cut.hasPatternBoundaries());
+                assertNull(cut.recipesById().get(ordinary.recipeId()).inputs().get(0).patternBoundary());
+                assertEquals(nativeBoundary, cut.recipesById().get(delegated.recipeId()).inputs().get(0).patternBoundary());
+                assertTrue(cut.recipesById().containsKey(producer.recipeId()));
+                assertEquals(1, dynamicCalls.get(board.itemId()));
+                var scopedAgain = ImmutableRecipeGraphProjector.restrictToDependencies(cut, root.recipeId());
+                assertEquals(nativeBoundary, scopedAgain.recipesById().get(delegated.recipeId()).inputs().get(0).patternBoundary());
+            }
+        }
+
+        @Test void exactSiblingVariantCannotBringDelegatedVariantBackThroughSameRecipeId() {
+            var red = sword("{color:1}");
+            var blue = sword("{color:2}");
+            var redOnly = testMat("red_only");
+            var blueOnly = testMat("blue_only");
+            var end = testMat("end");
+            var redProducer = new RecipeNode(id("variant_producer"), red, 1, List.of(any(redOnly)));
+            var blueProducer = new RecipeNode(id("variant_producer"), blue, 1, List.of(any(blueOnly)));
+            var redInput = new IngredientRef(List.of(red), 1, NbtMatchMode.STACK_IDENTITY);
+            var blueInput = new IngredientRef(List.of(blue), 1, NbtMatchMode.STACK_IDENTITY);
+            var target = new ItemStack(Items.DIAMOND_SWORD);
+            target.getOrCreateTag().putInt("color", 1);
+            var nativeBoundary = boundary(target);
+            for (var requirements : List.of(List.of(redInput, blueInput), List.of(blueInput, redInput))) {
+                var root = new RecipeNode(id("root"), end, 1, requirements);
+                // canonical 指向红色，蓝色不能仅凭同 ID 把它带回局部图。
+                var graph = new ImmutableRecipeGraph(Map.of(end, List.of(root), red, List.of(redProducer), blue, List.of(blueProducer)),
+                        Map.of(root.recipeId(), root, redProducer.recipeId(), redProducer));
+                var calls = new HashMap<ResourceLocation, Integer>();
+                var cut = ImmutableRecipeGraphProjector.captureRequestDependencies(graph, root.recipeId(), material -> {
+                    calls.merge(material, 1, Integer::sum);
+                    return List.of();
+                }, (consumer, port, input) -> input.alternatives().equals(List.of(red)) ? nativeBoundary : null);
+                assertTrue(cut.hasPatternBoundaries());
+                assertFalse(cut.recipesByOutput().containsKey(red));
+                assertEquals(List.of(blueProducer), cut.recipesByOutput().get(blue));
+                assertEquals(blue, cut.recipesById().get(redProducer.recipeId()).output());
+                assertFalse(calls.containsKey(redOnly.itemId()));
+                assertEquals(1, calls.get(blueOnly.itemId()));
+            }
+        }
+
+        @Test void hundredConsumersCutDeepSharedBranchBeforeDynamicLookupInBothCaptureModes() {
+            var board = testMat("common");
+            var end = testMat("end");
+            var candidates = new HashMap<MaterialRef, List<RecipeNode>>();
+            var inputs = new ArrayList<IngredientRef>();
+            for (int i = 0; i < 100; i++) {
+                var piece = testMat("part_" + i);
+                inputs.add(any(piece));
+                candidates.put(piece, List.of(new RecipeNode(id("assemble_" + i), piece, 1, List.of(any(board)))));
+            }
+            var root = new RecipeNode(id("root"), end, 1, inputs);
+            candidates.put(end, List.of(root));
+            candidates.put(board, List.of(new RecipeNode(id("deep_make"), board, 1, List.of(any(testMat("never_read"))))));
+            var graph = new ImmutableRecipeGraph(candidates);
+            var nativeBoundary = boundary(new ItemStack(Items.IRON_INGOT));
+            var decisions = new AtomicLong();
+            RecipeDependencyCapture.BoundaryResolver resolver = (consumer, port, input) -> {
+                if (!input.alternatives().equals(List.of(board))) return null;
+                decisions.incrementAndGet();
+                return nativeBoundary;
+            };
+            var calls = new AtomicLong();
+            Function<ResourceLocation, List<RecipeNode>> lookup = item -> {
+                assertNotEquals(board.itemId(), item);
+                assertNotEquals(testMat("never_read").itemId(), item);
+                calls.incrementAndGet();
+                return List.of();
+            };
+            var sync = ImmutableRecipeGraphProjector.captureRequestDependencies(graph, root.recipeId(), lookup, resolver);
+            assertEquals(100L, decisions.get());
+            assertEquals(100L, calls.get());
+            assertEquals(101, sync.recipesById().size());
+            assertFalse(sync.recipesByOutput().containsKey(board));
+            assertTrue(sync.hasPatternBoundaries());
+            decisions.set(0);
+            calls.set(0);
+            var sliced = ImmutableRecipeGraphProjector.startDynamicTargetCapture(graph, root, List.of(),
+                    new DynamicTargetRecipeProvider.CaptureBudget(() -> 0L), lookup, null, resolver);
+            while (true) {
+                var operations = new AtomicLong(17L);
+                if (sliced.advance(() -> operations.getAndDecrement() > 0L)) break;
+            }
+            assertEquals(100L, decisions.get());
+            assertEquals(100L, calls.get());
+            assertEquals(sync.recipesByOutput(), sliced.result().recipesByOutput());
+            assertTrue(sliced.result().hasPatternBoundaries());
+        }
+
+        @Test void contextualRawIdentityChangeIsNeverHiddenByOrdinaryIngredientEquality() {
+            ItemStack absent = new ItemStack(Items.IRON_INGOT);
+            ItemStack empty = absent.copy();
+            empty.setTag(new CompoundTag());
+            var absentInput = ImmutableRecipeGraphProjector.projectIngredient(new IngredientSpec(StrictNBTIngredient.of(absent), 1));
+            var emptyInput = ImmutableRecipeGraphProjector.projectIngredient(new IngredientSpec(StrictNBTIngredient.of(empty), 1));
+            assertEquals(absentInput, emptyInput);
+            var target = boundary(empty);
+            var product = absentInput.alternatives().get(0);
+            var ordinary = new RecipeNode(id("ordinary"), product, 1L, List.of(any(testMat("ore"))));
+            var catalog = new ImmutableRecipeGraph(Map.of(product, List.of(ordinary)));
+            // 同一配方 ID 的冻结上下文先改变真实标签，再进行样板点查。
+            for (var before : List.of(absentInput, emptyInput)) {
+                var after = before.rawTagIdentity() == RawTagIdentity.ABSENT ? emptyInput : absentInput;
+                var root = new RecipeNode(id("contextual"), testMat("result"), 1L, List.of(before));
+                var capture = ImmutableRecipeGraphProjector.captureDynamicTarget(catalog, root, List.of(),
+                        new DynamicTargetRecipeProvider.CaptureBudget(() -> 0L), null,
+                        node -> node.recipeId().equals(root.recipeId()) ? List.of(after) : null,
+                        (consumer, port, input) -> input.rawTagIdentity() == RawTagIdentity.EMPTY ? target : null);
+                var actual = capture.recipesById().get(root.recipeId()).inputs().get(0);
+                assertEquals(after.rawTagIdentity(), actual.rawTagIdentity());
+                boolean hit = after.rawTagIdentity() == RawTagIdentity.EMPTY;
+                assertEquals(hit, actual.patternBoundary() != null);
+                assertEquals(!hit, capture.recipesByOutput().containsKey(product));
+            }
+            // 后续上下文重新冻结了已经标记的端口，必须重新核验，不能悄悄恢复旧普通路线。
+            var root = new RecipeNode(id("recheck"), testMat("result"), 1L, List.of(emptyInput.withPatternBoundary(target)));
+            var marked = new ImmutableRecipeGraph(Map.of(root.output(), List.of(root)), Map.of(root.recipeId(), root), true);
+            var server = mock(MinecraftServer.class);
+            when(server.isSameThread()).thenReturn(true);
+            try (var lifecycle = mockStatic(ServerLifecycleHooks.class)) {
+                lifecycle.when(ServerLifecycleHooks::getCurrentServer).thenReturn(server);
+                var refreshed = ImmutableRecipeGraphProjector.captureContextualDependencies(marked, root.recipeId(), node -> List.of(absentInput));
+                var pending = refreshed.recipesById().get(root.recipeId()).inputs().get(0).patternBoundary();
+                assertNotNull(pending);
+                assertTrue(pending.unknown());
+                assertNull(pending.target());
+            }
+        }
+
+        @Test void unresolvedProductionIdentityUsesFullStockOrStopsBeforeOrdinaryProducers() {
+            var iron = new MaterialRef(ResourceLocation.parse("minecraft:iron_ingot"), "");
+            var gold = new MaterialRef(ResourceLocation.parse("minecraft:gold_ingot"), "");
+            var demand = new IngredientRef(List.of(iron, gold), 3L, NbtMatchMode.ANY);
+            var root = new RecipeNode(id("root"), testMat("output"), 1L, List.of(demand));
+            var ordinary = new RecipeNode(id("iron"), iron, 1L, List.of(any(testMat("ore"))));
+            var graph = new ImmutableRecipeGraph(Map.of(root.output(), List.of(root), iron, List.of(ordinary)));
+            var request = mock(PatternRequest.class);
+            when(request.stamp()).thenReturn(new PatternStamp(null, null, PatternStamp.Mode.AUTHORIZED, 1L, 0L));
+            var resolver = new PatternDependencyBoundaries(request, Map.of(), PlanningPreferences.empty(), Map.of());
+
+            var cut = ImmutableRecipeGraphProjector.captureRequestDependencies(graph, root.recipeId(),
+                    resource -> fail("身份未知的消费边不得采集普通或动态生产者"), resolver);
+            assertFalse(cut.recipesByOutput().containsKey(iron));
+            var roots = cut.recipesById().get(root.recipeId()).inputs();
+            assertTrue(roots.get(0).patternBoundary().unknown());
+            assertNull(roots.get(0).patternBoundary().target());
+
+            var full = PureRecipePlanner.resolve(cut, Map.of(iron, 3L), roots, 32);
+            assertTrue(full.feasible());
+            assertFalse(full.hasPendingPatterns());
+            var shortage = PureRecipePlanner.resolve(cut, Map.of(gold, 1L), roots, 32);
+            assertTrue(shortage.hasPendingPatterns());
+            assertFalse(shortage.feasible());
+            assertEquals(1, shortage.pendingPatterns().size());
+            assertTrue(shortage.pendingPatterns().get(0).boundary().unknown());
+            assertNull(shortage.pendingPatterns().get(0).boundary().target());
+            verify(request, never()).probe(nullable(PatternTarget.class));
+        }
+
+        @Test void unsupportedIdentitiesAreNotMissesButExplicitOrdinaryAndDisabledPathsStayOrdinary() {
+            var iron = new MaterialRef(ResourceLocation.parse("minecraft:iron_ingot"), "");
+            var gold = new MaterialRef(ResourceLocation.parse("minecraft:gold_ingot"), "");
+            var multiple = new IngredientRef(List.of(iron, gold), 1L, NbtMatchMode.ANY);
+            var unsupported = List.of(multiple, any(iron),
+                    new IngredientRef(List.of(iron), 1L, NbtMatchMode.PARTIAL),
+                    new IngredientRef(List.of(iron), 1L, NbtMatchMode.SLASHBLADE),
+                    new IngredientRef(List.of(MaterialRef.fluid(ResourceLocation.parse("minecraft:water"))), 1L),
+                    new IngredientRef(List.of(new MaterialRef(iron.itemId(), "", true)), 1L),
+                    new IngredientRef(List.of(new MaterialRef(iron.itemId(), "{probe:1}", false, true)), 1L));
+            var root = new RecipeNode(id("root"), testMat("output"), 1L, unsupported);
+            var request = mock(PatternRequest.class);
+            when(request.stamp()).thenReturn(new PatternStamp(null, null, PatternStamp.Mode.AUTHORIZED, 1L, 0L));
+            var resolver = new PatternDependencyBoundaries(request, Map.of(), PlanningPreferences.empty(), Map.of());
+            for (var input : unsupported) {
+                var boundary = resolver.resolve(root, 0, input);
+                assertNotNull(boundary);
+                assertTrue(boundary.unknown());
+                assertNull(boundary.target());
+            }
+            assertNull(resolver.resolve(root, 0, multiple.withPolicy(false, null)));
+            var forced = new PatternDependencyBoundaries(request, Map.of(iron.itemId(), id("local_iron"),
+                    gold.itemId(), id("local_gold")), PlanningPreferences.empty(), Map.of());
+            assertNull(forced.resolve(root, 0, multiple));
+            assertNull(forced.resolve(root, 0, any(iron)));
+            var partlyForced = new PatternDependencyBoundaries(request, Map.of(iron.itemId(), id("local_iron")), PlanningPreferences.empty(), Map.of());
+            assertTrue(partlyForced.resolve(root, 0, multiple).unknown());
+            for (var mode : List.of(PatternStamp.Mode.DISABLED, PatternStamp.Mode.UNAVAILABLE)) {
+                when(request.stamp()).thenReturn(new PatternStamp(null, null, mode, 0L, 0L));
+                for (var input : unsupported) assertNull(resolver.resolve(root, 0, input));
+            }
+            verify(request, never()).probe(nullable(PatternTarget.class));
+        }
+
+        @Test void allMissesWithOrWithoutDynamicLookupReusePublishedOrdinaryDependencyGraph() {
+            MaterialRef input = testMat("wanted"), irrelevant = testMat("irrelevant");
+            var root = new RecipeNode(id("root"), testMat("output"), 1L, List.of(any(input)));
+            var producer = new RecipeNode(id("producer"), input, 1L, List.of(any(testMat("raw"))));
+            var graph = new ImmutableRecipeGraph(Map.of(root.output(), List.of(root), input, List.of(producer),
+                    irrelevant, List.of(new RecipeNode(id("other"), irrelevant, 1L, List.of()))));
+            try {
+                ImmutableRecipeGraphProjector.publishCompiled(null, 1L, graph, 0L);
+                var baseline = ImmutableRecipeGraphProjector.restrictToDependencies(graph, root.recipeId());
+                var calls = new AtomicLong();
+                RecipeDependencyCapture.BoundaryResolver allMiss = (consumer, port, demand) -> {
+                    calls.incrementAndGet();
+                    return null;
+                };
+                var withoutLookup = ImmutableRecipeGraphProjector.captureRequestDependencies(graph, root.recipeId(), null, allMiss);
+                var withLookup = ImmutableRecipeGraphProjector.captureRequestDependencies(graph, root.recipeId(), id -> List.of(), allMiss);
+                assertSame(graph, withoutLookup);
+                assertSame(graph, withLookup);
+                assertEquals(4L, calls.get(), "每个真实消费边都经过判断，但不构建请求局部图");
+                assertSame(baseline, ImmutableRecipeGraphProjector.restrictToDependencies(withLookup, root.recipeId()));
+                assertSame(baseline, ImmutableRecipeGraphProjector.restrictToDependencies(withoutLookup, root.recipeId()));
+            } finally {
+                ImmutableRecipeGraphProjector.clearCache();
+            }
+        }
+
+        @Test void sliceRevalidationFailurePoisonsFinishedCaptureAndKeepsOriginalException() {
+            var root = new RecipeNode(id("root"), testMat("output"), 1L, List.of(any(testMat("wanted"))));
+            var graph = new ImmutableRecipeGraph(Map.of(root.output(), List.of(root)));
+            var begun = new AtomicLong();
+            var ended = new AtomicLong();
+            var first = new RecipeDependencyCapture(graph, root.recipeId(), null, null, List.of(), () -> {}, null, false,
+                    new RecipeDependencyCapture.BoundaryResolver() {
+                        @Override public void beginSlice() { begun.incrementAndGet(); }
+                        @Override public PatternBoundary resolve(RecipeNode consumer, int port, IngredientRef input) { return null; }
+                        @Override public void endSlice() {
+                            ended.incrementAndGet();
+                            throw new CancellationException("版本失效");
+                        }
+                    });
+            assertThrows(CancellationException.class, () -> first.advance(() -> true));
+            assertThrows(IllegalStateException.class, first::result);
+            assertThrows(IllegalStateException.class, () -> first.advance(() -> true));
+            assertEquals(1L, begun.get());
+            assertEquals(1L, ended.get());
+
+            var original = new IllegalArgumentException("原始采集失败");
+            var stale = new CancellationException("结束复验失败");
+            var second = new RecipeDependencyCapture(graph, root.recipeId(), null, null, List.of(), () -> {}, null, false,
+                    new RecipeDependencyCapture.BoundaryResolver() {
+                        @Override public PatternBoundary resolve(RecipeNode consumer, int port, IngredientRef input) { throw original; }
+                        @Override public void endSlice() { throw stale; }
+                    });
+            assertSame(original, assertThrows(IllegalArgumentException.class, () -> second.advance(() -> true)));
+            assertArrayEquals(new Throwable[]{stale}, original.getSuppressed());
+            assertThrows(IllegalStateException.class, second::result);
+        }
+
+        @Test void completelyDelegatedSlicedRootDoesNotBuildUnusedTemporaryProducerIndex() {
+            var root = new RecipeNode(id("root"), testMat("result"), 1L, List.of(any(testMat("delegate"))));
+            Map<MaterialRef, List<RecipeNode>> catalog = new HashMap<>();
+            for (int i = 0; i < 1000; i++) {
+                var output = testMat("irrelevant_" + i);
+                catalog.put(output, List.of(new RecipeNode(id("irrelevant_" + i), output, 1L, List.of())));
+            }
+            var checkpoints = new AtomicLong();
+            var target = boundary(new ItemStack(Items.IRON_INGOT));
+            var capture = new RecipeDependencyCapture(new ImmutableRecipeGraph(catalog), root.recipeId(),
+                    null, root, List.of(), checkpoints::incrementAndGet,
+                    resource -> fail("全委托不得访问动态生产者"), true,
+                    (consumer, port, input) -> target);
+            assertTrue(capture.advance(() -> true));
+            assertTrue(checkpoints.get() < 30L, "无普通需求时不扫描1000个无关输出桶");
+            assertEquals(1, capture.result().recipesByOutput().size());
+            assertTrue(capture.result().hasPatternBoundaries());
+        }
+
+        @Test void frozenRawIdentityDistinguishesAbsentAndEmptyTagWithoutChangingOrdinaryEquality() {
+            ItemStack absent = new ItemStack(Items.IRON_INGOT);
+            ItemStack empty = absent.copy();
+            empty.setTag(new CompoundTag());
+            var absentInput = ImmutableRecipeGraphProjector.projectIngredient(new IngredientSpec(StrictNBTIngredient.of(absent), 1));
+            var emptyInput = ImmutableRecipeGraphProjector.projectIngredient(new IngredientSpec(StrictNBTIngredient.of(empty), 1));
+            assertNotNull(absentInput);
+            assertNotNull(emptyInput);
+            assertEquals(RawTagIdentity.ABSENT, absentInput.rawTagIdentity());
+            assertEquals(RawTagIdentity.EMPTY, emptyInput.rawTagIdentity());
+            assertEquals(absentInput, emptyInput);
+            assertEquals(absentInput.hashCode(), emptyInput.hashCode());
+            assertNotEquals(PatternTarget.of(absent), PatternTarget.of(empty));
+            var request = mock(PatternRequest.class);
+            when(request.stamp()).thenReturn(new PatternStamp(null, null, PatternStamp.Mode.AUTHORIZED, 1L, 0L));
+            when(request.probe(PatternTarget.of(absent))).thenReturn(PatternRequest.Decision.MISS);
+            when(request.probe(PatternTarget.of(empty))).thenReturn(PatternRequest.Decision.HIT);
+            var resolver = new PatternDependencyBoundaries(request, Map.of(), PlanningPreferences.empty(), Map.of());
+            var root = new RecipeNode(id("raw_identity"), testMat("result"), 1, List.of(absentInput, emptyInput));
+            assertNull(resolver.resolve(root, 0, absentInput));
+            assertEquals(PatternTarget.of(empty), resolver.resolve(root, 1, emptyInput).target());
+            assertEquals(PatternTarget.of(empty), resolver.resolve(root, 1, emptyInput).target());
+            assertNull(resolver.resolve(root, 0, absentInput));
+            var boundary = boundary(empty);
+            var marked = emptyInput.withPatternBoundary(boundary);
+            assertNotEquals(marked, absentInput);
+            assertEquals(boundary, marked.withCount(100L).patternBoundary());
+            assertEquals(2, PureDemandNormalizer.mergeEquivalent(List.of(absentInput, marked)).size());
+            var lost = new IngredientRef(absentInput.alternatives(), 1L, NbtMatchMode.STACK_IDENTITY);
+            var unknown = resolver.resolve(root, 0, lost);
+            assertNotNull(unknown);
+            assertTrue(unknown.unknown());
+            assertNull(unknown.target(), "不能以空标签命中猜原始身份");
+            when(request.probe(PatternTarget.of(empty))).thenReturn(PatternRequest.Decision.MISS);
+            assertNull(resolver.resolve(root, 0, lost), "两个可能精确键都未命中才证明普通路径安全");
+        }
     }
 
     @Nested class SlicedDependencies {

@@ -3,6 +3,7 @@ package com.huanghuang.rsintegration.crafting.plan;
 import org.junit.jupiter.api.Test;
 
 import java.util.OptionalInt;
+import java.util.List;
 import java.util.function.IntPredicate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -56,6 +57,23 @@ class MaxCraftableSearchTest {
         assertTrue(search.isUnknown());
         assertTrue(search.nextProbe().isEmpty());
         assertThrows(IllegalStateException.class, search::result);
+    }
+
+    @Test
+    void stockForOneItemButHigherQuantityNeedsNativePatternMakesMaximumUnknown() {
+        var search = new MaxCraftableSearch(1024, 1, true);
+        int higher = search.nextProbe().orElseThrow();
+        assertTrue(higher > 1);
+        search.accept(higher, false, List.of(
+                IntegrationDiagnostic.patternPending("minecraft:iron_ingot", higher - 1L, false)));
+        assertTrue(search.isUnknown());
+        assertTrue(search.nextProbe().isEmpty());
+        assertThrows(IllegalStateException.class, search::result);
+
+        var unverified = new MaxCraftableSearch(8, 1, true);
+        unverified.accept(unverified.nextProbe().orElseThrow(), false,
+                List.of(IntegrationDiagnostic.patternUnsupported()));
+        assertTrue(unverified.isUnknown());
     }
 
     private static int runSearch(int limit, int current, boolean currentFeasible,

@@ -31,6 +31,7 @@ public final class ImmutableRecipeGraph {
     private final List<RecipeNode> frozenVariants;
     private final boolean hasStatefulRecipes;
     private final boolean hasTaggedOutputs;
+    private final boolean hasPatternBoundaries;
     private final List<RecipeNode> transitionRecipes;
     @Nullable
     private final ImmutableRecipeGraph outputKeyParent;
@@ -64,6 +65,7 @@ public final class ImmutableRecipeGraph {
         List<RecipeNode> transitions = new ArrayList<>();
         boolean stateful = false;
         boolean taggedOut = false;
+        boolean boundaries = false;
         for (Map.Entry<MaterialRef, List<RecipeNode>> entry : recipesByOutput.entrySet()) {
             MaterialRef outKey = entry.getKey();
             if (!taggedOut && (!outKey.nbt().isEmpty() || outKey.runtimeNbt() || outKey.constrainedNbt())) {
@@ -73,6 +75,7 @@ public final class ImmutableRecipeGraph {
             copiedOutputs.put(outKey, list);
             for (int i = 0, n = list.size(); i < n; i++) {
                 RecipeNode candidate = list.get(i);
+                if (requestLocal && !boundaries && hasBoundary(candidate)) boundaries = true;
                 if (!stateful && candidate.outputNbtCopy() != null) {
                     stateful = true;
                 }
@@ -83,12 +86,11 @@ public final class ImmutableRecipeGraph {
         }
         this.recipesByOutput = Collections.unmodifiableMap(copiedOutputs);
         this.recipesById = Map.copyOf(recipesById);
-        if (!stateful) {
+        if (!stateful || requestLocal && !boundaries) {
             for (RecipeNode node : this.recipesById.values()) {
-                if (node.outputNbtCopy() != null) {
-                    stateful = true;
-                    break;
-                }
+                if (requestLocal && !boundaries && hasBoundary(node)) boundaries = true;
+                if (node.outputNbtCopy() != null) stateful = true;
+                if (stateful && (!requestLocal || boundaries)) break;
             }
         }
         this.frozenVariants = List.copyOf(frozenVariants);
@@ -102,6 +104,16 @@ public final class ImmutableRecipeGraph {
         this.hasStatefulRecipes = stateful;
         this.hasTaggedOutputs = taggedOut;
         this.transitionRecipes = List.copyOf(transitions);
+        // 边界只出现在请求局部图；并入已有目录构造过程，不再额外遍历普通输出桶。
+        if (requestLocal && !boundaries) {
+            for (RecipeNode variant : this.frozenVariants) {
+                if (hasBoundary(variant)) {
+                    boundaries = true;
+                    break;
+                }
+            }
+        }
+        this.hasPatternBoundaries = boundaries;
         this.outputKeyParent = null;
     }
 
@@ -114,6 +126,7 @@ public final class ImmutableRecipeGraph {
         this.frozenVariants = parent.frozenVariants;
         this.hasStatefulRecipes = parent.hasStatefulRecipes;
         this.hasTaggedOutputs = parent.hasTaggedOutputs;
+        this.hasPatternBoundaries = parent.hasPatternBoundaries;
         this.transitionRecipes = transitionRecipes;
         this.outputKeyParent = parent.outputKeySource();
     }
@@ -230,6 +243,15 @@ public final class ImmutableRecipeGraph {
     }
 
     public boolean hasStatefulRecipes() {        return hasStatefulRecipes;
+    }
+
+    private static boolean hasBoundary(RecipeNode node) {
+        for (var input : node.inputs()) if (input.patternBoundary() != null) return true;
+        return false;
+    }
+
+    public boolean hasPatternBoundaries() {
+        return hasPatternBoundaries;
     }
 
     public boolean hasTaggedOutputs() {        return hasTaggedOutputs;
@@ -381,19 +403,67 @@ public final class ImmutableRecipeGraph {
         }
     }
 
+    /** 精确原始身份的最小证明：非空标签沿用 MaterialRef 已冻结的规范字符串。 */
+    public enum RawTagIdentity { ABSENT, EMPTY, PRESENT }
+
     public record IngredientRef(List<MaterialRef> alternatives, long count,
                                 NbtMatchMode nbtMatchMode, DemandRole role,
                                 boolean recursive, @Nullable MachineSlotBinding slotBinding,
                                 List<NbtMatchMode> branchModes,
-                                @Nullable InputTransition transition) {
+                                @Nullable InputTransition transition,
+                                @Nullable RawTagIdentity rawTagIdentity,
+                                @Nullable PatternBoundary patternBoundary) {
+        public IngredientRef(List<MaterialRef> alternatives, long count, NbtMatchMode nbtMatchMode,
+                             DemandRole role, boolean recursive, @Nullable MachineSlotBinding slotBinding,
+                             List<NbtMatchMode> branchModes, @Nullable InputTransition transition) {
+            this(alternatives, count, nbtMatchMode, role, recursive, slotBinding, branchModes, transition, null, null);
+        }
+
+        public IngredientRef withRawTagIdentity(@Nullable RawTagIdentity identity) {
+            if (rawTagIdentity == identity) return this;
+            return new IngredientRef(alternatives, count, nbtMatchMode, role, recursive, slotBinding,
+                    branchModes, transition, identity, patternBoundary);
+        }
+
+        public IngredientRef withPatternBoundary(@Nullable PatternBoundary boundary) {
+            if (Objects.equals(patternBoundary, boundary)) return this;
+            return new IngredientRef(alternatives, count, nbtMatchMode, role, recursive, slotBinding,
+                    branchModes, transition, rawTagIdentity, boundary);
+        }
+
+        // 原始身份仅供原生精确点查；不改变原规划器的配料等价、排序或哈希语义。
+        @Override public boolean equals(Object other) {
+            return this == other || other instanceof IngredientRef input
+                    && count == input.count && recursive == input.recursive && role == input.role
+                    && nbtMatchMode == input.nbtMatchMode && alternatives.equals(input.alternatives)
+                    && Objects.equals(slotBinding, input.slotBinding) && branchModes.equals(input.branchModes)
+                    && Objects.equals(transition, input.transition) && Objects.equals(patternBoundary, input.patternBoundary);
+        }
+
+        @Override public int hashCode() {
+            int hash = alternatives.hashCode();
+            hash = 31 * hash + Long.hashCode(count);
+            hash = 31 * hash + nbtMatchMode.hashCode();
+            hash = 31 * hash + role.hashCode();
+            hash = 31 * hash + Boolean.hashCode(recursive);
+            hash = 31 * hash + Objects.hashCode(slotBinding);
+            hash = 31 * hash + branchModes.hashCode();
+            hash = 31 * hash + Objects.hashCode(transition);
+            return patternBoundary == null ? hash : 31 * hash + patternBoundary.hashCode();
+        }
         public IngredientRef(List<MaterialRef> alternatives, long count, NbtMatchMode nbtMatchMode,
                              DemandRole role, boolean recursive, @Nullable MachineSlotBinding slotBinding,
                              List<NbtMatchMode> branchModes) {
             this(alternatives, count, nbtMatchMode, role, recursive, slotBinding, branchModes, null);
         }
 
+        /** 改变消费契约时不可把旧边界误作已经核验的新目标。 */
+        private PatternBoundary revalidateBoundary(boolean unchanged) {
+            return patternBoundary == null || unchanged ? patternBoundary : new PatternBoundary(null, true);
+        }
+
         public IngredientRef withTransition(InputTransition rule, DemandRole transitionRole) {            return new IngredientRef(alternatives, count, nbtMatchMode, transitionRole,
-                    recursive, slotBinding, branchModes, rule);
+                    recursive, slotBinding, branchModes, rule, rawTagIdentity, revalidateBoundary(Objects.equals(transition, rule) && role == transitionRole));
         }
         public IngredientRef(List<MaterialRef> alternatives, long count, NbtMatchMode nbtMatchMode,
                              DemandRole role, boolean recursive, @Nullable MachineSlotBinding slotBinding) {
@@ -418,17 +488,24 @@ public final class ImmutableRecipeGraph {
                 kept.add(alternatives.get(i));
                 modes.add(modeAt(i));
             }
-            return new IngredientRef(kept, count, modes.get(0), role, recursive, slotBinding, modes, transition);
+            return new IngredientRef(kept, count, modes.get(0), role, recursive, slotBinding, modes, transition, null, revalidateBoundary(alternatives.equals(kept)));
         }
 
         public IngredientRef withPolicy(boolean allowRecursion, @Nullable MachineSlotBinding binding) {
-            return new IngredientRef(alternatives, count, nbtMatchMode, role, allowRecursion, binding, branchModes, transition);
+            return new IngredientRef(alternatives, count, nbtMatchMode, role, allowRecursion, binding, branchModes, transition, rawTagIdentity, revalidateBoundary(recursive == allowRecursion && Objects.equals(slotBinding, binding)));
         }
 
         /** 只替换材料条件，保留该端口的消耗、变换与槽位规则。 */
         public IngredientRef withPredicate(IngredientRef predicate) {
             return new IngredientRef(predicate.alternatives(), count, predicate.nbtMatchMode(), role,
-                    recursive, slotBinding, predicate.branchModes(), transition);
+                    recursive, slotBinding, predicate.branchModes(), transition,
+                    predicate.rawTagIdentity() != null ? predicate.rawTagIdentity()
+                            : alternatives.equals(predicate.alternatives()) && nbtMatchMode == predicate.nbtMatchMode()
+                            ? rawTagIdentity : null,
+                    patternBoundary != null ? revalidateBoundary(alternatives.equals(predicate.alternatives())
+                            && nbtMatchMode == predicate.nbtMatchMode() && branchModes.equals(predicate.branchModes())
+                            && (predicate.rawTagIdentity() == null || predicate.rawTagIdentity() == rawTagIdentity))
+                            : predicate.patternBoundary());
         }
 
         public IngredientRef(List<MaterialRef> alternatives, long count,
@@ -440,11 +517,13 @@ public final class ImmutableRecipeGraph {
             return withPolicy(recursive, binding);
         }
 
-        public IngredientRef bindSlot(MaterialRef variant) {            return new IngredientRef(List.of(variant), count, NbtMatchMode.STACK_IDENTITY, role, recursive, slotBinding, List.of(), transition);
+        public IngredientRef bindSlot(MaterialRef variant) {            return new IngredientRef(List.of(variant), count, NbtMatchMode.STACK_IDENTITY, role, recursive, slotBinding, List.of(),
+                    transition, alternatives.size() == 1 && alternatives.get(0).equals(variant) ? rawTagIdentity : null, revalidateBoundary(alternatives.size() == 1 && alternatives.get(0).equals(variant) && nbtMatchMode == NbtMatchMode.STACK_IDENTITY));
         }
 
         public IngredientRef withAlternatives(List<MaterialRef> variants) {            if (mixedModes()) throw new IllegalStateException("混合配料不能替换条件列表");
-            return new IngredientRef(variants, count, nbtMatchMode, role, recursive, slotBinding, List.of(), transition);
+            return new IngredientRef(variants, count, nbtMatchMode, role, recursive, slotBinding, List.of(),
+                    transition, alternatives.equals(variants) ? rawTagIdentity : null, revalidateBoundary(alternatives.equals(variants)));
         }
         public IngredientRef(List<MaterialRef> alternatives, long count) {
             this(alternatives, count, NbtMatchMode.EXACT, DemandRole.CONSUMED, true);
@@ -481,7 +560,7 @@ public final class ImmutableRecipeGraph {
 
         public IngredientRef withCount(long newCount) {
             if (newCount == count) return this;
-            return new IngredientRef(alternatives, newCount, nbtMatchMode, role, recursive, slotBinding, branchModes, transition);
+            return new IngredientRef(alternatives, newCount, nbtMatchMode, role, recursive, slotBinding, branchModes, transition, rawTagIdentity, patternBoundary);
         }
     }
 

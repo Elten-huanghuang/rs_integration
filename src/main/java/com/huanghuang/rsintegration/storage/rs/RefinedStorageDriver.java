@@ -10,12 +10,22 @@ import net.minecraft.world.item.Item;
 
 import com.huanghuang.rsintegration.storage.StorageItemChangeListener;
 import com.huanghuang.rsintegration.storage.StorageItemSubscription;
+import javax.annotation.Nullable;
 import java.util.Optional;
 import java.util.List;
 
 /** Replaceable boundary around native RS calls. This interface deliberately exposes no RS types. */
 public interface RefinedStorageDriver {
     boolean isAvailable();
+
+    default boolean isPatternDirectoryKnownEmpty() { return false; }
+
+    /** 正数为当前网络样板代次，0 为明确无权，负数为不可用、不支持或未知。 */
+    default long patternVersion(ServerPlayer player) { return -1; }
+
+    /** 已验证网络上的精确样板点查，null 表示不能可靠判断。 */
+    @Nullable
+    default Boolean probePattern(ItemStack target) { return null; }
 
     default void bindOutputReception(StorageOutputReception reception) {}
 

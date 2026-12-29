@@ -1266,6 +1266,7 @@ public final class ConsumerCraftingRuntime {
                                              ConsumerFrozenPlanning.Captured captured, PureRecipePlanner.Result result) {
         if (!result.feasible()) {
             return switch (result.status()) {
+                case PATTERN_PENDING -> unsupportedTyped(key);
                 case TIME_LIMIT -> unavailable(key, ConsumerCraftabilityStatus.INTERNAL_ERROR,
                         ConsumerDiagnosticCode.INTERNAL_ERROR, "typed planning timed out");
                 case STEP_LIMIT, SEARCH_LIMIT -> planLimit(key, "typed plan exceeds the search or node limit");

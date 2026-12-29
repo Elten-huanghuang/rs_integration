@@ -81,7 +81,7 @@ public final class DynamicRecipeStateClosure {
         while (!pending.isEmpty()) {
             budget.check();
             IngredientRef demand = pending.removeFirst();
-            if (!demand.recursive() || !visited.add(PlanningLookupCache.MatchKey.of(demand))) continue;
+            if (!demand.recursive() || demand.patternBoundary() != null || !visited.add(PlanningLookupCache.MatchKey.of(demand))) continue;
             budget.state();
             for (int i = 0; i < demand.alternatives().size(); i++) {
                 MaterialRef wanted = demand.alternatives().get(i);
@@ -119,7 +119,7 @@ public final class DynamicRecipeStateClosure {
         for (RecipeNode recipe : graph.recipesById().values()) {
             budget.check();
             int port = RecipeOutputNbtSpecializer.stateInput(recipe);
-            if (port < 0) continue;
+            if (port < 0 || recipe.inputs().get(port).patternBoundary() != null) continue;
             if (relevantItems != null && !relevantItems.contains(recipe.output().itemId())) continue;
             Set<ResourceLocation> baseItems = new LinkedHashSet<>();
             for (MaterialRef base : recipe.inputs().get(port).alternatives()) baseItems.add(base.itemId());
@@ -176,6 +176,7 @@ public final class DynamicRecipeStateClosure {
         while (!pending.isEmpty()) {
             budget.check();
             IngredientRef demand = pending.removeFirst();
+            if (demand.patternBoundary() != null) continue;
             for (int i = 0; i < demand.alternatives().size(); i++) {
                 MaterialRef material = demand.alternatives().get(i);
                 if (demand.modeAt(i) != NbtMatchMode.ANY && !material.nbt().isEmpty()) {
@@ -210,8 +211,9 @@ public final class DynamicRecipeStateClosure {
             ResourceLocation output = pendingOutputs.removeFirst();
             for (RecipeNode recipe : statefulByOutput.getOrDefault(output, List.of())) {
                 budget.node();
-                for (MaterialRef base : recipe.inputs().get(
-                        RecipeOutputNbtSpecializer.stateInput(recipe)).alternatives()) {
+                var stateInput = recipe.inputs().get(RecipeOutputNbtSpecializer.stateInput(recipe));
+                if (stateInput.patternBoundary() != null) continue;
+                for (MaterialRef base : stateInput.alternatives()) {
                     if (relevant.add(base.itemId())) pendingOutputs.addLast(base.itemId());
                 }
             }

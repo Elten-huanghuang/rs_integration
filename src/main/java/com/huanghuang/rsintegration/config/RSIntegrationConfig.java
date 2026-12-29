@@ -187,6 +187,7 @@ public final class RSIntegrationConfig {
     public static ForgeConfigSpec.BooleanValue ENABLE_AUTO_CRAFTING;
     public static ForgeConfigSpec.BooleanValue ENABLE_MULTIBLOCK_AUTO_CRAFTING;
     public static ForgeConfigSpec.BooleanValue ENABLE_CATALYST_RECIPE_PREFERENCE;
+    public static ForgeConfigSpec.BooleanValue ENABLE_NATIVE_PATTERN_PREVIEW;
     public static ForgeConfigSpec.ConfigValue<List<? extends String>> PREFERRED_RECIPES;
     public static ForgeConfigSpec.ConfigValue<List<? extends String>> PREFERRED_INGREDIENT_VARIANTS;
     public static ForgeConfigSpec.IntValue MULTIBLOCK_CRAFT_TIMEOUT_SECONDS;
@@ -1254,6 +1255,9 @@ public final class RSIntegrationConfig {
                         "摩卡壶、蒸锅和花药台每次从无水变为有水时消耗 1000 mB，其余机器按缺水量扣除。")
                 .defineListAllowEmpty("freeWaterMachines", DEFAULT_FREE_WATER_MACHINES,
                         value -> value instanceof String name && name.matches("[a-z0-9_]+"));
+        ENABLE_NATIVE_PATTERN_PREVIEW = s
+                .comment("实验性同网 RS 样板只读需求预览；不支持自动下单或交付。")
+                .define("enableNativePatternPreview", false);
         ENABLE_CATALYST_RECIPE_PREFERENCE = s
                 .comment("优先可重复使用催化剂配方",
                         "自动识别 CraftTweaker 的 .reuse() 输入；无法解析催化剂路线时仍可使用普通配方。")

@@ -7,6 +7,7 @@ import com.huanghuang.rsintegration.crafting.model.MachineSlotBinding;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.NbtMatchMode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RawTagIdentity;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.recipe.CraftingRecipeSupport;
@@ -52,7 +53,9 @@ import java.util.concurrent.Callable;
 /** 缓存可验证的原生配方索引与纯图；运行时目录仍由各自来源采集。 */
 public final class NativeRecipeCatalogCache {
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static final int FORMAT = 2;
+    // 仅可重建的本地目录缓存：保留原生样板点查所需的无/空标签证明。
+    private static final int FORMAT = 3;
+    private static final RawTagIdentity[] RAW_TAG_IDENTITIES = RawTagIdentity.values();
     private static final int SHA_BYTES = 32;
     private static final int MAX_ROWS = 65_536;
     private static final int MAX_ROW_BYTES = 256 * 1024;
@@ -156,7 +159,7 @@ public final class NativeRecipeCatalogCache {
         hash(digest, Integer.toString(stack.getCount()));
         String nbt = CanonicalNbt.exactSnbt(stack.getTag());
         if (nbt != null && nbt.length() > 32_767) return false;
-        hash(digest, nbt == null ? "" : nbt);
+        hash(digest, nbt == null ? stack.getTag() == null ? "" : "{}" : nbt);
         return true;
     }
 
@@ -284,6 +287,9 @@ public final class NativeRecipeCatalogCache {
             buffer.writeResourceLocation(node.recipeTypeId());
             writeSize(buffer, node.inputs().size());
             for (IngredientRef input : node.inputs()) {
+                if (input.patternBoundary() != null) return false; // 请求的只读委托不可写入公共目录。
+                var identity = input.rawTagIdentity();
+                buffer.writeByte(identity == null ? 0 : identity.ordinal() + 1);
                 buffer.writeVarLong(input.count());
                 buffer.writeEnum(input.nbtMatchMode());
                 buffer.writeEnum(input.role());
@@ -321,6 +327,9 @@ public final class NativeRecipeCatalogCache {
             if (inputCount <= 0) throw new IllegalArgumentException("配方缓存节点缺少输入");
             List<IngredientRef> inputs = new ArrayList<>(inputCount);
             for (int j = 0; j < inputCount; j++) {
+                int rawTag = buffer.readUnsignedByte();
+                if (rawTag > RAW_TAG_IDENTITIES.length) throw new IllegalArgumentException("缓存原始标签身份无效");
+                RawTagIdentity identity = rawTag == 0 ? null : RAW_TAG_IDENTITIES[rawTag - 1];
                 long count = buffer.readVarLong();
                 var match = buffer.readEnum(NbtMatchMode.class);
                 var role = buffer.readEnum(DemandRole.class);
@@ -334,7 +343,7 @@ public final class NativeRecipeCatalogCache {
                     alternatives.add(readMaterial(buffer));
                     if (mixed) modes.add(buffer.readEnum(NbtMatchMode.class));
                 }
-                inputs.add(new IngredientRef(alternatives, count, match, role, recursive, binding, modes));
+                inputs.add(new IngredientRef(alternatives, count, match, role, recursive, binding, modes, null, identity, null));
             }
             nodes.add(new RecipeNode(recipe.getId(), output, quantity, inputs, mod, type));
         }

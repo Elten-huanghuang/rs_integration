@@ -9,6 +9,7 @@ import com.huanghuang.rsintegration.crafting.MaterialLocks;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.availability.RevalidationStock;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
+import com.huanghuang.rsintegration.feature.pattern.lookup.PatternLegacyGate;
 import com.huanghuang.rsintegration.crafting.graph.CraftNode;
 import com.huanghuang.rsintegration.crafting.planning.DynamicTargetRecipeProvider;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
@@ -77,6 +78,10 @@ public final class CraftPreparationPlans {
                         MachineSelectionMode machineMode, @Nullable ResourceLocation dimension,
                         @Nullable BlockPos position, Map<String, ItemStack> locks,
                         PlanningPreferences preferences, Request request, @Nullable List<IngredientRef> frozenPorts) {
+        if (PatternLegacyGate.capture(player, endpoint) == null) {
+            CraftChatNotifier.sendError(player, "rsi.plan.failure.native_pattern_unsupported");
+            return;
+        }
         var id = recipe.getId();
         var supply = RevalidationStock.readForPlanning(player, endpoint, preferences, id,
                 RSICraftingMaterialSources.Phase.REVALIDATE);

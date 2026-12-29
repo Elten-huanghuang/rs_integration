@@ -13,6 +13,7 @@ import com.huanghuang.rsintegration.storage.StorageIdentityChangeListener;
 import com.huanghuang.rsintegration.storage.StorageItemChangeListener;
 import com.huanghuang.rsintegration.storage.StorageItemSubscription;
 import com.refinedmods.refinedstorage.api.network.INetwork;
+import com.refinedmods.refinedstorage.apiimpl.autocrafting.CraftingManager;
 import com.refinedmods.refinedstorage.api.network.security.Permission;
 import com.refinedmods.refinedstorage.api.storage.cache.IStorageCache;
 import com.refinedmods.refinedstorage.api.storage.cache.IStorageCacheListener;
@@ -32,6 +33,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import javax.annotation.Nullable;
 import java.util.Optional;
 
 /** Production RS driver. All native RS types stop at this class. */
@@ -428,6 +430,36 @@ public final class NativeRefinedStorageDriver implements RefinedStorageDriver {
                 }
             }
         });
+    }
+
+    @Override
+    public long patternVersion(ServerPlayer player) {
+        if (!isAvailable()) {
+            NativePatternRevision.invalidate(network);
+            return -1;
+        }
+        var security = network.getSecurityManager();
+        if (security != null && !security.hasPermission(Permission.AUTOCRAFTING, player)) return 0;
+        long version = NativePatternRevision.current(network);
+        return version > 0 ? version : -1;
+    }
+
+    @Override
+    public boolean isPatternDirectoryKnownEmpty() {
+        var manager = network.getCraftingManager();
+        // 此版本标准管理器直接返回内部 List；只判断为空，其他实现不可假定 O(1)。
+        return manager != null && manager.getClass() == CraftingManager.class
+                && manager.getPatterns().isEmpty();
+    }
+
+    @Override
+    @Nullable
+    public Boolean probePattern(ItemStack target) {
+        var manager = network.getCraftingManager();
+        if (manager == null) return null;
+        var pattern = manager.getPattern(target);
+        if (pattern == null) return false;
+        return pattern.isValid() ? Boolean.TRUE : null;
     }
 
     @Override

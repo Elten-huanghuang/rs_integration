@@ -1,4 +1,6 @@
 package com.huanghuang.rsintegration.crafting.service;
+
+import com.huanghuang.rsintegration.feature.pattern.model.PatternStamp;
 import com.huanghuang.rsintegration.crafting.batch.CraftExecutionPolicy;
 import com.huanghuang.rsintegration.crafting.batch.ModPlanningHooks;
 import com.huanghuang.rsintegration.crafting.batch.VanillaSmithingSupport;
@@ -48,6 +50,9 @@ import com.huanghuang.rsintegration.crafting.planning.model.FrozenTerminalPlan;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
 import com.huanghuang.rsintegration.crafting.planning.PlanCache;
+import com.huanghuang.rsintegration.feature.pattern.PatternDependencyBoundaries;
+import com.huanghuang.rsintegration.feature.pattern.lookup.PatternRequest;
+import com.huanghuang.rsintegration.feature.pattern.PatternPendingPreview;
 import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
 import com.huanghuang.rsintegration.crafting.planning.PlanningRouteHint;
 import com.huanghuang.rsintegration.crafting.planning.PlanningSnapshot;
@@ -201,7 +206,16 @@ public final class CraftPlanningApplicationService {
                 && snapshot.requestGeneration() == previewGeneration
                 && CraftPlanningRuntime.planRequests().isCurrent(
                         player.getUUID(), previewGeneration)
-                && CraftPlanningRevision.isCurrent(snapshot.recipeRevision());
+                && CraftPlanningRevision.isCurrent(snapshot.recipeRevision())
+                && isPatternSnapshotActive(player, snapshot);
+    }
+
+    private static boolean isPatternSnapshotActive(ServerPlayer player, PlanningSnapshot snapshot) {
+        var stamp = snapshot.patternStamp();
+        if (!stamp.enabled()) return !PatternRequest.enabled();
+        var endpoint = stamp.reference() == null ? null
+                : CraftStorageEndpoints.resolve(stamp.reference(), player).orElse(null);
+        return PlanningStateValidator.patternStateCurrent(player, snapshot, endpoint);
     }
 
     public static void sendPurePlanningFailure(
@@ -286,7 +300,8 @@ public final class CraftPlanningApplicationService {
                     "[RSI-Generic] Rejected execution: recipeId={} reason=material-sources-changed", recipeId);
             return ExecutionPlanLookup.invalid();
         }
-        if (!CraftPlanDecisionRules.canExecuteCachedPlan(entry.plan(), entry.resolvedGraph())) {
+        if (entry.hasPendingPatterns()
+                || !CraftPlanDecisionRules.canExecuteCachedPlan(entry.plan(), entry.resolvedGraph())) {
             RsiCore.LOGGER.warn(
                     "[RSI-Generic] Rejected execution: recipeId={} reason=preview-not-executable outcome={}",
                     recipeId, entry.plan().outcome());
@@ -524,8 +539,12 @@ public final class CraftPlanningApplicationService {
                 }, sink, failure -> reportRootCaptureFailure(recipe, sink, failure));
     }
 
-    private static boolean reportRootCaptureFailure(Recipe<?> recipe, CraftPlanResultDispatcher.Sink sink,
-                                                    Throwable failure) {
+    static boolean reportRootCaptureFailure(Recipe<?> recipe, CraftPlanResultDispatcher.Sink sink,
+                                            Throwable failure) {
+        if (failure instanceof PatternRequest.StaleCaptureException) {
+            sink.error(PlanOutcome.STALE, IntegrationDiagnostic.error(IntegrationDiagnosticCode.STALE_PLAN));
+            return true;
+        }
         if (failure instanceof CancellationException) return true;
         if (failure instanceof DynamicTargetRecipeProvider.FreezeLimit limit) {
             RsiCore.LOGGER.warn("[RSI-plan] 请求依赖冻结超限 recipe={} detail={}", recipe.getId(), limit.getMessage());
@@ -703,9 +722,10 @@ public final class CraftPlanningApplicationService {
         var freezeDecision = CraftTerminalSteps.freezeDecision(recipe, previewModType, player.serverLevel(), clickedOutput);
         var terminalMode = freezeDecision.mode();
         boolean pureTerminal = freezeDecision.freezable();
-        if (CraftExecutionPolicy.requiresBoundMachine(recipe, previewModType)
+        boolean missingBinding = CraftExecutionPolicy.requiresBoundMachine(recipe, previewModType)
                 && !CraftExecutionPolicy.isSmithingRecipe(recipe)
-                && !CraftMachineBindingSupport.hasBindingForExecutionType(player, recipe, previewModType)) {
+                && !CraftMachineBindingSupport.hasBindingForExecutionType(player, recipe, previewModType);
+        if (missingBinding && !PatternRequest.enabled()) {
             CraftMachineBindingSupport.logBindingRejection("preview-entry", player, recipe, previewModType, dim, pos);
             sink.error(PlanOutcome.RUNTIME_UNAVAILABLE,
                     IntegrationDiagnostic.error(IntegrationDiagnosticCode.NO_BOUND_MACHINE));
@@ -936,6 +956,12 @@ public final class CraftPlanningApplicationService {
         final StorageReference planStorageReference = storageContext.reference();
         List<StorageNetworkDescriptor> storageNetworks = storageContext.networks();
 
+        var suppliedSnapshot = preparedRoot == null ? precomputedSnapshot : preparedRoot.snapshot();
+        if (suppliedSnapshot != null && !PlanningStateValidator.callbackStateCurrent(
+                player, suppliedSnapshot, planningEndpoint)) {
+            sink.error(PlanOutcome.STALE, IntegrationDiagnostic.error(IntegrationDiagnosticCode.STALE_PLAN));
+            return;
+        }
         PlanCache.Entry cached = CraftPlanningRuntime.planCache().get(cacheKey, System.nanoTime());
         // 失败的预览只供展示或提供路线提示，重新请求时必须从新库存再求解。
         boolean freshPreview = requiresFreshPreview(previewModType, cached == null ? null : cached.plan());
@@ -947,7 +973,7 @@ public final class CraftPlanningApplicationService {
         boolean maxCraftableProbe = sink instanceof CraftPlanResultDispatcher.MaxCraftableProbe
                 || sink instanceof CraftPreviewInventoryRefresh refresh && refresh.maxCraftableProbe();
         boolean checkCachedQuotes = cachedRecursive && RegisteredMaterialSources.hasEnabled(safePreferences.materialSources());
-        if (!maxCraftableProbe && !checkCachedQuotes
+        if (!missingBinding && !maxCraftableProbe && !checkCachedQuotes
                 && cached != null && cached.snapshot().frozenTerminal() == null
                 && cached.snapshot().preferences().equals(safePreferences)
                 && cached.plan().success() && cached.plan().graph() != null
@@ -970,11 +996,11 @@ public final class CraftPlanningApplicationService {
         boolean slotTarget = frozenRoot || !pureTerminal && CraftExecutionPolicy.hasBoundMachineSlots(recipe);
         Map<StackKey, Long> available;
         PlanningSnapshot planningSnapshot;
-        var suppliedSnapshot = preparedRoot == null ? precomputedSnapshot : preparedRoot.snapshot();
         if (suppliedSnapshot != null && (preparedRoot != null || !pureTerminal || precomputedPlan != null)) {
             if (!CraftPlanDecisionRules.matchesAsyncRequest(suppliedSnapshot, player.getUUID(), recipeId,
                     previewGeneration, effectiveOverrides, safePreferences)
-                    || !isSnapshotActive(player, suppliedSnapshot, previewGeneration)) {
+                    || !isSnapshotActive(player, suppliedSnapshot, previewGeneration)
+                    || !PlanningStateValidator.patternStateCurrent(player, suppliedSnapshot, planningEndpoint)) {
                 RsiCore.debug("[RSI-plan] Discarding stale async result before assembly: recipeId={}",
                         recipeId);
                 return;
@@ -984,6 +1010,42 @@ public final class CraftPlanningApplicationService {
         } else {
             long snapshotStarted = System.nanoTime();
             try {
+                var patterns = PatternRequest.enabled()
+                        ? PatternRequest.open(player, planningEndpoint == null ? null : planningEndpoint.session())
+                        : null;
+                var stamp = patterns == null ? PatternStamp.DISABLED : patterns.stamp();
+                if (stamp.mode() == PatternStamp.Mode.INDETERMINATE) {
+                    sink.error(PlanOutcome.UNSUPPORTED_SEMANTICS, PatternPendingPreview.unverified());
+                    return;
+                }
+                var boundaries = stamp.mode() == PatternStamp.Mode.AUTHORIZED && !patterns.isKnownEmpty()
+                        ? new PatternDependencyBoundaries(patterns, effectiveOverrides, safePreferences, materialLocks)
+                        : null;
+                // 先判断已由服务端验证的根产物；明确的新制作数量不由成品现货抵扣。
+                if (boundaries != null && !safePreferences.excludes(recipeId)
+                        && !safePreferences.isNoRecipe(targetOutput)) {
+                    var boundary = boundaries.rootBoundary(targetOutput);
+                    if (boundary != null) {
+                        if (!PatternRequest.isCurrent(player, planningEndpoint.session(), stamp)) {
+                            sink.error(PlanOutcome.STALE, IntegrationDiagnostic.error(IntegrationDiagnosticCode.STALE_PLAN));
+                            return;
+                        }
+                        var snapshot = PlanningSnapshotFactory.capture(player.getUUID(), previewGeneration, recipeId,
+                                Map.of(), effectiveOverrides, new ImmutableRecipeGraph(Map.of()),
+                                PlanningStateValidator.networkFingerprint(planStorageReference, Map.of()),
+                                PlanningStateValidator.bindingFingerprint(player, planDimKey, pos),
+                                Set.of(), false, safePreferences).withPatternStamp(stamp).withBindingAnchor(planDimKey, pos);
+                        publishPatternPreview(cacheKey, snapshot,
+                                PatternPendingPreview.root(recipeId, targetOutput, repeatCount, dim, pos,
+                                        baseItem, clickedOutput, planStorageReference, boundary), sink);
+                        return;
+                    }
+                }
+                if (missingBinding) {
+                    sink.error(PlanOutcome.RUNTIME_UNAVAILABLE,
+                            IntegrationDiagnostic.error(IntegrationDiagnosticCode.NO_BOUND_MACHINE));
+                    return;
+                }
                 var physical = MaterialSources.readAllAvailable(player, planningEndpoint, freshPreview);
                 available = physical.counts();
                 boolean backgroundProjectable = frozenRoot || pureTerminal || dynamicTarget != null || RecipeIndex.isBackgroundProjectable(recipe);
@@ -1014,10 +1076,11 @@ public final class CraftPlanningApplicationService {
                                 targetOutput, available, true)
                         : dynamicTarget != null ? RequestRootCapture.dynamic(
                                 player, recipe, dynamicTarget, recipeModType.id(), recipeSpecs, available, true) : null;
+                if (rootCapture != null && boundaries != null) rootCapture.withPatternBoundaryResolver(boundaries);
                 if (rootCapture != null && previewGeneration > 0L) {
                     var pending = PlanningSnapshotFactory.capture(player.getUUID(), previewGeneration, recipeId,
                             available, effectiveOverrides, new ImmutableRecipeGraph(Map.of()), network, binding, Set.of(),
-                            !projectable, safePreferences).withBindingAnchor(planDimKey, pos)
+                            !projectable, safePreferences).withPatternStamp(stamp).withBindingAnchor(planDimKey, pos)
                             .withNetworkStockReadable(physical.snapshotSuccessful()).withFrozenTerminal(machine);
                     scheduleRootCapture(player, recipe, rootCapture, pending,
                             () -> player.serverLevel() == level && binding.equals(
@@ -1038,7 +1101,9 @@ public final class CraftPlanningApplicationService {
                     graph = CraftPlanningGraphSupport.selectMachineRoot(graph, recipeId, recipeModType.id());
                 }
                 if (projectable && rootBinding == null) {
-                    graph = captureStockDependencies(player, graph, recipeId, available, true);
+                    graph = boundaries == null ? captureStockDependencies(player, graph, recipeId, available, true)
+                            : CraftPlanningGraphSupport.captureStockDependencies(
+                                    player, graph, recipeId, available, true, boundaries);
                 }
                 ImmutableRecipeGraph scoped = projectable && rootBinding == null
                         ? ImmutableRecipeGraphProjector.restrictToDependencies(graph, recipeId) : graph;
@@ -1048,7 +1113,7 @@ public final class CraftPlanningApplicationService {
                         && scoped.recipesById().size() > IMMEDIATE_BINDING_SCAN_RECIPES) {
                     var captured = PlanningSnapshotFactory.capture(player.getUUID(), previewGeneration, recipeId,
                             available, effectiveOverrides, scoped, network, binding, Set.of(), false,
-                            safePreferences).withBindingAnchor(planDimKey, pos)
+                            safePreferences).withPatternStamp(stamp).withBindingAnchor(planDimKey, pos)
                             .withNetworkStockReadable(physical.snapshotSuccessful());
                     scheduleBindingCapture(player, recipeId, previewGeneration,
                             bindingCapture(player, scoped, false, recipeId, true), captured,
@@ -1072,9 +1137,12 @@ public final class CraftPlanningApplicationService {
                         bindingGraph.blockedOutputIds(),
                         bindingGraph.hasUnfrozenInputs()
                                 || !(recipe instanceof CraftingRecipe) && !backgroundProjectable,
-                        safePreferences).withBlockedMachines(bindingGraph.blockedMachines())
+                        safePreferences).withPatternStamp(stamp).withBlockedMachines(bindingGraph.blockedMachines())
                         .withBindingAnchor(planDimKey, pos)
                         .withNetworkStockReadable(physical.snapshotSuccessful()).withFrozenTerminal(machine);
+            } catch (PatternRequest.StaleCaptureException stale) {
+                reportRootCaptureFailure(recipe, sink, stale);
+                return;
             } catch (ImmutableRecipeGraphProjector.RecipeGraphUnavailableException unavailable) {
                 if (!pureTerminal && dynamicTarget == null && !slotTarget && materialLocks.isEmpty()) throw unavailable;
                 sink.error(PlanOutcome.RUNTIME_UNAVAILABLE,
@@ -1095,6 +1163,13 @@ public final class CraftPlanningApplicationService {
                             previewGeneration, recipeId, elapsed / 1_000_000L);
                 }
             }
+        }
+
+        if (precomputedPlan != null && precomputedPlan.hasPendingPatterns()) {
+            publishPatternPreview(cacheKey, planningSnapshot,
+                    PatternPendingPreview.result(recipeId, targetOutput, repeatCount, dim, pos,
+                            baseItem, clickedOutput, planStorageReference, planningSnapshot.patternStamp(), precomputedPlan), sink);
+            return;
         }
 
         ItemStack rootTarget = targetOutput;
@@ -1134,7 +1209,8 @@ public final class CraftPlanningApplicationService {
         final ItemStack planTargetOutput = smithingOutput;
 
         // 贸易站按整批直接分配成本并生成执行图，避免逐次兑换或进入递归搜索。
-        if (recipe instanceof VirtualExchangeRecipe market && market.isDirectMarketTrade()
+        if (!planningSnapshot.recipeGraph().hasPatternBoundaries()
+                && recipe instanceof VirtualExchangeRecipe market && market.isDirectMarketTrade()
                 && effectiveOverrides.isEmpty()
                 && CraftMarketPlanService.tryBuildDirectPlan(
                         player, recipe, recipeId, repeatCount, planTargetOutput,
@@ -1165,7 +1241,8 @@ public final class CraftPlanningApplicationService {
                 : new DirectMaterialAllocator.Result(false, List.of(), -1, 0);
         var indexedTarget = planningSnapshot.recipeGraph().recipesById().get(recipeId);
         boolean targetHasInputTransitions = indexedTarget != null && indexedTarget.hasInputTransitions();
-        boolean directTerminalPlan = !frozenRoot && !targetHasInputTransitions && CraftIngredientPlanMath.useDirectTerminalPlan(
+        boolean directTerminalPlan = !planningSnapshot.recipeGraph().hasPatternBoundaries()
+                && !frozenRoot && !targetHasInputTransitions && CraftIngredientPlanMath.useDirectTerminalPlan(
                 directPreviewAllocation, recipeSpecs, planTargetOutput);
         if (directTerminalPlan) {
             RsiCore.LOGGER.info(
@@ -1262,7 +1339,9 @@ public final class CraftPlanningApplicationService {
                     reusableCatalystOutputIds, reusableCatalystRecipeIds, pureIncompatibleOutputIds);
             PlanCache.Entry previous = materialLocks.isEmpty()
                     ? CraftPlanningRuntime.planCache().findForReplan(cacheKey) : null;
-            if (previous != null && !requiresContextualPreview(previewModType, previous.plan())) {
+            if (previous != null && previous.snapshot().patternStamp().equals(planningSnapshot.patternStamp())
+                    && !planningSnapshot.recipeGraph().hasPatternBoundaries()
+                    && !requiresContextualPreview(previewModType, previous.plan())) {
                 routing = routing.withPreviousRoute(PlanningRouteHint.from(previous));
             }
             CraftPlanningRuntime.planRequests().submitRouted(planningSnapshot, routing, repeatCount, player.getServer()::execute,
@@ -1322,6 +1401,10 @@ public final class CraftPlanningApplicationService {
             } finally {
                 PerformanceMonitor.recordDemandTreeInspection(System.nanoTime() - demandTreeStarted);
             }
+        }
+        if (planningSnapshot.recipeGraph().hasPatternBoundaries() && precomputedPlan == null) {
+            sink.error(PlanOutcome.UNSUPPORTED_SEMANTICS, PatternPendingPreview.unverified());
+            return;
         }
         boolean projectedOverrides = effectiveOverrides.isEmpty()
                 || matchesRoutedSnapshot && routedPlan.forcedRecipesProjected();
@@ -1386,7 +1469,8 @@ public final class CraftPlanningApplicationService {
 
         List<String> missing = new ArrayList<>();
 
-        DirectMaterialAllocator.Result directRecursiveAllocation = !pureTerminal && dynamicTarget == null && !slotTarget && !cuttingBoard && effectiveOverrides.isEmpty()
+        DirectMaterialAllocator.Result directRecursiveAllocation = !planningSnapshot.recipeGraph().hasPatternBoundaries()
+                && !pureTerminal && dynamicTarget == null && !slotTarget && !cuttingBoard && effectiveOverrides.isEmpty()
                 ? DirectMaterialAllocator.allocateScaled(recursiveRecipeSpecs, available)
                 : new DirectMaterialAllocator.Result(false, List.of(), -1, 0);
         boolean bindingBlocked = assessment == FrozenPlanAssessment.BINDING_BLOCKED_DEPENDENCY;
@@ -2243,6 +2327,19 @@ public final class CraftPlanningApplicationService {
                 planDimKey, planLookupPos, planStorageReference, cacheKey,
                 responsePurePlan, resolvedGraphForCache, terminalEmbedded, responseStepCount,
                 responseGraphNodes, responseFeasible, planStartNanos, sink);
+    }
+
+    private static void publishPatternPreview(PlanCache.Key key, PlanningSnapshot snapshot,
+                                              PlanResponse response, CraftPlanResultDispatcher.Sink sink) {
+        // 只读条目保留客户端请求身份，防止伪造普通确认与部分准备；绝不授予执行资格。
+        // 预览详情已转成有界的只读诊断；不把完整求解流、裁剪图和库存留在历史租约中。
+        var summary = new PlanningSnapshot(snapshot.playerId(), snapshot.requestGeneration(),
+                snapshot.recipeRevision(), snapshot.recipeId(), Map.of(), snapshot.forcedRecipes(),
+                new ImmutableRecipeGraph(Map.of()), snapshot.networkFingerprint(), snapshot.bindingFingerprint(),
+                Set.of(), false, snapshot.preferences(), snapshot.bindingAnchor())
+                .withPatternStamp(snapshot.patternStamp());
+        CraftPlanningRuntime.planCache().put(key, response, summary, null, null, System.nanoTime());
+        sink.success(response, summary);
     }
 
     private static Map<Item, Long> aggregateAvailableItems(Map<StackKey, Long> available) {

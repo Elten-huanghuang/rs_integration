@@ -1,4 +1,6 @@
 package com.huanghuang.rsintegration.crafting.planning;
+
+import com.huanghuang.rsintegration.feature.pattern.model.PatternStamp;
 import com.huanghuang.rsintegration.crafting.planning.model.CooperativePlanningExecutor;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.model.PlanningThreadContext;
@@ -74,13 +76,15 @@ public final class AsyncPurePlanningService {
                 snapshot.recipeId(), snapshot.searchAvailability(),
                 snapshot.forcedRecipes(), snapshot.preferences(), snapshot.recipeGraph(),
                 snapshot.networkFingerprint(), snapshot.bindingFingerprint(),
-                snapshot.bindingBlockedOutputIds(), snapshot.mainThreadOnly(), snapshot.planningSourceStock(), repeatCount,
+                snapshot.bindingBlockedOutputIds(), snapshot.mainThreadOnly(), snapshot.planningSourceStock(),
+                snapshot.patternStamp(), repeatCount,
                 maxSteps, maxSearchStates, maxMemoizedFailures, timeoutMs);
         PlanningProgressServer.queued(snapshot.playerId(), snapshot.requestGeneration(),
                 PlanningProgressSnapshot.Phase.SEARCH);
         coordinator.submitShared(key, snapshot, ignored -> compute(snapshot, repeatCount, maxSteps,
                         maxSearchStates, maxMemoizedFailures, timeoutMs), serverExecutor,
-                current -> current.recipeRevision() == snapshot.recipeRevision(),
+                current -> current.recipeRevision() == snapshot.recipeRevision()
+                        && current.patternStamp().equals(snapshot.patternStamp()),
                 (callbackSnapshot, result) -> commit.accept(new CompletedPlan(callbackSnapshot, result)), rollback);
     }
 
@@ -125,7 +129,8 @@ public final class AsyncPurePlanningService {
                 snapshot.recipeId(), snapshot.searchAvailability(),
                 snapshot.forcedRecipes(), snapshot.preferences(), snapshot.recipeGraph(),
                 snapshot.networkFingerprint(), snapshot.bindingFingerprint(),
-                snapshot.bindingBlockedOutputIds(), snapshot.mainThreadOnly(), snapshot.planningSourceStock(), repeatCount,
+                snapshot.bindingBlockedOutputIds(), snapshot.mainThreadOnly(), snapshot.planningSourceStock(),
+                snapshot.patternStamp(), repeatCount,
                 maxSteps, maxSearchStates, maxMemoizedFailures, timeoutMs);
         PlanningProgressServer.queued(snapshot.playerId(), snapshot.requestGeneration(),
                 PlanningProgressSnapshot.Phase.DEPENDENCIES);
@@ -235,7 +240,8 @@ public final class AsyncPurePlanningService {
     private static RoutedPlan tryPreviousRoute(PlanningSnapshot snapshot, RouteInputs routing,
                                                int repeatCount, int maxSteps, int maxSearchStates,
                                                int maxMemoizedFailures, PlanningSession session) {
-        if (routing.previousRoute() == null || !snapshot.planningSourceStock().isEmpty()) return null;
+        if (routing.previousRoute() == null || !snapshot.planningSourceStock().isEmpty()
+                || snapshot.recipeGraph().hasPatternBoundaries()) return null;
         setPhase(session, snapshot, PlanningSession.Phase.PREPARATION);
         ImmutableRecipeGraph graph = routing.previousRoute().graphFor(snapshot);
         if (graph == null) return null;
@@ -395,6 +401,7 @@ public final class AsyncPurePlanningService {
                     maxMemoizedFailures, deadlineNanos, Set.of(), selected, preferences,
                     target.hasInputTransitions() && buildPartialPreview,
                     withoutOutputQuote(sources, target.output()));
+            if (result.hasPendingPatterns()) return result.withFreshOutputTarget(target.output());
             if (result.feasibility() == PureRecipePlanner.Feasibility.UNKNOWN) {
                 return new PureRecipePlanner.Result(result.feasibility(), List.of(), List.of(), stock,
                         result.status(), result.expandedStates(), result.backtracks(), result.memoHits());
@@ -420,7 +427,7 @@ public final class AsyncPurePlanningService {
                 planningRootGuard(target), selectedRecipes, preferences, buildPartialPreview,
                 amplification ? withoutOutputQuote(sources, target.output()) : sources);
         if (amplification) result = result.withAdditionalOutputTarget();
-        if (result.feasible()
+        if (result.feasible() || result.hasPendingPatterns()
                 || !SelfAmplifyingRecipePolicy.isUnseededReverseTarget(target, graph, stock)) {
             return result;
         }
@@ -430,7 +437,7 @@ public final class AsyncPurePlanningService {
                 maxSteps, maxSearchStates, maxMemoizedFailures, deadlineNanos,
                 Set.of(), forcedRecipes, preferences, buildPartialPreview,
                 withoutOutputQuote(sources, target.output())).withOutputTarget();
-        return direct.feasible() || !direct.missing().isEmpty() ? direct : result;
+        return direct.feasible() || direct.hasPendingPatterns() || !direct.missing().isEmpty() ? direct : result;
     }
 
     private static Map<MaterialRef, Long> withoutTerminalOutput(Map<MaterialRef, Long> stock, MaterialRef output) {
@@ -700,6 +707,7 @@ public final class AsyncPurePlanningService {
                                ImmutableRecipeGraph recipeGraph, String networkFingerprint,
                                String bindingFingerprint,
                                Set<ResourceLocation> bindingBlockedOutputIds,
-                               boolean mainThreadOnly, StockSnapshot sourceStock, int repeatCount, int maxSteps,
+                               boolean mainThreadOnly, StockSnapshot sourceStock, PatternStamp patternStamp,
+                               int repeatCount, int maxSteps,
                                int maxSearchStates, int maxMemoizedFailures, int timeoutMs) {}
 }

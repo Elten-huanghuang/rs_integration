@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting.plan;
 
 import java.util.OptionalInt;
+import java.util.List;
 
 /** Monotonic search for the greatest repeat count accepted by plan validation. */
 public final class MaxCraftableSearch {
@@ -34,6 +35,16 @@ public final class MaxCraftableSearch {
 
     public void accept(int repeatCount, boolean accepted) {
         accept(repeatCount, accepted ? Verdict.FEASIBLE : Verdict.INFEASIBLE);
+    }
+
+    public static boolean patternUnknown(List<IntegrationDiagnostic> diagnostics) {
+        return diagnostics.stream().anyMatch(IntegrationDiagnostic::patternReadOnly);
+    }
+
+    /** 待交付或无法核验样板不是数量不可合成的证明，不能据此降低二分上界。 */
+    public void accept(int repeatCount, boolean accepted, List<IntegrationDiagnostic> diagnostics) {
+        accept(repeatCount, patternUnknown(diagnostics) ? Verdict.UNKNOWN
+                : accepted ? Verdict.FEASIBLE : Verdict.INFEASIBLE);
     }
 
     public void accept(int repeatCount, Verdict verdict) {

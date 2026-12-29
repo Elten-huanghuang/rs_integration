@@ -5,6 +5,8 @@ import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.ResourceKind;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.NbtMatchMode;
+import com.huanghuang.rsintegration.crafting.planning.model.PatternBoundary;
 import net.minecraft.resources.ResourceLocation;
 
 import javax.annotation.Nullable;
@@ -15,6 +17,7 @@ import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -25,7 +28,22 @@ import java.util.function.Function;
 
 /** 只保存本次请求的遍历位置。世界相关回调由调用方在服务器线程推进。 */
 public final class RecipeDependencyCapture {
-    private record ResourceLookup(ResourceKind kind, ResourceLocation id) {}
+    /** 已冻结的消费边在访问普通、动态生产者之前独立判断。 */
+    @FunctionalInterface
+    public interface BoundaryResolver {
+        @Nullable PatternBoundary resolve(RecipeNode consumer, int port, IngredientRef input);
+
+        /** 每次同步采集片段首尾复验网络；切片之间不得复用未经复验的授权。 */
+        default void beginSlice() {}
+        default void endSlice() {}
+    }
+
+    private record ResourceLookup(ResourceKind kind, ResourceLocation id,
+                                  @Nullable MaterialRef target, @Nullable NbtMatchMode mode) {
+        ResourceLookup(ResourceKind kind, ResourceLocation id) {
+            this(kind, id, null, null);
+        }
+    }
     private record ContextInputKey(ResourceLocation recipeId, String machine, List<IngredientRef> inputs) {
         ContextInputKey(RecipeNode recipe) {
             this(recipe.recipeId(), recipe.modTypeId(), recipe.inputs());
@@ -33,16 +51,28 @@ public final class RecipeDependencyCapture {
     }
 
     /** 只按配方 ID 分桶，避免每个候选都对完整 RecipeNode 做深哈希。 */
-    private record VariantKey(RecipeNode node) {
+    private record VariantKey(RecipeNode node, boolean precise) {
         @Override
         public int hashCode() {
-            return node.recipeId().hashCode();
+            return precise ? 31 * node.recipeId().hashCode() + node.output().hashCode() : node.recipeId().hashCode();
         }
 
         @Override
         public boolean equals(Object other) {
-            return other instanceof VariantKey key && node.equals(key.node);
+            return other instanceof VariantKey key && precise == key.precise
+                    && sameVariant(node, key.node, precise);
         }
+    }
+
+    private static boolean sameVariant(RecipeNode left, RecipeNode right, boolean precise) {
+        if (left == right) return true;
+        if (!left.equals(right)) return false;
+        if (precise) {
+            for (int i = 0; i < left.inputs().size(); i++) {
+                if (left.inputs().get(i).rawTagIdentity() != right.inputs().get(i).rawTagIdentity()) return false;
+            }
+        }
+        return true;
     }
 
     private final ImmutableRecipeGraph graph;
@@ -54,10 +84,22 @@ public final class RecipeDependencyCapture {
     private final Runnable checkpoint;
     @Nullable private final RecipeProducerIndex published;
     private final boolean buildLocalIndex;
+    @Nullable private final BoundaryResolver boundaryResolver;
+    private final boolean boundaryAware;
+    private final Set<ResourceLookup> ordinaryLookups;
+    private final Map<ResourceLookup, List<RecipeNode>> dynamicLookups;
+    private final Map<VariantKey, List<IngredientRef>> boundaryInputs;
+    private final Map<VariantKey, List<IngredientRef>> boundaryContextInputs;
+    private boolean cutBoundary;
+    private RecipeNode consumer;
+    private List<IngredientRef> currentInputs = List.of();
+    private int inputPort;
+    private int alternativePort;
 
     private final Map<ResourceLocation, List<RecipeNode>> localProducers = new HashMap<>();
     private final Map<ResourceLocation, Set<MaterialRef>> localOutputs = new HashMap<>();
     private Iterator<Map.Entry<MaterialRef, List<RecipeNode>>> indexBuckets;
+    private boolean localIndexStarted;
     private Map.Entry<MaterialRef, List<RecipeNode>> indexBucket;
     private Iterator<RecipeNode> indexNodes = Collections.emptyIterator();
 
@@ -88,12 +130,27 @@ public final class RecipeDependencyCapture {
     private MaterialRef output;
     private Iterator<Map.Entry<MaterialRef, List<RecipeNode>>> frozenBuckets;
     private ImmutableRecipeGraph result;
+    private boolean failed;
 
     RecipeDependencyCapture(ImmutableRecipeGraph graph, ResourceLocation targetId,
             @Nullable Function<RecipeNode, List<IngredientRef>> captureInputs, @Nullable RecipeNode dynamicRoot,
             List<RecipeNode> variants, Runnable checkpoint,
             @Nullable Function<ResourceLocation, List<RecipeNode>> captureProducers, boolean sliced) {
+        this(graph, targetId, captureInputs, dynamicRoot, variants, checkpoint, captureProducers, sliced, null);
+    }
+
+    RecipeDependencyCapture(ImmutableRecipeGraph graph, ResourceLocation targetId,
+            @Nullable Function<RecipeNode, List<IngredientRef>> captureInputs, @Nullable RecipeNode dynamicRoot,
+            List<RecipeNode> variants, Runnable checkpoint,
+            @Nullable Function<ResourceLocation, List<RecipeNode>> captureProducers, boolean sliced,
+            @Nullable BoundaryResolver boundaryResolver) {
         this.graph = graph;
+        this.boundaryResolver = boundaryResolver;
+        this.boundaryAware = boundaryResolver != null || graph.hasPatternBoundaries();
+        this.ordinaryLookups = boundaryAware ? new HashSet<>() : Set.of();
+        this.dynamicLookups = boundaryAware ? new HashMap<>() : Map.of();
+        this.boundaryInputs = boundaryAware ? new HashMap<>() : Map.of();
+        this.boundaryContextInputs = boundaryAware && captureInputs != null ? new HashMap<>() : Map.of();
         this.targetId = targetId;
         this.captureInputs = captureInputs;
         this.dynamicRoot = dynamicRoot;
@@ -108,12 +165,44 @@ public final class RecipeDependencyCapture {
         if (target == null) {
             result = graph;
         } else {
-            if (buildLocalIndex) indexBuckets = graph.recipesByOutput().entrySet().iterator();
+            // 已发布索引可直接使用。边界动态根若全部交出，不先构建无用临时生产者索引。
+            if (buildLocalIndex && (!boundaryAware || dynamicRoot == null)) startLocalIndex();
             visitedRecipes.put(targetId, target);
         }
     }
 
     public boolean advance(BooleanSupplier hasBudget) {
+        if (failed) throw new IllegalStateException("请求依赖图采集已失效");
+        if (boundaryResolver == null) return advanceSlice(hasBudget);
+        try {
+            boundaryResolver.beginSlice();
+        } catch (RuntimeException | Error failure) {
+            failed = true;
+            result = null;
+            throw failure;
+        }
+        Throwable primary = null;
+        try {
+            return advanceSlice(hasBudget);
+        } catch (RuntimeException | Error failure) {
+            failed = true;
+            result = null;
+            primary = failure;
+            throw failure;
+        } finally {
+            try {
+                boundaryResolver.endSlice();
+            } catch (RuntimeException | Error failure) {
+                // 即使本片已完成图也不得在复验失败后返回或继续采集。
+                failed = true;
+                result = null;
+                if (primary == null) throw failure;
+                if (primary != failure) primary.addSuppressed(failure);
+            }
+        }
+    }
+
+    private boolean advanceSlice(BooleanSupplier hasBudget) {
         while (result == null && hasBudget.getAsBoolean()) {
             checkpoint.run();
             if (indexBuckets != null) indexNext();
@@ -124,8 +213,13 @@ public final class RecipeDependencyCapture {
     }
 
     public ImmutableRecipeGraph result() {
-        if (result == null) throw new IllegalStateException("请求依赖图尚未采集完成");
+        if (failed || result == null) throw new IllegalStateException("请求依赖图尚未有效采集完成");
         return result;
+    }
+
+    private void startLocalIndex() {
+        localIndexStarted = true;
+        indexBuckets = graph.recipesByOutput().entrySet().iterator();
     }
 
     private void indexNext() {
@@ -148,59 +242,126 @@ public final class RecipeDependencyCapture {
     private void traverseNext() {
         if (!seeded) {
             var target = dynamicRoot == null ? graph.recipesById().get(targetId) : dynamicRoot;
-            inputs = inputsFor(target).iterator();
+            selectInputs(target);
             seeded = true;
         } else if (alternatives.hasNext()) {
-            enqueue(alternatives.next());
+            var alternative = alternatives.next();
+            enqueue(alternative, currentInputs.get(inputPort - 1).modeAt(alternativePort++));
         } else if (inputs.hasNext()) {
             var input = inputs.next();
+            int port = inputPort++;
+            var boundary = input.patternBoundary();
+            if (boundary == null && input.recursive() && boundaryResolver != null) {
+                boundary = boundaryResolver.resolve(consumer, port, input);
+            }
+            if (boundary != null) {
+                cutBoundary = true;
+                if (input.patternBoundary() == null) {
+                    boundaryInputs.computeIfAbsent(new VariantKey(consumer, true), ignored -> new ArrayList<>(currentInputs))
+                            .set(port, input.withPatternBoundary(boundary));
+                }
+                return;
+            }
             if (input.recursive()) {
                 var options = input.alternatives();
-                if (options.size() == 1) enqueue(options.get(0));
-                else alternatives = options.iterator();
+                if (options.size() == 1) enqueue(options.get(0), input.modeAt(0));
+                else {
+                    alternatives = options.iterator();
+                    alternativePort = 0;
+                }
             }
         } else if (nextVariant < variants.size()) {
-            inputs = variants.get(nextVariant++).inputs().iterator();
+            var variant = variants.get(nextVariant++);
+            if (boundaryAware) selectInputs(variant);
+            else {
+                currentInputs = variant.inputs();
+                inputPort = 0;
+                inputs = currentInputs.iterator();
+            }
         } else if (producers.hasNext()) {
             visitProducer(producers.next());
         } else if (frozen.hasNext()) {
             var node = frozen.next();
             if (node.recipeId().equals(targetId) || graph.recipesById().containsKey(node.recipeId())) return;
+            if (boundaryAware && !matchesLookup(node)) return;
+            if (boundaryAware && visited(node)) return;
             captured.computeIfAbsent(node.output(), ignored -> new ArrayList<>()).add(node);
             visitProducer(node);
         } else if (!pendingResources.isEmpty()) {
+            if (buildLocalIndex && !localIndexStarted) {
+                startLocalIndex();
+                return;
+            }
             resource = pendingResources.removeFirst();
             var id = resource.id();
             var indexed = published != null ? published.producers(id) : buildLocalIndex
                     ? localProducers.getOrDefault(id, List.of()) : PlanningLookupCache.producers(graph, id, checkpoint);
             producers = indexed.iterator();
-            frozen = captureProducers != null && resource.kind() == ResourceKind.ITEM
-                    ? captureProducers.apply(id).iterator() : Collections.emptyIterator();
-        } else if (dynamicRoot == null && captured.isEmpty()
-                && (captureProducers != null || visitedRecipes.size() == graph.recipesById().size() && replacements.isEmpty())) {
+            frozen = captureProducers == null || resource.kind() != ResourceKind.ITEM ? Collections.emptyIterator()
+                    : boundaryAware ? dynamicLookups.computeIfAbsent(new ResourceLookup(resource.kind(), id),
+                            ignored -> List.copyOf(captureProducers.apply(id))).iterator()
+                    : captureProducers.apply(id).iterator();
+        } else if (!cutBoundary && dynamicRoot == null && captured.isEmpty()
+                && (captureProducers != null && (!boundaryAware || noContextChange())
+                || boundaryResolver != null && !graph.hasPatternBoundaries() && noContextChange()
+                || visitedRecipes.size() == graph.recipesById().size() && noContextChange())) {
+            // 包括没有动态生产者回调的全未命中请求：返回已发布普通图，由调用方复用原依赖缓存。
             result = graph;
         } else {
             recipeIds = visitedRecipes.keySet().iterator();
         }
     }
 
-    private void enqueue(MaterialRef material) {
+    private boolean noContextChange() {
+        return replacements.isEmpty() && boundaryContextInputs.isEmpty();
+    }
+
+    private void selectInputs(RecipeNode owner) {
+        consumer = owner;
+        currentInputs = inputsFor(owner);
+        inputPort = 0;
+        inputs = currentInputs.iterator();
+    }
+
+    private void enqueue(MaterialRef material, NbtMatchMode mode) {
         var kind = material.kind();
         var id = material.resourceId();
-        if (neededResources.computeIfAbsent(kind, ignored -> new HashSet<>()).add(id)) {
+        if (boundaryAware) {
+            var lookup = mode == NbtMatchMode.ANY ? new ResourceLookup(kind, id)
+                    : new ResourceLookup(kind, id, material, mode);
+            if (ordinaryLookups.add(lookup)) pendingResources.addLast(lookup);
+        } else if (neededResources.computeIfAbsent(kind, ignored -> new HashSet<>()).add(id)) {
             pendingResources.addLast(new ResourceLookup(kind, id));
         }
     }
 
+    private boolean matchesLookup(RecipeNode node) {
+        var out = node.output();
+        if (out.kind() != resource.kind() || !out.resourceId().equals(resource.id())) return false;
+        if (resource.target() == null) return true;
+        // 不确定产物仍交原有冻结器；已经委托的确定 NBT 变体不会因同 ID 重新展开。
+        return RecipeMaterialProjection.matchesAlternative(out, resource.target(), resource.mode())
+                || out.runtimeNbt() || out.constrainedNbt() || node.outputNbtCopy() != null;
+    }
+
     private void visitProducer(RecipeNode node) {
-        if (node.output().kind() == resource.kind() && node.output().resourceId().equals(resource.id())
+        if (matchesLookup(node)
                 && (dynamicRoot == null || !node.recipeId().equals(targetId))) {
             var first = visitedRecipes.putIfAbsent(node.recipeId(), node);
-            if (first != null && (first.equals(node) || !additionalVariants.add(new VariantKey(node)))) return;
+            if (first != null && (sameVariant(first, node, boundaryAware) || !additionalVariants.add(new VariantKey(node, boundaryAware)))) return;
             // 每个候选仍独立采集上下文、保留 ID。上一组依赖已遍历完，单选端口的资源序列相同即可复用。
-            var next = inputsFor(node);
-            if (!sameDependencies(previousInputs, next)) inputs = next.iterator();
-            previousInputs = next;
+            if (boundaryAware) {
+                // 相同材料序列不代表消费约束相同。每个已去重的配方变体独立判断。
+                selectInputs(node);
+            } else {
+                var next = inputsFor(node);
+                if (!sameDependencies(previousInputs, next)) {
+                    currentInputs = next;
+                    inputPort = 0;
+                    inputs = next.iterator();
+                }
+                previousInputs = next;
+            }
         }
     }
 
@@ -224,6 +385,7 @@ public final class RecipeDependencyCapture {
             var id = recipeIds.next();
             if (dynamicRoot != null && id.equals(targetId)) return;
             var canonical = graph.recipesById().get(id);
+            if (boundaryAware && canonical != null && !visited(canonical)) canonical = visitedRecipes.get(id);
             if (canonical != null) selectedById.put(id, replaceInputs(canonical));
             if (published != null) {
                 if (canonical != null) selectedOutputs.add(canonical.output());
@@ -243,7 +405,7 @@ public final class RecipeDependencyCapture {
                 var selected = replaceInputs(node);
                 addOutput(output, selected);
                 selectedById.putIfAbsent(node.recipeId(), selected);
-            } else if (visitedRecipes.containsKey(node.recipeId())
+            } else if ((boundaryAware ? visited(node) : visitedRecipes.containsKey(node.recipeId()))
                     && (dynamicRoot == null || !targetId.equals(node.recipeId()))) {
                 var selected = replaceInputs(node);
                 addOutput(output, selected);
@@ -264,11 +426,19 @@ public final class RecipeDependencyCapture {
             output = entry.getKey();
             outputNodes = entry.getValue().iterator();
         } else {
+            var frozenVariants = dynamicRoot == null ? graph.frozenVariants() : variants;
+            if (boundaryAware && dynamicRoot != null) {
+                frozenVariants = frozenVariants.stream().map(this::replaceInputs).toList();
+            }
             result = new ImmutableRecipeGraph(projected, selectedById, coProducts,
-                    dynamicRoot != null || graph.requestLocal() || !captured.isEmpty(),
-                    dynamicRoot == null ? graph.frozenVariants() : variants);
+                    cutBoundary || !boundaryContextInputs.isEmpty() || dynamicRoot != null || graph.requestLocal() || !captured.isEmpty(), frozenVariants);
             checkpoint.run();
         }
+    }
+
+    private boolean visited(RecipeNode node) {
+        var first = visitedRecipes.get(node.recipeId());
+        return first != null && (sameVariant(first, node, boundaryAware) || additionalVariants.contains(new VariantKey(node, boundaryAware)));
     }
 
     private void addOutput(MaterialRef bucket, RecipeNode node) {
@@ -283,6 +453,7 @@ public final class RecipeDependencyCapture {
 
     private List<IngredientRef> inputsFor(RecipeNode recipe) {
         if (captureInputs == null) return recipe.inputs();
+        if (boundaryAware) return contextualPatternInputs(recipe);
         var key = new ContextInputKey(recipe);
         var existing = replacements.get(key);
         if (existing != null) return existing;
@@ -293,7 +464,58 @@ public final class RecipeDependencyCapture {
         return result;
     }
 
+    private List<IngredientRef> contextualPatternInputs(RecipeNode recipe) {
+        var key = new VariantKey(recipe, true);
+        var existing = boundaryContextInputs.get(key);
+        if (existing != null) return existing;
+        var previous = recipe.inputs();
+        var next = captureInputs.apply(recipe);
+        if (next == null) return previous;
+        // 普通配料判等刻意合并无标签/空标签。在原生边界采集不能据此复用上下文。
+        if (previous.equals(next) && sameRawIdentity(previous, next)) return previous;
+        boolean hadBoundary = previous.stream().anyMatch(input -> input.patternBoundary() != null);
+        if (hadBoundary) {
+            if (previous.size() != next.size()) throw new IllegalArgumentException("样板委托消费端布局已改变，需重新规划");
+            var preserved = new ArrayList<>(next);
+            for (int i = 0; i < previous.size(); i++) {
+                var before = previous.get(i);
+                var after = next.get(i);
+                if (before.patternBoundary() == null) continue;
+                boolean same = before.rawTagIdentity() == after.rawTagIdentity()
+                        && before.withCount(after.count()).equals(after.withPatternBoundary(before.patternBoundary()));
+                // 更换精确目标、消耗契约或角色后不能继承上次已核验的原生结论。
+                if (!same || after.patternBoundary() != null && after.patternBoundary().unknown()) {
+                    preserved.set(i, after.withPatternBoundary(new PatternBoundary(null, true)));
+                } else {
+                    preserved.set(i, after.withPatternBoundary(before.patternBoundary()));
+                }
+            }
+            next = preserved;
+        }
+        var frozen = List.copyOf(next);
+        boundaryContextInputs.put(key, frozen);
+        return frozen;
+    }
+
+    private static boolean sameRawIdentity(List<IngredientRef> a, List<IngredientRef> b) {
+        if (a.size() != b.size()) return false;
+        for (int i = 0; i < a.size(); i++) {
+            if (a.get(i).rawTagIdentity() != b.get(i).rawTagIdentity()) return false;
+        }
+        return true;
+    }
+
     private RecipeNode replaceInputs(RecipeNode recipe) {
+        if (boundaryAware) {
+            if (!boundaryInputs.isEmpty()) {
+                var decorated = boundaryInputs.get(new VariantKey(recipe, true));
+                if (decorated != null) return recipe.withOutputAndInputs(recipe.output(), decorated);
+            }
+            if (!boundaryContextInputs.isEmpty()) {
+                var contextual = boundaryContextInputs.get(new VariantKey(recipe, true));
+                if (contextual != null) return recipe.withOutputAndInputs(recipe.output(), contextual);
+            }
+        }
         if (replacements.isEmpty()) return recipe;
         var inputs = replacements.get(new ContextInputKey(recipe));
         return inputs == null ? recipe : recipe.withOutputAndInputs(recipe.output(), inputs);

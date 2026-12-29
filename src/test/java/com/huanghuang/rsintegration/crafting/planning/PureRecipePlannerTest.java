@@ -1,6 +1,18 @@
 package com.huanghuang.rsintegration.crafting.planning;
 
 import com.huanghuang.rsintegration.config.PurePlannerLimits;
+import com.huanghuang.rsintegration.crafting.DeepPlanningFixture;
+import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources.Share;
+import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources.StockSnapshot;
+import com.huanghuang.rsintegration.crafting.planning.model.PatternBoundary;
+import com.huanghuang.rsintegration.feature.pattern.model.PatternTarget;
+import com.huanghuang.rsintegration.feature.pattern.model.PatternStamp;
+import com.huanghuang.rsintegration.feature.pattern.PatternDemandGroups;
+import com.huanghuang.rsintegration.feature.pattern.PatternPendingPreview;
+import com.huanghuang.rsintegration.crafting.plan.PlanOutcome;
+import com.huanghuang.rsintegration.storage.StorageBackendId;
+import com.huanghuang.rsintegration.storage.StorageReference;
+import net.minecraft.nbt.CompoundTag;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.model.MachineSlotBinding;
@@ -1798,4 +1810,192 @@ class PureRecipePlannerTest extends BootstrapTest {
             assertEquals(9L, checks.get(), "每次检查固定余物都应消耗预算");
         }
     }
+
+    @Nested
+    class PendingPatterns {
+        final MaterialRef iron = mc("iron_ingot");
+
+        private IngredientRef delegated(long count) {
+            return req(iron, count).withPatternBoundary(
+                    new PatternBoundary(PatternTarget.of(Items.IRON_INGOT.getDefaultInstance()), false));
+        }
+
+        private Result solvePattern(ImmutableRecipeGraph graph, Map<MaterialRef, Long> stock,
+                                    List<IngredientRef> demands, StockSnapshot quote, PlanningPreferences preferences) {
+            return PureRecipePlanner.resolveWithSourceStock(graph, stock, demands, 80, 5000, 100,
+                    Long.MAX_VALUE, Set.of(), Map.of(), preferences, true, quote);
+        }
+
+        private List<MaterialUse> uses(Result result) {
+            return result.materialFlow().events().stream().filter(MaterialUse.class::isInstance)
+                    .map(MaterialUse.class::cast).toList();
+        }
+
+        private ImmutableRecipeGraph local(RecipeNode... recipes) {
+            Map<ResourceLocation, RecipeNode> byId = new LinkedHashMap<>();
+            Map<MaterialRef, List<RecipeNode>> byOut = new LinkedHashMap<>();
+            for (RecipeNode recipe : recipes) {
+                byId.put(recipe.recipeId(), recipe);
+                byOut.computeIfAbsent(recipe.output(), ignored -> new ArrayList<>()).add(recipe);
+            }
+            return new ImmutableRecipeGraph(byOut, byId, true);
+        }
+
+        @Test void partialPhysicalAndQuoteLeaveOnlyNetPatternDemand() {
+            var source = id("pattern_quote");
+            var quote = DeepPlanningFixture.paidOffer(source, Items.IRON_INGOT, 20L);
+            var oldRoute = rec("old_smelt", iron, 1, req(mc("iron_ore"), 1));
+            var stock = Map.of(iron, 30L);
+            var result = solvePattern(local(oldRoute), stock, List.of(delegated(100)), quote,
+                    PlanningPreferences.empty());
+            assertEquals(Status.PATTERN_PENDING, result.status());
+            assertFalse(result.feasible());
+            assertTrue(result.steps().isEmpty());
+            assertEquals(50L, result.pendingPatterns().get(0).amount());
+            assertEquals(Map.of(iron, 30L), uses(result).get(0).materials());
+            assertEquals(20L, uses(result).get(0).sourceShares().stream().mapToLong(Share::count).sum());
+            assertEquals(50L, uses(result).get(0).demand().count());
+            // 未执行，不能把委托结果或后续预测生产量写入真实库存。
+            assertEquals(stock, result.remaining());
+        }
+
+        @Test void anyConsumptionRetainsSelectedNativeIdentityWhileUsingActualNbtVariants() {
+            var taggedA = new MaterialRef(iron.itemId(), "{side:1}");
+            var taggedB = new MaterialRef(iron.itemId(), "{side:2}");
+            var boundary = delegated(100).patternBoundary();
+            var broad = new IngredientRef(List.of(iron), 100, NbtMatchMode.ANY).withPatternBoundary(boundary);
+            var quote = DeepPlanningFixture.paidOffer(id("pattern_any_quote"), Items.IRON_INGOT, 20L);
+            var result = solvePattern(emptyGraph(), Map.of(taggedA, 13L, taggedB, 17L),
+                    List.of(broad), quote, PlanningPreferences.empty());
+            assertEquals(Status.PATTERN_PENDING, result.status());
+            assertEquals(50L, result.pendingPatterns().get(0).amount());
+            assertEquals(boundary, result.pendingPatterns().get(0).boundary());
+            assertEquals(Map.of(taggedA, 13L, taggedB, 17L), uses(result).get(0).materials());
+        }
+
+        @Test void twoConsumersShareTheSameStockWithoutLosingPortIdentity() {
+            var result = solvePattern(emptyGraph(), Map.of(iron, 30L),
+                    List.of(delegated(60), delegated(60)), StockSnapshot.EMPTY, PlanningPreferences.empty());
+            assertEquals(Status.PATTERN_PENDING, result.status());
+            assertEquals(List.of(0, 1), result.pendingPatterns().stream().map(PatternDemand::port).toList());
+            assertEquals(90L, result.pendingPatterns().stream().mapToLong(PatternDemand::amount).sum());
+            assertEquals(30L, uses(result).stream().mapToLong(use -> use.materials().getOrDefault(iron, 0L)).sum());
+        }
+
+        @Test void failedRecipeRollsBackPhysicalQuoteAndDelegationBeforeTryingNextRecipe() {
+            var output = m("pattern_parent");
+            var impossible = m("pattern_unavailable");
+            var broken = rec("pattern_broken", impossible, 1, req(m("pattern_nonexistent"), 1));
+            var fails = rec("pattern_first_fails", output, 1, delegated(100), req(impossible, 1));
+            var works = rec("pattern_second_succeeds", output, 1, delegated(100));
+            var graph = local(fails, works, broken);
+            var preferences = new PlanningPreferences(Map.of(PlanningPreferences.preferenceKey(output).toString(),
+                    new RecipeChoice.Normal(fails.recipeId())), Map.of(), Set.of());
+            var quote = DeepPlanningFixture.paidOffer(id("pattern_rollback_quote"), Items.IRON_INGOT, 20L);
+            var result = solvePattern(graph, Map.of(iron, 30L), List.of(req(output, 1)), quote, preferences);
+            assertEquals(Status.PATTERN_PENDING, result.status());
+            assertTrue(result.backtracks() > 0);
+            assertEquals(List.of(works.recipeId()), result.steps().stream().map(PlannedStep::recipeId).toList());
+            assertEquals(1, result.pendingPatterns().size());
+            assertEquals(50L, result.pendingPatterns().get(0).amount());
+            assertEquals(30L, uses(result).stream().mapToLong(use -> use.materials().getOrDefault(iron, 0L)).sum());
+            assertEquals(20L, uses(result).stream().flatMap(use -> use.sourceShares().stream()).mapToLong(Share::count).sum());
+        }
+
+        @Test void anOrdinaryPortCannotConsumeAnUnreceivedPatternOutput() {
+            var result = solvePattern(emptyGraph(), Map.of(iron, 30L),
+                    List.of(delegated(60), req(iron, 30)), StockSnapshot.EMPTY, PlanningPreferences.empty());
+            assertEquals(Status.PATTERN_PENDING, result.status());
+            assertEquals(60L, result.pendingPatterns().get(0).amount());
+            assertEquals(1, uses(result).size());
+            assertEquals(1, uses(result).get(0).port());
+            assertEquals(Map.of(iron, 30L), uses(result).get(0).materials());
+        }
+
+        @Test void unknownTargetDoesNotFallBackToOrdinaryRecipeAndFreshRootKeepsExistingStock() {
+            var unknown = req(iron, 60).withPatternBoundary(new PatternBoundary(null, true));
+            var ordinary = rec("otherwise_possible", iron, 1, req(mc("iron_ore"), 1));
+            var stock = Map.of(iron, 30L, mc("iron_ore"), 100L);
+            var result = solvePattern(local(ordinary), stock, List.of(unknown),
+                    StockSnapshot.EMPTY, PlanningPreferences.empty());
+            assertEquals(Status.PATTERN_PENDING, result.status());
+            assertEquals(30L, result.pendingPatterns().get(0).amount());
+            assertTrue(result.pendingPatterns().get(0).boundary().unknown());
+            assertTrue(result.steps().isEmpty());
+            var fresh = PureRecipePlanner.pendingFreshOutput(delegated(60), stock);
+            assertEquals(Status.PATTERN_PENDING, fresh.status());
+            assertEquals(60L, fresh.pendingPatterns().get(0).amount());
+            assertTrue(fresh.materialFlow().outputTarget());
+            assertTrue(uses(fresh).isEmpty());
+            assertEquals(stock, fresh.remaining());
+        }
+
+        private PatternStamp stamp() {
+            return new PatternStamp(new StorageReference(new StorageBackendId("refinedstorage"), "test-pattern-network"),
+                    new UUID(0L, 1L), PatternStamp.Mode.AUTHORIZED, 1L, 0L);
+        }
+
+        @Test void aHundredConsumersBecomeOneExactRequestWithoutDroppingTheirAllocations() {
+            var demands = new ArrayList<IngredientRef>();
+            for (int i = 0; i < 100; i++) demands.add(delegated(60));
+            var result = solvePattern(emptyGraph(), Map.of(iron, 30L), demands, StockSnapshot.EMPTY,
+                    PlanningPreferences.empty());
+            var stamp = stamp();
+            var grouping = PatternDemandGroups.collect(stamp, result);
+            assertEquals(stamp, grouping.stamp());
+            assertFalse(grouping.overflowed());
+            assertTrue(grouping.unverified().isEmpty());
+            assertEquals(1, grouping.groups().size());
+            var group = grouping.groups().get(0);
+            assertEquals(5970L, group.amount());
+            assertEquals(100, group.allocations().size());
+            for (int i = 0; i < 100; i++) assertEquals(i, group.allocations().get(i).port());
+            var preview = PatternPendingPreview.result(id("grouped_preview"), Items.IRON_INGOT.getDefaultInstance(),
+                    1, null, null, null, null, stamp.reference(), stamp, result);
+            assertEquals(PlanOutcome.UNSUPPORTED_SEMANTICS, preview.outcome());
+            assertEquals(1, preview.diagnostics().size());
+            assertTrue(preview.diagnostics().get(0).arguments().contains("5970"));
+        }
+
+        @Test void groupingSeparatesRawTagIdentityAndNeverPromotesUnknownOrUnapprovedTargets() {
+            var plain = delegated(4);
+            var empty = req(iron, 7).withPatternBoundary(
+                    new PatternBoundary(PatternTarget.fromKnownTag(Items.IRON_INGOT, new CompoundTag()), false));
+            var unknown = req(iron, 9).withPatternBoundary(new PatternBoundary(null, true));
+            var result = solvePattern(emptyGraph(), Map.of(), List.of(plain, empty, unknown),
+                    StockSnapshot.EMPTY, PlanningPreferences.empty());
+            var grouping = PatternDemandGroups.collect(stamp(), result);
+            assertEquals(List.of(4L, 7L), grouping.groups().stream().map(PatternDemandGroups.Group::amount).toList());
+            assertNotEquals(grouping.groups().get(0).target(), grouping.groups().get(1).target());
+            assertEquals(1, grouping.unverified().size());
+            assertEquals(9L, grouping.unverified().get(0).amount());
+            var invalid = PatternDemandGroups.collect(PatternStamp.DISABLED, result);
+            assertTrue(invalid.groups().isEmpty());
+            assertEquals(3, invalid.unverified().size());
+        }
+
+        @Test void groupedQuantityOverflowFailsTheWholeSummaryAndPreview() {
+            var result = solvePattern(emptyGraph(), Map.of(), List.of(delegated(Long.MAX_VALUE), delegated(1)),
+                    StockSnapshot.EMPTY, PlanningPreferences.empty());
+            var stamp = stamp();
+            var grouping = PatternDemandGroups.collect(stamp, result);
+            assertTrue(grouping.overflowed());
+            assertTrue(grouping.groups().isEmpty());
+            assertEquals(2, grouping.unverified().size());
+            var preview = PatternPendingPreview.result(id("overflow_preview"), Items.IRON_INGOT.getDefaultInstance(),
+                    1, null, null, null, null, stamp.reference(), stamp, result);
+            assertEquals(PlanOutcome.UNSUPPORTED_SEMANTICS, preview.outcome());
+            assertEquals(1, preview.diagnostics().size());
+            assertTrue(preview.diagnostics().get(0).arguments().contains("overflow"));
+        }
+
+        @Test void fullyStockedDelegablePortRequiresNoNativeTask() {
+            var result = solvePattern(emptyGraph(), Map.of(iron, 60L), List.of(delegated(60)),
+                    StockSnapshot.EMPTY, PlanningPreferences.empty());
+            assertTrue(result.feasible());
+            assertTrue(result.pendingPatterns().isEmpty());
+            assertTrue(result.remaining().getOrDefault(iron, 0L) == 0L);
+        }
+    }
+
 }

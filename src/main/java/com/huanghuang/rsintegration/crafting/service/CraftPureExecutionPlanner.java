@@ -9,6 +9,7 @@ import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
+import com.huanghuang.rsintegration.feature.pattern.lookup.PatternLegacyGate;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.CraftingPlanningTimeoutException;
 import com.huanghuang.rsintegration.crafting.MachineSelectionMode;
@@ -230,6 +231,11 @@ public final class CraftPureExecutionPlanner {
             PlanningPreferences preferences) {
         ResourceLocation recipeId = recipe.getId();
         boolean allowDependencies = RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get();
+        var stamp = PatternLegacyGate.capture(player, endpoint);
+        if (stamp == null) {
+            CraftChatNotifier.sendError(player, "rsi.plan.failure.native_pattern_unsupported");
+            return true;
+        }
         var locked = MaterialLocks.narrowScaledSpecs(recipeId, specs, locks);
         var physical = MaterialSources.readAllAvailable(player, endpoint, true);
         if (!physical.snapshotSuccessful()) {
@@ -266,7 +272,7 @@ public final class CraftPureExecutionPlanner {
         PlanningSnapshot snapshot = PlanningSnapshotFactory.capture(player.getUUID(), 0L, recipeId,
                 available, overrides, binding.graph(), PlanningStateValidator.networkFingerprint(reference, available),
                 PlanningStateValidator.bindingFingerprint(player, dim, position), binding.blockedOutputIds(),
-                false, preferences).withBindingAnchor(dim, position);
+                false, preferences).withPatternStamp(stamp).withBindingAnchor(dim, position);
         var quoted = allowDependencies
                 ? RevalidationStock.captureRevalidationStock(player, endpoint, preferences, recipeId)
                 : StockSnapshot.EMPTY;
@@ -323,6 +329,11 @@ public final class CraftPureExecutionPlanner {
             MachineSelectionMode machineMode, Map<String, String> forced,
             @Nullable Map<ResourceLocation, ResourceLocation> overrides, Map<String, ItemStack> locks,
             PlanningPreferences preferences) {
+        var stamp = PatternLegacyGate.capture(player, endpoint);
+        if (stamp == null) {
+            CraftChatNotifier.sendError(player, "rsi.plan.failure.native_pattern_unsupported");
+            return;
+        }
         var id = recipe.getId();
         if (type == null) {
             CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
@@ -378,7 +389,7 @@ public final class CraftPureExecutionPlanner {
         var snapshot = PlanningSnapshotFactory.capture(player.getUUID(), 0L, id, available,
                 selected, binding.graph(), PlanningStateValidator.networkFingerprint(reference, available),
                 PlanningStateValidator.bindingFingerprint(player, dim, lookup), binding.blockedOutputIds(),
-                binding.hasUnfrozenInputs(), preferences).withBindingAnchor(dim, lookup)
+                binding.hasUnfrozenInputs(), preferences).withPatternStamp(stamp).withBindingAnchor(dim, lookup)
                 .withExtensionStock(quote, !quote.isEmpty()).withFrozenTerminal(machine);
         CraftPlanningRuntime.planRequests().submit(snapshot, 1, player.getServer()::execute,
                 RSIntegrationConfig.CRAFTING_MAX_STEPS.get(), completed -> {
@@ -444,6 +455,11 @@ public final class CraftPureExecutionPlanner {
             MachineSelectionMode machineSelectionMode, Map<String, String> forcedRecipes,
             Map<ResourceLocation, ResourceLocation> overrides, Map<String, ItemStack> locks,
             PlanningPreferences preferences) {
+        var stamp = PatternLegacyGate.capture(player, endpoint);
+        if (stamp == null) {
+            CraftChatNotifier.sendError(player, "rsi.plan.failure.native_pattern_unsupported");
+            return;
+        }
         final BindingAwareGraph binding;
         ResourceLocation recipeId = recipe.getId();
         MaterialSources.invalidateFor(player, endpoint);
@@ -476,7 +492,7 @@ public final class CraftPureExecutionPlanner {
         var captured = PlanningSnapshotFactory.capture(player.getUUID(), 0L, recipeId,
                 available, overrides, binding.graph(), PlanningStateValidator.networkFingerprint(reference, available),
                 PlanningStateValidator.bindingFingerprint(player, dim, lookup), binding.blockedOutputIds(),
-                binding.hasUnfrozenInputs(), preferences).withBindingAnchor(dim, lookup);
+                binding.hasUnfrozenInputs(), preferences).withPatternStamp(stamp).withBindingAnchor(dim, lookup);
         var quote = preparation != null || !RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get() ? StockSnapshot.EMPTY
                 : RevalidationStock.captureRevalidationStock(player, endpoint, preferences, recipeId);
         var offered = captured.withExtensionStock(quote);
@@ -606,6 +622,11 @@ public final class CraftPureExecutionPlanner {
             Set<ResourceLocation> blockedOutputIds,
             String planKind, @Nullable List<ScaledIngredientSpec> terminalInputs,
             PlanningPreferences preferences, boolean retryOnStale) {
+        var stamp = PatternLegacyGate.capture(player, storageEndpoint);
+        if (stamp == null) {
+            CraftChatNotifier.sendError(player, "rsi.plan.failure.native_pattern_unsupported");
+            return;
+        }
         // 机器合成根已包含整批输入，后台搜索不能再次乘以执行次数。
         int plannedExecutions = terminalInputs == null ? Math.max(1, repeatCount) : 1;
         MaterialSources.invalidateFor(player, storageEndpoint);
@@ -632,7 +653,7 @@ public final class CraftPureExecutionPlanner {
                 PlanningStateValidator.bindingFingerprint(player,
                         ResourceKey.create(Registries.DIMENSION, effectiveDimension),
                         effectivePosition),
-                blockedOutputIds, false, preferences).withNetworkStockReadable(physical.snapshotSuccessful())
+                blockedOutputIds, false, preferences).withPatternStamp(stamp).withNetworkStockReadable(physical.snapshotSuccessful())
                 .withExtensionStock(capturedStock);
 
         PlanningSnapshot snapshot = captured.withExtensionStock(capturedStock,

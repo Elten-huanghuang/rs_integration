@@ -40,6 +40,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import javax.annotation.Nullable;
 import java.util.Optional;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -61,6 +62,37 @@ public final class RefinedStorageSession implements StorageSession {
 
     @Override
     public StorageReference reference() { return reference; }
+
+    public long patternVersion(ServerPlayer player) {
+        StorageThreadGuard.requireServerThread(player);
+        try {
+            return driver.patternVersion(player);
+        } catch (RuntimeException | LinkageError ignored) {
+            return -1;
+        }
+    }
+
+    public boolean isPatternDirectoryKnownEmpty(ServerPlayer player, long expectedVersion) {
+        if (expectedVersion <= 0 || patternVersion(player) != expectedVersion) return false;
+        try {
+            return driver.isPatternDirectoryKnownEmpty()
+                    && patternVersion(player) == expectedVersion;
+        } catch (RuntimeException | LinkageError ignored) {
+            return false;
+        }
+    }
+
+    /** 只读原生样板；即使请求已有授权，也不能使用过期代次的缓存。 */
+    @Nullable
+    public Boolean probePattern(ServerPlayer player, ItemStack target, long expectedVersion) {
+        if (expectedVersion <= 0 || target.isEmpty() || patternVersion(player) != expectedVersion) return null;
+        try {
+            Boolean result = driver.probePattern(target);
+            return patternVersion(player) == expectedVersion ? result : null;
+        } catch (RuntimeException | LinkageError ignored) {
+            return null;
+        }
+    }
 
     @Override
     public void bindOutputReception(StorageOutputReception reception) {

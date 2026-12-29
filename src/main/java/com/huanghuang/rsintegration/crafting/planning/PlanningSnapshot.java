@@ -1,4 +1,6 @@
 package com.huanghuang.rsintegration.crafting.planning;
+
+import com.huanghuang.rsintegration.feature.pattern.model.PatternStamp;
 import com.huanghuang.rsintegration.crafting.planning.model.FrozenTerminalPlan;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
 
@@ -40,9 +42,34 @@ public record PlanningSnapshot(
         boolean networkStockReadable,
         boolean extensionPlanning,
         @Nullable FrozenTerminalPlan frozenTerminal,
-        Map<ImmutableRecipeGraph.MaterialRef, String> blockedMachines) {
+        Map<ImmutableRecipeGraph.MaterialRef, String> blockedMachines,
+        PatternStamp patternStamp) {
 
     private static final int MAX_EXTENSION_PROBE_WORK = 4096;
+
+    public PlanningSnapshot(UUID playerId, long requestGeneration, long recipeRevision,
+                            ResourceLocation recipeId, Map<StackKey, Long> availableItems,
+                            Map<ResourceLocation, ResourceLocation> forcedRecipes,
+                            ImmutableRecipeGraph recipeGraph, String networkFingerprint,
+                            String bindingFingerprint, Set<ResourceLocation> bindingBlockedOutputIds,
+                            boolean mainThreadOnly, PlanningPreferences preferences,
+                            @Nullable BindingAnchor bindingAnchor, @Nullable StockSnapshot capturedExtensionStock,
+                            boolean networkStockReadable, boolean extensionPlanning,
+                            @Nullable FrozenTerminalPlan frozenTerminal,
+                            Map<ImmutableRecipeGraph.MaterialRef, String> blockedMachines) {
+        this(playerId, requestGeneration, recipeRevision, recipeId, availableItems, forcedRecipes, recipeGraph,
+                networkFingerprint, bindingFingerprint, bindingBlockedOutputIds, mainThreadOnly, preferences,
+                bindingAnchor, capturedExtensionStock, networkStockReadable, extensionPlanning,
+                frozenTerminal, blockedMachines, PatternStamp.DISABLED);
+    }
+
+    public PlanningSnapshot withPatternStamp(PatternStamp stamp) {
+        if (patternStamp.equals(stamp)) return this;
+        return new PlanningSnapshot(playerId, requestGeneration, recipeRevision, recipeId, availableItems,
+                forcedRecipes, recipeGraph, networkFingerprint, bindingFingerprint, bindingBlockedOutputIds,
+                mainThreadOnly, preferences, bindingAnchor, capturedExtensionStock, networkStockReadable,
+                extensionPlanning, frozenTerminal, blockedMachines, stamp);
+    }
 
     public PlanningSnapshot(UUID playerId, long requestGeneration, long recipeRevision,
                             ResourceLocation recipeId, Map<StackKey, Long> availableItems,
@@ -100,6 +127,7 @@ public record PlanningSnapshot(
                 ? Set.of() : Set.copyOf(bindingBlockedOutputIds);
         preferences = preferences == null ? PlanningPreferences.empty() : preferences;
         blockedMachines = Map.copyOf(blockedMachines);
+        patternStamp = Objects.requireNonNull(patternStamp, "patternStamp");
     }
 
     public PlanningSnapshot withRecipeGraph(ImmutableRecipeGraph graph, Set<ResourceLocation> blockedOutputs,
@@ -108,7 +136,7 @@ public record PlanningSnapshot(
         return new PlanningSnapshot(playerId, requestGeneration, recipeRevision, recipeId,
                 availableItems, forcedRecipes, graph, networkFingerprint, bindingFingerprint,
                 blockedOutputs, mainThreadOnly, preferences, bindingAnchor, capturedExtensionStock, networkStockReadable,
-                extensionPlanning, frozenTerminal, blockedMachines);
+                extensionPlanning, frozenTerminal, blockedMachines, patternStamp);
     }
 
     public PlanningSnapshot withBlockedMachines(Map<ImmutableRecipeGraph.MaterialRef, String> machines) {
@@ -121,7 +149,7 @@ public record PlanningSnapshot(
                 forcedRecipes, recipeGraph, networkFingerprint, bindingFingerprint, bindingBlockedOutputIds,
                 mainThreadOnly, preferences,
                 new BindingAnchor(dimension, position == null ? null : position.immutable()),
-                capturedExtensionStock, networkStockReadable, extensionPlanning, frozenTerminal, blockedMachines);
+                capturedExtensionStock, networkStockReadable, extensionPlanning, frozenTerminal, blockedMachines, patternStamp);
     }
 
     public PlanningSnapshot withNetworkStockReadable(boolean readable) {
@@ -129,7 +157,7 @@ public record PlanningSnapshot(
         return new PlanningSnapshot(playerId, requestGeneration, recipeRevision, recipeId, availableItems,
                 forcedRecipes, recipeGraph, networkFingerprint, bindingFingerprint, bindingBlockedOutputIds,
                 mainThreadOnly, preferences, bindingAnchor, capturedExtensionStock, readable,
-                extensionPlanning, frozenTerminal, blockedMachines);
+                extensionPlanning, frozenTerminal, blockedMachines, patternStamp);
     }
 
     public PlanningSnapshot withExtensionStock(@Nullable StockSnapshot stock) {
@@ -141,7 +169,7 @@ public record PlanningSnapshot(
         return new PlanningSnapshot(playerId, requestGeneration, recipeRevision, recipeId, availableItems,
                 forcedRecipes, recipeGraph, networkFingerprint, bindingFingerprint, bindingBlockedOutputIds,
                 mainThreadOnly, preferences, bindingAnchor, stock, networkStockReadable,
-                useInPlanning, frozenTerminal, blockedMachines);
+                useInPlanning, frozenTerminal, blockedMachines, patternStamp);
     }
 
     public PlanningSnapshot withFrozenTerminal(@Nullable FrozenTerminalPlan terminal) {
@@ -149,7 +177,7 @@ public record PlanningSnapshot(
         return new PlanningSnapshot(playerId, requestGeneration, recipeRevision, recipeId, availableItems,
                 forcedRecipes, recipeGraph, networkFingerprint, bindingFingerprint, bindingBlockedOutputIds,
                 mainThreadOnly, preferences, bindingAnchor, capturedExtensionStock, networkStockReadable,
-                extensionPlanning, terminal, blockedMachines);
+                extensionPlanning, terminal, blockedMachines, patternStamp);
     }
 
     public Map<StackKey, Long> searchAvailability() {

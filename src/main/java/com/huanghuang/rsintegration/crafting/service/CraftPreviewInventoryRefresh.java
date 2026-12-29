@@ -102,6 +102,12 @@ public final class CraftPreviewInventoryRefresh implements CraftPlanResultDispat
             cancelled(Component.translatable("rsi.plan.failure.planning_cancelled"));
             return;
         }
+        if (plan.outcome() == PlanOutcome.UNSUPPORTED_SEMANTICS
+                && plan.diagnostics().stream().anyMatch(IntegrationDiagnostic::patternReadOnly)) {
+            finished = true;
+            destination.success(plan, snapshot);
+            return;
+        }
         if (maxCraftableProbe() || !maximumResult && plan.graph() != null && PreviewInventorySyncManager.enabled()
                 && snapshot.capturedExtensionStock() == null) {
             // 探测共享同一份库存和报价；最终最大值必须在发布前复验。

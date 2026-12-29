@@ -12,8 +12,11 @@ import com.huanghuang.rsintegration.crafting.model.StackKey;
 
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
+import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
+import com.huanghuang.rsintegration.crafting.planning.PlanningStateValidator;
 import com.huanghuang.rsintegration.util.SharedText;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
+import com.huanghuang.rsintegration.feature.pattern.lookup.PatternLegacyGate;
 import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftStorageEndpoints;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
@@ -456,6 +459,17 @@ public final class CraftExecutionRequestService {
         final StorageReference executionStorageReference = dynamicTarget != null && storageEndpoint != null
                 ? storageEndpoint.session().reference() : selectedStorageReference;
 
+        var published = partialPreparation && confirmedPreviewRequestId > 0L
+                ? CraftPlanningRuntime.planCache().publishedSnapshot(player.getUUID(), confirmedPreviewRequestId) : null;
+        if (partialPreparation && (published != null && (
+                !CraftPlanningRevision.isCurrent(published.recipeRevision())
+                        || !PlanningStateValidator.patternStateCurrent(player, published, storageEndpoint))
+                || CraftPlanningRuntime.planCache().isPatternReadOnlyRequest(
+                player.getUUID(), confirmedPreviewRequestId)
+                || PatternLegacyGate.capture(player, storageEndpoint) == null)) {
+            CraftChatNotifier.sendError(player, "rsi.plan.failure.native_pattern_unsupported");
+            return;
+        }
         var preparation = partialPreparation ? new CraftPreparationPlans.Request(
                 confirmedPreviewRequestId, preparationBudgetMs()) : null;
         if (dynamicTarget != null && partialPreparation) {
@@ -528,6 +542,10 @@ public final class CraftExecutionRequestService {
             return;
         }
 
+        if (PatternLegacyGate.capture(player, storageEndpoint) == null) {
+            CraftChatNotifier.sendError(player, "rsi.plan.failure.native_pattern_unsupported");
+            return;
+        }
         if (dynamicTarget != null) {
             queueDynamicTarget(player, recipe, modType, dynamicTarget, repeatCount, inferMode, null,
                     dim, pos, storageEndpoint, executionStorageReference, outputDestination,

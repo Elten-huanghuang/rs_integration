@@ -1,6 +1,8 @@
 package com.huanghuang.rsintegration.crafting.planning;
 
 import com.huanghuang.rsintegration.crafting.MaterialSourceSelection;
+import com.huanghuang.rsintegration.crafting.plan.PlanOutcome;
+import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnostic;
 
 import com.huanghuang.rsintegration.config.CraftingPreviewPolicy;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
@@ -96,7 +98,8 @@ public final class PlanCache {
         Entry entry = new Entry(plan, snapshot, purePlan, resolvedGraph, terminalEmbedded, now);
         entries.put(key, entry);
         Key executionKey = key.withoutPreferences();
-        executionLeases.put(key.playerId(), new ExecutionLease(executionKey, entry));
+        if (entry.hasPendingPatterns()) executionLeases.remove(key.playerId());
+        else executionLeases.put(key.playerId(), new ExecutionLease(executionKey, entry));
         prune(now);
     }
 
@@ -191,6 +194,17 @@ public final class PlanCache {
     }
 
     /** 仍需由调用方校验产物、路线、网络、机器及当前材料；此处仅检查请求与锁定选材身份。 */
+    @Nullable
+    public PlanningSnapshot publishedSnapshot(UUID playerId, long requestId) {
+        ExecutionLease lease = requestLeases.get(new PreviewKey(playerId, requestId));
+        return lease == null ? null : lease.entry().snapshot();
+    }
+
+    public boolean isPatternReadOnlyRequest(UUID playerId, long requestId) {
+        ExecutionLease lease = requestLeases.get(new PreviewKey(playerId, requestId));
+        return lease != null && lease.entry().hasPendingPatterns();
+    }
+
     public Entry peekForRequest(Key expected, long requestId) {
         ExecutionLease lease = requestLeases.get(new PreviewKey(expected.playerId(), requestId));
         if (lease == null || !lease.key().recipeId().equals(expected.recipeId())
@@ -204,7 +218,8 @@ public final class PlanCache {
     public boolean consumeForRequest(UUID playerId, long requestId, Entry expected) {
         PreviewKey key = new PreviewKey(playerId, requestId);
         ExecutionLease lease = requestLeases.get(key);
-        if (lease == null || lease.entry() != expected || !requestLeases.remove(key, lease)) return false;
+        if (expected == null || expected.hasPendingPatterns() || lease == null
+                || lease.entry() != expected || !requestLeases.remove(key, lease)) return false;
         latestPublished.remove(playerId, key);
         executionLeases.computeIfPresent(playerId,
                 (ignored, current) -> current.entry() == expected ? null : current);
@@ -224,7 +239,7 @@ public final class PlanCache {
 
     /** 仅消费调用方已经复验过的同一个缓存条目。 */
     public boolean consumeForExecution(Key key, Entry expectedEntry) {
-        if (expectedEntry == null) return false;
+        if (expectedEntry == null || expectedEntry.hasPendingPatterns()) return false;
         Key executionKey = key.withoutPreferences();
         ExecutionLease lease = executionLeases.get(executionKey.playerId());
         if (lease == null || !lease.key().equals(executionKey)
@@ -236,7 +251,7 @@ public final class PlanCache {
 
     /** 消费已经按业务字段和完整快照复验过的玩家当前租约。 */
     public boolean consumeLatestForExecution(UUID playerId, Entry expectedEntry) {
-        if (expectedEntry == null) return false;
+        if (expectedEntry == null || expectedEntry.hasPendingPatterns()) return false;
         ExecutionLease lease = executionLeases.get(playerId);
         if (lease == null || lease.entry() != expectedEntry) return false;
         return executionLeases.remove(playerId, lease);
@@ -248,7 +263,7 @@ public final class PlanCache {
      */
     public boolean grantExecutionLease(Key key, long now) {
         Entry entry = get(key, now);
-        if (entry == null) return false;
+        if (entry == null || entry.hasPendingPatterns()) return false;
         Key executionKey = key.withoutPreferences();
         executionLeases.put(key.playerId(), new ExecutionLease(executionKey, entry));
         return true;
@@ -303,7 +318,8 @@ public final class PlanCache {
                 ? 0L : entry.plan().graph().nodes().size();
         long resolvedNodes = entry.resolvedGraph() == null
                 ? 0L : entry.resolvedGraph().nodes().size();
-        return Math.max(1L, planNodes + resolvedNodes);
+        return Math.max(1L, planNodes + resolvedNodes
+                + (entry.hasPendingPatterns() ? entry.plan().diagnostics().size() : 0));
     }
 
     private static long configuredTtlNanos() {
@@ -387,6 +403,11 @@ public final class PlanCache {
     public record Entry(PlanResponse plan, PlanningSnapshot snapshot,
                         PureRecipePlanner.Result purePlan,
                         CraftPlanGraph resolvedGraph, boolean terminalEmbedded, long createdNanos) {
+        public boolean hasPendingPatterns() {
+            return purePlan != null && purePlan.hasPendingPatterns()
+                    || plan.outcome() == PlanOutcome.UNSUPPORTED_SEMANTICS
+                    && plan.diagnostics().stream().anyMatch(IntegrationDiagnostic::patternReadOnly);
+        }
         public Entry(PlanResponse plan, PlanningSnapshot snapshot,
                      PureRecipePlanner.Result purePlan,
                      CraftPlanGraph resolvedGraph, long createdNanos) {

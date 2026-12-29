@@ -48,6 +48,7 @@ public final class RequestRootCapture {
     @Nullable private final Function<RecipeNode, List<IngredientRef>> captureInputs;
     private final CaptureBudget budget;
     @Nullable private final Root root;
+    @Nullable private RecipeDependencyCapture.BoundaryResolver patternResolver;
     private RecipeDependencyCapture dependencies;
     private PreviewBindingCapture bindings;
     private BindingAwareGraph result;
@@ -178,10 +179,16 @@ public final class RequestRootCapture {
                 CraftPlanningGraphSupport.stockDependencyLookup(player, available, budget, preview));
     }
 
+    public RequestRootCapture withPatternBoundaryResolver(@Nullable RecipeDependencyCapture.BoundaryResolver resolver) {
+        if (dependencies != null || bindings != null) throw new IllegalStateException("依赖采集已经开始");
+        this.patternResolver = resolver;
+        return this;
+    }
+
     public BindingAwareGraph completeSynchronously() {
         if (result != null) return result;
         var graph = ImmutableRecipeGraphProjector.captureDynamicTarget(
-                root.catalog(), root.node(), root.variants(), budget, root.stockLookup(), captureInputs);
+                root.catalog(), root.node(), root.variants(), budget, root.stockLookup(), captureInputs, patternResolver);
         startBindings(graph);
         advanceBindings(() -> true);
         return result();
@@ -190,7 +197,7 @@ public final class RequestRootCapture {
     public void startSliced() {
         if (root == null) return;
         dependencies = ImmutableRecipeGraphProjector.startDynamicTargetCapture(
-                root.catalog(), root.node(), root.variants(), budget, root.stockLookup(), captureInputs);
+                root.catalog(), root.node(), root.variants(), budget, root.stockLookup(), captureInputs, patternResolver);
     }
 
     public boolean advance(BooleanSupplier hasBudget) {

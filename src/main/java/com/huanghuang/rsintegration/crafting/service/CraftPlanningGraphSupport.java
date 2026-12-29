@@ -17,6 +17,7 @@ import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.ResourceKind;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
+import com.huanghuang.rsintegration.crafting.planning.RecipeDependencyCapture;
 import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 import com.huanghuang.rsintegration.crafting.recipe.ops.RecipeIngredients;
@@ -71,11 +72,17 @@ public final class CraftPlanningGraphSupport {
 
     public static ImmutableRecipeGraph captureStockDependencies(ServerPlayer player, ImmutableRecipeGraph graph,
             ResourceLocation recipeId, Map<StackKey, Long> available, boolean preview) {
+        return captureStockDependencies(player, graph, recipeId, available, preview, null);
+    }
+
+    public static ImmutableRecipeGraph captureStockDependencies(ServerPlayer player, ImmutableRecipeGraph graph,
+            ResourceLocation recipeId, Map<StackKey, Long> available, boolean preview,
+            @Nullable RecipeDependencyCapture.BoundaryResolver resolver) {
         if (!graph.recipesById().containsKey(recipeId)) return graph;
         var lookup = stockDependencyLookup(player, available,
                 new DynamicTargetRecipeProvider.CaptureBudget(), preview);
-        return lookup == null ? graph
-                : ImmutableRecipeGraphProjector.captureRequestDependencies(graph, recipeId, lookup);
+        return lookup == null && resolver == null ? graph
+                : ImmutableRecipeGraphProjector.captureRequestDependencies(graph, recipeId, lookup, resolver);
     }
 
     public static BindingAwareGraph scopedBindingAwareGraph(
@@ -216,7 +223,7 @@ public final class CraftPlanningGraphSupport {
                 blockedOutputs.add(output.itemId());
             }
         });
-        return new BindingAwareGraph(new ImmutableRecipeGraph(filtered),
+        return new BindingAwareGraph(graph.hasPatternBoundaries() ? graph.withFilteredOutputs(filtered) : new ImmutableRecipeGraph(filtered),
                 Set.copyOf(blockedOutputs));
     }
 
@@ -254,7 +261,7 @@ public final class CraftPlanningGraphSupport {
         }
         if (filtered == null) return new BindingAwareGraph(graph, Set.of());
         filtered.values().removeIf(List::isEmpty);
-        return new BindingAwareGraph(new ImmutableRecipeGraph(filtered),
+        return new BindingAwareGraph(graph.hasPatternBoundaries() ? graph.withFilteredOutputs(filtered) : new ImmutableRecipeGraph(filtered),
                 Set.copyOf(blockedOutputs));
     }
 

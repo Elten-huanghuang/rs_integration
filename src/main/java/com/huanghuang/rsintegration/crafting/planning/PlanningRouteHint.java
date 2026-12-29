@@ -47,6 +47,8 @@ public record PlanningRouteHint(PlanningSnapshot previous, List<RecipeNode> reci
         if (previous.mainThreadOnly() || current.mainThreadOnly()
                 || !previous.playerId().equals(current.playerId())
                 || previous.recipeRevision() != current.recipeRevision()
+                || !previous.patternStamp().equals(current.patternStamp())
+                || current.recipeGraph().hasPatternBoundaries()
                 || !previous.recipeId().equals(current.recipeId())
                 || !previous.forcedRecipes().equals(current.forcedRecipes())
                 || !previous.preferences().equals(current.preferences())
