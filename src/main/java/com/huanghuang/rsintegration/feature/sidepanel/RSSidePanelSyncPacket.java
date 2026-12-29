@@ -167,5 +167,4 @@ public final class RSSidePanelSyncPacket {
     }
 
     public boolean isChunked() { return totalChunks == 0 || totalChunks > 1; }
-    @SuppressWarnings("resource")
 }

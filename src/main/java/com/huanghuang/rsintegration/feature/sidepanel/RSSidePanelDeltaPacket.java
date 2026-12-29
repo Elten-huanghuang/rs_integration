@@ -207,5 +207,4 @@ public final class RSSidePanelDeltaPacket {
                 (flags & CRAFT) != 0, (flags & OPERATION) != 0 ? buf.readVarLong() : 0L, kind);
     }
 
-    @SuppressWarnings("resource")
 }
