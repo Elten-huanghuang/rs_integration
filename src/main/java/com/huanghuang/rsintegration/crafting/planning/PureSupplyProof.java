@@ -65,21 +65,23 @@ public final class PureSupplyProof {
     @Nullable
     static IngredientRef findEarlyMissingRoot(ImmutableRecipeGraph graph, Map<MaterialRef, Long> stock,
             List<IngredientRef> roots, int work, Runnable check, Predicate<IngredientRef> mayHaveExtension) {
-        if (roots.isEmpty()) return null;
-        var proof = new RootProof(graph, stock, work, check);
+        int first = -1;
+        int remaining = work;
+        // 正常足料/有直接生产者的请求不分配 RootProof 的任何集合，也不触碰库存变体索引。
+        for (int i = 0; i < roots.size(); i++) {
+            check.run();
+            if (--remaining < 0) return null;
+            var root = roots.get(i);
+            if (root.transition() != null || root.slotBinding() != null || root.patternBoundary() != null) return null;
+            if (first < 0 && likelyDirectGap(graph, stock, root, mayHaveExtension)) first = i;
+        }
+        if (first < 0) return null;
+        var proof = new RootProof(graph, stock, remaining, check);
         try {
-            for (var root : roots) {
+            for (int i = first; i < roots.size(); i++) {
                 proof.tick();
-                if (root.transition() != null || root.slotBinding() != null || root.patternBoundary() != null) return null;
-            }
-            for (var root : roots) {
-                proof.tick();
-                if (root.role() != DemandRole.CONSUMED || root.alternatives().size() != 1) continue;
-                MaterialRef wanted = root.alternatives().get(0);
-                if (wanted.runtimeNbt() || wanted.constrainedNbt() || stock.getOrDefault(wanted, 0L) >= root.count()
-                        || !graph.recipesByOutput().getOrDefault(wanted, List.of()).isEmpty()
-                        || !graph.coProductsByItem().getOrDefault(wanted.resourceId(), Set.of()).isEmpty()
-                        || mayHaveExtension.test(root)) continue;
+                var root = roots.get(i);
+                if (i != first && !likelyDirectGap(graph, stock, root, mayHaveExtension)) continue;
                 // 这里只是常量时间提示；仍需完整核对变体、库存、联产与输入转换。
                 if (proof.directUnproducible(root, true)) return root;
             }
@@ -87,6 +89,16 @@ public final class PureSupplyProof {
             // 浅检耗尽不是缺料证明。
         }
         return null;
+    }
+
+    private static boolean likelyDirectGap(ImmutableRecipeGraph graph, Map<MaterialRef, Long> stock,
+            IngredientRef root, Predicate<IngredientRef> mayHaveExtension) {
+        if (root.role() != DemandRole.CONSUMED || root.alternatives().size() != 1) return false;
+        MaterialRef wanted = root.alternatives().get(0);
+        return !wanted.runtimeNbt() && !wanted.constrainedNbt() && stock.getOrDefault(wanted, 0L) < root.count()
+                && graph.recipesByOutput().getOrDefault(wanted, List.of()).isEmpty()
+                && graph.coProductsByItem().getOrDefault(wanted.resourceId(), Set.of()).isEmpty()
+                && !mayHaveExtension.test(root);
     }
 
     /** 单位数守恒证书：不足则无需建立反向生产者索引或逐个展开宽族生产路线。 */
