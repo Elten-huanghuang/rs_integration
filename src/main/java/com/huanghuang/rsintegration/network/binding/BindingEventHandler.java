@@ -60,6 +60,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BiFunction;
 import java.util.function.BiPredicate;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 @Mod.EventBusSubscriber(modid = RsiCore.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE)
@@ -444,6 +445,9 @@ public final class BindingEventHandler {
     }
 
     private static String resolveBlockKey(MachineBindingTarget target, Block block, @Nullable BlockEntity be) {
+        if (target.modePrefix != null && be != null) {
+            return target.modePrefix.apply(be) + "||" + block.getDescriptionId();
+        }
         if ("ironfurnaces_furnace".equals(target.modType.id()) && FurnaceMachineAccess.isIronFurnace(be)) {
             return ironFurnacePrefix(be) + "||" + block.getDescriptionId();
         }
@@ -508,6 +512,12 @@ public final class BindingEventHandler {
         @Nullable private final String blockKeyPrefix;
         public final boolean supportsGui;
         private final int priority;
+        @Nullable private Function<BlockEntity, String> modePrefix;
+
+        public MachineBindingTarget withModePrefix(Function<BlockEntity, String> resolver) {
+            this.modePrefix = resolver;
+            return this;
+        }
 
         public MachineBindingTarget(String modId, ModType modType, ForgeConfigSpec.BooleanValue configFlag,
                                     List<String> blockClassNames, @Nullable String blockKeyPrefix) {

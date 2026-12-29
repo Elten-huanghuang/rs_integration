@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.vanilla;
 
+import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
@@ -17,6 +18,8 @@ import com.huanghuang.rsintegration.crafting.batch.OutputContract;
 import com.huanghuang.rsintegration.machine.FurnaceMachineAccess;
 import com.huanghuang.rsintegration.mods.bd.BdFurnaceBatchDelegate;
 import com.huanghuang.rsintegration.mods.bd.BdFurnaceOutputHook;
+import com.huanghuang.rsintegration.mods.betterfurnaces.BetterFurnaceBatchDelegate;
+import com.huanghuang.rsintegration.mods.betterfurnaces.BetterFurnaceHook;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -67,6 +70,13 @@ public final class CookingMachineBatchDelegate extends AbstractBatchDelegate {
         if (level == null) return null;
         if (!level.hasChunkAt(pos)) return null;
         BlockEntity be = level.getBlockEntity(pos);
+        if (be instanceof BetterFurnaceHook) {
+            return new BetterFurnaceBatchDelegate((candidates, type) -> {
+                var choice = VanillaFurnaceFuelPolicy.select(candidates,
+                        RSIntegrationConfig.VANILLA_FURNACE_FUEL_PRIORITY.get(), type, 1);
+                return choice == null ? ItemStack.EMPTY : choice.fuel();
+            });
+        }
         if (be instanceof BdFurnaceOutputHook<?>) return new BdFurnaceBatchDelegate();
         if (FurnaceMachineAccess.isIronFurnace(be)) {
             try {
@@ -271,6 +281,11 @@ public final class CookingMachineBatchDelegate extends AbstractBatchDelegate {
 
     @Override
     protected void clearMissingMachineState(@Nullable ServerPlayer player) {
+        clearChildState(player);
+    }
+
+    @Override
+    protected void clearUnavailableMachineState(@Nullable ServerPlayer player) {
         clearChildState(player);
     }
 

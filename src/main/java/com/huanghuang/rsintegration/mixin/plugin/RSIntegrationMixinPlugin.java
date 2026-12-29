@@ -164,6 +164,11 @@ public final class RSIntegrationMixinPlugin implements IMixinConfigPlugin {
             contains("placebo.PlaceboBlockEntityMenuMixin", (t, m) -> isClassPresent("dev.shadowsoffire.placebo.menu.BlockEntityMenu") && hasMethod(t, "<init>")),
             contains("crockpot.CrockPotMenuMixin", (t, m) -> hasField(t, "blockEntity")),
             contains("ironfurnaces.BlockIronFurnaceTileBaseMixin", (t, m) -> isClassPresent("ironfurnaces.tileentity.furnaces.BlockIronFurnaceTileBase")),
+            contains("betterfurnaces.SmeltingBlockEntityMixin", (t, m) ->
+                    hasMethods(t, "getUpdatedType:()I", "getInputs:()[I", "getOutputs:()[I", "getFuelIndexes:()[I",
+                            "smeltItem:(Lnet/minecraft/world/item/crafting/AbstractCookingRecipe;II)V",
+                            "handleAutoIO:()V", "grabRecipe", "getResult", "getUpgradeIndexes", "getCookTime", "getAutoInput")
+                            && hasField(t, "recipeType") && hasField(t, "cookTime") && hasField(t, "furnaceBurnTime")),
             contains("itemcollectors.CollectorBlockEntityMixin", (t, m) -> isClassPresent("com.supermartijn642.itemcollectors.CollectorBlockEntity") && hasMethods(t, "update", "getAffectedArea")),
             containsAny((t, m) -> allPresent(t, RS_NETWORK, "com.refinedmods.refinedstorage.api.util.Action"), "sophisticatedbackpacks.InventoryInteractionHelperMixin", "reliquary.PyromancerStaffMixin"),
             contains("forbidden.ClibanoMainBlockEntityAccessor", (t, m) -> isClassPresent("com.stal111.forbidden_arcanus.common.block.entity.clibano.ClibanoMainBlockEntity") && hasMethod(t, "getBurnDuration")),

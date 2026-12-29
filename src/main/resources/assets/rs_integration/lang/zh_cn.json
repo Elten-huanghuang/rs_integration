@@ -618,6 +618,7 @@
   "rsi.enchanting.restock.no_network": "§c未找到可用的存储网络；青金石已加入收藏",
   "rsi.enchanting.restock.no_permission": "§c没有存储网络提取权限；青金石已加入收藏",
   "rsi.enchanting.restock.invalid": "§c当前附魔台无法补充青金石",
+  "rsi.betterfurnaces.waiting": "更好的熔炉正在使用中，请先清空输入和输出槽",
   "rsi.ironfurnaces.error.machine_mode_unsupported": "§c更多熔炉当前模式不支持自动合成",
   "rsi.bd_furnace.waiting": "§e请清空次元炉的输入槽、输出槽和原料过滤。启用自动弹出时也需启用自动返回网络。",
   "rsi.bd_furnace.no_fuel": "§e次元炉缺少燃料，请放入燃料或设置原生燃料过滤。",

@@ -616,6 +616,7 @@
   "rsi.enchanting.restock.no_network": "§cNo storage network available; lapis was added to recipe browser favorites",
   "rsi.enchanting.restock.no_permission": "§cNo storage network extraction permission; lapis was added to recipe browser favorites",
   "rsi.enchanting.restock.invalid": "§cThe current enchanting table cannot be restocked",
+  "rsi.betterfurnaces.waiting": "Better Furnaces is busy. Clear the input and output slots first.",
   "rsi.ironfurnaces.error.machine_mode_unsupported": "§cThis Iron Furnaces mode does not support automatic crafting",
   "rsi.bd_furnace.waiting": "§eClear the dimensional furnace input, output and ingredient filters. To use auto-eject during an order, turn on automatic return to network.",
   "rsi.bd_furnace.no_fuel": "§eThe dimensional furnace needs fuel. Load fuel or configure its native fuel filter.",

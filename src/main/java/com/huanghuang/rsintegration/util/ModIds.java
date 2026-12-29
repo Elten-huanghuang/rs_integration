@@ -31,6 +31,7 @@ public final class ModIds {
     public static final String MINERS_DELIGHT = "miners_delight";
     public static final String FARMERSRESPITE = "farmersrespite";
     public static final String IRON_FURNACES = "ironfurnaces";
+    public static final String BETTER_FURNACES = "betterfurnacesreforged";
     public static final String DISTANT_WORLDS = "distant_worlds";
     public static final String MAJRUSZS_ACCESSORIES = "majruszsaccessories";
     public static final String BOTANIA = "botania";

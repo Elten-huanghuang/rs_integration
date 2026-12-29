@@ -88,6 +88,7 @@
     "minecraft.accessor.AbstractFurnaceAccessor",
     "minecraft.VanillaFurnaceOutputMixin",
     "ironfurnaces.BlockIronFurnaceTileBaseMixin",
+    "betterfurnaces.SmeltingBlockEntityMixin",
     "ironsspellbooks.SpellConfigManagerMixin",
     "itemcollectors.CollectorBlockEntityMixin",
     "forbidden.ClibanoMainBlockEntityAccessor",

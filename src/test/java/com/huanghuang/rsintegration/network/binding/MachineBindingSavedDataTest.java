@@ -20,6 +20,26 @@ class MachineBindingSavedDataTest {
             new ResourceLocation("minecraft", "overworld");
 
     @Test
+    void switchingFurnaceModeUpdatesEveryMatchingBookButKeepsIdentity() {
+        MachineBindingSavedData data = new MachineBindingSavedData();
+        BlockPos pos = new BlockPos(8, 64, 9);
+        String id = "block.betterfurnacesreforged.iron_furnace";
+        UUID first = UUID.randomUUID(), second = UUID.randomUUID(), stale = UUID.randomUUID();
+        MachineEndpointId endpoint = MachineEndpointId.create();
+        data.put(first, endpoint, entry(pos, "vanilla_furnace||" + id).withCustomName("主炉"));
+        data.put(second, MachineEndpointId.create(), entry(pos, "vanilla_furnace||" + id));
+        data.put(stale, MachineEndpointId.create(), entry(pos, "vanilla_furnace||block.minecraft.furnace"));
+        long revision = data.endpoints(first).get(0).revision();
+        assertTrue(data.updateMachinePrefix(OVERWORLD, pos, id, "vanilla_smoker"));
+        assertFalse(data.updateMachinePrefix(OVERWORLD, pos, id, "vanilla_smoker"));
+        assertTrue(data.endpoints(first).get(0).revision() > revision);
+        assertEquals("主炉", data.bindings(first).get(0).customName());
+        assertEquals(endpoint, data.endpointId(first, OVERWORLD, pos));
+        assertEquals("vanilla_smoker||" + id, data.bindings(second).get(0).blockKey());
+        assertEquals("vanilla_furnace||block.minecraft.furnace", data.bindings(stale).get(0).blockKey());
+    }
+
+    @Test
     void renamePersistsWithoutChangingMachineIdentityAndCanBeReset() {
         MachineBindingSavedData data = new MachineBindingSavedData();
         UUID bookId = UUID.randomUUID();

@@ -108,6 +108,8 @@ import com.huanghuang.rsintegration.mods.goety.magic.GoetySoulBackends;
 import com.huanghuang.rsintegration.mods.goetydelight.GoetyDelightCookingPotSupport;
 import com.huanghuang.rsintegration.mods.historystages.HistoryStagesCompat;
 import com.huanghuang.rsintegration.mods.immortalersdelight.ImmortalersDelightRSModule;
+import com.huanghuang.rsintegration.mods.betterfurnaces.BetterFurnaceBinding;
+import com.huanghuang.rsintegration.mods.betterfurnaces.BetterFurnaceHook;
 import com.huanghuang.rsintegration.mods.ironfurnaces.IronFurnacesBatchDelegate;
 import com.huanghuang.rsintegration.mods.ironfurnaces.IronFurnacesRSModule;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.AlchemistBottleSupport;
@@ -530,6 +532,13 @@ public final class RSIntegrationMod {
         registerVanillaMachine("vanilla_smoker",
                 new String[]{"net.minecraft.world.item.crafting.SmokingRecipe", "cech12.brickfurnace.crafting.BrickSmokingRecipe"},
                 "smoker", cookDel, new String[]{"minecraft:smoking", "brickfurnace:smoking"}, "net.minecraft.world.level.block.SmokerBlock", true);
+        if (loaded(ModIds.BETTER_FURNACES)) {
+            BindingEventHandler.registerTarget(new BindingEventHandler.MachineBindingTarget(
+                    ModIds.BETTER_FURNACES, ModType.byId("vanilla_furnace"), RSIntegrationConfig.ENABLE_VANILLA_MACHINES,
+                    List.of("wily.betterfurnaces.blocks.SmeltingBlock"), "vanilla_furnace", true)
+                    .withModePrefix(be -> be instanceof BetterFurnaceHook hook
+                            ? BetterFurnaceBinding.prefix(hook.getUpdatedType()) : "custom_gui"));
+        }
         if (loaded(ModIds.BEYOND_DIMENSIONS)) {
             registerBdFurnaceBinding("vanilla_furnace", "NetFurnaceBlock");
             registerBdFurnaceBinding("vanilla_blast_furnace", "NetBlastFurnaceBlock");

@@ -160,6 +160,25 @@ public final class MachineBindingSavedData extends SavedData {
         }
     }
 
+    /** 插件切换时按坐标更新所有终端，包括离线玩家的绑定。只更新原方块，保留端点身份和名称。 */
+    public boolean updateMachinePrefix(ResourceLocation dim, BlockPos pos, String descriptionId, String prefix) {
+        LocationKey location = new LocationKey(dim, pos);
+        boolean changed = false;
+        for (UUID bookId : booksByLocation.getOrDefault(location, Set.of())) {
+            BookData book = books.get(bookId);
+            synchronized (book) {
+                Endpoint endpoint = book.endpoints.get(location);
+                BindingStorage.BindingEntry old = endpoint.entry();
+                if (!old.blockKey().endsWith("||" + descriptionId)) continue;
+                String key = BindingStorage.replaceBlockKeyPrefix(old.blockKey(), prefix);
+                if (key.equals(old.blockKey())) continue;
+                changed |= put(bookId, endpoint.endpointId(), new BindingStorage.BindingEntry(
+                        dim, pos, key, old.blockRegKey(), old.displayStack(), old.customName()));
+            }
+        }
+        return changed;
+    }
+
     public boolean remove(UUID bookId, ResourceLocation dim, BlockPos pos) {
         BookData book = books.get(bookId);
         if (book == null) return false;
