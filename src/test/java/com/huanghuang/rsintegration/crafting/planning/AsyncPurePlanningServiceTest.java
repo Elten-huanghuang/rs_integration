@@ -191,6 +191,32 @@ class AsyncPurePlanningServiceTest extends BootstrapTest {
     }
 
     @Test
+    void singleUnitMachinePreviewTracesRawShortageWithoutGrantingExecution() {
+        var raw = new MaterialRef(id("raw"), "");
+        var middle = new MaterialRef(id("middle"), "");
+        var output = new MaterialRef(id("finished"), "");
+        var first = new RecipeNode(id("first"), middle, 1, List.of(
+                new IngredientRef(List.of(raw), 1).withSlotBinding(MachineSlotBinding.SHARED_BUFFER)));
+        var last = new RecipeNode(id("last"), output, 1, List.of(
+                new IngredientRef(List.of(middle), 1).withSlotBinding(MachineSlotBinding.SHARED_BUFFER)));
+        var graph = new ImmutableRecipeGraph(Map.of(middle, List.of(first), output, List.of(last)));
+        var preview = AsyncPurePlanningService.resolveInScope(graph, Map.of(output, 1L), last, 1,
+                20, 1000, 1000, Long.MAX_VALUE, Map.of(), PlanningPreferences.empty());
+        assertEquals(PureRecipePlanner.FailureReason.MISSING_INPUTS, preview.failureReason());
+        assertNull(preview.materialFlow());
+        assertEquals(List.of(first.recipeId(), last.recipeId()), preview.steps().stream()
+                .map(PureRecipePlanner.PlannedStep::recipeId).toList());
+        assertEquals(List.of(raw), preview.missing().get(0).alternatives());
+        assertTrue(preview.previewTrace().inputs().get(0).get(0).shortage());
+        assertNull(preview.previewTrace().roots());
+
+        var multi = AsyncPurePlanningService.resolveInScope(graph, Map.of(), last, 2,
+                20, 1000, 1000, Long.MAX_VALUE, Map.of(), PlanningPreferences.empty());
+        assertFalse(multi.feasible());
+        assertNull(multi.previewTrace());
+    }
+
+    @Test
     void largeSlotBoundTerminalPreservesDiagnosesFlowsAndOrderedRemainders() {
         var input = new MaterialRef(id("ore"), "");
         var output = new MaterialRef(id("bar"), "");

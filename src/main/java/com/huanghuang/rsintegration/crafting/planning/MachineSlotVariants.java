@@ -4,6 +4,7 @@ import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.NbtMatchMode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.ArrayList;
@@ -18,6 +19,13 @@ import java.util.stream.Stream;
 /** 只枚举能成为同一实物堆叠的身份；试选和回退由搜索帧负责。 */
 public final class MachineSlotVariants {
     private MachineSlotVariants() {}
+
+    /** 单次加工只取一个物品，缺料草稿不可能把不同堆叠混入同一机器槽。 */
+    static boolean singleUnitSlot(RecipeNode recipe, long batches) {
+        if (batches != 1 || recipe.inputs().size() != 1 || recipe.hasInputTransitions()) return false;
+        var input = recipe.inputs().get(0);
+        return input.slotBinding() != null && input.count() == 1 && input.patternBoundary() == null;
+    }
 
     static List<MaterialRef> collect(ImmutableRecipeGraph graph, IngredientRef ingredient,
                                      Stream<MaterialRef> stocked, ToLongFunction<MaterialRef> stock,

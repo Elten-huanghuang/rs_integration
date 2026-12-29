@@ -62,7 +62,7 @@ public final class RecursiveFurnaceOrderGameTest {
         setup(test, true);
     }
 
-    @GameTest(template = "infinite_water", timeoutTicks = 360)
+    @GameTest(template = "infinite_water", timeoutTicks = 360, batch = "missing_furnace_preview")
     public static void ordinaryPreviewReportsMissingRawMaterialWithoutGrantingExecution(GameTestHelper test) {
         setup(test, false);
     }
@@ -156,16 +156,30 @@ public final class RecursiveFurnaceOrderGameTest {
                             && !plan.canConfirmExecution() && plan.recipeId().equals(RECIPE.toString())
                             && plan.targetResult().is(Items.SMOOTH_STONE),
                     "必须确认真正缺料，不是预算耗尽：" + plan.outcome() + " " + plan.diagnostics());
-            test.assertTrue(plan.diagnostics().stream().anyMatch(d -> d.code() == IntegrationDiagnosticCode.MISSING_MATERIALS)
+            // 模组可能为圆石注册额外的机器配方，未绑定时诊断须明确指向这份缺料。
+            var raw = ResourceLocation.parse("minecraft:cobblestone");
+            test.assertTrue(plan.diagnostics().stream().anyMatch(d -> d.code() == IntegrationDiagnosticCode.MISSING_MATERIALS
+                            || raw.equals(d.blockedMaterial()) && !d.arguments().get(2).isBlank())
                             && plan.diagnostics().stream().noneMatch(d -> d.code() == IntegrationDiagnosticCode.COMPLEXITY_LIMIT)
+                            && plan.steps().size() == 2 && plan.steps().get(0).output().is(Items.STONE)
+                            && plan.steps().get(1).recipeId().equals(RECIPE)
+                            && plan.materials().values().stream().filter(row -> row.missingCount() > 0).count() == 1
                             && plan.materials().entrySet().stream().anyMatch(entry ->
                             entry.getKey().item() == Items.COBBLESTONE && entry.getValue().missingCount() == 1L),
-                    "必须显示唯一缺少的一块圆石：" + plan.materials() + " " + plan.diagnostics());
+                    "必须显示唯一缺少的一块圆石：" + plan.materials().entrySet().stream()
+                            .map(e -> e.getKey().item() + " " + e.getValue()).toList()
+                            + " " + plan.diagnostics() + " " + plan.steps().stream().map(step -> step.recipeId()).toList());
             var published = CraftPlanningRuntime.publishedPlan(player.getUUID(), PREVIEW_ID);
             test.assertTrue((published == null || !published.plan().canConfirmExecution())
                             && !AsyncCraftManager.getInstance().hasActiveChainFor(player.getUUID())
                             && count(network, Items.GRANITE) == 3 && count(network, Items.COBBLESTONE) == 0
                             && furnace.getItem(0).isEmpty(), "缺料预览不得签发执行资格、扣料或开工");
+            CraftRequestCoordinator.accept(player, request(false, storage), false);
+        }).thenIdle(20).thenExecute(() -> {
+            test.assertTrue(!AsyncCraftManager.getInstance().hasActiveChainFor(player.getUUID())
+                            && count(network, Items.GRANITE) == 3 && count(network, Items.STONE) == 0
+                            && count(network, Items.SMOOTH_STONE) == 0 && furnace.getItem(0).isEmpty(),
+                    "确认缺料预览也不得扣料、开工或交付");
             cleanup.run();
         }).thenSucceed();
     }

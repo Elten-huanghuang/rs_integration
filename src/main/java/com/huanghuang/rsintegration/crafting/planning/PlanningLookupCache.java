@@ -397,8 +397,9 @@ public final class PlanningLookupCache {
         if (CURRENT.get() == null) {
             List<ImmutableRecipeGraph.RecipeNode> selected = new ArrayList<>();
             for (List<ImmutableRecipeGraph.RecipeNode> nodes : graph.recipesByOutput().values()) {
-                budgetCheck.run();
+                if (nodes.isEmpty()) budgetCheck.run();
                 for (ImmutableRecipeGraph.RecipeNode node : nodes) {
+                    budgetCheck.run();
                     if (node.output().itemId().equals(itemId)) selected.add(node);
                 }
             }

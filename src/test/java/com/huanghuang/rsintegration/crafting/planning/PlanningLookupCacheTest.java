@@ -39,6 +39,30 @@ class PlanningLookupCacheTest extends BootstrapTest {
     private static IngredientRef partial(MaterialRef m, long c) { return new IngredientRef(List.of(m), c, NbtMatchMode.PARTIAL); }
     private static RecipeNode rec(String p, MaterialRef out, long c, IngredientRef... ins) { return new RecipeNode(id(p), out, c, List.of(ins)); }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void coldProducerIndexHonorsBudgetInsideOneOutputBucket(boolean manyCoProducts) {
+        var out = mat("single_bucket");
+        var nodes = new ArrayList<RecipeNode>();
+        var extras = new LinkedHashMap<MaterialRef, Long>();
+        for (int i = 0; i < 64; i++) {
+            if (manyCoProducts) extras.put(mat("side_" + i), 1L);
+            else nodes.add(rec("free_" + i, out, 1));
+        }
+        if (manyCoProducts) nodes.add(rec("many_outputs", out, 1).withAdditionalGuaranteedOutputs(extras));
+        var graph = new ImmutableRecipeGraph(Map.of(out, nodes));
+        var work = new AtomicInteger();
+        Runnable limit = () -> {
+            if (work.incrementAndGet() > 8) throw new CancellationException();
+        };
+        if (!manyCoProducts) {
+            assertThrows(CancellationException.class, () -> PlanningLookupCache.producers(graph, out.itemId(), limit));
+            work.set(0);
+        }
+        assertThrows(CancellationException.class, () -> PlanningLookupCache.producerIndex(graph, limit));
+        assertEquals(nodes, PlanningLookupCache.producerIndex(graph).producers(out.itemId()));
+    }
+
     @Test void compilerSuffixesVisitUnrelatedInventoryOnlyDuringRequestIndexConstruction() {
         MaterialRef raw = mat(TOOL, "{v:1}"); Map<MaterialRef, List<RecipeNode>> recs = new LinkedHashMap<>(); List<IngredientRef> roots = new ArrayList<>();
         for (int i = 0; i < 128; i++) { MaterialRef o = mat("suffix_" + i); recs.put(o, List.of(rec("suffix_recipe_" + i, o, 1, partial(raw, 1)))); roots.add(ing(o, 1)); }

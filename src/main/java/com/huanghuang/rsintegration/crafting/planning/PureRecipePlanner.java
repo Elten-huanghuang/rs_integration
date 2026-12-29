@@ -1543,7 +1543,7 @@ public final class PureRecipePlanner {
                     // 此时已计费本搜索状态；不同根、扩展报价或真实样板仍由原搜索处理。
                     if (!patternAware && sourceBudget == null && roots.size() == 1 && demand.consumer() < 0
                             && pending == initialTasks && ingredient.alternatives().size() >= REACHABILITY_PRECHECK_MIN_CANDIDATES
-                            && StockViews.estimatedSize(initialStock) <= 512) {
+                            && StockViews.estimatedSize(initialStock) <= StockViews.SMALL_STOCK_LIMIT) {
                         var missing = PureSupplyProof.findUnitCountShortage(graph, initialStock, ingredient,
                                 Math.min(maxSearchStates, limits.diagnosticMaxOperations()), Search.this::checkBudget);
                         if (missing != null) {
@@ -4000,9 +4000,9 @@ public final class PureRecipePlanner {
             for (PartialChoice choice : choices) {
                 if (visiting.contains(choice.output())) continue;
                 RecipeNode recipe = choice.recipe();
-                if (recipe.inputs().stream().anyMatch(input -> input.slotBinding() != null)) continue;
                 long batches = Search.batchesFor(remaining, recipe.outputCount());
                 if (batches <= 0L) continue;
+                if (recipe.hasSlotBindings() && !MachineSlotVariants.singleUnitSlot(recipe, batches)) continue;
                 if (ingredient.alternatives().size() > 1
                         && isNonProductiveFamilyRecipe(
                         recipe, ingredient.alternatives(), batches)) continue;
