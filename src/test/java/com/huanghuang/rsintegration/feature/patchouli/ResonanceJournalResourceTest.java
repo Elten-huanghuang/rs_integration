@@ -363,6 +363,7 @@ class ResonanceJournalResourceTest {
         // 校验 PatchouliFlagSync 同步的每一个本模组动态标志均在手札中被真实引用，防止死标志漂移。
         for (String flag : List.of(
                 ResonanceJournalIds.FLAG_UNIFIED_DISK,
+                ResonanceJournalIds.FLAG_NATIVE_PATTERN,
                 ResonanceJournalIds.FLAG_GOETY_CAULDRON,
                 ResonanceJournalIds.FLAG_BINDING,
                 ResonanceJournalIds.FLAG_AUTO_EAT,
@@ -541,24 +542,48 @@ class ResonanceJournalResourceTest {
                 }
             }
 
-            // 显式穷举 RS 与超越维度 4 种安装组合：搭建存储网络条目在任意组合下均保持偶数页且不为空。
+            // 穷举后端安装与归墟盘开关：可见页数保持偶数，且只有启用时推荐归墟盘。
             JsonObject setup = readJson(entryDir.resolve("getting_started/storage_network_setup.json"));
             JsonArray setupPages = setup.getAsJsonArray("pages");
+            // 同一 RS 3D 示意与升级页按正/反条件成对，原始页数也是偶数；
+            // 两个示意除 flag 外必须完全相同，不允许为了布局增加另一份事实。
+            var diagrams = new ArrayList<JsonObject>();
+            for (JsonElement el : setupPages) {
+                JsonObject page = el.getAsJsonObject();
+                if ("patchouli:multiblock".equals(page.get("type").getAsString())) {
+                    JsonObject diagram = page.deepCopy();
+                    diagram.remove("flag");
+                    diagrams.add(diagram);
+                }
+            }
+            assertEquals(2, diagrams.size());
+            assertEquals(diagrams.get(0), diagrams.get(1));
             for (boolean hasRs : new boolean[]{false, true}) {
                 for (boolean hasBd : new boolean[]{false, true}) {
-                    Map<String, Boolean> env = Map.of(
-                            "mod:refinedstorage", hasRs,
-                            "mod:beyonddimensions", hasBd);
-                    int visible = 0;
-                    for (JsonElement el : setupPages) {
-                        JsonObject p = el.getAsJsonObject();
-                        if (!p.has("flag") || evaluateFlag(p.get("flag").getAsString(), env)) {
-                            visible++;
+                    for (boolean diskEnabled : new boolean[]{false, true}) {
+                        Map<String, Boolean> env = Map.of(
+                                "mod:refinedstorage", hasRs,
+                                "mod:beyonddimensions", hasBd,
+                                ResonanceJournalIds.FLAG_UNIFIED_DISK, hasRs && diskEnabled);
+                        int visible = 0;
+                        int diskRecommendations = 0;
+                        int visibleDiagrams = 0;
+                        for (JsonElement el : setupPages) {
+                            JsonObject page = el.getAsJsonObject();
+                            if (!page.has("flag") || evaluateFlag(page.get("flag").getAsString(), env)) {
+                                visible++;
+                                if ("patchouli:multiblock".equals(page.get("type").getAsString())) visibleDiagrams++;
+                                if (page.has("text") && page.get("text").getAsString()
+                                        .contains("$(l:resonance_artifacts/unified_storage_disk)")) {
+                                    diskRecommendations++;
+                                }
+                            }
                         }
+                        assertTrue(visible >= 2 && visible % 2 == 0,
+                                "storage_network_setup 可见页数应为非零偶数，实际=" + visible);
+                        assertEquals(hasRs ? 1 : 0, visibleDiagrams);
+                        assertEquals(hasRs && diskEnabled ? 1 : 0, diskRecommendations);
                     }
-                    assertTrue(visible >= 2 && visible % 2 == 0,
-                            "storage_network_setup 在 RS=" + hasRs + ", BD=" + hasBd
-                                    + " 下可见页数应为非零偶数，实际=" + visible);
                 }
             }
         }

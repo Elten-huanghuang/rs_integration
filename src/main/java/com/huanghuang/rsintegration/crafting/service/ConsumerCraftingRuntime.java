@@ -2024,13 +2024,6 @@ public final class ConsumerCraftingRuntime {
                 batch.batchRequestId(), entries));
     }
 
-    private static long deadlineAfterMillis(long millis) {
-        long now = System.nanoTime();
-        long budget = Math.max(1L, millis) * 1_000_000L;
-        long deadline = now + budget;
-        return deadline < now ? Long.MAX_VALUE : deadline;
-    }
-
     private Journal ensureJournal(ServerPlayer player) {
         MinecraftServer server = player.server;
         Journal journal = journals.computeIfAbsent(

@@ -1,17 +1,22 @@
 package com.huanghuang.rsintegration.storage.rs;
 
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.feature.pattern.guard.PatternNativeAdmission;
 import com.huanghuang.rsintegration.feature.pattern.model.NativePatternPreview;
 import com.huanghuang.rsintegration.feature.pattern.model.NativePatternPreview.Row;
 import com.huanghuang.rsintegration.feature.pattern.model.NativePatternPreview.Status;
 import com.huanghuang.rsintegration.mixin.refinedstorage.accessor.PatternTaskAccessor;
 import com.huanghuang.rsintegration.storage.disk.core.FrozenKey;
+import com.huanghuang.rsintegration.storage.disk.rs.IndexedStackList;
+import com.huanghuang.rsintegration.storage.disk.rs.UnifiedBoundDisk;
 import com.refinedmods.refinedstorage.api.autocrafting.ICraftingPattern;
 import com.refinedmods.refinedstorage.api.autocrafting.preview.ICraftingPreviewElement;
 import com.refinedmods.refinedstorage.api.autocrafting.task.ICraftingTask;
 import com.refinedmods.refinedstorage.api.autocrafting.task.ICalculationResult;
 import com.refinedmods.refinedstorage.api.autocrafting.task.CalculationResultType;
 import com.refinedmods.refinedstorage.api.network.INetwork;
+import com.refinedmods.refinedstorage.api.storage.AccessType;
+import com.refinedmods.refinedstorage.api.storage.IStorage;
 import com.refinedmods.refinedstorage.api.util.IComparer;
 import com.refinedmods.refinedstorage.api.util.Action;
 import com.refinedmods.refinedstorage.apiimpl.API;
@@ -32,6 +37,8 @@ import net.minecraftforge.registries.ForgeRegistries;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -51,21 +58,25 @@ final class NativePatternPreviewReader {
     private NativePatternPreviewReader() {}
 
     record Prepared(@Nullable ICraftingTask task, NativePatternPreview preview) {}
-    private record Evidence(Map<FrozenKey, Long> external, String fingerprint) {}
+    private record Evidence(Map<FrozenKey, Long> external, NativePatternQuantityProof.Evidence quantity) {}
 
     static NativePatternPreview calculate(INetwork network, ItemStack target, long amount) {
-        return calculate(network, target, amount, null);
+        return calculate(network, target, amount, false);
+    }
+
+    static NativePatternPreview calculate(INetwork network, ItemStack target, long amount, boolean captureRoutes) {
+        return calculate(network, target, amount, captureRoutes, null);
     }
 
     /** 确认时只在本原生层重新创建已证 task；未核准的对象不得进入持有态。 */
     static Prepared prepare(INetwork network, ItemStack target, long amount) {
         ICraftingTask[] task = new ICraftingTask[1];
-        NativePatternPreview preview = calculate(network, target, amount, accepted -> task[0] = accepted);
+        NativePatternPreview preview = calculate(network, target, amount, false, accepted -> task[0] = accepted);
         return new Prepared(task[0], preview);
     }
 
     private static NativePatternPreview calculate(INetwork network, ItemStack target, long amount,
-                                                   @Nullable Consumer<ICraftingTask> prepared) {
+                                                   boolean captureRoutes, @Nullable Consumer<ICraftingTask> prepared) {
         long started = System.nanoTime();
         try {
             if (amount <= 0 || amount > Integer.MAX_VALUE) return failed(Status.UNSAFE_QUANTITY, started);
@@ -122,11 +133,12 @@ final class NativePatternPreviewReader {
                 }
             }
             Evidence evidence = status == Status.OK
-                    ? initialMaterials(result.getTask(), selected, target, (int) amount) : null;
-            if (evidence != null && !evidence.fingerprint().isEmpty() && prepared != null) prepared.accept(result.getTask());
+                    ? initialMaterials(result.getTask(), selected, target, (int) amount, captureRoutes) : null;
+            if (evidence != null && !evidence.quantity().fingerprint().isEmpty() && prepared != null) prepared.accept(result.getTask());
             return new NativePatternPreview(status, rows, totalRows - rows.size(),
                     evidence == null ? Map.of() : evidence.external(), evidence != null, System.nanoTime() - started,
-                    evidence == null ? "" : evidence.fingerprint());
+                    evidence == null ? "" : evidence.quantity().fingerprint(),
+                    evidence == null ? null : evidence.quantity().routes());
         } catch (ArithmeticException overflow) {
             return failed(Status.UNSAFE_QUANTITY, started);
         } catch (RuntimeException | LinkageError failure) {
@@ -216,7 +228,7 @@ final class NativePatternPreviewReader {
     /** 由实际 task.start 使用的两张原始表冻结 material；不能使用会丢空 Tag 的 task NBT 或预览行。 */
     @Nullable
     private static Evidence initialMaterials(@Nullable ICraftingTask task,
-                                                  ICraftingPattern selected, ItemStack target, int amount) {
+                                                  ICraftingPattern selected, ItemStack target, int amount, boolean captureRoutes) {
         if (task == null || task.getClass() != CraftingTask.class || !(task instanceof PatternTaskAccessor access)
                 || task.getPattern() != selected || task.getQuantity() != amount || task.getRequested() == null) {
             return null;
@@ -245,8 +257,8 @@ final class NativePatternPreviewReader {
                 bytes = Math.addExact(bytes, key.payloadBytes());
                 if (bytes > MAX_EXTERNAL_BYTES || !add(external, key, raw.getAmount())) return null;
             }
-            String fingerprint = NativePatternQuantityProof.fingerprint(access, target, amount, external);
-            return fingerprint == null ? null : new Evidence(Map.copyOf(external), fingerprint);
+            var proof = NativePatternQuantityProof.prove(access, target, amount, external, captureRoutes);
+            return proof == null ? null : new Evidence(Map.copyOf(external), proof);
         } catch (RuntimeException | LinkageError unsupported) {
             return null;
         }
@@ -292,8 +304,17 @@ final class NativePatternPreviewReader {
                     ItemStack template = key.itemStack(1);
                     if (!capFree(template)) return null;
                     ItemStack found = items.get(template, IComparer.COMPARE_NBT);
-                    if (found != null && !found.isEmpty() && !sameItem(template, found)) return null;
-                    result.put(key, found == null || found.isEmpty() ? 0L : (long) found.getCount());
+                    if (items instanceof IndexedStackList<?> && template.getTag() != null && template.getTag().isEmpty()
+                            && found != null && !found.isEmpty()) {
+                        // 原有IndexedStackList故意归一化空tag，不能把其可见行当原始身份。
+                        // 仅在该实际别名涉及原生证明时，点查已证来源的原始空tag余额。
+                        Long rawAmount = readRawEmptyTag(network, itemCache.getStorages(), template);
+                        if (rawAmount == null) return null;
+                        result.put(key, rawAmount);
+                    } else {
+                        if (found != null && !found.isEmpty() && !sameItem(template, found)) return null;
+                        result.put(key, found == null || found.isEmpty() ? 0L : (long) found.getCount());
+                    }
                 } else {
                     FluidStack template = key.fluidStack(1);
                     if (template.isEmpty()) return null;
@@ -307,6 +328,31 @@ final class NativePatternPreviewReader {
         } catch (RuntimeException | LinkageError failure) {
             return null;
         }
+    }
+
+    @Nullable private static Long readRawEmptyTag(INetwork network, Iterable<? extends IStorage<ItemStack>> storages,
+                                                   ItemStack template) {
+        var seen = Collections.newSetFromMap(new IdentityHashMap<IStorage<?>, Boolean>());
+        long amount = 0;
+        for (IStorage<ItemStack> storage : storages) {
+            IStorage<?> parent = NativePatternExtractionFence.physicalSource(network, storage, ItemStack.EMPTY);
+            if (parent == null) return null; // 未证源不能被说成不存在原始空tag。
+            if (storage.getAccessType() == AccessType.INSERT || !seen.add(parent)) continue;
+            long found;
+            if (parent instanceof UnifiedBoundDisk<?> unified) found = unified.patternRawEmptyTagAmount(template);
+            else {
+                ItemStack actual = storage.extract(template, Integer.MAX_VALUE, IComparer.COMPARE_NBT, Action.SIMULATE);
+                if (actual == null || !actual.isEmpty() && !sameItem(template, actual)) return null;
+                found = actual.getCount();
+            }
+            amount = Math.min(Integer.MAX_VALUE, amount + Math.min(found, Integer.MAX_VALUE));
+        }
+        return amount;
+    }
+
+    @Nullable private static Map<FrozenKey, Long> simulationFailure(String reason) {
+        RsiCore.LOGGER.warn("[RSI-Pattern] 联合取料模拟未获证明: {}", reason);
+        return null;
     }
 
     /** 对联合去重后的实际需求仅模拟一次，禁止重复分片或改写任意物料。 */
@@ -323,7 +369,7 @@ final class NativePatternPreviewReader {
         var fluids = fluidCache == null ? null : fluidCache.getList();
         if (items == null || fluids == null) return null;
         try (var fence = NativePatternExtractionFence.open(network, Action.SIMULATE)) {
-            if (fence == null) return null;
+            if (fence == null) return simulationFailure("当前原生网络、版本、比较器或真实来源钩子未获证明");
             Map<FrozenKey, Long> result = new LinkedHashMap<>();
             for (var entry : required.entrySet()) {
                 FrozenKey key = entry.getKey();
@@ -336,30 +382,39 @@ final class NativePatternPreviewReader {
                 int requested = (int) amount;
                 if (key.kind() == FrozenKey.Kind.ITEM) {
                     ItemStack template = key.itemStack(1);
-                    if (!capFree(template) || !fence.expect(template, requested)) return null;
+                    if (!capFree(template) || !fence.expect(template, requested)) return simulationFailure("物品请求身份非法");
                     ItemStack found = network.extractItem(template, requested, Action.SIMULATE);
-                    if (found == null || !fence.simulated(template, found.getCount())) return null;
+                    if (found == null || !fence.simulated(template, found.getCount())) {
+                        return simulationFailure(fence.failureSummary());
+                    }
                     if (found.isEmpty()) result.put(key, 0L);
                     else {
-                        if (!sameItem(template, found) || found.getCount() > requested) return null;
+                        if (!sameItem(template, found) || found.getCount() > requested) {
+                            return simulationFailure("物品聚合回执身份或数量非法");
+                        }
                         result.put(key, (long) found.getCount());
                     }
                 } else {
                     FluidStack template = key.fluidStack(1);
-                    if (template.isEmpty() || !fence.expect(template, requested)) return null;
+                    if (template.isEmpty() || !fence.expect(template, requested)) return simulationFailure("流体请求身份非法");
                     FluidStack found = network.extractFluid(template, requested, Action.SIMULATE);
-                    if (found == null || !fence.simulated(template, found.getAmount())) return null;
+                    if (found == null || !fence.simulated(template, found.getAmount())) {
+                        return simulationFailure(fence.failureSummary());
+                    }
                     if (found.isEmpty()) result.put(key, 0L);
                     else {
-                        if (!sameFluid(template, found) || found.getAmount() > requested) return null;
+                        if (!sameFluid(template, found) || found.getAmount() > requested) {
+                            return simulationFailure("流体聚合回执身份或数量非法");
+                        }
                         result.put(key, (long) found.getAmount());
                     }
                 }
             }
             return network.getItemStorageCache() == itemCache && network.getFluidStorageCache() == fluidCache
-                    && itemCache.getList() == items && fluidCache.getList() == fluids ? Map.copyOf(result) : null;
+                    && itemCache.getList() == items && fluidCache.getList() == fluids ? Map.copyOf(result)
+                    : simulationFailure("模拟期间原生库存视图发生变化");
         } catch (RuntimeException | LinkageError failure) {
-            return null;
+            return simulationFailure("原生模拟异常: " + failure.getClass().getSimpleName());
         }
     }
 

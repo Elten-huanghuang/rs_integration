@@ -3,10 +3,12 @@ package com.huanghuang.rsintegration.feature.goety.integration;
 import com.huanghuang.rsintegration.api.storage.*;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftStorageEndpoints;
-import com.huanghuang.rsintegration.crafting.model.StackKey;
+import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
 import com.huanghuang.rsintegration.feature.goety.brewing.CauldronCraft;
 import com.huanghuang.rsintegration.storage.StorageBackendId;
 import com.huanghuang.rsintegration.storage.StorageReference;
+import com.huanghuang.rsintegration.storage.StoredItem;
+import com.huanghuang.rsintegration.storage.service.StorageRestockSupport;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -46,19 +48,28 @@ public final class RsiStorageLink {
     }
     public static List<ItemStack> select(ServerPlayer player, StorageLink link, List<Ingredient> inputs) {
         if (inputs.isEmpty()) return List.of();
-        Map<StackKey, Long> stock = new LinkedHashMap<>();
+        List<CauldronCraft.Stock> stock = new ArrayList<>();
         for (var stack : player.getInventory().items) {
-            if (!stack.isEmpty()) stock.merge(StackKey.of(stack, true), (long) stack.getCount(), Long::sum);
+            if (!stack.isEmpty()) stock.add(new CauldronCraft.Stock(stack.copyWithCount(1), stack.getCount()));
         }
-        if (link != null) {
-            var wanted = new HashSet<Item>();
-            for (var input : inputs) for (var option : input.getItems()) {
-                wanted.add(option.getItem());
-                stock.putIfAbsent(StackKey.of(option, true), 0L);
+        var local = CauldronCraft.allocate(inputs, stock);
+        if (!local.isEmpty()) return local;
+        var endpoint = endpoint(player, link);
+        if (!StorageRestockSupport.canExtract(endpoint, player)) return List.of();
+        // 清单仅代表可筛选的物品类型，而非可消耗的精确标签。未知自定义条件才读取全量候选。
+        var wanted = IngredientMatcher.itemTypesForAll(inputs);
+        var snapshot = endpoint.snapshot(player, wanted).snapshot().orElse(null);
+        if (snapshot == null) return List.of();
+        if (wanted == null) {
+            for (StoredItem stored : snapshot.items()) {
+                stock.add(new CauldronCraft.Stock(stored.stack(), stored.amount()));
             }
-            var snapshot = RsiStorageLink.snapshot(player, link, wanted);
-            stock.replaceAll((key, count) -> wanted.contains(key.item())
-                    ? count + RsiStorageLink.countSnapshot(link, snapshot, key.toStack()) : count);
+        } else {
+            for (Item item : wanted.stream().sorted(Comparator.comparingInt(Item::getId)).toList()) {
+                for (StoredItem stored : snapshot.itemsOfType(item)) {
+                    stock.add(new CauldronCraft.Stock(stored.stack(), stored.amount()));
+                }
+            }
         }
         return CauldronCraft.allocate(inputs, stock);
     }

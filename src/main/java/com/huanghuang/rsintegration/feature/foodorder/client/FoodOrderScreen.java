@@ -115,13 +115,20 @@ public final class FoodOrderScreen extends Screen {
         bookmarkButton = addRenderableWidget(new FoodOrderBookmarkButton(detailRect.right() - bw + 4, detailRect.bottom() - 34,
                 bw, 16, b -> toggleFavorite()));
 
-        NetworkHandler.CHANNEL.sendToServer(new FoodOrderRequestListPacket());
+        requestList();
         rebuild(false);
+    }
+
+    /** 只有本界面仍实际打开时才订阅，后台结果不能重新打开订阅。 */
+    void requestList() {
+        if (minecraft != null && minecraft.screen == this && minecraft.getConnection() != null) {
+            NetworkHandler.CHANNEL.sendToServer(new FoodOrderRequestListPacket());
+        }
     }
 
     private void requestRefresh() {
         loading = true; receivedAt = System.currentTimeMillis();
-        NetworkHandler.CHANNEL.sendToServer(new FoodOrderRequestListPacket());
+        requestList();
     }
 
     public void setData(FoodOrderListPacket packet) {
@@ -427,6 +434,14 @@ public final class FoodOrderScreen extends Screen {
         if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) { orderSelected(); return true; }
         if (key == GLFW.GLFW_KEY_R && Screen.hasControlDown()) { requestRefresh(); return true; }
         return super.keyPressed(key, scan, mods);
+    }
+
+    @Override
+    public void removed() {
+        super.removed();
+        if (minecraft != null && minecraft.getConnection() != null) {
+            NetworkHandler.CHANNEL.sendToServer(new FoodOrderRequestListPacket(false));
+        }
     }
 
     @Override public boolean isPauseScreen() { return false; }

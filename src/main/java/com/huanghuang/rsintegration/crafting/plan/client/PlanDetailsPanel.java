@@ -21,6 +21,7 @@ import com.huanghuang.rsintegration.crafting.plan.PlanOutcome;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.PlanStep;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
+import com.huanghuang.rsintegration.crafting.tree.PlanMachineLabels;
 import com.huanghuang.rsintegration.crafting.tree.PlanTreeNode;
 import com.huanghuang.rsintegration.crafting.tree.RecipePreviewRenderer;
 import com.huanghuang.rsintegration.crafting.ui.PlanFlatEditBox;
@@ -501,7 +502,7 @@ public final class PlanDetailsPanel {
             for (Component h : cur.hints) { String v = cleanMessage(h); if (!v.isEmpty()) attached.add(v); }
             if (cur.parallelPlan != null && ("rsi.plan.parallel.limit.fuel".equals(cur.parallelPlan.limitedBy())
                     || "rsi.plan.parallel.limit.infer".equals(cur.parallelPlan.limitedBy()))) {
-                String v = PlanRenderEngine.formatParallelLimit(cur.parallelPlan.limitedBy());
+                String v = PlanMachineLabels.formatParallelLimit(cur.parallelPlan.limitedBy());
                 if (!v.isEmpty() && seen.add(nk + "|" + v)) {
                     attached.add(v); conds.add(new ConditionRow(name, v, Severity.WARNING, Color.WARNING, cur));
                 }
@@ -986,7 +987,7 @@ public final class PlanDetailsPanel {
                 List<Component> tip = new ArrayList<>();
                 tip.add(cell.stack().getHoverName());
                 tip.add(Component.translatable(plan.outcome().incomplete() ? "rsi.plan.workspace.tt_draft_gap" : "rsi.plan.workspace.tt_missing",
-                        plainQty(cell.stack(), cell.missing()), PlanRenderEngine.formatCompact(cell.available())));
+                        plainQty(cell.stack(), cell.missing()), PlanMachineLabels.formatCompact(cell.available())));
                 if (mark != null) tip.add(Component.translatable("rsi.plan.workspace.tt_bookmark").withStyle(ChatFormatting.GRAY));
                 hitLayer.addClippedTip(x, ry, w, rowH, top, bottom, tip);
             }
@@ -1140,7 +1141,7 @@ public final class PlanDetailsPanel {
                 drawBtn(g, inspector("total_recipe"), ix + half + 2, cy, iw - half - 2, 16, totalView, true, mx, my, () -> totalView = true, null, ct, cb);
                 cy += 20;
                 String ml = resolveWorkstationName(node.step);
-                String title = totalView ? inspector("batch_count", PlanRenderEngine.formatCompact(node.step.batches()))
+                String title = totalView ? inspector("batch_count", PlanMachineLabels.formatCompact(node.step.batches()))
                         : text("current_recipe").getString();
                 chrome.label(g, title, ix, cy, iw / 2, Color.MUTED);
                 chrome.label(g, ml, ix + iw - Math.min(iw / 2, font.width(ml)), cy, iw / 2, node.prerequisiteBlocked ? Color.ERROR : Color.ACCENT);
@@ -1433,7 +1434,7 @@ public final class PlanDetailsPanel {
             if (pp.durabilityItems() > 0) parts.add(text("parallel_tool", pp.durabilityItems()).getString());
             if (!parts.isEmpty()) notes.add(new ConditionRow("", String.join(" · ", parts), Severity.INFO, Color.ACCENT, t));
             if (pp.limitedBy() != null && !pp.limitedBy().isBlank()) {
-                String lt = PlanRenderEngine.formatParallelLimit(pp.limitedBy());
+                String lt = PlanMachineLabels.formatParallelLimit(pp.limitedBy());
                 if (!lt.isEmpty()) {
                     boolean warn = !"rsi.plan.parallel.limit.single_machine".equals(pp.limitedBy());
                     notes.add(new ConditionRow("", lt, warn ? Severity.WARNING : Severity.INFO, warn ? Color.WARNING : Color.MUTED, t));
@@ -1696,7 +1697,7 @@ public final class PlanDetailsPanel {
     }
 
     private void drawSlotOverlay(GuiGraphics g, long quantity, int rightX, int y) {
-        String text = PlanRenderEngine.formatCompact(quantity);
+        String text = PlanMachineLabels.formatCompact(quantity);
         int width = Math.max(1, font.width(text));
         float scale = Math.min(1f, 18f / width);
         g.pose().pushPose();
@@ -1711,18 +1712,18 @@ public final class PlanDetailsPanel {
     private String resolveWorkstationName(PlanStep step) {
         if (step == null) return "";
         if (step.modType() != null) {
-            String bound = PlanRenderEngine.findBoundMachineLabel(step.modType().id(), step.recipeId());
+            String bound = PlanMachineLabels.findBoundMachineLabel(step.modType().id(), step.recipeId());
             if (bound != null && !bound.isBlank()) return bound;
         }
         if (recipePreview != null) {
             var st = recipePreview.workstationName(step.recipeId());
             if (st.isPresent() && !st.get().getString().isBlank()) return st.get().getString();
         }
-        return step.modType() != null ? PlanRenderEngine.formatMachineLabel(step) : Component.translatable("rsi.plan.workspace.recursive_crafting").getString();
+        return step.modType() != null ? PlanMachineLabels.formatMachineLabel(step) : Component.translatable("rsi.plan.workspace.recursive_crafting").getString();
     }
 
     private static String plainQty(ItemStack stack, long amount) {
-        String n = PlanRenderEngine.formatCompact(amount);
+        String n = PlanMachineLabels.formatCompact(amount);
         return FluidTokenItem.isToken(stack) ? n + " mB" : n;
     }
     private static String inspector(String key, Object... args) { return Component.translatable("rsi.plan.inspector." + key, args).getString(); }

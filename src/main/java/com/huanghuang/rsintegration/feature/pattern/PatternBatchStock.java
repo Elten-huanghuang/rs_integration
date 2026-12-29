@@ -217,6 +217,7 @@ public final class PatternBatchStock {
                 || initial.stamp().player() == null || initial.stamp().version() <= 0L || previews.isEmpty()) {
             return unknown();
         }
+        if (!initial.sources().storageNetwork()) return unknown(Detail.NETWORK_SOURCE_DISABLED);
         Map<FrozenKey, Long> required = new LinkedHashMap<>();
         try {
             for (var preview : previews) {
@@ -228,17 +229,11 @@ public final class PatternBatchStock {
                     required.merge(entry.getKey(), entry.getValue(), Math::addExact);
                 }
             }
-            if (!initial.sources().storageNetwork() && !required.isEmpty()) {
-                return unknown(Detail.NETWORK_SOURCE_DISABLED);
-            }
-
             Set<FrozenKey> query = new LinkedHashSet<>(required.keySet());
-            if (initial.sources().storageNetwork()) {
-                initial.lines().forEach((key, line) -> {
-                    query.add(key);
-                    if (line.emptyTagAlias() != null) query.add(line.emptyTagAlias());
-                });
-            }
+            initial.lines().forEach((key, line) -> {
+                query.add(key);
+                if (line.emptyTagAlias() != null) query.add(line.emptyTagAlias());
+            });
             Map<FrozenKey, Long> stock = query.isEmpty() ? Map.of() : stocks.read(Set.copyOf(query));
             if (!completeNonnegative(query, stock)) return unknown(Detail.STOCK_UNAVAILABLE);
 
@@ -248,17 +243,17 @@ public final class PatternBatchStock {
             for (var entry : initial.lines().entrySet()) {
                 var line = entry.getValue();
                 long available = stock.getOrDefault(entry.getKey(), 0L);
-                if (initial.sources().storageNetwork() && line.emptyTagAlias() != null
+                if (line.emptyTagAlias() != null
                         && stock.getOrDefault(line.emptyTagAlias(), 0L) > 0L) {
                     // StackKey 会把原生 null/空 Tag 合并。存在别名库存时来源不可精确复核。
                     return unknown(Detail.AMBIGUOUS_RAW_TAG);
                 }
-                if (initial.sources().storageNetwork() && line.amount() > Integer.MAX_VALUE
+                if (line.amount() > Integer.MAX_VALUE
                         && available >= Integer.MAX_VALUE) {
                     // 原生可见缓存 int 饱和不能证明网络优先实际应负责多少份额。
                     return unknown(Detail.AMOUNT_LIMIT);
                 }
-                long network = initial.sources().storageNetwork() ? Math.min(line.amount(), available) : 0L;
+                long network = Math.min(line.amount(), available);
                 if (network > 0L) {
                     sameNetwork.put(entry.getKey(), network);
                     required.merge(entry.getKey(), network, Math::addExact);

@@ -6,6 +6,11 @@ import com.google.gson.JsonParser;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import org.junit.jupiter.api.Test;
+import net.minecraftforge.fml.loading.FMLLoader;
+import net.minecraftforge.fml.loading.LoadingModList;
+import net.minecraftforge.fml.loading.moddiscovery.ModFileInfo;
+import net.minecraftforge.forgespi.language.IModInfo;
+import org.apache.maven.artifact.versioning.DefaultArtifactVersion;
 
 import java.net.URL;
 import java.net.URLClassLoader;
@@ -22,9 +27,35 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.when;
 
 /** 校验 JEI 输入 API 探测能区分旧版和 15.74+。 */
 class RSIntegrationMixinPluginTest {
+
+    @Test
+    void gridSortChoosesTheVerifiedLegacyInjectionOnlyForActualRs1123() {
+        var loading = mock(LoadingModList.class);
+        var file = mock(ModFileInfo.class);
+        var mod = mock(IModInfo.class);
+        when(loading.getModFileById("refinedstorage")).thenReturn(file);
+        when(file.getMods()).thenReturn(List.of(mod));
+        when(mod.getModId()).thenReturn("refinedstorage");
+        var plugin = new RSIntegrationMixinPlugin();
+        String target = "com.refinedmods.refinedstorage.screen.grid.view.GridViewImpl";
+        String base = "com.huanghuang.rsintegration.mixin.refinedstorage.";
+        try (var loader = mockStatic(FMLLoader.class)) {
+            loader.when(FMLLoader::getLoadingModList).thenReturn(loading);
+            for (String version : List.of("1.12.3", "1.12.4", "1.12.5")) {
+                when(mod.getVersion()).thenReturn(new DefaultArtifactVersion(version));
+                boolean legacy = "1.12.3".equals(version);
+                assertEquals(legacy, plugin.shouldApplyMixin(target, base + "GridViewImplLegacySortMixin"));
+                assertEquals(!legacy, plugin.shouldApplyMixin(target, base + "GridViewImplForceSortMixin"));
+                assertTrue(plugin.shouldApplyMixin(target, base + "GridViewImplSearchMixin"));
+            }
+        }
+    }
 
     @Test
     void skipsPersonalityHooksWithoutCompatibleTargets() {

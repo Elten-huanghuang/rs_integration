@@ -135,6 +135,32 @@ class MachinePacketCodecTest extends BootstrapTest {
     }
 
     @Test
+    void priorityDeltaHasOnlyOneKeyAndCanClearPriority() {
+        var machine = key(11);
+        for (int amount : new int[]{-99, 0, 13, 99}) {
+            var packet = MachineFavoritesSyncPacket.priorityUpdate(machine, amount);
+            FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
+            try {
+                MachineFavoritesSyncPacket.encode(packet, buffer);
+                var full = new MachineFavoritesSyncPacket(List.of(key(1), key(2)),
+                        List.of(key(3), key(4)), Map.of(machine, 13, key(5), 8));
+                FriendlyByteBuf fullBuffer = new FriendlyByteBuf(Unpooled.buffer());
+                try {
+                    MachineFavoritesSyncPacket.encode(full, fullBuffer);
+                    assertTrue(buffer.readableBytes() < fullBuffer.readableBytes());
+                    assertEquals(full, MachineFavoritesSyncPacket.decode(fullBuffer));
+                } finally {
+                    fullBuffer.release();
+                }
+                assertEquals(packet, MachineFavoritesSyncPacket.decode(buffer));
+                assertEquals(0, buffer.readableBytes());
+            } finally {
+                buffer.release();
+            }
+        }
+    }
+
+    @Test
     void roundTripsBoxSelectionKeysAndDesiredState() {
         ResourceLocation overworld = new ResourceLocation("minecraft", "overworld");
         MachineFavoriteKey first = new MachineFavoriteKey(

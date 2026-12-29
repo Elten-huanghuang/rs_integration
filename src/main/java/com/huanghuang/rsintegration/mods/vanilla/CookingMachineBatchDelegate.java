@@ -71,11 +71,9 @@ public final class CookingMachineBatchDelegate extends AbstractBatchDelegate {
         if (!level.hasChunkAt(pos)) return null;
         BlockEntity be = level.getBlockEntity(pos);
         if (be instanceof BetterFurnaceHook) {
-            return new BetterFurnaceBatchDelegate((candidates, type) -> {
-                var choice = VanillaFurnaceFuelPolicy.select(candidates,
-                        RSIntegrationConfig.VANILLA_FURNACE_FUEL_PRIORITY.get(), type, 1);
-                return choice == null ? ItemStack.EMPTY : choice.fuel();
-            });
+            return new BetterFurnaceBatchDelegate((snapshot, type) ->
+                    VanillaFurnaceFuelPolicy.selectOne(snapshot,
+                            RSIntegrationConfig.VANILLA_FURNACE_FUEL_PRIORITY.get(), type));
         }
         if (be instanceof BdFurnaceOutputHook<?>) return new BdFurnaceBatchDelegate();
         if (FurnaceMachineAccess.isIronFurnace(be)) {

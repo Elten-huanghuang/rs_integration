@@ -1037,7 +1037,8 @@ public final class CraftPlanningApplicationService {
                     return;
                 }
                 var boundaries = stamp.mode() == PatternStamp.Mode.AUTHORIZED && !patterns.isKnownEmpty()
-                        ? new PatternDependencyBoundaries(patterns, effectiveOverrides, safePreferences, materialLocks)
+                        ? new PatternDependencyBoundaries(patterns, effectiveOverrides, safePreferences, materialLocks,
+                                LockedRecipeProjection.patternLockedPorts(player, materialLocks))
                         : null;
                 // 先判断已由服务端验证的根产物；明确的新制作数量不由成品现货抵扣。
                 if (boundaries != null && !safePreferences.excludes(recipeId)
@@ -1194,6 +1195,21 @@ public final class CraftPlanningApplicationService {
             }
         }
 
+        // 根配方的明确禁止选择优先于普通子树的待委托叶；禁止为无需制作的根计算或认证原生子单。
+        ItemStack rootTarget = targetOutput;
+        if (safePreferences.excludes(recipeId)) {
+            PlanResponse excluded = CraftPlanPreferenceResponses.excluded(
+                    recipeId, rootTarget, repeatCount, available);
+            sink.success(excluded, planningSnapshot);
+            return;
+        }
+        if (safePreferences.isNoRecipe(rootTarget)) {
+            PlanResponse noRecipe = CraftPlanPreferenceResponses.noRecipe(
+                    recipeId, rootTarget, repeatCount, available);
+            sink.success(noRecipe, planningSnapshot);
+            return;
+        }
+
         if (precomputedPlan != null && precomputedPlan.hasPendingPatterns()) {
             var grouping = PatternDemandGroups.collect(planningSnapshot.patternStamp(), precomputedPlan);
             CraftPlanGraph candidate = dynamicTarget == null && !slotTarget && !frozenRoot
@@ -1206,20 +1222,6 @@ public final class CraftPlanningApplicationService {
                     PatternPendingPreview.result(recipeId, targetOutput, repeatCount, dim, pos,
                             baseItem, clickedOutput, planStorageReference, grouping),
                     grouping, precomputedPlan, candidate, maxCraftableProbe, sink);
-            return;
-        }
-
-        ItemStack rootTarget = targetOutput;
-        if (safePreferences.excludes(recipeId)) {
-            PlanResponse excluded = CraftPlanPreferenceResponses.excluded(
-                    recipeId, rootTarget, repeatCount, available);
-            sink.success(excluded, planningSnapshot);
-            return;
-        }
-        if (safePreferences.isNoRecipe(rootTarget)) {
-            PlanResponse noRecipe = CraftPlanPreferenceResponses.noRecipe(
-                    recipeId, rootTarget, repeatCount, available);
-            sink.success(noRecipe, planningSnapshot);
             return;
         }
 
@@ -2388,8 +2390,10 @@ public final class CraftPlanningApplicationService {
                 sink.error(PlanOutcome.STALE, IntegrationDiagnostic.error(IntegrationDiagnosticCode.STALE_PLAN));
                 return;
             }
-            if (!PatternPreviewGraph.publish(player, key, summary, base, candidate, completed, sink)) {
-                publishPatternPreview(key, summary, PatternPendingPreview.withNativeResults(base, completed), sink);
+            var blocked = PatternPreviewGraph.publish(player, key, summary, base, candidate, completed, sink);
+            if (blocked != null) {
+                var presentation = PatternPendingPreview.withNativeResults(base, completed);
+                publishPatternPreview(key, summary, PatternPendingPreview.withFailure(presentation, blocked), sink);
             }
         }, failure -> {
             if (!isSnapshotActive(player, summary, summary.requestGeneration())

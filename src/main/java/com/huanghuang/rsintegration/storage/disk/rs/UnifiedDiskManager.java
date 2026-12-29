@@ -8,6 +8,8 @@ import com.huanghuang.rsintegration.storage.disk.core.UnifiedDiskCore.Limits;
 import com.huanghuang.rsintegration.storage.disk.persistence.DiskFileStore;
 import com.huanghuang.rsintegration.storage.disk.persistence.DiskFileStore.Manifest;
 import com.huanghuang.rsintegration.storage.disk.persistence.DiskFileStore.Saved;
+import com.huanghuang.rsintegration.storage.disk.persistence.DiskFileStore.PatternDisk;
+import com.huanghuang.rsintegration.storage.disk.persistence.DiskFileStore.PatternCheckpoint;
 import com.huanghuang.rsintegration.storage.disk.persistence.DiskFileStore.Snapshot;
 import com.refinedmods.refinedstorage.apiimpl.API;
 import net.minecraft.ChatFormatting;
@@ -21,6 +23,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import java.io.IOException;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -66,6 +69,14 @@ public final class UnifiedDiskManager implements UnifiedDiskHost {
     }
     private static final Logger LOGGER = LogManager.getLogger(UnifiedDiskManager.class);
     private static final Map<MinecraftServer, UnifiedDiskManager> SERVERS = new IdentityHashMap<>();
+    /** 只保留本次样板关闭涉及的盘身份；归墟管理器先销毁时仍能拒绝最后保存失败的旧水位。 */
+    private static final class PatternStopWitness {
+        final Set<PatternDisk> watched;
+        final Set<PatternDisk> rejected = new HashSet<>();
+        boolean finished;
+        PatternStopWitness(Set<PatternDisk> disks) { watched = Set.copyOf(disks); }
+    }
+    private static final Map<MinecraftServer, PatternStopWitness> PATTERN_STOP = new IdentityHashMap<>();
     public static final class Entry {
         public final UUID id;
         public UnifiedDiskCore core;
@@ -121,6 +132,21 @@ public final class UnifiedDiskManager implements UnifiedDiskHost {
     public static UnifiedDiskManager existing(MinecraftServer server) { return SERVERS.get(server); }
     public UUID worldId() { return worldId; }
     public boolean enabled() { return enabled; }
+
+    /** 原生样板源只接受当前管理器持有的同一核心，绝不借此入口加载库存或改变挂载。 */
+    boolean ownsPatternCore(UnifiedDiskCore core) {
+        if (!enabled || core == null || !worldId.equals(core.worldId)) return false;
+        Entry entry = entries.get(core.diskId);
+        return entry != null && entry.core == core && entry.error == null;
+    }
+
+    /** 已有真实归墟核心的薄标识。调用方还必须独立验证当前实际物理挂载。 */
+    public boolean ownsPatternDisk(PatternDisk disk) {
+        if (!enabled || !worldId.equals(disk.world())) return false;
+        Entry entry = entries.get(disk.disk());
+        return entry != null && entry.error == null && entry.core != null
+                && disk.world().equals(entry.core.worldId) && disk.disk().equals(entry.core.diskId);
+    }
     public UnifiedMountCoordinator mounts() { return mounts; }
     public Map<UUID, Entry> entries() { return Collections.unmodifiableMap(entries); }
 
@@ -376,6 +402,75 @@ public final class UnifiedDiskManager implements UnifiedDiskHost {
         }
     }
 
+    /**
+     * 父图终止后、正常关闭水位冻结前，仅提交实际涉及的归墟盘。失败的盘不返回凭据；
+     * 即使稍后通常的 Level.Save/ServerStopped 再保存，也不得据此补造旧水位。
+     */
+    public static Map<PatternDisk, PatternCheckpoint> capturePatternCheckpoints(
+            MinecraftServer server, Set<PatternDisk> disks) {
+        PATTERN_STOP.remove(server);
+        UnifiedDiskManager manager = existing(server);
+        if (disks.isEmpty() || manager == null || !server.isSameThread() || manager.backingUp()) return Map.of();
+        if (manager.pending != null) manager.finish();
+        Map<PatternDisk, PatternCheckpoint> result = new HashMap<>();
+        for (PatternDisk disk : disks) {
+            Entry entry = manager.entries.get(disk.disk());
+            // 已拔出的干净盘仍可验证旧持久身份；不可重新加载成另一份库存。
+            if (!manager.enabled || !manager.worldId.equals(disk.world()) || entry == null
+                    || entry.error != null || entry.manifest == null) continue;
+            try {
+                if (manager.needsSave(entry)) {
+                    manager.schedule(entry);
+                    manager.finish();
+                }
+                if (entry.recoveredCheckpoint || manager.needsSave(entry)) continue;
+                result.put(disk, manager.files.capturePatternCheckpoint(disk, entry.manifest));
+            } catch (IOException | RuntimeException failure) {
+                LOGGER.warn("[RSI] 归墟盘 {} 样板正常关闭水位未核验，保留托管证据", disk.disk(), failure);
+            }
+        }
+        if (!result.isEmpty()) PATTERN_STOP.put(server, new PatternStopWitness(result.keySet()));
+        return Map.copyOf(result);
+    }
+
+    /**
+     * 关闭的最终检查和重启验证都直接读取 current 并校验内容地址；
+     * 不依赖归墟管理器的 ServerStopped 监听先后或 commit 数字。
+     */
+    public static boolean verifyPatternCheckpoints(MinecraftServer server, Collection<PatternCheckpoint> proofs) {
+        return verifyPatternCheckpoints(server, proofs, false);
+    }
+
+    public static boolean verifyPatternCheckpoints(MinecraftServer server, Collection<PatternCheckpoint> proofs,
+                                                   boolean stopping) {
+        if (proofs.isEmpty()) return true;
+        long started = System.nanoTime();
+        UnifiedDiskManager manager = existing(server);
+        DiskFileStore files = manager != null ? manager.files : new DiskFileStore(
+                server.getWorldPath(LevelResource.ROOT).resolve("data/rs_integration/unified_disks"));
+        PatternStopWitness witness = stopping ? PATTERN_STOP.get(server) : null;
+        for (PatternCheckpoint proof : proofs) {
+            try {
+                PatternDisk disk = proof.disk();
+                if (stopping && (witness == null || !witness.finished || !witness.watched.contains(disk)
+                        || witness.rejected.contains(disk))) return false;
+                Entry entry = manager == null ? null : manager.entries.get(disk.disk());
+                if (entry != null && (entry.error != null || entry.recoveredCheckpoint
+                        || entry.manifest == null || stopping && manager.needsSave(entry))) return false;
+                if (!files.verifyPatternCheckpoint(proof, entry == null ? null : entry.manifest)) return false;
+            } catch (IOException | RuntimeException failure) {
+                LOGGER.warn("[RSI] 归墟盘样板检查点无法核验，拒绝自动恢复: {}", proof.disk().disk(), failure);
+                return false;
+            }
+        }
+        if (!stopping) LOGGER.info("[RSI-Pattern] 跨进程归墟检查点核验：盘数={}，耗时毫秒={}",
+                proofs.size(), (System.nanoTime() - started) / 1_000_000L);
+        return true;
+    }
+
+    /** OwnedPatternTasks 最终消费后清除；若它先结束，后续 stop 不会重新创建该记录。 */
+    public static void releasePatternStopWitness(MinecraftServer server) { PATTERN_STOP.remove(server); }
+
     public static void stop(MinecraftServer server) {
         UnifiedDiskManager manager = SERVERS.get(server);
         if (manager == null) return;
@@ -384,9 +479,20 @@ public final class UnifiedDiskManager implements UnifiedDiskHost {
         // 备份凭据由后台线程直接释放，不依赖已停止的服务器任务队列。
         backups.join();
         manager.flush();
+        PatternStopWitness witness = PATTERN_STOP.get(server);
+        if (witness != null) {
+            for (PatternDisk disk : witness.watched) {
+                Entry entry = manager.entries.get(disk.disk());
+                if (!manager.worldId.equals(disk.world()) || entry == null || entry.error != null
+                        || entry.manifest == null || entry.recoveredCheckpoint || manager.needsSave(entry)) {
+                    witness.rejected.add(disk);
+                }
+            }
+        }
         manager.writer.shutdown();
         manager.mounts.clear();
         SERVERS.remove(server);
+        if (witness != null) witness.finished = true;
     }
 
     public String diagnostic(UUID id) {

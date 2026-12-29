@@ -11,7 +11,6 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeType;
-import net.minecraft.world.level.block.entity.BlockEntity;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
@@ -32,13 +31,7 @@ public final class GoetyCauldronCompat {
     private static final Method GET_LEVEL_LEFT = optionalMethod(CRAFT_RECIPE, "getLevelLeft");
     private static final Method GET_CRAFT_CONTAINER = optionalMethod("getCraftContainer");
     private static final Method GET_CRAFTED_ITEM = optionalMethod("getCraftedItem");
-    private static final Class<?> SOUL_CANDLE_API = optionalClass(
-            "com.Polarice3.Goety.api.blocks.entities.ISoulCandle");
-    private static final Class<?> SOUL_CANDLE_BLOCK_ENTITY = optionalClass(
-            "com.Polarice3.Goety.common.blocks.entities.SoulCandlestickBlockEntity");
-    private static final Method GET_SOULS = optionalMethod(SOUL_CANDLE_API, "getSouls");
-    private static final Method GET_SOULS_FROM_BLOCK_ENTITY = optionalMethod(
-            SOUL_CANDLE_BLOCK_ENTITY, "getSouls");
+    private static final Field TAKE_BREW_COUNT = optionalField("takeBrew");
 
     private GoetyCauldronCompat() {}
 
@@ -74,7 +67,8 @@ public final class GoetyCauldronCompat {
 
     public static boolean supportsCrafts() {
         return GET_RECIPE != null && GET_TAKE_WITH != null && GET_SOUL_COST != null
-                && GET_LEVEL_LEFT != null && GET_CRAFTED_ITEM != null && IS_CRAFTING != null;
+                && GET_LEVEL_LEFT != null && GET_CRAFTED_ITEM != null && GET_CRAFT_CONTAINER != null && IS_CRAFTING != null
+                && TAKE_BREW_COUNT != null && TAKE_BREW_COUNT.getType() == int.class;
     }
 
     public static void pause(BrewCauldronBlockEntity cauldron) {
@@ -104,6 +98,37 @@ public final class GoetyCauldronCompat {
                     (int) GET_LEVEL_LEFT.invoke(recipe));
         } catch (ReflectiveOperationException failure) {
             throw new IllegalStateException(failure);
+        }
+    }
+
+    /**
+     * 原生 getRecipe 持有已完成批次的旧配方，但 getCraftedItem 会用现行 RecipeManager
+     * 重新匹配材料。只有批次、当前匹配及实际产物三方一致，并且现行授权通过，才允许领取。
+     */
+    @SuppressWarnings("unchecked")
+    public static CauldronCraft claimableCraft(ServerPlayer player, BrewCauldronBlockEntity cauldron) {
+        var level = cauldron.getLevel();
+        if (level == null || !isCrafted(cauldron) || !supportsCrafts()) return null;
+        var recipe = currentRecipe(cauldron);
+        var type = BuiltInRegistries.RECIPE_TYPE.getOptional(TYPE).orElse(null);
+        if (recipe == null || type == null) return null;
+        try {
+            if (!(GET_CRAFT_CONTAINER.invoke(cauldron) instanceof Container container)) return null;
+            // 使用与原生 getCraftedItem 相同的匹配入口，不能仅按旧 ID 查配方而漏掉实际匹配者。
+            var live = level.getRecipeManager().getRecipeFor((RecipeType<Recipe<Container>>) type,
+                    container, level).orElse(null);
+            if (live == null || !recipe.getId().equals(live.getId())
+                    || HistoryStagesCompat.isRecipeLocked(recipe, player)
+                    || HistoryStagesCompat.isRecipeLocked(live, player)) return null;
+            var registry = level.registryAccess();
+            var original = describe(recipe, recipe.getResultItem(registry));
+            var current = describe(live, live.getResultItem(registry));
+            if (original == null || current == null || original.souls() < 0 || original.portions() < 1
+                    || current.souls() < 0 || current.portions() < 1
+                    || !original.matchesClaimOutput(current, craftedOutput(cauldron))) return null;
+            return original;
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException("无法验证 Goety 工艺领取配方", failure);
         }
     }
 
@@ -164,23 +189,13 @@ public final class GoetyCauldronCompat {
         }
     }
 
-    public static int soulCount(BlockEntity entity) {
-        if (entity == null) return -1;
-        boolean isSoulCandle = SOUL_CANDLE_API != null && SOUL_CANDLE_API.isInstance(entity);
-        if (!isSoulCandle && (SOUL_CANDLE_BLOCK_ENTITY == null
-                || !SOUL_CANDLE_BLOCK_ENTITY.isInstance(entity))) return -1;
-        Method method = isSoulCandle ? GET_SOULS : GET_SOULS_FROM_BLOCK_ENTITY;
-        if (method == null) return -1;
+    /** 原生额外产出计数。缺少该字段时不能证明未降液位的领取。 */
+    static int takeBrewCount(BrewCauldronBlockEntity cauldron) {
+        if (TAKE_BREW_COUNT == null || TAKE_BREW_COUNT.getType() != int.class) return -1;
         try {
-            Object value = method.invoke(entity);
-            return value instanceof Number number ? number.intValue() : -1;
-        } catch (IllegalAccessException exception) {
-            throw new IllegalStateException("无法读取 Goety 灵魂烛台状态", exception);
-        } catch (InvocationTargetException exception) {
-            Throwable cause = exception.getCause();
-            if (cause instanceof RuntimeException runtimeException) throw runtimeException;
-            if (cause instanceof Error error) throw error;
-            return -1;
+            return TAKE_BREW_COUNT.getInt(cauldron);
+        } catch (IllegalAccessException failure) {
+            throw new IllegalStateException("无法读取 Goety 领取计数", failure);
         }
     }
 

@@ -13,6 +13,7 @@ import com.huanghuang.rsintegration.crafting.plan.RecipeChoice;
 import com.huanghuang.rsintegration.crafting.plan.client.RecipeCandidatePickerModel.Bounds;
 import com.huanghuang.rsintegration.crafting.plan.client.RecipeCandidatePickerModel.Candidate;
 import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
+import com.huanghuang.rsintegration.crafting.tree.PlanMachineLabels;
 import com.huanghuang.rsintegration.crafting.tree.PlanTreeNode;
 import com.huanghuang.rsintegration.crafting.tree.RecipePreviewRenderer;
 import com.huanghuang.rsintegration.crafting.ui.CraftingPlanPreferences;
@@ -209,9 +210,9 @@ public final class RecipeCandidatePanel {
             var details = preview.candidateDetails(id, node.displayStack);
             var station = preview.workstationName(id);
             Component title = (station != null && station.isPresent()) ? station.get() : preview.categoryTitle(id).orElse(null);
-            String boundLabel = PlanRenderEngine.findBoundMachineLabel(mod, id);
+            String boundLabel = PlanMachineLabels.findBoundMachineLabel(mod, id);
             String machine = boundLabel != null ? boundLabel
-                    : title != null ? title.getString() : PlanRenderEngine.formatModTypeLabel(mod);
+                    : title != null ? title.getString() : PlanMachineLabels.formatModTypeLabel(mod);
             candidates.add(new Candidate(id, mod, details.name(), machine, details.searchText(), details.outputCount()));
             widest = Math.max(widest, Math.min(MAX_PREVIEW_WIDTH, preview.previewWidthHint(id)));
         }
@@ -701,9 +702,9 @@ public final class RecipeCandidatePanel {
     }
 
     private String summary(RecipeCandidateBatch batch) {
-        String result = label("quantity", PlanRenderEngine.formatCompact(batch.batches()),
+        String result = label("quantity", PlanMachineLabels.formatCompact(batch.batches()),
                 FluidTokenRenderer.compactQuantity(selectedNode.displayStack, batch.output()));
-        if (batch.surplus() > 0) result += " " + label("surplus", PlanRenderEngine.formatCompact(batch.surplus()));
+        if (batch.surplus() > 0) result += " " + label("surplus", PlanMachineLabels.formatCompact(batch.surplus()));
         return (batch.estimate() ? "≈ " : "") + result;
     }
 

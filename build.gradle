@@ -43,6 +43,14 @@ minecraft {
 
 def localModJarsDir = file(providers.gradleProperty('localModJarsDir').getOrElse('libs'))
 def localModJars = { String pattern -> fileTree(dir: localModJarsDir, include: [pattern]).files }
+// 逐次选择一份真实的 RS 原生 JAR；运行、编译及字节码契约测试使用相同版本。
+def refinedStorageCompatibilityVersion = providers.gradleProperty('refinedStorageCompatibilityVersion')
+        .getOrElse('1.12.4')
+if (!(refinedStorageCompatibilityVersion in ['1.12.3', '1.12.4'])) {
+    throw new GradleException("未经验证的 RS 样板兼容测试版本: ${refinedStorageCompatibilityVersion}")
+}
+def refinedStorageCompatibilityJar = "refinedstorage-${refinedStorageCompatibilityVersion}.jar"
+
 def localModJar = { Collection<File> candidates -> candidates.size() == 1 ? candidates.first() : null }
 def ironFurnacesOverride = providers.gradleProperty('ironFurnacesCompatibilityJar').map { file(it) }.orNull
 def ironFurnacesCandidates = localModJars('*ironfurnaces-*.jar')
@@ -125,7 +133,9 @@ def modCompileJars = fileTree(dir: localModJarsDir, include: ['*.jar'],
                   '*profound_curse-*.jar', '*rs_integration-*.jar']).matching {
     exclude { details ->
         def version = goetyVersionOf(details.file)
-        version != null && version != goetyCompileVersion
+        (version != null && version != goetyCompileVersion) ||
+                (details.file.name.startsWith('refinedstorage-')
+                    && details.file.name != refinedStorageCompatibilityJar)
     }
 }
 def modCompileDirectory = layout.buildDirectory.dir('mod-compile-libs').get().asFile
@@ -297,7 +307,7 @@ dependencies {
 
     // A production RS jar in run/mods is not remapped for the userdev namespace.
     // Keep the release artifact compile-only, but provide a deobfuscated runtime copy for dev runs.
-    runtimeOnly fg.deobf("local:refinedstorage:1.12.4")
+    runtimeOnly fg.deobf("local:refinedstorage:${refinedStorageCompatibilityVersion}")
     // runClient smoke-test dependencies must be present in the dev runtime.
     if (new File(localModJarsDir, "jei-${minecraft_version}-forge-${jei_version}.jar").isFile()) {
         runtimeOnly fg.deobf("local:jei-${minecraft_version}-forge:${jei_version}")
@@ -357,7 +367,7 @@ dependencies {
     localTestMod('testImplementation', 'local.compile:SlashBladeResharped-1.20.1-1.8.62:local',
             'SlashBladeResharped-1.20.1-1.8.62.jar')
     testImplementation fg.deobf('local.compile:tarotcards-1.20-1.7.0:local')
-    testImplementation fg.deobf("local:refinedstorage:1.12.4")
+    testImplementation fg.deobf("local:refinedstorage:${refinedStorageCompatibilityVersion}")
     // 验证 BD 原生 Key、流体库存以及终端交互，不启动完整游戏。
     testImplementation fg.deobf("local:beyonddimensions:1.20.1-forge-0.7.30")
     localTestMod('testImplementation', 'local:sophisticatedcore:1.20.1-1.2.55.975',
@@ -453,7 +463,7 @@ def verifyLocalModJarsTask = tasks.register('verifyLocalModJars') {
                 'Jade-1.20.1-forge-11.11.1.jar',
                 'tacz-1.20.1-1.1.4-hotfix-all.jar',
                 'tarotcards-1.20-1.7.0.jar',
-                'refinedstorage-1.12.4.jar',
+                refinedStorageCompatibilityJar,
                 'curios-forge-5.14.1+1.20.1.jar'
         ].each { name ->
             def candidates = localModJars("*${name}")
@@ -619,6 +629,15 @@ apply from: 'gradle/compatibility-test-fixtures.gradle'
 
 // 守卫读取源码，源码变动时需重新执行（即使编译产物未变化）。
 def craftingGuardSources = fileTree('src/main/java') { include '**/*.java' }
+
+tasks.withType(Test).configureEach {
+    def selected = localModJar(localModJars("*${refinedStorageCompatibilityJar}"))
+    if (selected != null) {
+        systemProperty 'rsintegration.refinedstorage.compatibilityJar', selected.absolutePath
+        systemProperty 'rsintegration.refinedstorage.compatibilityVersion', refinedStorageCompatibilityVersion
+    }
+}
+
 
 test {
     inputs.files(craftingGuardSources).withPathSensitivity(PathSensitivity.RELATIVE)

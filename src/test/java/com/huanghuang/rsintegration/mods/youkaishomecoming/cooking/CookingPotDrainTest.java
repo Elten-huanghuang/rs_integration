@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.mods.youkaishomecoming.cooking;
 
+import com.electronwill.nightconfig.toml.TomlParser;
+import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.reflection.probes.YHKReflection;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
@@ -27,6 +29,7 @@ import java.util.Optional;
 
 import static com.huanghuang.rsintegration.testutil.RsiTestKit.mockEnv;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
@@ -34,6 +37,29 @@ import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
 class CookingPotDrainTest extends BootstrapTest {
+    @ParameterizedTest
+    @CsvSource({"true, 64", "false, 1"})
+    void obsoleteBufferOptionsAreRemovedWithoutChangingOtherSettings(boolean enabled, int limit) {
+        var config = new TomlParser().parse("""
+                [integrations]
+                enableYoukaisHomecomingCookingPotInputBuffer = %b
+                youkaisHomecomingCookingPotInputBufferLimit = %d
+                enableYoukaisHomecomingSteamerInputBuffer = false
+                youkaisHomecomingSteamerInputBufferLimit = 17
+                """.formatted(enabled, limit));
+
+        RSIntegrationConfig.SERVER_SPEC.correct(config);
+
+        assertTrue(RSIntegrationConfig.SERVER_SPEC.isCorrect(config));
+        assertFalse(config.contains("integrations.enableYoukaisHomecomingCookingPotInputBuffer"));
+        assertFalse(config.contains("integrations.youkaisHomecomingCookingPotInputBufferLimit"));
+        assertFalse(config.<Boolean>get("integrations.enableYoukaisHomecomingSteamerInputBuffer"));
+        assertEquals(17, config.<Integer>get("integrations.youkaisHomecomingSteamerInputBufferLimit").intValue());
+        assertFalse(new SmallPotBatchDelegate().supportsInputBuffer());
+        assertFalse(new ShortPotBatchDelegate().supportsInputBuffer());
+        assertFalse(new LargePotBatchDelegate().supportsInputBuffer());
+    }
+
     @ParameterizedTest
     @CsvSource({"2, 0, 2, false", "2, 1, 1, false", "0, 0, 0, true", "2, 2, 0, true"})
     void capabilityFallbackRequiresAnEmptyPot(

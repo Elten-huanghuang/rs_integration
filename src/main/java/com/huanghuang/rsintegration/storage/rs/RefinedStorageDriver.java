@@ -42,6 +42,10 @@ public interface RefinedStorageDriver {
         return NativePatternPreview.failure(NativePatternPreview.Status.UNSUPPORTED);
     }
 
+    default NativePatternPreview previewPattern(ItemStack target, long amount, boolean captureRoutes) {
+        return previewPattern(target, amount);
+    }
+
     @Nullable
     default Map<FrozenKey, Long> readPatternStock(Set<FrozenKey> keys) { return null; }
 

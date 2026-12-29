@@ -116,30 +116,44 @@ class RelicRerollHoldTest {
     }
 
     @Test
-    void repeatedRollsCanReturnIdenticalValuesOrHaveCompensatedExperience() {
+    void oneSidedSyncNeverAuthorizesAnotherAutomaticRoll() {
         for (boolean identical : new boolean[]{true, false}) {
             var hold = new RelicRerollHold();
-            assertTrue(hold.press());
+            hold.press();
             assertEquals(Action.REROLL, hold.tick(roll(0.2, 2, 200), true, 20));
-            for (int i = 1; i <= 4; i++) {
-                var next = roll(identical ? 0.2 : 0.2 + i * 0.01, 2, identical ? 200 - i * 20 : 200);
-                assertEquals(Action.NONE, hold.tick(next, true, 20));
-                Action action = Action.NONE;
-                for (int t = 0; t < 20 && action == Action.NONE; t++) action = hold.tick(next, true, 20);
-                assertEquals(Action.REROLL, action);
-            }
+            var next = roll(identical ? 0.2 : 0.3, 2, identical ? 180 : 200);
+            for (int t = 0; t < 99; t++) assertEquals(Action.NONE, hold.tick(next, true, 20));
+            assertEquals(Action.TIMED_OUT, hold.tick(next, true, 20));
+            assertFalse(hold.press(), "持续按住不能越过超时");
+            assertEquals(Action.NONE, hold.tick(next, true, 20));
         }
     }
 
     @Test
-    void eachTapRearmsAfterAnIdenticalPaidRoll() {
+    void delayedFiveStarsStopHeldAndQueuedRequestsBeforeAnyExtraReroll() {
         var hold = new RelicRerollHold();
-        for (int level = 120; level > 0; level -= 20) {
-            assertTrue(hold.press());
-            assertEquals(Action.REROLL, hold.tick(roll(0.3, 3, level), true, 20));
-            hold.release();
-            for (int i = 0; i < 15; i++) assertEquals(Action.NONE, hold.tick(roll(0.3, 3, level - 20), true, 20));
-            assertFalse(hold.isActive());
+        hold.press();
+        assertEquals(Action.REROLL, hold.tick(roll(0.91, 9, 80), true, 20));
+        hold.release();
+        hold.press();
+        for (int t = 0; t < 90; t++) {
+            assertEquals(Action.NONE, hold.tick(roll(0.91, 9, 60), true, 20));
         }
+        assertEquals(Action.FULL_QUALITY, hold.tick(roll(1, 10, 60), true, 20));
+        assertEquals(Action.NONE, hold.tick(roll(1, 10, 60), true, 20));
+    }
+
+    @Test
+    void explicitNewTapCanRearmAfterAnUnconfirmedIdenticalRollTimesOut() {
+        var hold = new RelicRerollHold();
+        hold.press();
+        assertEquals(Action.REROLL, hold.tick(roll(0.3, 3, 120), true, 20));
+        hold.release();
+        for (int i = 0; i < 100; i++) {
+            assertEquals(Action.NONE, hold.tick(roll(0.3, 3, 100), true, 20));
+        }
+        assertFalse(hold.isActive());
+        assertTrue(hold.press());
+        assertEquals(Action.REROLL, hold.tick(roll(0.3, 3, 100), true, 20));
     }
 }

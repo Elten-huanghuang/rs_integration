@@ -4,7 +4,9 @@ import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.config.RSStorageConfig;
 import com.huanghuang.rsintegration.magic.model.MagicResourceKind;
 import com.huanghuang.rsintegration.storage.disk.core.UnifiedDiskCore;
+import com.huanghuang.rsintegration.storage.disk.core.FrozenKey;
 import com.huanghuang.rsintegration.storage.disk.persistence.DiskFileStore;
+import com.huanghuang.rsintegration.storage.disk.persistence.DiskFileStore.PatternDisk;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -28,6 +30,7 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.FileTime;
 import java.time.Duration;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.zip.ZipEntry;
@@ -55,7 +58,93 @@ class UnifiedDiskBackupTest extends BootstrapTest {
         manager = UnifiedDiskManager.get(level);
     }
 
-    @AfterEach void stop() { UnifiedDiskManager.stop(server); RSStorageConfig.SPEC.setConfig(null); }
+    @AfterEach void stop() {
+        UnifiedDiskManager.stop(server);
+        UnifiedDiskManager.releasePatternStopWitness(server);
+        RSStorageConfig.SPEC.setConfig(null);
+    }
+
+    @Test void patternCheckpointRejectsDirtyDiskWhenActualManifestReplacementFails() throws Exception {
+        UUID id = manager.create(null).id();
+        UUID identity = manager.worldId();
+        UnifiedDiskCore core = manager.entry(id).core;
+        var disk = new PatternDisk(identity, id);
+        ItemStack material = new ItemStack(Items.IRON_INGOT);
+        assertTrue(manager.ownsPatternCore(core));
+        assertTrue(manager.ownsPatternDisk(disk));
+        assertFalse(manager.ownsPatternCore(new UnifiedDiskCore(identity, id, null, core.limits)));
+        assertFalse(manager.ownsPatternDisk(new PatternDisk(UUID.randomUUID(), id)));
+        assertEquals(600, core.insertItem(material, 600, true));
+        manager.flush();
+        Path backup = world.resolve("data/rs_integration/unified_disks").resolve(id.toString())
+                .resolve("manifest.previous.bin");
+        Path hidden = backup.resolveSibling("previous-test-held.bin");
+        Files.move(backup, hidden);
+        Files.createDirectory(backup); // 实际原子替换失败，而不是模拟保存返回值。
+        Files.writeString(backup.resolve("block-replace"), "test");
+        try {
+            assertEquals(6, core.extract(FrozenKey.Kind.ITEM, core.items.exactSlot(material), 6, true));
+            assertEquals(594, core.items.total());
+            assertTrue(UnifiedDiskManager.capturePatternCheckpoints(server, Set.of(disk)).isEmpty());
+            assertTrue(core.dirty());
+            assertEquals(600, files.load(identity, id).items.total());
+        } finally {
+            Files.delete(backup.resolve("block-replace"));
+            Files.delete(backup);
+            Files.move(hidden, backup);
+        }
+        // 下一次能成功提交，亦不能给之前失败的关闭补造旧水位。
+        var proof = UnifiedDiskManager.capturePatternCheckpoints(server, Set.of(disk)).get(disk);
+        assertNotNull(proof);
+        assertEquals(594, files.load(identity, id).items.total());
+        assertTrue(files.verifyPatternCheckpoint(proof, null));
+        assertFalse(UnifiedDiskManager.verifyPatternCheckpoints(server, List.of(proof), true),
+                "最终关闭尚未完成，不能凭当前清单先授权");
+        assertEquals(1, core.insertItem(material, 1, true));
+        assertFalse(UnifiedDiskManager.verifyPatternCheckpoints(server, List.of(proof), true));
+        assertEquals(1, core.extract(FrozenKey.Kind.ITEM, core.items.exactSlot(material), 1, true));
+        var finalProof = UnifiedDiskManager.capturePatternCheckpoints(server, Set.of(disk)).get(disk);
+        assertNotNull(finalProof);
+        UnifiedDiskManager.stop(server);
+        assertTrue(UnifiedDiskManager.verifyPatternCheckpoints(server, List.of(finalProof), true),
+                "管理器确实结束最终保存后才能消费实际关闭见证");
+        assertEquals(594, files.load(identity, id).items.total());
+    }
+
+    @Test void laterDirtySaveFailureCannotVerifyOldHashAfterManagerHasStopped() throws Exception {
+        UUID id = manager.create(null).id(), identity = manager.worldId();
+        UnifiedDiskCore core = manager.entry(id).core;
+        var disk = new PatternDisk(identity, id);
+        ItemStack material = new ItemStack(Items.IRON_INGOT);
+        assertEquals(594, core.insertItem(material, 594, true));
+        var proof = UnifiedDiskManager.capturePatternCheckpoints(server, Set.of(disk)).get(disk);
+        assertNotNull(proof);
+        assertTrue(files.verifyPatternCheckpoint(proof, null));
+        assertFalse(UnifiedDiskManager.verifyPatternCheckpoints(server, List.of(proof), true),
+                "最终关闭尚未完成，不能凭当前清单先授权");
+        assertEquals(1, core.insertItem(material, 1, true));
+        Path backup = world.resolve("data/rs_integration/unified_disks").resolve(id.toString())
+                .resolve("manifest.previous.bin");
+        Path hidden = backup.resolveSibling("previous-test-held.bin");
+        Files.move(backup, hidden);
+        Files.createDirectory(backup);
+        Files.writeString(backup.resolve("block-replace"), "test");
+        try {
+            UnifiedDiskManager.stop(server);
+            assertNull(UnifiedDiskManager.existing(server));
+            assertEquals(594, files.load(identity, id).items.total());
+            assertTrue(files.verifyPatternCheckpoint(proof, null), "旧清单确实仍然匹配摘要");
+            assertFalse(UnifiedDiskManager.verifyPatternCheckpoints(server, List.of(proof), true),
+                    "归墟最后写失败且管理器已销毁也不能误认旧摘要为正常关闭");
+        } finally {
+            Files.delete(backup.resolve("block-replace"));
+            Files.delete(backup);
+            Files.move(hidden, backup);
+        }
+        UnifiedDiskManager.releasePatternStopWitness(server);
+        assertFalse(UnifiedDiskManager.verifyPatternCheckpoints(server, List.of(proof), true),
+                "已经消费的正常关闭见证不能在当前进程重新核发");
+    }
 
     @Test void backupFreezesDiskFilesWhileInventoryKeepsChangingAndSavesAfterRelease() throws Exception {
         UUID id = manager.create(null).id();

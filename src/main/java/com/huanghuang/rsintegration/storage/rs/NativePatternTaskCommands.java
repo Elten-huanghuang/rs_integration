@@ -67,7 +67,8 @@ final class NativePatternTaskCommands {
             }
             // 不能用 request：会扣除不属于本单的其它原生订单量。
             // 任务私盘的初始实物是独立见证；逐来源在聚合前验证真实返回。
-            var fence = NativePatternExtractionFence.initial(network, accessor, leaf.external());
+            var fence = NativePatternExtractionFence.initial(network, accessor, leaf.external(),
+                    OwnedPatternTasks::noteUnifiedDiskUse);
             if (fence == null) {
                 claim.abortBeforeEffect();
                 return claim;
@@ -88,12 +89,18 @@ final class NativePatternTaskCommands {
                     && leaf.external().equals(actualHolding)
                     && current(network, authorityCurrent, player, leaf, key, manager);
             // 已知短取或启动期间撤权：不重派，不自动补抽，登记后只取消己有 UUID。
-            claim.startReturned(fullyExtracted);
+            finishObservedStart(claim, fence, fullyExtracted);
             return claim;
         } catch (RuntimeException | LinkageError failure) {
             if (claim != null) claim.startThrew();
             return claim;
         }
+    }
+
+    /** 私盘和来源已经核对；同步失联后最终观测仍须归入旧任务的 UNKNOWN 证据。 */
+    static void finishObservedStart(Claim claim, NativePatternExtractionFence.Scope fence, boolean fullyExtracted) {
+        if (claim.unknown()) claim.startThrew(fence.evidence());
+        else claim.startReturned(fullyExtracted);
     }
 
     /** 已签发的叶也要先守住外显身份及现有目的盘，不进入不具备写回能力的重新计算。 */

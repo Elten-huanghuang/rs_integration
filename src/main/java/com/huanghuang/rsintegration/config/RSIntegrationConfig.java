@@ -366,8 +366,6 @@ public final class RSIntegrationConfig {
     public static ForgeConfigSpec.IntValue MINERS_DELIGHT_COPPER_POT_INPUT_BUFFER_LIMIT;
     public static ForgeConfigSpec.BooleanValue ENABLE_TWILIGHT_DELIGHT_FIERY_POT_INPUT_BUFFER;
     public static ForgeConfigSpec.IntValue TWILIGHT_DELIGHT_FIERY_POT_INPUT_BUFFER_LIMIT;
-    public static ForgeConfigSpec.BooleanValue ENABLE_YOUKAISHOMECOMING_COOKING_POT_INPUT_BUFFER;
-    public static ForgeConfigSpec.IntValue YOUKAISHOMECOMING_COOKING_POT_INPUT_BUFFER_LIMIT;
     public static ForgeConfigSpec.BooleanValue ENABLE_YOUKAISHOMECOMING_STEAMER_INPUT_BUFFER;
     public static ForgeConfigSpec.IntValue YOUKAISHOMECOMING_STEAMER_INPUT_BUFFER_LIMIT;
     public static ForgeConfigSpec.BooleanValue ENABLE_MOKA_POT_INPUT_BUFFER;
@@ -1156,16 +1154,6 @@ public final class RSIntegrationConfig {
                 .comment("暮色乐事炽铁锅输入预载操作上限",
                         "单台机器一次预载的最大逻辑操作数，实际批次受食材、容器与输出槽容量限制。")
                 .defineInRange("twilightDelightFieryPotInputBufferLimit", 64, 1, 64);
-        ENABLE_YOUKAISHOMECOMING_COOKING_POT_INPUT_BUFFER = s
-                .comment("启用妖怪归家烹饪锅输入预载",
-                        "一次把食材与盛装容器铺满锅，锅按原生逐份烹饪、逐份产生成品；"
-                                + "批次数按配方耗时折算，避免长时间占满单台机器。")
-                .define("enableYoukaisHomecomingCookingPotInputBuffer", true);
-        YOUKAISHOMECOMING_COOKING_POT_INPUT_BUFFER_LIMIT = s
-                .comment("妖怪归家烹饪锅输入预载操作上限",
-                        "单台机器一次预载的最大逻辑份数上限，实际批次还会被配方耗时、"
-                                + "原料槽容量与产物槽容量进一步压低。")
-                .defineInRange("youkaisHomecomingCookingPotInputBufferLimit", 64, 1, 64);
         ENABLE_YOUKAISHOMECOMING_STEAMER_INPUT_BUFFER = s
                 .comment("启用妖怪归家蒸锅输入预载",
                         "一次把同一食材铺满蒸笼的多个格子，每个格子在原生 tick 中独立蒸熟；"
@@ -1257,8 +1245,8 @@ public final class RSIntegrationConfig {
                         value -> value instanceof String name && name.matches("[a-z0-9_]+"));
         ENABLE_NATIVE_PATTERN_PREVIEW = s
                 .comment("默认关闭。开启后优先匹配当前选定 RS 网络的精确原生样板，并展示原生子树计算结果。",
-                        "仅自动合成开启、同网单一材料来源、标准原生任务与精确实物来源可核验且联合材料账通过时，才允许玩家明确确认执行。",
-                        "空标签身份、流体目标、未知来源、混合来源、非精确或无法安全交付的任务仅预览，不会自动派单。")
+                        "仅自动合成开启、标准原生任务与精确实物来源可核验、其实际初料全部由选中的同一网络支付且联合材料账通过时，才允许玩家明确确认执行。",
+                        "可同时勾选随身或背包；实际依靠随身补料、空标签身份、流体目标、未知来源、非精确或无法安全交付的任务仅预览，不会自动转移材料或派单。")
                 .define("enableNativePatternPreview", false);
         ENABLE_CATALYST_RECIPE_PREFERENCE = s
                 .comment("优先可重复使用催化剂配方",

@@ -121,7 +121,7 @@ public final class WitchCauldronMenu extends AbstractContainerMenu {
         var snapshot = player == null ? Optional.<StorageSnapshot>empty() : RsiStorageLink.snapshot(player, link, wanted);
         var result = new HashMap<ResourceLocation, Long>();
         for (var e : catalog.entries()) result.put(e.item(), player == null ? 0L
-                : inventoryCount(player, e.stack()) + RsiStorageLink.countSnapshot(link, snapshot, e.stack()));
+                : SaturatingLongMath.add(inventoryCount(player, e.stack()), RsiStorageLink.countSnapshot(link, snapshot, e.stack())));
         return Map.copyOf(result);
     }
     private void rebuild() {
@@ -295,7 +295,7 @@ public final class WitchCauldronMenu extends AbstractContainerMenu {
         rebuild();
         if (!readyToBrew(player, link, null)) return;
         if (requirements().stream().allMatch(need ->
-                inventoryCount(player, need) + RsiStorageLink.count(player, link, need) >= need.getCount())) {
+                SaturatingLongMath.add(inventoryCount(player, need), RsiStorageLink.count(player, link, need)) >= need.getCount())) {
             feedAndBrew(player, link);
             return;
         }
@@ -437,16 +437,14 @@ public final class WitchCauldronMenu extends AbstractContainerMenu {
     private void collect(ServerPlayer player, StorageLink link) {
         if (!containers.getItem(2).isEmpty()) { message = text("take_output"); return; }
         if (!GoetyCauldronCompat.isCrafted(target)) { message = text("not_finished"); return; }
-        var recipe = GoetyCauldronCompat.currentRecipe(target);
-        var craft = recipe == null ? null : crafts.get(recipe.getId());
-        if (craft == null || HistoryStagesCompat.isRecipeLocked(recipe, player)
-                || !ItemStack.matches(craft.output(), GoetyCauldronCompat.craftedOutput(target))) {
+        var craft = GoetyCauldronCompat.claimableCraft(player, target);
+        if (craft == null) {
             message = text("recipes_changed");
             return;
         }
         ItemStack tool = ItemStack.EMPTY;
         if (!craft.takeWith().isEmpty()) {
-            if (craft.takeWith().test(containers.getItem(1))) tool = containers.removeItem(1, 1);
+            if (craft.acceptsContainer(containers.getItem(1))) tool = containers.removeItem(1, 1);
             else {
                 var choices = RsiStorageLink.select(player, link, List.of(craft.takeWith()));
                 if (!choices.isEmpty()) tool = RsiStorageLink.takeOne(player, link, choices.get(0));
@@ -468,7 +466,7 @@ public final class WitchCauldronMenu extends AbstractContainerMenu {
 
     private void feed(ServerPlayer player, StorageLink link, List<ItemStack> sequence, CauldronCraft craft) {
         var needs = requirements(sequence);
-        for (var need : needs) if (inventoryCount(player, need) + RsiStorageLink.count(player, link, need) < need.getCount()) {
+        for (var need : needs) if (SaturatingLongMath.add(inventoryCount(player, need), RsiStorageLink.count(player, link, need)) < need.getCount()) {
             message = Component.translatable("gui.rs_integration.missing_item", need.getHoverName()); return;
         }
         var reserved = new ArrayList<ItemStack>();

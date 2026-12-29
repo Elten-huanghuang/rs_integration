@@ -30,7 +30,6 @@ import com.refinedmods.refinedstorage.api.network.INetwork;
 import com.refinedmods.refinedstorage.api.storage.cache.InvalidateCause;
 import com.refinedmods.refinedstorage.api.storage.disk.IStorageDisk;
 import com.refinedmods.refinedstorage.api.util.Action;
-import com.refinedmods.refinedstorage.api.util.IComparer;
 import com.refinedmods.refinedstorage.apiimpl.storage.ItemStorageType;
 import com.refinedmods.refinedstorage.blockentity.ControllerBlockEntity;
 import com.refinedmods.refinedstorage.blockentity.CrafterBlockEntity;
@@ -76,6 +75,8 @@ public final class NativePatternConcurrentGameTest {
     private static final ResourceLocation SANDSTONE = ResourceLocation.fromNamespaceAndPath("minecraft", "sandstone");
     private static final PlanningPreferences NETWORK_ONLY = new PlanningPreferences(Map.of(), Map.of(), Set.of(),
             new MaterialSourceSelection(false, true, false));
+    private static final PlanningPreferences ALL_SELECTED = new PlanningPreferences(Map.of(), Map.of(), Set.of(),
+            MaterialSourceSelection.ALL);
 
     @GameTest(template = "infinite_water", timeoutTicks = 1600)
     public static void twoRealNativeGroupsShareFiveLogsAndDeliverOneOrdinaryOrder(GameTestHelper test) {
@@ -149,7 +150,16 @@ public final class NativePatternConcurrentGameTest {
 
     @GameTest(template = "infinite_water", timeoutTicks = 1600)
     public static void concurrentPlayersCannotBothSpendTheLastFourSand(GameTestHelper test) {
-        var world = new World(test, false, "RSIRaceA");
+        race(test, false);
+    }
+
+    @GameTest(template = "infinite_water", timeoutTicks = 1600)
+    public static void concurrentPlayersCannotBothSpendLastRealUnifiedDiskMaterials(GameTestHelper test) {
+        race(test, true);
+    }
+
+    private static void race(GameTestHelper test, boolean unified) {
+        var world = new World(test, false, "RSIRaceA", ALL_SELECTED, unified);
         var a = world.first;
         var b = world.addPeer("RSIRaceB");
         test.startSequence().thenIdle(80)
@@ -157,6 +167,8 @@ public final class NativePatternConcurrentGameTest {
                 .thenExecute(() -> {
                     world.seed(Items.SAND, 4);
                     world.seed(Items.GRANITE, 3);
+                    a.player.getInventory().setItem(1, new ItemStack(Items.SAND, 7));
+                    b.player.getInventory().setItem(1, new ItemStack(Items.SAND, 9));
                     world.preview(a, SANDSTONE, Items.SANDSTONE, 1, 1);
                     world.preview(b, SANDSTONE, Items.SANDSTONE, 1, 1);
                 })
@@ -176,6 +188,14 @@ public final class NativePatternConcurrentGameTest {
                 .thenIdle(60)
                 .thenExecute(() -> {
                     world.assertRaceSettled();
+                    if (unified) {
+                        test.assertTrue(world.unifiedAmount(0, Items.SAND) == 0
+                                        && world.unifiedAmount(0, Items.SANDSTONE) == 1,
+                                "归墟实际有限库存只能给两玩家之一");
+                    }
+                    test.assertTrue(a.player.getInventory().countItem(Items.SAND) == 7
+                                    && b.player.getInventory().countItem(Items.SAND) == 9,
+                            "两位玩家勾选随身且各自足量，竞争失败者仍不能偷偷将私人实物注入原网");
                     var all = new ArrayList<OwnedPatternTasks.Receipt>();
                     all.addAll(world.receipts(a));
                     all.addAll(world.receipts(b));
@@ -191,13 +211,23 @@ public final class NativePatternConcurrentGameTest {
 
     @GameTest(template = "infinite_water", timeoutTicks = 1600)
     public static void ownParentCancelStopsStillQueuedSecondNativeGroup(GameTestHelper test) {
-        var world = new World(test, true, "RSIK2Cancel");
+        cancelSecond(test, false);
+    }
+
+    @GameTest(template = "infinite_water", timeoutTicks = 1600)
+    public static void cancellingRealUnifiedDiskParentRefundsOnlyActualSameNetworkMaterials(GameTestHelper test) {
+        cancelSecond(test, true);
+    }
+
+    private static void cancelSecond(GameTestHelper test, boolean unified) {
+        var world = new World(test, true, "RSIK2Cancel", ALL_SELECTED, unified);
         var peer = world.first;
         test.startSequence().thenIdle(80)
                 .thenWaitUntil(world::assertReady)
                 .thenExecute(() -> {
                     world.seed(Items.OAK_LOG, 5);
                     world.seed(Items.GRANITE, 3);
+                    peer.player.getInventory().setItem(1, new ItemStack(Items.OAK_LOG, 6));
                     world.preview(peer, FENCE, Items.OAK_FENCE, 3, 4);
                 })
                 .thenWaitUntil(() -> world.assertTwoGroupPreview(peer))
@@ -235,19 +265,25 @@ public final class NativePatternConcurrentGameTest {
                 .thenExecute(() -> {
                     world.observe();
                     var receipts = world.receipts(peer);
+                    if (unified) {
+                        test.assertTrue(world.unifiedAmount(0, Items.OAK_LOG) * 8
+                                        + world.unifiedAmount(0, Items.OAK_PLANKS) * 2
+                                        + world.unifiedAmount(0, Items.STICK) == 40,
+                                "真实归墟原木等价量守恒，不以缓存数字替代退款证明");
+                    }
                     test.assertTrue(receipts.size() == 1 && world.nativeIds.size() <= 1
                                     && world.count(Items.OAK_FENCE) == 0
-                                    && peer.player.getInventory().countItem(Items.OAK_LOG) == 0
+                                    && peer.player.getInventory().countItem(Items.OAK_LOG) == 6
                                     && peer.player.getInventory().countItem(Items.OAK_PLANKS) == 0
                                     && peer.player.getInventory().countItem(Items.STICK) == 0,
-                            "取消必须移除未来准入，不能另派第二组或向个人退款：" + receipts);
+                            "取消必须移除未来准入，不能另派第二组、借用随身原木或向个人退款：" + receipts);
                     world.verifyAdmission();
                 }).thenSucceed();
     }
 
     @GameTest(template = "infinite_water", timeoutTicks = 1200)
-    public static void ordinaryInputMustNotUseUnprovedPhysicalSource(GameTestHelper test) {
-        var world = new World(test, true, "RSIOrdinarySource");
+    public static void ordinaryParentUsesVerifiedUnifiedPhysicalSourceWithStandardNativeDisk(GameTestHelper test) {
+        var world = new World(test, true, "RSIOrdinarySource", ALL_SELECTED);
         var peer = world.first;
         var lever = ResourceLocation.fromNamespaceAndPath("minecraft", "lever");
         test.startSequence().thenIdle(80)
@@ -261,47 +297,44 @@ public final class NativePatternConcurrentGameTest {
                     test.assertTrue(world.drive.getNode().getDisks().insertItem(1, stack, false).isEmpty(),
                             "真实归墟盘装入失败");
                 })
-                .thenWaitUntil(() -> {
-                    var disk = world.drive.getNode().getItemDisks()[1];
-                    test.assertTrue(disk instanceof PatternItemWrapperAccessor accessor
-                                    && accessor.rsi$getPatternParent() instanceof UnifiedBoundDisk<?> bound && bound.ready(),
-                            "等待真实归墟盘挂载");
-                })
+                .thenWaitUntil(() -> world.unifiedDisk(1))
                 .thenExecute(() -> {
-                    @SuppressWarnings("unchecked") IStorageDisk<ItemStack> unknown = world.drive.getNode().getItemDisks()[1];
+                    @SuppressWarnings("unchecked") IStorageDisk<ItemStack> source =
+                            world.drive.getNode().getItemDisks()[1];
                     var cobble = new ItemStack(Items.COBBLESTONE);
-                    test.assertTrue(unknown.insert(cobble, 8, Action.PERFORM).isEmpty(),
-                            "普通后继用的8圆石仅在真实未证盘预置");
+                    test.assertTrue(source.insert(cobble, 8, Action.PERFORM).isEmpty(),
+                            "普通后继用的8圆石仅在实际归墟盘预置");
                     world.network().getItemStorageCache().invalidate(InvalidateCause.UNKNOWN);
-                    test.assertTrue(world.network().extractItem(cobble, 8, Action.SIMULATE).getCount() == 8
+                    test.assertTrue(world.unifiedAmount(1, Items.COBBLESTONE) == 8
                                     && world.count(Items.OAK_LOG) == 1 && world.count(Items.COBBLESTONE) == 8,
-                            "原普通RS模拟必须足额，不能把未知来源误称缺料");
+                            "混合标准/归墟原网实际余额须准确");
+                    peer.player.getInventory().setItem(1, new ItemStack(Items.COBBLESTONE, 9));
                     world.preview(peer, lever, Items.LEVER, 1, 8);
                 })
                 .thenWaitUntil(() -> {
-                    PlanResponse plan = world.published(peer);
-                    test.assertTrue(plan != null && !plan.canConfirmExecution(), "未证明普通初料来源的真实委托混单仅可预览");
-                    boolean groupOk = plan.diagnostics().stream().map(d -> d.arguments())
-                            .anyMatch(a -> a.size() >= 9 && a.get(1).equals("native_group")
-                                    && a.get(3).equals("minecraft:stick") && a.get(6).equals("OK") && a.get(8).equals("verified"));
-                    boolean unknown = plan.diagnostics().stream().map(d -> d.arguments())
-                            .anyMatch(a -> a.size() >= 3 && a.get(1).equals("native_stock") && a.get(2).equals("UNKNOWN"));
-                    test.assertTrue(groupOk && unknown,
-                            "原生木棍标准外料本身应OK；普通圆石未证真实来源使整单无法确认：" + plan.diagnostics());
+                    var leaves = world.certifiedLeaves(peer);
+                    test.assertTrue(leaves.size() == 1 && leaves.get(0).target().item() == Items.STICK
+                                    && leaves.get(0).amount() == 8 && world.unifiedAmount(1, Items.COBBLESTONE) == 8,
+                            "标准原生外料及实际归墟普通初料均须经原网认证且预览不扣料");
                 })
                 .thenExecute(() -> CraftRequestCoordinator.accept(peer.player,
                         world.request(lever, Items.LEVER, 1, 8, false), false))
-                .thenIdle(60)
-                .thenExecute(() -> {
+                .thenWaitUntil(() -> {
                     world.observe();
-                    @SuppressWarnings("unchecked") IStorageDisk<ItemStack> unknown = world.drive.getNode().getItemDisks()[1];
-                    test.assertTrue(world.count(Items.OAK_LOG) == 1 && world.count(Items.COBBLESTONE) == 8
-                                    && unknown.extract(new ItemStack(Items.COBBLESTONE), 8, IComparer.COMPARE_NBT, Action.SIMULATE).getCount() == 8
-                                    && world.count(Items.STICK) == 0 && world.count(Items.LEVER) == 0
+                    test.assertTrue(world.count(Items.OAK_LOG) == 0 && world.count(Items.COBBLESTONE) == 0
+                                    && world.unifiedAmount(1, Items.COBBLESTONE) == 0
+                                    && world.count(Items.STICK) == 0 && world.count(Items.LEVER) == 8
                                     && world.network().getCraftingManager().getTasks().isEmpty()
-                                    && !AsyncCraftManager.getInstance().hasActiveChainFor(peer.player.getUUID())
-                                    && world.receipts(peer).isEmpty(),
-                            "确认未知普通初料的实际请求不得领取任一材料或派单");
+                                    && !AsyncCraftManager.getInstance().hasActiveChainFor(peer.player.getUUID()),
+                            "普通父图真实从归墟扣8圆石，最终交付8拉杆且无剩余木棍");
+                })
+                .thenExecute(() -> {
+                    var receipts = world.receipts(peer);
+                    test.assertTrue(receipts.size() == 1 && receipts.get(0).nativeCompleted()
+                                    && !receipts.get(0).unknown() && receipts.get(0).confirmed() == 8
+                                    && receipts.get(0).published() == 8
+                                    && peer.player.getInventory().countItem(Items.COBBLESTONE) == 9,
+                            "同网归墟供料、唯一原生归属与私人圆石守恒");
                     world.verifyAdmission();
                 }).thenSucceed();
     }
@@ -309,6 +342,8 @@ public final class NativePatternConcurrentGameTest {
     private static final class World {
         private final GameTestHelper test;
         private final boolean fence;
+        private final boolean unified;
+        private final PlanningPreferences preferences;
         private final ControllerBlockEntity controller;
         private final DiskDriveBlockEntity drive;
         private final CrafterBlockEntity crafter;
@@ -321,7 +356,16 @@ public final class NativePatternConcurrentGameTest {
         private final NativeCounter counter;
 
         World(GameTestHelper test, boolean fence, String playerName) {
+            this(test, fence, playerName, NETWORK_ONLY);
+        }
+
+        World(GameTestHelper test, boolean fence, String playerName, PlanningPreferences preferences) {
+            this(test, fence, playerName, preferences, false);
+        }
+
+        World(GameTestHelper test, boolean fence, String playerName, PlanningPreferences preferences, boolean unified) {
             this.test = test; this.fence = fence;
+            this.preferences = preferences; this.unified = unified;
             PatternTestCleanup.enable(test);
             BlockPos c = new BlockPos(1, 1, 1);
             BlockPos d = new BlockPos(2, 1, 1);
@@ -338,9 +382,16 @@ public final class NativePatternConcurrentGameTest {
             absoluteController = test.absolutePos(c);
             anchor = test.absolutePos(a);
             first = addPeer(playerName);
-            var disk = RSItems.ITEM_STORAGE_DISKS.get(ItemStorageType.ONE_K).get();
-            ItemStack diskStack = new ItemStack(disk);
-            disk.inventoryTick(diskStack, test.getLevel(), first.player, 0, false);
+            ItemStack diskStack;
+            if (unified) {
+                var disk = (UnifiedDiskItem) ModItems.UNIFIED_STORAGE_DISK.get();
+                diskStack = new ItemStack(disk);
+                test.assertTrue(disk.initialize(diskStack, test.getLevel(), first.player.getUUID()), "真实归墟盘初始化失败");
+            } else {
+                var disk = RSItems.ITEM_STORAGE_DISKS.get(ItemStorageType.ONE_K).get();
+                diskStack = new ItemStack(disk);
+                disk.inventoryTick(diskStack, test.getLevel(), first.player, 0, false);
+            }
             test.assertTrue(drive.getNode().getDisks().insertItem(0, diskStack, false).isEmpty(),
                     "真实原网存储盘未装入");
             var primary = pattern();
@@ -402,6 +453,21 @@ public final class NativePatternConcurrentGameTest {
             test.assertTrue(n.getCraftingManager().getPattern(new ItemStack(fence ? Items.OAK_PLANKS : Items.SANDSTONE)) != null
                             && (!fence || n.getCraftingManager().getPattern(new ItemStack(Items.STICK)) != null),
                     "真实精确原生样板须已注册");
+            if (unified) unifiedDisk(0);
+        }
+
+        UnifiedBoundDisk<?> unifiedDisk(int slot) {
+            var wrapper = drive.getNode().getItemDisks()[slot];
+            test.assertTrue(wrapper instanceof PatternItemWrapperAccessor
+                            && ((PatternItemWrapperAccessor) wrapper).rsi$getPatternParent() instanceof UnifiedBoundDisk<?>,
+                    "真实归墟视图尚未挂载");
+            var bound = (UnifiedBoundDisk<?>) ((PatternItemWrapperAccessor) wrapper).rsi$getPatternParent();
+            test.assertTrue(bound.verifiedPatternMount(network(), wrapper, FrozenKey.Kind.ITEM), "归墟当前唯一原网身份未获证明");
+            return bound;
+        }
+
+        long unifiedAmount(int slot, Item item) {
+            return unifiedDisk(slot).table().amount(FrozenKey.item(new ItemStack(item)));
         }
 
         void seed(Item item, int amount) {
@@ -419,7 +485,7 @@ public final class NativePatternConcurrentGameTest {
             return new CraftRequestCoordinator.Request(recipe, preview, Map.of(), null, null, repeats,
                     false, null, new ItemStack(item, resultAmount), preview ? PREVIEW_ID : CONFIRM_ID,
                     preview ? 0 : PREVIEW_ID, OutputDestination.RS_NETWORK, storage, false,
-                    MachineSelectionMode.AUTO, Map.of(), NETWORK_ONLY);
+                    MachineSelectionMode.AUTO, Map.of(), preferences);
         }
 
         void preview(Peer peer, ResourceLocation recipe, Item item, int resultAmount, int repeats) {

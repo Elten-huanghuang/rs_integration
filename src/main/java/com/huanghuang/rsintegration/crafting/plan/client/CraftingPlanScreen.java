@@ -42,6 +42,7 @@ import com.huanghuang.rsintegration.feature.pattern.model.PatternLeaf;
 import com.huanghuang.rsintegration.crafting.service.GenericCraftPacket;
 import com.huanghuang.rsintegration.crafting.service.PrepareIntermediateMaterialsPacket;
 import com.huanghuang.rsintegration.crafting.tree.JeiSubtreeBuilder;
+import com.huanghuang.rsintegration.crafting.tree.PlanMachineLabels;
 import com.huanghuang.rsintegration.crafting.tree.PlanTreeLayout;
 import com.huanghuang.rsintegration.crafting.tree.PlanTreeModel;
 import com.huanghuang.rsintegration.crafting.tree.PlanTreeNode;
@@ -526,7 +527,7 @@ public final class CraftingPlanScreen extends Screen {
         if (plan.isQuestSubmission()) return Component.translatable("rsi.ftb_quest.submit");
         if (selectedPath.isDirty()) return Component.translatable("rsi.plan.confirm_branches");
         if (externalRequest == null && conf == Confirmation.EXECUTE && treeModel.root.amount > 0) {
-            String output = PlanRenderEngine.formatCompact(treeModel.root.amount);
+            String output = PlanMachineLabels.formatCompact(treeModel.root.amount);
             Component full = workspaceText("craft_product", plan.displayTargetResult().getHoverName().getString(), output);
             if (font.width(full) <= confirmButton.getWidth() - 6) return full;
             return workspaceText("craft_count", output);
@@ -1679,7 +1680,7 @@ public final class CraftingPlanScreen extends Screen {
         if (h.pendingRoot && !h.displayStack.isEmpty()) {
             var tip = new ArrayList<>(Screen.getTooltipFromItem(minecraft, h.displayStack));
             tip.add(Component.translatable("rsi.plan.workspace.tt_pending_root",
-                    PlanRenderEngine.formatCompact(h.amount) + (FluidTokenItem.isToken(h.displayStack) ? " mB" : ""))
+                    PlanMachineLabels.formatCompact(h.amount) + (FluidTokenItem.isToken(h.displayStack) ? " mB" : ""))
                     .withStyle(ChatFormatting.GOLD));
             hoveredStepWarnings = tip; hoveredTooltipX = mx; hoveredTooltipY = my;
         } else if (h.prerequisiteBlocked) {
@@ -1848,10 +1849,10 @@ public final class CraftingPlanScreen extends Screen {
 
     private String resolveTreeWorkstationName(PlanStep step) {
         if (step == null) return "";
-        if (step.modType() != null) { String b = PlanRenderEngine.findBoundMachineLabel(step.modType().id(), step.recipeId()); if (b != null && !b.isBlank()) return b; }
+        if (step.modType() != null) { String b = PlanMachineLabels.findBoundMachineLabel(step.modType().id(), step.recipeId()); if (b != null && !b.isBlank()) return b; }
         var st = recipePreview.workstationName(step.recipeId());
         if (st.isPresent() && !st.get().getString().isBlank()) return st.get().getString();
-        return step.modType() != null ? PlanRenderEngine.formatMachineLabel(step) : workspaceText("recursive_crafting").getString();
+        return step.modType() != null ? PlanMachineLabels.formatMachineLabel(step) : workspaceText("recursive_crafting").getString();
     }
 
     private void focusNodeInTree(@Nullable PlanTreeNode target) {
@@ -2298,18 +2299,18 @@ public final class CraftingPlanScreen extends Screen {
         String unit = FluidTokenItem.isToken(hoveredItemForTooltip) ? " mB" : "";
         PlanResponse.Availability av = plan.availability(hoveredItemForTooltip);
         if (hoveredTooltipIsRoot) {
-            lines.add(Component.translatable("rsi.plan.tooltip.target_summary", PlanRenderEngine.formatCompact(hoveredTooltipNeeded) + unit,
-                    PlanRenderEngine.formatCompact(hoveredTooltipAvail) + unit).withStyle(ChatFormatting.AQUA));
+            lines.add(Component.translatable("rsi.plan.tooltip.target_summary", PlanMachineLabels.formatCompact(hoveredTooltipNeeded) + unit,
+                    PlanMachineLabels.formatCompact(hoveredTooltipAvail) + unit).withStyle(ChatFormatting.AQUA));
             lines.add(PlanTooltips.hint("rsi.plan.tooltip.target_click"));
             hoveredTooltipIsRoot = false;
         } else if (av != null && av.missingCount() > 0) {
-            lines.add(Component.translatable("rsi.plan.workspace.tt_missing", PlanRenderEngine.formatCompact(av.missingCount()) + unit,
-                    PlanRenderEngine.formatCompact(hoveredTooltipAvail) + unit).withStyle(ChatFormatting.RED));
+            lines.add(Component.translatable("rsi.plan.workspace.tt_missing", PlanMachineLabels.formatCompact(av.missingCount()) + unit,
+                    PlanMachineLabels.formatCompact(hoveredTooltipAvail) + unit).withStyle(ChatFormatting.RED));
             if (!hoveredTooltipReference) lines.add(PlanTooltips.hint("rsi.plan.tooltip.tree_bookmark"));
         } else {
             int col = (hoveredTooltipAvail >= hoveredTooltipNeeded ? Color.READY : hoveredTooltipAvail > 0 ? Color.WARNING : Color.ERROR).value();
-            lines.add(Component.translatable("rsi.plan.tooltip.stock_vs_need", PlanRenderEngine.formatCompact(hoveredTooltipAvail) + unit,
-                    PlanRenderEngine.formatCompact(hoveredTooltipNeeded) + unit).withStyle(s -> s.withColor(col)));
+            lines.add(Component.translatable("rsi.plan.tooltip.stock_vs_need", PlanMachineLabels.formatCompact(hoveredTooltipAvail) + unit,
+                    PlanMachineLabels.formatCompact(hoveredTooltipNeeded) + unit).withStyle(s -> s.withColor(col)));
         }
         if (hoveredTooltipReference) { lines.add(Component.translatable("rsi.plan.tooltip.reference_only").withStyle(ChatFormatting.GRAY)); hoveredTooltipReference = false; }
         if (av != null && !av.isEnough() && av.missingCount() == 0) lines.add(Component.translatable("rsi.plan.workspace.unconfirmed_source").withStyle(ChatFormatting.GOLD));

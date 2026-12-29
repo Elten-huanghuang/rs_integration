@@ -63,6 +63,16 @@ public record IntegrationDiagnostic(
                 unknown ? "unknown" : "pending", boundedPatternDisplay(itemId), Long.toString(quantity));
     }
 
+    public static IntegrationDiagnostic patternLookupUnverified(String itemId, long quantity) {
+        return error(IntegrationDiagnosticCode.UNSUPPORTED_RECIPE, PATTERN_CONTEXT,
+                "native_lookup_unverified", boundedPatternDisplay(itemId), Long.toString(quantity));
+    }
+
+    public static IntegrationDiagnostic patternActiveConstraint(String itemId, long quantity) {
+        return error(IntegrationDiagnosticCode.UNSUPPORTED_RECIPE, PATTERN_CONTEXT,
+                "native_active_constraint", boundedPatternDisplay(itemId), Long.toString(quantity));
+    }
+
     /** 原生预览仅用于展示：沿用既有诊断编码，不将这些行变成材料账或可执行节点。 */
     public static IntegrationDiagnostic patternNetworkOnlyRequired() {
         return warning(IntegrationDiagnosticCode.UNSUPPORTED_RECIPE, PATTERN_CONTEXT, "network_only_required");
@@ -110,6 +120,26 @@ public record IntegrationDiagnostic(
         return warning(IntegrationDiagnosticCode.UNSUPPORTED_RECIPE, PATTERN_CONTEXT,
                 certified ? "native_stock_certified" : "native_stock",
                 boundedPatternDisplay(status), boundedPatternDisplay(detail));
+    }
+
+    /** 联合核验已证明普通初料确实分配给随身来源。只报告实际数量，不以勾选状态猜测。 */
+    public static IntegrationDiagnostic patternCertificationBlocked(String reason) {
+        return warning(IntegrationDiagnosticCode.UNSUPPORTED_RECIPE, PATTERN_CONTEXT,
+                "native_certification_blocked", boundedPatternDisplay(reason));
+    }
+
+    public static IntegrationDiagnostic patternRouteConflict() {
+        return warning(IntegrationDiagnosticCode.UNSUPPORTED_RECIPE, PATTERN_CONTEXT, "native_route_conflict");
+    }
+
+    public static IntegrationDiagnostic patternCarriedInput(String resource, String tagKind, long quantity) {
+        return warning(IntegrationDiagnosticCode.UNSUPPORTED_RECIPE, PATTERN_CONTEXT, "native_carried_input",
+                boundedPatternDisplay(resource), boundedPatternDisplay(tagKind), Long.toString(quantity));
+    }
+
+    public static IntegrationDiagnostic patternCarriedInputsOmitted(int count) {
+        return warning(IntegrationDiagnosticCode.UNSUPPORTED_RECIPE, PATTERN_CONTEXT,
+                "native_carried_inputs_omitted", Integer.toString(count));
     }
 
     public static IntegrationDiagnostic patternPreviewConflict(int row, boolean fluid, String resource,
@@ -195,6 +225,14 @@ public record IntegrationDiagnostic(
                 return Component.translatable("rsi.plan.failure.native_pattern_unknown",
                         itemName(arguments.get(2)), arguments.get(3));
             }
+            if (arguments.size() == 4 && "native_lookup_unverified".equals(arguments.get(1))) {
+                return Component.translatable("rsi.plan.failure.native_pattern_lookup_unverified",
+                        itemName(arguments.get(2)), arguments.get(3));
+            }
+            if (arguments.size() == 4 && "native_active_constraint".equals(arguments.get(1))) {
+                return Component.translatable("rsi.plan.failure.native_pattern_active_constraint",
+                        itemName(arguments.get(2)), arguments.get(3));
+            }
             if (arguments.size() == 3 && "overflow".equals(arguments.get(1))) {
                 return Component.translatable("rsi.plan.failure.native_pattern_overflow", itemName(arguments.get(2)));
             }
@@ -243,6 +281,34 @@ public record IntegrationDiagnostic(
                             patternStockReason(arguments.get(3))));
                 }
                 return message;
+            }
+            if (arguments.size() == 3 && "native_certification_blocked".equals(arguments.get(1))) {
+                return Component.translatable(switch (arguments.get(2)) {
+                    case "GATE" -> "rsi.plan.native_preview.blocked_gate";
+                    case "STOCK" -> "rsi.plan.native_preview.blocked_stock";
+                    case "SOURCE" -> "rsi.plan.native_preview.blocked_source";
+                    case "STALE" -> "rsi.plan.native_preview.blocked_stale";
+                    case "GRAPH" -> "rsi.plan.native_preview.blocked_graph";
+                    case "EVIDENCE" -> "rsi.plan.native_preview.blocked_evidence";
+                    case "TARGET" -> "rsi.plan.native_preview.blocked_target";
+                    case "NETWORK" -> "rsi.plan.native_preview.blocked_network";
+                    case "BUDGET" -> "rsi.plan.native_preview.blocked_budget";
+                    case "CACHE" -> "rsi.plan.native_preview.blocked_cache";
+                    case "INCOMPLETE" -> "rsi.plan.native_preview.incomplete";
+                    case "NATIVE_STATUS" -> "rsi.plan.native_preview.blocked_native_status";
+                    case "WRITE_FENCE" -> "rsi.plan.native_preview.blocked_write_fence";
+                    default -> "rsi.plan.failure.native_pattern_unsupported";
+                });
+            }
+            if (arguments.size() == 2 && "native_route_conflict".equals(arguments.get(1))) {
+                return Component.translatable("rsi.plan.failure.native_pattern_route_conflict");
+            }
+            if (arguments.size() == 5 && "native_carried_input".equals(arguments.get(1))) {
+                return Component.translatable("rsi.plan.native_preview.carried_input",
+                        itemName(arguments.get(2)), patternTagKind(arguments.get(3)), arguments.get(4));
+            }
+            if (arguments.size() == 3 && "native_carried_inputs_omitted".equals(arguments.get(1))) {
+                return Component.translatable("rsi.plan.native_preview.carried_inputs_omitted", arguments.get(2));
             }
             if (arguments.size() == 7 && "native_conflict".equals(arguments.get(1))) {
                 boolean fluid = "fluid".equals(arguments.get(3));

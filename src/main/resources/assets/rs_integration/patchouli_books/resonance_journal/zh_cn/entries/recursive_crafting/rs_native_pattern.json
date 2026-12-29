@@ -9,12 +9,24 @@
     {
       "type": "rs_integration:section_page",
       "header": "只读预览与委托前置",
-      "text": "只读预览 RS 原生样板子单、精确身份、标签状态、原生可用量与待制作数。$(br2)$(warn)需在服务端开启 enableNativePatternPreview（默认关），且仅选「存储网络」方可委托。$()"
+      "text": "预览 RS 样板子单、精确身份、标签及可用量、待制作量。$(br2)$(warn)服务端启用 enableNativePatternPreview（默认关），勾选存储网络。可同时勾选物品栏/背包；初料实际须来自该网络，不会自动转移随身物品。$()"
     },
     {
       "type": "rs_integration:section_page",
       "header": "冲突与复杂度校验",
       "text": "提交委托前，规划器会自动检测以下异常并给出明确标记：$(br2)$(li)共享外部库存冲突、数量溢出、样板失效。$(li)样板递归循环或依赖图计算过于复杂。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "flag": "rs_integration:native_pattern",
+      "header": "从同一网络取料",
+      "text": "若预览提示需要随身材料，请先把缺少的数量存入选中的网络，再刷新计划。$(br2)系统只计算能核实来源和数量的材料。若网络中还有其他存储设备，仅凭终端显示的总量无法确认能否派单。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "flag": "rs_integration:native_pattern",
+      "header": "重启后核对归墟盘",
+      "text": "若任务用过归墟盘，重启后还会核对相关盘的存档。$(br2)若有盘回档、保存失败或记录不全，系统会暂停自动退料。请先核对任务记录和实际库存，避免重复下单。"
     },
     {
       "type": "rs_integration:section_page",

@@ -83,6 +83,15 @@ class NativePatternLookupTest extends BootstrapTest {
         PatternRequest.configChanged();
     }
 
+    @Test
+    void nativePatternVersionsAreExplicitlyVerifiedNotAssumedByRange() {
+        assertTrue(NativePatternExtractionFence.supportedVersion("1.12.3"));
+        assertTrue(NativePatternExtractionFence.supportedVersion("1.12.4"));
+        for (String unknown : new String[]{"1.12.2", "1.12.5", "1.13.0", "1.12.3-custom", "", null}) {
+            assertFalse(NativePatternExtractionFence.supportedVersion(unknown));
+        }
+    }
+
     @Test void parentEscrowAlreadyHasAnOwnerBeforeFirstNativeLeaf() {
         var parent = UUID.randomUUID();
         var anchor = UUID.randomUUID();
@@ -167,6 +176,39 @@ class NativePatternLookupTest extends BootstrapTest {
         assertEquals(MISS, reverse.probe(p));
         verify(fixture.manager, times(8)).getPattern(any(ItemStack.class));
         verify(fixture.manager, never()).create(any(ItemStack.class), anyInt());
+    }
+
+    @Test
+    void stableInvalidPatternUsesSingleProbeAcrossConsumersAndSlicesButNewRequestMayRetry() {
+        Fixture fixture = new Fixture();
+        var target = PatternTarget.of(new ItemStack(Items.IRON_INGOT));
+        fixture.outputs(target.toStack());
+        var invalid = mock(ICraftingPattern.class);
+        doReturn(invalid).when(fixture.manager).getPattern(any(ItemStack.class));
+        when(invalid.isValid()).thenReturn(false);
+        clearInvocations(fixture.manager);
+        var request = PatternRequest.open(player, fixture.session);
+        for (int slice = 0; slice < 2; slice++) {
+            request.beginSlice();
+            try {
+                for (int consumer = 0; consumer < 200; consumer++) assertEquals(UNKNOWN, request.probe(target));
+            } finally {
+                request.endSlice();
+            }
+        }
+        assertEquals(UNKNOWN, request.probe(target));
+        verify(fixture.manager, times(1)).getPattern(any(ItemStack.class));
+        verify(fixture.manager, never()).getPatterns();
+        verify(fixture.manager, never()).create(any(ItemStack.class), anyInt());
+
+        // 同一请求保持未决，不允许把暂时故障猜成未命中，下一独立请求仍可恢复。
+        when(invalid.isValid()).thenReturn(true);
+        assertEquals(UNKNOWN, request.probe(target));
+        assertEquals(HIT, PatternRequest.open(player, fixture.session).probe(target));
+        verify(fixture.manager, times(2)).getPattern(any(ItemStack.class));
+        when(fixture.security.hasPermission(Permission.AUTOCRAFTING, player)).thenReturn(false);
+        assertThrows(PatternRequest.StaleCaptureException.class, request::beginSlice);
+        verify(fixture.manager, times(2)).getPattern(any(ItemStack.class));
     }
 
     @Test
@@ -473,6 +515,47 @@ class NativePatternLookupTest extends BootstrapTest {
             assertEquals(7, actual.getInt("quantity"));
             assertNull(NativePatternExtractionFence.current(network, aa), "脱离实际已授权栈的普通提取不能被捕获");
         }
+    }
+
+    @Test
+    void unprovedCandidatesAreNeverCalledAndOnlyFullyWitnessedAmountCanSucceedAfterSkip() {
+        var network = mock(INetwork.class);
+        var disk = new ItemStorageDisk(mock(ServerLevel.class), 1000, UUID.randomUUID());
+        IStorage<?> unknown = mock(IStorage.class);
+        var resource = new ItemStack(Items.OAK_PLANKS, 6);
+        try (var proof = new NativePatternExtractionFence.Scope(network, Action.SIMULATE)) {
+            assertTrue(proof.expect(resource, 6));
+            assertFalse(proof.acceptsSource(unknown, resource));
+            assertTrue(proof.acceptsSource(disk, resource));
+            assertTrue(proof.beforeSource(disk, resource, 6, IComparer.COMPARE_NBT, Action.SIMULATE));
+            assertTrue(proof.afterSource(disk, resource, 6, resource.copyWithCount(6)));
+            assertTrue(proof.simulated(resource, 6));
+        }
+        try (var proof = new NativePatternExtractionFence.Scope(network, Action.SIMULATE)) {
+            assertTrue(proof.expect(resource, 6));
+            assertFalse(proof.acceptsSource(unknown, resource));
+            assertTrue(proof.beforeSource(disk, resource, 6, IComparer.COMPARE_NBT, Action.SIMULATE));
+            assertTrue(proof.afterSource(disk, resource, 6, resource.copyWithCount(3)));
+            assertFalse(proof.simulated(resource, 3), "存在未证候选时不能把已知短取误称全网真实缺料");
+            assertFalse(proof.uncertain(), "尚未实际取料");
+        }
+        try (var proof = new NativePatternExtractionFence.Scope(network, Action.SIMULATE)) {
+            assertTrue(proof.expect(resource, 6));
+            assertTrue(proof.beforeSource(disk, resource, 6, IComparer.COMPARE_NBT, Action.SIMULATE));
+            assertTrue(proof.afterSource(disk, resource, 6, resource.copyWithCount(3)));
+            assertTrue(proof.simulated(resource, 3), "无未证候选时真实已知缺额仍可报告");
+        }
+        try (var proof = new NativePatternExtractionFence.Scope(network, Action.PERFORM)) {
+            assertTrue(proof.expect(resource, 6));
+            assertFalse(proof.acceptsSource(unknown, resource));
+            assertTrue(proof.beforeSource(disk, resource, 6, IComparer.COMPARE_NBT, Action.PERFORM));
+            assertTrue(proof.afterSource(disk, resource, 6, resource.copyWithCount(3)));
+            assertTrue(proof.returned(resource, resource.copyWithCount(3)));
+            assertFalse(proof.complete());
+            assertTrue(proof.holdingMatches(Map.of(FrozenKey.item(resource), 3L)));
+            assertFalse(proof.uncertain(), "真实短取仅退实际拥有的3，不能补抽未知源");
+        }
+        verifyNoInteractions(unknown);
     }
 
     @Test

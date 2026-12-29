@@ -221,7 +221,7 @@ public final class NativePatternPlanningPerformanceGameTest {
                 if (request.stamp().mode() != PatternStamp.Mode.AUTHORIZED) throw new IllegalStateException("实际原网权限未知");
                 boolean empty = request.isKnownEmpty();
                 if (empty != (mode == 3)) throw new IllegalStateException("实际空目录证明不符");
-                if (!empty) boundaries = new PatternDependencyBoundaries(request, Map.of(), preferences, Map.of());
+                if (!empty) boundaries = new PatternDependencyBoundaries(request, Map.of(), preferences, Map.of(), id -> Map.of());
             }
             var scoped = boundaries;
             RecipeDependencyCapture.BoundaryResolver resolver = scoped == null ? null

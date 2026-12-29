@@ -250,6 +250,8 @@ long souls = session.amount(BdMagicApi.SOUL_KEY);
 - `saves/<世界>/serverconfig/rs_integration/server.toml`：服务端合成、机器和魔法资源行为。
 - `config/rs_integration/client.toml`：界面、JEI 和 Tetra 显示设置。
 
+旧版 `[integrations]` 中的 `enableYoukaisHomecomingCookingPotInputBuffer` 和 `youkaisHomecomingCookingPotInputBufferLimit` 已退役，升级时由 Forge 的配置校验移除；烹饪锅继续使用单份材料预留，蒸锅的预载设置不变。
+
 主题选为 `CUSTOM` 时，客户端 `[craftingUi]` 的自定义颜色用于计划列表、计划材料格、合成监控器和共用控件。`panel`、`canvas`、`text` 等控制背景与文字，`materialStored`、`materialRunning`、`materialScheduled`、`materialBlocked`、`materialStopping`、`materialCompleted` 分别控制库存、合成中、待合成、阻塞、停止中和已完成的整格底色。颜色写成字符串，例如 `panel = "#D0CFD6"`；也支持 `#AARRGGBB`，其中 `AA` 是透明度（`FF` 不透明，`00` 全透明）。配置重新加载后生效，也可在游戏内客户端配置界面的“合成界面配色”分类修改并应用。完整默认值见 [配色示例](../config/crafting-ui.example.toml)。
 
 点击合成工作区或控制中心的调色盘可打开配色轮盘：每页最多八张主题卡，中央 ‹ / › 翻页。点选卡片应用，或用方向键、滚轮和回车操作；Esc、右键或点击外侧取消。所有页面共用 `[craftingUi].theme`，默认 `QUARTZ`。升级时优先沿用旧监控器主题，失效时再读取旧树主题；已更名的主题会迁移到最接近的预设。切回 `CUSTOM` 即恢复自定义配色。详见[主题说明](../config/plan-ui.md#调色与尺寸)。

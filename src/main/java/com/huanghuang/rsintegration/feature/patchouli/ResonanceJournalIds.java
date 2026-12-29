@@ -9,6 +9,7 @@ public final class ResonanceJournalIds {
             ResourceLocation.fromNamespaceAndPath(RsiCore.MOD_ID, "resonance_journal");
 
     public static final String FLAG_UNIFIED_DISK = RsiCore.MOD_ID + ":unified_disk";
+    public static final String FLAG_NATIVE_PATTERN = RsiCore.MOD_ID + ":native_pattern";
     public static final String FLAG_GOETY_CAULDRON = RsiCore.MOD_ID + ":goety_cauldron";
     public static final String FLAG_BINDING = RsiCore.MOD_ID + ":binding";
     public static final String FLAG_AUTO_EAT = RsiCore.MOD_ID + ":auto_eat";

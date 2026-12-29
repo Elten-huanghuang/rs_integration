@@ -3,8 +3,7 @@ package com.huanghuang.rsintegration.feature.relics.client;
 import java.util.Map;
 
 final class RelicRerollHold {
-    // 槽位和经验可能分开到达。单边同步时给另一包留出时间，不能永久等待随机值变化。
-    private static final int SYNC_GRACE_TICKS = 6;
+    // 经验与槽位可能分开到达；单边状态不是下一次自动重掷的许可。
     private static final int RESPONSE_TIMEOUT_TICKS = 100;
 
     enum Action { NONE, REROLL, FULL_QUALITY, UNAVAILABLE, TIMED_OUT }
@@ -17,7 +16,6 @@ final class RelicRerollHold {
     private Map<String, Double> previousStats;
     private int expectedExperienceLevel;
     private int waitingTicks;
-    private int confirmedTicks;
 
     boolean press() {
         if (held) return false;
@@ -57,14 +55,12 @@ final class RelicRerollHold {
         if (previousStats != null) {
             boolean changed = !roll.stats().isEmpty() && !previousStats.equals(roll.stats());
             boolean paid = roll.experienceLevel() <= expectedExperienceLevel;
-            if (!changed && !paid) {
-                confirmedTicks = 0;
+            if (!changed || !paid) {
                 if (++waitingTicks < RESPONSE_TIMEOUT_TICKS) return Action.NONE;
                 previousStats = null;
                 return canRequest() ? stop(Action.TIMED_OUT) : Action.NONE;
             }
-            // 重掷可能得到相同属性，经验补偿也可能使等级高于预期。
-            if ((!changed || !paid) && ++confirmedTicks < SYNC_GRACE_TICKS) return Action.NONE;
+            // 同值重掷或经验补偿无法可靠确认时，宁可超时停止连发，也不消耗下一轮经验。
             previousStats = null;
         }
         if (!canRequest()) return Action.NONE;
@@ -74,7 +70,6 @@ final class RelicRerollHold {
         previousStats = Map.copyOf(roll.stats());
         expectedExperienceLevel = roll.experienceLevel() - cost;
         waitingTicks = 0;
-        confirmedTicks = 0;
         return Action.REROLL;
     }
 

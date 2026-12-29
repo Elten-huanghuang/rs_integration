@@ -1,5 +1,8 @@
 package com.huanghuang.rsintegration.storage.rs;
 
+import com.huanghuang.rsintegration.storage.disk.persistence.DiskFileStore.PatternCheckpoint;
+import com.huanghuang.rsintegration.storage.disk.persistence.DiskFileStore.PatternDisk;
+import com.huanghuang.rsintegration.storage.disk.rs.UnifiedDiskManager;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -10,11 +13,14 @@ import javax.annotation.Nullable;
 
 import java.util.ArrayList;
 import java.util.ArrayDeque;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.function.Supplier;
 
@@ -24,15 +30,25 @@ final class OwnedPatternJournal extends SavedData {
     private static final int LIMIT = 2048;
     // 确认租约过期后才允许压缩已结算且无实物的旧 nonce。
     private static final long TERMINAL_RETENTION_MS = 120_000L;
-    /** 活记录只保存序列化视图，不持有第二份实物或执行组件类型。 */
+    private static final int PRUNE_BUDGET = 32;
+    /** 活记录通过所属任务提供保存及回执视图；失联冻结后必须转存纯 NBT。 */
     private record Live(UUID owner, UUID nonce, Supplier<CompoundTag> snapshot, Supplier<CompoundTag> receipt) {}
     private final Map<UUID, CompoundTag> detached = new LinkedHashMap<>();
+    private record Terminal(UUID task, long updated) {}
+    // 只索引可退休的终态；不让大量未结算或人工核查记录参与每次清理。
+    private final TreeSet<Terminal> terminals = new TreeSet<>(
+            Comparator.comparingLong(Terminal::updated).thenComparing(Terminal::task));
     private final Map<UUID, Live> live = new LinkedHashMap<>();
     private final Set<UUID> nonces = new LinkedHashSet<>();
     private final Map<UUID, Set<UUID>> children = new LinkedHashMap<>();
     private final Map<UUID, Set<UUID>> byAnchor = new LinkedHashMap<>();
     private final Map<UUID, UUID> clean = new LinkedHashMap<>();
     private final Map<UUID, UUID> accepted = new LinkedHashMap<>();
+    private final Map<UUID, List<PatternCheckpoint>> cleanUnified = new LinkedHashMap<>();
+    private final Map<UUID, List<PatternCheckpoint>> acceptedUnified = new LinkedHashMap<>();
+    // 坏的水位只禁止该网络恢复；原始证据留档，不能阻止其它网络的正常任务。
+    private final ListTag rejectedUnifiedCheckpoints = new ListTag();
+    static final int MAX_UNIFIED_DISKS_PER_ANCHOR = 4096;
     private final ListTag malformed = new ListTag();
     private final Map<UUID, CompoundTag> networkOnly = new LinkedHashMap<>();
     private final Map<UUID, ArrayDeque<UUID>> escrowByAnchor = new LinkedHashMap<>();
@@ -58,6 +74,7 @@ final class OwnedPatternJournal extends SavedData {
                 restored.putString("recoveryDetail", "跨存档水位未核实");
             }
             detached.put(entry.getUUID("task"), restored);
+            indexTerminal(entry.getUUID("task"), restored);
             indexAnchor(entry.getUUID("task"), restored);
             if (entry.hasUUID("owner")) byOwner.computeIfAbsent(entry.getUUID("owner"), ignored -> new LinkedHashSet<>()).add(entry.getUUID("task"));
             if (entry.hasUUID("parent")) {
@@ -72,12 +89,69 @@ final class OwnedPatternJournal extends SavedData {
             for (CompoundTag entry : detached.values()) migrate(entry, "lifetime", legacy);
             for (CompoundTag entry : networkOnly.values()) migrate(entry, "anchor", legacy);
         }
+        for (Tag raw : tag.getList("rejectedUnifiedCheckpoints", Tag.TAG_COMPOUND)) {
+            rejectedUnifiedCheckpoints.add(raw.copy());
+        }
+        // 兼容旧仅含 RS 水位的记录；新记录的归墟凭据无法解析时，绝不能降级为旧格式。
+        var explicit = new LinkedHashSet<UUID>();
         for (Tag raw : tag.getList("cleanNetworks", Tag.TAG_COMPOUND)) {
             CompoundTag row = (CompoundTag) raw;
-            if (row.hasUUID("anchor") && row.hasUUID("checkpoint")) {
-                clean.put(row.getUUID("anchor"), row.getUUID("checkpoint"));
+            if (!row.hasUUID("anchor")) {
+                rejectedUnifiedCheckpoints.add(row.copy());
+                continue;
+            }
+            UUID anchor = row.getUUID("anchor");
+            try {
+                // 先登记网络再检查水位，损坏行不能让同网的另一行或旧格式凭据继续授权。
+                if (!explicit.add(anchor)) throw new IllegalArgumentException("重复网络水位");
+                if (!row.hasUUID("checkpoint")) throw new IllegalArgumentException("网络水位缺失");
+                List<PatternCheckpoint> proofs = readUnifiedProofs(row);
+                clean.put(anchor, row.getUUID("checkpoint"));
+                if (!proofs.isEmpty()) cleanUnified.put(anchor, proofs);
+            } catch (IllegalArgumentException invalid) {
+                clean.remove(anchor);
+                cleanUnified.remove(anchor);
+                rejectedUnifiedCheckpoints.add(row.copy());
             }
         }
+    }
+
+    private static List<PatternCheckpoint> readUnifiedProofs(CompoundTag row) {
+        if (!row.contains("unifiedDisks") && !row.contains("unifiedRequired")
+                && !row.contains("unifiedDiskCount")) return List.of();
+        if (!row.contains("unifiedRequired", Tag.TAG_BYTE) || !row.getBoolean("unifiedRequired")
+                || !row.contains("unifiedDisks", Tag.TAG_LIST)) {
+            throw new IllegalArgumentException("归墟盘水位缺失");
+        }
+        ListTag saved = row.getList("unifiedDisks", Tag.TAG_COMPOUND);
+        if (saved.isEmpty() || saved.size() > MAX_UNIFIED_DISKS_PER_ANCHOR
+                || !row.contains("unifiedDiskCount", Tag.TAG_INT) || row.getInt("unifiedDiskCount") != saved.size()) {
+            throw new IllegalArgumentException("归墟盘水位大小非法");
+        }
+        List<PatternCheckpoint> proofs = new ArrayList<>(saved.size());
+        var disks = new LinkedHashSet<PatternDisk>();
+        for (Tag raw : saved) {
+            CompoundTag disk = (CompoundTag) raw;
+            if (!disk.hasUUID("world") || !disk.hasUUID("disk")) throw new IllegalArgumentException("归墟盘身份缺失");
+            PatternDisk identity = new PatternDisk(disk.getUUID("world"), disk.getUUID("disk"));
+            if (!disks.add(identity)) throw new IllegalArgumentException("归墟盘水位重复");
+            proofs.add(new PatternCheckpoint(identity, disk.getString("manifest")));
+        }
+        return List.copyOf(proofs);
+    }
+
+    private static void putUnifiedProofs(CompoundTag row, List<PatternCheckpoint> proofs) {
+        if (proofs == null || proofs.isEmpty()) return;
+        row.putBoolean("unifiedRequired", true);
+        row.putInt("unifiedDiskCount", proofs.size());
+        ListTag disks = new ListTag();
+        for (PatternCheckpoint proof : proofs) {
+            CompoundTag disk = new CompoundTag();
+            disk.putUUID("world", proof.disk().world()); disk.putUUID("disk", proof.disk().disk());
+            disk.putString("manifest", proof.manifestHash());
+            disks.add(disk);
+        }
+        row.put("unifiedDisks", disks);
     }
 
     private void migrate(CompoundTag entry, String key, UUID legacy) {
@@ -93,7 +167,7 @@ final class OwnedPatternJournal extends SavedData {
 
     boolean add(UUID task, UUID owner, UUID parent, UUID nonce,
                 Supplier<CompoundTag> snapshot, Supplier<CompoundTag> receipt) {
-        if (live.size() + detached.size() >= LIMIT) prune();
+        prune();
         if (!malformed.isEmpty() || live.size() + detached.size() >= LIMIT
                 || live.containsKey(task) || detached.containsKey(task) || !nonces.add(nonce)) return false;
         live.put(task, new Live(owner, nonce, snapshot, receipt));
@@ -103,15 +177,50 @@ final class OwnedPatternJournal extends SavedData {
         return true;
     }
 
-    void detach(UUID task, UUID nonce) {
+    boolean detach(UUID task, UUID nonce) {
         Live current = live.get(task);
-        if (current != null && current.nonce().equals(nonce)) {
-            CompoundTag snapshot = current.snapshot().get();
-            detached.put(task, snapshot);
-            indexAnchor(task, snapshot);
-            live.remove(task);
-            setDirty();
+        if (current == null || !current.nonce().equals(nonce)) return false;
+        CompoundTag snapshot = current.snapshot().get();
+        detached.put(task, snapshot);
+        indexTerminal(task, snapshot);
+        indexAnchor(task, snapshot);
+        live.remove(task);
+        setDirty();
+        return true;
+    }
+
+    /** 仅允许同一 nonce 更新 UNKNOWN 封存证据，不重建活任务或库存归属。 */
+    void refreshFrozen(UUID task, UUID nonce, Supplier<CompoundTag> snapshot) {
+        CompoundTag previous = detached.get(task);
+        if (previous == null || !previous.getBoolean("unknown") || !nonce.equals(previous.getUUID("nonce"))) return;
+        CompoundTag replacement = snapshot.get();
+        if (!replacement.getBoolean("unknown")) return;
+        for (String key : List.of("task", "nonce", "owner", "parent", "lifetime", "network")) {
+            if (!Objects.equals(previous.get(key), replacement.get(key))) return;
         }
+        // 第一次冻结的原生快照及首次真实来源回执不得被后续的父单状态覆盖。
+        for (String key : List.of("nativeEvidence", "sourceEvidence")) {
+            if (previous.contains(key) && !Objects.equals(previous.get(key), replacement.get(key))) return;
+        }
+        detached.put(task, replacement);
+        setDirty();
+    }
+
+    private static boolean prunable(CompoundTag entry) {
+        return entry.getBoolean("settled") && !entry.getBoolean("unknown") && !entry.getBoolean("moving")
+                && !entry.getBoolean("refundManual") && entry.contains("updated", Tag.TAG_LONG)
+                && entry.getLong("updated") > 0L && emptyReceipts(entry, "held")
+                && emptyReceipts(entry, "refundItems") && emptyReceipts(entry, "refundFluids");
+    }
+
+    private static boolean emptyReceipts(CompoundTag entry, String key) {
+        Tag receipts = entry.get(key);
+        // 损坏或非预期的实物字段不能等价为无实物。
+        return receipts == null || receipts instanceof ListTag list && list.isEmpty();
+    }
+
+    private void indexTerminal(UUID task, CompoundTag snapshot) {
+        if (prunable(snapshot)) terminals.add(new Terminal(task, snapshot.getLong("updated")));
     }
 
     private void indexAnchor(UUID task, CompoundTag snapshot) {
@@ -133,20 +242,64 @@ final class OwnedPatternJournal extends SavedData {
     /** 已完成的正常关闭凭据只能消费一次；失败不进行任何自动恢复。 */
     @Nullable UUID openRecovery(MinecraftServer server, UUID anchor) {
         UUID previous = clean.remove(anchor);
+        List<PatternCheckpoint> proofs = cleanUnified.remove(anchor);
         if (previous == null) return accepted.get(anchor);
+        // 先一次性消费水位；若当前独立归墟盘回退/损坏，旧凭据不能被再次利用。
         if (!persist(server)) return null;
+        if (proofs != null && !UnifiedDiskManager.verifyPatternCheckpoints(server, proofs)) {
+            CompoundTag rejected = new CompoundTag();
+            rejected.putUUID("anchor", anchor); rejected.putUUID("checkpoint", previous);
+            putUnifiedProofs(rejected, proofs);
+            rejectedUnifiedCheckpoints.add(rejected);
+            persist(server);
+            return null;
+        }
         accepted.put(anchor, previous);
+        if (proofs != null) acceptedUnified.put(anchor, proofs);
         return previous;
+    }
+
+    /** 原生实际网络文件的水位不一致时，不能在随后的正常关闭重新授权旧专属托管。 */
+    @Nullable UUID openRecovery(MinecraftServer server, UUID anchor, @Nullable UUID nativeEpoch) {
+        UUID epoch = openRecovery(server, anchor);
+        if (epoch == null || epoch.equals(nativeEpoch)) return epoch;
+        accepted.remove(anchor, epoch);
+        List<PatternCheckpoint> proofs = acceptedUnified.remove(anchor);
+        if (proofs != null) {
+            CompoundTag rejected = new CompoundTag();
+            rejected.putUUID("anchor", anchor); rejected.putUUID("checkpoint", epoch);
+            putUnifiedProofs(rejected, proofs);
+            rejectedUnifiedCheckpoints.add(rejected);
+            persist(server);
+        }
+        return null;
     }
 
     boolean hasUnopenedCheckpoint(UUID anchor) {
         return clean.containsKey(anchor);
     }
 
+    List<PatternCheckpoint> acceptedUnifiedCheckpoints(UUID anchor) {
+        return acceptedUnified.getOrDefault(anchor, List.of());
+    }
+
     void sealCleanCheckpoint(MinecraftServer server, Set<UUID> anchors, UUID epoch) {
-        for (UUID anchor : anchors) clean.put(anchor, epoch);
+        sealCleanCheckpoint(server, anchors, epoch, Map.of());
+    }
+
+    void sealCleanCheckpoint(MinecraftServer server, Set<UUID> anchors, UUID epoch,
+                             Map<UUID, List<PatternCheckpoint>> unifiedProofs) {
+        for (UUID anchor : anchors) {
+            clean.put(anchor, epoch);
+            List<PatternCheckpoint> proofs = unifiedProofs.getOrDefault(anchor, List.of());
+            if (proofs.isEmpty()) cleanUnified.remove(anchor);
+            else cleanUnified.put(anchor, List.copyOf(proofs));
+        }
         if (!persist(server)) {
-            for (UUID anchor : anchors) clean.remove(anchor, epoch);
+            for (UUID anchor : anchors) {
+                clean.remove(anchor, epoch);
+                cleanUnified.remove(anchor);
+            }
             setDirty();
         }
     }
@@ -155,7 +308,10 @@ final class OwnedPatternJournal extends SavedData {
         CompoundTag entry = detached.get(task);
         return entry != null && entry.hasUUID("lifetime") && anchor.equals(entry.getUUID("lifetime"))
                 && entry.getBoolean("checkpointReady") && entry.hasUUID("checkpoint")
-                && epoch.equals(entry.getUUID("checkpoint")) ? entry.copy() : null;
+                && epoch.equals(entry.getUUID("checkpoint"))
+                && (!entry.getBoolean("checkpointUnifiedRequired") || epoch.equals(accepted.get(anchor))
+                && !acceptedUnifiedCheckpoints(anchor).isEmpty())
+                ? entry.copy() : null;
     }
 
     List<UUID> recoveryTasks(UUID anchor) {
@@ -168,6 +324,7 @@ final class OwnedPatternJournal extends SavedData {
         if (entry == null || !entry.hasUUID("nonce") || !nonce.equals(entry.getUUID("nonce"))
                 || !entry.hasUUID("owner") || !owner.equals(entry.getUUID("owner")) || live.containsKey(task)) return false;
         detached.remove(task);
+        terminals.remove(new Terminal(task, entry.getLong("updated")));
         unindexAnchor(task, entry);
         live.put(task, new Live(owner, nonce, snapshot, receipt));
         setDirty();
@@ -175,14 +332,12 @@ final class OwnedPatternJournal extends SavedData {
     }
 
     private void prune() {
-        long now = System.currentTimeMillis();
-        var iterator = detached.entrySet().iterator();
-        while (iterator.hasNext()) {
-            CompoundTag entry = iterator.next().getValue();
-            if (!entry.getBoolean("settled") || !entry.getList("held", Tag.TAG_COMPOUND).isEmpty()
-                    || !entry.getList("refundItems", Tag.TAG_COMPOUND).isEmpty()
-                    || !entry.getList("refundFluids", Tag.TAG_COMPOUND).isEmpty()
-                    || now - entry.getLong("updated") < TERMINAL_RETENTION_MS) continue;
+        if (terminals.isEmpty()) return;
+        long cutoff = System.currentTimeMillis() - TERMINAL_RETENTION_MS;
+        for (int i = 0; i < PRUNE_BUDGET && !terminals.isEmpty() && terminals.first().updated() <= cutoff; i++) {
+            Terminal terminal = terminals.pollFirst();
+            CompoundTag entry = detached.get(terminal.task());
+            if (entry == null || !prunable(entry) || entry.getLong("updated") != terminal.updated()) continue;
             nonces.remove(entry.getUUID("nonce"));
             unindexAnchor(entry.getUUID("task"), entry);
             if (entry.hasUUID("owner")) {
@@ -196,7 +351,7 @@ final class OwnedPatternJournal extends SavedData {
                     if (siblings.isEmpty()) children.remove(entry.getUUID("parent"));
                 }
             }
-            iterator.remove();
+            detached.remove(terminal.task());
             setDirty();
         }
     }
@@ -263,7 +418,9 @@ final class OwnedPatternJournal extends SavedData {
                 || !anchor.equals(entry.getUUID("anchor"))
                 || !(entry.hasUUID("runtime") && runtime.equals(entry.getUUID("runtime"))
                 || savedCheckpoint != null && entry.hasUUID("checkpoint")
-                && savedCheckpoint.equals(entry.getUUID("checkpoint")))) {
+                && savedCheckpoint.equals(entry.getUUID("checkpoint"))
+                && (!entry.getBoolean("checkpointUnifiedRequired") || savedCheckpoint.equals(accepted.get(anchor))
+                && !acceptedUnifiedCheckpoints(anchor).isEmpty()))) {
             pending.removeFirst();
             if (pending.isEmpty()) escrowByAnchor.remove(anchor);
             return null;
@@ -310,13 +467,21 @@ final class OwnedPatternJournal extends SavedData {
     }
 
     void checkpointEscrow(UUID anchor, UUID runtime, UUID checkpoint) {
+        checkpointEscrow(anchor, runtime, checkpoint, false);
+    }
+
+    void checkpointEscrow(UUID anchor, UUID runtime, UUID checkpoint, boolean requiresUnified) {
         var pending = escrowByAnchor.get(anchor);
         if (pending == null) return;
         for (UUID receipt : pending) {
             CompoundTag entry = networkOnly.get(receipt);
             if (entry != null && !entry.getBoolean("unknown") && !entry.getBoolean("moving") && entry.hasUUID("runtime")
                     && (runtime.equals(entry.getUUID("runtime")) || entry.hasUUID("checkpoint")
-                    && entry.getUUID("checkpoint").equals(accepted.get(anchor)))) entry.putUUID("checkpoint", checkpoint);
+                    && entry.getUUID("checkpoint").equals(accepted.get(anchor))
+                    && (!entry.getBoolean("checkpointUnifiedRequired") || !acceptedUnifiedCheckpoints(anchor).isEmpty()))) {
+                entry.putUUID("checkpoint", checkpoint);
+                entry.putBoolean("checkpointUnifiedRequired", requiresUnified);
+            }
         }
         setDirty();
     }
@@ -357,6 +522,7 @@ final class OwnedPatternJournal extends SavedData {
     }
 
     @Override public CompoundTag save(CompoundTag tag) {
+        prune();
         ListTag entries = new ListTag();
         detached.values().forEach(entry -> entries.add(entry.copy()));
         live.values().forEach(entry -> entries.add(entry.snapshot().get()));
@@ -370,9 +536,11 @@ final class OwnedPatternJournal extends SavedData {
             CompoundTag row = new CompoundTag();
             row.putUUID("anchor", anchor);
             row.putUUID("checkpoint", epoch);
+            putUnifiedProofs(row, cleanUnified.get(anchor));
             checkpoints.add(row);
         });
         tag.put("cleanNetworks", checkpoints);
+        if (!rejectedUnifiedCheckpoints.isEmpty()) tag.put("rejectedUnifiedCheckpoints", rejectedUnifiedCheckpoints.copy());
         return tag;
     }
 }

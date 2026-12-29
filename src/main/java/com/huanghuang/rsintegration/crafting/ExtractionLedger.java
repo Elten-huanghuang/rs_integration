@@ -426,10 +426,6 @@ public final class ExtractionLedger implements AutoCloseable {
         return storageEndpoint;
     }
 
-    private CraftStorageEndpoint endpointFor(@Nullable CraftStorageEndpoint endpoint) {
-        return endpoint != null ? endpoint : storageEndpoint;
-    }
-
     /** Attach a correlation context for structured log output. */
     public void setLogContext(@Nullable CraftLogContext ctx) {
         this.logContext = ctx;
@@ -2044,94 +2040,6 @@ public final class ExtractionLedger implements AutoCloseable {
         } catch (RuntimeException e) {
             return "unreadable:" + e.getClass().getSimpleName();
         }
-    }
-
-    private ItemStack findAvailableInEndpoint(CraftStorageEndpoint endpoint, Ingredient ingredient,
-                                              int needed, @Nullable ServerPlayer player) {
-        try {
-            List<ItemStack> stacks = endpointEntries(endpoint, player);
-            if (stacks.isEmpty()) return ItemStack.EMPTY;
-            if (CustomToolIngredientHooks.isSpecialToolIngredient(ingredient)) {
-                stacks = new ArrayList<>(stacks);
-                stacks.sort(Comparator.comparingInt(CustomToolIngredientHooks::priorityScore).reversed());
-            }
-
-            // Single-stack fast path: one stack has enough → track pendingNet here
-            for (ItemStack stored : stacks) {
-                if (!IngredientMatcher.test(ingredient, stored)) continue;
-                long available = stored.getCount()
-                        - pendingNet.getOrDefault(StackKey.of(stored, true), 0L);
-                if (available <= 0) continue;
-                if (available >= needed) {
-                    ItemStack template = stored.copy();
-                    template.setCount(1);
-                    pendingNet.merge(StackKey.of(stored, true),
-                            (long) needed, ExtractionLedger::saturatedAdd);
-                    return template;
-                }
-            }
-
-            // Multi-stack aggregation: distribute pendingNet across all
-            // contributing stacks so subsequent reservations see accurate counts
-            ItemStack pass1Template = ItemStack.EMPTY;
-            long pass1Total = 0L;
-            ItemStack pass2Template = ItemStack.EMPTY;
-            long pass2Total = 0L;
-
-            for (ItemStack stored : stacks) {
-                if (!IngredientMatcher.test(ingredient, stored)) continue;
-                long available = stored.getCount()
-                        - pendingNet.getOrDefault(StackKey.of(stored, true), 0L);
-                if (available <= 0) continue;
-
-                if (!stored.hasTag()) {
-                    pass1Total += available;
-                    if (pass1Template.isEmpty()) {
-                        pass1Template = stored.copy();
-                        pass1Template.setCount(1);
-                    }
-                } else {
-                    pass2Total += available;
-                    if (pass2Template.isEmpty()) {
-                        pass2Template = stored.copy();
-                        pass2Template.setCount(1);
-                    }
-                }
-            }
-
-            // Prefer untagged stacks; only skip tagged ones when pass1 alone
-            // is sufficient.  Otherwise we MUST draw from both pools or the
-            // pendingNet reservation won't cover the full needed count,
-            // cascading into false negatives for subsequent specs.
-            boolean pass1Sufficient = pass1Total >= needed;
-            ItemStack chosen = ItemStack.EMPTY;
-            if (pass1Sufficient && !pass1Template.isEmpty()) {
-                chosen = pass1Template;
-            } else if (pass1Total + pass2Total >= needed) {
-                if (!pass1Template.isEmpty()) chosen = pass1Template;
-                else if (!pass2Template.isEmpty()) chosen = pass2Template;
-            }
-            if (chosen.isEmpty()) return ItemStack.EMPTY;
-
-            // Distribute pendingNet proportionally across all contributing stacks
-            int remaining = needed;
-            for (ItemStack stored : stacks) {
-                if (remaining <= 0) break;
-                if (!IngredientMatcher.test(ingredient, stored)) continue;
-                long available = stored.getCount()
-                        - pendingNet.getOrDefault(StackKey.of(stored, true), 0L);
-                if (available <= 0) continue;
-                if (pass1Sufficient && stored.hasTag()) continue;
-                int contrib = (int) Math.min(remaining, available);
-                pendingNet.merge(StackKey.of(stored, true),
-                        (long) contrib, ExtractionLedger::saturatedAdd);
-                remaining -= contrib;
-            }
-            return chosen;
-        } catch (Exception e) {
-            LOGGER.warn("[RSI-Ledger] Error scanning network storage", e);
-        }
-        return ItemStack.EMPTY;
     }
 
     private ItemStack findAvailableInInventory(ServerPlayer player, Ingredient ingredient, int needed) {

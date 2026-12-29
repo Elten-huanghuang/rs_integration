@@ -5,6 +5,7 @@ import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.MaterialSourceSelection;
 import com.huanghuang.rsintegration.crafting.MaterialSourceSelection.Source;
 import com.huanghuang.rsintegration.crafting.plan.client.PlanDetailsPanel.OrderControls;
+import com.huanghuang.rsintegration.crafting.tree.PlanMachineLabels;
 import com.huanghuang.rsintegration.crafting.ui.PlanControlIcon;
 import com.huanghuang.rsintegration.crafting.ui.PlanGraphics;
 import com.huanghuang.rsintegration.crafting.ui.PlanSurface;
@@ -77,7 +78,7 @@ final class PlanOrderBar {
         chrome.registerHit(quantityAnchor, c.openQtyPopover(), null);
         if (hover) tip = PlanTooltips.action("rsi.plan.tooltip.qty_more_title", "rsi.plan.tooltip.qty_more", "rsi.plan.workspace.qty_tooltip");
         boolean max = c.maxCraftable() > 0;
-        String amount = PlanRenderEngine.formatCompact(c.maxCraftable());
+        String amount = PlanMachineLabels.formatCompact(c.maxCraftable());
         String capacity = I18n.get("rsi.plan.workspace.capacity", amount);
         int room = area.width() - captionWidth - 3;
         if (font.width(capacity) > room) capacity = "MAX " + amount;

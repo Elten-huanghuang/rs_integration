@@ -129,6 +129,18 @@ public final class IndexedStackList<T> implements IStackList<T> {
         entry.pending = true;
     }
 
+    /** 已证明的归墟源直接提供单盘当前饱和余额；其它源贡献及普通缓存更新不变。 */
+    public void changedVerifiedSource(IStorage<T> source, T resource, int after) {
+        if (source.getAccessType() == AccessType.INSERT) return;
+        if (after < 0) throw new IllegalArgumentException("归墟来源余额非法");
+        FrozenKey identity = indexedKey(resource);
+        if (identity == null) throw new IllegalStateException("已证明的归墟资源无法索引");
+        Entry entry = ensure(resource, identity);
+        if (entry == null) throw new IllegalStateException("已证明的归墟资源无法建立库存视图");
+        entry.source(source, after);
+        entry.pending = true;
+    }
+
     private void reconcile(Entry entry) {
         entry.sourceSlots.clear(); entry.amounts = new int[2]; entry.total = new SaturatedTree(2);
         entry.infinite = false;

@@ -2,7 +2,6 @@ package com.huanghuang.rsintegration.crafting.runtime;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.CraftFluidRecovery;
 import com.huanghuang.rsintegration.crafting.recovery.CraftItemRecovery;
-import com.huanghuang.rsintegration.crafting.CraftOutputInterceptor;
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
 import com.huanghuang.rsintegration.crafting.recipe.ops.DirectMaterialAllocator;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
@@ -17,7 +16,6 @@ import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.matcher.StackCopies;
 import com.huanghuang.rsintegration.crafting.TaskFluidKey;
-import com.huanghuang.rsintegration.crafting.graph.CaptureSession;
 import com.huanghuang.rsintegration.crafting.graph.CraftingCatalystState;
 import com.huanghuang.rsintegration.crafting.graph.ExecutionEquivalence;
 import com.huanghuang.rsintegration.crafting.graph.GraphMaterialWakeIndex;
@@ -136,7 +134,6 @@ import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.phys.AABB;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.registries.ForgeRegistries;
 import javax.annotation.Nullable;
@@ -147,7 +144,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import java.util.Set;
 import java.util.HashSet;
@@ -156,7 +152,6 @@ import java.util.function.Consumer;
 import java.util.function.BooleanSupplier;
 
 import static com.huanghuang.rsintegration.crafting.support.CraftingText.craftCompletedMessage;
-import static com.huanghuang.rsintegration.crafting.support.CraftingText.describeIngredient;
 import static com.huanghuang.rsintegration.crafting.support.ProductionTargetDisplay.displayProductionTarget;
 
 /**
@@ -1508,14 +1503,6 @@ public final class AsyncCraftChain {
         return attempt == null ? 0 : attempt.progress.attempts();
     }
 
-    private UUID publicOperationId(OperationId operationId) {
-        String identity = operationId.craftId()
-                + "|" + operationId.nodeId().value()
-                + "|" + operationId.sequence();
-        return UUID.nameUUIDFromBytes(
-                identity.getBytes(StandardCharsets.UTF_8));
-    }
-
     @Nullable
     private NodeId findReadyVanillaNode() {
         int now = server.getTickCount();
@@ -2559,46 +2546,6 @@ public final class AsyncCraftChain {
                 && delegate.requiresPrivateLedgerGraphDispatch();
     }
 
-    /**
-     * Attach capture for delegates whose concrete world output is learned only
-     * while starting. The operation scope is intentionally acquired before
-     * start, so its original capture request can be empty for these machines.
-     */
-    private void attachDeferredGraphCapture(CraftNodeRuntime runtime,
-                                            IBatchDelegate delegate,
-                                            BoundMachine machine,
-                                            NodeId nodeId) {
-        if (runtime == null || delegate == null || machine == null) return;
-        ItemStack expected = delegate.getExpectedOutput();
-        AABB region = delegate.getOutputCaptureRegion();
-        if (expected == null || expected.isEmpty() || region == null) return;
-        if (runtime.hasCaptureScope()) return;
-
-        CaptureLeaseRegistry.Lease lease = captureLeases.tryAcquire(
-                machine.dim(), region, MaterialKey.of(expected),
-                new OperationId(craftId, nodeId, nextGraphOperationSequence(nodeId)),
-                delegate.allowsOverlappingOutputCaptureOrigins());
-        if (lease == null) {
-            RsiCore.LOGGER.warn(ctx.format(
-                    "Deferred graph output capture unavailable for node={} recipe={} machine={}"),
-                    nodeId, delegate.getClass().getSimpleName(), machine.pos());
-            return;
-        }
-        ResourceKey<Level> dimension = ResourceKey.create(
-                Registries.DIMENSION, machine.dim());
-        CraftOutputInterceptor.CaptureHandle handle = CraftOutputInterceptor.arm(
-                dimension, region, expected,
-                delegate.allowsOverlappingOutputCaptureOrigins());
-        if (handle == null) {
-            captureLeases.release(lease);
-            RsiCore.LOGGER.warn(ctx.format(
-                    "Deferred graph interceptor unavailable for node={} machine={}"),
-                    nodeId, machine.pos());
-            return;
-        }
-        runtime.attachCapture(CaptureSession.arm(captureLeases, lease, handle));
-    }
-
     private GraphDispatchResult dispatchPrivateLedgerGraphNode(
             NodeId nodeId, PreparedGraphNode prepared, IBatchDelegate delegate,
             ServerPlayer online, NodeAdmissionCoordinator.Admission admission,
@@ -2851,18 +2798,7 @@ public final class AsyncCraftChain {
         }
     }
 
-    private void publishNodeOutputs(NodeId nodeId, List<ItemStack> actualOutputs) {
-        if (!publishDeclaredNodeOutputs(nodeId,
-                new ArrayList<>(StackCopies.excludingEmpty(actualOutputs)))) {
-            throw new IllegalStateException("Graph node output did not satisfy its declarations: " + nodeId);
-        }
-    }
-
     /** 核对每个声明后，将实际产物移交图账本。 */
-    private boolean publishDeclaredNodeOutputs(NodeId nodeId, List<ItemStack> actualOutputs) {
-        return publishDeclaredNodeOutputs(nodeId, actualOutputs, null);
-    }
-
     private boolean publishDeclaredNodeOutputs(NodeId nodeId, List<ItemStack> actualOutputs,
                                                @Nullable CraftingCatalystState catalystState) {
         CraftNode node = graphNodes.get(nodeId);
@@ -3077,11 +3013,6 @@ public final class AsyncCraftChain {
     public static List<Integer> reusableMaterialIndices(
             List<IngredientSpec> specs, int specCount) {
         return MaterialReservationPlanner.reusableMaterialIndices(specs, specCount);
-    }
-
-    private static List<ItemStack> consumedFragments(
-            List<ItemStack> before, List<ItemStack> after) {
-        return MaterialReservationPlanner.consumedFragments(before, after);
     }
 
     private static String describeStackForLogging(ItemStack stack) {
@@ -3804,20 +3735,6 @@ public final class AsyncCraftChain {
 
     private void addToVirtualInventory(ItemStack stack) {
         ItemStackUtils.mergeIntoVirtualInventory(virtualInventory, stack);
-    }
-
-    /**
-     * Restore {@link #virtualInventory} to the last settled baseline WITHOUT
-     * flushing -used to undo a failed attempt (e.g. parallel dispatch that
-     * pre-reserved from virtualInventory then failed) before retrying via a
-     * different path. Safe because the baseline equals virtualInventory at every
-     * step boundary, so nothing owed is dropped.
-     */
-    private void restoreVirtualFromCommitted() {
-        virtualInventory.clear();
-        for (ItemStack vi : committedVirtual) {
-            if (!vi.isEmpty()) virtualInventory.add(vi.copy());
-        }
     }
 
     /**
@@ -4547,19 +4464,6 @@ public final class AsyncCraftChain {
     }
 
     //  debug helpers
-
-    /** Rendered name — log use only. See {@link #nameIngredientSafe} for player-facing text. */
-    private static String describeIngredientSafe(Ingredient ing) {
-        return nameIngredientSafe(ing).getString();
-    }
-
-    /**
-     * Unresolved item name for player-facing messages. Must stay a Component:
-     * this runs server-side, where item translation keys cannot be resolved.
-     */
-    private static Component nameIngredientSafe(Ingredient ing) {
-        return describeIngredient(ing);
-    }
 
     private void logMissingIngredient(Ingredient ing, ResourceLocation stepId) {
         StringBuilder sb = new StringBuilder(ctx.format("Missing ingredient for step "));

@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 /** 在主线程用服务端配料校验选择，再把约束写入本次请求的图。 */
 public final class LockedRecipeProjection {
@@ -57,6 +58,14 @@ public final class LockedRecipeProjection {
         }
         return new ImmutableRecipeGraph(narrowed.recipesByOutput(), narrowed.recipesById(),
                 narrowed.coProductsByItem(), true, variants);
+    }
+
+    /** 依赖捕获与后续选材投影共用服务端逻辑材料口定义，按配方只解析一次，不用已窄化的栈反猜锁键。 */
+    static Function<ResourceLocation, Map<Integer, IngredientRef>> patternLockedPorts(
+            ServerPlayer player, Map<String, ItemStack> locks) {
+        if (locks.isEmpty()) return id -> Map.of();
+        Map<ResourceLocation, Map<Integer, IngredientRef>> cache = new HashMap<>();
+        return id -> cache.computeIfAbsent(id, recipe -> resolvePorts(player, recipe, locks));
     }
 
     private static Map<Integer, IngredientRef> resolvePorts(ServerPlayer player, ResourceLocation id,

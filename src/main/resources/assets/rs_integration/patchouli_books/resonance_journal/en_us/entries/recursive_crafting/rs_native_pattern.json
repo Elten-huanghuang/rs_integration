@@ -9,12 +9,24 @@
     {
       "type": "rs_integration:section_page",
       "header": "Read-Only Preview & Delegation",
-      "text": "Previews native RS patterns read-only—displaying sub-orders, exact item/fluid identity, tag status, available stock, and required counts.$(br2)$(warn)Enable enableNativePatternPreview in server config (off by default); requires Storage-only source.$()"
+      "text": "Preview RS pattern sub-orders, exact identity, tags, available/to-craft counts.$(br2)$(warn)Enable enableNativePatternPreview (off by default) on the server; select the storage network. Inventory/backpacks may stay selected. Actual initial inputs must come from that network; no automatic transfer of carried items.$()"
     },
     {
       "type": "rs_integration:section_page",
       "header": "Conflict & Complexity Checks",
       "text": "Before dispatching, the planner automatically flags:$(br2)$(li)Shared external stock conflicts, count overflow, or invalid patterns.$(li)Recursive pattern loops or graphs too complex to expand."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "flag": "rs_integration:native_pattern",
+      "header": "One Network for All Inputs",
+      "text": "If the preview needs items you carry, deposit the missing amount in the selected network and refresh the plan.$(br2)Only verified sources count. With mixed storage devices, the grid total alone cannot confirm that an order can run."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "flag": "rs_integration:native_pattern",
+      "header": "Disk Checks After Restart",
+      "text": "For orders that used Guixu Disks, the server checks the saved data for each disk after restart.$(br2)A rollback, failed save or incomplete record pauses automatic refunds. Check the task and stock before ordering again."
     },
     {
       "type": "rs_integration:section_page",

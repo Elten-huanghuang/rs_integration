@@ -4,6 +4,8 @@ import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
 import com.huanghuang.rsintegration.network.binding.MachineBindingSavedData;
 import com.huanghuang.rsintegration.network.binding.MachineBindingSyncBridge;
+import com.huanghuang.rsintegration.network.binding.MachineFavoritesSavedData;
+import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -34,8 +36,12 @@ public final class BetterFurnaceBinding {
         if (!(furnace.getLevel() instanceof ServerLevel level) || !level.getServer().isSameThread()
                 || !RSIntegrationConfig.ENABLE_VANILLA_MACHINES.get()) return;
         var data = MachineBindingSavedData.get(level.getServer());
+        var block = furnace.getBlockState().getBlock();
+        var blockKey = ForgeRegistries.BLOCKS.getKey(block);
+        if (blockKey == null) return;
         if (data.updateMachinePrefix(level.dimension().location(), furnace.getBlockPos(),
-                furnace.getBlockState().getBlock().getDescriptionId(), prefix(mode))) {
+                block.getDescriptionId(), blockKey.toString(), prefix(mode),
+                MachineFavoritesSavedData.get(level.getServer()))) {
             AltarBindingRegistry.invalidateScanCache();
             level.getServer().getPlayerList().getPlayers().forEach(MachineBindingSyncBridge::send);
         }

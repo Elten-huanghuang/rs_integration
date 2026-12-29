@@ -4,6 +4,7 @@ import com.huanghuang.rsintegration.mixin.refinedstorage.accessor.PatternFluidWr
 import com.huanghuang.rsintegration.mixin.refinedstorage.accessor.PatternItemWrapperAccessor;
 import com.huanghuang.rsintegration.mixin.refinedstorage.accessor.PatternTaskAccessor;
 import com.huanghuang.rsintegration.storage.disk.core.FrozenKey;
+import com.huanghuang.rsintegration.storage.disk.rs.UnifiedBoundDisk;
 import com.refinedmods.refinedstorage.api.network.INetwork;
 import com.refinedmods.refinedstorage.api.storage.IStorage;
 import com.refinedmods.refinedstorage.api.util.Action;
@@ -48,13 +49,24 @@ public final class NativePatternExtractionFence {
         return network.getClass() == Network.class && network instanceof NativePatternSourceHookMarker
                 && API.instance().getComparer().getClass() == Comparer.class
                 && ModList.get().getModContainerById("refinedstorage")
-                        .map(mod -> mod.getModInfo().getVersion().toString().equals("1.12.4")).orElse(false);
+                        .map(mod -> supportedVersion(mod.getModInfo().getVersion().toString())).orElse(false);
+    }
+
+    // 真实 Forge 1.20.1 两版的网络/盘/比较器及 v6 归属钩子契约相同；
+    // 其它版本的原始物资和保存语义未验证，不能仅凭版本范围或同名类放行。
+    static boolean supportedVersion(String version) {
+        return "1.12.3".equals(version) || "1.12.4".equals(version);
     }
 
     @Nullable
     static Scope open(INetwork network, Action action) {
+        return open(network, action, null);
+    }
+
+    @Nullable
+    static Scope open(INetwork network, Action action, @Nullable NativePatternDiskUse diskUse) {
         if (ACTIVE.get() != null || !supportedNetwork(network)) return null;
-        Scope scope = new Scope(network, action);
+        Scope scope = new Scope(network, action, diskUse);
         ACTIVE.set(scope);
         ACTIVE_COUNT.incrementAndGet();
         return scope;
@@ -62,8 +74,9 @@ public final class NativePatternExtractionFence {
 
     /** 实体请求对象来自标准 v6 两张初始表；同网络的无关原生回调不能混入本单。 */
     @Nullable
-    static Scope initial(INetwork network, PatternTaskAccessor task, Map<FrozenKey, Long> expected) {
-        Scope scope = open(network, Action.PERFORM);
+    static Scope initial(INetwork network, PatternTaskAccessor task, Map<FrozenKey, Long> expected,
+                         @Nullable NativePatternDiskUse diskUse) {
+        Scope scope = open(network, Action.PERFORM, diskUse);
         if (scope == null) return null;
         boolean ready = false;
         try {
@@ -97,9 +110,26 @@ public final class NativePatternExtractionFence {
         return scope != null && scope.network == network && scope.requests.containsKey(resource) ? scope : null;
     }
 
-    /** 只验证原版盘及精确驱动器/储存方块包装的标准父盘；不相信厂商注册名或缓存近似值。 */
+    /** 旧标准盘探测入口；归墟必须另有精确的原网实例，不能仅凭包装类放行。 */
     @Nullable
     static IStorage<?> physicalSource(IStorage<?> storage, Object resource) {
+        return physicalSource(null, storage, resource);
+    }
+
+    /** 只验证标准实际父盘，或具备当前唯一物理挂载证明的归墟有限账本。 */
+    @Nullable
+    static IStorage<?> physicalSource(@Nullable INetwork network, IStorage<?> storage, Object resource) {
+        UnifiedBoundDisk<?> unified = unifiedDriveParent(storage, resource);
+        if (unified != null) {
+            // EMPTY 单例只用于查询目的盘元数据；对实际资源不允许有损空 tag 或能力身份。
+            if (resource instanceof ItemStack item && !item.isEmpty()
+                    && (!item.areCapsCompatible((CapabilityDispatcher) null)
+                    || item.getTag() != null && item.getTag().isEmpty())) return null;
+            if (resource instanceof FluidStack fluid && !fluid.isEmpty()
+                    && fluid.getTag() != null && fluid.getTag().isEmpty()) return null;
+            FrozenKey.Kind kind = resource instanceof ItemStack ? FrozenKey.Kind.ITEM : FrozenKey.Kind.FLUID;
+            return unified.verifiedPatternMount(network, storage, kind) ? unified : null;
+        }
         if (resource instanceof ItemStack) {
             if (storage.getClass() == ItemStorageDisk.class) return storage;
             if ((storage.getClass() == ItemStorageWrapperStorageDisk.class
@@ -119,6 +149,35 @@ public final class NativePatternExtractionFence {
             }
         }
         return null;
+    }
+
+    @Nullable private static UnifiedBoundDisk<?> unifiedDriveParent(IStorage<?> storage, Object resource) {
+        if (resource instanceof ItemStack && storage.getClass() == ItemDriveWrapperStorageDisk.class
+                && storage instanceof PatternItemWrapperAccessor access
+                && access.rsi$getPatternParent() instanceof UnifiedBoundDisk<?> unified) return unified;
+        if (resource instanceof FluidStack && storage.getClass() == FluidDriveWrapperStorageDisk.class
+                && storage instanceof PatternFluidWrapperAccessor access
+                && access.rsi$getPatternParent() instanceof UnifiedBoundDisk<?> unified) return unified;
+        return null;
+    }
+
+    /** 仅已证明的真实来源写入后调用；返回单个归墟源的饱和投影，不替换整个网络库存。 */
+    @Nullable public static Integer verifiedUnifiedRemaining(INetwork network, IStorage<?> storage, Object resource) {
+        var parent = unifiedDriveParent(storage, resource);
+        if (parent == null) return null;
+        if (physicalSource(network, storage, resource) != parent) {
+            throw new IllegalStateException("实物转移后归墟挂载身份已变化");
+        }
+        long amount = parent.patternAmount(resource);
+        // 只修正原有客户端缓存的归一化展示投影。旧空 tag 条目仍可能存在，
+        // 其余额不计入上面的真实精确转移见证，也绝不作为可消费的无 tag 来源。
+        if (resource instanceof ItemStack item && item.getTag() == null) {
+            ItemStack alias = item.copyWithCount(1);
+            alias.setTag(new CompoundTag());
+            amount = Math.min(Integer.MAX_VALUE, Math.min(amount, Integer.MAX_VALUE)
+                    + Math.min(parent.patternRawEmptyTagAmount(alias), Integer.MAX_VALUE));
+        }
+        return (int) Math.min(Integer.MAX_VALUE, amount);
     }
 
     static boolean exact(Object left, Object right) {
@@ -152,6 +211,8 @@ public final class NativePatternExtractionFence {
         final int quantity;
         int observed;
         boolean inSource;
+        boolean skipped;
+        long unifiedBefore;
         @Nullable IStorage<?> activeSource;
         @Nullable IStorage<?> firstNonempty;
         @Nullable Set<IStorage<?>> moreNonempty;
@@ -178,14 +239,21 @@ public final class NativePatternExtractionFence {
     public static final class Scope implements AutoCloseable {
         private final INetwork network;
         private final Action action;
+        @Nullable private final NativePatternDiskUse diskUse;
         private final Map<Object, Request> requests = new IdentityHashMap<>();
         private int nonemptySources;
         private boolean stopped;
         private boolean uncertain;
         private CompoundTag firstIssue;
+        private CompoundTag firstSkipped;
 
         // 包内仅供没有真实提取权限的确定性见证测试；实际 hook 必须由 open 注册。
         Scope(INetwork network, Action action) {
+            this(network, action, null);
+        }
+
+        private Scope(INetwork network, Action action, @Nullable NativePatternDiskUse diskUse) {
+            this.diskUse = diskUse;
             this.network = network;
             this.action = action;
         }
@@ -199,6 +267,30 @@ public final class NativePatternExtractionFence {
             return true;
         }
 
+        /** 在原生读取候选 accessType 前过滤未证明源，不调用它的任何真实存储方法。 */
+        public boolean acceptsSource(IStorage<?> storage, Object resource) {
+            Request request = requests.get(resource);
+            if (stopped || request == null) return false;
+            try {
+                var parent = physicalSource(network, storage, resource);
+                if (parent != null && !request.seen(parent)) return true;
+                skip(request, parent == null ? "物料来源无法证明" : "同一实物来源重复计量", storage);
+            } catch (RuntimeException | LinkageError unavailable) {
+                skip(request, "无法读取原生盘来源", storage);
+            }
+            return false;
+        }
+
+        private void skip(Request request, String reason, IStorage<?> storage) {
+            request.skipped = true;
+            if (firstSkipped == null) {
+                firstSkipped = new CompoundTag();
+                firstSkipped.putString("detail", reason);
+                firstSkipped.putString("source", storage.getClass().getName());
+                firstSkipped.putInt("requested", request.quantity - request.observed);
+            }
+        }
+
         /** 不可信源在任何真正调用前拒绝；不把拒绝误认为已消费。 */
         public boolean beforeSource(IStorage<?> storage, Object resource, int count, int flags, Action actualAction) {
             Request request = requests.get(resource);
@@ -210,11 +302,20 @@ public final class NativePatternExtractionFence {
                 return false;
             }
             try {
-                var parent = physicalSource(storage, resource);
+                var parent = physicalSource(network, storage, resource);
                 if (parent == null || request.seen(parent)) {
-                    issue(parent == null ? "物料来源无法证明" : "同一实物来源重复计量",
-                            storage, resource, count, null, false);
+                    skip(request, parent == null ? "物料来源无法证明" : "同一实物来源重复计量", storage);
                     return false;
+                }
+                if (parent instanceof UnifiedBoundDisk<?> unified) {
+                    request.unifiedBefore = unified.patternAmount(resource);
+                    // 明确精确余额为零的源无真实副作用，不加入恢复依赖。
+                    if (request.unifiedBefore == 0) return false;
+                    if (action == Action.PERFORM && (diskUse == null || !diskUse.record(network,
+                            unified.patternWorldId(), unified.patternDiskId()))) {
+                        issue("归墟实际取料前原网归属无法记录", storage, resource, count, null, false);
+                        return false;
+                    }
                 }
                 request.activeSource = parent;
             } catch (RuntimeException | LinkageError invalidSource) {
@@ -241,6 +342,19 @@ public final class NativePatternExtractionFence {
                     || (got == 0 ? !empty(actual) : empty(actual) || !exact(actual, request.exactTemplate))) {
                 issue("原生来源真实返回身份或数量不符", storage, resource, count, actual, true);
                 return false;
+            }
+            if (request.activeSource instanceof UnifiedBoundDisk<?> unified) {
+                try {
+                    long expected = action == Action.PERFORM ? request.unifiedBefore - got : request.unifiedBefore;
+                    if (got > request.unifiedBefore || physicalSource(network, storage, resource) != unified
+                            || unified.patternAmount(resource) != expected) {
+                        issue("归墟实际长数量或挂载回执不一致", storage, resource, count, actual, true);
+                        return false;
+                    }
+                } catch (RuntimeException | LinkageError failure) {
+                    issue("归墟取料后账本无法核对", storage, resource, count, actual, true);
+                    return false;
+                }
             }
             request.observed += got;
             if (got > 0) {
@@ -281,7 +395,8 @@ public final class NativePatternExtractionFence {
         /** SIMULATE允许真实部分，不允许聚合结果掩盖漏见证或未知来源。 */
         boolean simulated(Object resource, int result) {
             Request request = requests.remove(resource);
-            return !stopped && request != null && !request.inSource && result == request.observed;
+            return !stopped && request != null && !request.inSource && result == request.observed
+                    && (!request.skipped || result == request.quantity);
         }
 
         /** 父图直接领取只承认实际 Network 最终返回且等于逐来源精确累计的栈。 */
@@ -323,9 +438,21 @@ public final class NativePatternExtractionFence {
             return false;
         }
 
+        /** 失败日志只含有限来源类别和数量，不含方块坐标、资源 NBT 或玩家身份。 */
+        String failureSummary() {
+            CompoundTag issue = firstIssue != null ? firstIssue : firstSkipped;
+            if (issue == null) return "原生聚合回执与逐源累计不一致";
+            String source = issue.getString("source");
+            int separator = source.lastIndexOf('.');
+            if (separator >= 0) source = source.substring(separator + 1);
+            if (source.length() > 96) source = source.substring(0, 96);
+            return issue.getString("detail") + " / " + source + " / requested=" + issue.getInt("requested");
+        }
+
         /** 非可消费/不可自动退款的实际回执证据；未知时仅供对账。 */
         CompoundTag evidence() {
             CompoundTag result = firstIssue == null ? new CompoundTag() : firstIssue.copy();
+            if (firstSkipped != null) result.put("skipped", firstSkipped.copy());
             result.putString("action", action.name());
             ListTag observed = new ListTag();
             int bytes = result.sizeInBytes();

@@ -253,6 +253,7 @@ public final class CraftRequestCoordinator {
 
     /** 在完整配方索引就绪后，每个服务端 tick 至多放行一条有效的延迟请求。 */
     public static void tickWarmUpRequests(MinecraftServer server) {
+        CraftPlanningRuntime.planCache().expireCertifiedPatterns(System.nanoTime());
         PlanningProgressServer.tick(server, (player, generation) -> failPreview(player, generation,
                 Component.translatable("rsi.plan.failure.finalizing_timeout")));
         expireCatalogRequest(server, CraftRequestQueues.pollExpiredWarmUp(System.nanoTime()));

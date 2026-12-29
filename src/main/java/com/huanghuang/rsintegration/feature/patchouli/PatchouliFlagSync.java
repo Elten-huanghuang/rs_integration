@@ -3,6 +3,7 @@ package com.huanghuang.rsintegration.feature.patchouli;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.config.RSStorageConfig;
 import com.huanghuang.rsintegration.feature.doll.LovinConfig;
+import com.huanghuang.rsintegration.feature.pattern.guard.PatternConfigRevision;
 import com.huanghuang.rsintegration.storage.disk.UnifiedDiskVisibility;
 import com.huanghuang.rsintegration.util.ModIds;
 import net.minecraftforge.fml.ModList;
@@ -24,6 +25,7 @@ final class PatchouliFlagSync {
 
         api.setConfigFlag(ResonanceJournalIds.FLAG_STORAGE_BACKENDS, hasRs || hasBd);
         api.setConfigFlag(ResonanceJournalIds.FLAG_UNIFIED_DISK, hasRs && UnifiedDiskVisibility.visible());
+        api.setConfigFlag(ResonanceJournalIds.FLAG_NATIVE_PATTERN, hasRs && PatternConfigRevision.enabled());
         api.setConfigFlag(ResonanceJournalIds.FLAG_GOETY_CAULDRON,
                 hasGoety && RSIntegrationConfig.isGoetyCauldronEnabled());
         api.setConfigFlag(ResonanceJournalIds.FLAG_BINDING,

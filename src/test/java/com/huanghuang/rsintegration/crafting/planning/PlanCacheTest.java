@@ -37,6 +37,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -558,18 +562,113 @@ class PlanCacheTest extends BootstrapTest {
     }
 
     @Test
-    void latestCertifiedRequestsSurviveOtherPlayersAndOrdinaryCachePressure() {
+    void latestCertifiedRequestsShareGlobalCountBudgetWithoutRevokingAnotherPlayersLatest() {
         var cache = new PlanCache(100, 1, 65536);
         var key = key("pattern_first");
         var other = key("pattern_second");
-        for (var current : List.of(key, other)) {
-            var fixture = certified(current);
-            assertTrue(cache.putCertifiedPattern(current, fixture.plan(), fixture.snapshot(), fixture.graph(),
-                    fixture.proof(), 10, 1));
-        }
+        var first = certified(key);
+        var second = certified(other);
+        assertTrue(cache.putCertifiedPattern(key, first.plan(), first.snapshot(), first.graph(), first.proof(), 10, 1));
+        assertFalse(cache.putCertifiedPattern(other, second.plan(), second.snapshot(), second.graph(), second.proof(), 10, 2));
         assertNotNull(cache.peekCertifiedPattern(key.playerId(), 10, 2));
-        assertNotNull(cache.peekCertifiedPattern(other.playerId(), 10, 2));
+        assertNull(cache.peekCertifiedPattern(other.playerId(), 10, 2));
+
+        var ordinary = key("ordinary");
+        var ordinarySnapshot = snapshot(ordinary);
+        cache.put(ordinary, plan(), ordinarySnapshot, 3);
+        cache.retainForRequest(ordinary.playerId(), 7, ordinarySnapshot);
+        assertNotNull(cache.peekForRequest(ordinary, 7));
+        assertNotNull(cache.peekForExecution(ordinary));
         assertNull(cache.peekForExecution(key));
+
+        // 同一玩家换成新请求可释放自己的旧凭据，释放后旧 ID 仍不能重放。
+        assertTrue(cache.putCertifiedPattern(key, first.plan(), first.snapshot(), first.graph(), first.proof(), 11, 4));
+        assertNull(cache.publishedPlan(key.playerId(), 10));
+        assertTrue(cache.isPatternReadOnlyRequest(key.playerId(), 10));
+        assertFalse(cache.putCertifiedPattern(key, first.plan(), first.snapshot(), first.graph(), first.proof(), 10, 5));
+        assertNotNull(cache.peekCertifiedPattern(key.playerId(), 11, 5));
+        assertNotNull(cache.peekForRequest(ordinary, 7));
+    }
+
+    @Test
+    void certifiedHistoryAndLatestShareWeightBudgetAndTicksReclaimExpiredProofs() {
+        var key = key("weighted_first");
+        var other = key("weighted_second");
+        var first = certified(key);
+        var second = certified(other);
+        var weight = PlanCache.entryWeight(new PlanCache.Entry(first.plan(), first.snapshot(), null,
+                first.graph(), false, 0, first.proof()));
+        var cache = new PlanCache(10, 8, Math.toIntExact(2 * weight));
+        assertTrue(cache.putCertifiedPattern(key, first.plan(), first.snapshot(), first.graph(), first.proof(), 1, 1));
+        assertTrue(cache.putCertifiedPattern(key, first.plan(), first.snapshot(), first.graph(), first.proof(), 2, 2));
+        assertTrue(cache.putCertifiedPattern(other, second.plan(), second.snapshot(), second.graph(), second.proof(), 1, 3));
+        assertNull(cache.publishedPlan(key.playerId(), 1));
+        assertTrue(cache.isPatternReadOnlyRequest(key.playerId(), 1));
+        assertNotNull(cache.publishedPlan(key.playerId(), 2));
+        assertNotNull(cache.publishedPlan(other.playerId(), 1));
+
+        // 不查询或确认缓存，模拟 Tick 在 TTL 恰好结束时回收。
+        cache.expireCertifiedPatterns(12);
+        assertNull(cache.publishedPlan(key.playerId(), 2));
+        assertTrue(cache.isPatternReadOnlyRequest(key.playerId(), 2));
+        assertNotNull(cache.publishedPlan(other.playerId(), 1));
+        cache.expireCertifiedPatterns(13);
+        assertNull(cache.publishedPlan(other.playerId(), 1));
+        assertFalse(cache.putCertifiedPattern(other, second.plan(), second.snapshot(), second.graph(), second.proof(), 1, 14));
+        assertTrue(cache.putCertifiedPattern(other, second.plan(), second.snapshot(), second.graph(), second.proof(), 2, 14));
+        var next = cache.peekCertifiedPattern(other.playerId(), 2, 14);
+        assertTrue(cache.consumeCertifiedPattern(other.playerId(), 2, next, 14));
+        assertFalse(cache.consumeCertifiedPattern(other.playerId(), 2, next, 14));
+        assertTrue(cache.isPatternReadOnlyRequest(other.playerId(), 2));
+        assertTrue(cache.putCertifiedPattern(other, second.plan(), second.snapshot(), second.graph(), second.proof(), 3, 14));
+        cache.removePlayer(other.playerId());
+        assertFalse(cache.isPatternReadOnlyRequest(other.playerId(), 2));
+        assertNull(cache.publishedPlan(other.playerId(), 3));
+    }
+
+    @Test
+    void concurrentCertifiedPublishersCannotOversubscribeCapacityOrLoseAcceptedLeases() throws Exception {
+        var cache = new PlanCache(100, 3, 65536);
+        var keys = new ArrayList<PlanCache.Key>();
+        var fixtures = new ArrayList<Certified>();
+        for (int i = 0; i < 12; i++) {
+            var current = key("cert_concurrent_" + i);
+            keys.add(current);
+            fixtures.add(certified(current));
+        }
+        var ready = new CountDownLatch(keys.size());
+        var start = new CountDownLatch(1);
+        var executor = Executors.newFixedThreadPool(keys.size());
+        var tasks = new ArrayList<Future<Boolean>>();
+        try {
+            for (int i = 0; i < keys.size(); i++) {
+                var current = keys.get(i);
+                var fixture = fixtures.get(i);
+                tasks.add(executor.submit(() -> {
+                    ready.countDown();
+                    if (!start.await(10, TimeUnit.SECONDS)) return false;
+                    return cache.putCertifiedPattern(current, fixture.plan(), fixture.snapshot(), fixture.graph(),
+                            fixture.proof(), 1, 1);
+                }));
+            }
+            assertTrue(ready.await(10, TimeUnit.SECONDS));
+            start.countDown();
+            int accepted = 0;
+            for (int i = 0; i < tasks.size(); i++) {
+                if (tasks.get(i).get(10, TimeUnit.SECONDS)) {
+                    accepted++;
+                    assertNotNull(cache.publishedPlan(keys.get(i).playerId(), 1));
+                } else {
+                    assertNull(cache.publishedPlan(keys.get(i).playerId(), 1));
+                }
+            }
+            assertEquals(3, accepted);
+            cache.expireCertifiedPatterns(101);
+            for (var current : keys) assertNull(cache.publishedPlan(current.playerId(), 1));
+        } finally {
+            start.countDown();
+            executor.shutdownNow();
+        }
     }
 
     @Test
@@ -624,7 +723,7 @@ class PlanCacheTest extends BootstrapTest {
         var plan = new PlanResponse(true, "", output, List.of(), Map.of(), List.of(),
                 key.recipeId().toString(), List.of(), 1, PlanOutcome.READY,
                 List.of(IntegrationDiagnostic.patternPending("minecraft:sandstone", 1, false)));
-        var initial = new PatternInitialUse(stamp, new MaterialSourceSelection(false, true, false),
+        var initial = new PatternInitialUse(stamp, snap.preferences().materialSources(),
                 Map.of(), PatternInitialUse.Detail.NONE);
         var proof = new PatternExecutionProof(stamp, target, 1, target, 1, initial,
                 Map.of(sand, 4L), Map.of());

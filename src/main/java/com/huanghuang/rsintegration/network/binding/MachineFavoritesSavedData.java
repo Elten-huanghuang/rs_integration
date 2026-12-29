@@ -191,6 +191,45 @@ public final class MachineFavoritesSavedData extends SavedData {
         return false;
     }
 
+    /** 仅由确认原物理方块未替换的模式迁移调用，包含离线玩家。 */
+    void migrateKey(MachineFavoriteKey before, MachineFavoriteKey after) {
+        if (before.equals(after)) return;
+        boolean changed = false;
+        for (List<MachineFavoriteKey> favorites : byPlayer.values()) {
+            int index = favorites.indexOf(before);
+            if (index < 0) continue;
+            int existing = favorites.indexOf(after);
+            if (existing >= 0 && existing < index) favorites.remove(index);
+            else {
+                if (existing > index) favorites.remove(existing);
+                favorites.set(index, after);
+            }
+            changed = true;
+        }
+        for (Set<MachineFavoriteKey> blocked : blockedByPlayer.values()) {
+            if (blocked.remove(before)) {
+                blocked.add(after);
+                changed = true;
+            }
+        }
+        for (var values : priorities.values()) {
+            Integer value = values.remove(before);
+            if (value != null) {
+                values.put(after, value);
+                changed = true;
+            }
+        }
+        if (changed) setDirty();
+    }
+
+    /** 被销毁的已绑定物理机器不能把旧偏好遗留给原址新机器。 */
+    void removeEverywhereAt(ResourceLocation dimension, BlockPos pos) {
+        Set<UUID> players = new HashSet<>(byPlayer.keySet());
+        players.addAll(blockedByPlayer.keySet());
+        players.addAll(priorities.keySet());
+        for (UUID player : players) removeAt(player, dimension, pos);
+    }
+
     public List<MachineFavoriteKey> getBlocked(UUID playerId) {
         Set<MachineFavoriteKey> blocked = blockedByPlayer.get(playerId);
         return blocked == null ? List.of() : List.copyOf(blocked);
