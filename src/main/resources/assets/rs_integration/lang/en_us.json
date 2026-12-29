@@ -654,6 +654,7 @@
   "rsi.plan.failure.native_pattern_pending": "RS pattern awaiting delivery: %s × %s (preview only; cannot start)",
   "rsi.plan.failure.native_pattern_unknown": "Exact pattern target could not be verified: %s × %s (e.g. alternatives, dynamic NBT or fluid targets; not executable when insufficient)",
   "rsi.plan.native_preview.read_only_title": "Native pattern read-only details",
+  "rsi.plan.native_preview.network_only_required": "To confirm native patterns, select only the storage network as the material source and preview again.",
   "rsi.plan.native_preview.network": "Native preview network: %s / %s (authorized for this request)",
   "rsi.plan.native_preview.group": "Pattern suborder #%s: %s × %s (%s); native calculation: %s, %s ms, %s. Read-only, cannot start",
   "rsi.plan.native_preview.group_certified": "Native group %s: %s × %s (%s), %s, calculation %s ms; %s, ready to confirm",

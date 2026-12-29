@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
-import com.huanghuang.rsintegration.config.RSIntegrationConfig;
+import com.huanghuang.rsintegration.storage.rs.PatternTestCleanup;
 import com.huanghuang.rsintegration.crafting.MachineSelectionMode;
 import com.huanghuang.rsintegration.crafting.MaterialSourceSelection;
 import com.huanghuang.rsintegration.crafting.OutputDestination;
@@ -11,7 +11,7 @@ import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
 import com.huanghuang.rsintegration.crafting.runtime.AsyncCraftManager;
 import com.huanghuang.rsintegration.crafting.service.CraftPlanningRuntime;
 import com.huanghuang.rsintegration.crafting.service.CraftRequestCoordinator;
-import com.huanghuang.rsintegration.feature.pattern.lookup.PatternRequest;
+
 import com.huanghuang.rsintegration.feature.pattern.model.PatternLeaf;
 import com.huanghuang.rsintegration.network.binding.model.BindingStorage;
 import com.huanghuang.rsintegration.storage.StorageReference;
@@ -71,12 +71,7 @@ public final class NativePatternDelegationGameTest {
     }
 
     private static void run(GameTestHelper test, boolean root) {
-        // 配置文件只位于专用 GameTest run 目录；生产 gate 仍要求真实 GameTestServer。
-        if (!RSIntegrationConfig.ENABLE_NATIVE_PATTERN_PREVIEW.get()) {
-            RSIntegrationConfig.ENABLE_NATIVE_PATTERN_PREVIEW.set(true);
-            PatternRequest.configChanged();
-        }
-        RSIntegrationConfig.ENABLE_AUTO_CRAFTING.set(true);
+        PatternTestCleanup.enable(test);
         var fixture = new Fixture(test, root);
         test.startSequence()
                 .thenIdle(80)
@@ -90,7 +85,7 @@ public final class NativePatternDelegationGameTest {
                 .thenExecute(() -> {
                     fixture.assertDelivered();
                     fixture.assertActualOwnershipObserved();
-                    fixture.cleanup();
+
                 })
                 .thenSucceed();
     }
@@ -148,6 +143,7 @@ public final class NativePatternDelegationGameTest {
                     root ? "RSIRootPattern" : "RSIChildPattern"));
             Connection connection = new Connection(PacketFlow.SERVERBOUND);
             this.channel = new EmbeddedChannel(connection);
+            PatternTestCleanup.trackPlayer(test, player, channel);
             connection.setProtocol(ConnectionProtocol.PLAY);
             player.server.getPlayerList().placeNewPlayer(connection, player);
             bindingPos = test.absolutePos(anchor);
@@ -161,6 +157,7 @@ public final class NativePatternDelegationGameTest {
             tag.putInt("NodeY", controllerLocation.getY());
             tag.putInt("NodeZ", controllerLocation.getZ());
             player.getInventory().setItem(0, terminal);
+            PatternTestCleanup.after(test, () -> BindingStorage.removeBinding(player.server, terminal, dim, bindingPos));
             test.assertTrue(BindingStorage.addBinding(player.server, terminal, dim, bindingPos,
                     "vanilla_furnace||block.minecraft.furnace", "minecraft:furnace",
                     new ItemStack(Blocks.FURNACE), player.getUUID()), "应登记既有真实绑定");
@@ -322,10 +319,6 @@ public final class NativePatternDelegationGameTest {
             return network().getItemStorageCache().getList().getCount(new ItemStack(item));
         }
 
-        void cleanup() {
-            BindingStorage.removeBinding(player.server, terminal, dim, bindingPos);
-            player.server.getPlayerList().remove(player);
-            channel.finishAndReleaseAll();
-        }
+
     }
 }

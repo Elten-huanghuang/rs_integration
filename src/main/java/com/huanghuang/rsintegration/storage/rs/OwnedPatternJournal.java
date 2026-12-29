@@ -31,19 +31,19 @@ final class OwnedPatternJournal extends SavedData {
     private final Set<UUID> nonces = new LinkedHashSet<>();
     private final Map<UUID, Set<UUID>> children = new LinkedHashMap<>();
     private final Map<UUID, Set<UUID>> byAnchor = new LinkedHashMap<>();
-    @Nullable private UUID cleanCheckpoint, acceptedCheckpoint;
-    private boolean recoveryOpened;
+    private final Map<UUID, UUID> clean = new LinkedHashMap<>();
+    private final Map<UUID, UUID> accepted = new LinkedHashMap<>();
     private final ListTag malformed = new ListTag();
     private final Map<UUID, CompoundTag> networkOnly = new LinkedHashMap<>();
     private final Map<UUID, ArrayDeque<UUID>> escrowByAnchor = new LinkedHashMap<>();
     private final Map<UUID, Set<UUID>> byOwner = new LinkedHashMap<>();
-    private final Map<UUID, Integer> escrowOwners = new LinkedHashMap<>();
+    private final Map<UUID, Set<UUID>> escrowOwners = new LinkedHashMap<>();
     private final Set<UUID> notified = new LinkedHashSet<>();
 
     OwnedPatternJournal() {}
 
     OwnedPatternJournal(CompoundTag tag) {
-        if (tag.hasUUID("cleanCheckpoint")) cleanCheckpoint = tag.getUUID("cleanCheckpoint");
+
         for (Tag raw : tag.getList("entries", Tag.TAG_COMPOUND)) {
             CompoundTag entry = (CompoundTag) raw;
             if (!entry.hasUUID("task") || !entry.hasUUID("nonce")
@@ -66,6 +66,24 @@ final class OwnedPatternJournal extends SavedData {
         }
         for (Tag raw : tag.getList("malformed", Tag.TAG_COMPOUND)) malformed.add(raw.copy());
         for (Tag raw : tag.getList("networkOnly", Tag.TAG_COMPOUND)) addEscrow(((CompoundTag) raw).copy());
+        if (tag.hasUUID("cleanCheckpoint")) {
+            // 旧格式只迁移确有相同水位记录的网络。
+            UUID legacy = tag.getUUID("cleanCheckpoint");
+            for (CompoundTag entry : detached.values()) migrate(entry, "lifetime", legacy);
+            for (CompoundTag entry : networkOnly.values()) migrate(entry, "anchor", legacy);
+        }
+        for (Tag raw : tag.getList("cleanNetworks", Tag.TAG_COMPOUND)) {
+            CompoundTag row = (CompoundTag) raw;
+            if (row.hasUUID("anchor") && row.hasUUID("checkpoint")) {
+                clean.put(row.getUUID("anchor"), row.getUUID("checkpoint"));
+            }
+        }
+    }
+
+    private void migrate(CompoundTag entry, String key, UUID legacy) {
+        if (entry.hasUUID(key) && entry.hasUUID("checkpoint") && legacy.equals(entry.getUUID("checkpoint"))) {
+            clean.put(entry.getUUID(key), legacy);
+        }
     }
 
     static OwnedPatternJournal get(MinecraftServer server) {
@@ -113,21 +131,22 @@ final class OwnedPatternJournal extends SavedData {
     }
 
     /** 已完成的正常关闭凭据只能消费一次；失败不进行任何自动恢复。 */
-    @Nullable UUID openRecovery(MinecraftServer server) {
-        if (recoveryOpened) return acceptedCheckpoint;
-        recoveryOpened = true;
-        UUID previous = cleanCheckpoint;
-        if (previous == null) return null;
-        cleanCheckpoint = null;
-        if (persist(server)) acceptedCheckpoint = previous;
-        return acceptedCheckpoint;
+    @Nullable UUID openRecovery(MinecraftServer server, UUID anchor) {
+        UUID previous = clean.remove(anchor);
+        if (previous == null) return accepted.get(anchor);
+        if (!persist(server)) return null;
+        accepted.put(anchor, previous);
+        return previous;
     }
 
-    void sealCleanCheckpoint(MinecraftServer server, UUID epoch) {
-        cleanCheckpoint = epoch;
+    boolean hasUnopenedCheckpoint(UUID anchor) {
+        return clean.containsKey(anchor);
+    }
+
+    void sealCleanCheckpoint(MinecraftServer server, Set<UUID> anchors, UUID epoch) {
+        for (UUID anchor : anchors) clean.put(anchor, epoch);
         if (!persist(server)) {
-            // 失败的旧文件不能因为本进程的后续普通 save 而被标成已验证的新关闭。
-            cleanCheckpoint = null;
+            for (UUID anchor : anchors) clean.remove(anchor, epoch);
             setDirty();
         }
     }
@@ -216,7 +235,8 @@ final class OwnedPatternJournal extends SavedData {
         receipt.putUUID("receipt", id);
         if (receipt.getBoolean("moving")) receipt.putBoolean("unknown", true);
         networkOnly.put(id, receipt);
-        if (receipt.hasUUID("owner")) escrowOwners.merge(receipt.getUUID("owner"), 1, Integer::sum);
+        if (receipt.hasUUID("owner")) escrowOwners.computeIfAbsent(receipt.getUUID("owner"),
+                ignored -> new LinkedHashSet<>()).add(id);
         if (!receipt.getBoolean("unknown") && !receipt.getBoolean("manual") && receipt.hasUUID("anchor")) {
             escrowByAnchor.computeIfAbsent(receipt.getUUID("anchor"), ignored -> new ArrayDeque<>()).addLast(id);
         }
@@ -277,8 +297,10 @@ final class OwnedPatternJournal extends SavedData {
             entry.putBoolean("unknown", true);
         } else if (accepted == entry.getInt("amount")) {
             networkOnly.remove(receipt);
-            if (entry.hasUUID("owner")) escrowOwners.computeIfPresent(entry.getUUID("owner"),
-                    (owner, count) -> count <= 1 ? null : count - 1);
+            if (entry.hasUUID("owner")) escrowOwners.computeIfPresent(entry.getUUID("owner"), (owner, ids) -> {
+                ids.remove(receipt);
+                return ids.isEmpty() ? null : ids;
+            });
         } else {
             entry.putInt("amount", entry.getInt("amount") - accepted);
             pending.addLast(receipt);
@@ -293,14 +315,23 @@ final class OwnedPatternJournal extends SavedData {
         for (UUID receipt : pending) {
             CompoundTag entry = networkOnly.get(receipt);
             if (entry != null && !entry.getBoolean("unknown") && !entry.getBoolean("moving") && entry.hasUUID("runtime")
-                    && runtime.equals(entry.getUUID("runtime"))) entry.putUUID("checkpoint", checkpoint);
+                    && (runtime.equals(entry.getUUID("runtime")) || entry.hasUUID("checkpoint")
+                    && entry.getUUID("checkpoint").equals(accepted.get(anchor)))) entry.putUUID("checkpoint", checkpoint);
         }
         setDirty();
     }
 
     int pendingNotice(UUID owner) {
-        if (!notified.add(owner)) return 0;
-        int count = escrowOwners.getOrDefault(owner, 0);
+        if (notified.contains(owner)) return 0;
+        int count = 0;
+        for (UUID id : escrowOwners.getOrDefault(owner, Set.of())) {
+            var receipt = networkOnly.get(id);
+            if (receipt == null) continue;
+            // 尚未首次加载原网的正常停服托管可自动恢复，不提前提示手动处理。
+            if (!receipt.getBoolean("unknown") && !receipt.getBoolean("manual") && receipt.hasUUID("anchor")
+                    && receipt.hasUUID("checkpoint") && receipt.getUUID("checkpoint").equals(clean.get(receipt.getUUID("anchor")))) continue;
+            count++;
+        }
         for (UUID child : byOwner.getOrDefault(owner, Set.of())) {
             Live current = live.get(child);
             if (current != null) {
@@ -308,9 +339,12 @@ final class OwnedPatternJournal extends SavedData {
                 if (receipt.getBoolean("unknown") || receipt.getBoolean("refundPending")) count++;
             } else {
                 CompoundTag saved = detached.get(child);
+                if (saved != null && saved.hasUUID("lifetime") && saved.getBoolean("checkpointReady")
+                        && saved.hasUUID("checkpoint") && saved.getUUID("checkpoint").equals(clean.get(saved.getUUID("lifetime")))) continue;
                 if (saved != null && (saved.getBoolean("unknown") || !saved.getBoolean("settled"))) count++;
             }
         }
+        if (count > 0) notified.add(owner);
         return count;
     }
 
@@ -331,7 +365,14 @@ final class OwnedPatternJournal extends SavedData {
         ListTag escrow = new ListTag();
         networkOnly.values().forEach(entry -> escrow.add(entry.copy()));
         tag.put("networkOnly", escrow);
-        if (cleanCheckpoint != null) tag.putUUID("cleanCheckpoint", cleanCheckpoint);
+        ListTag checkpoints = new ListTag();
+        clean.forEach((anchor, epoch) -> {
+            CompoundTag row = new CompoundTag();
+            row.putUUID("anchor", anchor);
+            row.putUUID("checkpoint", epoch);
+            checkpoints.add(row);
+        });
+        tag.put("cleanNetworks", checkpoints);
         return tag;
     }
 }

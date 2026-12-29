@@ -102,8 +102,7 @@ public final class CraftPreviewInventoryRefresh implements CraftPlanResultDispat
             cancelled(Component.translatable("rsi.plan.failure.planning_cancelled"));
             return;
         }
-        if (plan.outcome() == PlanOutcome.UNSUPPORTED_SEMANTICS
-                && plan.diagnostics().stream().anyMatch(IntegrationDiagnostic::patternReadOnly)) {
+        if (plan.hasNativePatternPreview()) {
             finished = true;
             destination.success(plan, snapshot);
             return;

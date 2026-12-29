@@ -16,6 +16,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraftforge.common.capabilities.CapabilityDispatcher;
 import net.minecraftforge.common.crafting.CompoundIngredient;
 import net.minecraftforge.common.crafting.PartialNBTIngredient;
 
@@ -121,9 +122,14 @@ public final class RecipeMaterialProjection {
     static IngredientRef projectIngredient(Ingredient ingredient, long count, DemandRole role) {
         if (ingredient instanceof CompoundIngredient compound) {
             Map<MaterialRef, Set<NbtMatchMode>> branches = new LinkedHashMap<>();
+            RawTagIdentity identity = null;
+            boolean first = true;
             for (Ingredient child : compound.getChildren()) {
                 IngredientRef projected = projectIngredient(child, count, role);
                 if (projected == null) return null;
+                if (first) identity = projected.rawTagIdentity();
+                else if (identity != projected.rawTagIdentity()) identity = null;
+                first = false;
                 for (int i = 0; i < projected.alternatives().size(); i++) {
                     branches.computeIfAbsent(projected.alternatives().get(i),
                             ignored -> EnumSet.noneOf(NbtMatchMode.class)).add(projected.modeAt(i));
@@ -138,7 +144,8 @@ public final class RecipeMaterialProjection {
                     modes.add(mode);
                 }
             });
-            return new IngredientRef(alternatives, count, modes.get(0), role, true, null, modes);
+            return new IngredientRef(alternatives, count, modes.get(0), role, true, null, modes)
+                    .withRawTagIdentity(alternatives.size() == 1 ? identity : null);
         }
         var custom = CustomNbtMatcher.ruleFor(ingredient);
         if (custom != null) {
@@ -169,7 +176,8 @@ public final class RecipeMaterialProjection {
         RawTagIdentity identity = null;
         // 仅保存最小身份标记，避免为全局目录持有另一个 ItemStack/NBT 副本。
         // 多选、部分匹配及未实际保留的标签不构成具体原生目标。
-        if (unique && prototype != null && alternatives.size() == 1
+        if (unique && prototype != null && prototype.areCapsCompatible((CapabilityDispatcher) null)
+                && alternatives.size() == 1
                 && (matchMode == NbtMatchMode.EXACT || matchMode == NbtMatchMode.ANY)
                 && alternatives.iterator().next().isItem()) {
             CompoundTag tag = prototype.getTag();

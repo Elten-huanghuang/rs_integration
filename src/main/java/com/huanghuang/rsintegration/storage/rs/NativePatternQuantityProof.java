@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.storage.rs;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.ExperienceFluidNormalization;
 import com.huanghuang.rsintegration.mixin.refinedstorage.accessor.PatternTaskAccessor;
 import com.huanghuang.rsintegration.mixin.refinedstorage.accessor.PatternNodeRequirementsAccessor;
 import com.huanghuang.rsintegration.mixin.refinedstorage.accessor.PatternRecipeAccessor;
@@ -274,6 +275,7 @@ final class NativePatternQuantityProof {
 
     private static FrozenKey fluidKey(FluidStack stack, Budget budget) {
         if (stack.isEmpty()) throw new IllegalArgumentException("空流体");
+        if (ExperienceFluidNormalization.canNormalize(stack)) budget.writeSafe = false;
         budget.use(stack.getTag());
         FrozenKey key = FrozenKey.queryFluid(stack);
         budget.remember(key, stack.getTag());
@@ -304,7 +306,9 @@ final class NativePatternQuantityProof {
         }
         void use(CompoundTag tag) {
             if (++references > MAX_RESOURCE_REFERENCES) throw new IllegalArgumentException("原生证明资源过多");
-            if (tag != null) bytes = Math.addExact(bytes, tag.sizeInBytes());
+            int size = tag == null ? 0 : tag.sizeInBytes();
+            if (size < 0) throw new IllegalArgumentException("原生证明标签大小无效");
+            bytes = Math.addExact(bytes, size);
             if (bytes < 0 || bytes > MAX_TAG_BYTES) throw new IllegalArgumentException("原生证明标签过大");
         }
     }

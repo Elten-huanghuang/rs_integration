@@ -9,6 +9,7 @@ import com.huanghuang.rsintegration.feature.pattern.model.PatternTarget;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.model.CanonicalNbt;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
 import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
 import com.huanghuang.rsintegration.crafting.planning.RecipeDependencyCapture;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
@@ -67,10 +68,12 @@ public final class PatternDependencyBoundaries implements RecipeDependencyCaptur
 
     @Nullable
     public PatternBoundary rootBoundary(ItemStack verifiedTarget) {
-        if (!authorized() || verifiedTarget == null || verifiedTarget.isEmpty() || !unconstrained) return null;
+        if (!authorized() || verifiedTarget == null || verifiedTarget.isEmpty()) return null;
         // 流体标记不是原生物品生产目标；当前原生桥未提供流体根请求契约。
         if (verifiedTarget.getItem() instanceof FluidTokenItem) return UNKNOWN;
-        return probe(PatternTarget.of(verifiedTarget), true);
+        if (explicitOrdinary != null && explicitlyOrdinary(
+                ImmutableRecipeGraphProjector.material(verifiedTarget, true))) return null;
+        return probe(PatternTarget.of(verifiedTarget), unconstrained);
     }
 
     @Override
@@ -148,7 +151,9 @@ public final class PatternDependencyBoundaries implements RecipeDependencyCaptur
                 tag = CanonicalNbt.copyParsedTag(material.nbt());
                 if (tag == null || tag.isEmpty()) return null;
             }
-            return PatternTarget.fromKnownTag(item, tag);
+            ItemStack stack = new ItemStack(item);
+            stack.setTag(tag);
+            return PatternTarget.of(stack);
         });
     }
 }

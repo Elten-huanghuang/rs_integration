@@ -33,6 +33,7 @@ import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.NbtMatchMode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RawTagIdentity;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
 import com.huanghuang.rsintegration.feature.pattern.model.PatternLeaf;
 import com.huanghuang.rsintegration.feature.pattern.model.PatternTarget;
@@ -92,7 +93,14 @@ public final class PurePlanGraphAdapter {
         for (var leaf : leaves) builder.nativeLeaf(leaf);
         for (var event : flow.events()) {
             PlanningThreadContext.throwIfCancelled();
-            if (event instanceof PureRecipePlanner.MaterialUse use) builder.consume(use);
+            if (event instanceof PureRecipePlanner.MaterialUse use) {
+                var demand = use.demand();
+                if (demand.rawTagIdentity() == RawTagIdentity.EMPTY && (demand.mixedModes()
+                        || demand.slotBinding() != null || demand.nbtMatchMode() != NbtMatchMode.ANY)) {
+                    throw new IllegalArgumentException("严格材料的空标签无法在执行图中保留");
+                }
+                builder.consume(use);
+            }
             else if (event instanceof PureRecipePlanner.Production production) builder.produce(production);
             else if (event instanceof PureRecipePlanner.PatternDemand pending) builder.delegate(pending);
         }
@@ -410,7 +418,26 @@ public final class PurePlanGraphAdapter {
             return exactIngredient(supplies);
         }
 
+        private ItemStack displayStack(RootAllocation supply) {
+            if (nativePorts != null && supply.source() instanceof MaterialSource.ProducerOutput producer) {
+                var node = nodes.get(producer.outputPort().nodeId().value());
+                if (node.isPatternLeaf()) return node.patternLeaf().target().toStack();
+            }
+            return supply.material().toStack(1);
+        }
+
         private Ingredient cachedExecutionIngredient(IngredientRef demand, List<RootAllocation> supplies) {
+            var boundary = demand.patternBoundary();
+            if (boundary != null && boundary.target() != null && boundary.target().tagKind() == PatternTarget.TagKind.EMPTY) {
+                // MaterialKey 会归一化空标签，严格谓词必须取回原生端口上的原始栈。
+                var expected = boundary.target();
+                for (var supply : supplies) {
+                    if (!expected.equals(PatternTarget.of(displayStack(supply)))) {
+                        throw new IllegalArgumentException("样板空标签与普通供料无法无损合并");
+                    }
+                }
+                return StrictNBTIngredient.of(expected.toStack());
+            }
             return !demand.mixedModes() ? cachedExactIngredient(supplies) : executionIngredient(demand, supplies);
         }
 
@@ -541,7 +568,7 @@ public final class PurePlanGraphAdapter {
                 demands.add(new InputDemand(port, cachedExecutionIngredient(demand, supply), quantity,
                         demand.transition() instanceof FrozenInputTransition.Wear wear
                                 ? InputConsumption.durability(wear.damage()) : InputConsumption.fromDemandRole(demand.role()),
-                        supply.get(0).material().toStack(1), demand.slotBinding()));
+                        displayStack(supply.get(0)), demand.slotBinding()));
                 for (int j = 0, m = supply.size(); j < m; j++) {
                     RootAllocation allocation = supply.get(j);
                     allocations.add(new MaterialAllocation(new AllocationId(nextAllocation++),
@@ -670,8 +697,8 @@ public final class PurePlanGraphAdapter {
                     if (quantity == 0L) throw new IllegalArgumentException("Additional output plan has no production");
                 }
                 if (supply.isEmpty()) throw new IllegalArgumentException("产物根缺少完整消费分配");
-                roots.add(new RootDemand(executionIngredient(demand, supply), quantity, 0L,
-                        supply.get(0).material().toStack(1), supply, demand.role(), demand.slotBinding()));
+                roots.add(new RootDemand(cachedExecutionIngredient(demand, supply), quantity, 0L,
+                        displayStack(supply.get(0)), supply, demand.role(), demand.slotBinding()));
             }
             return graph(roots);
         }

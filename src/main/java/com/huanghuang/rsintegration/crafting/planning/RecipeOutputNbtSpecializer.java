@@ -106,7 +106,8 @@ public final class RecipeOutputNbtSpecializer {
         List<IngredientRef> inputs = new ArrayList<>(recipe.inputs());
         IngredientRef base = inputs.get(port);
         var specializedInput = new IngredientRef(sources, base.count(), NbtMatchMode.EXACT,
-                base.role(), base.recursive(), base.slotBinding());
+                base.role(), base.recursive(), base.slotBinding())
+                .withRawTagIdentity(sources.equals(base.alternatives()) ? base.rawTagIdentity() : null);
         // 保留禁用/未命中时原有的冻结行为；只能在存在委托边时保留并重新核验边界。
         inputs.set(port, base.patternBoundary() == null ? specializedInput : base.withPredicate(specializedInput));
         var specialized = recipe.withOutputAndInputs(output, inputs);

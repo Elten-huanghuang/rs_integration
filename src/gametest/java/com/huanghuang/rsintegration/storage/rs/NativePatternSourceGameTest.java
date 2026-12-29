@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.storage.rs;
 
 import com.huanghuang.rsintegration.ModItems;
-import com.huanghuang.rsintegration.config.RSIntegrationConfig;
+
 import com.huanghuang.rsintegration.feature.pattern.guard.PatternConfigRevision;
 import com.huanghuang.rsintegration.feature.pattern.model.NativePatternPreview;
 import com.huanghuang.rsintegration.feature.pattern.model.PatternLeaf;
@@ -54,9 +54,7 @@ import java.util.UUID;
 public final class NativePatternSourceGameTest {
     @GameTest(template = "infinite_water", timeoutTicks = 400)
     public static void multipleRealSourcesKeepRawIdentityAndUnprovedDiskCannotSupplyOwnedTask(GameTestHelper test) {
-        RSIntegrationConfig.ENABLE_NATIVE_PATTERN_PREVIEW.set(true);
-        RSIntegrationConfig.ENABLE_AUTO_CRAFTING.set(true);
-        PatternConfigRevision.configChanged();
+        PatternTestCleanup.enable(test);
         var player = new FakePlayer(test.getLevel(), new GameProfile(UUID.randomUUID(), "RSISourceStage4"));
         var admission = new NativePatternGameTestAdmission(test, player);
         var controllerPos = new BlockPos(1, 1, 1);
@@ -281,7 +279,7 @@ public final class NativePatternSourceGameTest {
                                     && unknownDisk.extract(new ItemStack(Items.GOLD_NUGGET), 1, IComparer.COMPARE_NBT, Action.SIMULATE).isEmpty(),
                             "父图实物只能按已知真实回执返还原网标准目的盘一次");
                     parentHeld[0] = parentRest;
-                    admission.close();
+
                 }).thenSucceed();
     }
 }

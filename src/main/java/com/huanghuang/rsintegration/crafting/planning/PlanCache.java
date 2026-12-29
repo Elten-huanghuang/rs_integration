@@ -41,7 +41,7 @@ public final class PlanCache {
     /** 每位玩家最新发布的计划不参与历史缓存淘汰，避免发出一个已经不能确认的计划。 */
     private final ConcurrentHashMap<UUID, PreviewKey> latestPublished = new ConcurrentHashMap<>();
     /** 只记最近几个只读请求的身份，不永久保留原生预览数据，也不允许迟到包重新计算。 */
-    private static final int PATTERN_TOMBSTONES_PER_PLAYER = 4;
+    private static final int PATTERN_TOMBSTONES_PER_PLAYER = 64;
     private record PatternTombstone(long requestId, long generation) {}
     private final ConcurrentHashMap<UUID, List<PatternTombstone>> patternTombstones = new ConcurrentHashMap<>();
 
@@ -114,8 +114,8 @@ public final class PlanCache {
 
     /** 只在认证图、证据和公开预览一起保存成功时授予显式确认资格。普通执行租约永不含原生叶。 */
     public boolean putCertifiedPattern(Key key, PlanResponse plan, PlanningSnapshot snapshot,
-                                       CraftPlanGraph graph, PatternExecutionProof proof, long now) {
-        if (!plan.canConfirmExecution() || !isPatternPresentation(plan)
+                                       CraftPlanGraph graph, PatternExecutionProof proof, long requestId, long now) {
+        if (requestId <= 0 || !plan.canConfirmExecution() || !isPatternPresentation(plan)
                 || !proof.stamp().equals(snapshot.patternStamp()) || !PatternGraphBudget.supports(graph)
                 || !key.playerId().equals(snapshot.playerId()) || !key.recipeId().equals(snapshot.recipeId())
                 || !snapshot.playerId().equals(proof.stamp().player())
@@ -129,10 +129,16 @@ public final class PlanCache {
         if (leaves == 0) return false;
         Entry entry = new Entry(plan, snapshot, null, graph, false, now, proof);
         if (entryWeight(entry) > maxNodes.getAsInt()) return false;
-        entries.put(key, entry);
+        // 认证记录直接按显式请求发布，避免普通预览缓存淘汰或同快照的其它请求抢占。
+        PreviewKey id = new PreviewKey(key.playerId(), requestId);
+        long generation = snapshot.requestGeneration();
+        var lease = new ExecutionLease(key.withoutPreferences(), entry, generation);
+        if (requestLeases.putIfAbsent(id, lease) != null) return false;
         executionLeases.remove(key.playerId());
-        prune(now);
-        return entries.get(key) == entry;
+        rememberPatternRequest(key.playerId(), requestId, generation);
+        latestPublished.put(key.playerId(), id);
+        prunePublishedHistory();
+        return true;
     }
 
     /** 专属显式确认，过期或已消费后不得借普通执行租约重派。 */
@@ -211,6 +217,7 @@ public final class PlanCache {
                                  PlanResponse displayed) {
         // 即使摘要超过缓存预算已经被淘汰，实际发布过的只读 ID 也应拒绝立即重放。
         if (playerId.equals(snapshot.playerId()) && requestId > 0 && isPatternPresentation(displayed)) {
+            if (displayed.canConfirmExecution()) return;
             rememberPatternRequest(playerId, requestId, generation);
         }
         retainForRequest(playerId, requestId, snapshot, generation);
@@ -255,6 +262,7 @@ public final class PlanCache {
         long nodeBudget = maxNodes.getAsInt();
         var history = requestLeases.entrySet().stream()
                 .filter(entry -> entry.getValue().entry().hasPendingPatterns()
+                        && entry.getValue().entry().patternProof() == null
                         || !entry.getKey().equals(latestPublished.get(entry.getKey().playerId())))
                 .toList();
         int count = history.size();

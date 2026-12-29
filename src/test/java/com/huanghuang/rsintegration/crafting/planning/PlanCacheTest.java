@@ -558,14 +558,29 @@ class PlanCacheTest extends BootstrapTest {
     }
 
     @Test
+    void latestCertifiedRequestsSurviveOtherPlayersAndOrdinaryCachePressure() {
+        var cache = new PlanCache(100, 1, 65536);
+        var key = key("pattern_first");
+        var other = key("pattern_second");
+        for (var current : List.of(key, other)) {
+            var fixture = certified(current);
+            assertTrue(cache.putCertifiedPattern(current, fixture.plan(), fixture.snapshot(), fixture.graph(),
+                    fixture.proof(), 10, 1));
+        }
+        assertNotNull(cache.peekCertifiedPattern(key.playerId(), 10, 2));
+        assertNotNull(cache.peekCertifiedPattern(other.playerId(), 10, 2));
+        assertNull(cache.peekForExecution(key));
+    }
+
+    @Test
     void certifiedPatternHasSeparateExpiringOneTimeExplicitLease() {
         var cache = new PlanCache(100, 8, 65536);
         var key = key("pattern_certified");
         var fixture = certified(key);
-        assertTrue(cache.putCertifiedPattern(key, fixture.plan(), fixture.snapshot(), fixture.graph(), fixture.proof(), 1));
+        assertTrue(cache.putCertifiedPattern(key, fixture.plan(), fixture.snapshot(), fixture.graph(), fixture.proof(), 11, 1));
         assertNull(cache.peekForExecution(key));
         assertFalse(cache.grantExecutionLease(key, 2));
-        cache.retainForRequest(key.playerId(), 11, fixture.snapshot(), 1, fixture.plan());
+        assertFalse(cache.putCertifiedPattern(key, fixture.plan(), fixture.snapshot(), fixture.graph(), fixture.proof(), 11, 2));
         assertNull(cache.peekCertifiedPattern(UUID.randomUUID(), 11, 2));
         var entry = cache.peekCertifiedPattern(key.playerId(), 11, 2);
         assertNotNull(entry);
@@ -581,8 +596,7 @@ class PlanCacheTest extends BootstrapTest {
         var cache = new PlanCache(10, 8, 65536);
         var key = key("pattern_certified_expired");
         var fixture = certified(key);
-        assertTrue(cache.putCertifiedPattern(key, fixture.plan(), fixture.snapshot(), fixture.graph(), fixture.proof(), 1));
-        cache.retainForRequest(key.playerId(), 12, fixture.snapshot(), 1, fixture.plan());
+        assertTrue(cache.putCertifiedPattern(key, fixture.plan(), fixture.snapshot(), fixture.graph(), fixture.proof(), 12, 1));
         var entry = cache.peekCertifiedPattern(key.playerId(), 12, 2);
         assertNotNull(entry);
         assertNull(cache.peekCertifiedPattern(key.playerId(), 12, 12));

@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting.tree;
 
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
+import com.huanghuang.rsintegration.feature.pattern.model.PatternLeaf;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.plan.ParallelPlan;
 import com.huanghuang.rsintegration.crafting.plan.PlanGraphView;
@@ -145,6 +146,7 @@ public final class PlanTreeNode {
 
     /** 同时展示图计划和旧版平面计划的候选项，保留 SelectedPath 的默认选择。 */
     boolean listsRecipeChoices() {
+        if (step != null && PatternLeaf.NODE_KIND.equals(step.recipeId())) return false;
         return !referenceOnly && (recipeOptions.size() > 1
                 || step != null && (step.hasOrSiblings() || !step.alternatives().isEmpty()));
     }
@@ -157,7 +159,7 @@ public final class PlanTreeNode {
     public boolean hasAlternatives() {
         // 循环引用只用于揭示计划中的回边，不允许继续从这里改写分支，
         // 否则 9x -> 8x -> 9x 一类路径会被再次提交给服务端。
-        return step != null && step.hasOrSiblings() && !containsCycle();
+        return step != null && !PatternLeaf.NODE_KIND.equals(step.recipeId()) && step.hasOrSiblings() && !containsCycle();
     }
 
     /** 当前节点或其子树是否包含循环回边（建树后 O(1)，未索引或结构动态变动时显式栈迭代，避免深树栈溢出与 O(N²)。） */

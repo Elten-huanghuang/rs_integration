@@ -428,6 +428,16 @@ class ImmutableRecipeGraphProjectorTest extends BootstrapTest {
             when(server.isSameThread()).thenReturn(true);
             try (var lifecycle = mockStatic(ServerLifecycleHooks.class)) {
                 lifecycle.when(ServerLifecycleHooks::getCurrentServer).thenReturn(server);
+                var plain = new RecipeNode(id("contextual_pattern"), testMat("result"), 1L, List.of(absentInput));
+                var source = new ImmutableRecipeGraph(Map.of(plain.output(), List.of(plain), product, List.of(ordinary)),
+                        Map.of(plain.recipeId(), plain, ordinary.recipeId(), ordinary), true);
+                var cut = ImmutableRecipeGraphProjector.captureContextualDependencies(source, plain.recipeId(),
+                        node -> node == plain ? List.of(emptyInput) : null,
+                        (consumer, port, input) -> input.rawTagIdentity() == RawTagIdentity.EMPTY ? target : null);
+                assertEquals(target, cut.recipesById().get(plain.recipeId()).inputs().get(0).patternBoundary());
+                assertFalse(cut.recipesById().containsKey(ordinary.recipeId()));
+                var replaced = ImmutableRecipeGraphProjector.withRecipeInputs(source, Map.of(plain.recipeId(), List.of(emptyInput)));
+                assertEquals(RawTagIdentity.EMPTY, replaced.recipesById().get(plain.recipeId()).inputs().get(0).rawTagIdentity());
                 var refreshed = ImmutableRecipeGraphProjector.captureContextualDependencies(marked, root.recipeId(), node -> List.of(absentInput));
                 var pending = refreshed.recipesById().get(root.recipeId()).inputs().get(0).patternBoundary();
                 assertNotNull(pending);
@@ -464,6 +474,23 @@ class ImmutableRecipeGraphProjectorTest extends BootstrapTest {
             assertTrue(shortage.pendingPatterns().get(0).boundary().unknown());
             assertNull(shortage.pendingPatterns().get(0).boundary().target());
             verify(request, never()).probe(nullable(PatternTarget.class));
+        }
+
+        @Test void unrelatedRecipeOverrideCannotBypassRootPattern() {
+            var request = mock(PatternRequest.class);
+            when(request.stamp()).thenReturn(new PatternStamp(null, null, PatternStamp.Mode.AUTHORIZED, 1L, 0L));
+            var stack = new ItemStack(Items.IRON_INGOT);
+            var target = PatternTarget.of(stack);
+            when(request.probe(target)).thenReturn(PatternRequest.Decision.HIT);
+            var resolver = new PatternDependencyBoundaries(request,
+                    Map.of(ResourceLocation.parse("minecraft:gold_ingot"), id("ordinary")),
+                    PlanningPreferences.empty(), Map.of());
+            var hit = resolver.rootBoundary(stack);
+            assertNotNull(hit);
+            assertTrue(hit.unknown());
+            assertEquals(target, hit.target());
+            assertNull(resolver.rootBoundary(new ItemStack(Items.GOLD_INGOT)));
+            verify(request).probe(target);
         }
 
         @Test void unsupportedIdentitiesAreNotMissesButExplicitOrdinaryAndDisabledPathsStayOrdinary() {

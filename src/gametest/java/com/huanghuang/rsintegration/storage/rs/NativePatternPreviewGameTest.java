@@ -211,7 +211,7 @@ public final class NativePatternPreviewGameTest {
                 test.assertTrue(itemCache.getList().getCount(plainIron, IComparer.COMPARE_NBT) == 2,
                         "原生预览不能消耗无关无标签铁锭");
                 test.assertTrue(network.getCraftingManager().getTasks().isEmpty(), "预览或模拟启动了真实任务");
-                fixture.admission.close();
+
             }
         }
         var run = new MixedRun();
@@ -268,7 +268,7 @@ public final class NativePatternPreviewGameTest {
                     test.assertTrue(session[0].readPatternStock(fixture.player, Set.of(FrozenKey.item(coal)), stamp[0])
                                     .equals(Map.of(FrozenKey.item(coal), 32L)), "拒绝操作仍应保留全部物料");
                     test.assertTrue(fixture.network().getCraftingManager().getTasks().isEmpty(), "只读负例启动了真实任务");
-                    fixture.admission.close();
+
                 });
         sequence.thenSucceed();
     }

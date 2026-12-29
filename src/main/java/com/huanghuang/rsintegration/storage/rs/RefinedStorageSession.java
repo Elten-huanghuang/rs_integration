@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.storage.rs;
 
+import java.util.UUID;
 import com.huanghuang.rsintegration.storage.StorageOutputReception;
 import com.huanghuang.rsintegration.feature.pattern.model.NativePatternPreview;
 import com.huanghuang.rsintegration.feature.pattern.model.PatternLeaf;
@@ -161,6 +162,11 @@ public final class RefinedStorageSession implements StorageSession {
         } catch (RuntimeException | LinkageError unknown) {
             return null;
         }
+    }
+
+    public boolean registerPatternParent(ServerPlayer player, UUID parent, long version) {
+        StorageThreadGuard.requireServerThread(player);
+        return driver.registerPatternParent(player, parent, reference, version);
     }
 
     /** 已确认委托父图的普通初料实际领取，复用现有账本的物理回执；不自动恢复、不改普通提取。 */

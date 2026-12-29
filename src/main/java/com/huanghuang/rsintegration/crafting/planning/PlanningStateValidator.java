@@ -350,6 +350,7 @@ public final class PlanningStateValidator {
                 && left.recipeId().equals(right.recipeId())
                 && left.availableItems().equals(right.availableItems())
                 && left.networkStockReadable() == right.networkStockReadable()
+                && left.extensionPlanning() == right.extensionPlanning()
                 && left.extensionStock().equals(right.extensionStock())
                 && left.forcedRecipes().equals(right.forcedRecipes())
                 && left.preferences().equals(right.preferences())
@@ -363,6 +364,8 @@ public final class PlanningStateValidator {
                                             PlanResponse plan) {
         if (!cached.patternStamp().equals(current.patternStamp())
                 || cached.recipeRevision() != current.recipeRevision()
+                || cached.networkStockReadable() != current.networkStockReadable()
+                || cached.extensionPlanning() != current.extensionPlanning()
                 || !cached.recipeId().equals(current.recipeId())
                 || !cached.forcedRecipes().equals(current.forcedRecipes())
                 || !cached.preferences().equals(current.preferences())

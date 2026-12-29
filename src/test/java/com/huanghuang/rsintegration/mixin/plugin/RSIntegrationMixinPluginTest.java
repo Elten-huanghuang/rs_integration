@@ -90,6 +90,9 @@ class RSIntegrationMixinPluginTest {
         // 目标类不含期望字段时必须由特化规则拦截，不能被宽泛 .refinedstorage. 规则放行。
         assertFalse(plugin.shouldApplyMixin(getClass().getName(), base + "CraftingTaskAccessor"));
         assertFalse(plugin.shouldApplyMixin(getClass().getName(), base + "PatternCraftingManagerMixin"));
+        assertFalse(plugin.shouldApplyMixin(getClass().getName(), base + "OwnedPatternTaskMixin"));
+        assertFalse(plugin.shouldApplyMixin(getClass().getName(), base + "NativePatternWriteNetworkMixin"));
+        assertFalse(plugin.shouldApplyMixin(getClass().getName(), base + "PatternNetworkIdentityMixin"));
         assertTrue(plugin.shouldApplyMixin("com.refinedmods.refinedstorage.apiimpl.autocrafting.CraftingManager",
                 base + "PatternCraftingManagerMixin"));
         assertFalse(plugin.shouldApplyMixin(getClass().getName(), base + "accessor.PatternTaskAccessor"));

@@ -116,11 +116,14 @@ class MonitorDependencyDetailsTest extends BootstrapTest {
         assertTrue(entry.active());
         var unknown = new NodeProgress(2, NodeState.FAILED, PatternLeaf.NODE_KIND.toString(), PatternLeaf.MOD_TYPE,
                 new ItemStack(Items.IRON_INGOT, 8), 0, 1, 0, "", Reason.UNKNOWN,
-                CraftFailureUserReason.encode(Component.translatable("rsi.monitor.native.unknown", 3, 8), ""), false);
+                CraftFailureUserReason.encode(Component.translatable("rsi.monitor.native.unknown", 3, 8), "写盘失败"), false);
         var failed = MonitorStepEntry.forRsi(snapshot(List.of(unknown))).get(0);
         assertEquals("rsi.monitor.native.unknown",
                 assertInstanceOf(TranslatableContents.class, failed.counts().getContents()).getKey());
         assertEquals(0.0, failed.completedFraction());
+        assertTrue(failed.tooltip().stream().anyMatch(row -> row.getString().contains("写盘失败")));
+        var details = new MonitorDependencyDetails(snapshot(List.of(unknown)));
+        assertTrue(details.rows(2).stream().anyMatch(row -> row.detail().getString().contains("写盘失败")));
         var settled = new NodeProgress(3, NodeState.SUCCEEDED, PatternLeaf.NODE_KIND.toString(), PatternLeaf.MOD_TYPE,
                 new ItemStack(Items.IRON_INGOT, 8), 1, 1, 0, "", Reason.NONE,
                 CraftFailureUserReason.encode(Component.translatable("rsi.monitor.native.received", 8, 8), ""), false);

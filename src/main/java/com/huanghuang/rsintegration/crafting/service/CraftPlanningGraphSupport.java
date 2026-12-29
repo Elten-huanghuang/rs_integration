@@ -100,6 +100,13 @@ public final class CraftPlanningGraphSupport {
     public static BindingAwareGraph scopedBindingAwareGraph(
             ServerPlayer player, ImmutableRecipeGraph graph, ResourceLocation targetRecipeId,
             boolean inferMode, boolean preview, boolean skipRootResolution) {
+        return scopedBindingAwareGraph(player, graph, targetRecipeId, inferMode, preview, skipRootResolution, null);
+    }
+
+    static BindingAwareGraph scopedBindingAwareGraph(
+            ServerPlayer player, ImmutableRecipeGraph graph, ResourceLocation targetRecipeId,
+            boolean inferMode, boolean preview, boolean skipRootResolution,
+            @Nullable RecipeDependencyCapture.BoundaryResolver resolver) {
         ImmutableRecipeGraph scoped =
                 ImmutableRecipeGraphProjector.restrictToDependencies(graph, targetRecipeId);
         if (scoped.recipesById().values().stream().noneMatch(
@@ -110,7 +117,7 @@ public final class CraftPlanningGraphSupport {
         ImmutableRecipeGraph contextual =
                 ImmutableRecipeGraphProjector.captureContextualDependencies(
                         graph, targetRecipeId, node -> contextualInputs(player, node,
-                                inferMode && node.recipeId().equals(targetRecipeId), unsupported));
+                                inferMode && node.recipeId().equals(targetRecipeId), unsupported), resolver);
         BindingAwareGraph filtered = bindingAwareGraph(player, contextual, targetRecipeId, preview,
                 skipRootResolution);
         boolean requiresTyped = unsupported.stream()

@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.storage.rs;
 
+import java.util.UUID;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.endpoint.InternalStorageWrite;
 import com.huanghuang.rsintegration.feature.pattern.model.NativePatternPreview;
@@ -493,11 +494,15 @@ public final class NativeRefinedStorageDriver implements RefinedStorageDriver {
     }
 
     @Override
+    public boolean registerPatternParent(ServerPlayer player, UUID parent, StorageReference reference, long version) {
+        return patternTransferCurrent(player, reference, version)
+                && OwnedPatternTasks.registerParent(network, player.getUUID(), parent, reference);
+    }
+
+    @Override
     @Nullable
     public Claim startPatternTask(ServerPlayer player, PatternLeaf leaf, OwnerKey key) {
-        return NativePatternTaskCommands.start(network, () -> patternVersion(player) == leaf.stamp().version()
-                && hasPermission(player, StoragePermission.EXTRACT)
-                && hasPermission(player, StoragePermission.INSERT), player, leaf, key);
+        return NativePatternTaskCommands.start(network, () -> patternTransferCurrent(player, key.network(), leaf.stamp().version()), player, leaf, key);
     }
 
     @Override

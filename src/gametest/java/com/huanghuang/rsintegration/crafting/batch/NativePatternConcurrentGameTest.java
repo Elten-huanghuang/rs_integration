@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
 import com.huanghuang.rsintegration.ModItems;
-import com.huanghuang.rsintegration.config.RSIntegrationConfig;
+import com.huanghuang.rsintegration.storage.rs.PatternTestCleanup;
 import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.MachineSelectionMode;
 import com.huanghuang.rsintegration.crafting.MaterialSourceSelection;
@@ -13,7 +13,7 @@ import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
 import com.huanghuang.rsintegration.crafting.runtime.AsyncCraftManager;
 import com.huanghuang.rsintegration.crafting.service.CraftPlanningRuntime;
 import com.huanghuang.rsintegration.crafting.service.CraftRequestCoordinator;
-import com.huanghuang.rsintegration.feature.pattern.lookup.PatternRequest;
+
 import com.huanghuang.rsintegration.feature.pattern.model.PatternLeaf;
 import com.huanghuang.rsintegration.network.binding.model.BindingStorage;
 import com.huanghuang.rsintegration.mixin.refinedstorage.accessor.PatternItemWrapperAccessor;
@@ -104,7 +104,7 @@ public final class NativePatternConcurrentGameTest {
                     test.assertTrue(receipts.size() == 2 && world.completeReceiptAmounts(receipts).equals(Set.of(16, 8))
                             && world.nativeIds.size() == 2 && peer.parents.size() == 1,
                             "两个独立精确原生组须各有唯一实际登记和完整交付回执：" + receipts);
-                    world.cleanup();
+                    world.verifyAdmission();
                 }).thenSucceed();
     }
 
@@ -143,7 +143,7 @@ public final class NativePatternConcurrentGameTest {
                                     && world.count(Items.GRANITE) == 3 && world.nativeIds.isEmpty()
                                     && peer.parents.isEmpty() && world.network().getCraftingManager().getTasks().isEmpty(),
                             "不可确认的联合物料冲突不得偷偷退化为普通或原生派单");
-                    world.cleanup();
+                    world.verifyAdmission();
                 }).thenSucceed();
     }
 
@@ -185,7 +185,7 @@ public final class NativePatternConcurrentGameTest {
                     test.assertTrue(registered == 1 && complete == 1 && world.nativeIds.size() == 1
                                     && all.stream().filter(r -> !r.registered()).allMatch(r -> r.confirmed() == 0 && r.published() == 0),
                             "两个真实玩家竞争最终只允许一个注册并产出原生单：" + all);
-                    world.cleanup();
+                    world.verifyAdmission();
                 }).thenSucceed();
     }
 
@@ -241,7 +241,7 @@ public final class NativePatternConcurrentGameTest {
                                     && peer.player.getInventory().countItem(Items.OAK_PLANKS) == 0
                                     && peer.player.getInventory().countItem(Items.STICK) == 0,
                             "取消必须移除未来准入，不能另派第二组或向个人退款：" + receipts);
-                    world.cleanup();
+                    world.verifyAdmission();
                 }).thenSucceed();
     }
 
@@ -302,7 +302,7 @@ public final class NativePatternConcurrentGameTest {
                                     && !AsyncCraftManager.getInstance().hasActiveChainFor(peer.player.getUUID())
                                     && world.receipts(peer).isEmpty(),
                             "确认未知普通初料的实际请求不得领取任一材料或派单");
-                    world.cleanup();
+                    world.verifyAdmission();
                 }).thenSucceed();
     }
 
@@ -322,11 +322,7 @@ public final class NativePatternConcurrentGameTest {
 
         World(GameTestHelper test, boolean fence, String playerName) {
             this.test = test; this.fence = fence;
-            if (!RSIntegrationConfig.ENABLE_NATIVE_PATTERN_PREVIEW.get()) {
-                RSIntegrationConfig.ENABLE_NATIVE_PATTERN_PREVIEW.set(true);
-                PatternRequest.configChanged();
-            }
-            RSIntegrationConfig.ENABLE_AUTO_CRAFTING.set(true);
+            PatternTestCleanup.enable(test);
             BlockPos c = new BlockPos(1, 1, 1);
             BlockPos d = new BlockPos(2, 1, 1);
             BlockPos p = new BlockPos(3, 1, 1);
@@ -362,6 +358,7 @@ public final class NativePatternConcurrentGameTest {
                     "真实主样板未装");
             counter = new NativeCounter(test);
             MinecraftForge.EVENT_BUS.register(counter);
+            PatternTestCleanup.after(test, () -> MinecraftForge.EVENT_BUS.unregister(counter));
         }
 
         private ItemStack pattern() {
@@ -375,6 +372,7 @@ public final class NativePatternConcurrentGameTest {
             var player = new FakePlayer(test.getLevel(), new GameProfile(UUID.randomUUID(), name));
             var connection = new Connection(PacketFlow.SERVERBOUND);
             var channel = new EmbeddedChannel(connection);
+            PatternTestCleanup.trackPlayer(test, player, channel);
             connection.setProtocol(ConnectionProtocol.PLAY);
             player.server.getPlayerList().placeNewPlayer(connection, player);
             player.moveTo(anchor.getX(), anchor.getY(), anchor.getZ(), 0, 0);
@@ -385,6 +383,7 @@ public final class NativePatternConcurrentGameTest {
             tag.putInt("NodeY", absoluteController.getY());
             tag.putInt("NodeZ", absoluteController.getZ());
             player.getInventory().setItem(0, terminal);
+            PatternTestCleanup.after(test, () -> BindingStorage.removeBinding(player.server, terminal, dim, anchor));
             test.assertTrue(BindingStorage.addBinding(player.server, terminal, dim, anchor,
                     "vanilla_furnace||block.minecraft.furnace", "minecraft:furnace",
                     new ItemStack(Blocks.FURNACE), player.getUUID()), "应登记真实终端绑定");
@@ -518,17 +517,13 @@ public final class NativePatternConcurrentGameTest {
                             + " sandstone=" + count(Items.SANDSTONE) + " native=" + nativeIds.size());
         }
 
-        void cleanup() {
-            MinecraftForge.EVENT_BUS.unregister(counter);
+        void verifyAdmission() {
+
             test.assertTrue(counter.samples > 0 && counter.sampledCreates > 0 && counter.maxDelta == 1 && !counter.invalid,
                     "实际全服RSI native create每tick至多1（与其他真实测试并发共享计数）：max=" + counter.maxDelta);
             RsiCore.LOGGER.info("[RSI-Stage4NativeAdmission] samples={} observedCreates={} maxCreateDelta={} invalid={}",
                     counter.samples, counter.sampledCreates, counter.maxDelta, counter.invalid);
-            for (var peer : peers) {
-                BindingStorage.removeBinding(peer.player.server, peer.terminal, dim, anchor);
-                peer.player.server.getPlayerList().remove(peer.player);
-                peer.channel.finishAndReleaseAll();
-            }
+
         }
     }
 

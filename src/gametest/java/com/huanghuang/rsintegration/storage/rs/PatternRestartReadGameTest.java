@@ -26,6 +26,8 @@ public final class PatternRestartReadGameTest {
 
     @GameTest(template = "infinite_water", timeoutTicks = 600)
     public static void recoverOnlySameOriginalNetworkAndRejectReplacement(GameTestHelper test) {
+        PatternTestCleanup.after(test, () -> test.getLevel().setChunkForced(POSITIVE.getX() >> 4, POSITIVE.getZ() >> 4, false));
+        PatternTestCleanup.after(test, () -> test.getLevel().setChunkForced(REPLACEMENT.getX() >> 4, REPLACEMENT.getZ() >> 4, false));
         var original = loaded(test, POSITIVE);
         var prior = loaded(test, REPLACEMENT);
         final UUID[] priorAnchor = {null};
@@ -36,11 +38,12 @@ public final class PatternRestartReadGameTest {
                         && cancelled(test, OLD_NETWORK), "等待真实正常重启取消/托管关联"))
                 .thenExecute(() -> {
                     test.assertTrue(count(original, Items.OAK_LOG) == 2 && count(original, Items.RAW_IRON) == 0
+                            && count(original, Items.COAL) == 0
                             && count(prior, Items.OAK_LOG) == 2, "满仓原有余物尚不能写回");
                     test.assertTrue(original.network().getCraftingManager().getTasks().isEmpty(),
                             "同一实际原生任务仅被恢复取消，未重新派单");
-                    test.assertTrue(original.network().extractItem(new ItemStack(Items.DIRT), 3, Action.PERFORM).getCount() == 3,
-                            "原网实际腾出三份余料空间失败");
+                    test.assertTrue(original.network().extractItem(new ItemStack(Items.DIRT), 5, Action.PERFORM).getCount() == 5,
+                            "原网实际腾出五份余料空间失败");
                     priorAnchor[0] = ((PatternNetworkIdentity) prior.network()).rsi$patternAnchor();
                     test.assertTrue(priorAnchor[0] != null, "原网络实际anchor未保存");
                     // 旧网满仓且仍有真实拒收物时替换 controller，原盘位置相同也不允许新网领取旧单。
@@ -50,7 +53,8 @@ public final class PatternRestartReadGameTest {
                     replaced[0] = loaded(test, REPLACEMENT);
                 })
                 .thenWaitUntil(() -> {
-                    test.assertTrue(count(original, Items.OAK_LOG) == 3 && count(original, Items.RAW_IRON) == 2,
+                    test.assertTrue(count(original, Items.OAK_LOG) == 3 && count(original, Items.RAW_IRON) == 2
+                            && count(original, Items.COAL) == 2,
                             "正常关闭后仅恢复原网真实取消与托管余料");
                     replaced[0].ready(test);
                 })
@@ -63,6 +67,7 @@ public final class PatternRestartReadGameTest {
                 .thenIdle(80)
                 .thenExecute(() -> {
                     test.assertTrue(count(original, Items.OAK_LOG) == 3 && count(original, Items.RAW_IRON) == 2
+                            && count(original, Items.COAL) == 2
                             && count(original, Items.IRON_INGOT) == 0 && count(original, Items.OAK_PLANKS) == 0,
                             "正常重启不能重发、复制或续父图");
                     test.assertTrue(count(replaced[0], Items.OAK_LOG) == 2,

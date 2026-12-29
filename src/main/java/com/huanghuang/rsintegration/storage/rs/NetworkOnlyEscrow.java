@@ -39,12 +39,15 @@ public final class NetworkOnlyEscrow {
         OwnedPatternTasks.EscrowOrigin origin = OwnedPatternTasks.escrowOrigin(server, originalNetwork, parent);
         if (origin != null) {
             receipt.putUUID("owner", origin.owner());
-            if (!unknown) { receipt.putUUID("anchor", origin.anchor()); receipt.putUUID("runtime", origin.runtime()); }
+            if (!unknown && origin.verified()) {
+                receipt.putUUID("anchor", origin.anchor());
+                receipt.putUUID("runtime", origin.runtime());
+            } else if (!unknown) receipt.putBoolean("manual", true);
         }
         if (!actual.isEmpty()) {
             CompoundTag raw = actual.copyWithCount(1).save(new CompoundTag());
-        if (actual.getTag() != null) raw.put("tag", actual.getTag().copy()); else raw.remove("tag");
-        receipt.put("stack", raw);
+            if (actual.getTag() != null) raw.put("tag", actual.getTag().copy()); else raw.remove("tag");
+            receipt.put("stack", raw);
         }
         receipt.putInt("amount", actual.getCount());
         receipt.putBoolean("unknown", unknown);

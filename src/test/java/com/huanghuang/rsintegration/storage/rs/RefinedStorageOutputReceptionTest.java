@@ -94,14 +94,13 @@ class RefinedStorageOutputReceptionTest extends BootstrapTest {
     }
 
     @Test
-    void trackedClaimsBeforeNativeCraftAndOrdinaryInsertionGetsOnlyRemainder() {
+    void nativeTrackingPrecedesWaitingTasksAndDisk() {
         INetwork network = mock(INetwork.class);
         ICraftingManager crafting = mock(ICraftingManager.class);
         when(network.getCraftingManager()).thenReturn(crafting);
         when(crafting.track(any(ItemStack.class), anyInt())).thenAnswer(call -> {
-            assertEquals(7, call.getArgument(1, Integer.class));
-            assertEquals(7, call.getArgument(0, ItemStack.class).getCount());
-            return 4; // 原生合成实际持有三件。
+            assertEquals(12, call.getArgument(1, Integer.class));
+            return 9; // 原生合成实际持有三件。
         });
         AtomicInteger disk = new AtomicInteger();
         when(network.insertItem(any(), anyInt(), any())).thenAnswer(call ->
@@ -116,17 +115,20 @@ class RefinedStorageOutputReceptionTest extends BootstrapTest {
             assertEquals(2, remainder.getCount());
             assertEquals(5, session.drain().get(0).amount());
             assertEquals(2, disk.get());
-            verify(crafting, times(1)).track(any(ItemStack.class), eq(7));
+            verify(crafting, times(1)).track(any(ItemStack.class), eq(12));
         }
     }
 
     @Test
-    void fullClaimNeverReachesNativeTrackingOrDisk() {
+    void fullNativeClaimNeverReachesWaitingTaskOrDisk() {
         INetwork network = mock(INetwork.class);
+        ICraftingManager crafting = mock(ICraftingManager.class);
+        when(network.getCraftingManager()).thenReturn(crafting);
         try (var session = waiting(network, 4)) {
             assertTrue(RefinedStorageOutputReception.insertItemTracked(network, iron, 4).isEmpty());
-            verifyNoInteractions(network);
-            assertEquals(4, session.received(TaskOutputReception.resource(iron)));
+            verify(crafting).track(iron, 4);
+            verify(network, never()).insertItem(any(), anyInt(), any());
+            assertEquals(0, session.received(TaskOutputReception.resource(iron)));
         }
     }
 
@@ -220,9 +222,9 @@ class RefinedStorageOutputReceptionTest extends BootstrapTest {
         FluidStack water = new FluidStack(Fluids.WATER, 1);
         water.getOrCreateTag().putString("grade", "pure");
         when(crafting.track(any(FluidStack.class), anyInt())).thenAnswer(call -> {
-            assertEquals(400, call.getArgument(1, Integer.class));
+            assertEquals(900, call.getArgument(1, Integer.class));
             assertTrue(water.isFluidEqual(call.getArgument(0, FluidStack.class)));
-            return 200;
+            return 700;
         });
         when(network.insertFluid(any(), anyInt(), any())).thenAnswer(call ->
                 RefinedStorageOutputReception.insertFluid(network, call.getArgument(0), call.getArgument(1),

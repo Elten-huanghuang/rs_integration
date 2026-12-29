@@ -1786,11 +1786,13 @@ public final class PureRecipePlanner {
                 }
                 // 优先现货和可用报价；后续分支失败时，允许保留部分库存或报价给其它硬约束端口。
                 if (patternChoices == null) patternChoices = new HashSet<>();
-                while (patternCursor < 4) {
+                while (patternCursor < 5) {
                     int option = patternCursor++;
                     checkBudget();
                     int quoteMark = sourceBudget == null ? 0 : sourceBudget.mark();
-                    var selection = PatternDemandAllocation.take(ingredient, physical,
+                    var selection = option == 4
+                            ? new PatternDemandAllocation.Selection(Map.of(), List.of(), ingredient.count())
+                            : PatternDemandAllocation.take(ingredient, physical,
                             (option & 1) == 0 ? material -> stock.getOrDefault(material, 0L)
                                     : material -> unreservedStock(rest, material),
                             sourceBudget, (option & 2) == 0 ? quotedAlternatives : List.of(),
@@ -3620,6 +3622,7 @@ public final class PureRecipePlanner {
             private long costForIngredient(IngredientRef input, long quantity,
                                            Set<MaterialRef> visiting) {
                 checkBudget();
+                if (input.patternBoundary() != null) return FAMILY_COST_UNKNOWN;
                 long best = FAMILY_COST_UNKNOWN;
                 for (MaterialRef alternative : input.alternatives()) {
                     best = Math.min(best, costForMaterial(alternative, quantity, visiting));

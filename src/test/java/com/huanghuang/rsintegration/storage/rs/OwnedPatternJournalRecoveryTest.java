@@ -5,6 +5,7 @@ import com.refinedmods.refinedstorage.api.network.INetwork;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.Tag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -14,6 +15,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -43,6 +45,44 @@ class OwnedPatternJournalRecoveryTest extends BootstrapTest {
         return tag;
     }
 
+    @Test void checkpointIgnoresOnlyResourceOrderAndRetainsMultiplicity() {
+        CompoundTag a = new CompoundTag(), b = new CompoundTag();
+        a.putInt("Aa", 1);
+        b.putInt("BB", 1);
+        ListTag rows = new ListTag();
+        rows.add(a); rows.add(b); rows.add(a.copy());
+        CompoundTag saved = new CompoundTag();
+        saved.put("ToExtractInitial", rows);
+        CompoundTag live = saved.copy();
+        ListTag other = live.getList("ToExtractInitial", Tag.TAG_COMPOUND);
+        other.set(0, b.copy()); other.set(1, a.copy());
+        assertTrue(NativePatternCheckpoint.matches(saved, live));
+        other.set(2, b.copy());
+        assertFalse(NativePatternCheckpoint.matches(saved, live));
+        saved.put("Crafts", rows.copy());
+        live.put("ToExtractInitial", rows.copy());
+        live.put("Crafts", other.copy());
+        assertFalse(NativePatternCheckpoint.matches(saved, live));
+    }
+
+    @Test void unopenedNetworkSurvivesAnotherNetworksCleanStop() throws Exception {
+        var server = server();
+        var journal = new OwnedPatternJournal();
+        UUID a = UUID.randomUUID(), b = UUID.randomUUID(), first = UUID.randomUUID(), second = UUID.randomUUID();
+        UUID owner = UUID.randomUUID();
+        assertEquals(0, journal.pendingNotice(owner));
+        journal.retainNetworkOnly(escrow(UUID.randomUUID(), b, UUID.randomUUID(), owner, 7));
+        assertEquals(1, journal.pendingNotice(owner));
+        journal.sealCleanCheckpoint(server, Set.of(a, b), first);
+        var boot2 = new OwnedPatternJournal(disk());
+        assertEquals(first, boot2.openRecovery(server, a));
+        boot2.sealCleanCheckpoint(server, Set.of(a), second);
+        var boot3 = new OwnedPatternJournal(disk());
+        assertEquals(first, boot3.openRecovery(server, b));
+        assertEquals(second, boot3.openRecovery(server, a));
+        assertNull(new OwnedPatternJournal(disk()).openRecovery(server, b));
+    }
+
     @Test void verifiedCleanCheckpointIsConsumedOnDiskBeforeAnyRecovery() throws Exception {
         MinecraftServer server = server();
         UUID task = UUID.randomUUID(), owner = UUID.randomUUID(), parent = UUID.randomUUID(), nonce = UUID.randomUUID();
@@ -50,17 +90,17 @@ class OwnedPatternJournalRecoveryTest extends BootstrapTest {
         var journal = new OwnedPatternJournal();
         var saved = task(task, owner, parent, nonce, anchor, checkpoint);
         assertTrue(journal.add(task, owner, parent, nonce, saved::copy, saved::copy));
-        journal.sealCleanCheckpoint(server, checkpoint);
-        assertEquals(checkpoint, disk().getUUID("cleanCheckpoint"));
+        journal.sealCleanCheckpoint(server, Set.of(anchor), checkpoint);
+        assertEquals(checkpoint, disk().getList("cleanNetworks", Tag.TAG_COMPOUND).getCompound(0).getUUID("checkpoint"));
         var reloaded = new OwnedPatternJournal(disk());
-        assertEquals(checkpoint, reloaded.openRecovery(server));
-        assertFalse(disk().hasUUID("cleanCheckpoint"));
+        assertEquals(checkpoint, reloaded.openRecovery(server, anchor));
+        assertTrue(disk().getList("cleanNetworks", Tag.TAG_COMPOUND).isEmpty());
         assertTrue(reloaded.recoveryRecord(task, anchor, checkpoint).getBoolean("unknown"),
                 "读取未终态记录时必须先标待核对，证据并不自动派单");
         assertNull(reloaded.recoveryRecord(task, UUID.randomUUID(), checkpoint));
         assertNull(reloaded.recoveryRecord(task, anchor, UUID.randomUUID()));
         var crashAfterConsume = new OwnedPatternJournal(disk());
-        assertNull(crashAfterConsume.openRecovery(server));
+        assertNull(crashAfterConsume.openRecovery(server, anchor));
         assertFalse(crashAfterConsume.add(UUID.randomUUID(), owner, parent, nonce, saved::copy, saved::copy));
     }
 
@@ -72,9 +112,9 @@ class OwnedPatternJournalRecoveryTest extends BootstrapTest {
         var saved = task(task, owner, parent, nonce, anchor, epoch);
         saved.putBoolean("checkpointReady", false);
         assertTrue(journal.add(task, owner, parent, nonce, saved::copy, saved::copy));
-        journal.sealCleanCheckpoint(server, epoch);
+        journal.sealCleanCheckpoint(server, Set.of(anchor), epoch);
         var reload = new OwnedPatternJournal(disk());
-        assertEquals(epoch, reload.openRecovery(server));
+        assertEquals(epoch, reload.openRecovery(server, anchor));
         assertNull(reload.recoveryRecord(task, anchor, epoch));
         assertEquals(0, reload.pendingNotice(UUID.randomUUID()));
         assertEquals(1, reload.pendingNotice(owner));
@@ -90,6 +130,21 @@ class OwnedPatternJournalRecoveryTest extends BootstrapTest {
         receipt.put("stack", raw.save(new CompoundTag()));
         receipt.putInt("amount", amount);
         return receipt;
+    }
+
+    @Test void unopenedCleanEscrowDoesNotHideLaterManualNotice() throws Exception {
+        MinecraftServer server = server();
+        UUID owner = UUID.randomUUID(), anchor = UUID.randomUUID(), runtime = UUID.randomUUID(), epoch = UUID.randomUUID();
+        var journal = new OwnedPatternJournal();
+        journal.retainNetworkOnly(escrow(UUID.randomUUID(), anchor, runtime, owner, 7));
+        journal.checkpointEscrow(anchor, runtime, epoch);
+        journal.sealCleanCheckpoint(server, Set.of(anchor), epoch);
+        var restored = new OwnedPatternJournal(disk());
+        assertEquals(0, restored.pendingNotice(owner));
+        var failed = escrow(UUID.randomUUID(), anchor, runtime, owner, 3);
+        failed.putBoolean("manual", true);
+        restored.retainNetworkOnly(failed);
+        assertEquals(1, restored.pendingNotice(owner));
     }
 
     @Test void exactEscrowPartialReceiptOnlyRemovesActualAcceptedAndCannotReplayFinal() {
@@ -127,9 +182,9 @@ class OwnedPatternJournalRecoveryTest extends BootstrapTest {
         var journal = new OwnedPatternJournal();
         journal.retainNetworkOnly(escrow(id, anchor, oldRuntime, owner, 107));
         journal.checkpointEscrow(anchor, oldRuntime, epoch);
-        journal.sealCleanCheckpoint(server, epoch);
+        journal.sealCleanCheckpoint(server, Set.of(anchor), epoch);
         var reopened = new OwnedPatternJournal(disk());
-        var acceptedEpoch = reopened.openRecovery(server);
+        var acceptedEpoch = reopened.openRecovery(server, anchor);
         assertEquals(epoch, acceptedEpoch);
         UUID runtime = UUID.randomUUID();
         assertNull(reopened.nextEscrow(UUID.randomUUID(), runtime, acceptedEpoch));
@@ -159,12 +214,12 @@ class OwnedPatternJournalRecoveryTest extends BootstrapTest {
         assertTrue(journal.nextEscrow(anchor, runtime, null).getBoolean("moving"));
         assertNull(journal.nextEscrow(anchor, runtime, null));
         journal.checkpointEscrow(anchor, runtime, epoch);
-        journal.sealCleanCheckpoint(server, epoch);
+        journal.sealCleanCheckpoint(server, Set.of(anchor), epoch);
         var stored = disk().getList("networkOnly", Tag.TAG_COMPOUND).getCompound(0);
         assertTrue(stored.getBoolean("moving"));
         assertFalse(stored.hasUUID("checkpoint"));
         var loaded = new OwnedPatternJournal(disk());
-        assertEquals(epoch, loaded.openRecovery(server));
+        assertEquals(epoch, loaded.openRecovery(server, anchor));
         assertNull(loaded.nextEscrow(anchor, UUID.randomUUID(), epoch));
         var pending = loaded.save(new CompoundTag()).getList("networkOnly", Tag.TAG_COMPOUND).getCompound(0);
         assertTrue(pending.getBoolean("unknown"));

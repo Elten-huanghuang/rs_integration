@@ -25,6 +25,7 @@ final class PatternDemandAllocation {
     static boolean supports(IngredientRef demand) {
         if (!canTryFullStock(demand) || demand.alternatives().size() != 1
                 || demand.mixedModes() || demand.nbtMatchMode() != NbtMatchMode.EXACT
+                && demand.nbtMatchMode() != NbtMatchMode.STACK_IDENTITY
                 && demand.nbtMatchMode() != NbtMatchMode.ANY) return false;
         var material = demand.alternatives().get(0);
         return material.isItem() && !material.runtimeNbt() && !material.constrainedNbt();

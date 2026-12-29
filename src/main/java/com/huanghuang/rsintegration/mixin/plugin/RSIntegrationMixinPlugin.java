@@ -149,7 +149,9 @@ public final class RSIntegrationMixinPlugin implements IMixinConfigPlugin {
                             "()Lcom/refinedmods/refinedstorage/api/storage/AccessType;")),
             ends(".refinedstorage.OwnedPatternTaskMixin", (t, m) -> isClassPresent(RS_NETWORK)
                     && hasField(t, "network", "Lcom/refinedmods/refinedstorage/api/network/INetwork;")
-                    && hasMethods(t, "writeToNbt", "update", "onCancelled", "onTrackedInsert")
+                    && hasMethods(t, "<init>:(Lcom/refinedmods/refinedstorage/api/network/INetwork;Lnet/minecraft/nbt/CompoundTag;)V",
+                            "writeToNbt:(Lnet/minecraft/nbt/CompoundTag;)Lnet/minecraft/nbt/CompoundTag;",
+                            "update", "onCancelled", "onTrackedInsert")
                     && exactlyOneCall(t, "update", "()Z",
                             "com/refinedmods/refinedstorage/api/network/INetwork", "insertItem",
                             "(Lnet/minecraft/world/item/ItemStack;ILcom/refinedmods/refinedstorage/api/util/Action;)Lnet/minecraft/world/item/ItemStack;")

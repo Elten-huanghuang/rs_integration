@@ -113,6 +113,7 @@ public final class PatternChainExecution {
             for (CraftNode node : graph.nodes()) {
                 if (node.isPatternLeaf()) {
                     if (++leaves > PatternGraphBudget.MAX_PATTERN_GROUPS || !node.patternLeaf().certified()
+                            || node.patternLeaf().target().tagKind() == PatternTarget.TagKind.EMPTY
                             || !targets.add(node.patternLeaf().target())) return false;
                     if (stamp == null) stamp = node.patternLeaf().stamp();
                     else if (!stamp.equals(node.patternLeaf().stamp())) return false;
@@ -205,7 +206,7 @@ public final class PatternChainExecution {
         if (admission == null) return ConcurrentNodeExecutor.StartResult.failed();
         var operation = kernel.prepareLogical();
         UUID nonce = UUID.nameUUIDFromBytes((parent + ":" + node.id().value()).getBytes(StandardCharsets.UTF_8));
-        var worker = new PatternNodeWorker(() -> startClaim(leaf, nonce, player), session, player, leaf, node.outputs().get(0),
+        var worker = new PatternNodeWorker(() -> startClaim(leaf, nonce, server.getPlayerList().getPlayer(owner)), session, player, leaf, node.outputs().get(0),
                 admission, admissions, operation, nonce, stillCurrent);
         workers.put(node.id(), worker);
         PatternNativeAdmission.Handle handle;
@@ -297,6 +298,7 @@ public final class PatternChainExecution {
     }
 
     void parentSettled() {
+        OwnedPatternTasks.releaseParent(parent);
         for (var entry : workers.entrySet()) {
             try {
                 entry.getValue().parentSettled();
@@ -309,7 +311,8 @@ public final class PatternChainExecution {
     /** 普通父图初料也通过同一原生实物来源见证，保留现有账本实际回执及其回滚。 */
     StorageOperationResult take(ServerPlayer player, ItemStack requested) {
         int amount = requested.getCount();
-        if (!authorized(player) || !acceptedOrdinary(requested)) {
+        if (!authorized(player) || !acceptedOrdinary(requested)
+                || !session.registerPatternParent(player, parent, stamp.version())) {
             return StorageOperationResult.extracted(StorageOperationMode.PERFORM, amount, List.of());
         }
         return session.takePatternItem(player, requested.copy(), amount, stamp.version());

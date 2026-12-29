@@ -116,6 +116,12 @@ public final class PatternPendingPreview {
     private static List<IntegrationDiagnostic> nativeDiagnostics(PlanResponse base, PatternPreviewBatch batch,
                                                                   boolean certified) {
         var diagnostics = certified ? new ArrayList<IntegrationDiagnostic>() : new ArrayList<>(base.diagnostics());
+        if (!certified && batch.initialUse() != null) {
+            var sources = batch.initialUse().sources();
+            if (!sources.storageNetwork() || sources.inventory() || sources.backpacks()) {
+                diagnostics.add(IntegrationDiagnostic.patternNetworkOnlyRequired());
+            }
+        }
         var network = base.storageReference();
         if (network != null) {
             diagnostics.add(IntegrationDiagnostic.patternPreviewNetwork(network.backendId().value(), network.networkId()));
@@ -157,6 +163,8 @@ public final class PatternPendingPreview {
             }
         }
         if (batch.incomplete()) diagnostics.add(IntegrationDiagnostic.patternPreviewIncomplete());
+        if (certified) diagnostics.replaceAll(row -> new IntegrationDiagnostic(
+                row.code(), IntegrationDiagnostic.Severity.INFO, row.arguments()));
         return List.copyOf(diagnostics);
     }
 

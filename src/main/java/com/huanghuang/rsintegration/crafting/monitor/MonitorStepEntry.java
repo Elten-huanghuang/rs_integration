@@ -85,8 +85,10 @@ public record MonitorStepEntry(String key, int elementIndex, ItemStack item, Flu
                 if (!nativePattern) tooltip.add(Component.translatable("rsi.monitor.pending_operations", pending).withStyle(ChatFormatting.GRAY));
                 tooltip.add(machine.copy().withStyle(ChatFormatting.GRAY));
                 if (!nativePattern && !machineLabel.isBlank()) tooltip.add(location.copy().withStyle(ChatFormatting.GRAY));
-                Component detailText = CraftFailureUserReason.displayText(node.technicalDetail());
-                if (detailText != null && !hasReceipt) {
+                Component detailText = CraftFailureUserReason.displayText(hasReceipt
+                        ? CraftFailureUserReason.extract(node.technicalDetail()).rawTechnicalDetail()
+                        : node.technicalDetail());
+                if (detailText != null) {
                     tooltip.add(detailText.copy()
                             .withStyle(rank == 0 ? ChatFormatting.RED : ChatFormatting.GRAY));
                 }

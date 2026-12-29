@@ -4,6 +4,7 @@ import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey.ResourceKind;
 import com.huanghuang.rsintegration.crafting.DeepPlanningFixture;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
+import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnostic;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
@@ -109,41 +110,43 @@ class PurePlanGraphAdapterTest extends BootstrapTest {
         }
 
         @Test void rootRequestsNewOutputAndNeverTreatsExistingStockAsDelegatedReceipt() {
-            var result = PureRecipePlanner.pendingFreshOutput(delegated(17), Map.of(mat(Items.IRON_INGOT), 100L));
+            var result = PureRecipePlanner.pendingFreshOutput(delegated(257), Map.of(mat(Items.IRON_INGOT), 100L));
             var grouping = PatternDemandGroups.collect(stamp, result);
             var graph = PatternCertifiedGraph.prepare(result, Map.of(key(Items.IRON_INGOT), 100L), grouping, null);
             var node = graph.nodes().get(0);
             assertTrue(node.isPatternLeaf());
             assertFalse(node.patternLeaf().certified());
             assertTrue(node.inputs().isEmpty());
-            assertEquals(17L, node.outputs().get(0).quantity());
+            assertEquals(257L, node.outputs().get(0).quantity());
             var root = graph.rootDemands().get(0);
-            assertEquals(17L, root.quantity());
+            assertEquals(257L, root.quantity());
             assertEquals(1, root.allocations().size());
             assertEquals(new MaterialSource.ProducerOutput(node.outputs().get(0).id()), root.allocations().get(0).source());
 
             var ore = FrozenKey.item(st(Items.RAW_IRON));
-            var external = Map.of(ore, 17L);
+            var external = Map.of(ore, 257L);
             var check = new PatternBatchStock.Check(PatternBatchStock.Status.VERIFIED, external, Map.of(),
                     Map.of(), PatternInitialUse.Detail.NONE);
-            var entry = new PatternPreviewBatch.Entry(node.patternLeaf().target(), 17L,
+            var entry = new PatternPreviewBatch.Entry(node.patternLeaf().target(), 257L,
                     new NativePatternPreview(NativePatternPreview.Status.OK, List.of(), 0, external, true, 1L, "a".repeat(64)));
             var batch = new PatternPreviewBatch(List.of(entry), check, false);
             var certified = PatternCertifiedGraph.certify(graph, batch);
             assertTrue(certified.nodes().get(0).patternLeaf().certified());
             assertEquals(external, certified.nodes().get(0).patternLeaf().external());
             assertEquals(graph.rootDemands(), certified.rootDemands());
-            var base = PatternPendingPreview.root(id("root_pattern"), st(Items.IRON_INGOT), 17,
-                    null, null, null, null, stamp.reference(), delegated(17).patternBoundary());
+            var base = PatternPendingPreview.root(id("root_pattern"), st(Items.IRON_INGOT), 257,
+                    null, null, null, null, stamp.reference(), delegated(257).patternBoundary());
             var ready = PatternPendingPreview.certifiedResponse(base, batch, PlanGraphProjection.from(certified));
             assertTrue(ready.canConfirmExecution());
             assertFalse(ready.supportsLiveInventory());
             var decoded = roundTrip(ready, 42);
             assertTrue(decoded.canConfirmExecution());
             assertEquals("native_pattern", decoded.graph().nodes().get(0).modTypeId());
-            assertEquals(17L, decoded.graph().nodes().get(0).outputs().get(0).quantity());
+            assertEquals(1, decoded.graph().nodes().get(0).primaryOutput().getCount());
+            assertTrue(decoded.diagnostics().stream().allMatch(row -> row.severity() == IntegrationDiagnostic.Severity.INFO));
+            assertEquals(257L, decoded.graph().nodes().get(0).outputs().get(0).quantity());
 
-            var over = new PatternPreviewBatch.Entry(node.patternLeaf().target(), 18L, entry.preview());
+            var over = new PatternPreviewBatch.Entry(node.patternLeaf().target(), 258L, entry.preview());
             assertThrows(IllegalArgumentException.class, () -> PatternCertifiedGraph.certify(graph,
                     new PatternPreviewBatch(List.of(over), check, false)));
             var falseCertificate = new PatternBatchStock.Check(PatternBatchStock.Status.VERIFIED, Map.of(), Map.of(),
@@ -170,6 +173,9 @@ class PurePlanGraphAdapterTest extends BootstrapTest {
                 var root = graph.rootDemands().get(i);
                 assertEquals(grouping.groups().get(i).amount(), root.quantity());
                 assertEquals(new MaterialSource.ProducerOutput(leaf.outputs().get(0).id()), root.allocations().get(0).source());
+                assertTrue(root.ingredient().test(leaf.patternLeaf().target().toStack()));
+                assertFalse(root.ingredient().test(graph.nodes().get(1 - i).patternLeaf().target().toStack()));
+                assertEquals(leaf.patternLeaf().target(), PatternTarget.of(root.displayHint()));
             }
             var ore = FrozenKey.item(st(Items.RAW_IRON));
             var entries = grouping.groups().stream().map(group -> new PatternPreviewBatch.Entry(

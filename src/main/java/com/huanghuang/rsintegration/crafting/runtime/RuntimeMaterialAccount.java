@@ -511,7 +511,11 @@ public final class RuntimeMaterialAccount implements MaterialAccountView {
                 int amount = (int) Math.min(Integer.MAX_VALUE, remaining);
                 ItemStack stack = entry.getKey().toStack(amount);
                 if (patternNetworkRecovery != null) {
-                    patternNetworkRecovery.returnOwned(stack);
+                    try { patternNetworkRecovery.returnOwned(stack); }
+                    catch (RuntimeException | LinkageError failure) {
+                        uncertain = true;
+                        RsiCore.LOGGER.error("[RSI-Materials] 任务 {} 原网物品结算失败: {}", craftId, stack, failure);
+                    }
                     remaining -= amount;
                     continue;
                 }
@@ -547,9 +551,14 @@ public final class RuntimeMaterialAccount implements MaterialAccountView {
                 int amount = (int) Math.min(Integer.MAX_VALUE, remaining);
                 FluidStack stack = entry.getKey().toStack(amount);
                 if (patternNetworkRecovery != null) {
-                    ItemStack token = FluidTokenItem.token(stack);
-                    if (!token.isEmpty()) patternNetworkRecovery.escrowOwned(token);
-                    else patternNetworkRecovery.recordUnknown(ItemStack.EMPTY, amount, "无法封存非预期流体余料");
+                    try {
+                        ItemStack token = FluidTokenItem.token(stack);
+                        if (!token.isEmpty()) patternNetworkRecovery.escrowOwned(token);
+                        else patternNetworkRecovery.recordUnknown(ItemStack.EMPTY, amount, "无法封存非预期流体余料");
+                    } catch (RuntimeException | LinkageError failure) {
+                        uncertain = true;
+                        RsiCore.LOGGER.error("[RSI-Materials] 任务 {} 原网流体结算失败: {}", craftId, stack, failure);
+                    }
                     remaining -= amount;
                     continue;
                 }

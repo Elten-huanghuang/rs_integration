@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.storage.rs;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.ExperienceFluidNormalization;
 import com.refinedmods.refinedstorage.api.network.INetwork;
 import com.refinedmods.refinedstorage.api.storage.AccessType;
 import com.refinedmods.refinedstorage.api.storage.IStorage;
@@ -64,7 +65,8 @@ public final class NativePatternWriteFence {
                                     Supplier<FluidStack> original) {
         if (count == 0) return FluidStack.EMPTY;
         if (count < 0 || offered.isEmpty()) throw new IllegalStateException("原生回写流体身份不明");
-        if (offered.getTag() != null && offered.getTag().isEmpty() || !supported(network)) {
+        if (ExperienceFluidNormalization.canNormalize(offered)
+                || offered.getTag() != null && offered.getTag().isEmpty() || !supported(network)) {
             FluidStack rest = offered.copy();
             rest.setAmount(count);
             return rest;

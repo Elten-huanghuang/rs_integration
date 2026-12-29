@@ -19,6 +19,7 @@ import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
 import com.huanghuang.rsintegration.crafting.planning.TypedPreviewAdmissionQueue;
 import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.feature.pattern.PatternBatchStock;
+import com.huanghuang.rsintegration.feature.pattern.confirmationmodel.PatternExecutionProof;
 import com.huanghuang.rsintegration.feature.pattern.PatternDemandGroups;
 import com.huanghuang.rsintegration.feature.pattern.PatternPreviewBatch;
 import com.huanghuang.rsintegration.feature.pattern.lookup.PatternRequest;
@@ -147,15 +148,26 @@ public final class PatternPreviewRuntime {
     /** 确认消耗租约后，候选图、冻结证明及重算结果仍占用同一个原生批次全局额度。 */
     @Nullable
     static Reservation reserveConfirmation(UUID player, long generation, PlanCache.Entry entry) {
-        long bytes = addWeight(4096L, presentationWeight(entry.plan()));
-        long graph = PatternGraphBudget.estimatedBytes(entry.resolvedGraph());
-        bytes = addWeight(bytes, graph);
-        // 确认同时保留客户端投影及 typed DAG；不把它们视作同一份对象。
-        bytes = addWeight(bytes, graph);
-        bytes = addWeight(bytes, entry.patternProof().estimatedBytes());
-        bytes = addWeight(bytes, stringWeight(entry.snapshot().bindingFingerprint()));
-        bytes = addWeight(bytes, stringWeight(entry.snapshot().networkFingerprint()));
+        long bytes = confirmationWeight(entry.plan(), entry.resolvedGraph(), entry.patternProof(), entry.snapshot());
         return JOBS.reserveConfirmation(new PlanningRequestKey(player, generation), bytes);
+    }
+
+    static boolean fitsConfirmation(PlanResponse plan, CraftPlanGraph graph, PatternExecutionProof proof,
+                                    PlanningSnapshot snapshot, PatternPreviewBatch batch) {
+        long bytes = confirmationWeight(plan, graph, proof, snapshot);
+        for (var entry : batch.entries()) bytes = addWeight(bytes, resultWeight(entry.preview()));
+        return bytes <= MAX_BATCH_WEIGHT;
+    }
+
+    private static long confirmationWeight(PlanResponse plan, CraftPlanGraph graph, PatternExecutionProof proof,
+                                           PlanningSnapshot snapshot) {
+        long bytes = addWeight(4096L, presentationWeight(plan));
+        // 公开投影和执行图是独立对象，发布前也必须为两者及重验结果留出额度。
+        long graphBytes = PatternGraphBudget.estimatedBytes(graph);
+        bytes = addWeight(addWeight(bytes, graphBytes), graphBytes);
+        bytes = addWeight(bytes, proof.estimatedBytes());
+        bytes = addWeight(bytes, stringWeight(snapshot.bindingFingerprint()));
+        return addWeight(bytes, stringWeight(snapshot.networkFingerprint()));
     }
 
     static final class Reservation {
@@ -277,9 +289,12 @@ public final class PatternPreviewRuntime {
 
     private static long resultWeight(NativePatternPreview preview) {
         long weight = 256;
-        for (var row : preview.rows()) weight += 128L + 2L * row.variant().length();
+        for (var row : preview.rows()) {
+            weight = addWeight(weight, 128L + 2L * row.variant().length());
+            if (weight > MAX_BATCH_WEIGHT) return weight;
+        }
         for (var key : preview.external().keySet()) {
-            weight += keyWeight(key);
+            weight = addWeight(weight, keyWeight(key));
             if (weight > MAX_BATCH_WEIGHT) break;
         }
         return weight;
@@ -362,7 +377,7 @@ public final class PatternPreviewRuntime {
         synchronized boolean contains(Work work) { return active.get(work.ticket.key()) == work; }
 
         synchronized boolean reserve(Work work, long extra) {
-            if (!contains(work) || extra > MAX_BATCH_WEIGHT - work.weight
+            if (!contains(work) || extra < 0L || extra > MAX_BATCH_WEIGHT - work.weight
                     || extra > MAX_GLOBAL_WEIGHT - weight) return false;
             work.weight += extra;
             weight += extra;

@@ -16,6 +16,33 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 class TypedPreviewAdmissionQueueTest {
 
+    @Test void replacementReleasesOldNativeReservationOutsideQueueLock() {
+        var queue = new TypedPreviewAdmissionQueue(1);
+        var player = UUID.randomUUID();
+        var events = new ArrayList<String>();
+        var first = new TypedPreviewAdmissionQueue.Request(player, 1, 0,
+                () -> events.add("old"), () -> {}, ignored -> {}, true,
+                () -> events.add(Thread.holdsLock(queue) ? "locked" : "released"));
+        assertEquals(TypedPreviewAdmissionQueue.OfferResult.QUEUED, queue.offer(first));
+        assertEquals(TypedPreviewAdmissionQueue.OfferResult.REPLACED,
+                queue.offer(request(player, 1, 0, () -> events.add("new"))));
+        queue.run(1, 1, 10, ignored -> true);
+        assertEquals(List.of("released", "new"), events);
+    }
+
+    @Test void rescheduledHeadDoesNotBlockAnotherPlayerInSameTick() {
+        var queue = new TypedPreviewAdmissionQueue(3);
+        var player = UUID.randomUUID();
+        var events = new ArrayList<String>();
+        queue.offer(request(player, 1, 0, () -> {
+            queue.offer(request(player, 1, 0, () -> events.add("next")));
+            queue.offer(request(UUID.randomUUID(), 2, 0, () -> events.add("peer")));
+        }));
+        queue.run(3, 1, 10, ignored -> true);
+        assertEquals(List.of("peer"), events);
+        assertEquals(1, queue.size());
+    }
+
     @Test
     void keepsIndependentRequestsForOnePlayer() {
         TypedPreviewAdmissionQueue queue = new TypedPreviewAdmissionQueue(2);

@@ -69,17 +69,21 @@ public final class TypedPreviewAdmissionQueue {
         this.capacity = capacity;
     }
 
-    public synchronized OfferResult offer(Request request) {
-        QueueKey key = QueueKey.of(request);
-        if (request.workerNonce() != null && latest.containsKey(key)) return OfferResult.FULL;
-        Request previous = latest.put(key, request);
-        if (previous != null) return OfferResult.REPLACED;
-        if (latest.size() > capacity) {
-            latest.remove(key);
-            return OfferResult.FULL;
+    public OfferResult offer(Request request) {
+        Request previous;
+        synchronized (this) {
+            QueueKey key = QueueKey.of(request);
+            previous = latest.get(key);
+            if (previous != null && request.workerNonce() != null) return OfferResult.FULL;
+            if (previous == null && latest.size() >= capacity) return OfferResult.FULL;
+            latest.put(key, request);
+            if (previous == null) {
+                order.offer(key);
+                return OfferResult.QUEUED;
+            }
         }
-        order.offer(key);
-        return OfferResult.QUEUED;
+        if (previous != request) notifyDiscarded(previous);
+        return OfferResult.REPLACED;
     }
 
     @Nullable
@@ -248,9 +252,12 @@ public final class TypedPreviewAdmissionQueue {
     }
 
     private synchronized Request poll(Set<QueueKey> ranThisTick) {
-        while (!order.isEmpty()) {
-            if (ranThisTick.contains(order.peek())) return null;
+        for (int left = order.size(); left > 0; left--) {
             QueueKey key = order.poll();
+            if (ranThisTick.contains(key)) {
+                order.offer(key);
+                continue;
+            }
             Request request = latest.remove(key);
             if (request != null) return request;
         }

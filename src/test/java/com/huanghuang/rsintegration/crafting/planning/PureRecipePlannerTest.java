@@ -1851,6 +1851,35 @@ class PureRecipePlannerTest extends BootstrapTest {
             return new ImmutableRecipeGraph(byOut, byId, true);
         }
 
+        @Test void repeatedDemandPreservesAbsentAndEmptyTagsSeparately() {
+            var absent = req(iron, 1).withRawTagIdentity(RawTagIdentity.ABSENT);
+            var empty = req(iron, 1).withRawTagIdentity(RawTagIdentity.EMPTY);
+            var merged = PureDemandNormalizer.mergeEquivalent(List.of(absent, empty, absent, empty));
+            assertEquals(2, merged.size());
+            assertEquals(List.of(RawTagIdentity.ABSENT, RawTagIdentity.EMPTY),
+                    merged.stream().map(IngredientRef::rawTagIdentity).toList());
+            assertEquals(List.of(2L, 2L), merged.stream().map(IngredientRef::count).toList());
+        }
+
+        @Test void verifiedStackIdentityKeepsItsNativeTarget() {
+            var input = new IngredientRef(List.of(iron), 5, NbtMatchMode.STACK_IDENTITY)
+                    .withRawTagIdentity(RawTagIdentity.ABSENT).withPatternBoundary(delegated(5).patternBoundary());
+            var result = solvePattern(emptyGraph(), Map.of(iron, 2L), List.of(input),
+                    StockSnapshot.EMPTY, PlanningPreferences.empty());
+            assertEquals(Status.PATTERN_PENDING, result.status());
+            assertEquals(3L, result.pendingPatterns().get(0).amount());
+            assertEquals(input.patternBoundary(), result.pendingPatterns().get(0).boundary());
+        }
+
+        @Test void nativePortCanGiveUpAllStockForAnAlternativeSibling() {
+            var sibling = new IngredientRef(List.of(iron, mc("diamond")), 3);
+            var result = solvePattern(emptyGraph(), Map.of(iron, 3L), List.of(delegated(3), sibling),
+                    StockSnapshot.EMPTY, PlanningPreferences.empty());
+            assertEquals(Status.PATTERN_PENDING, result.status());
+            assertEquals(3L, result.pendingPatterns().get(0).amount());
+            assertEquals(1, uses(result).get(0).port());
+        }
+
         @Test void partialPhysicalAndQuoteLeaveOnlyNetPatternDemand() {
             var source = id("pattern_quote");
             var quote = DeepPlanningFixture.paidOffer(source, Items.IRON_INGOT, 20L);
@@ -2181,6 +2210,12 @@ class PureRecipePlannerTest extends BootstrapTest {
                     List.of(strictEmpty, delegatedItem(Items.DIAMOND, 1)), StockSnapshot.EMPTY, PlanningPreferences.empty());
             var emptyUse = initialUse(result, Map.of(plainKey, 1L));
             assertEquals(PatternInitialUse.Detail.RAW_IDENTITY_UNVERIFIED, emptyUse.detail());
+            var strictExact = new IngredientRef(List.of(iron), 1, NbtMatchMode.EXACT)
+                    .withRawTagIdentity(RawTagIdentity.EMPTY);
+            var exact = solvePattern(emptyGraph(), Map.of(iron, 1L),
+                    List.of(strictExact, delegatedItem(Items.DIAMOND, 1)), StockSnapshot.EMPTY, PlanningPreferences.empty());
+            assertEquals(PatternInitialUse.Detail.RAW_IDENTITY_UNVERIFIED,
+                    initialUse(exact, Map.of(plainKey, 1L)).detail());
             var emptyCheck = checkStock(emptyUse, List.of(nativeExternal(Map.of(rawPlain, 1L))),
                     Map.of(rawPlain, 10L), Map.of());
             assertEquals(PatternBatchStock.Status.UNKNOWN, emptyCheck.status());

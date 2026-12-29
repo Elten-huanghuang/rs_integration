@@ -656,6 +656,7 @@
   "rsi.plan.failure.native_pattern_pending": "RS 样板待交付：%s × %s（仅预览，不能启动）",
   "rsi.plan.failure.native_pattern_unknown": "样板目标精确身份无法核验：%s × %s（例如多选、动态 NBT 或流体目标；不足时不可执行）",
   "rsi.plan.native_preview.read_only_title": "原生样板只读详情",
+  "rsi.plan.native_preview.network_only_required": "要确认原生样板，请在材料来源中只勾选存储网络，再重新预览。",
   "rsi.plan.native_preview.network": "原生预览网络：%s / %s（本次授权）",
   "rsi.plan.native_preview.group": "样板子单 #%s：%s × %s（%s），原生计算：%s，%s ms，%s。仅只读，不能启动",
   "rsi.plan.native_preview.group_certified": "原生组 %s：%s × %s（%s），%s，计算 %s ms；%s，可确认",

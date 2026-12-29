@@ -334,8 +334,8 @@ public final class PlanDetailsPanel {
     }
 
     public void update(PlanResponse plan, PlanResponse preview, PlanTreeNode root, List<Component> warnings) {
-        boolean openNativePreview = plan != null && this.plan != plan && plan.diagnostics().stream()
-                .anyMatch(IntegrationDiagnostic::patternReadOnly);
+        boolean openNativePreview = plan != null && this.plan != plan && !plan.canConfirmExecution()
+                && plan.hasNativePatternPreview();
         this.plan = plan; this.root = root; previewFailure = List.of();
         summary.bindRoot(root);
         unitemizedShortages = MissingMaterialBookmarkList.unitemizedShortages(preview);
@@ -462,6 +462,11 @@ public final class PlanDetailsPanel {
         for (Component s : unitemizedShortages) { String v = cleanMessage(s); if (!v.isEmpty()) attached.add(v); }
         if (plan != null && plan.diagnostics() != null) {
             for (IntegrationDiagnostic d : plan.diagnostics()) {
+                if (d.severity() == IntegrationDiagnostic.Severity.INFO && d.patternReadOnly()) {
+                    String value = cleanMessage(d.clientMessage());
+                    if (!value.isEmpty() && attached.add(value)) conds.add(new ConditionRow(
+                            severityTitle(Severity.INFO), value, Severity.INFO, colorFor(Severity.INFO), null));
+                }
                 if (d.severity() == IntegrationDiagnostic.Severity.ERROR) {
                     String v = cleanMessage(d.clientMessage()); if (!v.isEmpty()) diagErrors.add(v);
                     ResourceLocation material = d.blockedMaterial();
@@ -584,6 +589,7 @@ public final class PlanDetailsPanel {
         if (raw.startsWith("§e") || raw.startsWith("§6") || matchesColor(col, ChatFormatting.YELLOW) || matchesColor(col, ChatFormatting.GOLD)) return Severity.WARNING;
         if (msg.getContents() instanceof TranslatableContents tc) {
             String k = tc.getKey();
+            if (k.startsWith("rsi.plan.native_preview.conflict_") || k.equals("rsi.plan.native_preview.stock_conflict")) return Severity.ERROR;
             if (k.startsWith("rsi.plan.failure.") || k.startsWith("rsi.generic.error.") || k.contains(".error.")
                     || k.startsWith("rsi.fa.warn.insufficient_") || ERROR_KEYS.contains(k)) return Severity.ERROR;
             if (k.startsWith("rsi.embers_machine.hint.") || k.startsWith("rsi.embers.info.")
@@ -1128,7 +1134,7 @@ public final class PlanDetailsPanel {
             }
             if (!isCraft) cy = renderUpstreamConsumers(g, ix, cy, iw, ct, cb, mx, my);
             cy = renderNodeActions(g, isCraft, ix, cy, iw, ct, cb, mx, my);
-            if (isCraft) {
+            if (isCraft && !RecipeCandidateRules.isPatternLeaf(node)) {
                 int half = (iw - 2) / 2;
                 drawBtn(g, inspector("unit_recipe"), ix, cy, half, 16, !totalView, true, mx, my, () -> totalView = false, null, ct, cb);
                 drawBtn(g, inspector("total_recipe"), ix + half + 2, cy, iw - half - 2, 16, totalView, true, mx, my, () -> totalView = true, null, ct, cb);
@@ -1207,7 +1213,7 @@ public final class PlanDetailsPanel {
         hitLayer.addClippedTip(ix + 5, by, locW, 16, ct, cb, PlanTooltips.action("rsi.plan.details.locate_short", "rsi.plan.tooltip.locate_step"));
         drawBtn(g, "JEI", ix + 8 + locW, by, jeiW, 16, false, (node.step != null || !st.isEmpty()) && !RecipeCandidateRules.isPatternLeaf(node), mx, my,
                 () -> { if (node.step != null) openRecipe.accept(node.step.recipeId()); else PlanRecipeLookup.open(st, false); }, null, ct, cb);
-        hitLayer.addClippedTip(ix + 8 + locW, by, jeiW, 16, ct, cb, node.step != null
+        if (!RecipeCandidateRules.isPatternLeaf(node)) hitLayer.addClippedTip(ix + 8 + locW, by, jeiW, 16, ct, cb, node.step != null
                 ? PlanTooltips.action("rsi.plan.tooltip.open_jei_title", "rsi.plan.tooltip.open_jei")
                 : List.of(PlanTooltips.title(ChatFormatting.AQUA, "rsi.plan.tooltip.open_jei_title")));
         int usesX = ix + 11 + locW + jeiW;

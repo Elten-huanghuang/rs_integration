@@ -75,7 +75,8 @@ public final class MonitorDependencyDetails {
                 Component.translatable("rsi.monitor.wait.unsynced_hint"), ItemStack.EMPTY, -1));
         var rows = new ArrayList<Row>();
         rows.add(new Row(title(node), state(node), node.displayOutput(), -1));
-        rows.add(new Row(Component.translatable("rsi.monitor.step_counts", node.completedOperations(),
+        boolean nativePattern = nativePattern(node);
+        if (!nativePattern) rows.add(new Row(Component.translatable("rsi.monitor.step_counts", node.completedOperations(),
                 node.totalOperations(), node.runningOperations()),
                 Component.translatable("rsi.monitor.pending_operations",
                         Math.max(0L, (long) node.totalOperations() - node.completedOperations() - node.runningOperations())), ItemStack.EMPTY, -1));
@@ -92,7 +93,7 @@ public final class MonitorDependencyDetails {
                     : Component.translatable("rsi.monitor.wait.source", title(producer), state(producer));
             rows.add(new Row(waitingLabel(input), source, input.material(), producer == null ? -1 : producer.nodeId()));
         }
-        boolean nativePattern = nativePattern(node);
+
         rows.add(new Row(Component.translatable("rsi.monitor.wait.machine"),
                 nativePattern ? SharedText.machineTypeName(PatternLeaf.MOD_TYPE)
                         : node.machineLabel().isBlank() ? Component.translatable("rsi.monitor.wait.no_machine")
@@ -107,6 +108,13 @@ public final class MonitorDependencyDetails {
         Component detailText = CraftFailureUserReason.displayText(node.technicalDetail());
         if (detailText != null) rows.add(new Row(Component.translatable("rsi.monitor.wait.technical"),
                 detailText, ItemStack.EMPTY, -1));
+        if (nativePattern) {
+            var decoded = CraftFailureUserReason.extract(node.technicalDetail());
+            if (decoded.userReason() != null && !decoded.rawTechnicalDetail().isBlank()) {
+                rows.add(new Row(Component.translatable("rsi.monitor.wait.technical"),
+                        CraftFailureUserReason.displayText(decoded.rawTechnicalDetail()), ItemStack.EMPTY, -1));
+            }
+        }
         return List.copyOf(rows);
     }
 

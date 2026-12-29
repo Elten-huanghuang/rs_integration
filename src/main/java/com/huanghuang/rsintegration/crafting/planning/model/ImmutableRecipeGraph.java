@@ -422,7 +422,7 @@ public final class ImmutableRecipeGraph {
         public IngredientRef withRawTagIdentity(@Nullable RawTagIdentity identity) {
             if (rawTagIdentity == identity) return this;
             return new IngredientRef(alternatives, count, nbtMatchMode, role, recursive, slotBinding,
-                    branchModes, transition, identity, patternBoundary);
+                    branchModes, transition, identity, revalidateBoundary(false));
         }
 
         public IngredientRef withPatternBoundary(@Nullable PatternBoundary boundary) {
@@ -499,12 +499,10 @@ public final class ImmutableRecipeGraph {
         public IngredientRef withPredicate(IngredientRef predicate) {
             return new IngredientRef(predicate.alternatives(), count, predicate.nbtMatchMode(), role,
                     recursive, slotBinding, predicate.branchModes(), transition,
-                    predicate.rawTagIdentity() != null ? predicate.rawTagIdentity()
-                            : alternatives.equals(predicate.alternatives()) && nbtMatchMode == predicate.nbtMatchMode()
-                            ? rawTagIdentity : null,
+                    predicate.rawTagIdentity(),
                     patternBoundary != null ? revalidateBoundary(alternatives.equals(predicate.alternatives())
                             && nbtMatchMode == predicate.nbtMatchMode() && branchModes.equals(predicate.branchModes())
-                            && (predicate.rawTagIdentity() == null || predicate.rawTagIdentity() == rawTagIdentity))
+                            && predicate.rawTagIdentity() == rawTagIdentity)
                             : predicate.patternBoundary());
         }
 

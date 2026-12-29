@@ -25,10 +25,8 @@ public final class RefinedStorageOutputReception {
     }
 
     private static ItemStack insertTrackedItem(INetwork network, ItemStack stack, int amount) {
-        return insertItem(network, stack, amount, Action.PERFORM, (remaining, size) -> {
-            int left = network.getCraftingManager().track(remaining, size);
-            return left == 0 ? ItemStack.EMPTY : network.insertItem(remaining, left, Action.PERFORM);
-        });
+        int left = network.getCraftingManager().track(stack, amount);
+        return left == 0 ? ItemStack.EMPTY : network.insertItem(stack, left, Action.PERFORM);
     }
 
     public static FluidStack insertFluidTracked(INetwork network, FluidStack stack, int amount) {
@@ -36,9 +34,9 @@ public final class RefinedStorageOutputReception {
             return ExperienceFluidNormalization.insertConverted(stack, amount,
                     converted -> insertFluidTracked(network, converted, amount));
         }
-        return insertFluid(network, stack, amount, Action.PERFORM, (remaining, size) -> {
-            int left = network.getCraftingManager().track(remaining, size);
-            return left == 0 ? FluidStack.EMPTY : network.insertFluid(remaining, left, Action.PERFORM);
+        return OwnedPatternTasks.trackedIngress(network, () -> {
+            int left = network.getCraftingManager().track(stack, amount);
+            return left == 0 ? FluidStack.EMPTY : network.insertFluid(stack, left, Action.PERFORM);
         });
     }
 

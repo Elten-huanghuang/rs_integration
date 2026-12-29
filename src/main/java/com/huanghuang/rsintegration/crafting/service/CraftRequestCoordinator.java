@@ -359,7 +359,7 @@ public final class CraftRequestCoordinator {
                 typedPreviewBudgetNanos(baseNanos, idleNanos, timeUntilNextTick, hasTime),
                 request -> {
                     ServerPlayer player = server.getPlayerList().getPlayer(request.playerId());
-                    return player != null && !player.hasDisconnected()
+                    return player != null && !player.hasDisconnected() && !player.isRemoved()
                             && (request.workerNonce() != null
                                 || CraftPlanningRuntime.planRequests().isCurrent(request.playerId(), request.generation()));
                 });

@@ -60,10 +60,14 @@ public record IntegrationDiagnostic(
     /** 沿用既有诊断码和有界字符串协议；旧客户端只会显示通用不支持提示。 */
     public static IntegrationDiagnostic patternPending(String itemId, long quantity, boolean unknown) {
         return error(IntegrationDiagnosticCode.UNSUPPORTED_RECIPE, PATTERN_CONTEXT,
-                unknown ? "unknown" : "pending", itemId, Long.toString(quantity));
+                unknown ? "unknown" : "pending", boundedPatternDisplay(itemId), Long.toString(quantity));
     }
 
     /** 原生预览仅用于展示：沿用既有诊断编码，不将这些行变成材料账或可执行节点。 */
+    public static IntegrationDiagnostic patternNetworkOnlyRequired() {
+        return warning(IntegrationDiagnosticCode.UNSUPPORTED_RECIPE, PATTERN_CONTEXT, "network_only_required");
+    }
+
     public static IntegrationDiagnostic patternPreviewNetwork(String backend, String network) {
         return warning(IntegrationDiagnosticCode.UNSUPPORTED_RECIPE, PATTERN_CONTEXT,
                 "native_network", boundedPatternDisplay(backend), boundedPatternDisplay(network));
@@ -141,7 +145,7 @@ public record IntegrationDiagnostic(
     }
 
     public static IntegrationDiagnostic patternOverflow(String itemId) {
-        return error(IntegrationDiagnosticCode.UNSUPPORTED_RECIPE, PATTERN_CONTEXT, "overflow", itemId);
+        return error(IntegrationDiagnosticCode.UNSUPPORTED_RECIPE, PATTERN_CONTEXT, "overflow", boundedPatternDisplay(itemId));
     }
 
     public static IntegrationDiagnostic patternMore(int count) {
@@ -196,6 +200,9 @@ public record IntegrationDiagnostic(
             }
             if (arguments.size() == 3 && "more".equals(arguments.get(1))) {
                 return Component.translatable("rsi.plan.failure.native_pattern_more", arguments.get(2));
+            }
+            if (arguments.size() == 2 && "network_only_required".equals(arguments.get(1))) {
+                return Component.translatable("rsi.plan.native_preview.network_only_required");
             }
             if (arguments.size() == 4 && "native_network".equals(arguments.get(1))) {
                 return Component.translatable("rsi.plan.native_preview.network", arguments.get(2), arguments.get(3));

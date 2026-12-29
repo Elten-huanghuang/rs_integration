@@ -3849,7 +3849,12 @@ public final class AsyncCraftChain {
         ServerPlayer storageActor = online != null ? online : resolvePlayer();
         if (patternExecution != null) {
             // 这一阶段仅同原网实物来源。所有已确认父图剩余实物只回原网或原网专属托管。
-            for (ItemStack owed : committedVirtual) patternExecution.returnOwned(owed);
+            for (ItemStack owed : committedVirtual) {
+                try { patternExecution.returnOwned(owed); }
+                catch (RuntimeException | LinkageError failure) {
+                    RsiCore.LOGGER.error("[RSI-Pattern] 父单 {} 实物移交失败，禁止重复退款: {}", craftId, owed, failure);
+                }
+            }
         } else {
             for (ItemStack owed : committedVirtual) recoverSettledOutput(owed, storageActor, online);
         }
@@ -4075,9 +4080,12 @@ public final class AsyncCraftChain {
     }
 
     private void fireOnDone() {
-        releaseMaterialAccount();
-        if (patternExecution != null) patternExecution.parentSettled();
-        terminalListeners.fireOnce();
+        try {
+            releaseMaterialAccount();
+        } finally {
+            try { if (patternExecution != null) patternExecution.parentSettled(); }
+            finally { terminalListeners.fireOnce(); }
+        }
     }
 
     /** Register an additive completion listener. Late listeners are queued on the server tick. */

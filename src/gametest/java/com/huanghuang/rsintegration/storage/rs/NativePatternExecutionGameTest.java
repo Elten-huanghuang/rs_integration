@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.storage.rs;
 
-import com.huanghuang.rsintegration.config.RSIntegrationConfig;
+
 import com.huanghuang.rsintegration.feature.pattern.guard.PatternConfigRevision;
 import com.huanghuang.rsintegration.feature.pattern.guard.PatternExecutionGate;
 import com.huanghuang.rsintegration.feature.pattern.model.NativePatternPreview;
@@ -44,9 +44,7 @@ import java.util.UUID;
 public final class NativePatternExecutionGameTest {
     @GameTest(template = "infinite_water", timeoutTicks = 800)
     public static void ownedRootUsesExactNativeIdentityAndRealFurnaceChain(GameTestHelper test) {
-        RSIntegrationConfig.ENABLE_NATIVE_PATTERN_PREVIEW.set(true);
-        RSIntegrationConfig.ENABLE_AUTO_CRAFTING.set(true);
-        PatternConfigRevision.configChanged();
+        PatternTestCleanup.enable(test);
 
         var fixture = new Fixture(test);
         fixture.install(0, ordinary(new ItemStack(Items.OAK_LOG)));
@@ -157,7 +155,7 @@ public final class NativePatternExecutionGameTest {
                             && fixture.furnace.getItem(1).is(Items.COAL) && fixture.furnace.getItem(1).getCount() == 3,
                     "真实熔炉应消费一次燃料并实际导回其唯一产物");
             test.assertTrue(network.getCraftingManager().getTasks().isEmpty(), "实际原生任务未正常结束");
-            fixture.admission.close();
+
         }).thenSucceed();
     }
 

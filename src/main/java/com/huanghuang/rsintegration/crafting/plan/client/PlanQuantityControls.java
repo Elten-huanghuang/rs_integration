@@ -12,6 +12,8 @@ public final class PlanQuantityControls {
 
     static long estimateMaxCraftable(PlanResponse plan, int limit) {
         if (plan == null || plan.outcome().incomplete() || plan.executionBlocked()) return 0L;
+        // 原生回执只证明当前批次，不能从空材料表外推出更大的批量。
+        if (plan.hasNativePatternPreview()) return Math.min(limit, plan.repeatCount());
         if (plan.materials() == null || plan.materials().isEmpty()) return limit;
         // 任务按单次提交报价；普通合成按上次预览的整批报价，不跟随尚未发出的输入变化。
         int quotedRuns = plan.isQuestSubmission() ? 1 : Math.max(1, plan.repeatCount());

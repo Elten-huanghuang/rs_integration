@@ -260,7 +260,7 @@ public final class ImmutableRecipeGraphProjector {
             List<RecipeNode> recipes = new ArrayList<>(entry.getValue().size());
             for (RecipeNode recipe : entry.getValue()) {
                 List<IngredientRef> inputs = replacements.get(recipe.recipeId());
-                if (inputs != null && !inputs.equals(recipe.inputs())) {
+                if (inputs != null && inputs != recipe.inputs()) {
                     recipes.add(recipe.withOutputAndInputs(recipe.output(), inputs));
                     changed = true;
                 } else {
@@ -407,9 +407,17 @@ public final class ImmutableRecipeGraphProjector {
     public static ImmutableRecipeGraph captureContextualDependencies(
             ImmutableRecipeGraph graph, ResourceLocation targetRecipeId,
             Function<RecipeNode, List<IngredientRef>> captureInputs) {
+        return captureContextualDependencies(graph, targetRecipeId, captureInputs, null);
+    }
+
+    public static ImmutableRecipeGraph captureContextualDependencies(
+            ImmutableRecipeGraph graph, ResourceLocation targetRecipeId,
+            Function<RecipeNode, List<IngredientRef>> captureInputs,
+            @Nullable RecipeDependencyCapture.BoundaryResolver resolver) {
         PlanningThreadContext.requireServerThread("contextual recipe dependencies");
-        return PlanningLookupCache.run(() -> restrictToDependenciesUncached(
-                graph, targetRecipeId, captureInputs));
+        return PlanningLookupCache.run(() -> restrictToDependencies(
+                graph, targetRecipeId, captureInputs, null, List.of(),
+                PlanningThreadContext::throwIfCancelled, null, resolver));
     }
 
     /** 冻结候选仅用于确定采集范围，具体可达状态由后台展开。 */
@@ -764,7 +772,10 @@ public final class ImmutableRecipeGraphProjector {
             }
         }
         return alternatives.isEmpty() ? null : original.withPredicate(
-                new IngredientRef(alternatives, 1, modes.get(0), DemandRole.CONSUMED, true, null, modes));
+                new IngredientRef(alternatives, 1, modes.get(0), DemandRole.CONSUMED, true, null, modes)
+                        .withRawTagIdentity(alternatives.equals(lock.alternatives()) && lock.rawTagIdentity() != null
+                                ? lock.rawTagIdentity() : alternatives.equals(original.alternatives())
+                                ? original.rawTagIdentity() : null));
     }
 
     static IngredientRef projectIngredient(Ingredient ingredient, long count, DemandRole role) {

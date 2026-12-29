@@ -75,6 +75,8 @@ final class PatternRestartFixture {
             PatternItem.setExact(ore, true);
             PatternItem.setProcessing(ore, true);
             PatternItem.setInputSlot(ore, 0, new ItemStack(Items.RAW_IRON));
+            // 两种外料确保跨 JVM 恢复确实经过多键库存快照比对。
+            PatternItem.setInputSlot(ore, 1, new ItemStack(Items.COAL));
             PatternItem.setOutputSlot(ore, 0, new ItemStack(Items.IRON_INGOT));
             test.assertTrue(fixture.crafter().getNode().getPatternInventory().insertItem(1, ore, false).isEmpty(),
                     "待外部机的加工样板安装失败");

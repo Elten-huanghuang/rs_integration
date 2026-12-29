@@ -377,10 +377,11 @@ public final class CraftingPlanScreen extends Screen {
             inventoryNodes.computeIfAbsent(n.key, k -> new ArrayList<>()).add(n);
             if (n.step != null && !n.referenceOnly) {
                 stepCount++;
-                candidateStepHistory.put(n.key, n.step);
+                if (!RecipeCandidateRules.isPatternLeaf(n)) candidateStepHistory.put(n.key, n.step);
             }
             q.addAll(n.children);
         }
+        if (certifiedNativePlan()) partialPreparation = false;
         PlanTreeModel.applyCollapsedNodes(treeModel.root, collapsed);
         treeNavigation.syncFoldState();
         refreshShortages();
@@ -701,10 +702,11 @@ public final class CraftingPlanScreen extends Screen {
     private OutputDestination outputDestination() {
         if (!storageAvailable) return OutputDestination.PLAYER_INVENTORY;
         // 只准备材料时临时锁定网络，不覆盖玩家在严格模式下的选择。
-        return partialPreparation ? OutputDestination.RS_NETWORK : preferredOutputDestination;
+        return partialPreparation || certifiedNativePlan() ? OutputDestination.RS_NETWORK : preferredOutputDestination;
     }
 
     private void selectOutputDestination(OutputDestination dest) {
+        if (certifiedNativePlan()) return;
         if (!storageAvailable || partialPreparation || dest == preferredOutputDestination) return;
         edits.output(preferredOutputDestination, dest);
         preferredOutputDestination = dest;
@@ -1269,6 +1271,10 @@ public final class CraftingPlanScreen extends Screen {
         return sb.toString();
     }
 
+    private boolean certifiedNativePlan() {
+        return plan != null && plan.canConfirmExecution() && plan.hasNativePatternPreview();
+    }
+
     private long estimateMaxCraftable() {
         int limit = repeatCountLimit();
         if (cachedMaxCraftable < 0L || cachedMaxCraftableLimit != limit) {
@@ -1280,6 +1286,7 @@ public final class CraftingPlanScreen extends Screen {
 
     private void togglePreparationMode() {
         edits.prepare();
+        if (certifiedNativePlan()) return;
         partialPreparation = !partialPreparation;
         updateConfirmButton();
     }
@@ -1472,6 +1479,8 @@ public final class CraftingPlanScreen extends Screen {
         if (materialView && !embersDetailsOpen && workspace.content().contains(mouseX, mouseY)) stack = materialTable.hoveredStack();
         PlanTreeNode n = miniMap.contains(mouseX, mouseY) ? null : nodeAt(mouseX, mouseY);
         if (n == null) n = detailsPanel.selectedNode();
+        if (!uses && RecipeCandidateRules.isPatternLeaf(n) && (stack.isEmpty()
+                || ItemStack.isSameItemSameTags(stack, n.displayStack))) return true;
         if (stack.isEmpty() && n == null) return false;
         if (!(stack.isEmpty() ? PlanRecipeLookup.open(n, uses) : PlanRecipeLookup.open(stack, uses)))
             showToast(workspaceText("browser_unavailable"), Color.WARNING);
@@ -2000,6 +2009,7 @@ public final class CraftingPlanScreen extends Screen {
 
     @Nullable private PlanTreeNode candidateNodeFor(PlanTreeNode n) {
         if (n == null) return null;
+        if (RecipeCandidateRules.isPatternLeaf(n)) return n;
         if (n.step != null) { candidateStepHistory.put(n.key, n.step); return n; }
         PlanStep ret = candidateStepHistory.get(n.key);
         if (ret == null) return !n.containsCycle() && n.depth > 0 && PlanningPreferences.preferenceKey(n.key.stack(1)) != null ? n : null;

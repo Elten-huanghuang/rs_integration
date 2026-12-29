@@ -95,7 +95,8 @@ public final class PatternRequest {
     }
 
     private boolean configCurrent() {
-        return enabled() && PatternConfigRevision.current() == stamp.configVersion();
+        if (!enabled() || PatternConfigRevision.current() != stamp.configVersion()) stale = true;
+        return !stale;
     }
 
     private boolean validateSlice() {

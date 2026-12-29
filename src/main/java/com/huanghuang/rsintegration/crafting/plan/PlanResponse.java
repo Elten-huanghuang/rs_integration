@@ -210,7 +210,11 @@ public record PlanResponse(
     public boolean supportsLiveInventory() {
         return graph != null && recipeId != null && !recipeId.isEmpty()
                 && !outcome.incomplete() && !isQuestSubmission()
-                && diagnostics.stream().noneMatch(IntegrationDiagnostic::patternReadOnly);
+                && !hasNativePatternPreview();
+    }
+
+    public boolean hasNativePatternPreview() {
+        return diagnostics.stream().anyMatch(IntegrationDiagnostic::patternReadOnly);
     }
 
     /** 客户端可确认的路线；服务端仍需验证实际分配、库存和机器。 */

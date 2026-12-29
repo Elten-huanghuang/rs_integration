@@ -1154,7 +1154,8 @@ public final class CraftPlanningApplicationService {
                     return;
                 }
                 BindingAwareGraph bindingGraph = rootBinding != null ? rootBinding : contextual
-                        ? scopedBindingAwareGraph(player, graph, recipeId, inferMode, true)
+                        ? CraftPlanningGraphSupport.scopedBindingAwareGraph(
+                                player, graph, recipeId, inferMode, true, false, boundaries)
                         : bindingAwareGraph(player, scoped, recipeId, true);
                 planningSnapshot = PlanningSnapshotFactory.capture(
                         player.getUUID(), previewGeneration, recipeId, available,

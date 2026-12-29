@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.mixin.refinedstorage;
 
 import com.huanghuang.rsintegration.crafting.fluid.token.ExperienceFluidNormalization;
+import com.huanghuang.rsintegration.storage.rs.NativePatternWriteFence;
 import com.refinedmods.refinedstorage.api.network.INetwork;
 import com.refinedmods.refinedstorage.api.util.Action;
 import com.refinedmods.refinedstorage.apiimpl.network.Network;
@@ -17,7 +18,8 @@ public abstract class NetworkExperienceFluidMixin {
             at = @At("HEAD"), cancellable = true, require = 1)
     private void rsi$normalizeExperience(FluidStack stack, int size, Action action,
                                          CallbackInfoReturnable<FluidStack> callback) {
-        if (size <= 0 || !ExperienceFluidNormalization.canNormalize(stack)) return;
+        if (size <= 0 || NativePatternWriteFence.current((INetwork) (Object) this) != null
+                || !ExperienceFluidNormalization.canNormalize(stack)) return;
         // 转换后的 RSI 流体不会再次命中；存储过滤、缓存和实际插入仍走原生 RS。
         callback.setReturnValue(ExperienceFluidNormalization.insertConverted(stack, size,
                 converted -> ((INetwork) (Object) this).insertFluid(converted, size, action)));

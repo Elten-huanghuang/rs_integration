@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.planning;
 
+import com.huanghuang.rsintegration.crafting.planning.model.FrozenTerminalPlan;
 import com.huanghuang.rsintegration.feature.pattern.model.PatternStamp;
 import com.huanghuang.rsintegration.crafting.planning.model.CooperativePlanningExecutor;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
@@ -77,6 +78,7 @@ public final class AsyncPurePlanningService {
                 snapshot.forcedRecipes(), snapshot.preferences(), snapshot.recipeGraph(),
                 snapshot.networkFingerprint(), snapshot.bindingFingerprint(),
                 snapshot.bindingBlockedOutputIds(), snapshot.mainThreadOnly(), snapshot.planningSourceStock(),
+                snapshot.extensionPlanning(), snapshot.frozenTerminal(), snapshot.networkStockReadable(),
                 snapshot.patternStamp(), repeatCount,
                 maxSteps, maxSearchStates, maxMemoizedFailures, timeoutMs);
         PlanningProgressServer.queued(snapshot.playerId(), snapshot.requestGeneration(),
@@ -130,6 +132,7 @@ public final class AsyncPurePlanningService {
                 snapshot.forcedRecipes(), snapshot.preferences(), snapshot.recipeGraph(),
                 snapshot.networkFingerprint(), snapshot.bindingFingerprint(),
                 snapshot.bindingBlockedOutputIds(), snapshot.mainThreadOnly(), snapshot.planningSourceStock(),
+                snapshot.extensionPlanning(), snapshot.frozenTerminal(), snapshot.networkStockReadable(),
                 snapshot.patternStamp(), repeatCount,
                 maxSteps, maxSearchStates, maxMemoizedFailures, timeoutMs);
         PlanningProgressServer.queued(snapshot.playerId(), snapshot.requestGeneration(),
@@ -707,7 +710,8 @@ public final class AsyncPurePlanningService {
                                ImmutableRecipeGraph recipeGraph, String networkFingerprint,
                                String bindingFingerprint,
                                Set<ResourceLocation> bindingBlockedOutputIds,
-                               boolean mainThreadOnly, StockSnapshot sourceStock, PatternStamp patternStamp,
+                               boolean mainThreadOnly, StockSnapshot sourceStock, boolean extensionPlanning,
+                               FrozenTerminalPlan frozenTerminal, boolean networkStockReadable, PatternStamp patternStamp,
                                int repeatCount, int maxSteps,
                                int maxSearchStates, int maxMemoizedFailures, int timeoutMs) {}
 }

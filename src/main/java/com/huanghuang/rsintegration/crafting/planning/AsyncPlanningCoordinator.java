@@ -108,7 +108,7 @@ public final class AsyncPlanningCoordinator implements AutoCloseable {
         PlanningRequestKey requestKey = requestKey(snapshot.playerId(), snapshot.requestGeneration());
         if (sharedKey != null) {
             Request<?> existing = active.get(requestKey);
-            if (existing != null && sharedKey.equals(existing.sharedKey())
+            if (existing != null && !existing.isCancelled() && sharedKey.equals(existing.sharedKey())
                     && existing.snapshot.patternStamp().equals(snapshot.patternStamp())) {
                 @SuppressWarnings("unchecked") Request<T> same = (Request<T>) existing;
                 same.replaceHandlers(snapshot, revalidator, commit, rollback);
@@ -194,8 +194,9 @@ public final class AsyncPlanningCoordinator implements AutoCloseable {
     }
 
     public void cancelAll() {
-        active.forEach((id, request) -> request.cancel());
-        active.clear();
+        active.forEach((id, request) -> {
+            if (active.remove(id, request)) request.cancel();
+        });
     }
 
     public int activeCount() {

@@ -130,6 +130,7 @@ public final class PatternBatchStock {
                     continue;
                 }
                 if (!(event instanceof MaterialUse use)) continue;
+                if (flow.additionalOutput() && use.consumer() < 0) continue;
                 // sourceShares 属于独立报价，不能当作原生网络里的实物。
                 for (var materialUse : use.materials().entrySet()) {
                     MaterialRef material = materialUse.getKey();
@@ -155,10 +156,12 @@ public final class PatternBatchStock {
                     long amount = Math.min(available, materialUse.getValue());
                     if (amount > 0L) {
                         // 严格槽位的原始空 Tag 与无 Tag 不可由归一后的普通键猜测。
-                        if (material.nbt().isEmpty()
-                                && (use.demand().slotBinding() != null
-                                    || use.demand().nbtMatchMode() == NbtMatchMode.STACK_IDENTITY)
-                                && use.demand().rawTagIdentity() != RawTagIdentity.ABSENT) {
+                        var demand = use.demand();
+                        boolean strict = demand.slotBinding() != null || demand.nbtMatchMode() == NbtMatchMode.STACK_IDENTITY
+                                || demand.mixedModes() && (demand.branchModes().contains(NbtMatchMode.EXACT)
+                                || demand.branchModes().contains(NbtMatchMode.STACK_IDENTITY));
+                        if (material.nbt().isEmpty() && (strict && demand.rawTagIdentity() != RawTagIdentity.ABSENT
+                                || demand.nbtMatchMode() == NbtMatchMode.EXACT && demand.rawTagIdentity() == RawTagIdentity.EMPTY)) {
                             return new PatternInitialUse(stamp, sources, Map.of(), Detail.RAW_IDENTITY_UNVERIFIED);
                         }
                         consumed.put(logical, Math.addExact(before, amount));

@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.storage.rs;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.ExperienceFluidNormalization;
 import com.huanghuang.rsintegration.feature.pattern.model.PatternStamp;
 import com.huanghuang.rsintegration.feature.pattern.model.NativePatternPreview;
 import com.huanghuang.rsintegration.storage.disk.core.FrozenKey;
@@ -80,6 +81,47 @@ class NativePatternLookupTest extends BootstrapTest {
     void restore() {
         RSIntegrationConfig.ENABLE_NATIVE_PATTERN_PREVIEW = original;
         PatternRequest.configChanged();
+    }
+
+    @Test void parentEscrowAlreadyHasAnOwnerBeforeFirstNativeLeaf() {
+        var parent = UUID.randomUUID();
+        var anchor = UUID.randomUUID();
+        var network = mock(INetwork.class, withSettings().extraInterfaces(PatternNetworkIdentity.class));
+        var identity = (PatternNetworkIdentity) network;
+        when(identity.rsi$ensurePatternAnchor()).thenReturn(anchor);
+        when(identity.rsi$patternAnchor()).thenReturn(anchor);
+        try {
+            assertTrue(OwnedPatternTasks.registerParent(network, player.getUUID(), parent, REFERENCE));
+            assertFalse(OwnedPatternTasks.registerParent(network, UUID.randomUUID(), parent, REFERENCE));
+            var origin = OwnedPatternTasks.escrowOrigin(player.server, REFERENCE, parent);
+            assertNotNull(origin);
+            assertEquals(player.getUUID(), origin.owner());
+            assertEquals(anchor, origin.anchor());
+            assertTrue(origin.verified());
+            OwnedPatternTasks.networkRemoved(network);
+            var offline = OwnedPatternTasks.escrowOrigin(player.server, REFERENCE, parent);
+            assertNotNull(offline);
+            assertEquals(origin.owner(), offline.owner());
+            assertFalse(offline.verified());
+            OwnedPatternTasks.releaseParent(parent);
+            assertNull(OwnedPatternTasks.escrowOrigin(player.server, REFERENCE, parent));
+        } finally {
+            OwnedPatternTasks.finishNormalStop(player.server);
+        }
+    }
+
+    @Test void convertibleFluidNeverEntersNativeDiskWriteOrConversion() {
+        var network = mock(INetwork.class);
+        var offered = new FluidStack(Fluids.WATER, 1000);
+        try (var normalization = mockStatic(ExperienceFluidNormalization.class)) {
+            normalization.when(() -> ExperienceFluidNormalization.canNormalize(offered)).thenReturn(true);
+            var rest = NativePatternWriteFence.fluid(network, offered, 250, Action.PERFORM,
+                    () -> fail("不允许在原生回写中触发转换或插入"));
+            assertEquals(250, rest.getAmount());
+            assertEquals(1000, offered.getAmount());
+            normalization.verify(() -> ExperienceFluidNormalization.canNormalize(offered));
+            verifyNoInteractions(network);
+        }
     }
 
     @Test

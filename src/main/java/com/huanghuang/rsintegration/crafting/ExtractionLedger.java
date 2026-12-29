@@ -1584,6 +1584,9 @@ public final class ExtractionLedger implements AutoCloseable {
     }
 
     public void reset() {
+        ownedNetworkEndpoint = null;
+        ownedNetworkTake = null;
+        ownedNetworkRefund = null;
         releaseUncommittedAccountReservations();
         releaseRegisteredReservations();
         extensionBudget = null;

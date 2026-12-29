@@ -74,7 +74,7 @@ public final class PlanGraphProjection {
         public Projection(CraftPlanGraph graph, Map<Integer, ParallelPlan> parallelPlans) {
             List<NodeView> nodes = new ArrayList<>(graph.nodes().size());
             scan(graph.nodes()::iterator, node -> {
-                ItemStack primary = node.isPatternLeaf() ? node.patternLeaf().target().toStack().copyWithCount(node.patternLeaf().amount()) : node.outputs().stream()
+                ItemStack primary = node.isPatternLeaf() ? node.patternLeaf().target().toStack().copyWithCount(1) : node.outputs().stream()
                         .filter(output -> output.kind() == OutputKind.PRIMARY
                                 || output.kind() == OutputKind.DYNAMIC)
                         .findFirst()

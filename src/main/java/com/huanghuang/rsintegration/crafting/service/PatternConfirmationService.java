@@ -99,7 +99,11 @@ public final class PatternConfirmationService {
                 || freshEndpoint(player, leaf) == null) return false;
         var proof = new PatternExecutionProof(leaf.stamp(), requestedTarget, requested.getCount(),
                 output, ready.targetResult().getCount(), initial, batch.stock().required(), batch.stock().sameNetworkRsi());
-        if (!CraftPlanningRuntime.planCache().putCertifiedPattern(key, ready, snapshot, certified, proof, System.nanoTime())) {
+        long requestId = CraftPlanningRuntime.planRequests().requestIdForGeneration(
+                player.getUUID(), snapshot.requestGeneration());
+        if (!PatternPreviewRuntime.fitsConfirmation(ready, certified, proof, snapshot, batch)
+                || !CraftPlanningRuntime.planCache().putCertifiedPattern(key, ready, snapshot, certified, proof,
+                        requestId, System.nanoTime())) {
             return false;
         }
         sink.success(ready, snapshot);
@@ -342,8 +346,7 @@ public final class PatternConfirmationService {
         }
 
         private void discard() {
-            reservation.release();
-            requests.complete(player.getUUID(), generation);
+            finishFailure(STALE);
         }
 
         private void finishFailure(String key) {

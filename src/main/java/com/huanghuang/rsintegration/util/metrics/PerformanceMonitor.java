@@ -374,6 +374,7 @@ public final class PerformanceMonitor {
              + " queueWait=" + planningLatencySummary(PlanningLatencyPhase.QUEUE_WAIT)
              + " backgroundSliceWait=" + planningLatencySummary(PlanningLatencyPhase.BACKGROUND_SLICE_WAIT)
              + " typedQueueWait=" + planningLatencySummary(PlanningLatencyPhase.TYPED_QUEUE_WAIT)
+             + " nativePatternCreate=" + planningLatencySummary(PlanningLatencyPhase.NATIVE_PATTERN_CREATE)
              + " handoffWait=" + planningLatencySummary(PlanningLatencyPhase.HANDOFF_WAIT)
              + " bindingCapture=" + planningLatencySummary(PlanningLatencyPhase.BINDING_CAPTURE)
              + " typedSlice=" + planningLatencySummary(PlanningLatencyPhase.TYPED_SLICE)

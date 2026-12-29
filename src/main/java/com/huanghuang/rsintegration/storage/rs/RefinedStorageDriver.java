@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.storage.rs;
 
+import java.util.UUID;
 import com.huanghuang.rsintegration.feature.pattern.model.NativePatternPreview;
 import com.huanghuang.rsintegration.feature.pattern.model.PatternLeaf;
 import com.huanghuang.rsintegration.storage.rs.OwnedPatternTasks.Claim;
@@ -46,6 +47,8 @@ public interface RefinedStorageDriver {
 
     @Nullable
     default Map<FrozenKey, Long> simulatePatternStock(Map<FrozenKey, Long> required) { return null; }
+
+    default boolean registerPatternParent(ServerPlayer player, UUID parent, StorageReference reference, long version) { return false; }
 
     /** 仅在明确确认后，由统一执行账户的原生委托阶段调用。 */
     @Nullable

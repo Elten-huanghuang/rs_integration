@@ -24,6 +24,7 @@ final class NativePatternGameTestAdmission {
         this.player = player;
         var connection = new Connection(PacketFlow.SERVERBOUND);
         this.channel = new EmbeddedChannel(connection);
+        PatternTestCleanup.trackPlayer(test, player, channel);
         connection.setProtocol(ConnectionProtocol.PLAY);
         player.server.getPlayerList().placeNewPlayer(connection, player);
     }
@@ -49,6 +50,7 @@ final class NativePatternGameTestAdmission {
                 pending.done = true;
             });
             test.assertTrue(handle != null, "全局真实原生准入入队失败");
+            if (handle != null) PatternTestCleanup.after(test, handle::cancel);
         }).thenWaitUntil(() -> test.assertTrue(pending.done, "等待全局实际原生计算名额"))
                 .thenExecute(() -> {
                     if (pending.failure instanceof RuntimeException ex) throw ex;
@@ -71,8 +73,5 @@ final class NativePatternGameTestAdmission {
         }, verify);
     }
 
-    void close() {
-        player.server.getPlayerList().remove(player);
-        channel.finishAndReleaseAll();
-    }
+
 }

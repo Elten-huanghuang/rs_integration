@@ -6,6 +6,7 @@ import com.huanghuang.rsintegration.client.gui.style.UiBackgroundRenderer;
 import com.huanghuang.rsintegration.client.recipe.screen.JeiCraftingPlanContext;
 import com.huanghuang.rsintegration.client.ui.UiScroll;
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
+import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnostic;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.PlanStep;
 import com.huanghuang.rsintegration.crafting.plan.QuestSubmissionTargetIds;
@@ -416,6 +417,13 @@ class CraftingPlanScreenInteractionTest extends BootstrapTest {
                     new PlanResponse.Availability(Long.MAX_VALUE, Long.MAX_VALUE - 1)));
             assertEquals(1, PlanQuantityControls.estimateMaxCraftable(large, 64));
         });
+    }
+
+    @Test
+    void nativeReceiptProvesOnlyTheQuotedBatch() {
+        var preview = plan(true).withDiagnostics(List.of(IntegrationDiagnostic.patternPreviewStock("VERIFIED", "NONE", true)));
+        assertTrue(preview.canConfirmExecution());
+        assertEquals(preview.repeatCount(), PlanQuantityControls.estimateMaxCraftable(preview, 10000));
     }
 
     @Test

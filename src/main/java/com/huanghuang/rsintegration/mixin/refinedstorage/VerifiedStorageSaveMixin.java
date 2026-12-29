@@ -16,12 +16,21 @@ import java.io.File;
 @Mixin(RSSavedData.class)
 public abstract class VerifiedStorageSaveMixin implements PatternVerifiedSave {
     @Unique private boolean rsi$lastVerifiedWrite;
+    @Unique private boolean rsi$checkpointRequired;
+
+    @Override public void rsi$requirePatternSave() {
+        // 正常关闭需要本轮写盘凭据，即使本次只恢复了未变化的库存。
+        rsi$checkpointRequired = true;
+        rsi$lastVerifiedWrite = false;
+        ((SavedData) (Object) this).setDirty();
+    }
+
     @Override public boolean rsi$patternSaveVerified() {
         return rsi$lastVerifiedWrite && !((SavedData) (Object) this).isDirty();
     }
     @Inject(method = "save(Ljava/io/File;)V", at = @At("HEAD"), cancellable = true)
     private void rsi$writeVerifiedStorage(File file, CallbackInfo ci) {
-        if (!RSStorageConfig.enabled(RSStorageConfig.VERIFY_SAVES)) { rsi$lastVerifiedWrite = false; return; }
+        if (!rsi$checkpointRequired && !RSStorageConfig.enabled(RSStorageConfig.VERIFY_SAVES)) { rsi$lastVerifiedWrite = false; return; }
         ci.cancel();
         SavedData data = (SavedData) (Object) this;
         boolean dirty = data.isDirty();
