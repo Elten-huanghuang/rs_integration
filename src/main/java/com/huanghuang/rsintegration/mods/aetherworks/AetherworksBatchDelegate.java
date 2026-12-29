@@ -2,12 +2,10 @@ package com.huanghuang.rsintegration.mods.aetherworks;
 
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
-import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftStorageEndpoints;
 import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
-import com.huanghuang.rsintegration.crafting.service.DrivenMachineDelegate;
 import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;
 import com.huanghuang.rsintegration.util.Reflect;
 import com.huanghuang.rsintegration.reflection.probes.AetherworksReflection;
@@ -19,9 +17,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Recipe;
-import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
-import net.minecraftforge.items.ItemHandlerHelper;
 import net.sirplop.aetherworks.blockentity.AetheriumAnvilBlockEntity;
 import net.sirplop.aetherworks.blockentity.IForge;
 import org.jetbrains.annotations.NotNull;
@@ -30,75 +26,23 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Batch delegate for Aetherworks Aetherium Anvil (Forge Anvil). */
-public final class AetherworksBatchDelegate extends DrivenMachineDelegate {
+public final class AetherworksBatchDelegate extends AetherworksForgeBatchDelegate {
     private static final AetherworksRecipeHandler RECIPE_HANDLER = new AetherworksRecipeHandler();
 
     // Instance state
-    private ServerLevel level;
-    private BlockPos machinePos;
-    private BlockPos forgePos;
-    private Object anvilBE;
-    private Object forgeBE;
-    private Recipe<?> recipe;
     private Item recordedInputItem;
     private ItemStack placedInput = ItemStack.EMPTY;
-    private boolean materialsPlaced;
-    private boolean failureRefundSafe = true;
     private int tempMin;
     private int tempMax;
-    private final List<BlockPos> coolerPositions = new ArrayList<>();
-    private boolean tempControlAvailable;
-    private int abortTimer;
-    private boolean craftTimedOut;
 
     @Override
     public boolean validateAndInit(ServerPlayer player, ResourceLocation recipeId,
                                    @Nullable ResourceLocation dim, BlockPos pos) {
-        if (!AetherworksReflection.isAvailable()) {
-            CraftChatNotifier.sendError(player, Component.translatable("rsi.batch.error.mod_missing", "Aetherworks"));
-            return false;
-        }
-        ServerLevel lvl = ServerLevelLookup.resolveLevel(player.server, dim, player);
-        if (lvl == null) {
-            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
-            return false;
-        }
-        this.level = lvl;
-        this.machinePos = pos;
-
-        if (!lvl.hasChunkAt(pos)) return false;
-
-        BlockEntity be = lvl.getBlockEntity(pos);
-        if (be == null || !AetherworksReflection.anvilBEClass.isInstance(be)) {
-            CraftChatNotifier.sendError(player, Component.translatable("rsi.aetherworks.error.not_anvil"));
-            return false;
-        }
-        this.anvilBE = be;
-
-        BlockEntity attachedForge = AetherworksMachineSafety.findAttachedForge(lvl, pos, be);
-        if (attachedForge == null) {
-            CraftChatNotifier.sendError(player, Component.translatable("rsi.aetherworks.error.no_attached_forge"));
-            return false;
-        }
-        this.forgeBE = attachedForge;
-        this.forgePos = attachedForge.getBlockPos().immutable();
-        findNearbyCoolers(lvl, forgePos, this.coolerPositions);
-        this.tempControlAvailable = !this.coolerPositions.isEmpty();
-
-        Recipe<?> r = lvl.getRecipeManager().byKey(recipeId).orElse(null);
-        if (r == null) {
-            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
-            return false;
-        }
-        if (AetherworksReflection.anvilRecipeClass != null && !AetherworksReflection.anvilRecipeClass.isInstance(r)) {
-            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.wrong_recipe_type"));
-            return false;
-        }
-        this.recipe = r;
-
+        if (!initForgeContext(player, recipeId, dim, pos, AetherworksReflection.anvilBEClass,
+                AetherworksReflection.anvilRecipeClass, "rsi.aetherworks.error.not_anvil")) return false;
         try {
-            this.tempMin = (int) r.getClass().getMethod("getTemperatureMin").invoke(r);
-            this.tempMax = (int) r.getClass().getMethod("getTemperatureMax").invoke(r);
+            this.tempMin = (int) recipe.getClass().getMethod("getTemperatureMin").invoke(recipe);
+            this.tempMax = (int) recipe.getClass().getMethod("getTemperatureMax").invoke(recipe);
         } catch (Exception e) {
             this.tempMin = 0;
             this.tempMax = 3000;
@@ -114,31 +58,9 @@ public final class AetherworksBatchDelegate extends DrivenMachineDelegate {
         return true;
     }
 
-    private static void findNearbyCoolers(Level level, BlockPos center, List<BlockPos> out) {
-        out.clear();
-        if (AetherworksReflection.coolerBEClass == null) return;
-        BlockPos.MutableBlockPos mpos = center.mutable();
-        for (int dx = -5; dx <= 5; dx++) {
-            for (int dz = -5; dz <= 5; dz++) {
-                for (int dy = -2; dy <= 2; dy++) {
-                    mpos.set(center.getX() + dx, center.getY() + dy, center.getZ() + dz);
-                    BlockEntity be = level.getBlockEntity(mpos);
-                    if (be != null && AetherworksReflection.coolerBEClass.isInstance(be)) {
-                        out.add(mpos.immutable());
-                    }
-                }
-            }
-        }
-    }
-
     @Override
     public MaterialPlan materialPlan() {
         return MaterialPlan.graphSlots(recipe == null ? null : RECIPE_HANDLER.getIngredients(recipe));
-    }
-
-    @Override
-    public boolean startSingleOperation(ServerPlayer player) {
-        return false; // use shared-ledger path exclusively
     }
 
     @Override
@@ -147,24 +69,11 @@ public final class AetherworksBatchDelegate extends DrivenMachineDelegate {
         this.sharedLedger = sharedLedger;
         this.usingSharedLedger = true;
 
-        if (anvilBE == null || recipe == null || materials.isEmpty()) return false;
+        if (machineBE == null || recipe == null || materials.isEmpty()) return false;
 
-        BlockEntity current = level.getBlockEntity(machinePos);
-        if (current == null || current.isRemoved() || !AetherworksReflection.anvilBEClass.isInstance(current)) {
-            CraftChatNotifier.sendError(player, Component.translatable("rsi.error.machine_missing"));
-            return false;
-        }
-        this.anvilBE = current;
+        if (!refreshPreparedForge(player, AetherworksReflection.anvilBEClass)) return false;
 
-        BlockEntity attachedForge = AetherworksMachineSafety.findAttachedForge(level, machinePos, current);
-        if (attachedForge == null) {
-            CraftChatNotifier.sendError(player, Component.translatable("rsi.aetherworks.error.no_attached_forge"));
-            return false;
-        }
-        this.forgeBE = attachedForge;
-        this.forgePos = attachedForge.getBlockPos().immutable();
-
-        Object inv = Reflect.getField(anvilBE, "inventory").orElse(null);
+        Object inv = Reflect.getField(machineBE, "inventory").orElse(null);
         if (inv == null) {
             RsiCore.LOGGER.error("[RSI-Aetherworks] Cannot access anvil inventory field");
             return false;
@@ -179,14 +88,11 @@ public final class AetherworksBatchDelegate extends DrivenMachineDelegate {
         ItemStack input = materials.get(0).copy();
         input.setCount(1);
         Reflect.invoke(inv, "setStackInSlot", 0, input);
-        ((BlockEntity) anvilBE).setChanged();
+        machineBE.setChanged();
 
         this.recordedInputItem = input.getItem();
         this.placedInput = input.copy();
-        this.materialsPlaced = true;
-        this.failureRefundSafe = true;
-        this.abortTimer = 0;
-        this.craftTimedOut = false;
+        markForgeCyclePlaced();
 
         RsiCore.LOGGER.debug("[RSI-Aetherworks] Placed {} in anvil slot 0",
                 input.getHoverName().getString());
@@ -201,60 +107,18 @@ public final class AetherworksBatchDelegate extends DrivenMachineDelegate {
             warnOnce("anvil_be_removed", "[RSI-Aetherworks] Anvil BE removed during craft");
             return true; // trigger cleanup
         }
-        this.anvilBE = be;
-
-        // Refresh forge reference
-        if (forgePos != null) {
-            BlockEntity fbe = level.getBlockEntity(forgePos);
-            if (fbe != null && AetherworksReflection.forgeBEClass != null && AetherworksReflection.forgeBEClass.isInstance(fbe)) {
-                this.forgeBE = fbe;
-            }
-        }
-        if (!AetherworksMachineSafety.isAttachedToForge(forgeBE, be)) {
+        if (!refreshRunningForge(level, be)) {
             craftTimedOut = true;
             warnOnce("anvil_detached", "[RSI-Aetherworks] Anvil detached from forge during craft");
             return true;
         }
 
-        // 1. Temperature control — prefer cooler blocks, fall back to direct setHeat if none found
-        if (forgeBE != null) {
-            try {
-                Object heatCap = Reflect.getField(forgeBE, "heatCapability").orElse(null);
-                if (heatCap != null) {
-                    double currentHeat = Reflect.<Double>invoke(heatCap, "getHeat").orElse(0.0);
-                    double target = (tempMin + tempMax) / 2.0;
-
-                    if (tempControlAvailable) {
-                        // Balanced mode: regulate via cooler/heater blocks
-                        if (currentHeat > target + 50) {
-                            for (BlockPos cp : coolerPositions) {
-                                BlockEntity cbe = level.getBlockEntity(cp);
-                                if (cbe != null && AetherworksReflection.coolerBEClass.isInstance(cbe)) {
-                                    double excess = currentHeat - target;
-                                    double cd = Math.max(1.0, 100.0 - excess / 5.0);
-                                    Reflect.setField(cbe, "cooldown", cd);
-                                }
-                            }
-                        } else if (currentHeat < target - 50) {
-                            // Gently add to forge's storedHeat buffer for gradual heating
-                            Reflect.invoke(forgeBE, "transferHeat", 5.0f, false);
-                        }
-                    } else {
-                        // Fallback: no cooler blocks found, use direct temperature control
-                        if (Math.abs(currentHeat - target) > 30) {
-                            Reflect.invokeExact(heatCap, "setHeat", new Class<?>[]{double.class}, target);
-                            double sh = Reflect.<Double>getField(forgeBE, "storedHeat").orElse(0.0);
-                            if (sh > 0) Reflect.setField(forgeBE, "storedHeat", 0.0);
-                        }
-                    }
-                }
-            } catch (Exception e) {
-                abortTimer++;
-                if (abortTimer > 300) {
-                    craftTimedOut = true;
-                    warnOnce("anvil_temp_regulation_failed", "[RSI-Aetherworks] Temperature regulation failed >300 ticks, aborting craft", e);
-                }
-            }
+        try {
+            double target = (tempMin + tempMax) / 2.0;
+            regulateHeat(level, target, target, false);
+        } catch (Exception e) {
+            recordForgeFailure("anvil_temp_regulation_failed",
+                    "[RSI-Aetherworks] Temperature regulation failed >300 ticks, aborting craft", e);
         }
 
         // 2. 自动锤击前同步原生锻造状态。Aetherworks 会在 onForgeTick 中
@@ -264,12 +128,8 @@ public final class AetherworksBatchDelegate extends DrivenMachineDelegate {
             try {
                 syncNativeForgeState(be, forgeBE);
             } catch (Exception e) {
-                abortTimer++;
-                if (abortTimer > 300) {
-                    craftTimedOut = true;
-                    warnOnce("anvil_on_forge_tick_failed",
-                            "[RSI-Aetherworks] Anvil onForgeTick failed >300 ticks, aborting craft", e);
-                }
+                recordForgeFailure("anvil_on_forge_tick_failed",
+                        "[RSI-Aetherworks] Anvil onForgeTick failed >300 ticks, aborting craft", e);
             }
         }
 
@@ -281,11 +141,7 @@ public final class AetherworksBatchDelegate extends DrivenMachineDelegate {
                 Reflect.invoke(be, "onHit");
             }
         } catch (Exception e) {
-            abortTimer++;
-            if (abortTimer > 300) {
-                craftTimedOut = true;
-                warnOnce("anvil_auto_hammer_failed", "[RSI-Aetherworks] Auto-hammer reflection failed >300 ticks, aborting craft", e);
-            }
+            recordForgeFailure("anvil_auto_hammer_failed", "[RSI-Aetherworks] Auto-hammer reflection failed >300 ticks, aborting craft", e);
         }
 
         if (craftTimedOut) return true;
@@ -313,14 +169,11 @@ public final class AetherworksBatchDelegate extends DrivenMachineDelegate {
         }
     }
 
-    @Override public OperationOutputSource outputSource() {
-        return OperationOutputSource.single(this::takeResult, outputContract());
-    }
+    @Override
+    protected ItemStack takeResult(ServerPlayer player) {
+        if (craftTimedOut || machineBE == null) return ItemStack.EMPTY;
 
-    private ItemStack takeResult(ServerPlayer player) {
-        if (craftTimedOut || anvilBE == null) return ItemStack.EMPTY;
-
-        Object inv = Reflect.getField(anvilBE, "inventory").orElse(null);
+        Object inv = Reflect.getField(machineBE, "inventory").orElse(null);
         if (inv == null) return ItemStack.EMPTY;
 
         ItemStack result = Reflect.invoke(inv, "extractItem", 0, 64, false)
@@ -331,10 +184,10 @@ public final class AetherworksBatchDelegate extends DrivenMachineDelegate {
                     .map(o -> (ItemStack) o).orElse(ItemStack.EMPTY);
             if (!result.isEmpty()) {
                 Reflect.invoke(inv, "setStackInSlot", 0, ItemStack.EMPTY);
-                ((BlockEntity) anvilBE).setChanged();
+                machineBE.setChanged();
             }
         } else {
-            ((BlockEntity) anvilBE).setChanged();
+            machineBE.setChanged();
         }
 
         RsiCore.LOGGER.debug("[RSI-Aetherworks] Collected result: {}",
@@ -369,24 +222,12 @@ public final class AetherworksBatchDelegate extends DrivenMachineDelegate {
             failureRefundSafe = AetherworksMachineSafety.recoveredExpected(leftover, placedInput);
             if (!leftover.isEmpty()) recovered.add(leftover.copy());
             if (!leftover.isEmpty() && !usingSharedLedger) {
-                refundToRSNetwork(leftover, player);
+                returnPhysicalItem(player, leftover);
             }
         }
         recordFailureRecoveredInputs(recovered);
         materialsPlaced = false;
         placedInput = ItemStack.EMPTY;
-    }
-
-    @Override
-    protected boolean isFailureRefundSafe() {
-        return failureRefundSafe;
-    }
-
-    private void refundToRSNetwork(ItemStack stack, ServerPlayer player) {
-        ItemStack remainder = insertIntoStorage(player, stack, false);
-        if (!remainder.isEmpty() && player != null) {
-            ItemHandlerHelper.giveItemToPlayer(player, remainder);
-        }
     }
 
     @Override
@@ -396,11 +237,6 @@ public final class AetherworksBatchDelegate extends DrivenMachineDelegate {
         placedInput = ItemStack.EMPTY;
         failureRefundSafe = true;
         resetState();
-    }
-
-    @Override
-    public BlockPos getMachinePos() {
-        return machinePos != null ? machinePos : BlockPos.ZERO;
     }
 
     @Override
