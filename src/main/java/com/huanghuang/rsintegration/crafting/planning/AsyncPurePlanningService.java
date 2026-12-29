@@ -402,7 +402,8 @@ public final class AsyncPurePlanningService {
                     ImmutableRecipeGraph.NbtMatchMode.STACK_IDENTITY));
             var result = PureRecipePlanner.resolveWithSourceStock(graph, inputStock, roots, maxSteps, maxSearchStates,
                     maxMemoizedFailures, deadlineNanos, Set.of(), selected, preferences,
-                    target.hasInputTransitions() && buildPartialPreview,
+                    buildPartialPreview && (target.hasInputTransitions()
+                            || MachineSlotVariants.singleUnitSlot(target, repeatCount)),
                     withoutOutputQuote(sources, target.output()));
             if (result.hasPendingPatterns()) return result.withFreshOutputTarget(target.output());
             if (result.feasibility() == PureRecipePlanner.Feasibility.UNKNOWN) {

@@ -1434,6 +1434,131 @@ class PureRecipePlannerTest extends BootstrapTest {
         assertFalse(r.feasible()); assertEquals(Status.UNRESOLVABLE, r.status()); assertEquals(1, r.expandedStates());
     }
 
+    @Test void largeConservedFamilyUsesNoProducerIndexBeforeRejectingTheExactOriginalBudget() {
+        var variants = new ArrayList<MaterialRef>();
+        var catalog = new LinkedHashMap<MaterialRef, List<RecipeNode>>();
+        for (int family = 0; family < 67; family++) {
+            var target = m("count_proof_target_" + family);
+            variants.add(target);
+            for (int depth = 0; depth < 128; depth++) {
+                MaterialRef input = m("count_proof_input_" + family + "_" + depth);
+                catalog.put(target, List.of(rec("count_proof_recipe_" + family + "_" + depth,
+                        target, 1, req(input, 1))));
+                target = input;
+            }
+        }
+        var g = new ImmutableRecipeGraph(catalog);
+        var roots = List.of(new IngredientRef(variants, 729));
+        PlanningLookupCache.run(() -> {
+            var result = PureRecipePlanner.resolve(g, Map.of(variants.get(0), 1L), roots,
+                    20, 20000, 4000, System.nanoTime() + 200_000_000L, System::nanoTime,
+                    Set.of(), Map.of(), PlanningPreferences.empty(), false);
+            assertEquals(Status.UNRESOLVABLE, result.status(), result::toString);
+            assertEquals(FailureReason.MISSING_INPUTS, result.failureReason());
+            assertEquals(1, result.expandedStates());
+            assertEquals(0, PlanningLookupCache.currentStats().producerIndexBuilds(),
+                    "零种子深链不应先生成整目录反向索引");
+            return null;
+        });
+    }
+
+    @Test void unitCountCertificateCannotIgnoreGrowthReturnsCoProductsOrUnverifiedIdentity() {
+        var variants = List.of(LOG, PLANK, STICK, m("unit_other_a"), m("unit_other_b"));
+        var root = new IngredientRef(variants, 2);
+        var stock = Map.of(LOG, 1L);
+        var conversion = rec("unit_conversion", PLANK, 1, req(LOG, 1));
+        assertEquals(root, PureSupplyProof.findUnitCountShortage(graph(conversion), stock, root, 128, () -> {}));
+        assertNull(PureSupplyProof.findUnitCountShortage(graph(conversion), Map.of(), root, 128, () -> {}));
+        assertNull(PureSupplyProof.findUnitCountShortage(graph(conversion),
+                Map.of(LOG, 1L, m("unrelated_stock"), Long.MAX_VALUE), root, 128, () -> {}));
+        assertNull(PureSupplyProof.findUnitCountShortage(graph(conversion),
+                Map.of(LOG, 1L, MaterialRef.fluid(LOG.resourceId()), 1L), root, 128, () -> {}));
+        assertNull(PureSupplyProof.findUnitCountShortage(graph(conversion), stock, root, 1, () -> {}));
+        assertThrows(CancellationException.class, () -> PureSupplyProof.findUnitCountShortage(
+                graph(conversion), stock, root, 128, () -> { throw new CancellationException(); }));
+        var growth = rec("unit_growth", PLANK, 2, req(LOG, 1));
+        var free = rec("unit_free", PLANK, 1);
+        var catalytic = rec("unit_catalytic", PLANK, 1, cat(LOG, 1));
+        var simultaneous = conversion.withAdditionalGuaranteedOutputs(Map.of(STICK, 1L));
+        var returned = rec("unit_returned", PLANK, 1, req(LOG, 1).withTransition(
+                new FrozenInputTransition.Replace(new FrozenInputTransition.Remainder(STICK, 1)), DemandRole.CONSUMED));
+        var dynamic = new RecipeNode(id("unit_dynamic"), PLANK, 1, List.of(req(LOG, 1)),
+                "generic", id("crafting"), List.of(), false, true);
+        var overflow = conversion.withAdditionalGuaranteedOutputs(Map.of(STICK, Long.MAX_VALUE));
+        for (var alternative : List.of(growth, free, catalytic, simultaneous, returned, dynamic, overflow)) {
+            assertNull(PureSupplyProof.findUnitCountShortage(graph(conversion, alternative), stock,
+                    root, 128, () -> {}), alternative.toString());
+        }
+        // 默认配方ID可以与真实产物桶中的其他变体不同，不能漏算真实的增产候选。
+        var alias = new RecipeNode(conversion.recipeId(), PLANK, 2, growth.inputs());
+        var aliased = new ImmutableRecipeGraph(Map.of(PLANK, List.of(conversion, alias)),
+                Map.of(conversion.recipeId(), conversion));
+        assertNull(PureSupplyProof.findUnitCountShortage(aliased, stock, root, 128, () -> {}));
+        assertTrue(PureRecipePlanner.resolve(graph(growth), stock, List.of(root), 20, 1000).feasible());
+        // 真正的搜索预算耗尽必须保持 UNKNOWN，不能被“缺料证明”覆盖。
+        var limited = PureRecipePlanner.resolve(graph(growth), stock, List.of(root), 20, 1);
+        assertEquals(Feasibility.UNKNOWN, limited.feasibility());
+        assertEquals(FailureReason.NONE, limited.failureReason());
+    }
+
+    @Test void earlyMissingRootUsesPhysicalAndQuotedAvailabilityAndNeverTreatsPatternsAsAbsent() {
+        var missing = req(mc("iron_ingot"), 1);
+        var supplied = req(mc("gold_ingot"), 1);
+        var stock = Map.of(mc("gold_ingot"), 1L);
+        var roots = List.of(supplied, missing);
+        var quote = DeepPlanningFixture.paidOffer(id("unit_source"), Items.IRON_INGOT, 1);
+        var otherQuote = DeepPlanningFixture.paidOffer(id("other_source"), Items.DIAMOND, 1);
+        var good = PureRecipePlanner.resolveWithSourceStock(emptyGraph(), stock, roots, 20, 1000, 100,
+                Long.MAX_VALUE, Set.of(), Map.of(), PlanningPreferences.empty(), true, quote);
+        assertTrue(good.feasible(), good::toString);
+        var bad = PureRecipePlanner.resolveWithSourceStock(emptyGraph(), stock, roots, 20, 1000, 100,
+                Long.MAX_VALUE, Set.of(), Map.of(), PlanningPreferences.empty(), true, otherQuote);
+        assertEquals(Status.UNRESOLVABLE, bad.status());
+        assertEquals(List.of(missing), bad.missing());
+        var boundary = missing.withRawTagIdentity(RawTagIdentity.ABSENT).withPatternBoundary(
+                new PatternBoundary(PatternTarget.of(Items.IRON_INGOT.getDefaultInstance()), false));
+        var pending = PureRecipePlanner.resolve(emptyGraph(), stock, List.of(supplied, boundary), 20, 1000);
+        assertEquals(Status.PATTERN_PENDING, pending.status());
+        assertEquals(1, pending.pendingPatterns().get(0).amount());
+    }
+
+    @Test void directMissingRootDoesNotConstructAnOutputIndexForLargeTaggedCatalog() {
+        for (boolean tagged : List.of(false, true)) {
+            var catalog = new LinkedHashMap<MaterialRef, List<RecipeNode>>();
+            for (int i = 0; i < 5000; i++) {
+                var output = tagged ? new MaterialRef(id("early_variant_" + i), "{v:1}") : m("early_variant_" + i);
+                catalog.put(output, List.of(rec("early_recipe_" + i, output, 1, req(LOG, 1))));
+            }
+            var g = new ImmutableRecipeGraph(catalog);
+            var missing = req(STICK, 1);
+            PlanningLookupCache.run(() -> {
+                var result = PureRecipePlanner.resolve(g, Map.of(LOG, 1L), List.of(req(LOG, 1), missing),
+                        20, 20000, 4000, System.nanoTime() + 200_000_000L, System::nanoTime,
+                        Set.of(), Map.of(), PlanningPreferences.empty(), false);
+                assertEquals(Status.UNRESOLVABLE, result.status(), result::toString);
+                assertEquals(List.of(missing), result.missing());
+                assertEquals(0, result.expandedStates());
+                assertEquals(0, PlanningLookupCache.currentStats().outputIndexBuilds());
+                assertEquals(0, PlanningLookupCache.currentStats().producerIndexBuilds());
+                return null;
+            });
+        }
+    }
+
+    @Test void publishedTaggedProducerVariantStillSuppliesItsItemOnlyRoot() {
+        var tagged = new MaterialRef(PLANK.resourceId(), "{v:1}");
+        var conversion = rec("tagged_early_supply", tagged, 1, req(LOG, 1));
+        var g = graph(conversion);
+        var root = new IngredientRef(List.of(PLANK), 1, NbtMatchMode.ANY);
+        try {
+            PublishedProjectionStore.publish(PublishedProjectionStore.build(g));
+            var result = PureRecipePlanner.resolve(g, Map.of(LOG, 1L), List.of(root), 20, 1000);
+            assertTrue(result.feasible(), result::toString);
+        } finally {
+            PublishedProjectionStore.clear();
+        }
+    }
+
     @Test void broadFamilyGuardPreservesRealAmplification() {
         MaterialRef oak = m("amplify_oak"), birch = m("amplify_birch");
         var r = PureRecipePlanner.resolve(graph(rec("duplicate_birch", birch, 2, req(oak, 1))), Map.of(oak, 1), List.of(new IngredientRef(List.of(oak, birch), 2)), 20);

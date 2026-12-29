@@ -873,6 +873,13 @@ class ImmutableRecipeGraphProjectorTest extends BootstrapTest {
             PlanningLookupCache.run(() -> {
                 assertEquals(List.of(o1), PlanningLookupCache.outputVariants(sc1, o1.itemId()));
                 assertNull(PublishedProjectionStore.readyProducerIndex(sc1));
+                // 真实派生图冷索引的工作期限不能被已发布父图绕过。
+                assertThrows(CancellationException.class, () -> PlanningLookupCache.producerIndex(sc1,
+                        () -> { throw new CancellationException("index deadline"); }));
+                assertNull(PublishedProjectionStore.readyProducerIndex(sc1));
+                assertThrows(CancellationException.class, () -> PlanningLookupCache.producers(sc1, o1.itemId(),
+                        () -> { throw new CancellationException("producer deadline"); }));
+                assertNull(PublishedProjectionStore.readyProducerIndex(sc1));
                 assertEquals(List.of(n1), PlanningLookupCache.producers(sc1, o1.itemId()));
                 var index = PlanningLookupCache.producerIndex(sc1);
                 assertSame(index, PublishedProjectionStore.readyProducerIndex(sc1));

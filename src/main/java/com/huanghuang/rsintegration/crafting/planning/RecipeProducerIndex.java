@@ -71,8 +71,10 @@ public final class RecipeProducerIndex {
         boolean uncertainOutputs = false;
         long edges = 0;
         for (Map.Entry<MaterialRef, List<RecipeNode>> entry : graph.recipesByOutput().entrySet()) {
-            budgetCheck.run();
+            // 单个输出桶也可能含大量无输入配方，不能只靠输入边检查预算。
+            if (entry.getValue().isEmpty()) budgetCheck.run();
             for (RecipeNode node : entry.getValue()) {
+                budgetCheck.run();
                 byItem.computeIfAbsent(node.output().itemId(), ignored -> new ArrayList<>()).add(node);
                 if (node.inputs().isEmpty()) inputFree.add(node);
                 if (node.outputNbtCopy() != null) uncertainOutputs = true;
@@ -108,6 +110,7 @@ public final class RecipeProducerIndex {
                 // 只供乐观可达性分析使用，不把保证副产物变为可直接点选的生产目标。
                 Set<ResourceLocation> sideItems = null;
                 for (MaterialRef output : node.guaranteedOutputs().keySet()) {
+                    if (!output.equals(node.output())) budgetCheck.run();
                     if (output.runtimeNbt() || output.constrainedNbt()) uncertainOutputs = true;
                     if (output.itemId().equals(node.output().itemId())) continue;
                     if (sideItems == null) sideItems = new LinkedHashSet<>();

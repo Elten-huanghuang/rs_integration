@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting.planning;
 
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
@@ -40,6 +41,70 @@ public final class PureQuantitySupplyProof {
         this.producers = producers;
         this.check = check;
         this.terminalReverse = terminalReverse;
+    }
+
+    /**
+     * 对普通物品的严格子集使用统一权重 1。所有可执行的输出桶配方均不增加物品总数，
+     * 而整份初始库存的数量（包含无关物品这一乐观上界）仍不足一个根的需求时，必然缺料。
+     * 不是已知守恒的图、复杂来源或超出证据额度时，交回原加权/回溯求解。
+     */
+    @Nullable
+    static IngredientRef findUnitCountShortage(ImmutableRecipeGraph graph, Map<MaterialRef, Long> stock,
+            IngredientRef root, Runnable check) {
+        if (root.role() != DemandRole.CONSUMED || root.count() <= 1L || root.transition() != null
+                || root.slotBinding() != null || root.patternBoundary() != null || graph.hasPatternBoundaries()
+                || graph.hasStatefulRecipes() || graph.hasTaggedOutputs() || !graph.frozenVariants().isEmpty()
+                || !graph.transitionRecipes().isEmpty()) return null;
+        for (var material : root.alternatives()) {
+            check.run();
+            if (!material.isItem() || material.runtimeNbt() || material.constrainedNbt()) return null;
+        }
+        long remaining = root.count();
+        for (var entry : stock.entrySet()) {
+            check.run();
+            long count = entry.getValue();
+            if (count <= 0L) continue;
+            if (!entry.getKey().isItem() || count >= remaining) return null;
+            remaining -= count;
+        }
+        // 无任何种子的闭环由原路径保留成环诊断；不把所有无库存都误标为缺料。
+        if (remaining == root.count()) return null;
+        // 主搜索及普通聚合仅从实际输出桶取生产者。逐一核验全部变体，不能只查默认 recipesById。
+        for (var bucket : graph.recipesByOutput().values()) {
+            if (bucket.isEmpty()) check.run();
+            for (var recipe : bucket) {
+                check.run();
+                if (recipe.dynamicIdentityTargetable() || recipe.outputNbtCopy() != null
+                        || recipe.boundExecutionOutput() || recipe.hasFluidOutputs()
+                        || recipe.output().runtimeNbt() || recipe.output().constrainedNbt()
+                        || !recipe.output().isItem() || "smithing".equals(recipe.modTypeId())) return null;
+                long needed = recipe.outputCount();
+                if (recipe.guaranteedOutputs().size() != 1) {
+                    needed = 0L;
+                    for (var output : recipe.guaranteedOutputs().entrySet()) {
+                        check.run();
+                        if (!output.getKey().isItem() || output.getKey().runtimeNbt()
+                                || output.getKey().constrainedNbt()
+                                || output.getValue() > Long.MAX_VALUE - needed) return null;
+                        needed += output.getValue();
+                    }
+                }
+                for (var input : recipe.inputs()) {
+                    check.run();
+                    if (input.transition() != null || input.slotBinding() != null || input.patternBoundary() != null
+                            || input.role() != DemandRole.CONSUMED && input.role() != DemandRole.CATALYST) return null;
+                    // 即使单位不同的流体只作催化剂，也不混用单位总数证书。
+                    var alternatives = input.alternatives();
+                    for (var alternative : alternatives) {
+                        if (alternatives.size() > 1) check.run();
+                        if (!alternative.isItem() || alternative.runtimeNbt() || alternative.constrainedNbt()) return null;
+                    }
+                    if (input.role() == DemandRole.CONSUMED) needed -= Math.min(input.count(), needed);
+                }
+                if (needed != 0L) return null;
+            }
+        }
+        return root;
     }
 
     @Nullable

@@ -392,13 +392,14 @@ public final class PlanningLookupCache {
     static List<ImmutableRecipeGraph.RecipeNode> producers(
             ImmutableRecipeGraph graph, ResourceLocation itemId, Runnable budgetCheck) {
         List<ImmutableRecipeGraph.RecipeNode> published =
-                PublishedProjectionStore.publishedProducers(graph, itemId);
+                PublishedProjectionStore.publishedProducers(graph, itemId, budgetCheck);
         if (published != null) return published;
         if (CURRENT.get() == null) {
             List<ImmutableRecipeGraph.RecipeNode> selected = new ArrayList<>();
             for (List<ImmutableRecipeGraph.RecipeNode> nodes : graph.recipesByOutput().values()) {
-                budgetCheck.run();
+                if (nodes.isEmpty()) budgetCheck.run();
                 for (ImmutableRecipeGraph.RecipeNode node : nodes) {
+                    budgetCheck.run();
                     if (node.output().itemId().equals(itemId)) selected.add(node);
                 }
             }
@@ -417,7 +418,7 @@ public final class PlanningLookupCache {
     }
 
     static RecipeProducerIndex producerIndex(ImmutableRecipeGraph graph, Runnable budgetCheck) {
-        RecipeProducerIndex published = PublishedProjectionStore.publishedProducerIndex(graph);
+        RecipeProducerIndex published = PublishedProjectionStore.publishedProducerIndex(graph, budgetCheck);
         if (published != null) return published;
         PlanningLookupCache cache = CURRENT.get();
         RecipeProducerIndex result;

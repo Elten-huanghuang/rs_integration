@@ -1863,6 +1863,10 @@ public final class CraftPlanningApplicationService {
             }
         }
 
+        // 按产物求解的缺料草稿可能已带终端卡片，重复追加会把终端投入再算一次。
+        boolean terminalShown = terminalEmbedded || usedPurePlan && !precomputedPlan.feasible()
+                && (trace == null || trace.roots() == null) && !steps.isEmpty()
+                && steps.get(steps.size() - 1).recipeId().equals(recipeId);
         int terminalIndex = steps.size();
         int firstStandalone = planGraph == null ? 0 : terminalIndex;
         // 图外的终端与额外阶段单列；已嵌入的终端从节点投影生成。
@@ -1994,7 +1998,7 @@ public final class CraftPlanningApplicationService {
                 blockingPrerequisiteFailure |= warningResult.blocked();
             }
 
-            if (!terminalEmbedded) {
+            if (!terminalShown) {
                 steps.add(new PlanStep(recipeId, planTargetOutput, repeatCount, targetInputs,
                         targetAlts, recipeModType, targetDepth, !targetAlts.isEmpty(),
                         targetW, targetH, targetAltModTypes, targetInputRoles,
@@ -2006,7 +2010,7 @@ public final class CraftPlanningApplicationService {
         steps = CraftPreviewSteps.linkSlashBladeInputs(steps,
                 id -> CraftRecipeResolver.resolve(player.serverLevel(), id), player.serverLevel().registryAccess());
         if (trace != null) {
-            PurePlanGraphAdapter.attachPreviewTrace(steps, trace, traceCards, !terminalEmbedded ? terminalIndex : -1);
+            PurePlanGraphAdapter.attachPreviewTrace(steps, trace, traceCards, !terminalShown ? terminalIndex : -1);
         }
 
         // 计算材料需求必须另取库存副本；展示过程已扣减原副本，复用会让标签材料退回任意候选。

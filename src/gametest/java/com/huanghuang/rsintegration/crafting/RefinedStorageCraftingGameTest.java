@@ -46,7 +46,8 @@ import java.util.UUID;
 @GameTestHolder(RSIntegrationMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class RefinedStorageCraftingGameTest {
-    @GameTest(template = "infinite_water", timeoutTicks = 240)
+    // 同步备料必须在一个 tick 内完成，单独成批以免与其他订单共享当刻的执行额度。
+    @GameTest(template = "infinite_water", timeoutTicks = 240, batch = "workbench_prefix")
     public static void workbenchPrefixCompletesBeforeIndependentLedgerReservesFromDisk(GameTestHelper test) {
         var controllerPos = new BlockPos(1, 1, 1);
         var drivePos = new BlockPos(2, 1, 1);

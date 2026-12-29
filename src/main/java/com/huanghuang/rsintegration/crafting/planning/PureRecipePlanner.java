@@ -264,7 +264,15 @@ public final class PureRecipePlanner {
         Status status;
         IngredientRef provenMissing = null;
         try {
-            if (sources.isEmpty() && !patternAware) {
+            if (!sources.isEmpty()) {
+                search.sourceBudget = new FrozenMaterialBudget(sources, search::checkBudget);
+            }
+            if (!patternAware) {
+                provenMissing = PureSupplyProof.findEarlyMissingRoot(graph, search.initialStock, normalizedRoots,
+                        Math.min(maxSearchStates, search.limits.diagnosticMaxOperations()), search::checkBudget,
+                        search.sourceBudget == null ? root -> false : search.sourceBudget::hasCandidate);
+            }
+            if (provenMissing == null && sources.isEmpty() && !patternAware) {
                 search.terminalReverse = TerminalReverseRecipePolicy.forOrder(graph, normalizedRoots, activeRootOutputs);
                 if (search.terminalReverse != null) {
                     search.compilationCache.restrictProducers(search.terminalReverse::rejects);
@@ -272,8 +280,6 @@ public final class PureRecipePlanner {
                 search.initialPreparation = search.compilationCache.prepare(search.stock,
                         normalizedRoots, activeRootOutputs, maxSteps, maxSearchStates, search::checkAggregationBudget,
                         true);
-            } else if (!sources.isEmpty()) {
-                search.sourceBudget = new FrozenMaterialBudget(sources, search::checkBudget);
             }
             search.initialTasks = pending;
             DeterministicRecipePlanner.Plan aggregated = search.initialPreparation == null
@@ -305,10 +311,10 @@ public final class PureRecipePlanner {
                             null, new PreviewTrace(shortage.inputs(), shortage.roots(), normalizedRoots));
                 }
             }
-            provenMissing = !patternAware && sources.isEmpty() && normalizedRoots.size() > 1
-                    ? PureSupplyProof.findMissingRoot(graph, search.initialStock, normalizedRoots,
-                            Math.min(maxSearchStates, search.limits.diagnosticMaxOperations()), search::checkBudget)
-                    : null;
+            if (provenMissing == null && !patternAware && sources.isEmpty() && normalizedRoots.size() > 1) {
+                provenMissing = PureSupplyProof.findMissingRoot(graph, search.initialStock, normalizedRoots,
+                        Math.min(maxSearchStates, search.limits.diagnosticMaxOperations()), search::checkBudget);
+            }
             if (provenMissing != null) {
                 search.deepestFailure = provenMissing;
                 search.sawMissingInputFailure = true;
@@ -1533,6 +1539,18 @@ public final class PureRecipePlanner {
                 if (ingredient.patternBoundary() != null) return unresolvedPatternDemand(demand);
                 if (!ingredient.recursive()) return deferForCoProduct(demand);
                 if (wantedAlternatives == null) {
+                    // 宽根的现货分配均不成功，且整份初始库存很小时，先核对廉价的守恒证书。
+                    // 此时已计费本搜索状态；不同根、扩展报价或真实样板仍由原搜索处理。
+                    if (!patternAware && sourceBudget == null && roots.size() == 1 && demand.consumer() < 0
+                            && pending == initialTasks && ingredient.alternatives().size() >= REACHABILITY_PRECHECK_MIN_CANDIDATES
+                            && StockViews.estimatedSize(initialStock) <= StockViews.SMALL_STOCK_LIMIT) {
+                        var missing = PureSupplyProof.findUnitCountShortage(graph, initialStock, ingredient,
+                                Math.min(maxSearchStates, limits.diagnosticMaxOperations()), Search.this::checkBudget);
+                        if (missing != null) {
+                            recordProvenShortage(missing);
+                            return null;
+                        }
+                    }
                     if (ingredient.mixedModes()) {
                         wantedBranches = new ArrayList<>(ingredient.alternatives().size());
                         for (int i = 0; i < ingredient.alternatives().size(); i++) wantedBranches.add(i);
@@ -3982,9 +4000,9 @@ public final class PureRecipePlanner {
             for (PartialChoice choice : choices) {
                 if (visiting.contains(choice.output())) continue;
                 RecipeNode recipe = choice.recipe();
-                if (recipe.inputs().stream().anyMatch(input -> input.slotBinding() != null)) continue;
                 long batches = Search.batchesFor(remaining, recipe.outputCount());
                 if (batches <= 0L) continue;
+                if (recipe.hasSlotBindings() && !MachineSlotVariants.singleUnitSlot(recipe, batches)) continue;
                 if (ingredient.alternatives().size() > 1
                         && isNonProductiveFamilyRecipe(
                         recipe, ingredient.alternatives(), batches)) continue;
