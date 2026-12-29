@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "tetra:basic_workbench",
+  "sortnum": 27,
+  "read_by_default": true,
+  "flag": "mod:tetra",
+  "name": "Tetra 锻造",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "远程加工台与材料筛选",
+      "text": "$(item)Tetra 加工台$()支持绑定后远程开启，界面内会自动筛选当前部位可用的锻造材料。$(br2)按住 $(key)Ctrl$() 并将鼠标悬停于候选材料上，可直接预览替换后的模块属性与成品表现。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "JEI 属性排序支持",
+      "text": "在 JEI 查看 Tetra 材料列表时，支持按伤害、护甲、耐久、挖掘等级等属性排序筛选，便于迅速对比各类模组矿材的强度。"
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "distant_worlds:lithum_core",
+  "sortnum": 16,
+  "read_by_default": true,
+  "flag": "mod:distant_worlds",
+  "name": "遥远世界",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Lithum 祭坛与八基座 HUD",
+      "text": "支持绑定 $(item)Lithum 祭坛$() 接入自动合成，准星对准祭坛时会显示八基座的实时材料与进度 HUD。$(br2)绑定多座祭坛可同时分摊大额仪式订单。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "可选辅助配置项",
+      "text": "在模组配置中按需提供三项便利选项：$(br2)$(li)跳过研究解锁前置；关闭仪式失败概率。$(li)自动为遥远世界熔炉补充燃料。"
+    }
+  ]
+}

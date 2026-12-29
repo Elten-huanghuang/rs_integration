@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "minecraft:clock",
+  "sortnum": 66,
+  "read_by_default": true,
+  "flag": "|mod:ftbbackups2,mod:simplebackups",
+  "name": "Backup Mod Integration",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Consistent Guixu Disk Backups",
+      "text": "Integrates with $(item)FTB Backups 2$() and $(item)Simple Backups$() to flush a consistent $(l:resonance_artifacts/unified_storage_disk)Guixu Storage Disk$() checkpoint right before archiving.$(br2)Guarantees disk items, fluids, and magic stay in sync with every world backup."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "See Guixu Disk and recovery commands:$(li)$(l:resonance_artifacts/unified_storage_disk)Guixu Storage Disk$()$(li)$(l:recursive_crafting/diagnostics_and_recovery)Refunds & Commands$()"
+    }
+  ]
+}

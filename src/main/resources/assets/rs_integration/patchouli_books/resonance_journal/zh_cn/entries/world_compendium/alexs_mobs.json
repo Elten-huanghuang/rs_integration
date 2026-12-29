@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "alexsmobs:animal_dictionary",
+  "sortnum": 23,
+  "read_by_default": true,
+  "flag": "mod:alexsmobs",
+  "name": "Alex 的生物",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "嬗变台按住空格连续重掷",
+      "text": "打开 $(item)Alex's Mobs 嬗变台$() 后，$(key)按住空格$() 即可持续自动重掷嬗变结果，无需反复点击。$(br2)只要三个候选项中出现你加入 $(item)JEI / EMI 收藏$() 列表的目标物品，系统便会立刻停手，避免洗过头。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "相关条目",
+      "text": "查看 JEI 收藏与快捷键总览：$(li)$(l:daily_utilities/jei_and_emi_tools)JEI / EMI 工具$()$(li)$(l:getting_started/live_keybinds)按键与快捷手势$()"
+    }
+  ]
+}

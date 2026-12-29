@@ -1,0 +1,22 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "minecraft:bundle",
+  "sortnum": 44,
+  "read_by_default": true,
+  "flag": "|mod:majruszsaccessories,mod:majruszsdifficulty",
+  "name": "Majrusz 饰品",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "宝藏袋防抢捡与自动合体",
+      "text": "开启 Majrusz 宝藏袋时，掉落物会短暂延迟常规拾取，使精妙背包的 RS 磁铁升级得以优先将战利品收入存储网络。$(br2)此外，给精妙背包装上压制升级后还能自动合并同种饰品提升效率（见右页图解）。"
+    },
+    {
+      "type": "rs_integration:diagram_maj_compact",
+      "header": "图解：压制升级自动合并饰品",
+      "upgrade_item": "minecraft:piston",
+      "upgrade_tag": "压制升级",
+      "text": "在精妙背包中安装$(item)压制升级$()并放行 Majrusz 饰品后，同种未满效率饰品会自动两两合并，每次 $(item)+7%$() 直至 $(item)100%$()。"
+    }
+  ]
+}

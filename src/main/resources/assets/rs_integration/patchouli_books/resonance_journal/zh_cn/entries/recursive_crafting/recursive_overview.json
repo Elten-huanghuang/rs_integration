@@ -1,0 +1,56 @@
+{
+  "category": "rs_integration:recursive_crafting",
+  "icon": "minecraft:crafting_table",
+  "sortnum": 0,
+  "read_by_default": true,
+  "priority": true,
+  "name": "合成预览与计划",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "原料来源与产物去向",
+      "text": "发起合成后会展开完整原料层级，以颜色区分库存充足与缺失。底部可勾选$(item)物品栏、存储网络与精妙背包$()作为来源（RS 与 BD 彼此独立）。$(br2)产物去向可自由指定为$(item)玩家背包、RS 网络或具体 BD 网络$()。"
+    },
+    {
+      "type": "rs_integration:recipe_switch_demo",
+      "header": "图解：切换候选配方",
+      "picker_title": "候选配方",
+      "opt1": "高炉烧炼",
+      "opt2": "铁块分解",
+      "opt3": "铁粒合成",
+      "text": "$(key)左键$() 点击节点后在右侧下拉菜单中更换配方，整份合成计划会立即重新计算。"
+    },
+    {
+      "type": "rs_integration:route_compare",
+      "header": "图解：保存常用路线",
+      "route_a": "有粗铁",
+      "route_b": "有铁块",
+      "text": "规划器会优先选用仓库中已有原料；勾选「记住偏好」后，后续制作同类物品将固定沿用该路线。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "制作模式与概率步骤估算",
+      "text": "$(li)$(item)严格模式$()：所有原料与条件均满足后执行完整合成并产出最终目标。$(li)$(item)仅准备材料$()：只制作当前可完成的中间产物，且中间产物固定回收到存储网络。$(li)$(item)概率配方$()：按估算次数展开补做，并标出可能需要准备的额外原料。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "仅用库存、禁用配方与草稿",
+      "text": "$(li)可按单个材料切换「仅使用库存」，或在候选中$(item)禁用 / 恢复配方$()以绕开不想要的递归分支。$(li)草稿缺口、等待重新运算、计算未完成、计划过期及无存储后端时的只读状态均会清晰标示。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "视图、快捷数量与撤销重做",
+      "text": "$(li)含$(item)合成树 / 材料总览$()页签与「仅缺料」「问题/条件」胶囊；支持名称/ID/拼音搜索、整树适配与小地图。$(li)支持 ×1/+10/+64/MAX、$(key)Ctrl+Z/Y$() 撤销重做、$(key)F5$() 刷新、单步机器策略及一键收藏全部缺料。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "变体指定与特殊配方",
+      "text": "对于木板、石材等标签材料，可在节点详情中指定优先使用的具体物品，或随时恢复自动选择。$(br2)完整支持副产物、耐久工具、返还空桶与夸克台阶合回；RS 原生样板详见下方的独立篇章。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "延伸阅读",
+      "text": "深入了解多成品、原生样板与监控：$(li)$(l:recursive_crafting/recipe_target_picker)多成品选择器$()$(li)$(l:recursive_crafting/rs_native_pattern)RS 原生样板委托$()$(li)$(l:getting_started/control_center)控制中心与监控$()"
+    }
+  ]
+}

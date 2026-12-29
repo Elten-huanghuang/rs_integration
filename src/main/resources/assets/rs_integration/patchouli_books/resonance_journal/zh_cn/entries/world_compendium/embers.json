@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "embers:alchemy_tablet",
+  "sortnum": 25,
+  "read_by_default": true,
+  "flag": "mod:embers",
+  "name": "余烬重燃",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "自动破译炼金密码",
+      "text": "炼金台、熔炼炉、混合离心器、压印锤与微型锅炉均支持绑定并接入自动合成。$(br2)$(item)炼金台$()需对准 64 格内充能光束炮点火，并会自动试错推导出本存档随机炼金密码加以记录。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "微型锅炉使用注意",
+      "text": "微型锅炉可自动从存储网络抽取水或矮人油：1 份水转化为 5 份蒸汽，1 份矮人油转化为 1 份矮人气体。$(br2)$(warn)请绑定锅炉本体、确保周边保持余热，且自动合成期间务必关闭输出抽液管道$()，以防产物被提前抽离。"
+    }
+  ]
+}

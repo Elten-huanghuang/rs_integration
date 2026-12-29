@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "betterfurnacesreforged:iron_furnace",
+  "sortnum": 42,
+  "read_by_default": true,
+  "flag": "mod:betterfurnacesreforged",
+  "name": "Better Furnaces",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Better Furnaces Automation",
+      "text": "Bind $(item)Better Furnaces Reforged$() furnaces for automated smelting and parallel multi-furnace orders."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "See parallel batching and machine binding:$(li)$(l:recursive_crafting/instant_batch)Batch & Parallel$()$(li)$(l:recursive_crafting/binding_basics)Bind & Manage Machines$()"
+    }
+  ]
+}

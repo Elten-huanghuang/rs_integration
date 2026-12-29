@@ -1,0 +1,19 @@
+{
+  "category": "rs_integration:daily_utilities",
+  "icon": "minecraft:anvil",
+  "sortnum": 8,
+  "read_by_default": true,
+  "name": "附魔与铁砧补料",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "附魔台与重铸台空格补料",
+      "text": "打开原版附魔台、神化重铸台或远古重铸台时，按 $(key)空格$() 可自动从仓库补足青金石或重铸符石。$(br2)若仓储中材料不足，会自动将所缺物品加入 JEI 收藏列表。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "铁砧记忆槽与槽位交换",
+      "text": "铁砧右侧提供材料记忆槽：$(key)左键$()直接由仓库补料，$(key)右键$()锁定该材料防止变更，旁边亦提供一键交换左右槽位的按钮。$(br2)随身携带 $(l:resonance_artifacts/resonant_experience_wand)共振经验杖$() 时，还可免除高阶经验税。"
+    }
+  ]
+}

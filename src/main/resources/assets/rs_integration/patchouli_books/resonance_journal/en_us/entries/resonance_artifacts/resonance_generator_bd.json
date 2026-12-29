@@ -1,0 +1,38 @@
+{
+  "category": "rs_integration:resonance_artifacts",
+  "icon": "rs_integration:resonance_network_generator",
+  "sortnum": 4,
+  "read_by_default": true,
+  "flag": "mod:beyonddimensions",
+  "extra_recipe_mappings": {
+    "rs_integration:resonance_network_generator": 1
+  },
+  "name": "Resonance Generator",
+  "pages": [
+    {
+      "type": "patchouli:spotlight",
+      "item": "rs_integration:resonance_network_generator",
+      "title": "Resonance Network Generator",
+      "text": "The $(item)Beyond Dimensions$() counterpart to the $(l:resonance_artifacts/resonance_disk_rs)Resonance Disk$(), keeping passives active in its own dedicated space."
+    },
+    {
+      "type": "patchouli:crafting",
+      "recipe": "rs_integration:resonance_network_generator",
+      "text": "Crafting recipe."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Binding & Network Scope",
+      "text": "Right-click once to bind your BD network and $(warn)keep it on you$() while active.$(br2)Extra generators on the same network merge when space permits; RS and BD spaces stay separate."
+    },
+    {
+      "type": "rs_integration:diagram_void_favor",
+      "header": "Diagram: Void Favor Ready",
+      "disk_item": "rs_integration:resonance_network_generator",
+      "left_tag": "Gen",
+      "mid_tag": "Well",
+      "right_tag": "Favor",
+      "text": "Toss into a Weeping Well to unlock void transmutations—matches every passive of the RS disk."
+    }
+  ]
+}

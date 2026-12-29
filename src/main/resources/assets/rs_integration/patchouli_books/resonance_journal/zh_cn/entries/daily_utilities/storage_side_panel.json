@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:daily_utilities",
+  "icon": "refinedstorage:grid",
+  "sortnum": 2,
+  "read_by_default": true,
+  "flag": "mod:refinedstorage",
+  "name": "仓储侧边栏",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "随时呼出的便携侧边栏",
+      "text": "按 $(key)$(k:key.rsi.side_panel)$() 可在游戏界面一侧呼出或收起仓储侧边栏（$(warn)默认关闭，需在配置中启用$()）。$(br2)打开箱子、工作台或其他机器界面时无需关闭当前窗口，即可直接翻看仓储、存取物品或点击已收藏的远程机器。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "悬停查配方与快捷联动",
+      "text": "在侧边栏中将鼠标悬停于任意物品上，可直接按 $(key)U$() 查看用途、按 $(key)R$() 查看配方，与 JEI / EMI 无缝衔接。$(br2)如需在侧边栏快速开启家里设备，请先前往 $(l:recursive_crafting/binding_basics)绑定与管理机器$() 将其加入收藏。"
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "aetherworks:forge_anvil",
+  "sortnum": 26,
+  "read_by_default": true,
+  "flag": "mod:aetherworks",
+  "name": "Aetherworks",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Auto-Hammering & HUD",
+      "text": "Aetherium Anvil, Tool Station, and Metal Former all automate cleanly.$(br2)The anvil hammers, restocks, and flips forge levers for temperature control with a live crosshair HUD."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Metal Former Checklist",
+      "text": "Ensure it is attached to a complete forge multiblock with adequate ember power.$(br2)$(warn)Empty leftover items and fluids$() before starting a new batch."
+    }
+  ]
+}

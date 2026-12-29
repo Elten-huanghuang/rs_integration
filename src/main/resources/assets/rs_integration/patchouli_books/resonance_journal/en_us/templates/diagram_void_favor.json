@@ -1,0 +1,56 @@
+{
+  "components": [
+    {
+      "type": "patchouli:header",
+      "text": "#header",
+      "x": -1,
+      "y": -1
+    },
+    {
+      "type": "patchouli:image",
+      "image": "rs_integration:textures/gui/patchouli/diagram_void_favor.png",
+      "x": 0,
+      "y": 18,
+      "width": 116,
+      "height": 70,
+      "u": 0,
+      "v": 0,
+      "texture_width": 128,
+      "texture_height": 76
+    },
+    {
+      "type": "patchouli:item",
+      "item": "#disk_item",
+      "x": 10,
+      "y": 32,
+      "framed": false
+    },
+    {
+      "type": "patchouli:text",
+      "text": "#left_tag",
+      "x": 5,
+      "y": 74,
+      "max_width": 34
+    },
+    {
+      "type": "patchouli:text",
+      "text": "#mid_tag",
+      "x": 40,
+      "y": 74,
+      "max_width": 34
+    },
+    {
+      "type": "patchouli:text",
+      "text": "#right_tag",
+      "x": 73,
+      "y": 74,
+      "max_width": 44
+    },
+    {
+      "type": "patchouli:text",
+      "text": "#text",
+      "x": 0,
+      "y": 92
+    }
+  ]
+}

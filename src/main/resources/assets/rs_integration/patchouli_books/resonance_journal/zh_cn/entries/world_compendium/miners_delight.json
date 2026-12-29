@@ -1,0 +1,24 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "miners_delight:copper_pot",
+  "sortnum": 51,
+  "read_by_default": true,
+  "flag": "mod:miners_delight",
+  "name": "矿工乐事",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "铜锅自动烹饪",
+      "text": "支持绑定$(item)铜锅$()接入递归合成与 $(l:resonance_artifacts/order_terminal)点餐终端$()。$(br2)与常规厨锅一致，铜锅底部需保持有效热源，并可多口并行分摊订单。"
+    },
+    {
+      "type": "patchouli:relations",
+      "title": "相关条目",
+      "text": "查看点餐终端与多锅并发：",
+      "entries": [
+        "rs_integration:resonance_artifacts/order_terminal",
+        "rs_integration:recursive_crafting/instant_batch"
+      ]
+    }
+  ]
+}

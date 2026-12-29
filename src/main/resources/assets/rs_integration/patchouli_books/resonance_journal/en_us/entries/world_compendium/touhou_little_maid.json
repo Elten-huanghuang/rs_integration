@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "touhou_little_maid:hakurei_gohei",
+  "sortnum": 15,
+  "read_by_default": true,
+  "flag": "mod:touhou_little_maid",
+  "name": "Touhou Little Maid",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Maid Altar & Power Points",
+      "text": "Bind a built $(item)Maid Altar$() to stage pedestal inputs automatically and finish recipes.$(br2)Automatically consumes Power Point items from RS storage whenever your personal Power is short."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "TLM Personality Support",
+      "text": "Golden Potato, Bow of Ripples, Battle Device, Oath Maid, and stored music discs all remain active inside a $(l:resonance_artifacts/resonance_disk_rs)Resonance Disk$()."
+    }
+  ]
+}

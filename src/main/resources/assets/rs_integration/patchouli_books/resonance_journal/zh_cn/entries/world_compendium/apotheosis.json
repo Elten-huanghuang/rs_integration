@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "apotheosis:library",
+  "sortnum": 4,
+  "read_by_default": true,
+  "flag": "mod:apotheosis",
+  "name": "神化",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "图书馆整合与刷怪笼升级",
+      "text": "$(li)$(item)附魔图书馆$()：内置批量导入 RS 附魔书面板，支持拼音/注册名搜索与按等级增减提取。$(li)$(item)刷怪笼升级$()：提供专属升级界面，勾选目标词条后可自动合成所缺升级材料并一键应用。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "制箭、宝石与重铸辅助",
+      "text": "$(item)神化制箭台$()与$(item)宝石切割台$()均支持快速批量合成。$(br2)$(item)神化重铸台$()与远古重铸台支持绑定后远程开启，并在界面中按 $(key)空格$() 自动从仓库补充重铸符石。"
+    }
+  ]
+}

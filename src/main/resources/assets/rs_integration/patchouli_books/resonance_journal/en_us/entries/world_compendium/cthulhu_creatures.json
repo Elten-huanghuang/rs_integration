@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "cthulhu_creatures:flesh_altar",
+  "sortnum": 19,
+  "read_by_default": true,
+  "flag": "mod:cthulhu_creatures",
+  "name": "Cthulhu Creatures",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Flesh Altar Automation",
+      "text": "Bind $(item)Flesh Altars$() to automate input staging and output collection inside recursive crafting.$(br2)Multiple bound altars run large orders in parallel."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "See parallel batching and machine binding:$(li)$(l:recursive_crafting/instant_batch)Batch & Parallel$()$(li)$(l:recursive_crafting/binding_basics)Bind & Manage Machines$()"
+    }
+  ]
+}

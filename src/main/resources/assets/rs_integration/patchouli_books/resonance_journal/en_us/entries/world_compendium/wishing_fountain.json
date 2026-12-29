@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "wishing_fountain:wishing_fountain",
+  "sortnum": 17,
+  "read_by_default": true,
+  "flag": "mod:wishing_fountain",
+  "name": "Wishing Fountain",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Automated Map Wishes",
+      "text": "Bind a $(item)Wishing Fountain$() to automate biome and structure map wishes inside recursive crafting.$(br2)Weather-changing wishes remain manual to avoid unexpected weather shifts."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "See machine binding basics:$(li)$(l:recursive_crafting/binding_basics)Bind & Manage Machines$()$(li)$(l:recursive_crafting/recursive_overview)Craft Plan & Routes$()"
+    }
+  ]
+}

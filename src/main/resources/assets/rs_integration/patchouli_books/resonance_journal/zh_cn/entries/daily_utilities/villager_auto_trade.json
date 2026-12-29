@@ -1,0 +1,19 @@
+{
+  "category": "rs_integration:daily_utilities",
+  "icon": "minecraft:emerald",
+  "sortnum": 7,
+  "read_by_default": true,
+  "name": "村民自动交易",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "连续交易与空格补货",
+      "text": "选中交易项后点击「自动交易」，即可连续兑换直至该项售罄：优先消耗背包物品，不足时自动从仓储提取，再次点击随时停止。$(br2)单次手动交易时，按 $(key)空格$() 可由仓库补充一次材料，缺料时自动加入收藏。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "收藏商品防误刷新",
+      "text": "将心仪的附魔书或商品加入 $(item)JEI / EMI 收藏$() 列表。$(br2)村民刷出列表中目标时，刷新按钮会自动锁定以防误操作。兼容简易村民、Trade Cycling、Trade Refresh 与 Retraining。"
+    }
+  ]
+}

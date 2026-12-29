@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "minecraft:nether_star",
+  "sortnum": 36,
+  "read_by_default": true,
+  "flag": "|mod:confluence,mod:terra_curio,mod:terra_equipment,mod:wizard_terra_cuiros",
+  "name": "汇流与泰拉饰品",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "工匠作坊与饰品共振",
+      "text": "支持将汇流来世 / 泰拉饰品中的$(item)工匠作坊$()等专属合成站接入递归合成。$(br2)部分受支持的泰拉功能饰品亦可放入 $(l:resonance_artifacts/resonance_disk_rs)共振存储盘$() 维持被动效果。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "相关条目",
+      "text": "查看共振存储盘与递归合成：$(li)$(l:resonance_artifacts/resonance_disk_rs)共振存储盘$()$(li)$(l:recursive_crafting/recursive_overview)合成预览与计划$()"
+    }
+  ]
+}

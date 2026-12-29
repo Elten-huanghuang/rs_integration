@@ -1,0 +1,23 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "relics:researching_table",
+  "sortnum": 24,
+  "read_by_default": true,
+  "flag": "mod:relics",
+  "name": "遗物 (Relics)",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "能力详情页按住空格连掷",
+      "text": "打开 $(item)Relics$() 遗物的能力说明页面后，$(key)按住空格$() 即可持续自动重掷词条数值，省去高频鼠标点击。$(br2)即使同时按住 Shift 查看精确数值详情，长按空格依旧保持生效。"
+    },
+    {
+      "type": "patchouli:relations",
+      "title": "相关条目",
+      "text": "查看快捷键总览：",
+      "entries": [
+        "rs_integration:getting_started/live_keybinds"
+      ]
+    }
+  ]
+}

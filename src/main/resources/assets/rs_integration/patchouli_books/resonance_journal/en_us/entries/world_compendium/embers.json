@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "embers:alchemy_tablet",
+  "sortnum": 25,
+  "read_by_default": true,
+  "flag": "mod:embers",
+  "name": "Embers Rekindled",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Auto Alchemy Code Solver",
+      "text": "Alchemy Tablet, Melter, Mixer, Stamper, and Mini Boiler all automate cleanly.$(br2)The $(item)Alchemy Tablet$() deduces your world's random alchemy codes automatically and remembers them."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Mini Boiler Notes",
+      "text": "Draws stored water or dwarven oil automatically: 1 Water -> 5 Steam, 1 Dwarven Oil -> 1 Gas.$(br2)$(warn)Bind the boiler itself, maintain heat, and disable output pipes$() during crafting."
+    }
+  ]
+}

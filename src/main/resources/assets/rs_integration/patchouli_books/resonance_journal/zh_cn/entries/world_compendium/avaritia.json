@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "avaritia:extreme_crafting_table",
+  "sortnum": 30,
+  "read_by_default": true,
+  "flag": "mod:avaritia",
+  "name": "无尽贪婪",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "终极工作台与锻造台",
+      "text": "完整支持无尽贪婪的$(item)压缩工作台、终极工作台、终极锻造台$()与奇点压缩流程。$(br2)大工作台合成享有即时批量处理，无需手工逐格摆放海量奇点与无尽锭。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "相关条目",
+      "text": "查看海量仓储归墟盘与即时批量：$(li)$(l:resonance_artifacts/unified_storage_disk)万界归墟盘$()$(li)$(l:recursive_crafting/instant_batch)批量合成与多机并发$()"
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "minecraft:oak_slab",
+  "sortnum": 43,
+  "read_by_default": true,
+  "flag": "mod:quark",
+  "name": "Quark",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Slab-to-Block Recipes",
+      "text": "Automatically recognizes $(item)Quark$()'s two-slabs-to-full-block recipes during recursive planning.$(br2)Lets crafting reuse spare slabs whenever full blocks run low."
+    },
+    {
+      "type": "patchouli:relations",
+      "title": "Related Entries",
+      "text": "See preview and route switching:",
+      "entries": [
+        "rs_integration:recursive_crafting/recursive_overview"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "sophisticatedstorage:basic_to_iron_tier_upgrade",
+  "sortnum": 38,
+  "read_by_default": true,
+  "flag": "mod:sophisticatedstorage",
+  "name": "精妙存储",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "箱子升级配方递归支持",
+      "text": "支持将$(item)精妙存储$()的各类层级升级与容器改造配方纳入自动递归合成规划。$(br2)制作高阶容器升级时会自动补齐底层木箱、铁升级与金升级等前置步骤。"
+    },
+    {
+      "type": "patchouli:relations",
+      "title": "相关条目",
+      "text": "查看自动递归合成基础：",
+      "entries": [
+        "rs_integration:recursive_crafting/recursive_overview"
+      ]
+    }
+  ]
+}

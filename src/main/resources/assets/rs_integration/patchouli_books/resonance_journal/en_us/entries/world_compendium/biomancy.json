@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "biomancy:primordial_core",
+  "sortnum": 32,
+  "read_by_default": true,
+  "flag": "mod:biomancy",
+  "name": "Biomancy",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "All Four Bio-Stations",
+      "text": "$(item)Digester, Bio-Lab, Decomposer, and Bio-Forge$() all support binding and automated runs.$(br2)Keep nutrients stocked; multiple identical stations process orders in parallel."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "See parallel batching and machine binding:$(li)$(l:recursive_crafting/instant_batch)Batch & Parallel$()$(li)$(l:recursive_crafting/binding_basics)Bind & Manage Machines$()"
+    }
+  ]
+}

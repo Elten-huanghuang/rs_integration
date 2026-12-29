@@ -1,0 +1,50 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "farmersdelight:cooking_pot",
+  "sortnum": 45,
+  "read_by_default": true,
+  "flag": "mod:farmersdelight",
+  "name": "Farmer's Delight",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Pot, Skillet & Cutting Board",
+      "text": "$(item)Cooking Pot, Skillet, and Cutting Board$() all integrate with recursive crafting and the $(l:resonance_artifacts/order_terminal)Food Order Terminal$().$(br2)Cutting Boards automatically borrow knives from your $(l:resonance_artifacts/resonance_disk_rs)Resonance Disk$()."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Parallel Pots & Containers",
+      "text": "Multiple bound pots cook large meal orders in parallel and pull bowls or bottles straight from storage.$(br2)Also supports Goety Delight, Farmer's Spell pots, and server-side $(item)Cosmopolitan$() tisane recipes."
+    },
+    {
+      "type": "patchouli:multiblock",
+      "name": "3D Setup: Heated Cooking Pot",
+      "multiblock": {
+        "pattern": [
+          [
+            "   ",
+            " T ",
+            "   "
+          ],
+          [
+            "   ",
+            " 0 ",
+            "   "
+          ]
+        ],
+        "mapping": {
+          "T": "farmersdelight:cooking_pot",
+          "0": "minecraft:campfire"
+        },
+        "symmetrical": true
+      },
+      "enable_visualize": false,
+      "text": "Place a campfire or stove underneath, then bind the pot block for remote cooking."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Kitchen Partners",
+      "text": "Pair with Food Order Terminal and Auto-Eat:$(li)$(l:resonance_artifacts/order_terminal)Food Order Terminal$()$(li)$(l:daily_utilities/auto_eat)Auto-Eat$()"
+    }
+  ]
+}

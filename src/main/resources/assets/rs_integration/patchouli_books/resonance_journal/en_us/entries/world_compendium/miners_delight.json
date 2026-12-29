@@ -1,0 +1,24 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "miners_delight:copper_pot",
+  "sortnum": 51,
+  "read_by_default": true,
+  "flag": "mod:miners_delight",
+  "name": "Miner's Delight",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Copper Pot Automation",
+      "text": "Bind the $(item)Copper Pot$() for recursive crafting and $(l:resonance_artifacts/order_terminal)Order Terminal$() recipes.$(br2)Requires heat underneath and supports parallel multi-pot orders."
+    },
+    {
+      "type": "patchouli:relations",
+      "title": "Related Entries",
+      "text": "See Order Terminal and parallel cooking:",
+      "entries": [
+        "rs_integration:resonance_artifacts/order_terminal",
+        "rs_integration:recursive_crafting/instant_batch"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "crockpot:crock_pot",
+  "sortnum": 49,
+  "read_by_default": true,
+  "flag": "mod:crockpot",
+  "name": "Crock Pot",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Automated Crock Pot Recipes",
+      "text": "Bind any tier of $(item)Crock Pot$() for recursive crafting and $(l:resonance_artifacts/order_terminal)Order Terminal$() dishes.$(br2)Selects qualifying stored ingredients automatically and runs multiple pots in parallel."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "See Order Terminal and Auto-Eat:$(li)$(l:resonance_artifacts/order_terminal)Food Order Terminal$()$(li)$(l:daily_utilities/auto_eat)Auto-Eat$()"
+    }
+  ]
+}

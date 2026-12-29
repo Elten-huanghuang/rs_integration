@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "immortalers_delight:enchantal_cooler",
+  "sortnum": 54,
+  "read_by_default": true,
+  "flag": "mod:immortalers_delight",
+  "name": "千古乐事",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "冰镇装置与温泉转化",
+      "text": "支持绑定$(item)附魔冰镇器$()自动制备冰饮甜品，并兼容千古温泉与怨泉流体转化配方。$(br2)将相应温泉桶或怨泉桶存入 $(l:resonance_artifacts/resonance_disk_rs)共振存储盘$() 即可直接参与合成。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "相关条目",
+      "text": "查看共振存储盘与点餐终端：$(li)$(l:resonance_artifacts/resonance_disk_rs)共振存储盘$()$(li)$(l:resonance_artifacts/order_terminal)点餐终端$()"
+    }
+  ]
+}

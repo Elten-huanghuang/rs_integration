@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:recursive_crafting",
+  "icon": "minecraft:ender_chest",
+  "sortnum": 6,
+  "read_by_default": true,
+  "flag": "rs_integration:binding",
+  "name": "Remote Workstations",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Open Workstations Remotely",
+      "text": "Blocks that do not participate in auto-crafting can still be bound and opened remotely from anywhere.$(br2)Pin them to your shortcut bar for instant access while exploring."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Supported Out of the Box",
+      "text": "$(li)Enchanting Table, $(item)Enchanting Infuser$(), and $(item)Tetra Workbench$().$(li)$(item)Apotheosis$() & $(item)Ancient Reforging$() tables.$(li)$(item)Crabber's Delight$(), $(item)Metal Barrels$(), $(item)PGP$(), $(item)EMX$(), plus custom mod IDs in config."
+    }
+  ]
+}

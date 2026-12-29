@@ -1,0 +1,6 @@
+{
+  "name": "自动合成与机器",
+  "description": "从 JEI 预览原料缺口、切换合成路线、多机并行加速，以及绑定家里各类机器、远程开启工作站、领地权限与自动补水。",
+  "icon": "minecraft:crafting_table",
+  "sortnum": 1
+}

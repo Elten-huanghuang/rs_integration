@@ -1,0 +1,30 @@
+{
+  "category": "rs_integration:recursive_crafting",
+  "icon": "minecraft:furnace",
+  "sortnum": 4,
+  "read_by_default": true,
+  "flag": "rs_integration:binding",
+  "name": "终端机器中心",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "嵌在存储终端里的机器面板",
+      "text": "「机器中心」直接集成于 RS 与 BD 存储终端内，与屏幕外侧的$(l:daily_utilities/storage_side_panel)仓储侧边栏$()及按 $(key)$(k:key.rsi.toggle_progress)$() 打开的$(l:getting_started/control_center)控制中心$()各司其职。$(br2)支持名称搜索、按$(item)产物就绪、工作中、空闲、收藏$()筛选，并带有收藏机器快捷栏。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "快捷存取与鼠标手势",
+      "text": "$(li)熔炉类支持快捷存取：空手$(key)左键$()取成品（无成品则开界面），$(key)Shift+左键$()进 RS；持物$(key)左键$()投料、$(key)Shift+左键$()添燃料。$(li)通用手势：$(key)右键$()开界面、$(key)Ctrl+左键$()解绑、拖标题栏移位，数字键 $(key)1–9$() 直开对应机器。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "超越维度 (BD) 终端页签",
+      "text": "在超越维度 0.8+ 新版终端的侧边页签栏中，原生集成了四枚快捷按钮式页签：$(br2)$(li)$(item)机器中心$()、$(item)共振背包$()、$(item)合成监控$()与$(item)自动进食$()，点击即可在当前存储界面上开关对应面板。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "相关条目",
+      "text": "配合机器绑定与控制中心使用：$(li)$(l:recursive_crafting/binding_basics)绑定与管理机器$()$(li)$(l:getting_started/control_center)控制中心与监控$()$(li)$(l:daily_utilities/auto_eat)自动进食$()"
+    }
+  ]
+}

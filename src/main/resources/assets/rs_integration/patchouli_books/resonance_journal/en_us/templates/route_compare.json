@@ -1,0 +1,84 @@
+{
+  "components": [
+    {
+      "type": "patchouli:header",
+      "text": "#header",
+      "x": -1,
+      "y": -1
+    },
+    {
+      "type": "patchouli:image",
+      "image": "rs_integration:textures/gui/patchouli/recipe_switch_bg.png",
+      "x": 0,
+      "y": 18,
+      "width": 116,
+      "height": 50,
+      "u": 0,
+      "v": 76,
+      "texture_width": 128,
+      "texture_height": 128
+    },
+    {
+      "type": "patchouli:item",
+      "item": "minecraft:raw_iron",
+      "x": 6,
+      "y": 23,
+      "framed": false
+    },
+    {
+      "type": "patchouli:item",
+      "item": "minecraft:blast_furnace",
+      "x": 33,
+      "y": 23,
+      "framed": false
+    },
+    {
+      "type": "patchouli:item",
+      "item": "minecraft:iron_ingot",
+      "x": 63,
+      "y": 23,
+      "framed": false
+    },
+    {
+      "type": "patchouli:text",
+      "text": "#route_a",
+      "x": 82,
+      "y": 27,
+      "max_width": 34
+    },
+    {
+      "type": "patchouli:item",
+      "item": "minecraft:iron_block",
+      "x": 6,
+      "y": 45,
+      "framed": false
+    },
+    {
+      "type": "patchouli:item",
+      "item": "minecraft:crafting_table",
+      "x": 33,
+      "y": 45,
+      "framed": false
+    },
+    {
+      "type": "patchouli:item",
+      "item": "minecraft:iron_ingot",
+      "x": 63,
+      "y": 45,
+      "framed": false
+    },
+    {
+      "type": "patchouli:text",
+      "text": "#route_b",
+      "x": 82,
+      "y": 49,
+      "max_width": 34
+    },
+    {
+      "type": "patchouli:text",
+      "text": "#text",
+      "x": 0,
+      "y": 74
+    }
+  ]
+}

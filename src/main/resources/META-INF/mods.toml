@@ -120,6 +120,13 @@ Minecraft 1.20.1 / Forge 47+; JEI is required on the client.
     side = "BOTH"
 
 [[dependencies.${mod_id}]]
+    modId = "patchouli"
+    mandatory = false
+    versionRange = "[1.20.1-84,)"
+    ordering = "AFTER"
+    side = "BOTH"
+
+[[dependencies.${mod_id}]]
     modId = "forbidden_arcanus"
     mandatory = false
     versionRange = "[0,)"

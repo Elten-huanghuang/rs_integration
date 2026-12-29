@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "minecraft:bricks",
+  "sortnum": 60,
+  "read_by_default": true,
+  "flag": "mod:brickfurnace",
+  "name": "Brick Furnace",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Brick Furnace Binding & Buffer",
+      "text": "Bind $(item)Brick Furnaces, Blast Furnaces, and Smokers$() into recursive crafting and the Terminal Machine Hub just like vanilla furnaces.$(br2)Supports $(item)enableBrickFurnaceInputBuffer$() in server config for smoother throughput."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "See Machine Hub and batch crafting:$(li)$(l:recursive_crafting/machine_hub)Terminal Machine Hub$()$(li)$(l:recursive_crafting/instant_batch)Batch & Parallel$()"
+    }
+  ]
+}

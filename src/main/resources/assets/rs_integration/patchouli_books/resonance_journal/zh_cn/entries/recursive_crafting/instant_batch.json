@@ -1,0 +1,33 @@
+{
+  "category": "rs_integration:recursive_crafting",
+  "icon": "minecraft:blast_furnace",
+  "sortnum": 3,
+  "read_by_default": true,
+  "name": "批量合成与多机并发",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "即时批量完成",
+      "text": "工作台、切石机与锻造台等无需等待加工时间的配方，在大批量下单时会按批即时完成，无需逐件等待。$(br2)拔刀剑台、神化工作站、铁魔法卷轴台、无尽工作台与灵灾符文工作台等同样支持快速批量处理。"
+    },
+    {
+      "type": "rs_integration:diagram_bind_flow",
+      "header": "图解：多台同类机器并发",
+      "hub_item": "minecraft:crafting_table",
+      "m1": "minecraft:blast_furnace",
+      "m2": "minecraft:blast_furnace",
+      "m3": "minecraft:blast_furnace",
+      "text": "绑定多台相同的耗时机器（如多座铁熔炉或厨锅）时，大额订单会自动拆分并发执行，进度可在控制中心查看。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "机器输入预载与输入缓存",
+      "text": "数十种耗时机器在服务端 $(item)server.toml$() 提供 $(item)enable*InputBuffer$() 开关。$(br2)启用后会在加工当前批次时提前向空槽预载下一批原料，减少每轮完工后的停顿空档。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "相关条目",
+      "text": "查看机器绑定与运行监控：$(li)$(l:recursive_crafting/binding_basics)绑定与管理机器$()$(li)$(l:getting_started/control_center)控制中心与监控$()"
+    }
+  ]
+}

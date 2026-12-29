@@ -1,0 +1,43 @@
+{
+  "category": "rs_integration:getting_started",
+  "icon": "minecraft:lever",
+  "sortnum": 2,
+  "read_by_default": true,
+  "priority": true,
+  "name": "Keys & Gestures",
+  "pages": [
+    {
+      "type": "rs_integration:keybinds",
+      "group": "core",
+      "title": "Core & Binding Keys",
+      "intro": "Live keys synced with your Controls menu:"
+    },
+    {
+      "type": "rs_integration:keybinds",
+      "group": "terminal",
+      "title": "Grid & Chest Keys",
+      "intro": "For chests, terminals, and the sidebar:"
+    },
+    {
+      "type": "rs_integration:keybinds",
+      "group": "jei",
+      "title": "JEI & Curios Keys",
+      "intro": "Shortcuts inside JEI / EMI:"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Preview & Center Gestures",
+      "text": "$(li)Preview: $(key)LMB$() swap recipe, $(key)RMB$() bookmark missing, $(key)MMB$() JEI.$(li)Canvas: scroll zooms, drag pans, $(key)Ctrl+0$() resets view.$(li)Center: $(key)1 / 2 / 3$() tabs, $(key)/$() search."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Box-Select & World Pick",
+      "text": "$(li)Drag LMB box in JEI, then $(key)A$() bookmark, $(key)H$() hide, $(key)Esc$() clear.$(li)Sidebar: hover + $(key)U$() uses / $(key)R$() recipes.$(li)Empty-hand $(key)middle-click$() a block in world to pull a stack."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Workstations & Relics",
+      "text": "$(li)Villager / Enchant / Reforge: $(key)Space$() restocks from storage.$(li)Alex Transmutation / Relics: hold $(key)Space$() to auto-roll.$(li)Anvil memory slot clicks to restock; Tetra $(key)Ctrl$() previews."
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "summoningrituals:altar",
+  "sortnum": 18,
+  "read_by_default": true,
+  "flag": "&mod:summoningrituals,mod:srfix",
+  "name": "召唤仪式",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "远程自动摆放祭品",
+      "text": "安装 $(item)Better Summoning Rituals (srfix)$() 后，绑定召唤祭坛即可通过 JEI 一键向祭坛摆放所需祭品与催化剂。$(br2)$(warn)为保障战斗安全，最终启动召唤与拾取战利品仍由玩家手动完成。$()"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "相关条目",
+      "text": "查看机器绑定与常见问题：$(li)$(l:recursive_crafting/binding_basics)绑定与管理机器$()$(li)$(l:getting_started/troubleshooting_faq)常见问题排查$()"
+    }
+  ]
+}

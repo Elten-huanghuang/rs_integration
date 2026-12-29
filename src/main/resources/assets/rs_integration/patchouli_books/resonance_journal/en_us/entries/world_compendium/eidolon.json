@@ -1,0 +1,24 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "eidolon:crucible",
+  "sortnum": 9,
+  "read_by_default": true,
+  "flag": "mod:eidolon",
+  "name": "Eidolon",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Worktable, Crucible & Brazier",
+      "text": "Automates $(item)Eidolon Worktable$(), $(item)Crucible$(), and $(item)Ritual Brazier$() step-by-step inputs.$(br2)Crucibles support auto-water (ensure a heat source sits underneath) and parallel runs."
+    },
+    {
+      "type": "patchouli:relations",
+      "title": "Related Entries",
+      "text": "Check auto-water and multi-machine batching:",
+      "entries": [
+        "rs_integration:recursive_crafting/claims_and_water",
+        "rs_integration:recursive_crafting/instant_batch"
+      ]
+    }
+  ]
+}

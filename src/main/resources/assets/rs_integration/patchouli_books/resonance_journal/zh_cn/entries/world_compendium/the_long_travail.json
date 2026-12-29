@@ -1,0 +1,24 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "minecraft:poppy",
+  "sortnum": 57,
+  "read_by_default": true,
+  "flag": "mod:the_long_travail",
+  "name": "苦旅 · 春之冠",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "春之冠花朵变体兼容",
+      "text": "兼容$(item)苦旅（The Long Travail）$()在 JEI 中合并展示的春之冠花朵配方，可按不同原版花朵准确识别对应的真实配方 ID。$(br2)在合成预览中切换不同花朵的候选配方时，目标产物的花冠变体数据会同步更新，不会沿用上一朵花的旧产物。"
+    },
+    {
+      "type": "patchouli:relations",
+      "title": "相关条目",
+      "text": "查看配方切换与多成品选择器：",
+      "entries": [
+        "rs_integration:recursive_crafting/recursive_overview",
+        "rs_integration:recursive_crafting/recipe_target_picker"
+      ]
+    }
+  ]
+}

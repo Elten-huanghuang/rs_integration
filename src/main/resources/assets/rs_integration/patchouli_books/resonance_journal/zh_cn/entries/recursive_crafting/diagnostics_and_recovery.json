@@ -1,0 +1,29 @@
+{
+  "category": "rs_integration:recursive_crafting",
+  "icon": "minecraft:compass",
+  "sortnum": 8,
+  "read_by_default": true,
+  "name": "退料保障与常用命令",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "取消与断线退料机制",
+      "text": "合成过程中途取消、目标机器被破坏或玩家意外断线时，所有尚未消耗的物品与液体均会安全退回原存储或物品栏。$(br2)若当时物品栏已满或已离线，退款将持久化保存并于下次登录时自动发放。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "玩家常用命令与诊断包",
+      "text": "失败点聊天栏 $(item)[查看详情]$() 查原因：$(br2)$(li)$(item)/rsi_plan cancel$()：取消后台规划（运行任务请在监控页取消）。$(li)$(item)/rsi_item_refund$() / $(item)/rsi_fluid_refund$()：补领退款（流体退款物可右键存回网络）。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "管理员诊断与归墟盘维护",
+      "text": "$(li)$(item)/rsi_debug$()：排错诊断；$(item)/rsi_storage_test$()：测试存储接口读写。$(li)$(item)/rsi_unified_disk status | list | recover$()：查看、列出与找回归墟盘。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "相关条目",
+      "text": "查看控制中心监控与常见问题：$(li)$(l:getting_started/control_center)控制中心与监控$()$(li)$(l:getting_started/troubleshooting_faq)常见问题排查$()$(li)$(l:resonance_artifacts/unified_storage_disk)万界归墟盘$()"
+    }
+  ]
+}

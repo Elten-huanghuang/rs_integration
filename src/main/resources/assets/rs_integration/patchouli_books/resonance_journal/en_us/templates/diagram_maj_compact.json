@@ -1,0 +1,42 @@
+{
+  "components": [
+    {
+      "type": "patchouli:header",
+      "text": "#header",
+      "x": -1,
+      "y": -1
+    },
+    {
+      "type": "patchouli:image",
+      "image": "rs_integration:textures/gui/patchouli/diagram_maj_compact.png",
+      "x": 0,
+      "y": 18,
+      "width": 116,
+      "height": 70,
+      "u": 0,
+      "v": 0,
+      "texture_width": 128,
+      "texture_height": 76
+    },
+    {
+      "type": "patchouli:item",
+      "item": "#upgrade_item",
+      "x": 89,
+      "y": 27,
+      "framed": false
+    },
+    {
+      "type": "patchouli:text",
+      "text": "#upgrade_tag",
+      "x": 73,
+      "y": 47,
+      "max_width": 44
+    },
+    {
+      "type": "patchouli:text",
+      "text": "#text",
+      "x": 0,
+      "y": 92
+    }
+  ]
+}

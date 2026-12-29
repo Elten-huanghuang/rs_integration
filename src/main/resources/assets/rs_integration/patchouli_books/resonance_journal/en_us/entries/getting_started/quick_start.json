@@ -1,0 +1,50 @@
+{
+  "category": "rs_integration:getting_started",
+  "icon": "minecraft:crafting_table",
+  "sortnum": 0,
+  "read_by_default": true,
+  "priority": true,
+  "name": "Quick Start",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Craft & Open This Journal",
+      "text": "Craft The Resonance Journal from a book, redstone, and iron ingot, or click the book icon in the top-right corner of the $(l:getting_started/control_center)Control Center$() ($(key)$(k:key.rsi.toggle_progress)$())."
+    },
+    {
+      "type": "patchouli:crafting",
+      "recipe": "rs_integration:resonance_journal",
+      "text": "Workbench recipe for The Resonance Journal."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Start From Your Inventory",
+      "text": "Even before building an RS or Beyond Dimensions network, you can run recursive crafting straight from your inventory.$(br2)Open any recipe in JEI or EMI, click $(item)RSI Craft$(), review shortages, and begin."
+    },
+    {
+      "type": "rs_integration:diagram_bind_flow",
+      "header": "Link Workshop Machines",
+      "hub_item": "minecraft:ender_eye",
+      "m1": "minecraft:blast_furnace",
+      "m2": "minecraft:brewing_stand",
+      "m3": "minecraft:campfire",
+      "text": "Hold a terminal + $(key)$(k:key.rsi.bind_machine)$() to bind one block, or press $(key)$(k:key.rsi.bind_nearby)$() to scan nearby."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Three Distinct Interfaces",
+      "text": "$(li)$(l:getting_started/control_center)Control Center$() ($(key)$(k:key.rsi.toggle_progress)$()): plans, monitor & bindings.$(li)$(l:recursive_crafting/machine_hub)Machine Hub$(): built into RS / BD grids.$(li)$(l:daily_utilities/storage_side_panel)Storage Sidebar$(): pop-out warehouse overlay."
+    },
+    {
+      "type": "patchouli:relations",
+      "title": "Quick Navigation",
+      "text": "Jump directly to:",
+      "entries": [
+        "rs_integration:getting_started/control_center",
+        "rs_integration:getting_started/live_keybinds",
+        "rs_integration:getting_started/troubleshooting_faq",
+        "rs_integration:recursive_crafting/recursive_overview"
+      ]
+    }
+  ]
+}

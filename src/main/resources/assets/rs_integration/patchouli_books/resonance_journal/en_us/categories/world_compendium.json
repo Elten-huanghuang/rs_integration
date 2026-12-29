@@ -1,0 +1,6 @@
+{
+  "name": "Mod Integrations",
+  "description": "Only shows supported mods installed in your current modpack, with one dedicated entry and native icon per mod.",
+  "icon": "minecraft:enchanted_book",
+  "sortnum": 4
+}

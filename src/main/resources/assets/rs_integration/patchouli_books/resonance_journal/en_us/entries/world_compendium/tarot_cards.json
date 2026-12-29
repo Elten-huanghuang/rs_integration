@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "tarotcards:tarot_deck",
+  "sortnum": 22,
+  "read_by_default": true,
+  "flag": "mod:tarotcards",
+  "name": "Tarot Cards",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Tarot Deck Resonance",
+      "text": "Activated single Tarot Cards and full $(item)Tarot Decks$() stay active while stored inside a $(l:resonance_artifacts/resonance_disk_rs)Resonance Disk$() or $(l:resonance_artifacts/resonance_generator_bd)Generator$()."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "See Resonance Disk and Generator:$(li)$(l:resonance_artifacts/resonance_disk_rs)Resonance Disk$()$(li)$(l:resonance_artifacts/resonance_generator_bd)Resonance Generator$()"
+    }
+  ]
+}

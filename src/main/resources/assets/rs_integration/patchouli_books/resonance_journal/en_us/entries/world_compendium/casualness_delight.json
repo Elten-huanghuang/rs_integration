@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "casualness_delight:deep_frying_pan",
+  "sortnum": 53,
+  "read_by_default": true,
+  "flag": "mod:casualness_delight",
+  "name": "Casualness Delight",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Deep Frying Pan Automation",
+      "text": "Bind the $(item)Deep Frying Pan$() to automate fried recipes through the $(l:resonance_artifacts/order_terminal)Order Terminal$().$(br2)Keep a heat source beneath the pan while crafting."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "See Order Terminal and Auto-Eat:$(li)$(l:resonance_artifacts/order_terminal)Food Order Terminal$()$(li)$(l:daily_utilities/auto_eat)Auto-Eat$()"
+    }
+  ]
+}

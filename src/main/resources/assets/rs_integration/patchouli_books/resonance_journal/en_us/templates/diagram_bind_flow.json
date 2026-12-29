@@ -1,0 +1,56 @@
+{
+  "components": [
+    {
+      "type": "patchouli:header",
+      "text": "#header",
+      "x": -1,
+      "y": -1
+    },
+    {
+      "type": "patchouli:image",
+      "image": "rs_integration:textures/gui/patchouli/diagram_bind_flow.png",
+      "x": 0,
+      "y": 18,
+      "width": 116,
+      "height": 70,
+      "u": 0,
+      "v": 0,
+      "texture_width": 128,
+      "texture_height": 76
+    },
+    {
+      "type": "patchouli:item",
+      "item": "#hub_item",
+      "x": 50,
+      "y": 24,
+      "framed": false
+    },
+    {
+      "type": "patchouli:item",
+      "item": "#m1",
+      "x": 14,
+      "y": 58,
+      "framed": false
+    },
+    {
+      "type": "patchouli:item",
+      "item": "#m2",
+      "x": 50,
+      "y": 58,
+      "framed": false
+    },
+    {
+      "type": "patchouli:item",
+      "item": "#m3",
+      "x": 86,
+      "y": 58,
+      "framed": false
+    },
+    {
+      "type": "patchouli:text",
+      "text": "#text",
+      "x": 0,
+      "y": 92
+    }
+  ]
+}

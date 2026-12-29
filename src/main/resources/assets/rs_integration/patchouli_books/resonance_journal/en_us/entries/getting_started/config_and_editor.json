@@ -1,0 +1,35 @@
+{
+  "category": "rs_integration:getting_started",
+  "icon": "minecraft:book",
+  "sortnum": 5,
+  "read_by_default": true,
+  "name": "Config & Updates",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "In-Game Config Editor",
+      "text": "Click the $(item)RSI config button$() in JEI to edit live across $(item)Client, Common, Server, and Storage$() tabs, with a shortcut to themes.$(br2)$(li)Press $(key)/$() to search, $(key)Esc$() to clear, $(key)Ctrl+S$() to save; supports 'Modified Only' and reset-to-default."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Config File Locations",
+      "text": "Files live under $(item)config/rs_integration/$():$(br2)$(li)$(item)common$() for feature toggles, $(item)storage$() for disks and grids.$(li)$(item)client / plan_ui$() for visuals; per-world settings live in your save's $(item)serverconfig$()."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Modrinth Update Check",
+      "text": "On startup, the client asynchronously checks Modrinth for newer Forge releases and notifies you once in chat with a clickable link.$(br2)Never auto-downloads; toggle via client config $(item)updates.enabled$().",
+      "flag": "rs_integration:update_check"
+    },
+    {
+      "type": "patchouli:relations",
+      "title": "Related Entries",
+      "text": "See Quick Start and Common Fixes:",
+      "entries": [
+        "rs_integration:getting_started/quick_start",
+        "rs_integration:getting_started/troubleshooting_faq"
+      ],
+      "flag": "rs_integration:update_check"
+    }
+  ]
+}

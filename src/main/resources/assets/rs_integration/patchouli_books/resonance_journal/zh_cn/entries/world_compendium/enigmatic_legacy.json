@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "enigmaticlegacy:the_acknowledgment",
+  "sortnum": 21,
+  "read_by_default": true,
+  "flag": "mod:enigmaticlegacy",
+  "name": "神秘遗物",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "遗物与扩展饰品共振",
+      "text": "$(li)$(item)人造花$()可放入 $(l:resonance_artifacts/resonance_disk_rs)共振存储盘$() 持续提供减益免疫。$(li)随身佩戴$(item)贪婪指环$()时，盘内宝石同样计入增伤；佩戴$(item)复苏之叶$()并启用玩偶飞行时自动避让下沉冲突。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "相关条目",
+      "text": "查看共振存储盘与 BD 发生器：$(li)$(l:resonance_artifacts/resonance_disk_rs)共振存储盘$()$(li)$(l:resonance_artifacts/resonance_generator_bd)共振网络发生器$()"
+    }
+  ]
+}

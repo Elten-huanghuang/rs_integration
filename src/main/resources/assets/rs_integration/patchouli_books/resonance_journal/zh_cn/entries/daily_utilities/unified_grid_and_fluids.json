@@ -1,0 +1,21 @@
+{
+  "category": "rs_integration:daily_utilities",
+  "icon": "minecraft:bucket",
+  "sortnum": 0,
+  "read_by_default": true,
+  "priority": true,
+  "flag": "rs_integration:has_storage_mod",
+  "name": "混合终端与装液",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "物品、流体与能量同屏浏览",
+      "text": "混合终端将物品、流体以及归墟盘中的魔力、魔源与灵魂汇总至同一列表，无需在多个网格界面间来回切换。$(br2)RS 终端左侧提供$(item)全部 / 仅物品 / 仅流体与魔法$()过滤键；手持流体或魔力/魔源/灵魂容器$(key)左键$()充装、$(key)右键$()存入。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "容器灌装与倒液配方",
+      "text": "JEI 中新增了独立的灌装与倒液配方页，支持常规收藏与配方传送。$(br2)当自动合成需要水桶、熔岩桶或水瓶时，系统会自动从网络抽取流体灌装，并在消耗后归还空容器。"
+    }
+  ]
+}

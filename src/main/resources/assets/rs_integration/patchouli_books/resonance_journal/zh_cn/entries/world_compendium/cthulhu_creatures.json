@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "cthulhu_creatures:flesh_altar",
+  "sortnum": 19,
+  "read_by_default": true,
+  "flag": "mod:cthulhu_creatures",
+  "name": "克苏鲁生物",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "血肉祭坛批量自动化",
+      "text": "支持绑定$(item)血肉祭坛$()接入递归合成系统，自动投入素材并收集转化产物。$(br2)绑定多座血肉祭坛时可并行执行大额合成订单。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "相关条目",
+      "text": "查看多机并行与机器绑定：$(li)$(l:recursive_crafting/instant_batch)批量合成与多机并发$()$(li)$(l:recursive_crafting/binding_basics)绑定与管理机器$()"
+    }
+  ]
+}

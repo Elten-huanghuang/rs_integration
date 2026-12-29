@@ -1,0 +1,24 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "farmersrespite:kettle",
+  "sortnum": 46,
+  "read_by_default": true,
+  "flag": "mod:farmersrespite",
+  "name": "农夫休憩",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "茶壶冲泡与自动补水",
+      "text": "绑定$(item)茶壶$()后即可自动冲泡各类茶饮与咖啡，并接入 $(l:resonance_artifacts/order_terminal)点餐终端$()。$(br2)茶壶下方需具备热源，且支持由仓库自动补充清水与玻璃瓶容器。"
+    },
+    {
+      "type": "patchouli:relations",
+      "title": "相关条目",
+      "text": "查看补水说明与点餐终端：",
+      "entries": [
+        "rs_integration:recursive_crafting/claims_and_water",
+        "rs_integration:resonance_artifacts/order_terminal"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "category": "rs_integration:daily_utilities",
+  "icon": "minecraft:anvil",
+  "sortnum": 8,
+  "read_by_default": true,
+  "name": "Anvil & Enchanting",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Enchant & Reforge Restock",
+      "text": "Press $(key)Space$() inside Enchanting, Apotheosis, or Ancient Reforging tables to refill lapis or sigils from storage.$(br2)Missing materials auto-bookmark in JEI."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Anvil Memory & Swap",
+      "text": "The right-side memory slot recalls your last material: $(key)LMB$() restocks, $(key)RMB$() locks it, and a swap button flips both slots.$(br2)Carry an $(l:resonance_artifacts/resonant_experience_wand)Experience Wand$() to avoid high-level XP tax."
+    }
+  ]
+}

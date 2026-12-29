@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "until_eternity:end_crafting_table",
+  "sortnum": 31,
+  "read_by_default": true,
+  "flag": "mod:until_eternity",
+  "name": "Until Eternity",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "5×5 终末合成台",
+      "text": "支持绑定 $(item)5×5 终末合成台$() 接入自动递归流程，免去手动摆放大尺寸配方的繁琐步骤。$(br2)支持成批快速结算。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "共振盘遗物被动兼容",
+      "text": "「我吃饱了！」与「活力紫水晶」等核心遗物放入 $(l:resonance_artifacts/resonance_disk_rs)共振存储盘$() 后，仍可正常维持饱食度与赐福效果，不占用背包格子。"
+    }
+  ]
+}

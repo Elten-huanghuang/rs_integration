@@ -1,0 +1,34 @@
+{
+  "category": "rs_integration:resonance_artifacts",
+  "icon": "rs_integration:infinity_water_disk",
+  "sortnum": 1,
+  "read_by_default": true,
+  "flag": "mod:refinedstorage",
+  "extra_recipe_mappings": {
+    "rs_integration:infinity_water_disk": 1
+  },
+  "name": "Infinity Water Disk",
+  "pages": [
+    {
+      "type": "patchouli:spotlight",
+      "item": "rs_integration:infinity_water_disk",
+      "title": "Infinity Water Disk",
+      "text": "Install in an online RS Drive to provide an endless supply of water across the network.$(br2)Supplies $(l:daily_utilities/unified_grid_and_fluids)container filling$() and $(l:recursive_crafting/claims_and_water)machine auto-water$()."
+    },
+    {
+      "type": "patchouli:crafting",
+      "recipe": "rs_integration:infinity_water_disk",
+      "text": "Crafting recipe."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Lore · The Land Angler (I)",
+      "text": "$(o)\"Let there be water,\" said God. One block wet the sky island.$(br2)He cast his line—one block wasn't enough. \"Then water in every block.\"$(br2)Seven days in, he learned you can't catch sculk fish up there.$()"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Lore · The Land Angler (II)",
+      "text": "$(o)\"Then the water comes with me.\" And so the Infinity Water Cell was born.$(br2)Others found water first. He sat down, then made some. They called him the Land Angler.$()"
+    }
+  ]
+}

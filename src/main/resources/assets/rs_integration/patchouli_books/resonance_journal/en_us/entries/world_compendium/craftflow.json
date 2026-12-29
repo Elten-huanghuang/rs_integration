@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "minecraft:redstone",
+  "sortnum": 65,
+  "read_by_default": true,
+  "flag": "mod:craftflow",
+  "name": "CraftFlow Compatibility",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Clean Coexistence With CraftFlow",
+      "text": "When $(item)CraftFlow$() is also installed, RS Integration automatically disables overlapping CraftFlow JEI/EMI buttons and terminal auto-eat controls.$(br2)Prevents duplicate overlays and conflicting clicks with zero manual config needed."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "See JEI / EMI Tools and Auto-Eat:$(li)$(l:daily_utilities/jei_and_emi_tools)JEI & EMI Tools$()$(li)$(l:daily_utilities/auto_eat)Auto-Eat$()"
+    }
+  ]
+}

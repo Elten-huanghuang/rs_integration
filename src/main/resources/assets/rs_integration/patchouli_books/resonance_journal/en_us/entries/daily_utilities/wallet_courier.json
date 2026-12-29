@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:daily_utilities",
+  "icon": "lightmanscurrency:wallet_gold",
+  "sortnum": 12,
+  "read_by_default": true,
+  "flag": "mod:lightmanscurrency",
+  "name": "Wallet Auto-Sync",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Two-Way Wallet Sync",
+      "text": "With $(item)Lightman's Currency$(), your wallet and storage sync automatically in the background.$(br2)Emeralds move back to storage while stored coins flow straight into your wallet."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Up-Conversion & Sorting",
+      "text": "When wallet slots fill up, small coins automatically convert upward and sort cleanly by value.$(br2)Sync interval, batch cap, and emerald push-back are all configurable."
+    }
+  ]
+}

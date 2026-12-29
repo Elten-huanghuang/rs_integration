@@ -1,0 +1,43 @@
+{
+  "category": "rs_integration:getting_started",
+  "icon": "minecraft:lever",
+  "sortnum": 2,
+  "read_by_default": true,
+  "priority": true,
+  "name": "按键与快捷手势",
+  "pages": [
+    {
+      "type": "rs_integration:keybinds",
+      "group": "core",
+      "title": "核心与绑定按键",
+      "intro": "以下按键均随游戏内键位设置实时同步："
+    },
+    {
+      "type": "rs_integration:keybinds",
+      "group": "terminal",
+      "title": "终端与存箱按键",
+      "intro": "用于箱子转移、终端操作与侧边栏："
+    },
+    {
+      "type": "rs_integration:keybinds",
+      "group": "jei",
+      "title": "JEI 与饰品按键",
+      "intro": "用于 JEI / EMI 界面的快捷操作："
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "合成树与面板手势",
+      "text": "$(li)合成预览：$(key)左键$()节点切换配方，$(key)右键$()缺料加入书签，$(key)中键$()在 JEI 中查看。$(li)画布操作：滚轮缩放，拖动空白处平移，$(key)Ctrl+0$() 重置视图。$(li)控制中心：按 $(key)1 / 2 / 3$() 切换标签页，按 $(key)/$() 搜索。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "JEI 框选与隔空取块",
+      "text": "$(li)在 JEI 列表中按住左键拖出选框后，按 $(key)A$() 批量收藏、$(key)H$() 批量隐藏、$(key)Esc$() 取消。$(li)侧边栏悬停物品按 $(key)U$() 查看用途、$(key)R$() 查看配方。$(li)空手对世界方块按$(key)中键$()，直接从仓库提取一组。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "工作站与遗物空格键",
+      "text": "$(li)村民、附魔台与重铸台：按 $(key)空格$() 自动从仓库补充材料或符石。$(li)Alex 嬗变台与 Relics 遗物界面：按住 $(key)空格$() 连续重掷。$(li)铁砧右侧点击记忆槽补料；Tetra 按 $(key)Ctrl$() 悬停预览成品。"
+    }
+  ]
+}

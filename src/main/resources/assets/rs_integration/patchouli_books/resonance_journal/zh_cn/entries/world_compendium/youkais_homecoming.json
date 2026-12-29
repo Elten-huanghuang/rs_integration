@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "youkaishomecoming:kettle",
+  "sortnum": 47,
+  "read_by_default": true,
+  "flag": "mod:youkaishomecoming",
+  "name": "妖怪归家",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "全套和风厨具支持",
+      "text": "支持绑定$(item)茶壶、摩卡壶、蒸笼、发酵罐、厨锅与料理砧板$()，并与幻想乡乐事及点餐终端无缝联动。$(br2)$(warn)使用前请留意结构要求$()：蒸笼顶部须盖好蒸笼盖，发酵罐须处于合盖状态，需热源设备下方应放置火源。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "相关条目",
+      "text": "搭配点餐终端与自动进食：$(li)$(l:resonance_artifacts/order_terminal)点餐终端$()$(li)$(l:daily_utilities/auto_eat)自动进食$()"
+    }
+  ]
+}

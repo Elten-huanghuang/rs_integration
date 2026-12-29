@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "minecraft:cauldron",
+  "sortnum": 33,
+  "read_by_default": true,
+  "flag": "mod:lychee",
+  "name": "Lychee 交互",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "浸泡与方块交互自动化",
+      "text": "兼容 Lychee 的$(item)流体浸泡$()配方，只需在仓库或共振盘中备齐对应流体桶即可自动计算并完成转化。$(br2)方块交互类配方可对接 $(item)Rustic Engineer 液压机$() 等受支持设备自动执行。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "相关条目",
+      "text": "查看共振存储盘与混合终端装液：$(li)$(l:resonance_artifacts/resonance_disk_rs)共振存储盘$()$(li)$(l:daily_utilities/unified_grid_and_fluids)混合终端与装液$()"
+    }
+  ]
+}

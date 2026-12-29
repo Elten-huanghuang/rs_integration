@@ -1,0 +1,23 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "sophisticatedstorage:basic_to_iron_tier_upgrade",
+  "sortnum": 38,
+  "read_by_default": true,
+  "flag": "mod:sophisticatedstorage",
+  "name": "Sophisticated Storage",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Storage Upgrade Crafting",
+      "text": "Integrates $(item)Sophisticated Storage$() tier and container upgrade recipes into recursive crafting.$(br2)Automatically resolves intermediate wood, iron, and gold upgrade steps."
+    },
+    {
+      "type": "patchouli:relations",
+      "title": "Related Entries",
+      "text": "See recursive crafting overview:",
+      "entries": [
+        "rs_integration:recursive_crafting/recursive_overview"
+      ]
+    }
+  ]
+}

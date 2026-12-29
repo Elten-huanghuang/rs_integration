@@ -1,0 +1,48 @@
+{
+  "category": "rs_integration:resonance_artifacts",
+  "icon": "rs_integration:resonance_storage_disk",
+  "sortnum": 3,
+  "read_by_default": true,
+  "flag": "mod:refinedstorage",
+  "extra_recipe_mappings": {
+    "rs_integration:resonance_storage_disk": 1
+  },
+  "name": "Resonance Disk",
+  "pages": [
+    {
+      "type": "patchouli:spotlight",
+      "item": "rs_integration:resonance_storage_disk",
+      "title": "Resonance Storage Disk",
+      "text": "Provides a $(item)36-slot Resonance Backpack$() where charms, relics, and ammo remain active without taking bag slots.$(br2)$(warn)Only one disk can operate per RS network.$()"
+    },
+    {
+      "type": "patchouli:crafting",
+      "recipe": "rs_integration:resonance_storage_disk",
+      "text": "Insert into an RS Drive, then open the 36-slot backpack from your terminal."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Charms, Relics & TaCZ Ammo",
+      "text": "$(li)$(item)Charms$(): Potion charms, Infernal Tear, Quartz Flower, Spectral Eye, Totem of Blessing, Nine Swords, Terra Curio, infinite potions.$(li)$(item)TaCZ Ammo$(): Loose bullets reload straight from disk and count in your gun HUD."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Golden Book, Flower & Tarot",
+      "text": "$(li)$(item)Goety Legacy$(): Golden Book and stored books remain active inside the disk.$(li)$(item)Enigmatic Addons$(): Artificial Flower, Avarice Ring, and Revival Leaf work from disk.$(li)$(item)Tarot Cards$(): Activated cards and Tarot Decks stay active passively."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Maid, Endgame & Buckets",
+      "text": "$(li)Supports $(l:world_compendium/touhou_little_maid)TLM Personality$() items & discs plus $(l:world_compendium/until_eternity)Until Eternity$() passives.$(li)Powder Snow, Source, Venom, and Hot Spring buckets feed crafts; Cutting Boards borrow knives."
+    },
+    {
+      "type": "rs_integration:diagram_void_favor",
+      "header": "Diagram: Unlock Void Favor",
+      "disk_item": "rs_integration:resonance_storage_disk",
+      "left_tag": "Disk",
+      "mid_tag": "Well",
+      "right_tag": "Favor",
+      "text": "Toss into a $(l:world_compendium/malum)Weeping Well$() (or jump in linked) to unlock automated void crafts."
+    }
+  ]
+}

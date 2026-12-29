@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:daily_utilities",
+  "icon": "refinedstorage:grid",
+  "sortnum": 2,
+  "read_by_default": true,
+  "flag": "mod:refinedstorage",
+  "name": "Storage Sidebar",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Pop-Out Storage Sidebar",
+      "text": "Press $(key)$(k:key.rsi.side_panel)$() to toggle the storage sidebar ($(warn)disabled by default in config$()).$(br2)Browse storage, move items, or open pinned remote machines without closing your current chest or bench."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Hover Recipes & Shortcuts",
+      "text": "Hover any item in the sidebar and press $(key)U$() for uses or $(key)R$() for recipes directly in JEI / EMI.$(br2)Pin machines under $(l:recursive_crafting/binding_basics)Bind & Manage Machines$() to reach them from the sidebar."
+    }
+  ]
+}

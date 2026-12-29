@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "botania:mana_pool",
+  "sortnum": 2,
+  "read_by_default": true,
+  "flag": "mod:botania",
+  "name": "植物魔法",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "核心设备全面自动化",
+      "text": "魔力池（含炼金与召唤催化器）、花瓣药剂台（支持自动补水）、白雏菊、精灵传送门、植物酿造台与泰拉凝聚板均可绑定并接入递归合成。$(br2)$(item)符文祭坛$()在投料完成后会自动触发森林法杖，无需玩家驻守操作。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "附属兼容与仓储供魔",
+      "text": "额外兼容$(item)改进魔力池$()系列的各类魔力池以及$(item)神话植物学$()的精灵凝聚板。$(br2)推荐建造 $(l:resonance_artifacts/resonant_mana_pool)共振魔力池$() 并接入 $(l:resonance_artifacts/unified_storage_disk)万界归墟盘$()，即可在合成预览中查看魔力总消耗并直接由仓库供魔。"
+    }
+  ]
+}

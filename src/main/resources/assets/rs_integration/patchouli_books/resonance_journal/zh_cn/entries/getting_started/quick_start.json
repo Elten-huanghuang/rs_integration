@@ -1,0 +1,50 @@
+{
+  "category": "rs_integration:getting_started",
+  "icon": "minecraft:crafting_table",
+  "sortnum": 0,
+  "read_by_default": true,
+  "priority": true,
+  "name": "三步快速上手",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "获取与翻阅本手札",
+      "text": "在工作台用书、红石与铁锭即可合成《共振手札》；未带在身上时，也可在按 $(key)$(k:key.rsi.toggle_progress)$() 打开的$(l:getting_started/control_center)控制中心$()右上角随时点击翻阅。$(br2)右侧展示手札合成配方。"
+    },
+    {
+      "type": "patchouli:crafting",
+      "recipe": "rs_integration:resonance_journal",
+      "text": "使用书、红石与铁锭在工作台合成《共振手札》。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "从背包开始自动合成",
+      "text": "尚未搭建精致存储（RS）或超越维度（BD）网络时，也可以仅凭随身物品栏发起自动合成。$(br2)在 JEI 或 EMI 中打开目标配方，点击 $(item)RSI 合成按钮$() 即可预览原料缺口并开始制作。"
+    },
+    {
+      "type": "rs_integration:diagram_bind_flow",
+      "header": "将工坊机器接入网络",
+      "hub_item": "minecraft:ender_eye",
+      "m1": "minecraft:blast_furnace",
+      "m2": "minecraft:brewing_stand",
+      "m3": "minecraft:campfire",
+      "text": "手持终端对准机器按 $(key)$(k:key.rsi.bind_machine)$() 逐一绑定，或按 $(key)$(k:key.rsi.bind_nearby)$() 批量绑定周围设备。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "区分三套常用界面",
+      "text": "$(li)$(l:getting_started/control_center)控制中心$()：按 $(key)$(k:key.rsi.toggle_progress)$() 查看计划、监控与绑定列表。$(li)$(l:recursive_crafting/machine_hub)终端机器中心$()：嵌在 RS / BD 终端内，直接存取机器。$(li)$(l:daily_utilities/storage_side_panel)仓储侧边栏$()：按快捷键浮于屏幕一侧存取仓库。"
+    },
+    {
+      "type": "patchouli:relations",
+      "title": "常用目录入口",
+      "text": "按需跳转至以下章节：",
+      "entries": [
+        "rs_integration:getting_started/control_center",
+        "rs_integration:getting_started/live_keybinds",
+        "rs_integration:getting_started/troubleshooting_faq",
+        "rs_integration:recursive_crafting/recursive_overview"
+      ]
+    }
+  ]
+}

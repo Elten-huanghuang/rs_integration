@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "twilightdelight:fiery_cooking_pot",
+  "sortnum": 50,
+  "read_by_default": true,
+  "flag": "mod:twilightdelight",
+  "name": "Twilight Delight",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Self-Heating Fiery Pot",
+      "text": "Bind the $(item)Fiery Cooking Pot$() for automated Twilight Delight and Farmer's Delight meals.$(br2)Self-heats without needing a campfire or stove underneath."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "See Order Terminal and Auto-Eat:$(li)$(l:resonance_artifacts/order_terminal)Food Order Terminal$()$(li)$(l:daily_utilities/auto_eat)Auto-Eat$()"
+    }
+  ]
+}

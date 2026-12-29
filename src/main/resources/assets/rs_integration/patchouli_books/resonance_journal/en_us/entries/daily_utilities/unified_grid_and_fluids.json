@@ -1,0 +1,21 @@
+{
+  "category": "rs_integration:daily_utilities",
+  "icon": "minecraft:bucket",
+  "sortnum": 0,
+  "read_by_default": true,
+  "priority": true,
+  "flag": "rs_integration:has_storage_mod",
+  "name": "Unified Grid & Fluids",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Items, Fluids & Magic Together",
+      "text": "View items, fluids, and Guixu magic in one unified grid with abbreviated K/M/G counts.$(br2)Hold a bucket or bottle: $(key)LMB$() a fluid to fill, $(key)RMB$() to empty; empty hand uses a stored bucket."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Auto-Filling Containers",
+      "text": "Adds dedicated JEI filling and emptying recipe pages with bookmark and transfer support.$(br2)Auto-crafting fills buckets and bottles from network fluids and returns empty containers."
+    }
+  ]
+}

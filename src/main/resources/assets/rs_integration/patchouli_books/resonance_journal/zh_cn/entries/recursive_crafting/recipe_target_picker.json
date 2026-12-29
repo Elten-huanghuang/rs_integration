@@ -1,0 +1,19 @@
+{
+  "category": "rs_integration:recursive_crafting",
+  "icon": "minecraft:smithing_table",
+  "sortnum": 1,
+  "read_by_default": true,
+  "name": "多成品选择器",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "多产物与锻造纹饰选取",
+      "text": "在 JEI / EMI 中对包含多产物、多种锻造底材或盔甲纹饰组合的配方发起合成时，会自动弹出「选择要制作的成品」窗口。$(br2)当配方仅存在唯一候选成品时，系统会自动跳过该界面直接进入合成计划。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "多条件筛选与快速翻页",
+      "text": "界面顶部支持按$(item)成品名、底材、纹饰或物品 ID$()实时搜索。$(br2)同时提供「全部底材」「全部材料」下拉筛选、清空筛选与滚轮翻页；「已附魔」标注在条目上并支持搜索匹配。"
+    }
+  ]
+}

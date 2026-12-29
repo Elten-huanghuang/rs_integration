@@ -1,0 +1,33 @@
+{
+  "category": "rs_integration:resonance_artifacts",
+  "icon": "rs_integration:order_terminal",
+  "sortnum": 7,
+  "read_by_default": true,
+  "extra_recipe_mappings": {
+    "rs_integration:order_terminal": 1
+  },
+  "name": "Food Order Terminal",
+  "pages": [
+    {
+      "type": "patchouli:spotlight",
+      "item": "rs_integration:order_terminal",
+      "title": "Food Order Terminal",
+      "text": "Right-click to browse every dish in your pack with search and Orderable / Favorites / Nutrition filters.$(br2)Displays uneaten counts automatically with SolCarrot."
+    },
+    {
+      "type": "patchouli:crafting",
+      "recipe": "rs_integration:order_terminal",
+      "text": "Bind your kitchen appliances and link storage first."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Order One or All",
+      "text": "Missing intermediate ingredients craft automatically and queue across your bound cooking appliances.$(br2)Pairs cleanly with $(l:daily_utilities/auto_eat)Auto-Eat$() to raise diversity heart bonuses."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "Combine with Auto-Eat and installed cooking guides:$(li)$(l:daily_utilities/auto_eat)Auto-Eat$()$(li)$(l:world_compendium/loaded_mods_overview)Active Mod Links$()"
+    }
+  ]
+}

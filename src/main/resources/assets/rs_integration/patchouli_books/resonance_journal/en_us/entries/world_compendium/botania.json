@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "botania:mana_pool",
+  "sortnum": 2,
+  "read_by_default": true,
+  "flag": "mod:botania",
+  "name": "Botania",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Automated Botania Devices",
+      "text": "Mana Pool (with catalysts), Petal Apothecary (auto-water), Pure Daisy, Elven Gate, Brewery, and Agglomeration Plate all automate.$(br2)The $(item)Runic Altar$() triggers Wand of the Forest automatically once ingredients arrive."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Addons & Network Mana",
+      "text": "Also supports $(item)Improved Botania Pools$() and $(item)MythicBotany$()'s Mana Infuser.$(br2)Pair a $(l:resonance_artifacts/resonant_mana_pool)Resonant Mana Pool$() with a $(l:resonance_artifacts/unified_storage_disk)Guixu Disk$() to draw mana straight from storage."
+    }
+  ]
+}

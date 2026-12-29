@@ -1,0 +1,59 @@
+{
+  "category": "rs_integration:resonance_artifacts",
+  "icon": "rs_integration:resonant_mana_pool",
+  "sortnum": 5,
+  "read_by_default": true,
+  "flag": "&mod:refinedstorage,mod:botania",
+  "extra_recipe_mappings": {
+    "rs_integration:resonant_mana_pool": 1
+  },
+  "name": "Resonant Mana Pool",
+  "pages": [
+    {
+      "type": "patchouli:spotlight",
+      "item": "rs_integration:resonant_mana_pool",
+      "title": "Resonant Mana Pool",
+      "text": "Functions identically to a standard Botania Mana Pool with sparks, spreaders, and item infusion.$(br2)Link to an RS network holding a $(l:resonance_artifacts/unified_storage_disk)Guixu Disk$() to sync mana."
+    },
+    {
+      "type": "patchouli:crafting",
+      "recipe": "rs_integration:resonant_mana_pool",
+      "text": "Natively compatible with Botania."
+    },
+    {
+      "type": "rs_integration:diagram_magic_network",
+      "header": "Diagram: Two-Way Mana Sync",
+      "left_item": "rs_integration:unified_storage_disk",
+      "right_item": "rs_integration:resonant_mana_pool",
+      "left_tag": "Guixu",
+      "mid_tag": "2-Way",
+      "right_tag": "Pool",
+      "text": "Generated mana flows into your Guixu Disk, and auto-crafting draws mana directly back out."
+    },
+    {
+      "type": "patchouli:multiblock",
+      "name": "3D Setup: With Catalyst",
+      "multiblock": {
+        "pattern": [
+          [
+            "   ",
+            " T ",
+            "   "
+          ],
+          [
+            "   ",
+            " 0 ",
+            "   "
+          ]
+        ],
+        "mapping": {
+          "T": "rs_integration:resonant_mana_pool",
+          "0": "botania:alchemy_catalyst"
+        },
+        "symmetrical": true
+      },
+      "enable_visualize": false,
+      "text": "Place over an Alchemy or Conjuration Catalyst and bind for $(l:world_compendium/botania)Botania auto-crafting$()."
+    }
+  ]
+}

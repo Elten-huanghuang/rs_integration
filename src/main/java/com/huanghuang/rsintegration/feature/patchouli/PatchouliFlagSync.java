@@ -1,0 +1,55 @@
+package com.huanghuang.rsintegration.feature.patchouli;
+
+import com.huanghuang.rsintegration.config.RSIntegrationConfig;
+import com.huanghuang.rsintegration.config.RSStorageConfig;
+import com.huanghuang.rsintegration.feature.doll.LovinConfig;
+import com.huanghuang.rsintegration.storage.disk.UnifiedDiskVisibility;
+import com.huanghuang.rsintegration.util.ModIds;
+import net.minecraftforge.fml.ModList;
+import vazkii.patchouli.api.PatchouliAPI;
+
+/** 将 RSI 关键配置开关同步至 Patchouli Config Flags，供《共振手札》条目动态显隐。 */
+final class PatchouliFlagSync {
+    private PatchouliFlagSync() {}
+
+    static void syncAll() {
+        var api = PatchouliAPI.get();
+        if (api == null || api.isStub()) return;
+
+        ModList mods = ModList.get();
+        boolean hasRs = mods != null && mods.isLoaded(ModIds.REFINED_STORAGE);
+        boolean hasBd = mods != null && mods.isLoaded(ModIds.BEYOND_DIMENSIONS);
+        boolean hasGoety = mods != null && mods.isLoaded(ModIds.GOETY);
+        boolean hasYuusha = mods != null && mods.isLoaded("yuusha");
+
+        api.setConfigFlag(ResonanceJournalIds.FLAG_STORAGE_BACKENDS, hasRs || hasBd);
+        api.setConfigFlag(ResonanceJournalIds.FLAG_UNIFIED_DISK, hasRs && UnifiedDiskVisibility.visible());
+        api.setConfigFlag(ResonanceJournalIds.FLAG_GOETY_CAULDRON,
+                hasGoety && RSIntegrationConfig.isGoetyCauldronEnabled());
+        api.setConfigFlag(ResonanceJournalIds.FLAG_BINDING,
+                RSIntegrationConfig.COMMON_SPEC.isLoaded()
+                        ? Boolean.TRUE.equals(RSIntegrationConfig.ENABLE_BINDING.get())
+                        : true);
+        api.setConfigFlag(ResonanceJournalIds.FLAG_AUTO_EAT,
+                RSIntegrationConfig.COMMON_SPEC.isLoaded()
+                        ? Boolean.TRUE.equals(RSIntegrationConfig.ENABLE_AUTO_EAT.get())
+                        : true);
+        api.setConfigFlag(ResonanceJournalIds.FLAG_CONTAINER_TRANSFER,
+                RSIntegrationConfig.COMMON_SPEC.isLoaded()
+                        ? Boolean.TRUE.equals(RSIntegrationConfig.ENABLE_CONTAINER_TRANSFER.get())
+                        : true);
+        boolean hasJeiOrEmi = mods != null && (mods.isLoaded(ModIds.JEI) || mods.isLoaded(ModIds.EMI));
+        api.setConfigFlag(ResonanceJournalIds.FLAG_DISK_MANIPULATOR,
+                hasRs && RSStorageConfig.enabled(RSStorageConfig.FAST_DISK_MANIPULATOR));
+        api.setConfigFlag(ResonanceJournalIds.FLAG_SIDE_PANEL,
+                hasRs && RSIntegrationConfig.COMMON_SPEC.isLoaded()
+                        && Boolean.TRUE.equals(RSIntegrationConfig.ENABLE_RS_SIDE_PANEL.get()));
+        api.setConfigFlag(ResonanceJournalIds.FLAG_JEI_INTEGRATION,
+                hasJeiOrEmi && (!RSIntegrationConfig.COMMON_SPEC.isLoaded()
+                        || Boolean.TRUE.equals(RSIntegrationConfig.ENABLE_JEI.get())));
+        api.setConfigFlag(ResonanceJournalIds.FLAG_UPDATE_CHECK,
+                !RSIntegrationConfig.CLIENT_SPEC.isLoaded()
+                        || Boolean.TRUE.equals(RSIntegrationConfig.ENABLE_UPDATE_CHECK.get()));
+        api.setConfigFlag(ResonanceJournalIds.FLAG_LOVIN_ACTIVE, hasYuusha && LovinConfig.enabled());
+    }
+}

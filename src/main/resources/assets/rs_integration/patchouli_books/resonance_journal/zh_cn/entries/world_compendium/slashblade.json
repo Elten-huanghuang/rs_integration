@@ -1,0 +1,24 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "slashblade:proudsoul",
+  "sortnum": 28,
+  "read_by_default": true,
+  "flag": "mod:slashblade",
+  "name": "拔刀剑",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "复杂刀剑条件配方",
+      "text": "完整支持拔刀剑工作台中带有$(item)杀敌数、耀魂值、精炼度与特定附魔要求$()的刀剑合成配方。$(br2)规划阶段会自动核对仓库或背包中是否持有达标的前置刀剑，并在条件满足时快速完成锻造。"
+    },
+    {
+      "type": "patchouli:relations",
+      "title": "相关条目",
+      "text": "查看递归合成与批量结算说明：",
+      "entries": [
+        "rs_integration:recursive_crafting/recursive_overview",
+        "rs_integration:recursive_crafting/instant_batch"
+      ]
+    }
+  ]
+}

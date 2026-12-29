@@ -1,0 +1,36 @@
+{
+  "category": "rs_integration:resonance_artifacts",
+  "icon": "rs_integration:unified_storage_disk",
+  "sortnum": 0,
+  "read_by_default": true,
+  "priority": true,
+  "flag": "rs_integration:unified_disk",
+  "extra_recipe_mappings": {
+    "rs_integration:unified_storage_disk": 1
+  },
+  "name": "Guixu Storage Disk",
+  "pages": [
+    {
+      "type": "patchouli:spotlight",
+      "item": "rs_integration:unified_storage_disk",
+      "title": "Myriad Realms Guixu Disk",
+      "text": "Plugs into an RS Drive to store $(item)items, fluids, and magic$() together with vast capacity and full item data.$(br2)Browse everything together in the $(l:daily_utilities/unified_grid_and_fluids)Unified Grid$()."
+    },
+    {
+      "type": "patchouli:crafting",
+      "recipe": "rs_integration:unified_storage_disk",
+      "text": "Direct recipe; next page upgrades an infinite item disk."
+    },
+    {
+      "type": "patchouli:crafting",
+      "recipe": "rs_integration:unified_storage_disk_from_infinite_item_disk",
+      "recipe2": "rs_integration:unified_storage_disk_from_infinite_fluid_disk",
+      "text": "Upgrade an infinite RS item or fluid disk directly."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Magic Storage & Protection",
+      "text": "Tracks $(item)Mana, Source, and Soul$() separately; immune to despawn, fire, blasts, and void.$(br2)Safely isolates removed mods, flushes cleanly before FTB Backups 2 / Simple Backups, and supports $(item)/rsi_unified_disk$() recovery."
+    }
+  ]
+}

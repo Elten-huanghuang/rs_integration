@@ -1,0 +1,6 @@
+{
+  "name": "Crafting & Machines",
+  "description": "Preview shortages from JEI, switch routes, run machines in parallel, bind workshop blocks, and manage claims and auto-water.",
+  "icon": "minecraft:crafting_table",
+  "sortnum": 1
+}

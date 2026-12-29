@@ -1,0 +1,19 @@
+{
+  "category": "rs_integration:daily_utilities",
+  "icon": "minecraft:emerald",
+  "sortnum": 7,
+  "read_by_default": true,
+  "name": "Villager Auto-Trade",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Auto-Trade & Space Restock",
+      "text": "Select an offer and click Auto-Trade to keep trading from your bag then storage until sold out; click again to stop.$(br2)Press $(key)Space$() to restock once, auto-bookmarking missing items."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Protect Bookmarked Offers",
+      "text": "Bookmark desired enchanted books or trades in $(item)JEI / EMI$().$(br2)Reroll buttons lock automatically when a villager offers a bookmarked item. Works with Easy Villagers, Trade Cycling, Trade Refresh, and Retraining."
+    }
+  ]
+}

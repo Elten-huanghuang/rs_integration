@@ -1,0 +1,6 @@
+{
+  "name": "Special Items",
+  "description": "Every item and block added by RS Integration, one entry each. Shift-right-click placed pools, tanks, or dolls with this book to jump to their page.",
+  "icon": "rs_integration:unified_storage_disk",
+  "sortnum": 2
+}

@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "minecraft:cauldron",
+  "sortnum": 33,
+  "read_by_default": true,
+  "flag": "mod:lychee",
+  "name": "Lychee",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Dipping & Block Interactions",
+      "text": "Supports Lychee $(item)fluid dipping$() recipes using fluid buckets in storage or your Resonance Disk.$(br2)Block-interacting recipes integrate with supported presses such as the $(item)Rustic Engineer Hydraulic Press$()."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "See Resonance Disk and fluid handling:$(li)$(l:resonance_artifacts/resonance_disk_rs)Resonance Disk$()$(li)$(l:daily_utilities/unified_grid_and_fluids)Unified Grid & Fluids$()"
+    }
+  ]
+}

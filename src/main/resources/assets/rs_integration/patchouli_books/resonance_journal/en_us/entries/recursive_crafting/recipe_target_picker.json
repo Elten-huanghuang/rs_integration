@@ -1,0 +1,19 @@
+{
+  "category": "rs_integration:recursive_crafting",
+  "icon": "minecraft:smithing_table",
+  "sortnum": 1,
+  "read_by_default": true,
+  "name": "Multi-Output Picker",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Multi-Output & Trim Selection",
+      "text": "Starting a craft on multi-output, smithing base, or armor trim recipes opens the 'Choose Target Output' screen first.$(br2)Automatically skipped whenever only a single output exists."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Search, Filters & Paging",
+      "text": "Search live by $(item)output name, base item, trim, or item ID$().$(br2)Filter by All Bases or All Materials, clear filters, and scroll to page; Enchanted tags are searchable."
+    }
+  ]
+}

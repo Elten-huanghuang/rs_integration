@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "reliquary:pyromancer_staff",
+  "sortnum": 58,
+  "read_by_default": true,
+  "flag": "mod:reliquary",
+  "name": "Reliquary",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Pyromancer Staff & Alkahestry",
+      "text": "Pyromancer Staff charging and fireball ammo draw directly from your $(l:resonance_artifacts/resonance_disk_rs)Resonance Disk$().$(br2)Alkahestry Tome duplication recipes are excluded from recursive crafting to prevent invalid loops."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "See Resonance Disk and recursive crafting:$(li)$(l:resonance_artifacts/resonance_disk_rs)Resonance Disk$()$(li)$(l:recursive_crafting/recursive_overview)Craft Plan & Routes$()"
+    }
+  ]
+}

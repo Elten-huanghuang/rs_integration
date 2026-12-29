@@ -1,0 +1,17 @@
+{
+  "processor": "com.huanghuang.rsintegration.feature.patchouli.client.KeybindOverviewProcessor",
+  "components": [
+    {
+      "type": "patchouli:header",
+      "text": "#title",
+      "x": -1,
+      "y": -1
+    },
+    {
+      "type": "patchouli:text",
+      "text": "#body",
+      "x": 0,
+      "y": 20
+    }
+  ]
+}

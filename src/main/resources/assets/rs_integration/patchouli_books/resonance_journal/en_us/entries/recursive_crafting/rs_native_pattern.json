@@ -1,0 +1,35 @@
+{
+  "category": "rs_integration:recursive_crafting",
+  "icon": "refinedstorage:pattern",
+  "sortnum": 2,
+  "read_by_default": true,
+  "flag": "mod:refinedstorage",
+  "name": "RS Native Patterns",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Read-Only Preview & Delegation",
+      "text": "Previews native RS patterns read-only—displaying sub-orders, exact item/fluid identity, tag status, available stock, and required counts.$(br2)$(warn)Enable enableNativePatternPreview in server config (off by default); requires Storage-only source.$()"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Conflict & Complexity Checks",
+      "text": "Before dispatching, the planner automatically flags:$(br2)$(li)Shared external stock conflicts, count overflow, or invalid patterns.$(li)Recursive pattern loops or graphs too complex to expand."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Safe Recovery Without Re-Order",
+      "text": "If a native task is $(item)not started, awaiting delivery, or has unknown ownership$(), the monitor provides clear recovery hints.$(br2)It never auto-reorders on its own, preventing duplicate material drains."
+    },
+    {
+      "type": "patchouli:relations",
+      "title": "Related Entries",
+      "text": "See Craft Plan and Control Center:",
+      "entries": [
+        "rs_integration:recursive_crafting/recursive_overview",
+        "rs_integration:getting_started/control_center",
+        "rs_integration:recursive_crafting/diagnostics_and_recovery"
+      ]
+    }
+  ]
+}

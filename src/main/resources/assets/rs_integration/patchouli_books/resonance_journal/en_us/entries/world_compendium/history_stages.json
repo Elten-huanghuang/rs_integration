@@ -1,0 +1,23 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "minecraft:clock",
+  "sortnum": 39,
+  "read_by_default": true,
+  "flag": "mod:historystages",
+  "name": "History Stages",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Stage Progression Enforcement",
+      "text": "Honors $(item)History Stages$() progression locks during both planning and crafting.$(br2)Locked recipes and items cannot be bypassed via recursive crafting."
+    },
+    {
+      "type": "patchouli:relations",
+      "title": "Related Entries",
+      "text": "See recursive crafting overview:",
+      "entries": [
+        "rs_integration:recursive_crafting/recursive_overview"
+      ]
+    }
+  ]
+}

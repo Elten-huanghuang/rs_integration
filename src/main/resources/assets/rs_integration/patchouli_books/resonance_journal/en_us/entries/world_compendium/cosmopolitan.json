@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "minecraft:honey_bottle",
+  "sortnum": 63,
+  "read_by_default": true,
+  "flag": "mod:cosmopolitan",
+  "name": "Cosmopolitan",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Server-Side Tisane Recipes",
+      "text": "$(item)Cosmopolitan$() tisane recipes are normally generated for JEI on the client only.$(br2)RS Integration rebuilds them on the logical server so bound $(l:world_compendium/farmers_delight)Cooking Pots$() can craft and order them automatically."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "See Farmer's Delight and Food Order Terminal:$(li)$(l:world_compendium/farmers_delight)Farmer's Delight$()$(li)$(l:resonance_artifacts/order_terminal)Food Order Terminal$()"
+    }
+  ]
+}

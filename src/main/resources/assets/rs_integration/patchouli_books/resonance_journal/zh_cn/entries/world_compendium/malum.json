@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "malum:spirit_altar",
+  "sortnum": 8,
+  "read_by_default": true,
+  "flag": "mod:malum",
+  "name": "灵灾",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "灵能祭坛与符文工坊",
+      "text": "精魂祭坛、精魂坩埚、符文工作台与精魂灌注配方均支持绑定并自动执行；周边催化器提供的加速效果照常生效。$(br2)其中符文工作台支持快速批量合成，适合大批量制备符文与饰品组件。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "哭泣之井与虚空恩惠",
+      "text": "将 $(l:resonance_artifacts/resonance_disk_rs)共振存储盘$() 或 $(l:resonance_artifacts/resonance_generator_bd)共振网络发生器$() 投入哭泣之井获得虚空恩惠后，即可直接解锁全套虚空转化自动合成。$(br2)具体解锁流程可翻阅共振存储盘条目中的图解说明。"
+    }
+  ]
+}

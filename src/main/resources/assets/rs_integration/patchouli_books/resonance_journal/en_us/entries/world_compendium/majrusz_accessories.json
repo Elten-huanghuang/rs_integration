@@ -1,0 +1,22 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "minecraft:bundle",
+  "sortnum": 44,
+  "read_by_default": true,
+  "flag": "|mod:majruszsaccessories,mod:majruszsdifficulty",
+  "name": "Majrusz's Accessories",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Treasure Bags & Auto-Merge",
+      "text": "Treasure bag drops briefly yield to RS magnet upgrades so loot routes straight into storage.$(br2)With a Sophisticated Backpacks Compacting Upgrade, matching accessories also merge automatically (see diagram)."
+    },
+    {
+      "type": "rs_integration:diagram_maj_compact",
+      "header": "Diagram: Auto-Combine Efficiency",
+      "upgrade_item": "minecraft:piston",
+      "upgrade_tag": "Compact",
+      "text": "Allow Majrusz accessories in a backpack $(item)Compacting Upgrade$() to merge duplicates ($(item)+7%$() each) up to $(item)100%$()."
+    }
+  ]
+}

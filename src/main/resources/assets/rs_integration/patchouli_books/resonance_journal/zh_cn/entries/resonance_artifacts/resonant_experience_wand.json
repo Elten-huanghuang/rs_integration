@@ -1,0 +1,33 @@
+{
+  "category": "rs_integration:resonance_artifacts",
+  "icon": "rs_integration:resonant_experience_wand",
+  "sortnum": 8,
+  "read_by_default": true,
+  "extra_recipe_mappings": {
+    "rs_integration:resonant_experience_wand": 1
+  },
+  "name": "共振经验杖",
+  "pages": [
+    {
+      "type": "patchouli:spotlight",
+      "item": "rs_integration:resonant_experience_wand",
+      "title": "存取经验与自动修补",
+      "text": "手持 $(key)Shift+右键$() 打开经验管理界面，可将经验存入或取出存储网络；也可将网内液态经验单向装入附魔之瓶（7 点/瓶）。$(br2)放在物品栏中即可持续发挥随身被动效果。"
+    },
+    {
+      "type": "patchouli:crafting",
+      "recipe": "rs_integration:resonant_experience_wand",
+      "text": "共振经验杖的合成配方。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "四种自动模式与自动修补",
+      "text": "$(li)支持$(item)关闭 / 自动存入 / 自动取出 / 保持目标等级$()四种模式，调级支持 Shift ±10、Ctrl ±1000。$(li)开启$(item)自动经验修补$()后，会消耗网内液态经验自动修复穿戴装备与 Curios 栏带经验修补的物品。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "随身免除高阶经验税",
+      "text": "随身或置于共振空间中，$(item)铁砧、RS 虚拟铁砧、附魔台、Tetra 加工台、附魔灌注器、传送石碑、暮色拆解台与祛魔台$()均按低阶基础经验扣费，铁砧重命名固定仅消耗 1 级基础经验。"
+    }
+  ]
+}

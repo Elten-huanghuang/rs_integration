@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "nameless_trinkets:super_magnet",
+  "sortnum": 40,
+  "read_by_default": true,
+  "flag": "mod:nameless_trinkets",
+  "name": "无名饰品",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "超级磁铁避让自动合成",
+      "text": "佩戴无名饰品的$(item)磁铁 / 超级磁铁$()靠近正在执行自动合成的祭坛或机器时，磁铁会自动避开这些机器的投料与产物掉落。$(br2)避免玩家路过工坊时将正在合成的物品提前吸走导致任务卡住。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "相关条目",
+      "text": "查看机器绑定与故障排查：$(li)$(l:recursive_crafting/binding_basics)绑定与管理机器$()$(li)$(l:getting_started/troubleshooting_faq)常见问题排查$()"
+    }
+  ]
+}

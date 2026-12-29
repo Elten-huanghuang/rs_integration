@@ -50,6 +50,7 @@ import com.huanghuang.rsintegration.feature.foodorder.network.FoodOrderNetworkHa
 import com.huanghuang.rsintegration.feature.ftbquests.*;
 import com.huanghuang.rsintegration.feature.goety.GoetyCauldronFeature;
 import com.huanghuang.rsintegration.feature.goety.brewing.CauldronAccess;
+import com.huanghuang.rsintegration.feature.patchouli.PatchouliCompat;
 import com.huanghuang.rsintegration.feature.reforging.ReforgingRestockNetworkHandler;
 import com.huanghuang.rsintegration.feature.reforging.client.ReforgingRestockClient;
 import com.huanghuang.rsintegration.feature.resonance.api.ResonanceStorageResolvers;
@@ -326,6 +327,7 @@ public final class RSIntegrationMod {
                 migrateServerConfig(e.getConfig());
                 CraftRequestCoordinator.reloadPlanningConfig();
             }
+            PatchouliCompat.syncConfigFlags();
         });
         bus.addListener((ModConfigEvent.Reloading e) -> {
             if (e.getConfig().getSpec() == RSIntegrationConfig.COMMON_SPEC) {
@@ -337,6 +339,7 @@ public final class RSIntegrationMod {
                 CraftRequestCoordinator.reloadPlanningConfig();
             }
             ExternalItemProgressBridge.refreshEnabled();
+            PatchouliCompat.syncConfigFlags();
             broadcastConfigSync();
         });
         ForgeChunkManager.setForcedChunkLoadingCallback(MOD_ID, (level, ticketHelper) -> {});
@@ -474,6 +477,7 @@ public final class RSIntegrationMod {
         MagicStorageBackendHealth.warnOnMissingBackend(MAGIC_ROUTER);
         MAGIC_ROUTER.setPolicy(AuthorityPolicy.pinned(RSIntegrationConfig.magicResourcePinnedBackend()));
         ExternalItemProgressBridge.initialize();
+        PatchouliCompat.syncConfigFlags();
         EnigmaticLegacyPlanning.register();
         HistoryStagesCompat.registerRecipeGate();
 

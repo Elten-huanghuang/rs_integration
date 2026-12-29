@@ -49,6 +49,7 @@ public final class ModIds {
     public static final String REFINED_STORAGE = "refinedstorage";
     public static final String JEI = "jei";
     public static final String EMI = "emi";
+    public static final String PATCHOULI = "patchouli";
     public static final String ALEXS_MOBS = "alexsmobs";
     public static final String RELICS = "relics";
     public static final String CURIOS = "curios";

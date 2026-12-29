@@ -1,0 +1,29 @@
+{
+  "category": "rs_integration:getting_started",
+  "icon": "minecraft:painting",
+  "sortnum": 4,
+  "read_by_default": true,
+  "name": "界面主题与背景",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "18 套配色主题与自定义调色",
+      "text": "合成预览、控制中心与配置界面均支持换肤。点击右上角$(item)调色盘$()可翻页浏览 $(item)18 套$()预设主题（悬停即预览、点击保存）。$(br2)点击调色盘中的自定义配色按钮，还可单独调节面板底色与各材料状态高亮色，并支持套用预设或单项重置。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "自定义背景模板管理",
+      "text": "在主题轮盘中点击「自定义背景 / 插入图片…」打开编辑器，可对背景模板执行$(item)新建、保存、另存为、改名与删除$()。$(br2)支持点击挑选或直接拖入静态 $(item)PNG / JPG$() 图片，并可随时清除或恢复上一步修改。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "范围、缩放与底板压暗",
+      "text": "$(li)$(item)显示范围$()：可在「窗体底板」与「全屏」之间切换。$(li)$(item)尺寸模式$()：支持适应、填充裁剪、拉伸与自由缩放，并可用滑条微调图片缩放与 X/Y 位置偏移。$(li)$(item)可读性保护$()：独立调节图片不透明度与底板压暗保护。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "目标横幅与物品提示框",
+      "text": "合成界面顶部的目标横幅提供$(item)随主题、纯色、渐变、图片$()四类样式，图片支持滚轮微调垂直取景与暗化。$(br2)归墟盘、玩偶等专属物品附带特色提示框边框，如需回归原版样式可在客户端配置中关闭。"
+    }
+  ]
+}

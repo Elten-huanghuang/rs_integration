@@ -1,0 +1,33 @@
+{
+  "category": "rs_integration:resonance_artifacts",
+  "icon": "rs_integration:mob_model_doll{EntityId:\"minecraft:allay\"}",
+  "sortnum": 10,
+  "read_by_default": true,
+  "extra_recipe_mappings": {
+    "rs_integration:mob_model_doll": 0
+  },
+  "name": "Mob Model Doll",
+  "pages": [
+    {
+      "type": "patchouli:spotlight",
+      "item": "rs_integration:mob_model_doll{EntityId:\"minecraft:allay\"}",
+      "title": "Collectible Entity Model",
+      "text": "A standalone collectible dropped by mobs that stores the entity's ID and displays its creature name.$(br2)Preserves the stored entity ID safely even if the source mob mod is later removed."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Display & Feeding Goose",
+      "text": "Place it in the world as a miniature figurine, or feed it to a Goose Doll for permanent max health:$(br2)$(li)Right-click air while holding a model to feed a worn Goose.$(li)Right-click the Goose Curios slot or a placed Goose Doll to feed directly."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Mob Compendium Screen",
+      "text": "Open the Mob Compendium from the $(l:secrets/doll_titles)Doll Titles$() panel while wearing Goose:$(br2)$(li)Search by entity name or ID and filter by $(item)Collected / Missing$().$(li)Tracks total unique models, total feed count, and supports instant refresh."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Configurable Balance Options",
+      "text": "Adjust collection pacing freely in config:$(br2)$(li)Base drop chance and Luck drop-rate bonus.$(li)Max health gained per unique model and the collection threshold to awaken Luck."
+    }
+  ]
+}

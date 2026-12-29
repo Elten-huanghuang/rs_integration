@@ -1,0 +1,52 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "goety:witch_cauldron",
+  "sortnum": 1,
+  "read_by_default": true,
+  "flag": "mod:goety",
+  "name": "诡厄巫法",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "祭坛、火盆与魂咒融注器",
+      "text": "黑暗祭坛、亡灵火炉、诅咒注入器、诅咒之笼、黑暗铁砧、灵魂方舟及$(item)诡厄觉醒魂咒融注器$()均可绑定。$(br2)$(warn)黑暗祭坛仅代为摆放祭品，最终启动仪式仍需手动触发。$()周围缺少实体蜡烛时将自动启用虚拟烛台。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "归墟盘灵魂与方舟反向补满",
+      "text": "$(l:resonance_artifacts/unified_storage_disk)万界归墟盘$()内存储的灵魂可直接为祭坛、火盆与牢笼供能。$(br2)在通用配置中开启$(item)灵魂方舟反向补满$()开关后，归墟盘中的灵魂还会自动反向回充至网络附近的灵魂方舟中。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "女巫坩埚一键炼制与玉 (Jade)",
+      "text": "女巫坩埚无需绑定：下方具备热源时右键即可打开一键炼制，支持按效果搜索、自动补水、递归备料与自动借用长柄勺（炼前请倒空旧液）。$(br2)安装 $(item)玉（Jade）$() 时，准星对准坩埚可实时查看产物、药水效果、灵魂进度、水量与热源状态。",
+      "flag": "rs_integration:goety_cauldron"
+    },
+    {
+      "type": "patchouli:multiblock",
+      "name": "3D 摆放：女巫坩埚与热源",
+      "multiblock": {
+        "pattern": [
+          [
+            "   ",
+            " T ",
+            "   "
+          ],
+          [
+            "   ",
+            " 0 ",
+            "   "
+          ]
+        ],
+        "mapping": {
+          "T": "goety:witch_cauldron",
+          "0": "minecraft:campfire"
+        },
+        "symmetrical": true
+      },
+      "enable_visualize": false,
+      "text": "坩埚正下方放置营火或岩浆作为热源，注入清水后右键即可开启一键炼制。",
+      "flag": "rs_integration:goety_cauldron"
+    }
+  ]
+}

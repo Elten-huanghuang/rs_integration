@@ -1,0 +1,24 @@
+{
+  "name": "patchouli.rs_integration.journal.name",
+  "landing_text": "patchouli.rs_integration.journal.landing",
+  "subtitle": "patchouli.rs_integration.journal.subtitle",
+  "version": "1",
+  "model": "rs_integration:resonance_journal",
+  "book_texture": "patchouli:textures/gui/book_purple.png",
+  "filler_texture": "rs_integration:textures/gui/patchouli/resonance_filler.png",
+  "crafting_texture": "rs_integration:textures/gui/patchouli/resonance_journal_crafting.png",
+  "creative_tab": "rs_integration:main",
+  "show_progress": false,
+  "use_resource_pack": true,
+  "nameplate_color": "f5d98a",
+  "text_color": "2d241e",
+  "header_color": "4b2369",
+  "link_color": "2a55a8",
+  "link_hover_color": "7c32c8",
+  "macros": {
+    "$(item)": "$(#166a75)",
+    "$(key)": "$(#6b2ca3)",
+    "$(warn)": "$(#a42634)",
+    "$(tip)": "$(#8c5818)"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "aether:ambrosium_shard",
+  "sortnum": 13,
+  "read_by_default": true,
+  "flag": "mod:deep_aether",
+  "name": "深层以太",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "毒液转化配方支持",
+      "text": "深层以太的$(item)毒液浸泡转化$()配方可直接纳入自动递归合成体系，无需手动向池中反复丢弃物品。$(br2)只需在 $(l:resonance_artifacts/resonance_disk_rs)共振存储盘$() 或存储网络中准备相应毒液桶，系统即可自动完成转化。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "相关条目",
+      "text": "查看共振存储盘与以太本体联动：$(li)$(l:resonance_artifacts/resonance_disk_rs)共振存储盘$()$(li)$(l:recursive_crafting/recursive_overview)合成预览与计划$()"
+    }
+  ]
+}

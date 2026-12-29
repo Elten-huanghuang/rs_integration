@@ -1,0 +1,38 @@
+{
+  "category": "rs_integration:daily_utilities",
+  "icon": "rs_integration:rs_magnet_upgrade",
+  "sortnum": 10,
+  "read_by_default": true,
+  "flag": "&mod:sophisticatedbackpacks,mod:refinedstorage",
+  "extra_recipe_mappings": {
+    "rs_integration:rs_pickup_upgrade": 0,
+    "rs_integration:rs_magnet_upgrade": 0,
+    "rs_integration:rs_refill_upgrade": 1,
+    "rs_integration:rs_feeding_upgrade": 1
+  },
+  "name": "Sophisticated Backpacks",
+  "pages": [
+    {
+      "type": "patchouli:crafting",
+      "recipe": "rs_integration:rs_pickup_upgrade",
+      "recipe2": "rs_integration:rs_magnet_upgrade",
+      "text": "Pickup & Magnet route loot to RS; Dimensional Magnet also pulls world fluids."
+    },
+    {
+      "type": "patchouli:crafting",
+      "recipe": "rs_integration:rs_refill_upgrade",
+      "recipe2": "rs_integration:rs_feeding_upgrade",
+      "text": "Refill & Feeding pull building blocks and meals straight from RS."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Crafting & Chest Transfer",
+      "text": "Enable Backpacks in $(l:recursive_crafting/recursive_overview)Preview$() to pull ingredients straight from worn backpacks.$(br2)You can also switch one-key chest dump target to your backpack via $(key)$(k:key.rsi.toggle_mode)$()."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "See one-key chest dump and crafting preview:$(li)$(l:daily_utilities/container_transfer)One-Key Chest Dump$()$(li)$(l:recursive_crafting/recursive_overview)Craft Plan & Routes$()"
+    }
+  ]
+}

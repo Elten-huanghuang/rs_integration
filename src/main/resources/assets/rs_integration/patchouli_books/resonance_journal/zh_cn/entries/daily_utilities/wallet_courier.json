@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:daily_utilities",
+  "icon": "lightmanscurrency:wallet_gold",
+  "sortnum": 12,
+  "read_by_default": true,
+  "flag": "mod:lightmanscurrency",
+  "name": "钱包自动存币",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "硬币与绿宝石双向搬运",
+      "text": "安装$(item)莱特曼货币$()时，系统会定时在随身钱包与存储网络之间自动同步货币。$(br2)钱包中多余的绿宝石会回存至仓库，仓库内收到的各类硬币则会自动转入钱包备用。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "自动兑换高面额与整理",
+      "text": "当钱包槽位趋紧时，系统会自动将零钱向上兑换为高面额硬币以腾出空间，并按面额有序排列。$(br2)同步周期、单次搬运上限以及绿宝石回存规则均可在配置文件中调整。"
+    }
+  ]
+}

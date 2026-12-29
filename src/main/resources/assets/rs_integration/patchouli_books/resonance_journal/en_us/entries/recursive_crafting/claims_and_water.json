@@ -1,0 +1,29 @@
+{
+  "category": "rs_integration:recursive_crafting",
+  "icon": "minecraft:water_bucket",
+  "sortnum": 7,
+  "read_by_default": true,
+  "name": "Claims & Auto-Water",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Claims & Chunkloading",
+      "text": "Respects $(item)FTB Chunks$() and $(item)Cadmus$() permissions so other players cannot bind or open your blocks.$(br2)$(warn)Never force-loads chunks$()—keep cross-dimension machines and storage chunkloaded."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "How Auto-Water Works",
+      "text": "Machines on the free-water list (such as Witch's Cauldron and Petal Apothecary) refill water automatically.$(br2)Other machines pull water from storage—slot an $(l:resonance_artifacts/infinity_water_disk)Infinity Water Disk$() for steady supply."
+    },
+    {
+      "type": "rs_integration:live_status",
+      "mode": "config",
+      "title": "Active World Settings"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "Configure endless water or troubleshoot:$(li)$(l:resonance_artifacts/infinity_water_disk)Infinity Water Disk$()$(li)$(l:getting_started/troubleshooting_faq)Common Fixes (FAQ)$()"
+    }
+  ]
+}

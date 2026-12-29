@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "minecraft:bricks",
+  "sortnum": 60,
+  "read_by_default": true,
+  "flag": "mod:brickfurnace",
+  "name": "砖炉",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "砖炉烧炼绑定与输入缓存",
+      "text": "支持将$(item)砖炉、砖高炉与砖烟熏炉$()像原版熔炉一样绑定接入自动递归合成与终端机器中心。$(br2)在服务端配置中默认启用 $(item)enableBrickFurnaceInputBuffer$()，可预装材料以提升连续烧炼吞吐量。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "相关条目",
+      "text": "查看机器中心与批量并行加速：$(li)$(l:recursive_crafting/machine_hub)终端机器中心$()$(li)$(l:recursive_crafting/instant_batch)批量合成与多机并发$()"
+    }
+  ]
+}

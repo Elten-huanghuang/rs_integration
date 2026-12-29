@@ -1,0 +1,24 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "minecraft:hopper",
+  "sortnum": 62,
+  "read_by_default": true,
+  "flag": "mod:itemcollectors",
+  "name": "Item Collectors",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Protect Delayed Craft Outputs",
+      "text": "Delayed-output machines such as altars and rituals briefly spawn drops before RSI collects them.$(br2)Nearby $(item)Item Collectors$() automatically pause over active craft output zones so finished items are never stolen mid-job."
+    },
+    {
+      "type": "patchouli:relations",
+      "title": "Related Entries",
+      "text": "See batch crafting and recovery:",
+      "entries": [
+        "rs_integration:recursive_crafting/instant_batch",
+        "rs_integration:recursive_crafting/diagnostics_and_recovery"
+      ]
+    }
+  ]
+}

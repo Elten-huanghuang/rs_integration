@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "minecraft:redstone",
+  "sortnum": 65,
+  "read_by_default": true,
+  "flag": "mod:craftflow",
+  "name": "CraftFlow 兼容",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "自动避让重复按钮与功能冲突",
+      "text": "若整合包同时安装了 $(item)CraftFlow$()，本模组会自动接管共享的 JEI / EMI 合成按钮与终端自动进食入口，并关闭 CraftFlow 侧的重叠项。$(br2)玩家无需手动修改两边的配置文件，也不会出现界面按钮重叠或重复触发的问题。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "相关条目",
+      "text": "查看 JEI / EMI 工具与自动进食：$(li)$(l:daily_utilities/jei_and_emi_tools)JEI / EMI 工具$()$(li)$(l:daily_utilities/auto_eat)自动进食$()"
+    }
+  ]
+}

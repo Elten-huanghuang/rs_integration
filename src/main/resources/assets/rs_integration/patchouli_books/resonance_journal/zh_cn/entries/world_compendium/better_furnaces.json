@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "betterfurnacesreforged:iron_furnace",
+  "sortnum": 42,
+  "read_by_default": true,
+  "flag": "mod:betterfurnacesreforged",
+  "name": "更好熔炉",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "更好熔炉绑定与并行烧炼",
+      "text": "支持绑定$(item)更好熔炉重制版$()的各类熔炉接入自动递归合成，自动投料并回收烧制成品。$(br2)同时绑定多座熔炉即可并行分摊大额烧炼订单。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "相关条目",
+      "text": "查看多机并行加速与机器绑定：$(li)$(l:recursive_crafting/instant_batch)批量合成与多机并发$()$(li)$(l:recursive_crafting/binding_basics)绑定与管理机器$()"
+    }
+  ]
+}

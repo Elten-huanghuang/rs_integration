@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "until_eternity:end_crafting_table",
+  "sortnum": 31,
+  "read_by_default": true,
+  "flag": "mod:until_eternity",
+  "name": "Until Eternity",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "5x5 End Crafting Table",
+      "text": "Bind the $(item)5x5 End Crafting Table$() to automate large endgame recipes in fast batches."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Resonance Disk Passives",
+      "text": "Relics such as hunger preservation and Amethyst Blessing stay active while stored inside a $(l:resonance_artifacts/resonance_disk_rs)Resonance Disk$()."
+    }
+  ]
+}

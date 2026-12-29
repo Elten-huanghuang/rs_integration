@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "minecraft:nether_star",
+  "sortnum": 36,
+  "read_by_default": true,
+  "flag": "|mod:confluence,mod:terra_curio,mod:terra_equipment,mod:wizard_terra_cuiros",
+  "name": "Confluence & Terra",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Tinkerer's Workshop & Curios",
+      "text": "Automates $(item)Tinkerer's Workshop$() and related crafting stations inside recursive crafting.$(br2)Supported Terra curios also function passively inside a $(l:resonance_artifacts/resonance_disk_rs)Resonance Disk$()."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "See Resonance Disk and crafting overview:$(li)$(l:resonance_artifacts/resonance_disk_rs)Resonance Disk$()$(li)$(l:recursive_crafting/recursive_overview)Craft Plan & Routes$()"
+    }
+  ]
+}

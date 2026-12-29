@@ -1,0 +1,40 @@
+{
+  "category": "rs_integration:getting_started",
+  "icon": "minecraft:comparator",
+  "sortnum": 1,
+  "read_by_default": true,
+  "priority": true,
+  "name": "Control Center",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Open & Background Persistence",
+      "text": "Press $(key)$(k:key.rsi.toggle_progress)$() to toggle the Control Center (opens to Plans); press $(key)1 / 2 / 3$() to switch tabs and $(key)Shift+/$() for help.$(br2)Closing the window never cancels background plan calculations or active crafts."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Tab 1: Plan List & Background Calc",
+      "text": "$(li)Filter by $(item)All, Craftable, Needs Action, or Calculating$(), search by name, and see Personal / RS / BD sources.$(li)Heavy plans compute in the background with a floating status badge; cancel jobs or clear finished plans anytime."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Tab 2: Live Monitor & Diagnostics",
+      "text": "$(li)Shows active tasks with step/material summaries, step search, diagnostic status filters, and an 'Active Steps Only' toggle.$(li)Displays elapsed time and actionable status hints to pinpoint stalled machines immediately."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Canceling Tasks Safely",
+      "text": "Cancel the selected task or click 'Cancel All RS Tasks' directly from the monitor.$(br2)Unused inputs return automatically; see $(l:recursive_crafting/diagnostics_and_recovery)Refunds & Commands$() for offline refunds."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Tab 3: Bound Machine Manager",
+      "text": "$(li)Filter, search, batch enable/disable, or click 'Enable All' across your workshop.$(li)Rename, favorite, remotely open GUIs, or unbind individual machines."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "Works hand-in-hand with Preview and Machine Hub:$(li)$(l:recursive_crafting/recursive_overview)Craft Plan & Routes$()$(li)$(l:recursive_crafting/machine_hub)Terminal Machine Hub$()$(li)$(l:recursive_crafting/diagnostics_and_recovery)Refunds & Commands$()"
+    }
+  ]
+}

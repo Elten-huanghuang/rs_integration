@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "irons_spellbooks:scroll_forge",
+  "sortnum": 5,
+  "read_by_default": true,
+  "flag": "mod:irons_spellbooks",
+  "name": "铁魔法",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "卷轴撰写与奥术铁砧",
+      "text": "$(item)卷轴撰写台、奥术铁砧与炼金坩埚$()均可接入自动合成（含炼金坩埚 JEI 配方页与批量处理）。$(br2)两类设备均支持快速批量处理，无需逐张手动放入墨水与纸张。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "兼容附属法术扩展",
+      "text": "各兼容附属模组新增的法术卷轴与升级配方会自动纳入合成规划。$(br2)若同时安装了学徒法典或 ISS 法术工坊，亦可在本目录中查看其独立联动篇章。"
+    }
+  ]
+}

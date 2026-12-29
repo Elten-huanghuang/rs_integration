@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "immortalers_delight:enchantal_cooler",
+  "sortnum": 54,
+  "read_by_default": true,
+  "flag": "mod:immortalers_delight",
+  "name": "Immortaler's Delight",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Cooler & Spring Conversions",
+      "text": "Bind the $(item)Enchantal Cooler$() for chilled dishes, and automate hot-spring / resentment-spring conversions.$(br2)Store spring buckets in a $(l:resonance_artifacts/resonance_disk_rs)Resonance Disk$() for seamless recipes."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "See Resonance Disk and Order Terminal:$(li)$(l:resonance_artifacts/resonance_disk_rs)Resonance Disk$()$(li)$(l:resonance_artifacts/order_terminal)Food Order Terminal$()"
+    }
+  ]
+}

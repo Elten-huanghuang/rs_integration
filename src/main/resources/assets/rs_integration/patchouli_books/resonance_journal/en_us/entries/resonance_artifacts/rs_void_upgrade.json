@@ -1,0 +1,34 @@
+{
+  "category": "rs_integration:resonance_artifacts",
+  "icon": "rs_integration:rs_void_upgrade",
+  "sortnum": 9,
+  "read_by_default": true,
+  "flag": "mod:refinedstorage",
+  "extra_recipe_mappings": {
+    "rs_integration:rs_void_upgrade": 1
+  },
+  "name": "RS Void Upgrade",
+  "pages": [
+    {
+      "type": "patchouli:spotlight",
+      "item": "rs_integration:rs_void_upgrade",
+      "title": "RS Void Upgrade",
+      "text": "Destroys $(item)newly incoming$() items matching your rules without touching existing warehouse stock.$(br2)$(item)Right-click$() held or $(item)Shift-right-click$() installed to edit rules."
+    },
+    {
+      "type": "patchouli:crafting",
+      "recipe": "rs_integration:rs_void_upgrade",
+      "text": "Crafting recipe."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Four Tabs & Global Toggles",
+      "text": "Organizes up to $(item)64 rules$() across $(item)Item, Tag, Mod, and Name$() tabs.$(br2)Damage, enchant, and NBT matching are $(item)card-wide toggles$()—ideal for clearing damaged mob-farm gear."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Drag Items From JEI",
+      "text": "Drag items straight from JEI; dropping on the Tag tab lists all tags attached to that item.$(br2)$(warn)Always drag container items from JEI$() so stray inventory data will not break matching."
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "crabbersdelight:crab_trap",
+  "sortnum": 55,
+  "read_by_default": true,
+  "flag": "mod:crabbersdelight",
+  "name": "Crabber's Delight",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Remote Crab Traps & Loot",
+      "text": "Bind $(item)Crab Traps$() for remote GUI access and link their loot outputs inside recursive crafting.$(br2)Simplifies seafood prep for the Order Terminal."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "See Remote Workstations and Order Terminal:$(li)$(l:recursive_crafting/custom_remote_gui)Remote Workstations$()$(li)$(l:resonance_artifacts/order_terminal)Food Order Terminal$()"
+    }
+  ]
+}

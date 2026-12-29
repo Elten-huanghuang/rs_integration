@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "tacz:ammo_box",
+  "sortnum": 29,
+  "read_by_default": true,
+  "flag": "mod:tacz",
+  "name": "TaCZ 永恒枪械",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "枪械工作台自动制造",
+      "text": "绑定$(item)枪械工作台$()及各类专用制造台后，即可通过 JEI 发起一键递归合成，自动备齐枪械、配件与弹药材料。$(br2)支持大批量连续制造弹药。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "共振空间直接供弹",
+      "text": "将散装子弹放入 $(l:resonance_artifacts/resonance_disk_rs)共振存储盘$() 或 $(l:resonance_artifacts/resonance_generator_bd)共振网络发生器$() 中，持枪换弹时会按口径直接调用盘内备弹，枪械 HUD 亦会同步计入总数。"
+    }
+  ]
+}

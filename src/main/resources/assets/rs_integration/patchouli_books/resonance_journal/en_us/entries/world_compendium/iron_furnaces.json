@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "ironfurnaces:iron_furnace",
+  "sortnum": 41,
+  "read_by_default": true,
+  "flag": "mod:ironfurnaces",
+  "name": "Iron Furnaces",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "High-Tier Furnace Batching",
+      "text": "Bind any tier of $(item)Iron Furnaces$() (including blasting/smoking augments) for recursive smelting.$(br2)Multiple identical furnaces split large smelting orders in parallel."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "See parallel batching and machine binding:$(li)$(l:recursive_crafting/instant_batch)Batch & Parallel$()$(li)$(l:recursive_crafting/binding_basics)Bind & Manage Machines$()"
+    }
+  ]
+}

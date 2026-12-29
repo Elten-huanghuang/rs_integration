@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "tarotcards:tarot_deck",
+  "sortnum": 22,
+  "read_by_default": true,
+  "flag": "mod:tarotcards",
+  "name": "塔罗牌",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "单牌与牌组共振生效",
+      "text": "已激活的单张塔罗牌或整副$(item)塔罗牌组$()置于 $(l:resonance_artifacts/resonance_disk_rs)共振存储盘$() 或 $(l:resonance_artifacts/resonance_generator_bd)共振网络发生器$() 中时，所有牌面增益均会照常生效。$(br2)可在保留全部牌面加成的同时腾出随身空间。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "相关条目",
+      "text": "查看共振存储设备：$(li)$(l:resonance_artifacts/resonance_disk_rs)共振存储盘$()$(li)$(l:resonance_artifacts/resonance_generator_bd)共振网络发生器$()"
+    }
+  ]
+}

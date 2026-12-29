@@ -1,0 +1,33 @@
+{
+  "category": "rs_integration:resonance_artifacts",
+  "icon": "rs_integration:mob_model_doll{EntityId:\"minecraft:allay\"}",
+  "sortnum": 10,
+  "read_by_default": true,
+  "extra_recipe_mappings": {
+    "rs_integration:mob_model_doll": 0
+  },
+  "name": "实体模型玩偶",
+  "pages": [
+    {
+      "type": "patchouli:spotlight",
+      "item": "rs_integration:mob_model_doll{EntityId:\"minecraft:allay\"}",
+      "title": "可摆放的生物微缩模型",
+      "text": "击败各类生物时有概率掉落的独立收集品，内部保存对应生物的实体 ID 并按生物类型显示名称。$(br2)即便原生物模组后续卸载，模型仍会保留其原始实体 ID 数据而不会丢失。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "摆放展示与喂食大鹅",
+      "text": "模型可直接摆放在世界中作为微缩手办收藏，也可用来喂养大鹅玩偶以永久提升最大生命值：$(br2)$(li)手持模型对空右键，可直接喂给佩戴在头顶的大鹅。$(li)在 Curios 饰品栏中右键点击大鹅槽位，或直接右键已摆放的大鹅均可完成喂食。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "大鹅怪物图鉴界面",
+      "text": "佩戴大鹅玩偶后，经由$(l:secrets/doll_titles)玩偶头衔面板$()即可打开「怪物图鉴」：$(br2)$(li)支持按生物名称或实体 ID 搜索，并按$(item)已收集 / 未收集$()筛选。$(li)实时展示当前已收集种类总数、累计喂食次数，并支持手动刷新列表。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "相关配置参数说明",
+      "text": "以下大鹅收集与成长参数均可在模组配置中自由调节：$(br2)$(li)击杀掉落概率与幸运值对掉落率的加成系数。$(li)每收集一种新模型提供的生命上限增量，以及觉醒幸运祝福所需的收集阈值。"
+    }
+  ]
+}

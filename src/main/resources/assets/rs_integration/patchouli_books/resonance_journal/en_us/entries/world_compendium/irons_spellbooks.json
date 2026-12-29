@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "irons_spellbooks:scroll_forge",
+  "sortnum": 5,
+  "read_by_default": true,
+  "flag": "mod:irons_spellbooks",
+  "name": "Iron's Spellbooks",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Scroll Forge & Arcane Anvil",
+      "text": "Automate $(item)Scroll Forge$() and $(item)Arcane Anvil$() recipes for crafting and upgrading scrolls or arcane gear.$(br2)Both stations support fast batch execution."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Addon Spell Support",
+      "text": "Scrolls and upgrades added by compatible addons are picked up automatically.$(br2)See Apprentice Codex and ISS CSW entries in this category when installed."
+    }
+  ]
+}

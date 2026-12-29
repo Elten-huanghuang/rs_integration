@@ -1,0 +1,48 @@
+{
+  "category": "rs_integration:resonance_artifacts",
+  "icon": "rs_integration:resonance_storage_disk",
+  "sortnum": 3,
+  "read_by_default": true,
+  "flag": "mod:refinedstorage",
+  "extra_recipe_mappings": {
+    "rs_integration:resonance_storage_disk": 1
+  },
+  "name": "共振存储盘",
+  "pages": [
+    {
+      "type": "patchouli:spotlight",
+      "item": "rs_integration:resonance_storage_disk",
+      "title": "随身生效的 36 格空间",
+      "text": "提供 $(item)36 格独立共振背包$()：置于其中的护符、法宝与弹药无需占用物品栏即可生效，耐久与充能状态正常保存。$(br2)$(warn)每座 RS 网络仅允许生效一张。$()"
+    },
+    {
+      "type": "patchouli:crafting",
+      "recipe": "rs_integration:resonance_storage_disk",
+      "text": "插入 RS 磁盘驱动器后，可由终端旁按钮打开 36 格共振背包。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "护符、遗物与枪械弹药",
+      "text": "$(li)$(item)各类护符$()：药水护符、烈焰术士法杖、石英花、幽灵之眼、荒古庇护图腾、九剑书、泰拉饰品与无限药水。$(li)$(item)弹药与弓箭$()：TaCZ 散装子弹按口径直接换弹并计入准星；放入普通箭还可直接供原版「无限」弓使用。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "黄金之书、人造花与塔罗牌",
+      "text": "$(li)$(item)诡厄遗物$()：盘中的$(item)黄金之书$()及所藏典籍均可直接触发效果。$(li)$(item)神秘遗物扩展$()：盘中的$(item)人造花$()等兼容遗物免减益生效（贪婪指环与复苏之叶仍需佩戴）。$(li)$(item)塔罗牌$()：已激活的单张塔罗牌或整副$(item)塔罗牌组$()置于盘中照常生效。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "女仆性格、终末与桶装材料",
+      "text": "$(li)兼容 $(l:world_compendium/touhou_little_maid)车万女仆性格$() 道具与唱片，以及 $(l:world_compendium/until_eternity)Until Eternity$() 遗物被动。$(li)盘内的细雪、原液、毒液与怨泉桶可直接参与合成；切菜板亦会优先借用盘内刀具。"
+    },
+    {
+      "type": "rs_integration:diagram_void_favor",
+      "header": "图解：解锁灵灾虚空恩惠",
+      "disk_item": "rs_integration:resonance_storage_disk",
+      "left_tag": "共振盘",
+      "mid_tag": "哭泣井",
+      "right_tag": "虚空恩惠",
+      "text": "将共振盘投入 $(l:world_compendium/malum)哭泣之井$()（或连网跃入），即可为网络解锁虚空转化自动合成。"
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "category": "rs_integration:recursive_crafting",
+  "icon": "refinedstorage:pattern",
+  "sortnum": 2,
+  "read_by_default": true,
+  "flag": "mod:refinedstorage",
+  "name": "RS 原生样板委托",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "只读预览与委托前置",
+      "text": "只读预览 RS 原生样板子单、精确身份、标签状态、原生可用量与待制作数。$(br2)$(warn)需在服务端开启 enableNativePatternPreview（默认关），且仅选「存储网络」方可委托。$()"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "冲突与复杂度校验",
+      "text": "提交委托前，规划器会自动检测以下异常并给出明确标记：$(br2)$(li)共享外部库存冲突、数量溢出、样板失效。$(li)样板递归循环或依赖图计算过于复杂。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "安全恢复提示，不重复下单",
+      "text": "若受区块卸载或重启影响，原生任务出现$(item)未启动、等待交付或归属未知$()状态，监控界面会给出对应恢复建议。$(br2)系统不会擅自自动重新下单，防止重复消耗库存材料。"
+    },
+    {
+      "type": "patchouli:relations",
+      "title": "相关条目",
+      "text": "配合合成计划与运行监控使用：",
+      "entries": [
+        "rs_integration:recursive_crafting/recursive_overview",
+        "rs_integration:getting_started/control_center",
+        "rs_integration:recursive_crafting/diagnostics_and_recovery"
+      ]
+    }
+  ]
+}

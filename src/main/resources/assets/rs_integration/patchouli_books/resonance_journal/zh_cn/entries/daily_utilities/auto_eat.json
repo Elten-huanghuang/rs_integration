@@ -1,0 +1,30 @@
+{
+  "category": "rs_integration:daily_utilities",
+  "icon": "minecraft:cooked_beef",
+  "sortnum": 9,
+  "read_by_default": true,
+  "flag": "rs_integration:auto_eat",
+  "name": "自动进食",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "三种进食模式",
+      "text": "可在自动进食面板中随时切换以下三种策略：$(br2)$(li)$(item)多样饮食$()：优先食用未尝过的菜肴，快速提升生活调味料生命上限。$(li)$(item)膳食均衡$()：优先补充偏低的营养项；$(item)堆叠暴食$()：连续食用所选食物。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "终端入口与面板操作",
+      "text": "RS 存储终端左侧可点击按钮展开/收起自动进食菜单，超越维度 0.8+ 终端则在右侧栏设有专属「自动进食」页签。$(br2)面板内置$(item)模式切换、选择物品、开始食用 / 停止、黑名单、仅看已标记与分页$()按钮，操作一目了然。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "食物与效果黑名单保护",
+      "text": "点击「黑名单」可分别管理$(item)食物黑名单$()与$(item)状态效果黑名单$()（支持搜索、全选与取消选择），防止误食负面或珍贵食物。$(br2)饮用汤品或饮料后会自动退还空碗与玻璃瓶。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "相关条目",
+      "text": "搭配点餐终端与终端机器中心：$(li)$(l:resonance_artifacts/order_terminal)点餐终端$()$(li)$(l:recursive_crafting/machine_hub)终端机器中心$()"
+    }
+  ]
+}

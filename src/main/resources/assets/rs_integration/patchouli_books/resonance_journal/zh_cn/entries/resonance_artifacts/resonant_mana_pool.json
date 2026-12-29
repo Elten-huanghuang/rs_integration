@@ -1,0 +1,59 @@
+{
+  "category": "rs_integration:resonance_artifacts",
+  "icon": "rs_integration:resonant_mana_pool",
+  "sortnum": 5,
+  "read_by_default": true,
+  "flag": "&mod:refinedstorage,mod:botania",
+  "extra_recipe_mappings": {
+    "rs_integration:resonant_mana_pool": 1
+  },
+  "name": "共振魔力池",
+  "pages": [
+    {
+      "type": "patchouli:spotlight",
+      "item": "rs_integration:resonant_mana_pool",
+      "title": "连接仓储的魔力池",
+      "text": "保留原版植物魔法魔力池全部用法（投掷灌注、火花与发射器）。$(br2)手持终端按绑定键（Alt/Shift+右键）连入含 $(l:resonance_artifacts/unified_storage_disk)归墟盘$() 的 RS 网络，魔力实时互通。"
+    },
+    {
+      "type": "patchouli:crafting",
+      "recipe": "rs_integration:resonant_mana_pool",
+      "text": "完全兼容植物魔法原生设备。"
+    },
+    {
+      "type": "rs_integration:diagram_magic_network",
+      "header": "图解：魔力双向互通",
+      "left_item": "rs_integration:unified_storage_disk",
+      "right_item": "rs_integration:resonant_mana_pool",
+      "left_tag": "归墟盘",
+      "mid_tag": "双向共振",
+      "right_tag": "魔力池",
+      "text": "产能花生成的魔力会自动存入归墟盘；自动合成消耗魔力时亦会直接从盘中扣除，避免溢出或断供。"
+    },
+    {
+      "type": "patchouli:multiblock",
+      "name": "3D 摆放：搭配催化器",
+      "multiblock": {
+        "pattern": [
+          [
+            "   ",
+            " T ",
+            "   "
+          ],
+          [
+            "   ",
+            " 0 ",
+            "   "
+          ]
+        ],
+        "mapping": {
+          "T": "rs_integration:resonant_mana_pool",
+          "0": "botania:alchemy_catalyst"
+        },
+        "symmetrical": true
+      },
+      "enable_visualize": false,
+      "text": "在池底放置炼金或召唤催化器并绑定终端，即可参与 $(l:world_compendium/botania)植物魔法自动合成$()。"
+    }
+  ]
+}

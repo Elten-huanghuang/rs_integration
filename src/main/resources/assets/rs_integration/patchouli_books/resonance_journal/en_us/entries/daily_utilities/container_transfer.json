@@ -1,0 +1,27 @@
+{
+  "category": "rs_integration:daily_utilities",
+  "icon": "minecraft:chest",
+  "sortnum": 5,
+  "read_by_default": true,
+  "priority": true,
+  "flag": "rs_integration:container_transfer",
+  "name": "One-Key Chest Dump",
+  "pages": [
+    {
+      "type": "rs_integration:diagram_chest_sync",
+      "header": "Diagram: One-Key Chest Dump",
+      "src_item": "minecraft:chest",
+      "dst1_item": "minecraft:ender_chest",
+      "dst2_item": "minecraft:bundle",
+      "left_tag": "Chest",
+      "mid_tag": "Filter",
+      "right_tag": "Target",
+      "text": "Open any chest + $(key)$(k:key.rsi.store_all)$() to deposit; $(key)$(k:key.rsi.toggle_mode)$() toggles Storage vs Backpack."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Filter-Aware & Safe",
+      "text": "Respects filters, blacklists, and free space—overflow stays safely inside the chest.$(br2)Never interferes with typing or normal offhand swapping."
+    }
+  ]
+}

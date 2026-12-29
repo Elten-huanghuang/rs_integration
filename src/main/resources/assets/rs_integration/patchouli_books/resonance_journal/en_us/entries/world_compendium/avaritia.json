@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "avaritia:extreme_crafting_table",
+  "sortnum": 30,
+  "read_by_default": true,
+  "flag": "mod:avaritia",
+  "name": "Avaritia",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Extreme Tables & Singularities",
+      "text": "Automates $(item)Compressor, Extreme Crafting Table, and Extreme Smithing Table$() recipes cleanly.$(br2)Large table crafts execute in rapid batches without manual grid placement."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "See Guixu Disk and instant batching:$(li)$(l:resonance_artifacts/unified_storage_disk)Guixu Storage Disk$()$(li)$(l:recursive_crafting/instant_batch)Batch & Parallel$()"
+    }
+  ]
+}

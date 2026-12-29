@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "enigmaticlegacy:the_acknowledgment",
+  "sortnum": 21,
+  "read_by_default": true,
+  "flag": "mod:enigmaticlegacy",
+  "name": "Enigmatic Legacy",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Relics & Addon Synergy",
+      "text": "$(li)$(item)Artificial Flower$() grants debuff immunity directly from your $(l:resonance_artifacts/resonance_disk_rs)Resonance Disk$().$(li)Wearing $(item)Avarice Ring$() counts disk gems for its bonus; $(item)Revival Leaf$() yields flight control cleanly to doll flight."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "See Resonance Disk and Generator:$(li)$(l:resonance_artifacts/resonance_disk_rs)Resonance Disk$()$(li)$(l:resonance_artifacts/resonance_generator_bd)Resonance Generator$()"
+    }
+  ]
+}

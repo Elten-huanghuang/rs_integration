@@ -1,0 +1,24 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "slashblade:proudsoul",
+  "sortnum": 28,
+  "read_by_default": true,
+  "flag": "mod:slashblade",
+  "name": "SlashBlade",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Complex Blade Requirements",
+      "text": "Fully handles SlashBlade crafting recipes requiring $(item)kill counts, proud soul, refine tiers, and specific enchants$().$(br2)Automatically verifies qualifying base blades before crafting."
+    },
+    {
+      "type": "patchouli:relations",
+      "title": "Related Entries",
+      "text": "See recursive crafting and fast batching:",
+      "entries": [
+        "rs_integration:recursive_crafting/recursive_overview",
+        "rs_integration:recursive_crafting/instant_batch"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "forbidden_arcanus:hephaestus_forge",
+  "sortnum": 10,
+  "read_by_default": true,
+  "flag": "mod:forbidden_arcanus",
+  "name": "禁忌与奥秘",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "赫菲斯托斯锻炉与冶炼炉",
+      "text": "支持绑定$(item)赫菲斯托斯锻炉$()（需搭建完整祭坛基座并备齐所需能量）以及$(item)克利巴诺冶炼炉$()。$(br2)开工前请确认锻炉等级与精华储备满足目标配方要求，避免中途停滞。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "相关条目",
+      "text": "查看机器绑定与故障排查：$(li)$(l:recursive_crafting/binding_basics)绑定与管理机器$()$(li)$(l:getting_started/troubleshooting_faq)常见问题排查$()"
+    }
+  ]
+}

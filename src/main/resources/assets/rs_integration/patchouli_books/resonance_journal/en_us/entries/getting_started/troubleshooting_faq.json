@@ -1,0 +1,39 @@
+{
+  "category": "rs_integration:getting_started",
+  "icon": "minecraft:compass",
+  "sortnum": 3,
+  "read_by_default": true,
+  "name": "Common Fixes (FAQ)",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "1. Chest Dump Key Does Nothing",
+      "text": "Check three things:$(br)$(li)Ensure the cursor is not focused in a search bar.$(li)Press $(key)$(k:key.rsi.toggle_mode)$() to verify whether target mode is Backpack.$(li)Confirm you carry a linked terminal and storage has free space."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "2. Bound Machine Sits Idle",
+      "text": "Common causes:$(br)$(li)Open $(key)$(k:key.rsi.toggle_progress)$() and confirm the block is not paused via $(key)RMB$().$(li)Distant or cross-dimension machines and storage require $(warn)chunkloading$().$(li)Furnaces, pots, and cauldrons still need heat or fuel."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "3. Auto-Water Fails",
+      "text": "Machines on the free-water list refill automatically; others pull water from storage.$(br2)Clear any stray fluid inside the machine tank and install an $(l:resonance_artifacts/infinity_water_disk)Infinity Water Disk$()."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "4. Resonance Disk Inactive",
+      "text": "Check two rules:$(br)$(li)$(warn)Only one Resonance Storage Disk operates per RS network.$()$(li)On Beyond Dimensions, craft a $(l:resonance_artifacts/resonance_generator_bd)Resonance Generator$() and keep it on you."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "5. Witch's Cauldron Menu Closed",
+      "text": "Verify three conditions:$(br)$(li)A $(item)heat source$() sits underneath and no old brew remains.$(li)You carry a linked terminal and cauldron support is enabled (see $(l:world_compendium/goety)Goety$())."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "6. Materials After Cancel / Disconnect",
+      "text": "Unused items and fluids automatically return to storage or your inventory.$(br2)Full-bag or offline refunds are saved for your next login, or claim anytime via $(item)/rsi_item_refund$()."
+    }
+  ]
+}

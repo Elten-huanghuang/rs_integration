@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "minecraft:piston",
+  "sortnum": 64,
+  "read_by_default": true,
+  "flag": "mod:rustic_engineer",
+  "name": "Rustic Engineer",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Hydraulic Press & Lychee",
+      "text": "Bind the $(item)Rustic Engineer$() Hydraulic Press to automate $(l:world_compendium/lychee)Lychee$() block-interacting press recipes.$(br2)Once linked, pressing steps execute automatically inside recursive craft chains."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "See Lychee and machine binding:$(li)$(l:world_compendium/lychee)Lychee$()$(li)$(l:recursive_crafting/binding_basics)Bind & Manage Machines$()"
+    }
+  ]
+}

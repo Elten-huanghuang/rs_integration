@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "apotheosis:library",
+  "sortnum": 4,
+  "read_by_default": true,
+  "flag": "mod:apotheosis",
+  "name": "Apotheosis",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Library & Spawner Upgrades",
+      "text": "$(li)$(item)Library$(): Automatically merges RS-stored enchanted books into the library view.$(li)$(item)Spawner Upgrades$(): Dedicated UI crafts missing costs and applies selected upgrades in one click."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Fletching, Gems & Reforging",
+      "text": "$(item)Fletching$() and $(item)Gem Cutting$() tables support rapid batch crafting.$(br2)Reforging tables open remotely and support pressing $(key)Space$() to restock sigils."
+    }
+  ]
+}

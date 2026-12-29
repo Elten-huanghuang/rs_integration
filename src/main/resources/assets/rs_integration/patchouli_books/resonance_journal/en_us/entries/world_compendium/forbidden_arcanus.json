@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "forbidden_arcanus:hephaestus_forge",
+  "sortnum": 10,
+  "read_by_default": true,
+  "flag": "mod:forbidden_arcanus",
+  "name": "Forbidden & Arcanus",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Hephaestus Forge & Clibano",
+      "text": "Bind the $(item)Hephaestus Forge$() (complete tier structure with essences) and $(item)Clibano$() furnace.$(br2)Ensure forge tier and essence reserves meet the target recipe before starting."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "See machine binding and troubleshooting:$(li)$(l:recursive_crafting/binding_basics)Bind & Manage Machines$()$(li)$(l:getting_started/troubleshooting_faq)Common Fixes (FAQ)$()"
+    }
+  ]
+}

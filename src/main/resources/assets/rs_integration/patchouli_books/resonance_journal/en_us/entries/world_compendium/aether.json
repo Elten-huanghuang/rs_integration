@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "aether:ambrosium_shard",
+  "sortnum": 12,
+  "read_by_default": true,
+  "flag": "mod:aether",
+  "name": "The Aether",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Altar, Freezer & Incubator",
+      "text": "Automates the Aether $(item)Altar$(), $(item)Freezer$(), and $(item)Incubator$(), including fuel feeding and output collection.$(br2)Keep Ambrosium or Icestone stocked; multiple bound stations run in parallel."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "See parallel batching and machine binding:$(li)$(l:recursive_crafting/instant_batch)Batch & Parallel$()$(li)$(l:recursive_crafting/binding_basics)Bind & Manage Machines$()"
+    }
+  ]
+}

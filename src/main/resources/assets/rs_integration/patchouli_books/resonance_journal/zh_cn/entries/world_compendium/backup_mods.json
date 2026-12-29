@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "minecraft:clock",
+  "sortnum": 66,
+  "read_by_default": true,
+  "flag": "|mod:ftbbackups2,mod:simplebackups",
+  "name": "存档自动备份",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "备份前自动固定万界归墟盘数据",
+      "text": "兼容 $(item)FTB备份$() 与 $(item)简易备份$()：在每次压缩或复制存档目录前，系统都会先将 $(l:resonance_artifacts/unified_storage_disk)万界归墟盘$() 的最新快照安全写入磁盘。$(br2)确保备份包内的归墟盘物品、流体与能量数据始终与世界存档保持一致。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "相关条目",
+      "text": "查看万界归墟盘与管理员恢复命令：$(li)$(l:resonance_artifacts/unified_storage_disk)万界归墟盘$()$(li)$(l:recursive_crafting/diagnostics_and_recovery)退料保障与常用命令$()"
+    }
+  ]
+}

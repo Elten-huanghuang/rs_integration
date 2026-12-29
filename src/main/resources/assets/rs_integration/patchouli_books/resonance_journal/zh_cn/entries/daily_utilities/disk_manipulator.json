@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:daily_utilities",
+  "icon": "refinedstorage:disk_manipulator",
+  "sortnum": 4,
+  "read_by_default": true,
+  "flag": "rs_integration:disk_manipulator",
+  "name": "磁盘操纵器加速",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "高速导盘与负载均衡",
+      "text": "RS 磁盘操纵器默认开启高速传输模式，在显著缩短导盘耗时的同时会动态限制每刻运算量，避免拖累服务器帧率。$(br2)当目标存储已满时会自动短暂休眠以减少空转；如需恢复原版速率，可在存储配置中关闭。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "相关条目",
+      "text": "搭配大容量归墟盘与混合终端使用：$(li)$(l:resonance_artifacts/unified_storage_disk)万界归墟盘$()$(li)$(l:daily_utilities/unified_grid_and_fluids)混合终端与装液$()"
+    }
+  ]
+}

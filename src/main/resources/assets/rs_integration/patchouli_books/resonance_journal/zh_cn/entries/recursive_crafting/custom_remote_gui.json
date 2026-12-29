@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:recursive_crafting",
+  "icon": "minecraft:ender_chest",
+  "sortnum": 6,
+  "read_by_default": true,
+  "flag": "rs_integration:binding",
+  "name": "远程打开工作站",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "远程访问常用功能方块",
+      "text": "对于不参与自动合成、但在外出探索时经常需要使用的功能方块，同样可以绑定至终端。$(br2)将其加入收藏后，无论身处何处都能通过快捷栏直接远程打开对应界面。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "内置支持的远程方块",
+      "text": "$(li)原版附魔台、$(item)附魔灌注器$()、$(item)Tetra 加工台$()。$(li)$(item)神化重铸台$()与$(item)远古重铸台$()。$(li)$(item)捕蟹笼$()、$(item)金属木桶$()、$(item)PGP$()、$(item)EMX$()；可在配置 $(item)customGuiMachineMods$() 中填写模组 ID 扩展。"
+    }
+  ]
+}

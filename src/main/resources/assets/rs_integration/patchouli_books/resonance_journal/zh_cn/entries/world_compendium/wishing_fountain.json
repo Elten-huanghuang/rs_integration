@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "wishing_fountain:wishing_fountain",
+  "sortnum": 17,
+  "read_by_default": true,
+  "flag": "mod:wishing_fountain",
+  "name": "许愿泉",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "自动许愿群系与结构地图",
+      "text": "将$(item)许愿泉$()绑定至终端后，即可在递归合成中自动投入许愿物以换取群系或结构定位地图。$(br2)涉及天气变更的许愿行为仍保留玩家手动触发，避免意外更改世界天气。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "相关条目",
+      "text": "查看机器绑定基础：$(li)$(l:recursive_crafting/binding_basics)绑定与管理机器$()$(li)$(l:recursive_crafting/recursive_overview)合成预览与计划$()"
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "minecraft:carrot",
+  "sortnum": 61,
+  "read_by_default": true,
+  "flag": "mod:solcarrot",
+  "name": "生活调味料：胡萝卜",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "JEI 食物状态筛选与多样饮食",
+      "text": "在 JEI 搜索框中以 $(item)#$() 前缀按已食或未食提示筛选食物时，会自动跟随当前玩家的实时进食记录更新，不再受静态缓存滞后影响。$(br2)同时与 $(l:resonance_artifacts/order_terminal)点餐终端$() 未食筛选及 $(l:daily_utilities/auto_eat)自动进食$() 的「多样饮食」模式深度协同。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "相关条目",
+      "text": "查看点餐终端、自动进食与 JEI 工具：$(li)$(l:resonance_artifacts/order_terminal)点餐终端$()$(li)$(l:daily_utilities/auto_eat)自动进食$()$(li)$(l:daily_utilities/jei_and_emi_tools)JEI / EMI 工具$()"
+    }
+  ]
+}

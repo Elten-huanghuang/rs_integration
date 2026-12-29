@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "tetra:basic_workbench",
+  "sortnum": 27,
+  "read_by_default": true,
+  "flag": "mod:tetra",
+  "name": "Tetra",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Remote Workbench & Previews",
+      "text": "Bind a $(item)Tetra Workbench$() for remote GUI access with automatic valid-material filtering.$(br2)Hold $(key)Ctrl$() while hovering materials to preview the upgraded stats."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "JEI Stat Sorting",
+      "text": "Sort Tetra materials in JEI by damage, armor, durability, or harvest tier to compare modded materials quickly."
+    }
+  ]
+}

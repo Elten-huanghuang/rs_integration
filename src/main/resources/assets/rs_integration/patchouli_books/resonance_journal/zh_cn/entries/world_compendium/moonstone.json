@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "moonstone:nine_sword_book",
+  "sortnum": 59,
+  "read_by_default": true,
+  "flag": "|mod:moonstone,mod:yuusha",
+  "name": "月石与九剑之书",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "共振盘统计剑类与拔刀剑",
+      "text": "佩戴$(item)九剑之书$()（含勇者之章扩展）时，除快捷栏外，存放在 $(l:resonance_artifacts/resonance_disk_rs)共振存储盘$() 内的剑类与拔刀剑也会按 1:1 计入有效剑数（默认上限 9 把）。$(br2)既可释放快捷栏格位，又保留完整的九剑增伤统计。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "相关条目",
+      "text": "查看共振存储盘与拔刀剑联动：$(li)$(l:resonance_artifacts/resonance_disk_rs)共振存储盘$()$(li)$(l:world_compendium/slashblade)拔刀剑$()"
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "relics:researching_table",
+  "sortnum": 24,
+  "read_by_default": true,
+  "flag": "mod:relics",
+  "name": "Relics",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Hold-Space Stat Reroll",
+      "text": "Open a $(item)Relics$() ability screen and $(key)hold Space$() to reroll stats continuously.$(br2)Works even while holding Shift to inspect exact numeric details."
+    },
+    {
+      "type": "patchouli:relations",
+      "title": "Related Entries",
+      "text": "See all shortcuts:",
+      "entries": [
+        "rs_integration:getting_started/live_keybinds"
+      ]
+    }
+  ]
+}

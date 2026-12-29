@@ -1,0 +1,30 @@
+{
+  "category": "rs_integration:recursive_crafting",
+  "icon": "minecraft:furnace",
+  "sortnum": 4,
+  "read_by_default": true,
+  "flag": "rs_integration:binding",
+  "name": "Terminal Machine Hub",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Built Into Storage Terminals",
+      "text": "The Machine Hub lives inside RS and BD terminals—distinct from the $(l:daily_utilities/storage_side_panel)Storage Sidebar$() and $(l:getting_started/control_center)Control Center$() ($(key)$(k:key.rsi.toggle_progress)$()).$(br2)Search machines, filter by $(item)Output Ready, Working, Idle, or Favorites$(), and pin shortcuts."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Quick I/O & Mouse Gestures",
+      "text": "$(li)Furnace-like machines support quick I/O: empty $(key)LMB$() collects (or opens GUI if empty), $(key)Shift+LMB$() sends to RS; holding items $(key)LMB$() inserts input, $(key)Shift+LMB$() adds fuel.$(li)$(key)RMB$() opens GUI, $(key)Ctrl+LMB$() unbinds, drag header to move, and $(key)1–9$() opens machines directly."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Beyond Dimensions 0.8+ Tabs",
+      "text": "Newer Beyond Dimensions terminals register four dedicated rail tabs right alongside storage:$(br2)$(li)$(item)Machine Hub, Resonance Backpack, Crafting Monitor, and Auto-Eat$()—click to toggle without leaving storage."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "Pair with machine binding and Control Center:$(li)$(l:recursive_crafting/binding_basics)Bind & Manage Machines$()$(li)$(l:getting_started/control_center)Control Center$()$(li)$(l:daily_utilities/auto_eat)Auto-Eat$()"
+    }
+  ]
+}

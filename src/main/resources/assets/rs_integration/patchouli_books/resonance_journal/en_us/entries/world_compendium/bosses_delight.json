@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "bosses_delight:soul_cooking_pot",
+  "sortnum": 52,
+  "read_by_default": true,
+  "flag": "mod:bosses_delight",
+  "name": "BOSSes' Delight",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Soul Pot Cold-Source Rule",
+      "text": "Bind the $(item)Soul Cooking Pot$() for automated meals and Order Terminal recipes.$(br2)$(warn)Cold source$(): Place ice, packed ice, or blue ice underneath instead of fire."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "See Order Terminal and Auto-Eat:$(li)$(l:resonance_artifacts/order_terminal)Food Order Terminal$()$(li)$(l:daily_utilities/auto_eat)Auto-Eat$()"
+    }
+  ]
+}

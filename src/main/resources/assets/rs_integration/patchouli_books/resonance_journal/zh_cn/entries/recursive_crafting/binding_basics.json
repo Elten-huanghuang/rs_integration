@@ -1,0 +1,25 @@
+{
+  "category": "rs_integration:recursive_crafting",
+  "icon": "minecraft:ender_eye",
+  "sortnum": 5,
+  "read_by_default": true,
+  "priority": true,
+  "flag": "rs_integration:binding",
+  "name": "绑定与管理机器",
+  "pages": [
+    {
+      "type": "rs_integration:diagram_bind_flow",
+      "header": "图解：将工坊接入终端",
+      "hub_item": "minecraft:ender_eye",
+      "m1": "minecraft:furnace",
+      "m2": "minecraft:enchanting_table",
+      "m3": "minecraft:brewing_stand",
+      "text": "手持终端对准机器按 $(key)$(k:key.rsi.bind_machine)$() 绑定，或按 $(key)$(k:key.rsi.bind_nearby)$() 一键扫描周围设备。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "备注、收藏与聊天栏快捷管理",
+      "text": "按 $(key)$(k:key.rsi.toggle_progress)$() 切至「绑定机器」可改备注、$(key)右键$()暂停、点 $(item)X$() 解绑；RS 终端亦兼容旧式潜行右键绑定。$(br2)附近批量绑定后，聊天栏列表支持点击折叠、翻页与单键解绑；收藏的工作站会常驻终端快捷栏。"
+    }
+  ]
+}

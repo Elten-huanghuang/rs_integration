@@ -1,0 +1,24 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "dungeonsdelight:monster_pot",
+  "sortnum": 48,
+  "read_by_default": true,
+  "flag": "mod:dungeonsdelight",
+  "name": "Dungeon's Delight",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Monster Pot & Heat Rule",
+      "text": "Bind the $(item)Monster Pot$() for automated cooking and $(l:resonance_artifacts/order_terminal)Order Terminal$() recipes.$(br2)$(warn)Heat rule$(): Monster Pots require dedicated monster heat underneath rather than a standard campfire."
+    },
+    {
+      "type": "patchouli:relations",
+      "title": "Related Entries",
+      "text": "See Order Terminal and parallel cooking:",
+      "entries": [
+        "rs_integration:resonance_artifacts/order_terminal",
+        "rs_integration:recursive_crafting/instant_batch"
+      ]
+    }
+  ]
+}

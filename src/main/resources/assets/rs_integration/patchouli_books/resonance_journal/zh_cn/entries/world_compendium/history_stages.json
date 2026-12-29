@@ -1,0 +1,23 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "minecraft:clock",
+  "sortnum": 39,
+  "read_by_default": true,
+  "flag": "mod:historystages",
+  "name": "History Stages",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "严格遵守阶段解锁限制",
+      "text": "当整合包使用 $(item)History Stages$() 限制科技或时代进度时，自动合成规划与执行均会严格遵循玩家当前已解锁的阶段。$(br2)未解锁阶段的配方与物品不会通过递归合成越权制作。"
+    },
+    {
+      "type": "patchouli:relations",
+      "title": "相关条目",
+      "text": "查看自动递归合成：",
+      "entries": [
+        "rs_integration:recursive_crafting/recursive_overview"
+      ]
+    }
+  ]
+}

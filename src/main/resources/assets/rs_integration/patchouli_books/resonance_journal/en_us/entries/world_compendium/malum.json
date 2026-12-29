@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "malum:spirit_altar",
+  "sortnum": 8,
+  "read_by_default": true,
+  "flag": "mod:malum",
+  "name": "Malum",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Spirit Altars & Runeworking",
+      "text": "Spirit Altar, Spirit Crucible, Runic Workbench, and Spirit Infusion all automate with catalyzer speed bonuses intact.$(br2)Runic Workbenches process in fast batches."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Weeping Well & Void Favor",
+      "text": "Toss a $(l:resonance_artifacts/resonance_disk_rs)Resonance Disk$() or $(l:resonance_artifacts/resonance_generator_bd)Generator$() into a Weeping Well to unlock automated Void Favor transmutations.$(br2)See the Resonance Disk entry for the visual diagram."
+    }
+  ]
+}

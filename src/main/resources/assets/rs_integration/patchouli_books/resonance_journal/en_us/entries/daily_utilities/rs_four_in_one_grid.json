@@ -1,0 +1,30 @@
+{
+  "category": "rs_integration:daily_utilities",
+  "icon": "refinedstorage:crafting_grid",
+  "sortnum": 1,
+  "read_by_default": true,
+  "flag": "mod:refinedstorage",
+  "name": "RS 4-in-1 Grid",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Four-in-One Crafting Grid",
+      "text": "Switch your RS Crafting Grid between $(item)Crafting, Stonecutter, Smithing, and Anvil$() modes on the fly.$(br2)JEI transfer ($(key)$(k:key.rsi.transfer_recipe)$()) follows your mode, and the virtual anvil honors the $(l:resonance_artifacts/resonant_experience_wand)Experience Wand$()."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Fast Grid Gestures",
+      "text": "$(li)Hold $(key)$(k:key.rsi.swipe_extract)$() and drag to extract 1 item per slot.$(li)Hold $(key)$(k:key.rsi.rs_bulk_transfer)$() on the grid to refill, or on your bag to deposit the section.$(li)Press $(key)$(k:key.rsi.fill_storage_search)$() over a JEI item to search it in your grid."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Smart Search & History",
+      "text": "Search with pinyin, $(item)@mod$(), $(item)$tag$(), and $(item)#tooltip$() with responsive indexing.$(br2)Recent searches appear below the bar and can be starred."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "Combine with Unified Grid and Storage Sidebar:$(li)$(l:daily_utilities/unified_grid_and_fluids)Unified Grid & Fluids$()$(li)$(l:daily_utilities/storage_side_panel)Storage Sidebar$()$(li)$(l:daily_utilities/jei_and_emi_tools)JEI & EMI Tools$()"
+    }
+  ]
+}

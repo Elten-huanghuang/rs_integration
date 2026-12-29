@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "aether:ambrosium_shard",
+  "sortnum": 12,
+  "read_by_default": true,
+  "flag": "mod:aether",
+  "name": "以太",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "祭坛、冷冻器与孵化器",
+      "text": "支持绑定以太$(item)附魔祭坛$()、$(item)冷冻器$()与$(item)孵化器$()，自动完成投料、补充燃料与收取成品。$(br2)请确保仓库中备有对应燃料（如神圣碎片、冰石等），多台绑定可并行加速。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "相关条目",
+      "text": "查看多机并行与机器绑定：$(li)$(l:recursive_crafting/instant_batch)批量合成与多机并发$()$(li)$(l:recursive_crafting/binding_basics)绑定与管理机器$()"
+    }
+  ]
+}

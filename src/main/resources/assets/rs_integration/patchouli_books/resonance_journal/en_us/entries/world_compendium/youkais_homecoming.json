@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "youkaishomecoming:kettle",
+  "sortnum": 47,
+  "read_by_default": true,
+  "flag": "mod:youkaishomecoming",
+  "name": "Youkai's Homecoming",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Full Kitchen Suite",
+      "text": "Supports $(item)Kettle, Moka Pot, Steamer, Fermentation Tank, and Cooking Pot$() alongside Gensokyo Delight and the Order Terminal.$(br2)$(warn)Check lids and heat$(): steamers need lids, fermenters must be closed, and heated pots need fire underneath."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "Pair with Order Terminal and Auto-Eat:$(li)$(l:resonance_artifacts/order_terminal)Food Order Terminal$()$(li)$(l:daily_utilities/auto_eat)Auto-Eat$()"
+    }
+  ]
+}

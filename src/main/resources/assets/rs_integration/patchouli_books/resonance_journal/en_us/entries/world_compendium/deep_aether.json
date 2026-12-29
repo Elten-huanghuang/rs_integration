@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "aether:ambrosium_shard",
+  "sortnum": 13,
+  "read_by_default": true,
+  "flag": "mod:deep_aether",
+  "name": "Deep Aether",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Poison Crafting Automation",
+      "text": "Integrates Deep Aether $(item)poison conversion$() recipes directly into recursive crafting.$(br2)Keep a poison bucket in your $(l:resonance_artifacts/resonance_disk_rs)Resonance Disk$() or storage network."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "See Resonance Disk and crafting overview:$(li)$(l:resonance_artifacts/resonance_disk_rs)Resonance Disk$()$(li)$(l:recursive_crafting/recursive_overview)Craft Plan & Routes$()"
+    }
+  ]
+}

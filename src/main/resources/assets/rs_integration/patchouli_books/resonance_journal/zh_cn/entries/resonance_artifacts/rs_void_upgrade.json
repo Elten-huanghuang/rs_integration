@@ -1,0 +1,34 @@
+{
+  "category": "rs_integration:resonance_artifacts",
+  "icon": "rs_integration:rs_void_upgrade",
+  "sortnum": 9,
+  "read_by_default": true,
+  "flag": "mod:refinedstorage",
+  "extra_recipe_mappings": {
+    "rs_integration:rs_void_upgrade": 1
+  },
+  "name": "RS 虚空升级",
+  "pages": [
+    {
+      "type": "patchouli:spotlight",
+      "item": "rs_integration:rs_void_upgrade",
+      "title": "过滤并销毁新增杂物",
+      "text": "安装至 RS 设备后，自动销毁$(item)后续新进入网络$()且匹配规则的物品，不会误删仓库中原本已存放的物资。$(br2)手持$(item)右键$()或安装后 $(item)Shift+右键$() 编辑规则。"
+    },
+    {
+      "type": "patchouli:crafting",
+      "recipe": "rs_integration:rs_void_upgrade",
+      "text": "RS 虚空升级的合成配方。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "四类规则与全局匹配开关",
+      "text": "界面提供$(item)物品、标签、模组、名称$()四类页签，单卡最多配置 $(item)64 条$()规则。$(br2)是否匹配耐久、附魔与 NBT 数据为$(item)整张升级卡的全局开关$()，开启模糊匹配即可轻松清理刷怪场破损装备。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "从 JEI 拖入更准确",
+      "text": "可直接将 JEI 物品拖入规则槽位；在标签页中拖入时会自动列出该物品拥有的全部标签供勾选。$(br2)$(warn)容器类物品请务必从 JEI 拖入$()，以免物品栏中的残留数据导致规则无法匹配。"
+    }
+  ]
+}

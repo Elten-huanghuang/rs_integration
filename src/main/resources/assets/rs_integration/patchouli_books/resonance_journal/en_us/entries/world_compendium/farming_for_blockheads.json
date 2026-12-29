@@ -1,0 +1,24 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "farmingforblockheads:market",
+  "sortnum": 34,
+  "read_by_default": true,
+  "flag": "mod:farmingforblockheads",
+  "name": "Farming for Blockheads",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Market Buys as Craft Steps",
+      "text": "Bind the $(item)Market$() so seeds, saplings, and produce act as intermediate steps inside recursive crafting.$(br2)Automatically spends stored emeralds whenever a recipe needs market goods."
+    },
+    {
+      "type": "patchouli:relations",
+      "title": "Related Entries",
+      "text": "See Food Order Terminal and route overview:",
+      "entries": [
+        "rs_integration:resonance_artifacts/order_terminal",
+        "rs_integration:recursive_crafting/recursive_overview"
+      ]
+    }
+  ]
+}

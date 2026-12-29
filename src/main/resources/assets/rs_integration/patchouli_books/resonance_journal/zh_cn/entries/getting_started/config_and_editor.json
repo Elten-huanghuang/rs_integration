@@ -1,0 +1,35 @@
+{
+  "category": "rs_integration:getting_started",
+  "icon": "minecraft:book",
+  "sortnum": 5,
+  "read_by_default": true,
+  "name": "游戏内配置与更新",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "游戏内配置编辑器与快捷操作",
+      "text": "点击 JEI 中的 $(item)RSI 配置按钮$() 即可实时调整配置，分设 $(item)客户端、通用、服务端、存储$() 四大页签，支持一键跳转主题编辑。$(br2)$(li)按 $(key)/$() 检索、$(key)Esc$() 清空、$(key)Ctrl+S$() 保存；支持「仅看已修改」与单项恢复默认。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "配置文件路径说明",
+      "text": "相关文件均位于 $(item)config/rs_integration/$() 目录：$(br2)$(li)$(item)common$()：功能开关与模组联动；$(item)storage$()：磁盘与终端参数。$(li)$(item)client / plan_ui$()：外观与界面；补水与缓存等在存档 $(item)serverconfig$()。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Modrinth 版本更新检查",
+      "text": "客户端启动后会异步查询 Modrinth 的 Forge 正式版与测试版；有新版时进世界在聊天栏提示一次并附下载链接。$(br2)本功能不会自动下载文件，可在 $(item)updates.enabled$() 中关闭。",
+      "flag": "rs_integration:update_check"
+    },
+    {
+      "type": "patchouli:relations",
+      "title": "相关条目",
+      "text": "查看更多基础入门与排查说明：",
+      "entries": [
+        "rs_integration:getting_started/quick_start",
+        "rs_integration:getting_started/troubleshooting_faq"
+      ],
+      "flag": "rs_integration:update_check"
+    }
+  ]
+}

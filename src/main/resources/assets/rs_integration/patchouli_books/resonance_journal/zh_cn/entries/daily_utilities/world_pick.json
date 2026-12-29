@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:daily_utilities",
+  "icon": "minecraft:stone",
+  "sortnum": 6,
+  "read_by_default": true,
+  "flag": "rs_integration:has_storage_mod",
+  "name": "中键隔空取块",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "建造时直接由仓库取料",
+      "text": "生存模式下空手对准世界中的任意方块按下$(key)鼠标中键（选取方块）$()，若物品栏内没有该方块，系统会自动从存储网络提取一组至主手。$(br2)适合大型建筑施工期间快速切换建材，免去反复开启终端的步骤。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "保留原版习惯与自动收藏",
+      "text": "若物品栏中已有该方块，仍按原版逻辑直接切换至快捷栏。$(br2)若存储网络中亦已耗尽，则自动将该方块加入 $(item)JEI / EMI 收藏$()，方便稍后补制。"
+    }
+  ]
+}

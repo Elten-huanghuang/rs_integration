@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "constructionwand:diamond_wand",
+  "sortnum": 37,
+  "read_by_default": true,
+  "flag": "mod:constructionwand",
+  "name": "Construction Wand",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Pull Blocks From Storage",
+      "text": "When placing blocks with a $(item)Construction Wand$(), missing blocks are pulled automatically from your active RS or Beyond Dimensions network.$(br2)Ideal for large structures without trips back to a grid."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "Pairs naturally with World Middle-Click:$(li)$(l:daily_utilities/world_pick)World Middle-Click$()"
+    }
+  ]
+}

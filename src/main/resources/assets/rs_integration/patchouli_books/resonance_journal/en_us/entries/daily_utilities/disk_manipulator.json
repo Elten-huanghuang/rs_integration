@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:daily_utilities",
+  "icon": "refinedstorage:disk_manipulator",
+  "sortnum": 4,
+  "read_by_default": true,
+  "flag": "rs_integration:disk_manipulator",
+  "name": "Fast Disk Manipulator",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Fast Disk Manipulator",
+      "text": "Accelerates RS Disk Manipulators by default while bounding per-tick work to protect server TPS.$(br2)Pauses cleanly when storage is full; toggle off anytime in storage config."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "Pair with Guixu Disk and Unified Grid:$(li)$(l:resonance_artifacts/unified_storage_disk)Guixu Storage Disk$()$(li)$(l:daily_utilities/unified_grid_and_fluids)Unified Grid & Fluids$()"
+    }
+  ]
+}

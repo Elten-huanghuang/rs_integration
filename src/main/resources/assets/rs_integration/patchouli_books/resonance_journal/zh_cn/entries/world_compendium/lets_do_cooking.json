@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "rs_integration:order_terminal",
+  "sortnum": 56,
+  "read_by_default": true,
+  "flag": "|mod:farm_and_charm,mod:candlelight,mod:bakery",
+  "name": "田园与烘焙厨具",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "田园、烛火与烘焙锅具",
+      "text": "$(item)田园乐事$()（烹饪锅、烘焙机）、$(item)烛火晚宴$()（大汤锅）与$(item)烘焙工坊$()（小烹饪锅）共用统一配方体系，均支持绑定与自动下锅。$(br2)接入 $(l:resonance_artifacts/order_terminal)点餐终端$() 后即可统一排程烹制，请确保锅具下方有有效热源。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "相关条目",
+      "text": "查看点餐终端与自动进食：$(li)$(l:resonance_artifacts/order_terminal)点餐终端$()$(li)$(l:daily_utilities/auto_eat)自动进食$()"
+    }
+  ]
+}

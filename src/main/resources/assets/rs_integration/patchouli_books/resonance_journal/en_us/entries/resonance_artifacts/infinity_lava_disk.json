@@ -1,0 +1,34 @@
+{
+  "category": "rs_integration:resonance_artifacts",
+  "icon": "rs_integration:infinity_lava_disk",
+  "sortnum": 2,
+  "read_by_default": true,
+  "flag": "mod:refinedstorage",
+  "extra_recipe_mappings": {
+    "rs_integration:infinity_lava_disk": 1
+  },
+  "name": "Infinity Lava Disk",
+  "pages": [
+    {
+      "type": "patchouli:spotlight",
+      "item": "rs_integration:infinity_lava_disk",
+      "title": "Infinity Lava Disk",
+      "text": "Install in an online RS Drive to provide an endless supply of lava across the network.$(br2)Fill lava buckets in the $(l:daily_utilities/unified_grid_and_fluids)Unified Grid$() or supply lava recipes automatically."
+    },
+    {
+      "type": "patchouli:crafting",
+      "recipe": "rs_integration:infinity_lava_disk",
+      "text": "Crafting recipe."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Lore · Three Obsidian Blocks (I)",
+      "text": "$(o)An old man built a cobble generator on a sky island.$(br2)Water ran over the lava. Hiss—one obsidian. \"Doesn't count!\" He poured his last bucket. Hiss—now two.$()"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Lore · Three Obsidian Blocks (II)",
+      "text": "$(o)Later he crafted a lava disk that never runs dry, setting those two blocks into its upper corners.$(br2)\"If you're gonna blow it up, make it a big one,\" he said.$()"
+    }
+  ]
+}

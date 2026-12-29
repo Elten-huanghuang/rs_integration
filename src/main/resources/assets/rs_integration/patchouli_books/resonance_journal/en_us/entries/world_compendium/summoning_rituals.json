@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "summoningrituals:altar",
+  "sortnum": 18,
+  "read_by_default": true,
+  "flag": "&mod:summoningrituals,mod:srfix",
+  "name": "Summoning Rituals",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Remote Altar Staging",
+      "text": "With $(item)Better Summoning Rituals (srfix)$(), bind an altar to stage ritual inputs and catalysts straight from JEI.$(br2)$(warn)Starting the summon and collecting drops stay manual for safety.$()"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "See machine binding and common fixes:$(li)$(l:recursive_crafting/binding_basics)Bind & Manage Machines$()$(li)$(l:getting_started/troubleshooting_faq)Common Fixes (FAQ)$()"
+    }
+  ]
+}

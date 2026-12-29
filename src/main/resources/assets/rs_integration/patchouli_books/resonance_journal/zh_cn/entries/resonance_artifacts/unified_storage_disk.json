@@ -1,0 +1,36 @@
+{
+  "category": "rs_integration:resonance_artifacts",
+  "icon": "rs_integration:unified_storage_disk",
+  "sortnum": 0,
+  "read_by_default": true,
+  "priority": true,
+  "flag": "rs_integration:unified_disk",
+  "extra_recipe_mappings": {
+    "rs_integration:unified_storage_disk": 1
+  },
+  "name": "万界归墟盘",
+  "pages": [
+    {
+      "type": "patchouli:spotlight",
+      "item": "rs_integration:unified_storage_disk",
+      "title": "万界归墟盘",
+      "text": "插入 RS 磁盘驱动器后，单张磁盘即可同时容纳$(item)物品、流体与魔法能量$()，容量近乎无限，并完整保留附魔与物品数据。$(br2)搭配 $(l:daily_utilities/unified_grid_and_fluids)混合终端$() 可同屏浏览。"
+    },
+    {
+      "type": "patchouli:crafting",
+      "recipe": "rs_integration:unified_storage_disk",
+      "text": "直接合成配方；下一页展示由无限物品盘升级的配方。"
+    },
+    {
+      "type": "patchouli:crafting",
+      "recipe": "rs_integration:unified_storage_disk_from_infinite_item_disk",
+      "recipe2": "rs_integration:unified_storage_disk_from_infinite_fluid_disk",
+      "text": "支持由无限物品盘或无限流体盘直接升级。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "能量存储与数据保护",
+      "text": "盘内$(item)魔力、魔源与灵魂$()分池计量；掉落物永不消失，免疫火炸，坠虚空自动浮回安全点。$(br2)删模组自动隔离失效物，备份模组存档前自动落盘，遗失可用 $(item)/rsi_unified_disk$() 找回。"
+    }
+  ]
+}

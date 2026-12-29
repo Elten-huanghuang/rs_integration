@@ -1,0 +1,29 @@
+{
+  "category": "rs_integration:getting_started",
+  "icon": "minecraft:painting",
+  "sortnum": 4,
+  "read_by_default": true,
+  "name": "Themes & Wallpapers",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "18 Paged Themes & Custom Palette",
+      "text": "Click the top-right $(item)palette$() in crafting, Control Center, or config screens to browse $(item)18 presets$() across pages with live hover preview.$(br2)Open Custom Palette to tune panel and status colors individually, apply a preset, or reset entries."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Background Template Manager",
+      "text": "Open 'Custom Background' from the wheel to $(item)Create, Save, Save As, Rename, or Delete$() reusable templates.$(br2)Pick or drag-and-drop static $(item)PNG / JPG$() files with one-click clear and undo."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Scope, Fit & Readability",
+      "text": "$(li)$(item)Scope$(): Switch between Frame Panel and Fullscreen.$(li)$(item)Fit Modes$(): Contain, Cover, Stretch, or Free Scale with Scale and X/Y Offset sliders.$(li)$(item)Scrim$(): Tune image opacity and dark scrim protection independently."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Target Banner & Tooltips",
+      "text": "Customize the target banner with $(item)Auto, Plain, Gradient, or Picture$() styles (scroll to adjust vertical crop and shade).$(br2)Custom item tooltip frames can also be toggled in client settings."
+    }
+  ]
+}

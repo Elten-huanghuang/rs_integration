@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "ironfurnaces:iron_furnace",
+  "sortnum": 41,
+  "read_by_default": true,
+  "flag": "mod:ironfurnaces",
+  "name": "铁熔炉",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "高阶熔炉绑定与多炉并发",
+      "text": "支持绑定各材质$(item)铁熔炉$()（含高炉/烟熏等升级模块）接入自动递归合成。$(br2)绑定多座同类熔炉时，大批量烧炼订单会自动并行拆分，大幅缩短烧矿耗时。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "相关条目",
+      "text": "查看多机并行加速与机器绑定：$(li)$(l:recursive_crafting/instant_batch)批量合成与多机并发$()$(li)$(l:recursive_crafting/binding_basics)绑定与管理机器$()"
+    }
+  ]
+}

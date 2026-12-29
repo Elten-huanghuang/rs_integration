@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "aetherworks:forge_anvil",
+  "sortnum": 26,
+  "read_by_default": true,
+  "flag": "mod:aetherworks",
+  "name": "天华工坊",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "自动锻打与温控 HUD",
+      "text": "天华砧、锻造工具站与金属成型台均已接入自动合成流程。$(br2)天华砧支持手持工匠锤潜行右键打开温控配置及绑定拉杆，作业时自动挥锤控温并在准星显示温度进度。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "金属成型台作业前提",
+      "text": "使用金属成型台前，请确认其正确连接于完整的锻造炉多方块结构之上，且余烬能量供给充足。$(br2)$(warn)启动新配方前请先清空槽内残留的旧物品与流体$()，以免阻塞加工流程。"
+    }
+  ]
+}

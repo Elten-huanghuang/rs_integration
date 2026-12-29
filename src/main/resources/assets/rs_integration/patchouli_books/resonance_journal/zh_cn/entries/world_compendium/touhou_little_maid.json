@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "touhou_little_maid:hakurei_gohei",
+  "sortnum": 15,
+  "read_by_default": true,
+  "flag": "mod:touhou_little_maid",
+  "name": "车万女仆",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "女仆祭坛与 P 点补给",
+      "text": "搭建完成后的$(item)女仆祭坛$()可直接绑定至终端，自动在六根御币基座上摆放材料并完成仪式合成。$(br2)当玩家身上 P 点不足时，系统还会自动从 RS 仓库中取用 P 点物品补充。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "女仆性格附属共振兼容",
+      "text": "安装$(item)车万女仆：性格$()附属时，永恒金马铃薯、涟漪之弓、怪兽战斗仪、誓约女仆与「往日余音」唱片均可放入 $(l:resonance_artifacts/resonance_disk_rs)共振存储盘$() 保持生效。$(br2)既节省随身背包空间，又不影响各项专属特性触发。"
+    }
+  ]
+}

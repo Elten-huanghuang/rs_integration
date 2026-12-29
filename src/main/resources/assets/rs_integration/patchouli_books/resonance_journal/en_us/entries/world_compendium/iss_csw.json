@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "iss_csw:spell_forge",
+  "sortnum": 7,
+  "read_by_default": true,
+  "flag": "mod:iss_csw",
+  "name": "ISS CSW",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Spell Forge & Hybrid Spells",
+      "text": "Bind the $(item)ISS CSW Spell Forge$() to automate hybrid spell crafting.$(br2)Underlying scrolls and materials craft recursively as needed."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "See recursive crafting and machine binding:$(li)$(l:recursive_crafting/recursive_overview)Craft Plan & Routes$()$(li)$(l:recursive_crafting/binding_basics)Bind & Manage Machines$()"
+    }
+  ]
+}

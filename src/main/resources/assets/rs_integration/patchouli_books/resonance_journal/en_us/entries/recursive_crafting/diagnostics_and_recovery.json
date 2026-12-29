@@ -1,0 +1,29 @@
+{
+  "category": "rs_integration:recursive_crafting",
+  "icon": "minecraft:compass",
+  "sortnum": 8,
+  "read_by_default": true,
+  "name": "Refunds & Commands",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Safe Material Recovery",
+      "text": "Canceling a job, breaking a machine, or disconnecting safely returns every unused item and fluid.$(br2)Offline or full-inventory refunds are saved persistently and delivered on next login."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Player Commands & Details",
+      "text": "Click $(item)[View Details]$() in chat whenever a craft fails:$(br2)$(li)$(item)/rsi_plan cancel$(): Stop the active craft immediately.$(li)$(item)/rsi_item_refund$() & $(item)/rsi_fluid_refund$(): Claim saved item or fluid refunds."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Admin & Guixu Disk Commands",
+      "text": "$(li)$(item)/rsi_debug$(): Inspect runtime diagnostics.$(li)$(item)/rsi_storage_test$(): Verify storage endpoint read/write.$(li)$(item)/rsi_unified_disk list$() & $(item)recover$(): List and restore lost Guixu Disks."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "See Control Center and FAQ:$(li)$(l:getting_started/control_center)Control Center$()$(li)$(l:getting_started/troubleshooting_faq)Common Fixes (FAQ)$()$(li)$(l:resonance_artifacts/unified_storage_disk)Guixu Storage Disk$()"
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "biomancy:primordial_core",
+  "sortnum": 32,
+  "read_by_default": true,
+  "flag": "mod:biomancy",
+  "name": "血肉重铸",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "四大生物加工器官",
+      "text": "$(item)消化器、生物实验室、分解器与生物锻炉$()均已完整支持绑定与自动投料。$(br2)请确保各器官保有充足营养供给；绑定多个同类器官时，大额配方会自动并行分配。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "相关条目",
+      "text": "查看多机并行与机器绑定：$(li)$(l:recursive_crafting/instant_batch)批量合成与多机并发$()$(li)$(l:recursive_crafting/binding_basics)绑定与管理机器$()"
+    }
+  ]
+}

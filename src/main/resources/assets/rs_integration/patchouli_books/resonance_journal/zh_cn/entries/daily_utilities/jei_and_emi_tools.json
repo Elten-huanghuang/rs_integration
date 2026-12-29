@@ -1,0 +1,34 @@
+{
+  "category": "rs_integration:daily_utilities",
+  "icon": "minecraft:spyglass",
+  "sortnum": 3,
+  "read_by_default": true,
+  "flag": "rs_integration:jei_integration",
+  "name": "JEI / EMI 工具",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "筛选、取货与饰品检索",
+      "text": "在 JEI / EMI 界面中提供以下快捷按键：$(br2)$(li)按 $(key)$(k:key.rsi.mod_filter)$() 筛选同模组物品；按 $(key)$(k:key.rsi.clear_search)$() 清空搜索栏。$(li)按 $(key)$(k:key.rsi.jei_pull_storage)$() 直接从存储网络提取一组至物品栏。$(li)指向空饰品槽按 $(key)$(k:key.rsi.search_curio_slot)$()，自动列出该槽位可穿戴的全部饰品。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "库存角标与拖框批处理",
+      "text": "JEI 图标角落会实时显示仓库库存数量与缺料标记，便于直观掌握物资储备。$(br2)在列表中按住左键拖出选框后，可按 $(key)A$() 批量加入收藏、$(key)H$() 批量隐藏，或按 $(key)Esc$() 取消选择。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "禁用递归配方与作弊快捷",
+      "text": "在 JEI 配方页$(key)右键$()书签可收藏并$(item)禁用该配方参与递归合成$()，再点恢复。$(br2)作弊模式下可用 $(key)$(k:key.rsi.jei_give_one)$()、$(key)$(k:key.rsi.jei_give_stack)$()、$(key)$(k:key.rsi.jei_drop)$() 快捷取物或丢出；安装 SolCarrot 时支持 $(item)#$() 实时按已食/未食筛选。"
+    },
+    {
+      "type": "patchouli:relations",
+      "title": "相关条目",
+      "text": "搭配合成计划与多成品选择器：",
+      "entries": [
+        "rs_integration:recursive_crafting/recursive_overview",
+        "rs_integration:recursive_crafting/recipe_target_picker"
+      ]
+    }
+  ]
+}

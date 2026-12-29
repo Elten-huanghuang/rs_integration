@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "crabbersdelight:crab_trap",
+  "sortnum": 55,
+  "read_by_default": true,
+  "flag": "mod:crabbersdelight",
+  "name": "蟹农乐事",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "捕蟹笼远程访问与配方",
+      "text": "$(item)捕蟹笼$()既可作为远程工作站绑定后随时跨维度收货补饵，也可在递归合成中关联其战利品配方来源。$(br2)结合点餐终端，海鲜类菜肴的备料更为省心。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "相关条目",
+      "text": "查看远程工作站与点餐终端：$(li)$(l:recursive_crafting/custom_remote_gui)远程打开工作站$()$(li)$(l:resonance_artifacts/order_terminal)点餐终端$()"
+    }
+  ]
+}

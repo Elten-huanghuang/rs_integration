@@ -1,0 +1,39 @@
+{
+  "category": "rs_integration:getting_started",
+  "icon": "minecraft:compass",
+  "sortnum": 3,
+  "read_by_default": true,
+  "name": "常见问题排查",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "一、按下存箱键没有反应",
+      "text": "请依次排查以下三项：$(br)$(li)确认当前光标不在搜索框内（输入文字期间不会触发）。$(li)按 $(key)$(k:key.rsi.toggle_mode)$() 检查存入目标是否已切换至精妙背包。$(li)确认随身携带已连网的无线终端，且目标存储仍有空余。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "二、已绑定的机器没有启动",
+      "text": "常见原因如下：$(br)$(li)打开 $(key)$(k:key.rsi.toggle_progress)$() 绑定列表，确认该机器未被右键设为$(item)暂停$()。$(li)跨维度或远离基地时，机器与仓库所在区块需保持$(warn)区块加载$()。$(li)熔炉、厨锅与坩埚等仍需满足底部热源或燃料条件。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "三、提示无法自动补水",
+      "text": "位于免费补水名单中的机器会自动补满清水；其余机器需从存储网络中抽取水。$(br2)请检查机器水槽内是否残留其他液体，并建议在磁盘驱动器中放入 $(l:resonance_artifacts/infinity_water_disk)无限水盘$()。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "四、共振存储盘未生效",
+      "text": "请留意以下两项限制：$(br)$(li)$(warn)同一座 RS 网络仅能生效一张共振存储盘$()，放入多张不会叠加。$(li)若使用超越维度（BD）网络，需制作 $(l:resonance_artifacts/resonance_generator_bd)共振网络发生器$() 并随身携带。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "五、女巫坩埚打不开炼制界面",
+      "text": "开启一键炼制需同时满足：$(br)$(li)坩埚正下方具有营火等$(item)热源$()，且锅内没有残留旧药水。$(li)随身带有可用存储终端，且配置中已启用女巫坩埚联动（详见 $(l:world_compendium/goety)诡厄巫法$()）。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "六、取消或断线后的材料去向",
+      "text": "合成中途取消、机器被破坏或意外断线时，未消耗的材料与液体会自动退回原仓库或物品栏。$(br2)若当时物品栏已满或处于离线状态，退款会暂存并于下次登录时补发，也可通过 $(item)/rsi_item_refund$() 手动领取。"
+    }
+  ]
+}

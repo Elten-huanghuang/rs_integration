@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "minecraft:honey_bottle",
+  "sortnum": 63,
+  "read_by_default": true,
+  "flag": "mod:cosmopolitan",
+  "name": "四海一家",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "花草茶动态配方服务端支持",
+      "text": "$(item)四海一家（Cosmopolitan）$() 的花草茶配方原本仅在客户端 JEI 中动态展示，服务端常规配方表无法直接查询。$(br2)本模组会在逻辑服务端自动重建花草茶配方目录，使绑定的 $(l:world_compendium/farmers_delight)农夫乐事厨锅$() 能够完整参与自动合成与点餐。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "相关条目",
+      "text": "查看农夫乐事与点餐终端：$(li)$(l:world_compendium/farmers_delight)农夫乐事$()$(li)$(l:resonance_artifacts/order_terminal)点餐终端$()"
+    }
+  ]
+}

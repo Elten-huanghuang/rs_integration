@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "goeticlegacy:golden_library",
+  "sortnum": 20,
+  "read_by_default": true,
+  "flag": "mod:goeticlegacy",
+  "name": "Goety Legacy",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Golden Book Resonance",
+      "text": "Place the $(item)Golden Book$() and its stored tomes inside a $(l:resonance_artifacts/resonance_disk_rs)Resonance Disk$() or $(l:resonance_artifacts/resonance_generator_bd)Generator$() to keep every effect active without taking inventory space."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "See Resonance Disk and Goety:$(li)$(l:resonance_artifacts/resonance_disk_rs)Resonance Disk$()$(li)$(l:world_compendium/goety)Goety$()"
+    }
+  ]
+}

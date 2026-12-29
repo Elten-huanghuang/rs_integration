@@ -1,0 +1,38 @@
+{
+  "category": "rs_integration:resonance_artifacts",
+  "icon": "rs_integration:resonance_network_generator",
+  "sortnum": 4,
+  "read_by_default": true,
+  "flag": "mod:beyonddimensions",
+  "extra_recipe_mappings": {
+    "rs_integration:resonance_network_generator": 1
+  },
+  "name": "共振网络发生器",
+  "pages": [
+    {
+      "type": "patchouli:spotlight",
+      "item": "rs_integration:resonance_network_generator",
+      "title": "BD 专用共振空间",
+      "text": "面向$(item)超越维度（BD）$()玩家的共振装置，功能与 $(l:resonance_artifacts/resonance_disk_rs)共振存储盘$() 相同，可令其中的护符与法宝保持生效。$(br2)内部空间独立存储，不与普通仓储物品混淆。"
+    },
+    {
+      "type": "patchouli:crafting",
+      "recipe": "rs_integration:resonance_network_generator",
+      "text": "共振网络发生器的合成配方。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "绑定、合并与独立性",
+      "text": "初次使用时手持右键绑定当前 BD 网络；绑定后$(warn)需随身携带方可持续生效$()。$(br2)同一网络制作多个发生器时，空间允许的情况下会自动合并。RS 与 BD 的共振空间彼此独立，按所用仓储系统对应制作即可。"
+    },
+    {
+      "type": "rs_integration:diagram_void_favor",
+      "header": "图解：支持解锁虚空恩惠",
+      "disk_item": "rs_integration:resonance_network_generator",
+      "left_tag": "发生器",
+      "mid_tag": "哭泣井",
+      "right_tag": "虚空恩惠",
+      "text": "投入灵灾哭泣之井同样可解锁虚空转化，护符与被动支持范围与 RS 共振盘一致。"
+    }
+  ]
+}

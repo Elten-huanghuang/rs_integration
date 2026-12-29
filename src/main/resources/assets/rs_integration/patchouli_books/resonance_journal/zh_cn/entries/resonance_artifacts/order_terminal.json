@@ -1,0 +1,33 @@
+{
+  "category": "rs_integration:resonance_artifacts",
+  "icon": "rs_integration:order_terminal",
+  "sortnum": 7,
+  "read_by_default": true,
+  "extra_recipe_mappings": {
+    "rs_integration:order_terminal": 1
+  },
+  "name": "点餐终端",
+  "pages": [
+    {
+      "type": "patchouli:spotlight",
+      "item": "rs_integration:order_terminal",
+      "title": "按谱点单烹饪",
+      "text": "手持右键即可浏览全整合包菜谱，支持拼音检索，并可按「可制作 / 收藏 / 饱食度」筛选。$(br2)安装生活调味料时，界面顶部会自动标出尚未品尝过的菜肴数量。"
+    },
+    {
+      "type": "patchouli:crafting",
+      "recipe": "rs_integration:order_terminal",
+      "text": "使用前请先将厨房锅具绑定至网络并确保仓储在线。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "单点排程与自动补料",
+      "text": "点击「点一份」或「全部下单」后，缺失的中间食材会先行自动合成，再依次派发给已绑定的各类厨具烹制。$(br2)成菜后搭配 $(l:daily_utilities/auto_eat)自动进食$() 食用，可高效累积饮食多样性上限；它同时也是合成某只隐藏玩偶的材料。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "相关条目",
+      "text": "搭配厨具联动与自动进食使用：$(li)$(l:daily_utilities/auto_eat)自动进食$()$(li)$(l:world_compendium/loaded_mods_overview)当前已启用联动$()"
+    }
+  ]
+}

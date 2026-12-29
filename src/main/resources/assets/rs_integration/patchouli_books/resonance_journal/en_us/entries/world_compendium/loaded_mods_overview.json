@@ -1,0 +1,32 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "patchouli:guide_book{\"patchouli:book\":\"rs_integration:resonance_journal\"}",
+  "sortnum": 0,
+  "read_by_default": true,
+  "priority": true,
+  "name": "Active Mod Links",
+  "pages": [
+    {
+      "type": "rs_integration:live_status",
+      "mode": "mods_core",
+      "title": "Storage & Utility"
+    },
+    {
+      "type": "rs_integration:live_status",
+      "mode": "mods_magic",
+      "title": "Magic & Altars"
+    },
+    {
+      "type": "rs_integration:live_status",
+      "mode": "mods_craft",
+      "title": "Crafting & Cooking"
+    },
+    {
+      "type": "patchouli:link",
+      "title": "Auto-Matched to Pack",
+      "text": "The first three pages list every active integration right now—click any blue name to open its dedicated entry.$(br2)Uninstalled mods stay hidden.",
+      "url": "https://github.com/huanghuang-dev/rs-integration",
+      "link_text": "Project Homepage"
+    }
+  ]
+}

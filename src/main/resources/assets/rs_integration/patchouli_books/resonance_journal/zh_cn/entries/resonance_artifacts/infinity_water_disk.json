@@ -1,0 +1,34 @@
+{
+  "category": "rs_integration:resonance_artifacts",
+  "icon": "rs_integration:infinity_water_disk",
+  "sortnum": 1,
+  "read_by_default": true,
+  "flag": "mod:refinedstorage",
+  "extra_recipe_mappings": {
+    "rs_integration:infinity_water_disk": 1
+  },
+  "name": "无限水盘",
+  "pages": [
+    {
+      "type": "patchouli:spotlight",
+      "item": "rs_integration:infinity_water_disk",
+      "title": "无限水盘",
+      "text": "插入在线的 RS 磁盘驱动器后，即可为整个存储网络提供取之不竭的清水来源。$(br2)可用于 $(l:daily_utilities/unified_grid_and_fluids)容器灌装$() 以及 $(l:recursive_crafting/claims_and_water)需水机器的自动补水$()。"
+    },
+    {
+      "type": "patchouli:crafting",
+      "recipe": "rs_integration:infinity_water_disk",
+      "text": "无限水盘的合成配方。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "逸闻 · 陆钓仙人创水记（上）",
+      "text": "$(o)神说：「要有水。」于是空岛上便有了一格水。$(br2)神甩了一竿，发现一格水没法钓鱼。$(br2)神说：「那就格格都有水。」于是便有了无限水。$(br2)神钓了七天，才发现空岛上根本钓不出幽匿鱼。$()"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "逸闻 · 陆钓仙人创水记（下）",
+      "text": "$(o)神看了看满池的水，说：「那就把水也带走。」$(br2)于是便有了无限水元件。自此，神揣着元件走遍大江南北。$(br2)别人有水才下竿，他是先坐下，再有水。人们称他为陆钓仙人。$()"
+    }
+  ]
+}

@@ -1,0 +1,77 @@
+{
+  "components": [
+    {
+      "type": "patchouli:header",
+      "text": "#header",
+      "x": -1,
+      "y": -1
+    },
+    {
+      "type": "patchouli:image",
+      "image": "rs_integration:textures/gui/patchouli/recipe_switch_bg.png",
+      "x": 0,
+      "y": 18,
+      "width": 116,
+      "height": 74,
+      "u": 0,
+      "v": 0,
+      "texture_width": 128,
+      "texture_height": 128
+    },
+    {
+      "type": "patchouli:item",
+      "item": "minecraft:iron_ingot",
+      "x": 19,
+      "y": 27,
+      "framed": false
+    },
+    {
+      "type": "patchouli:item",
+      "item": "minecraft:raw_iron",
+      "x": 5,
+      "y": 65,
+      "framed": false
+    },
+    {
+      "type": "patchouli:item",
+      "item": "minecraft:iron_nugget",
+      "x": 33,
+      "y": 65,
+      "framed": false
+    },
+    {
+      "type": "patchouli:text",
+      "text": "#picker_title",
+      "x": 63,
+      "y": 27,
+      "max_width": 44
+    },
+    {
+      "type": "patchouli:text",
+      "text": "#opt1",
+      "x": 63,
+      "y": 41,
+      "max_width": 44
+    },
+    {
+      "type": "patchouli:text",
+      "text": "#opt2",
+      "x": 63,
+      "y": 56,
+      "max_width": 44
+    },
+    {
+      "type": "patchouli:text",
+      "text": "#opt3",
+      "x": 63,
+      "y": 71,
+      "max_width": 44
+    },
+    {
+      "type": "patchouli:text",
+      "text": "#text",
+      "x": 0,
+      "y": 96
+    }
+  ]
+}

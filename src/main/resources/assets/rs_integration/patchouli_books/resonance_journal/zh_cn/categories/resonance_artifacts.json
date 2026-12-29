@@ -1,0 +1,6 @@
+{
+  "name": "模组专属物品",
+  "description": "RS Integration 新增的特色物品与方块，一物一篇。手持本手札对世界里已放置的魔力池、魔源罐或玩偶 $(key)Shift+右键$()，可直接翻至对应条目。",
+  "icon": "rs_integration:unified_storage_disk",
+  "sortnum": 2
+}

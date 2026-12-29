@@ -9,6 +9,7 @@ import com.huanghuang.rsintegration.client.gui.ControlCenterChrome.NavTabButton;
 import com.huanghuang.rsintegration.client.gui.style.CraftingPanelBounds;
 import com.huanghuang.rsintegration.config.PlanUiConfig;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
+import com.huanghuang.rsintegration.feature.patchouli.client.PatchouliClientBridge;
 import com.huanghuang.rsintegration.util.ModIds;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.gui.Font;
@@ -92,6 +93,11 @@ public abstract class ControlCenterScreen extends Screen implements CraftingPane
             var nav = ControlCenterChrome.centerHeader((viewportWidth - panelWidth) / 2,
                     (viewportHeight - panelHeight) / 2, panelWidth);
             int y = (viewportHeight - panelHeight) / 2 + 9;
+            if (PatchouliClientBridge.isAvailable()) {
+                addRenderableWidget(new ControlCenterChrome.FlatButton(nav.returnX() - 28, y, 18, 18,
+                        Component.translatable("rsi.center.journal"),
+                        b -> PatchouliClientBridge.openJournal()).tool(PlanControlIcon.INFO));
+            }
             addRenderableWidget(new ControlCenterChrome.FlatButton(nav.themeX() - 21, y, 18, 18,
                     Component.translatable("rsi.center.shortcuts"), b -> help = !help).tool(PlanControlIcon.HELP));
             addRenderableWidget(new ControlCenterChrome.FlatButton(nav.themeX() + 21, y, 18, 18,

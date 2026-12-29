@@ -1,0 +1,24 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "minecraft:poppy",
+  "sortnum": 57,
+  "read_by_default": true,
+  "flag": "mod:the_long_travail",
+  "name": "The Long Travail",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Spring Crown Flower Variants",
+      "text": "Resolves merged JEI Spring Crown recipes from $(item)The Long Travail$() into each flower's true recipe ID.$(br2)Switching flower candidates in the crafting tree updates the target crown's variant data cleanly."
+    },
+    {
+      "type": "patchouli:relations",
+      "title": "Related Entries",
+      "text": "See route switching and multi-output picker:",
+      "entries": [
+        "rs_integration:recursive_crafting/recursive_overview",
+        "rs_integration:recursive_crafting/recipe_target_picker"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "profound_curse:cursed_pedestal",
+  "sortnum": 14,
+  "read_by_default": true,
+  "flag": "mod:profound_curse",
+  "name": "Profound Curse",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Cursed Pedestal Automation",
+      "text": "Bind the $(item)Cursed Pedestal$() to automate input staging and output collection inside recursive crafting.$(br2)Ensure surrounding pedestals are clear before starting."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "See machine binding and common fixes:$(li)$(l:recursive_crafting/binding_basics)Bind & Manage Machines$()$(li)$(l:getting_started/troubleshooting_faq)Common Fixes (FAQ)$()"
+    }
+  ]
+}

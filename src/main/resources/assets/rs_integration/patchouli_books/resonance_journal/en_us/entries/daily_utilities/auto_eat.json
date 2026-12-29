@@ -1,0 +1,30 @@
+{
+  "category": "rs_integration:daily_utilities",
+  "icon": "minecraft:cooked_beef",
+  "sortnum": 9,
+  "read_by_default": true,
+  "flag": "rs_integration:auto_eat",
+  "name": "Auto-Eat",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Three Eating Modes",
+      "text": "Switch freely between three strategies:$(br2)$(li)$(item)Diversity$(): Prioritizes uneaten dishes for SolCarrot max health.$(li)$(item)Diet Balance$(): Fills lowest nutrients; $(item)Stack Gorge$(): loops selected foods."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Terminal Entry & Controls",
+      "text": "Expand the Auto-Eat menu on the left edge of RS grids, or click the Auto-Eat rail tab in Beyond Dimensions 0.8+ terminals.$(br2)Includes $(item)Mode, Select Items, Start / Stop, Blacklist, Marked Only, and pagination$() controls."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Food & Effect Blacklists",
+      "text": "Manage separate $(item)Food$() and $(item)Status Effect$() blacklists with search, select-all, and clear buttons.$(br2)Empty bowls and bottles return automatically."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "Pair with Order Terminal and Machine Hub:$(li)$(l:resonance_artifacts/order_terminal)Food Order Terminal$()$(li)$(l:recursive_crafting/machine_hub)Terminal Machine Hub$()"
+    }
+  ]
+}

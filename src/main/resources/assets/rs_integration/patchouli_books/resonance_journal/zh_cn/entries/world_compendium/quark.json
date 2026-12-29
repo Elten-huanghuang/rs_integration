@@ -1,0 +1,23 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "minecraft:oak_slab",
+  "sortnum": 43,
+  "read_by_default": true,
+  "flag": "mod:quark",
+  "name": "夸克 (Quark)",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "台阶合回整块配方支持",
+      "text": "安装$(item)夸克$()后，将两块相同台阶合成回完整方块的衍生配方会自动纳入递归合成规划。$(br2)需要整块建材而库存仅余台阶时，系统可直接利用台阶合回使用。"
+    },
+    {
+      "type": "patchouli:relations",
+      "title": "相关条目",
+      "text": "查看合成预览与换配方：",
+      "entries": [
+        "rs_integration:recursive_crafting/recursive_overview"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "alexsmobs:animal_dictionary",
+  "sortnum": 23,
+  "read_by_default": true,
+  "flag": "mod:alexsmobs",
+  "name": "Alex's Mobs",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Transmutation Auto-Roll",
+      "text": "Inside the $(item)Transmutation Table$(), $(key)hold Space$() to keep rolling automatically.$(br2)Stops the moment any of the 3 outputs matches your $(item)JEI / EMI bookmarks$()."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "See JEI bookmarks and keybinds:$(li)$(l:daily_utilities/jei_and_emi_tools)JEI & EMI Tools$()$(li)$(l:getting_started/live_keybinds)Keys & Gestures$()"
+    }
+  ]
+}

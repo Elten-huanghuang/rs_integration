@@ -1,0 +1,38 @@
+{
+  "category": "rs_integration:daily_utilities",
+  "icon": "rs_integration:rs_magnet_upgrade",
+  "sortnum": 10,
+  "read_by_default": true,
+  "flag": "&mod:sophisticatedbackpacks,mod:refinedstorage",
+  "extra_recipe_mappings": {
+    "rs_integration:rs_pickup_upgrade": 0,
+    "rs_integration:rs_magnet_upgrade": 0,
+    "rs_integration:rs_refill_upgrade": 1,
+    "rs_integration:rs_feeding_upgrade": 1
+  },
+  "name": "精妙背包联动",
+  "pages": [
+    {
+      "type": "patchouli:crafting",
+      "recipe": "rs_integration:rs_pickup_upgrade",
+      "recipe2": "rs_integration:rs_magnet_upgrade",
+      "text": "拾取与磁铁升级可将战利品直接送入 RS 网络；次元磁铁还支持吸收世界流体。"
+    },
+    {
+      "type": "patchouli:crafting",
+      "recipe": "rs_integration:rs_refill_upgrade",
+      "recipe2": "rs_integration:rs_feeding_upgrade",
+      "text": "补货与喂食升级可直接由 RS 仓库向快捷栏补充方块，或在饥饿时自动进食。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "随身背包参与合成与存箱",
+      "text": "在 $(l:recursive_crafting/recursive_overview)合成预览$() 底部勾选「精妙背包」后，穿戴或随身携带的背包物品均可直接作为递归合成原料。$(br2)开启箱子时按 $(key)$(k:key.rsi.toggle_mode)$() 亦可将一键存入目标切换至精妙背包。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "相关条目",
+      "text": "查看容器一键存入与合成来源选择：$(li)$(l:daily_utilities/container_transfer)箱子一键存入$()$(li)$(l:recursive_crafting/recursive_overview)合成预览与计划$()"
+    }
+  ]
+}

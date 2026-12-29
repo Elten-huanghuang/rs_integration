@@ -1,0 +1,34 @@
+{
+  "category": "rs_integration:daily_utilities",
+  "icon": "minecraft:spyglass",
+  "sortnum": 3,
+  "read_by_default": true,
+  "flag": "rs_integration:jei_integration",
+  "name": "JEI & EMI Tools",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Filter, Pull & Curios Lookup",
+      "text": "Useful shortcuts inside JEI / EMI:$(br2)$(li)$(key)$(k:key.rsi.mod_filter)$() filters by mod; $(key)$(k:key.rsi.clear_search)$() clears search.$(li)$(key)$(k:key.rsi.jei_pull_storage)$() pulls one stack straight from storage.$(li)$(key)$(k:key.rsi.search_curio_slot)$() over an empty Curios slot lists every matching item."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Stock Badges & Box-Select",
+      "text": "Live warehouse counts and shortage indicators appear right on JEI icons.$(br2)Drag a left-click box across multiple items, then press $(key)A$() to bookmark, $(key)H$() to hide, or $(key)Esc$() to cancel."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Disable Recipes & Cheat Keys",
+      "text": "$(key)Right-click$() a JEI recipe bookmark to $(item)disable that recipe from recursive crafting$(); click it again to restore.$(br2)In cheat mode, use $(key)$(k:key.rsi.jei_give_one)$(), $(key)$(k:key.rsi.jei_give_stack)$(), and $(key)$(k:key.rsi.jei_drop)$(); SolCarrot also supports live $(item)#$() eaten/uneaten search."
+    },
+    {
+      "type": "patchouli:relations",
+      "title": "Related Entries",
+      "text": "See Craft Plan and Multi-Output Picker:",
+      "entries": [
+        "rs_integration:recursive_crafting/recursive_overview",
+        "rs_integration:recursive_crafting/recipe_target_picker"
+      ]
+    }
+  ]
+}

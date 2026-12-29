@@ -1,0 +1,53 @@
+{
+  "category": "rs_integration:resonance_artifacts",
+  "icon": "rs_integration:resonant_source_tank",
+  "sortnum": 6,
+  "read_by_default": true,
+  "flag": "&mod:refinedstorage,mod:ars_nouveau",
+  "extra_recipe_mappings": {
+    "rs_integration:resonant_source_tank": 1
+  },
+  "name": "共振魔源罐",
+  "pages": [
+    {
+      "type": "patchouli:spotlight",
+      "item": "rs_integration:resonant_source_tank",
+      "title": "连接仓储的魔源罐",
+      "text": "用法与新生魔艺原生魔源罐一致，支持中继器、分流器与魔源通道。$(br2)手持终端按绑定键（Alt/Shift+右键）连入含 $(l:resonance_artifacts/unified_storage_disk)归墟盘$() 的 RS 网络，魔源全网共享。"
+    },
+    {
+      "type": "patchouli:crafting",
+      "recipe": "rs_integration:resonant_source_tank",
+      "text": "共振魔源罐的合成配方。"
+    },
+    {
+      "type": "rs_integration:diagram_magic_network",
+      "header": "图解：魔源共享网络",
+      "left_item": "rs_integration:unified_storage_disk",
+      "right_item": "rs_integration:resonant_source_tank",
+      "left_tag": "归墟盘",
+      "mid_tag": "双向共振",
+      "right_tag": "魔源罐",
+      "text": "置于 $(l:world_compendium/ars_nouveau)灌注室与附魔装置$() 附近，即可持续由归墟盘供应合成所需魔源。"
+    },
+    {
+      "type": "patchouli:multiblock",
+      "name": "3D 展示：共振魔源罐",
+      "multiblock": {
+        "pattern": [
+          [
+            "   ",
+            " 0 ",
+            "   "
+          ]
+        ],
+        "mapping": {
+          "0": "rs_integration:resonant_source_tank"
+        },
+        "symmetrical": true
+      },
+      "enable_visualize": false,
+      "text": "拖动可 360° 观察方块外观；手持手札在世界里 Shift+右键魔源罐可直接翻至此页。"
+    }
+  ]
+}

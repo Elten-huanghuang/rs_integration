@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "bosses_delight:soul_cooking_pot",
+  "sortnum": 52,
+  "read_by_default": true,
+  "flag": "mod:bosses_delight",
+  "name": "BOSS 乐事",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "灵魂锅冷源要求",
+      "text": "支持绑定$(item)灵魂烹饪锅$()接入自动烹饪与点餐终端。$(br2)$(warn)冷源提示$()：与常规厨锅相反，灵魂锅底部需放置冰、浮冰或蓝冰驱动，而非火源。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "相关条目",
+      "text": "查看点餐终端与自动进食：$(li)$(l:resonance_artifacts/order_terminal)点餐终端$()$(li)$(l:daily_utilities/auto_eat)自动进食$()"
+    }
+  ]
+}

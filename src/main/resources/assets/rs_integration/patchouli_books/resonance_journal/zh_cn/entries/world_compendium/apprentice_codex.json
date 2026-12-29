@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "apprenticecodex:spellcaster_workbench",
+  "sortnum": 6,
+  "read_by_default": true,
+  "flag": "mod:apprenticecodex",
+  "name": "学徒法典",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "精华熏炉与施法工作台",
+      "text": "支持绑定$(item)精华熏炉$()与$(item)施法者工作台$()，将精华提炼与法术器物合成纳入自动递归流程。$(br2)绑定多台精华熏炉时可并行加工，缩短大批量提炼耗时。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "相关条目",
+      "text": "查看铁魔法本体及机器绑定说明：$(li)$(l:recursive_crafting/binding_basics)绑定与管理机器$()$(li)$(l:recursive_crafting/instant_batch)批量合成与多机并发$()"
+    }
+  ]
+}

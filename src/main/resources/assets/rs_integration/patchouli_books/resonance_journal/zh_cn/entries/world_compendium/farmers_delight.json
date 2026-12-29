@@ -1,0 +1,50 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "farmersdelight:cooking_pot",
+  "sortnum": 45,
+  "read_by_default": true,
+  "flag": "mod:farmersdelight",
+  "name": "农夫乐事",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "厨锅、煎锅与切菜板",
+      "text": "$(item)厨锅、煎锅与切菜板$()均可绑定并接入自动递归合成与 $(l:resonance_artifacts/order_terminal)点餐终端$()。$(br2)切菜板作业时会优先借用 $(l:resonance_artifacts/resonance_disk_rs)共振存储盘$() 中的刀具，无需手动反复取出。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "多锅并行与容器返还",
+      "text": "绑定的多口厨锅可自动并行烹制大批量菜品；需要碗、玻璃瓶盛装的菜肴会自动由仓库取用对应容器。$(br2)同样兼容诡厄乐事、法师乐事衍生锅具，以及 $(item)四海一家$() 花草茶的服务端动态配方。"
+    },
+    {
+      "type": "patchouli:multiblock",
+      "name": "3D 摆放：厨锅与底部热源",
+      "multiblock": {
+        "pattern": [
+          [
+            "   ",
+            " T ",
+            "   "
+          ],
+          [
+            "   ",
+            " 0 ",
+            "   "
+          ]
+        ],
+        "mapping": {
+          "T": "farmersdelight:cooking_pot",
+          "0": "minecraft:campfire"
+        },
+        "symmetrical": true
+      },
+      "enable_visualize": false,
+      "text": "厨锅正下方需放置营火、炉灶等有效热源，绑定厨锅本体后即可远程下锅。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "厨房搭档",
+      "text": "搭配点餐终端与自动进食：$(li)$(l:resonance_artifacts/order_terminal)点餐终端$()$(li)$(l:daily_utilities/auto_eat)自动进食$()"
+    }
+  ]
+}

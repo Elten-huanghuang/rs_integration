@@ -1,0 +1,52 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "goety:witch_cauldron",
+  "sortnum": 1,
+  "read_by_default": true,
+  "flag": "mod:goety",
+  "name": "Goety",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Altars, Braziers & Awaken",
+      "text": "Dark Altars, Necro Braziers, Cursed Infusers, Cursed Cages, and $(item)Goety Awaken's Soul Spell Infuser$() & rituals all automate cleanly.$(br2)$(warn)Dark Altars stage inputs only—final ignition stays manual.$() Virtual candles cover missing ones."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Guixu Soul & Arca Refill",
+      "text": "Soul stored in a $(l:resonance_artifacts/unified_storage_disk)Guixu Disk$() powers altars, braziers, and cages directly.$(br2)Enable $(item)Soul Arca reverse refill$() in common config to top up nearby Soul Arcas from your Guixu Disk."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Witch's Cauldron & Jade HUD",
+      "text": "Right-click a heated Witch's Cauldron (no binding needed) for one-click brewing with effect search, auto-water, recursive prep, and auto-ladle (empty old brews first).$(br2)With $(item)Jade$(), aiming displays output, effects, soul progress, water, and heat.",
+      "flag": "rs_integration:goety_cauldron"
+    },
+    {
+      "type": "patchouli:multiblock",
+      "name": "3D Setup: Heated Cauldron",
+      "multiblock": {
+        "pattern": [
+          [
+            "   ",
+            " T ",
+            "   "
+          ],
+          [
+            "   ",
+            " 0 ",
+            "   "
+          ]
+        ],
+        "mapping": {
+          "T": "goety:witch_cauldron",
+          "0": "minecraft:campfire"
+        },
+        "symmetrical": true
+      },
+      "enable_visualize": false,
+      "text": "Place a campfire or lava underneath, fill with plain water, then right-click for one-click brewing.",
+      "flag": "rs_integration:goety_cauldron"
+    }
+  ]
+}

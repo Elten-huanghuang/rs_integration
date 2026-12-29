@@ -1,0 +1,34 @@
+{
+  "category": "rs_integration:resonance_artifacts",
+  "icon": "rs_integration:infinity_lava_disk",
+  "sortnum": 2,
+  "read_by_default": true,
+  "flag": "mod:refinedstorage",
+  "extra_recipe_mappings": {
+    "rs_integration:infinity_lava_disk": 1
+  },
+  "name": "无限岩浆盘",
+  "pages": [
+    {
+      "type": "patchouli:spotlight",
+      "item": "rs_integration:infinity_lava_disk",
+      "title": "无限岩浆盘",
+      "text": "插入在线的 RS 磁盘驱动器后，即可为存储网络提供取之不竭的熔岩来源。$(br2)可在 $(l:daily_utilities/unified_grid_and_fluids)混合终端$() 中随时灌装熔岩桶，或自动供应各类需要熔岩的合成配方。"
+    },
+    {
+      "type": "patchouli:crafting",
+      "recipe": "rs_integration:infinity_lava_disk",
+      "text": "无限岩浆盘的合成配方。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "逸闻 · 老头与三块黑曜石（上）",
+      "text": "$(o)有个老头住在空岛上，想造台刷石机。$(br2)他一放水，水就漫过了岩浆源。嗞的一声，槽里多了块黑曜石。$(br2)「刚才那桶不算。」他又倒了最后一桶。嗞。现在有两块了。$()"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "逸闻 · 老头与三块黑曜石（下）",
+      "text": "$(o)后来他造了张再也倒不空的岩浆盘，把那两块黑曜石嵌进盘壳的两个上角。$(br2)有人问那两块石头有什么用。$(br2)老头说：「要炸就炸的暴力点。」$()"
+    }
+  ]
+}

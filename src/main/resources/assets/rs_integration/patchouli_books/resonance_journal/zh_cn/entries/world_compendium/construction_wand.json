@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "constructionwand:diamond_wand",
+  "sortnum": 37,
+  "read_by_default": true,
+  "flag": "mod:constructionwand",
+  "name": "建筑手杖",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "自动由存储网络补砖",
+      "text": "手持$(item)建筑手杖$()铺设方块时，若物品栏中对应方块数量不足，会自动直接从当前活跃的 RS 或超越维度存储网络中抽取建材。$(br2)大规模修建地形或墙体时，不再需要频繁返回仓库补货。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "相关条目",
+      "text": "搭配中键隔空取块建造更顺手：$(li)$(l:daily_utilities/world_pick)中键隔空取块$()"
+    }
+  ]
+}

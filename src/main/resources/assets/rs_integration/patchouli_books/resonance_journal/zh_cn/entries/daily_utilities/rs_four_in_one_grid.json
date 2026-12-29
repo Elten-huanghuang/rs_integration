@@ -1,0 +1,30 @@
+{
+  "category": "rs_integration:daily_utilities",
+  "icon": "refinedstorage:crafting_grid",
+  "sortnum": 1,
+  "read_by_default": true,
+  "flag": "mod:refinedstorage",
+  "name": "RS 四合一终端",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "四合一合成终端",
+      "text": "RS 合成终端内置$(item)工作台、切石机、锻造台与铁砧$()四种加工模式，可在同一界面内随时切换。$(br2)在 JEI 按 $(key)$(k:key.rsi.transfer_recipe)$() 传送配方时会自动适配当前模式；携带 $(l:resonance_artifacts/resonant_experience_wand)共振经验杖$() 使用虚拟铁砧同样免收高阶经验税。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "网格快捷操作",
+      "text": "$(li)按住 $(key)$(k:key.rsi.swipe_extract)$() 划过网格槽位，每格快速取出 1 件物品。$(li)按住 $(key)$(k:key.rsi.rs_bulk_transfer)$() 点击网格可补满背包同类物品，点击背包槽位可将整区物品一键存入。$(li)悬停 JEI 物品按 $(key)$(k:key.rsi.fill_storage_search)$()，将其名称填入终端搜索栏。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "拼音检索与搜索历史",
+      "text": "支持拼音全拼、首字母、$(item)@模组$()、$(item)$标签$() 与 $(item)#提示文字$() 多条件检索，在大型存储网络中也能迅速定位物品。$(br2)搜索栏下方会自动记录近期关键词，常用词条可星标固定。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "相关条目",
+      "text": "搭配混合终端与仓储侧边栏使用：$(li)$(l:daily_utilities/unified_grid_and_fluids)混合终端与装液$()$(li)$(l:daily_utilities/storage_side_panel)仓储侧边栏$()$(li)$(l:daily_utilities/jei_and_emi_tools)JEI / EMI 工具$()"
+    }
+  ]
+}

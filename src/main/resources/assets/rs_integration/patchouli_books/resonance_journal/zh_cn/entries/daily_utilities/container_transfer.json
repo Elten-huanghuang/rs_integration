@@ -1,0 +1,27 @@
+{
+  "category": "rs_integration:daily_utilities",
+  "icon": "minecraft:chest",
+  "sortnum": 5,
+  "read_by_default": true,
+  "priority": true,
+  "flag": "rs_integration:container_transfer",
+  "name": "箱子一键存入",
+  "pages": [
+    {
+      "type": "rs_integration:diagram_chest_sync",
+      "header": "图解：容器物资一键入仓",
+      "src_item": "minecraft:chest",
+      "dst1_item": "minecraft:ender_chest",
+      "dst2_item": "minecraft:bundle",
+      "left_tag": "任意箱",
+      "mid_tag": "过滤",
+      "right_tag": "目标仓",
+      "text": "打开任意箱子按 $(key)$(k:key.rsi.store_all)$() 即可批量存入；按 $(key)$(k:key.rsi.toggle_mode)$() 在仓库与精妙背包间切换。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "遵循过滤且不冲突",
+      "text": "转移过程严格遵守目标容器的过滤器、黑名单与容量上限，无法容纳的物品会原样留在原箱子中。$(br2)正在输入搜索词或未打开容器时按 $(key)F$() 切换副手，均不会误触发转移。"
+    }
+  ]
+}

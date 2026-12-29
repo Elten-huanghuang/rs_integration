@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "wizards_reborn:arcane_workbench",
+  "sortnum": 11,
+  "read_by_default": true,
+  "flag": "mod:wizards_reborn",
+  "name": "Wizards Reborn",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Arcane Stations & Wissen",
+      "text": "Automates $(item)Arcane Workbench$(), $(item)Wissen Altar$(), and $(item)Alchemy Boiler$() inside recursive crafting.$(br2)Keep your Wissen network supplied when running recipes."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "See machine binding and crafting overview:$(li)$(l:recursive_crafting/binding_basics)Bind & Manage Machines$()$(li)$(l:recursive_crafting/recursive_overview)Craft Plan & Routes$()"
+    }
+  ]
+}

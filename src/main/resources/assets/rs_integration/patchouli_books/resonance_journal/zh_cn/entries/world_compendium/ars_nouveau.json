@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "ars_nouveau:source_jar",
+  "sortnum": 3,
+  "read_by_default": true,
+  "flag": "mod:ars_nouveau",
+  "name": "新生魔艺",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "三大加工设备与附属魔符",
+      "text": "灌注室、附魔装置与抄写台均可直接绑定实现自动投料与回收成品；抄写台左右任意一格均可作为绑定目标。$(br2)各新生魔艺附属模组新增的魔符、法术装备与仪式配方均会自动识别。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "魔源供给方式",
+      "text": "上述加工台仍遵循新生魔艺原生机制，从周围一定范围内的容器吸取魔源。$(br2)在设备附近放置接入 $(l:resonance_artifacts/unified_storage_disk)万界归墟盘$() 的 $(l:resonance_artifacts/resonant_source_tank)共振魔源罐$()，即可稳定供给整座工坊所需魔源。"
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "category": "rs_integration:daily_utilities",
+  "icon": "ftbquests:book",
+  "sortnum": 11,
+  "read_by_default": true,
+  "flag": "mod:ftbquests",
+  "name": "FTB Quests Helper",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Batch Checkmarks & Scan",
+      "text": "Two sidebar helpers appear beside the FTB Quests screen:$(br2)$(li)$(item)Confirm Checkmarks$(): Clears every ready checkmark task at once.$(li)$(item)Scan All Item Tasks$(): Checks storage, bag, armor, and Curios without consuming items."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Chained Rewards & Direct Submit",
+      "text": "$(li)$(item)Chained Claim All$(): Claimed reward items auto-trigger follow-up scans and claim newly unlocked rewards.$(li)$(item)Direct Submit$(): Submit items straight from storage; missing items auto-bookmark."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "JEI Page & Refresh Note",
+      "text": "Includes a JEI FTB Quests page to start auto-crafting straight from a task.$(br2)Sidebar buttons can be hidden in config; reopen the quest screen after scanning to refresh icons."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "Combine with JEI tools and auto-crafting:$(li)$(l:daily_utilities/jei_and_emi_tools)JEI & EMI Tools$()$(li)$(l:recursive_crafting/recursive_overview)Craft Plan & Routes$()"
+    }
+  ]
+}

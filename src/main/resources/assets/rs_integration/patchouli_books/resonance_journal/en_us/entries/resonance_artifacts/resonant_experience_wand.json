@@ -1,0 +1,33 @@
+{
+  "category": "rs_integration:resonance_artifacts",
+  "icon": "rs_integration:resonant_experience_wand",
+  "sortnum": 8,
+  "read_by_default": true,
+  "extra_recipe_mappings": {
+    "rs_integration:resonant_experience_wand": 1
+  },
+  "name": "Experience Wand",
+  "pages": [
+    {
+      "type": "patchouli:spotlight",
+      "item": "rs_integration:resonant_experience_wand",
+      "title": "Resonant Experience Wand",
+      "text": "Hold and $(key)Shift+Right-Click$() to open the XP screen; bank or withdraw XP and bottle liquid XP (7 XP/bottle).$(br2)Passives stay active right from your inventory."
+    },
+    {
+      "type": "patchouli:crafting",
+      "recipe": "rs_integration:resonant_experience_wand",
+      "text": "Crafting recipe."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Auto Modes & Auto-Mending",
+      "text": "$(li)Four modes: $(item)Off / Auto Deposit / Auto Withdraw / Keep Target Level$() (Shift ±10, Ctrl ±1000).$(li)$(item)Auto-Mending$() repairs equipped gear and Curios Mending items using stored liquid XP."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Tax-Free XP Operations",
+      "text": "While carried, $(item)Anvils, RS Virtual Anvils, Enchanting, Tetra, Infuser, Waystones, Twilight Uncrafting, and Disenchanting Tables$() charge flat base XP; renames cost flat 1-level base XP."
+    }
+  ]
+}

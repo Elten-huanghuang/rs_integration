@@ -1,0 +1,56 @@
+{
+  "category": "rs_integration:recursive_crafting",
+  "icon": "minecraft:crafting_table",
+  "sortnum": 0,
+  "read_by_default": true,
+  "priority": true,
+  "name": "Craft Plan & Routes",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Sources & Output Destination",
+      "text": "Previews the full ingredient hierarchy before spending anything. Toggle $(item)Inventory, Storage, or Backpacks$() below (RS and BD never mix).$(br2)Route final outputs to $(item)Player Bag, RS Network, or a specific BD Network$()."
+    },
+    {
+      "type": "rs_integration:recipe_switch_demo",
+      "header": "Diagram: Swapping Recipes",
+      "picker_title": "Recipes",
+      "opt1": "Blast",
+      "opt2": "Block",
+      "opt3": "Nugget",
+      "text": "$(key)Left-click$() any node and pick another recipe on the right; the plan recalculates immediately."
+    },
+    {
+      "type": "rs_integration:route_compare",
+      "header": "Diagram: Saving Routes",
+      "route_a": "Ore",
+      "route_b": "Block",
+      "text": "Prefers existing stock automatically; save a preference to keep using that route next time."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Craft Modes & Chance Estimates",
+      "text": "$(li)$(item)Strict Mode$(): Runs the full craft only when all inputs and prerequisites are ready.$(li)$(item)Prepare Only$(): Crafts ready intermediates and routes them straight back to storage.$(li)$(item)Chance Recipes$(): Expands by estimated attempts and flags possible extra inputs."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Stock-Only, Disabled & Drafts",
+      "text": "$(li)Toggle 'Stock Only' per material, or $(item)disable / restore$() candidate recipes to steer recursion.$(li)Clearly labels draft gaps, pending recalculation, incomplete compute, expired plans, and read-only mode."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Tabs, Views & Minimap",
+      "text": "$(li)Browse $(item)Conditions, Issues, Steps, and Materials$() tabs, and search steps by name, ID, or pinyin.$(li)Switch Card / Tree view, Expand or Collapse All, Fit Tree, and navigate via the minimap."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Variants & Special Recipes",
+      "text": "Pick specific wood or stone variants in node details, or reset to auto.$(br2)Handles byproducts, reusable tools, empty bucket returns, and Quark slab-to-block recipes."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "See Also",
+      "text": "Explore multi-outputs, RS patterns & monitoring:$(li)$(l:recursive_crafting/recipe_target_picker)Multi-Output Picker$()$(li)$(l:recursive_crafting/rs_native_pattern)RS Native Patterns$()$(li)$(l:getting_started/control_center)Control Center$()"
+    }
+  ]
+}

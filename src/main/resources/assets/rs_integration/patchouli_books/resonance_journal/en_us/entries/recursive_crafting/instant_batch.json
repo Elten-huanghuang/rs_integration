@@ -1,0 +1,33 @@
+{
+  "category": "rs_integration:recursive_crafting",
+  "icon": "minecraft:blast_furnace",
+  "sortnum": 3,
+  "read_by_default": true,
+  "name": "Batch & Parallel",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Instant Batch Crafting",
+      "text": "Recipes with no cook time—such as Crafting Tables and Stonecutters—complete large orders in rapid batches.$(br2)SlashBlade, Apotheosis, Iron's Spellbooks, Avaritia, and Malum tables also process in fast batches."
+    },
+    {
+      "type": "rs_integration:diagram_bind_flow",
+      "header": "Diagram: Parallel Machines",
+      "hub_item": "minecraft:crafting_table",
+      "m1": "minecraft:blast_furnace",
+      "m2": "minecraft:blast_furnace",
+      "m3": "minecraft:blast_furnace",
+      "text": "Bind multiple identical furnaces or pots to split large orders across all of them in parallel."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Machine Input Buffering",
+      "text": "Dozens of timed machines expose $(item)enable*InputBuffer$() toggles in server config ($(item)server.toml$()).$(br2)Preloads the next batch into open input slots while current work finishes, eliminating idle gaps."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "See machine binding and live monitor:$(li)$(l:recursive_crafting/binding_basics)Bind & Manage Machines$()$(li)$(l:getting_started/control_center)Control Center$()"
+    }
+  ]
+}

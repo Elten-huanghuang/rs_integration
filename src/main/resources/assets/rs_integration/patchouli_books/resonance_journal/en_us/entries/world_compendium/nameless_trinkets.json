@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "nameless_trinkets:super_magnet",
+  "sortnum": 40,
+  "read_by_default": true,
+  "flag": "mod:nameless_trinkets",
+  "name": "Nameless Trinkets",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Super Magnet Craft Guard",
+      "text": "$(item)Nameless Trinkets$() magnets automatically ignore active auto-crafting machine inputs and drops.$(br2)Walk past your altars and pots without accidentally pulling ingredients away."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "See machine binding and common fixes:$(li)$(l:recursive_crafting/binding_basics)Bind & Manage Machines$()$(li)$(l:getting_started/troubleshooting_faq)Common Fixes (FAQ)$()"
+    }
+  ]
+}

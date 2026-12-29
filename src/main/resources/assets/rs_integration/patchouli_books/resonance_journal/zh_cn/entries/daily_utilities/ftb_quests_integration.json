@@ -1,0 +1,30 @@
+{
+  "category": "rs_integration:daily_utilities",
+  "icon": "ftbquests:book",
+  "sortnum": 11,
+  "read_by_default": true,
+  "flag": "mod:ftbquests",
+  "name": "FTB 任务助手",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "一键勾选与全网扫描",
+      "text": "打开 FTB 任务书时，界面左侧会新增两枚快捷按钮，便于批量处理常规任务：$(br2)$(li)$(item)一键确认勾选$()：一次性完成所有已解锁且可点击的勾选类任务。$(li)$(item)扫描全部物品任务$()：遍历仓储、物品栏、护甲与饰品栏，在不消耗物品的前提下完成检测类任务。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "连锁领奖与仓储直交",
+      "text": "$(li)$(item)连锁领奖$()：点击「领取全部奖励」后，领出的奖励物品会自动触发后续任务检测，并顺带领取新解锁的奖励。$(li)$(item)直接提交$()：提交类任务可直接从存储网络扣料完成，缺料时自动加入收藏。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "JEI 任务页与刷新说明",
+      "text": "JEI 中新增「FTB 任务提交」配方页，可直接针对任务需求物品发起一键递归合成。$(br2)侧边按钮可在配置中隐藏；执行一键确认或全网扫描后，重新打开任务书即可刷新全部状态图标。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "相关条目",
+      "text": "配合 JEI 快捷工具与自动合成使用：$(li)$(l:daily_utilities/jei_and_emi_tools)JEI / EMI 工具$()$(li)$(l:recursive_crafting/recursive_overview)合成预览与计划$()"
+    }
+  ]
+}

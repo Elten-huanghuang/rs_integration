@@ -1,0 +1,24 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "farmersrespite:kettle",
+  "sortnum": 46,
+  "read_by_default": true,
+  "flag": "mod:farmersrespite",
+  "name": "Farmer's Respite",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Kettle Brewing & Auto-Water",
+      "text": "Bind the $(item)Kettle$() to automate teas and coffees directly through the $(l:resonance_artifacts/order_terminal)Food Order Terminal$().$(br2)Requires heat underneath and supports network water and glass bottle restock."
+    },
+    {
+      "type": "patchouli:relations",
+      "title": "Related Entries",
+      "text": "See auto-water and Food Order Terminal:",
+      "entries": [
+        "rs_integration:recursive_crafting/claims_and_water",
+        "rs_integration:resonance_artifacts/order_terminal"
+      ]
+    }
+  ]
+}

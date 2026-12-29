@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "minecraft:experience_bottle",
+  "sortnum": 35,
+  "read_by_default": true,
+  "flag": "mod:pmmo",
+  "name": "Project MMO",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Salvage Pages & Compatibility",
+      "text": "Surfaces $(item)PMMO salvage$() details cleanly in JEI so you can inspect breakdown outputs and chances.$(br2)Respects standard modpack skill rules."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "See JEI tools:$(li)$(l:daily_utilities/jei_and_emi_tools)JEI & EMI Tools$()"
+    }
+  ]
+}

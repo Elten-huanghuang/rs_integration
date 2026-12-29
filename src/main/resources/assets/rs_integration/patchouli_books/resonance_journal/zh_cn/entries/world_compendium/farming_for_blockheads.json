@@ -1,0 +1,24 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "farmingforblockheads:market",
+  "sortnum": 34,
+  "read_by_default": true,
+  "flag": "mod:farmingforblockheads",
+  "name": "懒人农场市场",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "将市场采购接入合成树",
+      "text": "绑定$(item)市场$()后，市场中出售的种子、树苗与食材可直接作为自动合成链中的一个步骤。$(br2)当递归配方需要某种作物但仓库暂无库存时，会自动消耗仓库内的绿宝石由市场购入。"
+    },
+    {
+      "type": "patchouli:relations",
+      "title": "相关条目",
+      "text": "查看点餐终端与配方切换：",
+      "entries": [
+        "rs_integration:resonance_artifacts/order_terminal",
+        "rs_integration:recursive_crafting/recursive_overview"
+      ]
+    }
+  ]
+}

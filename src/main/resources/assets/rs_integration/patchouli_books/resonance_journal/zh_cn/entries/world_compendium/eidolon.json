@@ -1,0 +1,24 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "eidolon:crucible",
+  "sortnum": 9,
+  "read_by_default": true,
+  "flag": "mod:eidolon",
+  "name": "幻梦 (Eidolon)",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "工作台、坩埚与火盆",
+      "text": "支持绑定$(item)幻梦工作台$()、$(item)坩埚$()与$(item)仪式火盆$()，自动按顺序投入材料与试剂。$(br2)坩埚支持自动补水（需确认下方存在有效热源）；绑定多口坩埚可并行炼制。"
+    },
+    {
+      "type": "patchouli:relations",
+      "title": "相关条目",
+      "text": "了解补水机制与多机并发：",
+      "entries": [
+        "rs_integration:recursive_crafting/claims_and_water",
+        "rs_integration:recursive_crafting/instant_batch"
+      ]
+    }
+  ]
+}

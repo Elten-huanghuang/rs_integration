@@ -1,0 +1,25 @@
+{
+  "category": "rs_integration:recursive_crafting",
+  "icon": "minecraft:ender_eye",
+  "sortnum": 5,
+  "read_by_default": true,
+  "priority": true,
+  "flag": "rs_integration:binding",
+  "name": "Bind & Manage Machines",
+  "pages": [
+    {
+      "type": "rs_integration:diagram_bind_flow",
+      "header": "Diagram: Link Your Workshop",
+      "hub_item": "minecraft:ender_eye",
+      "m1": "minecraft:furnace",
+      "m2": "minecraft:enchanting_table",
+      "m3": "minecraft:brewing_stand",
+      "text": "Aim with a terminal + $(key)$(k:key.rsi.bind_machine)$(), or press $(key)$(k:key.rsi.bind_nearby)$() to bind nearby blocks."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Rename, Pin & Chat Actions",
+      "text": "Open Bound Machines ($(key)$(k:key.rsi.toggle_progress)$()) to rename, $(key)RMB$() pause, or $(item)X$() unbind; RS grids also accept legacy Sneak+RMB binding.$(br2)Nearby scan chat output supports clickable collapse, paging, and quick unbind."
+    }
+  ]
+}

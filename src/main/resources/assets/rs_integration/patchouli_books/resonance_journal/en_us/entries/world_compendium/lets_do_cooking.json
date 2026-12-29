@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "rs_integration:order_terminal",
+  "sortnum": 56,
+  "read_by_default": true,
+  "flag": "|mod:farm_and_charm,mod:candlelight,mod:bakery",
+  "name": "Let's Do Kitchens",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Farm & Charm, Candlelight & Bakery",
+      "text": "$(item)Farm & Charm$() (Pot, Roaster), $(item)Candlelight$(), and $(item)Bakery$() pots all automate cleanly with the $(l:resonance_artifacts/order_terminal)Order Terminal$().$(br2)Ensure each pot has a valid heat source underneath."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "See Order Terminal and Auto-Eat:$(li)$(l:resonance_artifacts/order_terminal)Food Order Terminal$()$(li)$(l:daily_utilities/auto_eat)Auto-Eat$()"
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:daily_utilities",
+  "icon": "minecraft:stone",
+  "sortnum": 6,
+  "read_by_default": true,
+  "flag": "rs_integration:has_storage_mod",
+  "name": "World Middle-Click",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Pick Blocks From Storage",
+      "text": "In survival mode, empty-hand $(key)middle-click$() any block in the world to pull a full stack straight from storage into your hand.$(br2)Ideal for switching materials smoothly during large builds."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Vanilla Behavior & Bookmarks",
+      "text": "Standard pick-block still takes priority whenever you already carry the block.$(br2)If storage is out of stock too, the block is bookmarked in $(item)JEI / EMI$() automatically."
+    }
+  ]
+}

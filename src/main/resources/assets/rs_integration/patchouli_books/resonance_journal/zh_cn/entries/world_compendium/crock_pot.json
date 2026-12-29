@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "crockpot:crock_pot",
+  "sortnum": 49,
+  "read_by_default": true,
+  "flag": "mod:crockpot",
+  "name": "烹煮锅",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "按属性配比自动烹煮",
+      "text": "支持绑定各阶$(item)烹煮锅$()与$(item)鸟笼$()（自动喂鹦鹉产蛋）接入递归合成与 $(l:resonance_artifacts/order_terminal)点餐终端$()。$(br2)系统会依据菜谱所需的食材分类与等级自动挑选库存原料下锅，绑定多口锅可并行提速。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "相关条目",
+      "text": "查看点餐终端与自动进食：$(li)$(l:resonance_artifacts/order_terminal)点餐终端$()$(li)$(l:daily_utilities/auto_eat)自动进食$()"
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "minecraft:experience_bottle",
+  "sortnum": 35,
+  "read_by_default": true,
+  "flag": "mod:pmmo",
+  "name": "Project MMO",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "回收配方页与技能兼容",
+      "text": "支持绑定 $(item)PMMO 回收方块$()自动执行物品分解，并在 JEI 中补充展示回收产物与概率配方页。$(br2)自动合成过程同样尊重整合包对 PMMO 技能与物品的常规限制。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "相关条目",
+      "text": "查看 JEI 增强工具：$(li)$(l:daily_utilities/jei_and_emi_tools)JEI / EMI 工具$()"
+    }
+  ]
+}

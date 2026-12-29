@@ -1,0 +1,24 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "minecraft:hopper",
+  "sortnum": 62,
+  "read_by_default": true,
+  "flag": "mod:itemcollectors",
+  "name": "物品收集器",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "保护延迟机器合成产物",
+      "text": "部分延迟产出型自动合成机器（如仪式、祭坛与特定加工站）在完成瞬间会在原地生成掉落物供系统回收。$(br2)当周围摆放了 $(item)Item Collectors$() 时，本模组会在活跃合成回收区内临时避让，防止成品被收集器截走导致任务卡住。"
+    },
+    {
+      "type": "patchouli:relations",
+      "title": "相关条目",
+      "text": "查看批量并行加速与退料保障：",
+      "entries": [
+        "rs_integration:recursive_crafting/instant_batch",
+        "rs_integration:recursive_crafting/diagnostics_and_recovery"
+      ]
+    }
+  ]
+}

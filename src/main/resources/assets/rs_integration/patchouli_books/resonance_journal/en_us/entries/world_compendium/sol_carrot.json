@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "minecraft:carrot",
+  "sortnum": 61,
+  "read_by_default": true,
+  "flag": "mod:solcarrot",
+  "name": "Spice of Life: Carrot",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Live JEI Filter & Diverse Diet",
+      "text": "Searching SolCarrot eaten / uneaten tooltips with $(item)#$() in JEI stays synced with your live player food list instead of stale caches.$(br2)Pairs directly with $(l:resonance_artifacts/order_terminal)Food Order Terminal$() filtering and $(l:daily_utilities/auto_eat)Auto-Eat$() Diverse mode."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "See Food Order Terminal, Auto-Eat & JEI Tools:$(li)$(l:resonance_artifacts/order_terminal)Food Order Terminal$()$(li)$(l:daily_utilities/auto_eat)Auto-Eat$()$(li)$(l:daily_utilities/jei_and_emi_tools)JEI & EMI Tools$()"
+    }
+  ]
+}

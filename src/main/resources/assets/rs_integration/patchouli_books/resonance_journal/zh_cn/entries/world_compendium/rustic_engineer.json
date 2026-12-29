@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "minecraft:piston",
+  "sortnum": 64,
+  "read_by_default": true,
+  "flag": "mod:rustic_engineer",
+  "name": "乡村工程师",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "液压机对接 Lychee 交互配方",
+      "text": "支持绑定 $(item)乡村工程师（Rustic Engineer）$() 的液压机，用于自动执行依赖液压机压制的 $(l:world_compendium/lychee)Lychee$() 方块交互配方。$(br2)绑定后即可直接纳入递归合成树，无需手动投料与操作机器。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "相关条目",
+      "text": "查看 Lychee 交互与机器绑定：$(li)$(l:world_compendium/lychee)Lychee 交互$()$(li)$(l:recursive_crafting/binding_basics)绑定与管理机器$()"
+    }
+  ]
+}

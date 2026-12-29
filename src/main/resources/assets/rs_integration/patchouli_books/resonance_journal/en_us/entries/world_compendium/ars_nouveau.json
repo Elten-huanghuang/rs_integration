@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "ars_nouveau:source_jar",
+  "sortnum": 3,
+  "read_by_default": true,
+  "flag": "mod:ars_nouveau",
+  "name": "Ars Nouveau",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Stations & Addon Glyphs",
+      "text": "Imbuement Chamber, Enchanting Apparatus, and Scribe's Table (either half) automate cleanly.$(br2)Glyphs and gear added by Ars Nouveau addons are recognized automatically."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Supplying Source",
+      "text": "Stations draw source within normal Ars range.$(br2)Set a $(l:resonance_artifacts/resonant_source_tank)Resonant Source Tank$() nearby linked to your $(l:resonance_artifacts/unified_storage_disk)Guixu Disk$() for steady network source."
+    }
+  ]
+}

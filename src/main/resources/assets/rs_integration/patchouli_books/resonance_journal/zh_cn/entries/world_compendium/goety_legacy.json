@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "goeticlegacy:golden_library",
+  "sortnum": 20,
+  "read_by_default": true,
+  "flag": "mod:goeticlegacy",
+  "name": "诡厄遗物",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "黄金之书共振兼容",
+      "text": "将$(item)黄金之书$()及其内藏典籍放入 $(l:resonance_artifacts/resonance_disk_rs)共振存储盘$() 或 $(l:resonance_artifacts/resonance_generator_bd)共振网络发生器$() 中，无需随身携带即可持续触发全部效果。$(br2)书内存储的魔咒与进度数据均会完整保留。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "相关条目",
+      "text": "查看共振存储设备与诡厄本体：$(li)$(l:resonance_artifacts/resonance_disk_rs)共振存储盘$()$(li)$(l:world_compendium/goety)诡厄巫法$()"
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "distant_worlds:lithum_core",
+  "sortnum": 16,
+  "read_by_default": true,
+  "flag": "mod:distant_worlds",
+  "name": "Distant Worlds",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Lithum Altar & 8-Pedestal HUD",
+      "text": "Bind $(item)Lithum Altars$() for recursive crafting with a live crosshair HUD tracking all eight pedestals.$(br2)Multiple bound altars handle large orders in parallel."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Optional Config Helpers",
+      "text": "Optional toggles in config include:$(br2)$(li)Skip research prerequisites and disable ritual failure chance.$(li)Auto-refill Distant Worlds furnace fuel."
+    }
+  ]
+}

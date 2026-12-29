@@ -1,0 +1,53 @@
+{
+  "category": "rs_integration:resonance_artifacts",
+  "icon": "rs_integration:resonant_source_tank",
+  "sortnum": 6,
+  "read_by_default": true,
+  "flag": "&mod:refinedstorage,mod:ars_nouveau",
+  "extra_recipe_mappings": {
+    "rs_integration:resonant_source_tank": 1
+  },
+  "name": "Resonant Source Tank",
+  "pages": [
+    {
+      "type": "patchouli:spotlight",
+      "item": "rs_integration:resonant_source_tank",
+      "title": "Resonant Source Tank",
+      "text": "Works identically to a standard Ars Nouveau Source Jar with relays and generators.$(br2)Links to your $(l:resonance_artifacts/unified_storage_disk)Guixu Disk$() so every station shares one pool."
+    },
+    {
+      "type": "patchouli:crafting",
+      "recipe": "rs_integration:resonant_source_tank",
+      "text": "Crafting recipe."
+    },
+    {
+      "type": "rs_integration:diagram_magic_network",
+      "header": "Diagram: Shared Source Pool",
+      "left_item": "rs_integration:unified_storage_disk",
+      "right_item": "rs_integration:resonant_source_tank",
+      "left_tag": "Guixu",
+      "mid_tag": "2-Way",
+      "right_tag": "Tank",
+      "text": "Set near $(l:world_compendium/ars_nouveau)Imbuement Chambers & Apparatus$() to supply stored source continuously."
+    },
+    {
+      "type": "patchouli:multiblock",
+      "name": "3D View: Resonant Source Tank",
+      "multiblock": {
+        "pattern": [
+          [
+            "   ",
+            " 0 ",
+            "   "
+          ]
+        ],
+        "mapping": {
+          "0": "rs_integration:resonant_source_tank"
+        },
+        "symmetrical": true
+      },
+      "enable_visualize": false,
+      "text": "Drag to inspect in 3D. Shift-right-click a placed tank with this book to jump here."
+    }
+  ]
+}

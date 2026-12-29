@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "apprenticecodex:spellcaster_workbench",
+  "sortnum": 6,
+  "read_by_default": true,
+  "flag": "mod:apprenticecodex",
+  "name": "Apprentice Codex",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Essence Smoker & Workbench",
+      "text": "Bind the $(item)Essence Smoker$() and $(item)Spellcaster Workbench$() to include them in recursive crafting.$(br2)Multiple bound Essence Smokers run in parallel on large orders."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "See machine binding and parallel batching:$(li)$(l:recursive_crafting/binding_basics)Bind & Manage Machines$()$(li)$(l:recursive_crafting/instant_batch)Batch & Parallel$()"
+    }
+  ]
+}

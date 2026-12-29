@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "moonstone:nine_sword_book",
+  "sortnum": 59,
+  "read_by_default": true,
+  "flag": "|mod:moonstone,mod:yuusha",
+  "name": "Moonstone & Nine Swords",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Count Stored Swords & Blades",
+      "text": "When wearing the $(item)Nine Swords Book$() (including Chapter of Yuusha's extension), swords and SlashBlades in your $(l:resonance_artifacts/resonance_disk_rs)Resonance Disk$() count 1:1 alongside your hotbar (default cap 9).$(br2)Frees hotbar space while keeping full damage scaling."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Related Entries",
+      "text": "See Resonance Disk and SlashBlade:$(li)$(l:resonance_artifacts/resonance_disk_rs)Resonance Disk$()$(li)$(l:world_compendium/slashblade)SlashBlade$()"
+    }
+  ]
+}

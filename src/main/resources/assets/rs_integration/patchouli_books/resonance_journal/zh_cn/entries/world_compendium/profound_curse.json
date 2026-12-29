@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "profound_curse:cursed_pedestal",
+  "sortnum": 14,
+  "read_by_default": true,
+  "flag": "mod:profound_curse",
+  "name": "深渊诅咒",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "诅咒基座自动合成",
+      "text": "支持绑定$(item)诅咒基座$()接入递归合成系统，自动摆放仪式材料并回收成品。$(br2)开工前请确认周边基座结构完整且未被其他物品占用。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "相关条目",
+      "text": "查看机器绑定与故障排查：$(li)$(l:recursive_crafting/binding_basics)绑定与管理机器$()$(li)$(l:getting_started/troubleshooting_faq)常见问题排查$()"
+    }
+  ]
+}

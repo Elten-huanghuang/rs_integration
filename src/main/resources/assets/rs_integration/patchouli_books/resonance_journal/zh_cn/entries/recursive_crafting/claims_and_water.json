@@ -1,0 +1,29 @@
+{
+  "category": "rs_integration:recursive_crafting",
+  "icon": "minecraft:water_bucket",
+  "sortnum": 7,
+  "read_by_default": true,
+  "name": "领地权限与补水",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "领地保护与区块加载",
+      "text": "本模组严格遵循 $(item)FTB 区块领地$() 与 $(item)Cadmus$() 权限规则，无权限玩家无法绑定或远程开启他人领地内的机器。$(br2)$(warn)本模组不会强制加载区块$()，跨维度或远距离使用的机器与仓库请自行配备区块加载器。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "自动补水机制",
+      "text": "位于免费补水名单内的设备（如女巫坩埚、花瓣药剂台）在执行配方时会自动注满清水。$(br2)名单之外的设备会从存储网络抽取水源；在磁盘驱动器中放入 $(l:resonance_artifacts/infinity_water_disk)无限水盘$() 即可确保持续供应。"
+    },
+    {
+      "type": "rs_integration:live_status",
+      "mode": "config",
+      "title": "当前存档生效开关"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "相关条目",
+      "text": "配置无限水源或排查补水异常：$(li)$(l:resonance_artifacts/infinity_water_disk)无限水盘$()$(li)$(l:getting_started/troubleshooting_faq)常见问题排查$()"
+    }
+  ]
+}

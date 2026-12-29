@@ -1,0 +1,20 @@
+{
+  "category": "rs_integration:world_compendium",
+  "icon": "tacz:ammo_box",
+  "sortnum": 29,
+  "read_by_default": true,
+  "flag": "mod:tacz",
+  "name": "TaCZ",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Gunsmith Automation",
+      "text": "Bind $(item)Gunsmith Tables$() to craft firearms, attachments, and ammo recursively straight from JEI.$(br2)Handles bulk ammo orders smoothly."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Resonance Ammo Supply",
+      "text": "Loose bullets stored inside a $(l:resonance_artifacts/resonance_disk_rs)Resonance Disk$() or $(l:resonance_artifacts/resonance_generator_bd)Generator$() reload directly by caliber and show on your gun HUD."
+    }
+  ]
+}

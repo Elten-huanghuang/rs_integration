@@ -1,0 +1,40 @@
+{
+  "category": "rs_integration:getting_started",
+  "icon": "minecraft:comparator",
+  "sortnum": 1,
+  "read_by_default": true,
+  "priority": true,
+  "name": "控制中心与监控",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "入口与后台持久运行",
+      "text": "按 $(key)$(k:key.rsi.toggle_progress)$() 即可打开控制中心（默认进入计划列表）或关闭界面；内按 $(key)1 / 2 / 3$() 切换三大页签，按 $(key)Shift+/$() 查看快捷键。$(br2)关闭控制中心不会中断正在后台计算的计划，也不会取消正在运行的合成任务。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "页签一：计划列表与后台计算",
+      "text": "$(li)支持按$(item)全部、可合成、需处理、计算中$()筛选与名称搜索，清晰区分个人、RS 与 BD 来源。$(li)复杂配方在后台计算并显示$(item)规划浮窗$()，执行中亦可显示$(item)进度浮窗$()；HUD 支持拖拽、坐标、75%–150% 缩放与重置。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "页签二：运行监控与步骤诊断",
+      "text": "$(li)展示所有活动任务列表与步骤/材料总览，支持步骤搜索、按诊断状态筛选以及勾选「仅看活动步骤」。$(li)实时统计耗时并给出状态建议，便于一眼定位卡在哪一台机器或缺少哪项材料。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "任务取消与安全退料",
+      "text": "在监控页可点击「取消选中任务」或查看失败诊断详情；RS 监控上下文还提供「取消全部 RS 任务」。$(br2)取消后尚未消耗的材料与液体会按原来源自动退回；离线或满包退款详见 $(l:recursive_crafting/diagnostics_and_recovery)退料保障与常用命令$()。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "页签三：绑定机器管理",
+      "text": "$(li)支持按状态筛选与关键词搜索，提供$(item)批量禁用 / 启用$()以及一键「全部启用」。$(li)单台机器支持改备注名、星标收藏、远程打开界面与解绑；已被破坏的方块会自动清理。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "相关条目",
+      "text": "配合合成预览与终端机器中心使用：$(li)$(l:recursive_crafting/recursive_overview)合成预览与计划$()$(li)$(l:recursive_crafting/machine_hub)终端机器中心$()$(li)$(l:recursive_crafting/diagnostics_and_recovery)退料保障与常用命令$()"
+    }
+  ]
+}
