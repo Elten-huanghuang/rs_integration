@@ -1,14 +1,9 @@
 package com.huanghuang.rsintegration.mods.ironsspellbooks;
 
-import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
-import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
-import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
-import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;
-import com.huanghuang.rsintegration.crafting.service.InstantBatchDelegate;
+import com.huanghuang.rsintegration.mods.common.MenuMachineBatchDelegate;
 import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.mods.common.IdleInventoryEvacuator;
 import io.redspace.ironsspellbooks.api.registry.SpellRegistry;
@@ -36,17 +31,12 @@ import java.util.List;
 import java.util.function.Consumer;
 
 /** Executes one dynamic Iron's Spell Books recipe through the actual server menu. */
-public final class IronSpellBooksBatchDelegate extends InstantBatchDelegate {
+public final class IronSpellBooksBatchDelegate extends MenuMachineBatchDelegate {
     private static final String ARCANE_ANVIL_MENU_CLASS =
             "io.redspace.ironsspellbooks.gui.arcane_anvil.ArcaneAnvilMenu";
 
-    private ServerLevel level;
-    private BlockPos pos;
     private IronSpellBooksRecipe recipe;
     private AbstractContainerMenu menu;
-    private final List<ItemStack> results = new ArrayList<>();
-    private ItemStack expected = ItemStack.EMPTY;
-    private boolean done;
 
     @Override
     public boolean validateAndInit(@Nonnull ServerPlayer player, @Nonnull ResourceLocation recipeId,
@@ -90,40 +80,14 @@ public final class IronSpellBooksBatchDelegate extends InstantBatchDelegate {
         return result;
     }
 
-    @Override public BatchConcurrencyCapabilities concurrencyCapabilities() { return BatchConcurrencyCapabilities.delegateResult(); }
-
     @Override public boolean startSingleOperation(@Nonnull ServerPlayer player) {
         List<IngredientSpec> specs = recipeSlots();
         if (specs == null) return false;
-        ExtractionLedger privateLedger = materialAccess().newLedger();
-        this.ledger = privateLedger;
-        this.usingSharedLedger = false;
-        if (storageEndpoint() == null) {
-            setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, level.dimension(), pos).orElse(null));
-        }
-        privateLedger.setStorageEndpoint(storageEndpoint());
-        List<ItemStack> materials = new ArrayList<>();
-        for (IngredientSpec spec : specs) {
-            ItemStack stack = MaterialAccess.ensureMaterialAvailable(player, level.dimension(), pos,
-                    spec.ingredient(), spec.count(), privateLedger);
-            if (stack.isEmpty()) { privateLedger.close(); return false; }
-            materials.add(stack.copy());
-        }
-        if (!privateLedger.commitToEndpoint(storageEndpoint(), player)) return false;
-        if (start(player, materials)) return true;
-        privateLedger.refundCommittedToEndpoint(storageEndpoint(), player);
-        return false;
+        return startPrivateMenuOperation(player, specs, level.dimension());
     }
 
-    @Override public boolean startPreparedOperation(@Nonnull ServerPlayer player, @Nonnull List<ItemStack> materials,
-                                                    @Nonnull ExtractionLedger sharedLedger) {
-        this.ledger = sharedLedger;
-        this.sharedLedger = sharedLedger;
-        this.usingSharedLedger = true;
-        return start(player, materials);
-    }
-
-    private boolean start(ServerPlayer player, List<ItemStack> materials) {
+    @Override
+    protected boolean startMenuOperation(ServerPlayer player, List<ItemStack> materials) {
         List<IngredientSpec> specs = recipeSlots();
         if (specs == null) return fail("recipe has no material specification", ItemStack.EMPTY, materials);
         if (materials.size() != specs.size()) {
@@ -303,33 +267,8 @@ public final class IronSpellBooksBatchDelegate extends InstantBatchDelegate {
         return false;
     }
 
-    @Override protected boolean isMachineCraftFinished(@Nonnull ServerLevel level, @Nonnull BlockEntity be) { return done; }
-    @Override protected CraftObservation observeMissingMachineCraft(@Nonnull ServerLevel level, @Nonnull BlockPos pos) {
-        return done ? doneObservation() : workingObservation();
-    }
-    @Override public OperationOutputSource outputSource() {
-        return player -> OperationOutputSource.Handoff.physical(takeResults(player), outputContract());
-    }
-    private List<ItemStack> takeResults(@Nonnull ServerPlayer player) {
-        List<ItemStack> output = results.stream().map(ItemStack::copy).toList();
-        results.clear();
-        done = false;
-        resetInstantBatch();
-        return output;
-    }
-    @Override public ExpectedProduction getExpectedProduction() {
-        return expected.isEmpty() ? null : new ExpectedProduction(
-                expected, scaledCount(expected.getCount(), preparedExecutions()));
-    }
-    @Override protected void clearMachineState(BlockEntity be, ServerPlayer player) {
-        clearMenu(); results.clear(); done = false; resetInstantBatch(); resetState();
-    }
-    @Override public void cleanup(@Nullable ServerPlayer player) {
-        clearMenu(); results.clear(); done = false; resetInstantBatch(); resetState();
-    }
-    @Override public BlockPos getMachinePos() { return pos; }
-
-    private void clearMenu() {
+    @Override
+    protected void clearMenu() {
         if (menu == null) return;
         clearCraftingSlots(menu);
         menu = null;

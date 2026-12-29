@@ -1,7 +1,10 @@
 package com.huanghuang.rsintegration.mods.common;
 
 import com.huanghuang.rsintegration.crafting.MaterialAccountView;
+import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
+import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
+import com.huanghuang.rsintegration.crafting.batch.OperationStartContext;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
@@ -9,10 +12,16 @@ import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.storage.StorageOperationMode;
 import com.huanghuang.rsintegration.storage.StorageOperationResult;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
+import com.huanghuang.rsintegration.mods.apotheosis.ApotheosisGemCuttingBatchDelegate;
+import com.huanghuang.rsintegration.mods.apprenticecodex.ApprenticeCodexWorkbenchBatchDelegate;
+import com.huanghuang.rsintegration.mods.ironsspellbooks.IronSpellBooksBatchDelegate;
+import com.huanghuang.rsintegration.mods.isscsw.IssCswSpellForgeBatchDelegate;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.level.Level;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -117,6 +126,94 @@ class PrivateMachineLedgerTest extends BootstrapTest {
         assertRefundedBoth(fixture.account);
     }
 
+
+    @Test void actualMenuDelegatesPublishExactResultsOnceAndResetBatchCapacity() {
+        var player = mockEnv().player();
+        List<MenuMachineBatchDelegate> delegates = List.of(new ApotheosisGemCuttingBatchDelegate(),
+                new IronSpellBooksBatchDelegate(), new ApprenticeCodexWorkbenchBatchDelegate(),
+                new IssCswSpellForgeBatchDelegate());
+        for (MenuMachineBatchDelegate delegate : delegates) {
+            delegate.expected = new ItemStack(Items.DIAMOND, 2);
+            delegate.prepareGraphBatch(3);
+            assertEquals(6, delegate.getExpectedProduction().count());
+            var received = new ItemStack(Items.DIAMOND, 6);
+            received.getOrCreateTag().putString("probe", "native-result");
+            delegate.results.add(received);
+            delegate.done = true;
+            var source = delegate.outputSource();
+            var first = source.collectFinal(player);
+            assertEquals(1, first.stacks().size());
+            assertTrue(ItemStack.matches(received, first.stacks().get(0)));
+            first.stacks().get(0).shrink(1);
+            assertEquals(6, received.getCount(), "移交不能共享菜单中的可变堆引用");
+            assertTrue(source.collectFinal(player).stacks().isEmpty());
+            assertFalse(delegate.done);
+            assertEquals(2, delegate.getExpectedProduction().count());
+        }
+    }
+
+    @Test void reflectiveMenuPrivateOutputSettlesButSharedLedgerRemainsAuthoritative() {
+        Fixture f = new Fixture(false);
+        ProbeMenu menu = new ProbeMenu(f, true);
+        try (var outer = new ExtractionLedger(null)) {
+            assertTrue(menu.machineOperation().start(OperationStartContext.delegateExtracted(f.player, outer)));
+            assertEquals(2, menu.activeLedgerSize());
+            assertEquals(1, menu.outputSource().collectFinal(f.player).stacks().size());
+            assertEquals(0, menu.activeLedgerSize(), "反射菜单的私有账本原本在产物移交后结算");
+            assertTrue(menu.outputSource().collectFinal(f.player).stacks().isEmpty());
+            verify(f.account, never()).add(any());
+        }
+        Fixture shared = new Fixture(false);
+        ProbeMenu sharedMenu = new ProbeMenu(shared, true);
+        try (var ledger = new ExtractionLedger(shared.account)) {
+            var plan = MaterialPlan.graphSlots(shared.specs);
+            var reserved = plan.entries().stream().map(slot -> new OperationStartContext.ReservedMaterial(
+                    slot.id(), ledger.reserveAssigned(slot.spec().ingredient(), slot.spec().count(),
+                    shared.player, shared.endpoint))).toList();
+            assertTrue(ledger.commitToEndpoint(shared.endpoint, shared.player));
+            assertTrue(sharedMenu.machineOperation().start(OperationStartContext.chainReserved(
+                    shared.player, ledger, plan, reserved, null)));
+            assertEquals(1, sharedMenu.outputSource().collectFinal(shared.player).stacks().size());
+            assertEquals(2, ledger.size(), "共享账本须由执行链单独结算");
+            verify(shared.account, never()).add(any());
+        }
+    }
+
+    @Test void reflectiveMenuRejectedPrivateStartRefundsCommittedMaterialsExactlyOnce() {
+        Fixture f = new Fixture(false);
+        ProbeMenu menu = new ProbeMenu(f, false);
+        try (var outer = new ExtractionLedger(null)) {
+            assertFalse(menu.machineOperation().start(OperationStartContext.delegateExtracted(f.player, outer)));
+            assertRefundedBoth(f.account);
+            assertTrue(menu.outputSource().collectFinal(f.player).stacks().isEmpty());
+        }
+    }
+
+    /** 仅替换原生菜单动作，真实取料、启动入口、产物移交及账本结算仍走生产反射菜单类型。 */
+    private static final class ProbeMenu extends ReflectiveMenuBatchDelegate {
+        private final Fixture fixture;
+        private final boolean accepts;
+        ProbeMenu(Fixture fixture, boolean accepts) {
+            super("unused", "unused", "unused", 2, 2, false);
+            this.fixture = fixture;
+            this.accepts = accepts;
+            dimension = Level.OVERWORLD;
+            pos = BlockPos.ZERO;
+            expected = new ItemStack(Items.DIAMOND);
+            setStorageEndpoint(fixture.endpoint);
+            setMaterialAccess(new MaterialAccess(fixture.account));
+        }
+        @Override List<IngredientSpec> recipeSlots() { return fixture.specs; }
+        @Override protected boolean startMenuOperation(ServerPlayer player, List<ItemStack> materials) {
+            assertEquals(List.of(3, 2), materials.stream().map(ItemStack::getCount).toList());
+            if (!accepts) return false;
+            done = true;
+            results.add(new ItemStack(Items.DIAMOND));
+            return true;
+        }
+        int activeLedgerSize() { return ledger.size(); }
+    }
+
     private static void assertRefundedBoth(MaterialAccountView account) {
         var refunded = ArgumentCaptor.forClass(ItemStack.class);
         verify(account, times(2)).add(refunded.capture());
@@ -130,6 +227,7 @@ class PrivateMachineLedgerTest extends BootstrapTest {
     private static final class Fixture {
         final ServerPlayer player = mockEnv().player();
         final MaterialAccountView account = mock(MaterialAccountView.class);
+        final CraftStorageEndpoint endpoint = mock(CraftStorageEndpoint.class);
         final Map<StackKey, Long> stock = Map.of(StackKey.plain(Items.IRON_INGOT), 3L,
                 StackKey.plain(Items.GOLD_INGOT), 2L);
         final List<IngredientSpec> specs = List.of(new IngredientSpec(Ingredient.of(Items.IRON_INGOT), 3),
@@ -137,7 +235,6 @@ class PrivateMachineLedgerTest extends BootstrapTest {
         final AbstractBatchDelegate delegate;
 
         Fixture(boolean worldDrop) {
-            var endpoint = mock(CraftStorageEndpoint.class);
             when(account.belongsTo(player)).thenReturn(true);
             when(account.usesEndpoint(endpoint)).thenReturn(true);
             when(account.usable()).thenReturn(true);

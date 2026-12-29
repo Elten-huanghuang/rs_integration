@@ -1,17 +1,11 @@
 package com.huanghuang.rsintegration.mods.common;
 
-import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
-import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
 import com.huanghuang.rsintegration.crafting.recipe.ops.RecipeIngredients;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
-import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.core.RsiCore;
-import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;
-import com.huanghuang.rsintegration.crafting.service.InstantBatchDelegate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
@@ -23,15 +17,13 @@ import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraftforge.registries.ForgeRegistries;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
-import java.util.ArrayList;
 import java.util.List;
 
 /** Executes an instant external crafting recipe through the machine's real server menu. */
-public abstract class ReflectiveMenuBatchDelegate extends InstantBatchDelegate {
+public abstract class ReflectiveMenuBatchDelegate extends MenuMachineBatchDelegate {
     private final String recipeClass;
     private final String menuClass;
     private final String blockId;
@@ -39,14 +31,9 @@ public abstract class ReflectiveMenuBatchDelegate extends InstantBatchDelegate {
     private final int resultSlotIndex;
     private final boolean strictResultNbt;
 
-    protected ServerLevel level;
     protected ResourceKey<Level> dimension;
-    protected BlockPos pos;
     protected Recipe<?> recipe;
     protected AbstractContainerMenu menu;
-    protected ItemStack expected = ItemStack.EMPTY;
-    protected final List<ItemStack> results = new ArrayList<>();
-    protected boolean done;
 
     protected ReflectiveMenuBatchDelegate(String recipeClass, String menuClass, String blockId,
                                           int inputCount, int resultSlotIndex, boolean strictResultNbt) {
@@ -94,43 +81,14 @@ public abstract class ReflectiveMenuBatchDelegate extends InstantBatchDelegate {
         return recipe == null ? null : RecipeIngredients.extractIngredientSpecs(recipe);
     }
 
-    @Override public BatchConcurrencyCapabilities concurrencyCapabilities() {
-        return BatchConcurrencyCapabilities.delegateResult();
-    }
-
     @Override public boolean startSingleOperation(@Nonnull ServerPlayer player) {
         List<IngredientSpec> specs = recipeSlots();
         if (specs == null || specs.size() > inputCount) return false;
-        ExtractionLedger privateLedger = materialAccess().newLedger();
-        this.ledger = privateLedger;
-        this.usingSharedLedger = false;
-        if (storageEndpoint() == null) {
-            setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, dimension, pos).orElse(null));
-        }
-        privateLedger.setStorageEndpoint(storageEndpoint());
-        List<ItemStack> materials = new ArrayList<>(specs.size());
-        for (IngredientSpec spec : specs) {
-            ItemStack stack = MaterialAccess.ensureMaterialAvailable(player, dimension, pos,
-                    spec.ingredient(), spec.count(), privateLedger);
-            if (stack.isEmpty()) { privateLedger.close(); return false; }
-            materials.add(stack.copy());
-        }
-        if (!privateLedger.commitToEndpoint(storageEndpoint(), player)) return false;
-        if (start(player, materials)) return true;
-        privateLedger.refundCommittedToEndpoint(storageEndpoint(), player);
-        return false;
+        return startPrivateMenuOperation(player, specs, dimension);
     }
 
-    @Override public boolean startPreparedOperation(@Nonnull ServerPlayer player,
-                                                    @Nonnull List<ItemStack> materials,
-                                                    @Nonnull ExtractionLedger sharedLedger) {
-        this.ledger = sharedLedger;
-        this.sharedLedger = sharedLedger;
-        this.usingSharedLedger = true;
-        return start(player, materials);
-    }
-
-    private boolean start(ServerPlayer player, List<ItemStack> materials) {
+    @Override
+    protected boolean startMenuOperation(ServerPlayer player, List<ItemStack> materials) {
         done = false;
         results.clear();
         List<IngredientSpec> specs = recipeSlots();
@@ -230,6 +188,7 @@ public abstract class ReflectiveMenuBatchDelegate extends InstantBatchDelegate {
         clearSlot(menu.getSlot(resultSlotIndex));
     }
 
+    @Override
     protected void clearMenu() {
         if (menu == null) return;
         clearCraftingSlots();
@@ -251,40 +210,23 @@ public abstract class ReflectiveMenuBatchDelegate extends InstantBatchDelegate {
         return id != null && blockId.equals(id.toString());
     }
 
-    @Override protected boolean isMachineCraftFinished(@Nonnull ServerLevel level, @Nonnull BlockEntity be) {
-        return done;
-    }
     @Override protected CraftObservation observeMissingMachineCraft(@Nonnull ServerLevel level, @Nonnull BlockPos pos) {
         if (!isMachine(level, pos)) return failObservation("menu machine replaced");
         return done ? doneObservation() : workingObservation();
     }
-    @Override public OperationOutputSource outputSource() {
-        return player -> OperationOutputSource.Handoff.physical(takeResults(player), outputContract());
-    }
-    private List<ItemStack> takeResults(@Nonnull ServerPlayer player) {
-        List<ItemStack> output = results.stream().map(ItemStack::copy).toList();
-        results.clear();
-        done = false;
-        resetInstantBatch();
+
+    @Override protected void afterMenuOutput() {
         if (ledger != null && !usingSharedLedger && ledger.isCommitted()) ledger.settleAllCommitted();
-        return output;
     }
 
-
-    @Override public ExpectedProduction getExpectedProduction() {
-        return expected.isEmpty() ? null : new ExpectedProduction(
-                expected, scaledCount(expected.getCount(), preparedExecutions()));
-    }
-    @Override protected void clearMachineState(BlockEntity be, ServerPlayer player) {
-        clearMenu(); results.clear(); done = false; resetInstantBatch(); resetState();
-    }
     @Override protected void clearMissingMachineState(@Nullable ServerPlayer player) {
-        clearMenu(); results.clear(); done = false; resetInstantBatch(); resetState();
+        resetMenuOperation();
     }
+
     @Override public void cleanup(@Nullable ServerPlayer player) {
         if (!markTerminalCleanup()) return;
         clearMenu(); results.clear(); done = false; resetInstantBatch();
         expected = ItemStack.EMPTY; resetState();
     }
-    @Override public BlockPos getMachinePos() { return pos; }
+
 }
