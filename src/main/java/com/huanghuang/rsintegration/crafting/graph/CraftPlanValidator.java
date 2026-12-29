@@ -33,6 +33,8 @@ public final class CraftPlanValidator {
 
     public static final class Validation extends GraphWork {
         private final List<String> errors = new ArrayList<>();
+        // 普通图不额外查找生产者，不分配索引；原生叶只在真正遇到时保存唯一端口。
+        private List<OutputDeclaration> nativeOutputs;
 
         public void check() {
             requireComplete();
@@ -57,6 +59,10 @@ public final class CraftPlanValidator {
                     if (inputs.putIfAbsent(input.id(), input) != null) {
                         errors.add("duplicate input " + input.id());
                     }
+                }
+                if (node.isPatternLeaf()) {
+                    if (nativeOutputs == null) nativeOutputs = new ArrayList<>();
+                    nativeOutputs.addAll(node.outputs());
                 }
                 for (OutputDeclaration output : node.outputs()) {
                     if (!output.id().nodeId().equals(node.id())) {
@@ -160,13 +166,19 @@ public final class CraftPlanValidator {
 
             scan(outputs.values()::iterator, output -> {
                 long consumed = consumedByOutput.getOrDefault(output.id(), 0L);
-                var producer = nodes.get(output.id().nodeId());
-            if (producer != null && producer.isPatternLeaf() && consumed != output.quantity()) {
-                errors.add("native pattern output allocation mismatch " + output.id());
-            }
+
             if (consumed > output.quantity()) {
                     errors.add("output overallocated " + output.id() + " capacity="
                             + output.quantity() + " allocated=" + consumed);
+                }
+            });
+
+            once(() -> {
+                if (nativeOutputs == null) return;
+                for (var output : nativeOutputs) {
+                    if (consumedByOutput.getOrDefault(output.id(), 0L) != output.quantity()) {
+                        errors.add("native pattern output allocation mismatch " + output.id());
+                    }
                 }
             });
 

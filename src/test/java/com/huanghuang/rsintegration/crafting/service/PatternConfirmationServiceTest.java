@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.service;
 
+import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
 import com.huanghuang.rsintegration.crafting.MaterialSourceSelection;
 import com.huanghuang.rsintegration.crafting.MachineSelectionMode;
@@ -12,6 +13,7 @@ import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
 import com.huanghuang.rsintegration.crafting.planning.PlanningSnapshot;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.feature.pattern.PatternBatchStock;
+import com.huanghuang.rsintegration.feature.pattern.PatternPreviewBatch;
 import com.huanghuang.rsintegration.feature.pattern.guard.PatternExecutionGate;
 import com.huanghuang.rsintegration.feature.pattern.model.NativePatternPreview;
 import com.huanghuang.rsintegration.feature.pattern.confirmationmodel.PatternExecutionProof;
@@ -30,6 +32,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
+import net.minecraftforge.common.ForgeConfigSpec;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -45,10 +48,42 @@ class PatternConfirmationServiceTest extends BootstrapTest {
     private static final String DIGEST = "a".repeat(64);
 
     @Test
-    void ordinaryServerCannotEnableStageThreeDispatchEvenIfPlayerIsValid() {
+    void ordinaryServerRequiresExplicitOptInAutoCraftingAndLiveServerThread() {
         var player = mock(ServerPlayer.class);
-        when(player.getServer()).thenReturn(mock(MinecraftServer.class));
-        assertFalse(PatternExecutionGate.enabled(player));
+        // 普通服务器而不是 GameTestServer：使用与生产完全相同的门，不能依赖测试专用绕过。
+        var server = mock(MinecraftServer.class);
+        when(player.getServer()).thenReturn(server);
+        when(server.isSameThread()).thenReturn(true);
+        var previousPattern = RSIntegrationConfig.ENABLE_NATIVE_PATTERN_PREVIEW;
+        var previousAuto = RSIntegrationConfig.ENABLE_AUTO_CRAFTING;
+        var pattern = mock(ForgeConfigSpec.BooleanValue.class);
+        var auto = mock(ForgeConfigSpec.BooleanValue.class);
+        try {
+            RSIntegrationConfig.ENABLE_NATIVE_PATTERN_PREVIEW = pattern;
+            RSIntegrationConfig.ENABLE_AUTO_CRAFTING = auto;
+            when(pattern.get()).thenReturn(false);
+            when(auto.get()).thenReturn(true);
+            assertFalse(PatternExecutionGate.enabled(player), "默认/明确关闭时不准入");
+            when(pattern.get()).thenReturn(true);
+            when(auto.get()).thenReturn(false);
+            assertFalse(PatternExecutionGate.enabled(player), "自动合成关闭时保持只读");
+            when(auto.get()).thenReturn(true);
+            assertTrue(PatternExecutionGate.enabled(player));
+            when(player.hasDisconnected()).thenReturn(true);
+            assertFalse(PatternExecutionGate.enabled(player));
+            when(player.hasDisconnected()).thenReturn(false);
+            when(player.isRemoved()).thenReturn(true);
+            assertFalse(PatternExecutionGate.enabled(player));
+            when(player.isRemoved()).thenReturn(false);
+            when(server.isSameThread()).thenReturn(false);
+            assertFalse(PatternExecutionGate.enabled(player));
+            when(server.isSameThread()).thenReturn(true);
+            when(auto.get()).thenThrow(new IllegalStateException("unavailable configuration"));
+            assertFalse(PatternExecutionGate.enabled(player));
+        } finally {
+            RSIntegrationConfig.ENABLE_NATIVE_PATTERN_PREVIEW = previousPattern;
+            RSIntegrationConfig.ENABLE_AUTO_CRAFTING = previousAuto;
+        }
     }
 
     @Test
@@ -124,6 +159,35 @@ class PatternConfirmationServiceTest extends BootstrapTest {
         assertFalse(PatternConfirmationService.sameNetworkOnly(initial, changedRaw));
         assertFalse(PatternConfirmationService.sameNetworkOnly(new PatternInitialUse(stamp, MaterialSourceSelection.ALL,
                 lines, PatternInitialUse.Detail.NONE), verified));
+    }
+
+    @Test
+    void allDelegatedGroupsMustMatchUniqueExactTargetsQuantitiesAndTheSummedSharedStock() {
+        var stamp = stamp();
+        var sand = FrozenKey.item(new ItemStack(Items.SAND));
+        var first = new PatternLeaf(stamp, PatternTarget.of(new ItemStack(Items.SANDSTONE)), 1,
+                Map.of(sand, 4L), DIGEST);
+        var second = new PatternLeaf(stamp, PatternTarget.of(new ItemStack(Items.GLASS)), 2,
+                Map.of(sand, 2L), DIGEST);
+        var leaves = List.of(first, second);
+        var firstEntry = new PatternPreviewBatch.Entry(first.target(), first.amount(),
+                preview(NativePatternPreview.Status.OK, first.external(), DIGEST, true));
+        var secondEntry = new PatternPreviewBatch.Entry(second.target(), second.amount(),
+                preview(NativePatternPreview.Status.OK, second.external(), DIGEST, true));
+        var entries = List.of(firstEntry, secondEntry);
+        var all = new PatternBatchStock.Check(PatternBatchStock.Status.VERIFIED,
+                Map.of(sand, 7L), Map.of(sand, 1L), Map.of(), PatternInitialUse.Detail.NONE);
+        assertTrue(PatternConfirmationService.matchesBatch(leaves, new PatternPreviewBatch(entries, all, false)));
+        assertFalse(PatternConfirmationService.matchesBatch(leaves, new PatternPreviewBatch(entries, all, true)));
+        assertFalse(PatternConfirmationService.matchesBatch(leaves, new PatternPreviewBatch(List.of(firstEntry), all, false)));
+        assertFalse(PatternConfirmationService.matchesBatch(leaves,
+                new PatternPreviewBatch(List.of(firstEntry, firstEntry), all, false)));
+        var individualOnly = new PatternBatchStock.Check(PatternBatchStock.Status.VERIFIED,
+                Map.of(sand, 5L), Map.of(sand, 1L), Map.of(), PatternInitialUse.Detail.NONE);
+        assertFalse(PatternConfirmationService.matchesBatch(leaves, new PatternPreviewBatch(entries, individualOnly, false)));
+        var changed = new PatternPreviewBatch.Entry(second.target(), 3L, secondEntry.preview());
+        assertFalse(PatternConfirmationService.matchesBatch(leaves,
+                new PatternPreviewBatch(List.of(firstEntry, changed), all, false)));
     }
 
     private static boolean matches(PlanCache.Entry entry, ServerPlayer player, ResourceLocation recipe, int repeat,

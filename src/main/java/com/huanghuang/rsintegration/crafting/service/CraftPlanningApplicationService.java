@@ -204,12 +204,18 @@ public final class CraftPlanningApplicationService {
 
     public static boolean isSnapshotActive(
             ServerPlayer player, PlanningSnapshot snapshot, long previewGeneration) {
+        return isRequestIdentityActive(player, snapshot, previewGeneration)
+                && isPatternSnapshotActive(player, snapshot);
+    }
+
+    private static boolean isRequestIdentityActive(
+            ServerPlayer player, PlanningSnapshot snapshot, long previewGeneration) {
         return !player.hasDisconnected() && !player.isRemoved()
+                && snapshot.playerId().equals(player.getUUID())
                 && snapshot.requestGeneration() == previewGeneration
                 && CraftPlanningRuntime.planRequests().isCurrent(
                         player.getUUID(), previewGeneration)
-                && CraftPlanningRevision.isCurrent(snapshot.recipeRevision())
-                && isPatternSnapshotActive(player, snapshot);
+                && CraftPlanningRevision.isCurrent(snapshot.recipeRevision());
     }
 
     private static boolean isPatternSnapshotActive(ServerPlayer player, PlanningSnapshot snapshot) {
@@ -680,6 +686,9 @@ public final class CraftPlanningApplicationService {
         long planStartNanos = System.nanoTime();
         PlanningPreferences safePreferences = preferences == null
                 ? PlanningPreferences.empty() : preferences;
+        var suppliedSnapshot = preparedRoot == null ? precomputedSnapshot : preparedRoot.snapshot();
+        // 取消、旧请求或旧配方版本的回调沿用原先静默丢弃契约，不访问缓存、网络或发送错误。
+        if (suppliedSnapshot != null && !isRequestIdentityActive(player, suppliedSnapshot, previewGeneration)) return;
         if (QuestSubmissionTargetIds
                 .isQuestSubmission(recipeId)) {
             // 任务目标是 JEI 虚拟条目，已有专门的计划；刷新数量时不能走普通配方解析。
@@ -958,11 +967,16 @@ public final class CraftPlanningApplicationService {
         final StorageReference planStorageReference = storageContext.reference();
         List<StorageNetworkDescriptor> storageNetworks = storageContext.networks();
 
-        var suppliedSnapshot = preparedRoot == null ? precomputedSnapshot : preparedRoot.snapshot();
-        if (suppliedSnapshot != null && !PlanningStateValidator.callbackStateCurrent(
-                player, suppliedSnapshot, planningEndpoint)) {
-            sink.error(PlanOutcome.STALE, IntegrationDiagnostic.error(IntegrationDiagnosticCode.STALE_PLAN));
-            return;
+        if (suppliedSnapshot != null) {
+            // 解析配方/网络期间仍可能发生重入失效；必须在缓存捷径前复核请求身份。
+            if (!isRequestIdentityActive(player, suppliedSnapshot, previewGeneration)) return;
+            if (!PlanningStateValidator.callbackStateCurrent(player, suppliedSnapshot, planningEndpoint)) {
+                // 只有仍活动的同版本请求因原生样板/权限变化而失效才发送明确终态。
+                if (isRequestIdentityActive(player, suppliedSnapshot, previewGeneration)) {
+                    sink.error(PlanOutcome.STALE, IntegrationDiagnostic.error(IntegrationDiagnosticCode.STALE_PLAN));
+                }
+                return;
+            }
         }
         PlanCache.Entry cached = CraftPlanningRuntime.planCache().get(cacheKey, System.nanoTime());
         // 样板凭据仅能按原预览代次确认，不能经普通缓存复制剥离证书。

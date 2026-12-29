@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting.plan.client;
 import com.huanghuang.rsintegration.crafting.ui.CraftingPlanPreferences;
 import com.huanghuang.rsintegration.crafting.ui.ClientPlanningPreferences;
+import com.huanghuang.rsintegration.feature.pattern.model.PatternLeaf;
 
 import net.minecraft.resources.ResourceLocation;
 
@@ -71,7 +72,7 @@ public final class ClientRecipeExclusions {
 
     /** JEI 会话内 identityHashCode 生成的 pseudo-ID 不能进入服务端偏好。 */
     public static boolean isStableRecipeId(ResourceLocation recipeId) {
-        return recipeId != null && !recipeId.getPath().startsWith("rsi_bookmark/");
+        return recipeId != null && !PatternLeaf.NODE_KIND.equals(recipeId) && !recipeId.getPath().startsWith("rsi_bookmark/");
     }
 
     private static Set<String> snapshot() {

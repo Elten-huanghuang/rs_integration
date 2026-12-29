@@ -124,9 +124,9 @@ public final class PlanCache {
         for (var node : graph.nodes()) {
             var leaf = node.patternLeaf();
             if (leaf == null) continue;
-            if (++leaves != 1 || !leaf.certified() || !leaf.stamp().equals(proof.stamp())) return false;
+            if (++leaves > PatternGraphBudget.MAX_PATTERN_GROUPS || !leaf.certified() || !leaf.stamp().equals(proof.stamp())) return false;
         }
-        if (leaves != 1) return false;
+        if (leaves == 0) return false;
         Entry entry = new Entry(plan, snapshot, null, graph, false, now, proof);
         if (entryWeight(entry) > maxNodes.getAsInt()) return false;
         entries.put(key, entry);

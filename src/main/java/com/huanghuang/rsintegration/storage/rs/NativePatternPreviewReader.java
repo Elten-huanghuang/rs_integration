@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.storage.rs;
 
+import com.huanghuang.rsintegration.feature.pattern.guard.PatternNativeAdmission;
 import com.huanghuang.rsintegration.feature.pattern.model.NativePatternPreview;
 import com.huanghuang.rsintegration.feature.pattern.model.NativePatternPreview.Row;
 import com.huanghuang.rsintegration.feature.pattern.model.NativePatternPreview.Status;
@@ -8,6 +9,7 @@ import com.huanghuang.rsintegration.storage.disk.core.FrozenKey;
 import com.refinedmods.refinedstorage.api.autocrafting.ICraftingPattern;
 import com.refinedmods.refinedstorage.api.autocrafting.preview.ICraftingPreviewElement;
 import com.refinedmods.refinedstorage.api.autocrafting.task.ICraftingTask;
+import com.refinedmods.refinedstorage.api.autocrafting.task.ICalculationResult;
 import com.refinedmods.refinedstorage.api.autocrafting.task.CalculationResultType;
 import com.refinedmods.refinedstorage.api.network.INetwork;
 import com.refinedmods.refinedstorage.api.util.IComparer;
@@ -89,7 +91,14 @@ final class NativePatternPreviewReader {
             var fluidList = fluids == null ? null : fluids.getList();
             if (itemList == null || fluidList == null) return failed(Status.UNSUPPORTED, started);
             // 只在确定最终缺口后调用一次原生同步计算。返回的 task 不启动、不登记、不保存。
-            var result = manager.create(target, (int) amount);
+            if (!PatternNativeAdmission.consume()) return failed(Status.UNSUPPORTED, started);
+            long calculationStarted = System.nanoTime();
+            ICalculationResult result;
+            try {
+                result = manager.create(target, (int) amount);
+            } finally {
+                PatternNativeAdmission.recordCalculation(System.nanoTime() - calculationStarted);
+            }
             if (result == null || result.getType() == null) return failed(Status.FAILED, started);
             if (result.getType() == CalculationResultType.OK
                     && result.getTask() == null) return failed(Status.FAILED, started);
@@ -114,7 +123,7 @@ final class NativePatternPreviewReader {
             }
             Evidence evidence = status == Status.OK
                     ? initialMaterials(result.getTask(), selected, target, (int) amount) : null;
-            if (evidence != null && prepared != null) prepared.accept(result.getTask());
+            if (evidence != null && !evidence.fingerprint().isEmpty() && prepared != null) prepared.accept(result.getTask());
             return new NativePatternPreview(status, rows, totalRows - rows.size(),
                     evidence == null ? Map.of() : evidence.external(), evidence != null, System.nanoTime() - started,
                     evidence == null ? "" : evidence.fingerprint());
@@ -173,25 +182,31 @@ final class NativePatternPreviewReader {
         return total;
     }
 
-    /** start 后、首次 native update 之前，实际两私盘必须恰好持有已核准的全部原始外料。 */
-    static boolean initialHoldingMatches(PatternTaskAccessor access, Map<FrozenKey, Long> expected) {
+    /** start 后、首次 native update 之前读取实际两私盘，仅核对已真实收到的来源总量。 */
+    @Nullable
+    static Map<FrozenKey, Long> initialHolding(PatternTaskAccessor access) {
         try {
             var itemDisk = access.rsi$getInitialHoldingItems();
             var fluidDisk = access.rsi$getInitialHoldingFluids();
-            if (itemDisk == null || fluidDisk == null) return false;
+            if (itemDisk == null || fluidDisk == null) return null;
             var items = itemDisk.getStacks();
             var fluids = fluidDisk.getStacks();
-            if ((long) items.size() + fluids.size() > MAX_EXTERNAL_KEYS) return false;
+            if ((long) items.size() + fluids.size() > MAX_EXTERNAL_KEYS) return null;
             Map<FrozenKey, Long> actual = new LinkedHashMap<>();
+            long bytes = 0;
             for (ItemStack item : items) {
-                if (!capFree(item) || !add(actual, FrozenKey.queryItem(item), item.getCount())) return false;
+                if (!capFree(item) || !fitsTagBudget(item.getTag(), bytes)
+                        || !add(actual, FrozenKey.queryItem(item), item.getCount())) return null;
+                bytes += 128L + 2L * (item.getTag() == null ? 0 : item.getTag().sizeInBytes());
             }
             for (FluidStack fluid : fluids) {
-                if (fluid.isEmpty() || !add(actual, FrozenKey.queryFluid(fluid), fluid.getAmount())) return false;
+                if (fluid.isEmpty() || !fitsTagBudget(fluid.getTag(), bytes)
+                        || !add(actual, FrozenKey.queryFluid(fluid), fluid.getAmount())) return null;
+                bytes += 128L + 2L * (fluid.getTag() == null ? 0 : fluid.getTag().sizeInBytes());
             }
-            return actual.equals(expected);
+            return actual;
         } catch (RuntimeException | LinkageError unknown) {
-            return false;
+            return null;
         }
     }
     private static boolean capFree(ItemStack stack) {
@@ -307,7 +322,8 @@ final class NativePatternPreviewReader {
         var items = itemCache == null ? null : itemCache.getList();
         var fluids = fluidCache == null ? null : fluidCache.getList();
         if (items == null || fluids == null) return null;
-        try {
+        try (var fence = NativePatternExtractionFence.open(network, Action.SIMULATE)) {
+            if (fence == null) return null;
             Map<FrozenKey, Long> result = new LinkedHashMap<>();
             for (var entry : required.entrySet()) {
                 FrozenKey key = entry.getKey();
@@ -320,9 +336,9 @@ final class NativePatternPreviewReader {
                 int requested = (int) amount;
                 if (key.kind() == FrozenKey.Kind.ITEM) {
                     ItemStack template = key.itemStack(1);
-                    if (!capFree(template)) return null;
+                    if (!capFree(template) || !fence.expect(template, requested)) return null;
                     ItemStack found = network.extractItem(template, requested, Action.SIMULATE);
-                    if (found == null) return null;
+                    if (found == null || !fence.simulated(template, found.getCount())) return null;
                     if (found.isEmpty()) result.put(key, 0L);
                     else {
                         if (!sameItem(template, found) || found.getCount() > requested) return null;
@@ -330,9 +346,9 @@ final class NativePatternPreviewReader {
                     }
                 } else {
                     FluidStack template = key.fluidStack(1);
-                    if (template.isEmpty()) return null;
+                    if (template.isEmpty() || !fence.expect(template, requested)) return null;
                     FluidStack found = network.extractFluid(template, requested, Action.SIMULATE);
-                    if (found == null) return null;
+                    if (found == null || !fence.simulated(template, found.getAmount())) return null;
                     if (found.isEmpty()) result.put(key, 0L);
                     else {
                         if (!sameFluid(template, found) || found.getAmount() > requested) return null;

@@ -1706,16 +1706,22 @@ public final class AsyncCraftChain {
         CraftNode node = graphNodes.get(nodeId);
         if (node != null && node.isPatternLeaf()) {
             // 必须先实际提取普通初料进已有任务账户；原生外料由原生任务自身一次性提取。
-            PatternNodeWorker worker = patternExecution == null || !initialMaterialsReady ? null
-                    : patternExecution.start(node, online, graphAdmissions, operationKernel);
-            if (worker == null) {
+            var start = patternExecution == null || !initialMaterialsReady
+                    ? ConcurrentNodeExecutor.StartResult.failed()
+                    : patternExecution.start(node, online, graphAdmissions, operationKernel,
+                            () -> !isDone() && initialMaterialsReady && materialAccount != null && materialAccount.usable()
+                                    && resolvePlayer() == online && !graphScheduler.isStopping()
+                                    && graphScheduler.state(nodeId) == DagScheduler.NodeState.RUNNING
+                                    && CraftPlanningRevision.isCurrent(graph.planningRevision()));
+            if (start.status() == ConcurrentNodeExecutor.StartStatus.FAILED) {
                 graphFailureDetails.put(nodeId, "原生样板启动前复核未通过，未进入普通重试");
                 graphFailureCodes.put(nodeId, CraftFailureCode.START_REJECTED);
-                return ConcurrentNodeExecutor.StartResult.failed();
+            } else if (start.status() == ConcurrentNodeExecutor.StartStatus.STARTED) {
+                // STARTED 仅是现有图worker已占位等待统一计算额度，不代表原生任务已启动。
+                executionClock.markProgress();
+                graphProgressWatchdog.markProgress();
             }
-            executionClock.markProgress();
-            graphProgressWatchdog.markProgress();
-            return ConcurrentNodeExecutor.StartResult.started(worker);
+            return start;
         }
         ResolutionStep step = graphStep(nodeId);
 
@@ -3440,6 +3446,14 @@ public final class AsyncCraftChain {
         boolean diagnosticReasonAvailable = diagnosticAvailable && (nodeFailureCode == CraftFailureCode.NONE
                 || detail.equals(diagnostic.detail()));
         if (diagnosticAvailable && detail.isBlank()) detail = diagnostic.detail();
+        PatternNodeWorker nativeWorker = patternExecution == null ? null : patternExecution.worker(nodeId);
+        if (nativeWorker != null) {
+            // 原生一组是一次逻辑操作；真实交付件数只进入状态详情，不冒充已完成操作。
+            totalOps = 1;
+            completedOps = schedulerState == DagScheduler.NodeState.SUCCEEDED ? 1 : 0;
+            runningOps = schedulerState == DagScheduler.NodeState.RUNNING ? 1 : 0;
+            detail = CraftFailureUserReason.encode(nativeWorker.monitorDetail(), detail);
+        }
         return new CraftProgressSnapshot.NodeProgress(nodeId.value(),
                 progressNodeState(schedulerState),
                 node != null ? node.recipeId().toString() : "",

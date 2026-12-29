@@ -6,6 +6,9 @@ import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnap
 import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot.Reason;
 import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot.WaitingInput;
 import com.huanghuang.rsintegration.crafting.progress.model.MachineCycleProgress;
+import com.huanghuang.rsintegration.crafting.progress.model.CraftFailureUserReason;
+import com.huanghuang.rsintegration.feature.pattern.model.PatternLeaf;
+import net.minecraft.network.chat.Component;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.locale.Language;
 import net.minecraft.network.chat.contents.TranslatableContents;
@@ -98,6 +101,30 @@ class MonitorDependencyDetailsTest extends BootstrapTest {
         var limited = node(11, NodeState.BLOCKED, Reason.NONE, many);
         assertEquals(CraftProgressSnapshot.MAX_WAITING_INPUTS, limited.waitingInputs().size());
         assertTrue(limited.waitingInputsTruncated());
+    }
+
+    @Test void nativeReceiptDoesNotTurnAnUnfinishedOrUnknownNodeIntoCompletion() {
+        var receiving = new NodeProgress(1, NodeState.RUNNING, PatternLeaf.NODE_KIND.toString(), PatternLeaf.MOD_TYPE,
+                new ItemStack(Items.IRON_INGOT, 8), 0, 1, 1, "", Reason.NONE,
+                CraftFailureUserReason.encode(Component.translatable("rsi.monitor.native.wait_delivery", 8, 8), ""), false);
+        var entry = MonitorStepEntry.forRsi(snapshot(List.of(receiving))).get(0);
+        assertEquals("rsi.monitor.native.wait_delivery",
+                assertInstanceOf(TranslatableContents.class, entry.counts().getContents()).getKey());
+        assertEquals("rsi.batch.mod.native_pattern",
+                assertInstanceOf(TranslatableContents.class, entry.machine().getContents()).getKey());
+        assertEquals(0.0, entry.completedFraction(), "实收数量不能提前替代节点完成");
+        assertTrue(entry.active());
+        var unknown = new NodeProgress(2, NodeState.FAILED, PatternLeaf.NODE_KIND.toString(), PatternLeaf.MOD_TYPE,
+                new ItemStack(Items.IRON_INGOT, 8), 0, 1, 0, "", Reason.UNKNOWN,
+                CraftFailureUserReason.encode(Component.translatable("rsi.monitor.native.unknown", 3, 8), ""), false);
+        var failed = MonitorStepEntry.forRsi(snapshot(List.of(unknown))).get(0);
+        assertEquals("rsi.monitor.native.unknown",
+                assertInstanceOf(TranslatableContents.class, failed.counts().getContents()).getKey());
+        assertEquals(0.0, failed.completedFraction());
+        var settled = new NodeProgress(3, NodeState.SUCCEEDED, PatternLeaf.NODE_KIND.toString(), PatternLeaf.MOD_TYPE,
+                new ItemStack(Items.IRON_INGOT, 8), 1, 1, 0, "", Reason.NONE,
+                CraftFailureUserReason.encode(Component.translatable("rsi.monitor.native.received", 8, 8), ""), false);
+        assertEquals(1.0, MonitorStepEntry.forRsi(snapshot(List.of(settled))).get(0).completedFraction());
     }
 
     @Test void statusChangesKeepStepOrder() {

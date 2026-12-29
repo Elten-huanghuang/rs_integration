@@ -150,6 +150,33 @@ public final class RefinedStorageSession implements StorageSession {
         return driver.cancelPatternTask(player, claim);
     }
 
+    /** 已有委托父图物料的真实回写；非确认、非普通订单入口。null 表示效果不明，不能再退一次。 */
+    @Nullable
+    public ItemStack returnPatternItem(ServerPlayer player, ItemStack exact, long expectedPatternVersion) {
+        StorageThreadGuard.requireServerThread(player);
+        Objects.requireNonNull(exact, "exact");
+        if (exact.isEmpty()) return ItemStack.EMPTY;
+        try {
+            return driver.returnPatternItem(player, reference, exact, expectedPatternVersion);
+        } catch (RuntimeException | LinkageError unknown) {
+            return null;
+        }
+    }
+
+    /** 已确认委托父图的普通初料实际领取，复用现有账本的物理回执；不自动恢复、不改普通提取。 */
+    public StorageOperationResult takePatternItem(ServerPlayer player, ItemStack exact, int amount,
+                                                  long expectedPatternVersion) {
+        StorageThreadGuard.requireServerThread(player);
+        Objects.requireNonNull(exact, "exact");
+        if (amount < 0) throw new IllegalArgumentException("无效领取数量");
+        if (amount == 0) return StorageOperationResult.extracted(StorageOperationMode.PERFORM, 0, List.of());
+        try {
+            return driver.takePatternItem(player, reference, exact, amount, expectedPatternVersion);
+        } catch (RuntimeException | LinkageError unknown) {
+            return StorageOperationResult.indeterminateExtraction(amount, List.of(), List.of(),
+                    StorageDiagnosticCode.NATIVE_OPERATION_FAILED_AFTER_MUTATION);
+        }
+    }
     @Override
     public void bindOutputReception(StorageOutputReception reception) {
         driver.bindOutputReception(reception);

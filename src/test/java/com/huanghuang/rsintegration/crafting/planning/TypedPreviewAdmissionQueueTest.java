@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting.planning;
 
 import org.junit.jupiter.api.Test;
+import com.huanghuang.rsintegration.feature.pattern.guard.PatternNativeAdmission;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -9,6 +10,9 @@ import java.util.concurrent.locks.LockSupport;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 class TypedPreviewAdmissionQueueTest {
 
@@ -156,6 +160,75 @@ class TypedPreviewAdmissionQueueTest {
         assertEquals(List.of("started", "returned"), events);
         assertEquals(1, queue.run(10, 0, Long.MAX_VALUE, ignored -> true));
         assertEquals(List.of("started", "returned", "ordinary"), events);
+    }
+
+    @Test
+    void nativePreviewConfirmationAndWorkerUseOneActualCreatePermitInFifoOrder() {
+        var queue = new TypedPreviewAdmissionQueue(5);
+        UUID player = UUID.randomUUID(), another = UUID.randomUUID();
+        var events = new ArrayList<String>();
+        assertFalse(PatternNativeAdmission.consume());
+        Runnable worker = () -> {
+            assertTrue(PatternNativeAdmission.consume());
+            assertFalse(PatternNativeAdmission.consume(), "native start must not calculate a second task");
+            events.add("worker");
+        };
+        queue.offer(nativeRequest(player, 1, 0L, () -> {
+            assertTrue(PatternNativeAdmission.consume());
+            events.add("preview");
+            queue.offer(nativeRequest(player, 1, 0L, () -> {
+                assertTrue(PatternNativeAdmission.consume());
+                events.add("preview second group");
+            }));
+        }));
+        queue.offer(nativeRequest(another, 2, 0L, () -> {
+            assertTrue(PatternNativeAdmission.consume());
+            events.add("confirmation");
+        }));
+        var handle = queue.enqueueWorker(another, UUID.randomUUID(), worker, () -> events.add("discard"));
+        assertNotNull(handle);
+        queue.offer(request(player, 3, 0L, () -> {
+            assertFalse(PatternNativeAdmission.consume());
+            events.add("ordinary");
+        }));
+        assertEquals(2, queue.run(10, System.nanoTime(), Long.MAX_VALUE, ignored -> true));
+        assertEquals(List.of("preview", "ordinary"), events);
+        assertFalse(PatternNativeAdmission.consume());
+        assertEquals(1, queue.run(10, System.nanoTime(), Long.MAX_VALUE, ignored -> true));
+        assertEquals(List.of("preview", "ordinary", "confirmation"), events);
+        assertEquals(1, queue.run(10, System.nanoTime(), Long.MAX_VALUE, ignored -> true));
+        assertEquals(List.of("preview", "ordinary", "confirmation", "worker"), events);
+        assertEquals(1, queue.run(10, System.nanoTime(), Long.MAX_VALUE, ignored -> true));
+        assertEquals(List.of("preview", "ordinary", "confirmation", "worker", "preview second group"), events);
+        assertFalse(PatternNativeAdmission.consume());
+        handle.cancel(); // 已准入的请求不再取消、不再执行。
+        assertEquals(0, queue.size());
+    }
+
+    @Test
+    void workerCancellationExpiryLogoutAndReloadDiscardExactlyOnceWithoutConsumingCreate() {
+        var queue = new TypedPreviewAdmissionQueue(3);
+        UUID player = UUID.randomUUID();
+        var events = new ArrayList<String>();
+        UUID nonce = UUID.randomUUID();
+        var cancelled = queue.enqueueWorker(player, nonce, () -> events.add("unexpected"),
+                () -> events.add("cancel"));
+        assertNotNull(cancelled);
+        assertNull(queue.enqueueWorker(player, nonce, () -> {}, () -> events.add("duplicate")));
+        cancelled.cancel();
+        cancelled.cancel();
+        queue.enqueueWorker(player, UUID.randomUUID(), () -> events.add("unexpected"),
+                () -> events.add("expire"));
+        assertEquals(0, queue.run(10, System.nanoTime() + 1_000_000L, 0L, ignored -> true));
+        queue.enqueueWorker(player, UUID.randomUUID(), () -> events.add("unexpected"),
+                () -> events.add("logout"));
+        queue.remove(player);
+        queue.enqueueWorker(player, UUID.randomUUID(), () -> events.add("unexpected"),
+                () -> events.add("reload"));
+        queue.clear();
+        assertEquals(List.of("cancel", "expire", "logout", "reload"), events);
+        assertEquals(0, queue.size());
+        assertFalse(PatternNativeAdmission.consume());
     }
 
     private static TypedPreviewAdmissionQueue.Request nativeRequest(UUID player, long generation,

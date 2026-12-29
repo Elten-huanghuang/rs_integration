@@ -360,7 +360,8 @@ public final class CraftRequestCoordinator {
                 request -> {
                     ServerPlayer player = server.getPlayerList().getPlayer(request.playerId());
                     return player != null && !player.hasDisconnected()
-                            && CraftPlanningRuntime.planRequests().isCurrent(request.playerId(), request.generation());
+                            && (request.workerNonce() != null
+                                || CraftPlanningRuntime.planRequests().isCurrent(request.playerId(), request.generation()));
                 });
         PerformanceMonitor.recordTypedPreviewAdmitted(admitted, queue.size());
     }

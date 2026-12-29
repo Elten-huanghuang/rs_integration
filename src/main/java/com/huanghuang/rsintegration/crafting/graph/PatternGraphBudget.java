@@ -8,6 +8,7 @@ import javax.annotation.Nullable;
 /** 小规模可证委托图的独立边界，不扩大现有普通大图限制。 */
 public final class PatternGraphBudget {
     public static final long MAX_BYTES = 2L * 1024 * 1024;
+    public static final int MAX_PATTERN_GROUPS = 32;
     private static final int MAX_NODES = 128;
     private static final int MAX_EDGES = 4096;
 

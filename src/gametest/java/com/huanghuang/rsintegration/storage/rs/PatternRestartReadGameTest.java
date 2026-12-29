@@ -1,0 +1,74 @@
+package com.huanghuang.rsintegration.storage.rs;
+
+import com.refinedmods.refinedstorage.RSBlocks;
+import com.refinedmods.refinedstorage.api.util.Action;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.world.item.DyeColor;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraftforge.gametest.GameTestHolder;
+import net.minecraftforge.gametest.PrefixGameTestTemplate;
+
+import java.util.UUID;
+
+import static com.huanghuang.rsintegration.storage.rs.PatternRestartFixture.*;
+
+/** 第二进程读完全相同隔离世界，不重新生成任何测试材料/任务。 */
+@GameTestHolder("rs_integration_pattern_stage4_restart_read")
+@PrefixGameTestTemplate(false)
+public final class PatternRestartReadGameTest {
+    private static boolean cancelled(GameTestHelper test, UUID parent) {
+        return OwnedPatternTasks.receipts(test.getLevel().getServer(), OWNER, parent).stream()
+                .anyMatch(receipt -> receipt.cancelled() && receipt.registered() && !receipt.unknown()
+                        && receipt.confirmed() == 0 && receipt.published() == 0);
+    }
+
+    @GameTest(template = "infinite_water", timeoutTicks = 600)
+    public static void recoverOnlySameOriginalNetworkAndRejectReplacement(GameTestHelper test) {
+        var original = loaded(test, POSITIVE);
+        var prior = loaded(test, REPLACEMENT);
+        final UUID[] priorAnchor = {null};
+        final Fixture[] replaced = {null};
+        test.startSequence().thenIdle(80)
+                .thenWaitUntil(() -> { original.ready(test); prior.ready(test); })
+                .thenWaitUntil(() -> test.assertTrue(cancelled(test, ACTIVE) && cancelled(test, ESCROW)
+                        && cancelled(test, OLD_NETWORK), "等待真实正常重启取消/托管关联"))
+                .thenExecute(() -> {
+                    test.assertTrue(count(original, Items.OAK_LOG) == 2 && count(original, Items.RAW_IRON) == 0
+                            && count(prior, Items.OAK_LOG) == 2, "满仓原有余物尚不能写回");
+                    test.assertTrue(original.network().getCraftingManager().getTasks().isEmpty(),
+                            "同一实际原生任务仅被恢复取消，未重新派单");
+                    test.assertTrue(original.network().extractItem(new ItemStack(Items.DIRT), 3, Action.PERFORM).getCount() == 3,
+                            "原网实际腾出三份余料空间失败");
+                    priorAnchor[0] = ((PatternNetworkIdentity) prior.network()).rsi$patternAnchor();
+                    test.assertTrue(priorAnchor[0] != null, "原网络实际anchor未保存");
+                    // 旧网满仓且仍有真实拒收物时替换 controller，原盘位置相同也不允许新网领取旧单。
+                    test.getLevel().removeBlock(REPLACEMENT, false);
+                    test.getLevel().setBlockAndUpdate(REPLACEMENT,
+                            RSBlocks.CREATIVE_CONTROLLER.get(DyeColor.WHITE).get().defaultBlockState());
+                    replaced[0] = loaded(test, REPLACEMENT);
+                })
+                .thenWaitUntil(() -> {
+                    test.assertTrue(count(original, Items.OAK_LOG) == 3 && count(original, Items.RAW_IRON) == 2,
+                            "正常关闭后仅恢复原网真实取消与托管余料");
+                    replaced[0].ready(test);
+                })
+                .thenExecute(() -> {
+                    UUID newAnchor = ((PatternNetworkIdentity) replaced[0].network()).rsi$ensurePatternAnchor();
+                    test.assertTrue(newAnchor != null && !newAnchor.equals(priorAnchor[0]), "同坐标替换必须获得新原网标识");
+                    test.assertTrue(replaced[0].network().extractItem(new ItemStack(Items.DIRT), 1, Action.PERFORM).getCount() == 1,
+                            "在新网络真实腾出空间失败");
+                })
+                .thenIdle(80)
+                .thenExecute(() -> {
+                    test.assertTrue(count(original, Items.OAK_LOG) == 3 && count(original, Items.RAW_IRON) == 2
+                            && count(original, Items.IRON_INGOT) == 0 && count(original, Items.OAK_PLANKS) == 0,
+                            "正常重启不能重发、复制或续父图");
+                    test.assertTrue(count(replaced[0], Items.OAK_LOG) == 2,
+                            "同坐标新网不能领取旧网络真实退款");
+                    test.assertTrue(OwnedPatternTasks.receipts(test.getLevel().getServer(), OWNER, OLD_NETWORK)
+                            .stream().anyMatch(OwnedPatternTasks.Receipt::unknown), "旧网失联须明确封存待核对");
+                }).thenSucceed();
+    }
+}

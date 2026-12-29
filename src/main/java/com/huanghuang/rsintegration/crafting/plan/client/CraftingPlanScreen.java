@@ -38,6 +38,7 @@ import com.huanghuang.rsintegration.crafting.plan.client.PlanResponseRequestStat
 import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
 import com.huanghuang.rsintegration.crafting.planning.PlanningProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.planning.PlanningRequestIds;
+import com.huanghuang.rsintegration.feature.pattern.model.PatternLeaf;
 import com.huanghuang.rsintegration.crafting.service.GenericCraftPacket;
 import com.huanghuang.rsintegration.crafting.service.PrepareIntermediateMaterialsPacket;
 import com.huanghuang.rsintegration.crafting.tree.JeiSubtreeBuilder;
@@ -849,6 +850,7 @@ public final class CraftingPlanScreen extends Screen {
     }
 
     private void openRecipeInJei(ResourceLocation id) {
+        if (PatternLeaf.NODE_KIND.equals(id)) return;
         PlanTreeNode selected = detailsPanel == null ? null : detailsPanel.selectedNode();
         if (selected != null && selected.step != null && id.equals(selected.step.recipeId())
                 && PlanRecipeLookup.open(selected, false)) return;

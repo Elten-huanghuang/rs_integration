@@ -36,6 +36,11 @@ public final class NetworkOnlyEscrow {
         receipt.putUUID("receipt", UUID.randomUUID());
         receipt.putUUID("parent", parent);
         receipt.put("network", StorageReferenceCodec.encode(originalNetwork));
+        OwnedPatternTasks.EscrowOrigin origin = OwnedPatternTasks.escrowOrigin(server, originalNetwork, parent);
+        if (origin != null) {
+            receipt.putUUID("owner", origin.owner());
+            if (!unknown) { receipt.putUUID("anchor", origin.anchor()); receipt.putUUID("runtime", origin.runtime()); }
+        }
         if (!actual.isEmpty()) {
             CompoundTag raw = actual.copyWithCount(1).save(new CompoundTag());
         if (actual.getTag() != null) raw.put("tag", actual.getTag().copy()); else raw.remove("tag");

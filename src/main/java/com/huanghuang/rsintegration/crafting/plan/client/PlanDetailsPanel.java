@@ -289,6 +289,7 @@ public final class PlanDetailsPanel {
     }
 
     private void openRecipes() {
+        if (RecipeCandidateRules.isPatternLeaf(node)) return;
         recipePage = true;
         variants = false;
         keyboardFocus = true;
@@ -1204,7 +1205,7 @@ public final class PlanDetailsPanel {
         int locW = iw - 10 - jeiW - usesW - (showBm ? bmW + 3 : 0) - 6;
         drawBtn(g, text("locate_short").getString(), ix + 5, by, locW, 16, false, true, mx, my, () -> onLocateInTree.accept(node), null, ct, cb);
         hitLayer.addClippedTip(ix + 5, by, locW, 16, ct, cb, PlanTooltips.action("rsi.plan.details.locate_short", "rsi.plan.tooltip.locate_step"));
-        drawBtn(g, "JEI", ix + 8 + locW, by, jeiW, 16, false, node.step != null || !st.isEmpty(), mx, my,
+        drawBtn(g, "JEI", ix + 8 + locW, by, jeiW, 16, false, (node.step != null || !st.isEmpty()) && !RecipeCandidateRules.isPatternLeaf(node), mx, my,
                 () -> { if (node.step != null) openRecipe.accept(node.step.recipeId()); else PlanRecipeLookup.open(st, false); }, null, ct, cb);
         hitLayer.addClippedTip(ix + 8 + locW, by, jeiW, 16, ct, cb, node.step != null
                 ? PlanTooltips.action("rsi.plan.tooltip.open_jei_title", "rsi.plan.tooltip.open_jei")
@@ -1265,7 +1266,7 @@ public final class PlanDetailsPanel {
     private int renderNodeActions(GuiGraphics g, boolean isCraft, int ix, int cy, int iw, int ct, int cb, int mx, int my) {
         boolean hasCycle = selectedContainsCycle;
         int candCount = recipes.totalCandidates();
-        if (node.depth > 0 && !hasCycle && !node.referenceOnly && (isCraft || candCount > 0 || recipes.stockOnlySelected())) {
+        if (!RecipeCandidateRules.isPatternLeaf(node) && node.depth > 0 && !hasCycle && !node.referenceOnly && (isCraft || candCount > 0 || recipes.stockOnlySelected())) {
             boolean stockOnly = recipes.stockOnlySelected();
             int half = (iw - 3) / 2;
             drawBtn(g, text("craft").getString(), ix, cy, half, 17, !stockOnly, !waiting.getAsBoolean(), mx, my, recipes::resumeCrafting, null, ct, cb);
@@ -1279,7 +1280,7 @@ public final class PlanDetailsPanel {
             cy += 21;
         }
         boolean canMat = node.materialLockKey != null && node.materialOptions.size() > 1;
-        boolean canRec = !hasCycle && !node.referenceOnly && (candCount > 0 || recipes.canForgetPreference());
+        boolean canRec = !RecipeCandidateRules.isPatternLeaf(node) && !hasCycle && !node.referenceOnly && (candCount > 0 || recipes.canForgetPreference());
         if (canMat || canRec) {
             String rl = text("recipes").getString() + (candCount > 0 ? " (" + candCount + ")" : "");
             var mTip = PlanTooltips.action("rsi.plan.details.material_choices", "rsi.plan.tooltip.material_choices", "rsi.plan.tooltip.material_choices_hint");

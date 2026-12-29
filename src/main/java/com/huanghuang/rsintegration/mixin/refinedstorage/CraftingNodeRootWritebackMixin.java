@@ -2,6 +2,8 @@ package com.huanghuang.rsintegration.mixin.refinedstorage;
 
 import com.huanghuang.rsintegration.storage.rs.OwnedPatternTasks;
 import com.huanghuang.rsintegration.storage.rs.NativePatternHookMarker;
+import com.huanghuang.rsintegration.storage.rs.NativePatternWriteFence;
+import com.huanghuang.rsintegration.storage.rs.OwnedPatternMarker;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
@@ -21,10 +23,14 @@ public abstract class CraftingNodeRootWritebackMixin implements NativePatternHoo
             target = "Lcom/refinedmods/refinedstorage/api/network/INetwork;insertItem(Lnet/minecraft/world/item/ItemStack;ILcom/refinedmods/refinedstorage/api/util/Action;)Lnet/minecraft/world/item/ItemStack;"), require = 1)
     private ItemStack rsi$captureRoot(INetwork network, ItemStack stack, int amount, Action action,
                                      Operation<ItemStack> original, @Local(argsOnly = true) NodeListener listener) {
-        if (!(listener instanceof CraftingTask task)) return original.call(network, stack, amount, action);
+        if (!(listener instanceof CraftingTask task) || !(task instanceof OwnedPatternMarker marker)
+                || marker.rsi$patternNonce() == null) return original.call(network, stack, amount, action);
+        if (!OwnedPatternTasks.canWriteOwned(task, network)) return stack.copyWithCount(amount);
         int accepted = OwnedPatternTasks.captureRoot(task, network, stack, amount, action);
-        if (accepted == 0) return original.call(network, stack, amount, action);
         int left = amount - accepted;
-        return left == 0 ? ItemStack.EMPTY : original.call(network, stack.copyWithCount(left), left, action);
+        if (left == 0) return ItemStack.EMPTY;
+        ItemStack offered = accepted == 0 ? stack : stack.copyWithCount(left);
+        return NativePatternWriteFence.item(network, offered, left, action,
+                () -> original.call(network, offered, left, action));
     }
 }

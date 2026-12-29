@@ -3,6 +3,7 @@ package com.huanghuang.rsintegration.crafting.service;
 import com.huanghuang.rsintegration.config.CraftingPlanningConfig;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.catalog.RecipeIndex;
+import com.huanghuang.rsintegration.feature.pattern.guard.PatternNativeAdmission;
 import com.huanghuang.rsintegration.crafting.planning.PlanCache;
 import com.huanghuang.rsintegration.crafting.planning.PlanRequestService;
 import com.huanghuang.rsintegration.crafting.planning.TypedPreviewAdmissionQueue;
@@ -21,6 +22,8 @@ public final class CraftPlanningRuntime {
     private static final PlanCache PLAN_CACHE = new PlanCache();
 
     static {
+        PatternNativeAdmission.install((player, nonce, admitted, discarded) ->
+                typedPreviewRequests.enqueueWorker(player, nonce, admitted, discarded));
         RecipeIndex.addInvalidationListener(CraftPlanningRuntime::clearPlanCache);
         PreviewInventorySyncManager
                 .installRetainedPlanLookup(CraftPlanningRuntime::publishedPlan);

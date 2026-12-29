@@ -7,6 +7,7 @@ import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnap
 import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot.NodeState;
 import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot.Reason;
 import com.huanghuang.rsintegration.crafting.quantity.CompactQuantityFormat;
+import com.huanghuang.rsintegration.feature.pattern.model.PatternLeaf;
 import com.huanghuang.rsintegration.util.SharedText;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
@@ -32,6 +33,10 @@ public final class MonitorDependencyDetails {
 
     public NodeProgress node(int id) { return nodes.get(id); }
 
+    static boolean nativePattern(CraftProgressSnapshot.NodeProgress node) {
+        return PatternLeaf.MOD_TYPE.equals(node.modTypeId())
+                && PatternLeaf.NODE_KIND.toString().equals(node.recipeId());
+    }
     public static Component title(NodeProgress node) {
         var output = node.displayOutput();
         return output.isEmpty() ? Component.literal(node.recipeId()) : output.getHoverName();
@@ -87,13 +92,15 @@ public final class MonitorDependencyDetails {
                     : Component.translatable("rsi.monitor.wait.source", title(producer), state(producer));
             rows.add(new Row(waitingLabel(input), source, input.material(), producer == null ? -1 : producer.nodeId()));
         }
+        boolean nativePattern = nativePattern(node);
         rows.add(new Row(Component.translatable("rsi.monitor.wait.machine"),
-                node.machineLabel().isBlank() ? Component.translatable("rsi.monitor.wait.no_machine")
+                nativePattern ? SharedText.machineTypeName(PatternLeaf.MOD_TYPE)
+                        : node.machineLabel().isBlank() ? Component.translatable("rsi.monitor.wait.no_machine")
                         : SharedText.machineLocation(node.machineLabel()), ItemStack.EMPTY, -1));
         var cycle = node.machineProgress();
-        if (cycle.known()) rows.add(new Row(Component.translatable("rsi.monitor.cycle.progress", cycle.percent()),
+        if (!nativePattern && cycle.known()) rows.add(new Row(Component.translatable("rsi.monitor.cycle.progress", cycle.percent()),
                 Component.translatable("rsi.monitor.cycle.coverage", cycle.reportingMachines(), cycle.activeMachines()), ItemStack.EMPTY, -1));
-        else if (node.runningOperations() > 0) rows.add(new Row(Component.translatable("rsi.monitor.cycle.unknown"),
+        else if (!nativePattern && node.runningOperations() > 0) rows.add(new Row(Component.translatable("rsi.monitor.cycle.unknown"),
                 Component.translatable("rsi.monitor.cycle.unknown_hint"), ItemStack.EMPTY, -1));
         if (trace.incomplete()) rows.add(new Row(Component.translatable("rsi.monitor.wait.partial"),
                 Component.translatable("rsi.monitor.wait.unsynced_hint"), ItemStack.EMPTY, -1));

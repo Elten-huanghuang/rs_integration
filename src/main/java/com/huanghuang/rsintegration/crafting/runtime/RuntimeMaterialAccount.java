@@ -249,7 +249,9 @@ public final class RuntimeMaterialAccount implements MaterialAccountView {
         }
         try {
             acquisition.setStorageEndpoint(endpoint);
-            if (patternNetworkRecovery != null) acquisition.setOwnedNetworkRefund(patternNetworkRecovery::returnOwned);
+            if (patternNetworkRecovery != null) {
+                acquisition.setOwnedNetworkTransfers(patternNetworkRecovery::take, patternNetworkRecovery::returnOwned);
+            }
             acquisition.useRegisteredSources(player, endpoint, missingTypes, craftId, plan);
             if (!InitialMaterialPlan.reserveBatch(acquisition, player, quote, missing, reusable, sourceShares)) {
                 admissionFailure = acquisition.reservationFailure();

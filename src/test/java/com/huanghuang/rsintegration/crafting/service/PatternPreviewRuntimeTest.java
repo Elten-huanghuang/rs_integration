@@ -37,6 +37,47 @@ class PatternPreviewRuntimeTest extends BootstrapTest {
     private static final long AGE = 1_000_000_000L;
 
     @Test
+    void consumedConfirmationsShareNativePreviewMemoryAndReleaseOnEveryLifecycleExit() {
+        var jobs = new PatternPreviewRuntime.Jobs();
+        var stamp = stamp();
+        var max = PatternPreviewRuntime.MAX_BATCH_WEIGHT;
+        var keys = new ArrayList<PlanningRequestKey>();
+        for (int i = 0; i < 4; i++) {
+            var key = new PlanningRequestKey(i == 0 ? stamp.player() : UUID.randomUUID(), i + 1L);
+            keys.add(key);
+            assertNotNull(jobs.reserveConfirmation(key, max));
+        }
+        assertEquals(PatternPreviewRuntime.MAX_GLOBAL_WEIGHT, jobs.retainedWeight());
+        assertNull(jobs.reserveConfirmation(new PlanningRequestKey(UUID.randomUUID(), 7L), 1L));
+        var errors = new ArrayList<IntegrationDiagnostic>();
+        var queue = new TypedPreviewAdmissionQueue(2);
+        var next = ticket(stamp, 8, 17, 1, 1);
+        jobs.submit(queue, next, () -> true, () -> null, ignored -> Map.of(),
+                ignored -> fail("must not publish"), errors::add, 0L, AGE, () -> 0L);
+        assertEquals(IntegrationDiagnosticCode.PLANNER_BUSY, errors.get(0).code());
+        assertEquals(0, queue.size());
+
+        jobs.remove(keys.get(0).playerId(), keys.get(0).generation()); // preview close/confirmation cancellation
+        jobs.removePlayer(keys.get(1).playerId()); // logout
+        assertEquals(2 * max, jobs.retainedWeight());
+        var reservation = jobs.reserveConfirmation(new PlanningRequestKey(UUID.randomUUID(), 9L), max - 1000L);
+        assertNotNull(reservation);
+        var small = new NativePatternPreview(NativePatternPreview.Status.OK,
+                List.of(), 0, Map.of(), true, 1L);
+        assertTrue(reservation.retain(small));
+        assertTrue(reservation.retain(small));
+        assertTrue(reservation.retain(small)); // 3 * 256 <= 1000 additional bytes
+        assertFalse(reservation.retain(small));
+        assertEquals(3 * max - 1000L + 3 * 256L, jobs.retainedWeight());
+        reservation.release();
+        reservation.release(); // expiry/failure and callback finally may both release
+        assertEquals(2 * max, jobs.retainedWeight());
+        jobs.clear(); // reload/shutdown
+        assertEquals(0L, jobs.retainedWeight());
+        assertFalse(reservation.active());
+    }
+
+    @Test
     void thirtyTwoGroupsAndDuplicateSubmissionComputeExactlyOncePerGroupThenVerifyCombinedStock() {
         var queue = new TypedPreviewAdmissionQueue(4);
         var jobs = new PatternPreviewRuntime.Jobs();

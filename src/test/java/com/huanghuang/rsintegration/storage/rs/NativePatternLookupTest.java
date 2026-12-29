@@ -4,6 +4,8 @@ import com.huanghuang.rsintegration.feature.pattern.model.PatternStamp;
 import com.huanghuang.rsintegration.feature.pattern.model.NativePatternPreview;
 import com.huanghuang.rsintegration.storage.disk.core.FrozenKey;
 import com.refinedmods.refinedstorage.api.util.Action;
+import com.refinedmods.refinedstorage.api.util.IComparer;
+import com.refinedmods.refinedstorage.api.storage.IStorage;
 import com.refinedmods.refinedstorage.apiimpl.autocrafting.preview.FluidCraftingPreviewElement;
 import com.refinedmods.refinedstorage.apiimpl.autocrafting.preview.ItemCraftingPreviewElement;
 import net.minecraft.world.level.material.Fluids;
@@ -26,11 +28,14 @@ import com.refinedmods.refinedstorage.api.network.security.Permission;
 import com.refinedmods.refinedstorage.apiimpl.autocrafting.CraftingManager;
 import com.refinedmods.refinedstorage.apiimpl.storage.cache.ItemStorageCache;
 import com.refinedmods.refinedstorage.apiimpl.storage.cache.FluidStorageCache;
+import com.refinedmods.refinedstorage.apiimpl.storage.disk.ItemStorageDisk;
+import com.refinedmods.refinedstorage.apiimpl.storage.disk.FluidStorageDisk;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.NonNullList;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
@@ -385,20 +390,11 @@ class NativePatternLookupTest extends BootstrapTest {
                 FrozenKey.fluid(water), 100L, FrozenKey.fluid(taggedWater), 200L);
         assertEquals(expected, request.readStock(expected.keySet()));
 
-        when(fixture.network.extractItem(any(ItemStack.class), anyInt(), eq(Action.SIMULATE)))
-                .thenAnswer(call -> ((ItemStack) call.getArgument(0)).copyWithCount(call.getArgument(1)));
-        when(fixture.network.extractFluid(any(FluidStack.class), anyInt(), eq(Action.SIMULATE)))
-                .thenAnswer(call -> {
-                    FluidStack stack = ((FluidStack) call.getArgument(0)).copy();
-                    stack.setAmount(call.getArgument(1));
-                    return stack;
-                });
+        // 普通 mock 网络只会返回聚合量，从未见证真实物料来源，不能作为阶段4的可提证明。
         clearInvocations(fixture.network);
-        assertEquals(expected, request.simulateStock(expected));
-        verify(fixture.network, times(2)).extractItem(any(ItemStack.class), anyInt(), eq(Action.SIMULATE));
-        verify(fixture.network, times(2)).extractFluid(any(FluidStack.class), anyInt(), eq(Action.SIMULATE));
-        verify(fixture.network, never()).extractItem(any(ItemStack.class), anyInt(), eq(Action.PERFORM));
-        verify(fixture.network, never()).extractFluid(any(FluidStack.class), anyInt(), eq(Action.PERFORM));
+        assertNull(request.simulateStock(expected));
+        verify(fixture.network, never()).extractItem(any(ItemStack.class), anyInt(), any(Action.class));
+        verify(fixture.network, never()).extractFluid(any(FluidStack.class), anyInt(), any(Action.class));
         clearInvocations(fixture.network);
         assertNull(request.simulateStock(Map.of(FrozenKey.item(plain), Integer.MAX_VALUE + 1L,
                 FrozenKey.fluid(water), 1L)));
@@ -406,6 +402,95 @@ class NativePatternLookupTest extends BootstrapTest {
         verify(fixture.network, never()).extractFluid(any(FluidStack.class), anyInt(), any(Action.class));
     }
 
+    @Test
+    void actualPerSourceWitnessRejectsLaterSameHashWrongTagAndKeepsKnownPartialEvidence() {
+        var network = mock(INetwork.class);
+        var level = mock(ServerLevel.class);
+        var first = new ItemStorageDisk(level, 1000, UUID.randomUUID());
+        var second = new ItemStorageDisk(level, 1000, UUID.randomUUID());
+        var aa = tagged("Aa", 10);
+        var bb = tagged("BB", 7);
+        assertEquals(PatternTarget.of(aa).hashCode(), PatternTarget.of(bb).hashCode());
+        assertNotEquals(PatternTarget.of(aa), PatternTarget.of(bb));
+
+        // detached scope 测真正来源回执算法；实际 hook 注册和物理仓盘由 Forge GameTest 证明。
+        try (var proof = new NativePatternExtractionFence.Scope(network, Action.PERFORM)) {
+            assertTrue(proof.expect(aa, 10));
+            assertTrue(proof.beforeSource(first, aa, 10, IComparer.COMPARE_NBT, Action.PERFORM));
+            assertTrue(proof.afterSource(first, aa, 10, aa.copyWithCount(3)));
+            assertTrue(proof.beforeSource(second, aa, 7, IComparer.COMPARE_NBT, Action.PERFORM));
+            assertFalse(proof.afterSource(second, aa, 7, bb));
+            assertTrue(proof.uncertain());
+            assertFalse(proof.complete());
+            assertFalse(proof.beforeSource(first, aa, 7, IComparer.COMPARE_NBT, Action.PERFORM));
+            assertTrue(proof.holdingMatches(Map.of(FrozenKey.item(aa), 3L)));
+            assertFalse(proof.holdingMatches(Map.of(FrozenKey.item(aa), 10L)));
+            var actual = proof.evidence().getCompound("returned");
+            assertTrue(actual.getBoolean("tagPresent"));
+            assertEquals(bb.getTag(), actual.getCompound("tag"));
+            assertEquals(7, actual.getInt("quantity"));
+            assertNull(NativePatternExtractionFence.current(network, aa), "脱离实际已授权栈的普通提取不能被捕获");
+        }
+    }
+
+    @Test
+    void duplicatePhysicalSourceUnknownBackendAndOverReturnCannotBecomeVerifiedStock() {
+        var network = mock(INetwork.class);
+        var level = mock(ServerLevel.class);
+        var disk = new ItemStorageDisk(level, 1000, UUID.randomUUID());
+        var plain = new ItemStack(Items.IRON_INGOT);
+        try (var proof = new NativePatternExtractionFence.Scope(network, Action.SIMULATE)) {
+            assertTrue(proof.expect(plain, 10));
+            assertTrue(proof.beforeSource(disk, plain, 10, IComparer.COMPARE_NBT, Action.SIMULATE));
+            assertTrue(proof.afterSource(disk, plain, 10, plain.copyWithCount(6)));
+            assertFalse(proof.beforeSource(disk, plain, 4, IComparer.COMPARE_NBT, Action.SIMULATE));
+            assertFalse(proof.simulated(plain, 10));
+            assertFalse(proof.uncertain(), "拒绝重复读源无真实副作用");
+        }
+        IStorage<?> unknown = mock(IStorage.class);
+        try (var proof = new NativePatternExtractionFence.Scope(network, Action.PERFORM)) {
+            assertTrue(proof.expect(plain, 1));
+            assertFalse(proof.beforeSource(unknown, plain, 1, IComparer.COMPARE_NBT, Action.PERFORM));
+            assertFalse(proof.uncertain());
+            assertTrue(proof.holdingMatches(Map.of()));
+            verifyNoInteractions(unknown);
+        }
+        try (var proof = new NativePatternExtractionFence.Scope(network, Action.PERFORM)) {
+            assertTrue(proof.expect(plain, 1));
+            assertTrue(proof.beforeSource(disk, plain, 1, IComparer.COMPARE_NBT, Action.PERFORM));
+            assertFalse(proof.afterSource(disk, plain, 1, plain.copyWithCount(Integer.MAX_VALUE)));
+            assertTrue(proof.uncertain());
+            assertFalse(proof.complete());
+        }
+    }
+
+    @Test
+    void fluidPerSourceWitnessAndOrdinaryQuantityPreserveExactRawTagAndKnownShortage() {
+        var network = mock(INetwork.class);
+        var level = mock(ServerLevel.class);
+        var first = new FluidStorageDisk(level, 1000, UUID.randomUUID());
+        var second = new FluidStorageDisk(level, 1000, UUID.randomUUID());
+        var water = new FluidStack(Fluids.WATER, 10);
+        var emptyTag = new FluidStack(Fluids.WATER, 4);
+        emptyTag.setTag(new CompoundTag());
+        try (var proof = new NativePatternExtractionFence.Scope(network, Action.SIMULATE)) {
+            assertTrue(proof.expect(water, 10));
+            assertTrue(proof.beforeSource(first, water, 10, IComparer.COMPARE_NBT, Action.SIMULATE));
+            assertTrue(proof.afterSource(first, water, 10, new FluidStack(Fluids.WATER, 6)));
+            assertTrue(proof.beforeSource(second, water, 4, IComparer.COMPARE_NBT, Action.SIMULATE));
+            assertFalse(proof.afterSource(second, water, 4, emptyTag));
+            assertFalse(proof.simulated(water, 10));
+            assertFalse(proof.uncertain(), "模拟错身份不会假装真实消费");
+        }
+        try (var proof = new NativePatternExtractionFence.Scope(network, Action.PERFORM)) {
+            assertTrue(proof.expect(water, 10));
+            assertTrue(proof.beforeSource(first, water, 10, IComparer.COMPARE_NBT, Action.PERFORM));
+            assertTrue(proof.afterSource(first, water, 10, new FluidStack(Fluids.WATER, 6)));
+            assertFalse(proof.complete());
+            assertTrue(proof.holdingMatches(Map.of(FrozenKey.fluid(water), 6L)));
+            assertFalse(proof.uncertain(), "只允许退款真实见证的短取量");
+        }
+    }
     private static ItemStack tagged(String key, int amount) {
         var stack = new ItemStack(Items.IRON_INGOT, amount);
         stack.getOrCreateTag().putInt(key, 1);

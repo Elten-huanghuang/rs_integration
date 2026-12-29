@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.mixin.refinedstorage;
 
 import com.huanghuang.rsintegration.storage.rs.OwnedPatternMarker;
 import com.huanghuang.rsintegration.storage.rs.OwnedPatternTasks;
+import com.huanghuang.rsintegration.storage.rs.NativePatternWriteFence;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
@@ -28,23 +29,51 @@ import java.util.UUID;
 public abstract class OwnedPatternTaskMixin implements OwnedPatternMarker {
     @Shadow @Final private INetwork network;
     @Unique private static final String RSI_PATTERN_NONCE = "RSI_OwnedPatternNonce";
+    @Unique private static final String RSI_PATTERN_OWNER = "RSI_OwnedPattern";
     @Unique @Nullable private UUID rsi$patternNonce;
+    @Unique @Nullable private UUID rsi$patternOwner;
+    @Unique @Nullable private UUID rsi$patternParent;
+    @Unique @Nullable private UUID rsi$patternNetwork;
 
     @Override public @Nullable UUID rsi$patternNonce() { return rsi$patternNonce; }
-    @Override public void rsi$setPatternNonce(UUID nonce) { rsi$patternNonce = nonce; }
+    @Override public @Nullable UUID rsi$patternOwner() { return rsi$patternOwner; }
+    @Override public @Nullable UUID rsi$patternParent() { return rsi$patternParent; }
+    @Override public @Nullable UUID rsi$patternNetwork() { return rsi$patternNetwork; }
+
+    @Override public void rsi$setPatternOwnership(UUID nonce, UUID owner, UUID parent, UUID network) {
+        rsi$patternNonce = nonce; rsi$patternOwner = owner; rsi$patternParent = parent; rsi$patternNetwork = network;
+    }
 
     @Inject(method = "<init>(Lcom/refinedmods/refinedstorage/api/network/INetwork;Lnet/minecraft/nbt/CompoundTag;)V",
             at = @At("RETURN"), require = 1)
     private void rsi$readOwnership(INetwork network, CompoundTag tag, CallbackInfo ci) {
-        // 损坏标记仍保守冻结，不能把原来有归属的任务当成普通原生单重启。
-        if (tag.contains(RSI_PATTERN_NONCE)) {
+        // 旧版或损坏标记依然冻结，不能作为普通任务自动继续。
+        if (tag.contains(RSI_PATTERN_NONCE) || tag.contains(RSI_PATTERN_OWNER)) {
             rsi$patternNonce = tag.hasUUID(RSI_PATTERN_NONCE) ? tag.getUUID(RSI_PATTERN_NONCE) : new UUID(0, 0);
+            CompoundTag owner = tag.getCompound(RSI_PATTERN_OWNER);
+            if (owner.hasUUID("nonce") && rsi$patternNonce.equals(owner.getUUID("nonce"))
+                    && owner.hasUUID("owner") && owner.hasUUID("parent") && owner.hasUUID("anchor")) {
+                rsi$patternOwner = owner.getUUID("owner");
+                rsi$patternParent = owner.getUUID("parent");
+                rsi$patternNetwork = owner.getUUID("anchor");
+            }
         }
     }
 
     @Inject(method = "writeToNbt", at = @At("RETURN"), require = 1)
     private void rsi$writeOwnership(CompoundTag tag, CallbackInfoReturnable<CompoundTag> cir) {
-        if (rsi$patternNonce != null) cir.getReturnValue().putUUID(RSI_PATTERN_NONCE, rsi$patternNonce);
+        if (rsi$patternNonce == null) return;
+        CompoundTag saved = cir.getReturnValue();
+        saved.putUUID(RSI_PATTERN_NONCE, rsi$patternNonce);
+        if (rsi$patternOwner != null && rsi$patternParent != null && rsi$patternNetwork != null) {
+            CompoundTag owner = new CompoundTag();
+            owner.putUUID("nonce", rsi$patternNonce);
+            owner.putUUID("owner", rsi$patternOwner);
+            owner.putUUID("parent", rsi$patternParent);
+            owner.putUUID("anchor", rsi$patternNetwork);
+            saved.put(RSI_PATTERN_OWNER, owner);
+            OwnedPatternTasks.recordTaskCheckpoint(rsi$task(), network, saved);
+        }
     }
 
     @Unique private CraftingTask rsi$task() { return (CraftingTask) (Object) this; }
@@ -79,17 +108,54 @@ public abstract class OwnedPatternTaskMixin implements OwnedPatternMarker {
     private ItemStack rsi$processingRoot(INetwork targetNetwork, ItemStack stack, int amount, Action action,
                                          Operation<ItemStack> original) {
         if (rsi$patternNonce == null) return original.call(targetNetwork, stack, amount, action);
+        if (!OwnedPatternTasks.canWriteOwned(rsi$task(), targetNetwork)) return stack.copyWithCount(amount);
         int accepted = OwnedPatternTasks.captureRoot(rsi$task(), targetNetwork, stack, amount, action);
-        if (accepted == 0) return original.call(targetNetwork, stack, amount, action);
         int left = amount - accepted;
-        return left == 0 ? ItemStack.EMPTY : original.call(targetNetwork, stack.copyWithCount(left), left, action);
+        if (left == 0) return ItemStack.EMPTY;
+        ItemStack offered = accepted == 0 ? stack : stack.copyWithCount(left);
+        return NativePatternWriteFence.item(targetNetwork, offered, left, action,
+                () -> original.call(targetNetwork, offered, left, action));
+    }
+
+    @WrapOperation(method = "onTrackedInsert(Lnet/minecraftforge/fluids/FluidStack;I)I",
+            at = @At(value = "INVOKE", target = "Lcom/refinedmods/refinedstorage/api/network/INetwork;insertFluid(Lnet/minecraftforge/fluids/FluidStack;ILcom/refinedmods/refinedstorage/api/util/Action;)Lnet/minecraftforge/fluids/FluidStack;"), require = 1)
+    private FluidStack rsi$processingFluidRoot(INetwork targetNetwork, FluidStack stack, int amount, Action action,
+                                              Operation<FluidStack> original) {
+        if (rsi$patternNonce == null) return original.call(targetNetwork, stack, amount, action);
+        if (!OwnedPatternTasks.canWriteOwned(rsi$task(), targetNetwork)) return new FluidStack(stack, amount);
+        return NativePatternWriteFence.fluid(targetNetwork, stack, amount, action,
+                () -> original.call(targetNetwork, stack, amount, action));
+    }
+
+    // v6 在节点全部结束后逐项将内部剩余物写入网络；只限制自有任务目的写入。
+    @WrapOperation(method = "update()Z", at = @At(value = "INVOKE",
+            target = "Lcom/refinedmods/refinedstorage/api/network/INetwork;insertItem(Lnet/minecraft/world/item/ItemStack;ILcom/refinedmods/refinedstorage/api/util/Action;)Lnet/minecraft/world/item/ItemStack;"), require = 1)
+    private ItemStack rsi$flushItem(INetwork targetNetwork, ItemStack stack, int amount, Action action,
+                                    Operation<ItemStack> original) {
+        if (rsi$patternNonce == null) return original.call(targetNetwork, stack, amount, action);
+        if (!OwnedPatternTasks.canWriteOwned(rsi$task(), targetNetwork)) return stack.copyWithCount(amount);
+        return NativePatternWriteFence.item(targetNetwork, stack, amount, action,
+                () -> original.call(targetNetwork, stack, amount, action));
+    }
+
+    @WrapOperation(method = "update()Z", at = @At(value = "INVOKE",
+            target = "Lcom/refinedmods/refinedstorage/api/network/INetwork;insertFluid(Lnet/minecraftforge/fluids/FluidStack;ILcom/refinedmods/refinedstorage/api/util/Action;)Lnet/minecraftforge/fluids/FluidStack;"), require = 1)
+    private FluidStack rsi$flushFluid(INetwork targetNetwork, FluidStack stack, int amount, Action action,
+                                      Operation<FluidStack> original) {
+        if (rsi$patternNonce == null) return original.call(targetNetwork, stack, amount, action);
+        if (!OwnedPatternTasks.canWriteOwned(rsi$task(), targetNetwork)) return new FluidStack(stack, amount);
+        return NativePatternWriteFence.fluid(targetNetwork, stack, amount, action,
+                () -> original.call(targetNetwork, stack, amount, action));
     }
 
     @WrapOperation(method = "onCancelled()V", at = @At(value = "INVOKE",
             target = "Lcom/refinedmods/refinedstorage/api/network/INetwork;insertItem(Lnet/minecraft/world/item/ItemStack;ILcom/refinedmods/refinedstorage/api/util/Action;)Lnet/minecraft/world/item/ItemStack;"), require = 1)
     private ItemStack rsi$cancelItem(INetwork targetNetwork, ItemStack stack, int amount, Action action,
                                      Operation<ItemStack> original) {
-        ItemStack remainder = original.call(targetNetwork, stack, amount, action);
+        ItemStack remainder = rsi$patternNonce == null ? original.call(targetNetwork, stack, amount, action)
+                : !OwnedPatternTasks.canWriteOwned(rsi$task(), targetNetwork) ? stack.copyWithCount(amount)
+                : NativePatternWriteFence.item(targetNetwork, stack, amount, action,
+                        () -> original.call(targetNetwork, stack, amount, action));
         if (rsi$patternNonce != null) OwnedPatternTasks.rejectedItem(rsi$task(), targetNetwork, stack, amount, remainder);
         return remainder;
     }
@@ -98,7 +164,10 @@ public abstract class OwnedPatternTaskMixin implements OwnedPatternMarker {
             target = "Lcom/refinedmods/refinedstorage/api/network/INetwork;insertFluid(Lnet/minecraftforge/fluids/FluidStack;ILcom/refinedmods/refinedstorage/api/util/Action;)Lnet/minecraftforge/fluids/FluidStack;"), require = 1)
     private FluidStack rsi$cancelFluid(INetwork targetNetwork, FluidStack stack, int amount, Action action,
                                      Operation<FluidStack> original) {
-        FluidStack remainder = original.call(targetNetwork, stack, amount, action);
+        FluidStack remainder = rsi$patternNonce == null ? original.call(targetNetwork, stack, amount, action)
+                : !OwnedPatternTasks.canWriteOwned(rsi$task(), targetNetwork) ? new FluidStack(stack, amount)
+                : NativePatternWriteFence.fluid(targetNetwork, stack, amount, action,
+                        () -> original.call(targetNetwork, stack, amount, action));
         if (rsi$patternNonce != null) OwnedPatternTasks.rejectedFluid(rsi$task(), targetNetwork, stack, amount, remainder);
         return remainder;
     }

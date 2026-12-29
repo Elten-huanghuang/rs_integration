@@ -5,6 +5,8 @@ import com.huanghuang.rsintegration.feature.pattern.guard.PatternExecutionGate;
 import com.huanghuang.rsintegration.feature.pattern.model.NativePatternPreview;
 import com.huanghuang.rsintegration.feature.pattern.model.PatternLeaf;
 import com.huanghuang.rsintegration.feature.pattern.model.PatternStamp;
+import com.huanghuang.rsintegration.feature.pattern.model.PatternTarget;
+import com.huanghuang.rsintegration.storage.disk.core.FrozenKey;
 import com.huanghuang.rsintegration.mixin.refinedstorage.accessor.PatternTaskAccessor;
 import com.huanghuang.rsintegration.storage.StorageThreadGuard;
 import com.huanghuang.rsintegration.storage.rs.OwnedPatternTasks.Claim;
@@ -31,7 +33,8 @@ final class NativePatternTaskCommands {
             if (!leaf.certified() || !key.owner().equals(player.getUUID())
                     || !key.owner().equals(leaf.stamp().player())
                     || !key.network().equals(leaf.stamp().reference())
-                    || !key.target().equals(leaf.target()) || key.quantity() != leaf.amount()) return null;
+                    || !key.target().equals(leaf.target()) || key.quantity() != leaf.amount()
+                    || !writeIdentitySafe(network, leaf)) return null;
             var manager = network.getCraftingManager();
             if (manager == null || manager.getClass() != CraftingManager.class
                     || !(manager instanceof PatternManagerGuard)
@@ -59,14 +62,32 @@ final class NativePatternTaskCommands {
             }
             if (!claim.markStartAttempted()) return claim;
             if (!current(network, authorityCurrent, player, leaf, key, manager)) {
-                claim.startThrew();
+                claim.abortBeforeEffect();
                 return claim;
             }
             // 不能用 request：会扣除不属于本单的其它原生订单量。
-            manager.start(task);
-            boolean fullyExtracted = accessor.rsi$getToExtractInitial().isEmpty()
+            // 任务私盘的初始实物是独立见证；逐来源在聚合前验证真实返回。
+            var fence = NativePatternExtractionFence.initial(network, accessor, leaf.external());
+            if (fence == null) {
+                claim.abortBeforeEffect();
+                return claim;
+            }
+            try (fence) {
+                manager.start(task);
+            } catch (RuntimeException | LinkageError failure) {
+                claim.startThrew(fence.evidence());
+                return claim;
+            }
+            var actualHolding = NativePatternPreviewReader.initialHolding(accessor);
+            if (fence.uncertain() || actualHolding == null || !fence.holdingMatches(actualHolding)) {
+                claim.startThrew(fence.evidence());
+                return claim;
+            }
+            boolean fullyExtracted = fence.complete() && accessor.rsi$getToExtractInitial().isEmpty()
                     && accessor.rsi$getToExtractInitialFluids().isEmpty()
-                    && NativePatternPreviewReader.initialHoldingMatches(accessor, leaf.external());
+                    && leaf.external().equals(actualHolding)
+                    && current(network, authorityCurrent, player, leaf, key, manager);
+            // 已知短取或启动期间撤权：不重派，不自动补抽，登记后只取消己有 UUID。
             claim.startReturned(fullyExtracted);
             return claim;
         } catch (RuntimeException | LinkageError failure) {
@@ -75,15 +96,30 @@ final class NativePatternTaskCommands {
         }
     }
 
+    /** 已签发的叶也要先守住外显身份及现有目的盘，不进入不具备写回能力的重新计算。 */
+    private static boolean writeIdentitySafe(INetwork network, PatternLeaf leaf) {
+        if (leaf.target().tagKind() == PatternTarget.TagKind.EMPTY) return false;
+        boolean needsFluid = false;
+        for (FrozenKey key : leaf.external().keySet()) {
+            needsFluid |= key.kind() == FrozenKey.Kind.FLUID;
+            var tag = key.kind() == FrozenKey.Kind.ITEM ? key.itemStack(1).getTag() : key.fluidStack(1).getTag();
+            if (tag != null && tag.isEmpty()) return false;
+        }
+        return NativePatternWriteFence.canWriteKnown(network, needsFluid);
+    }
     private static boolean current(INetwork network, BooleanSupplier authorityCurrent, ServerPlayer player,
                                    PatternLeaf leaf, OwnerKey key,
                                    ICraftingManager manager) {
-        PatternStamp stamp = leaf.stamp();
-        return PatternExecutionGate.enabled(player) && stamp.mode() == PatternStamp.Mode.AUTHORIZED
-                && PatternConfigRevision.current() == stamp.configVersion()
-                && network.getCraftingManager() == manager
-                && key.network().equals(RefinedStorageReference.fromNetwork(network))
-                && authorityCurrent.getAsBoolean();
+        try {
+            PatternStamp stamp = leaf.stamp();
+            return PatternExecutionGate.enabled(player) && stamp.mode() == PatternStamp.Mode.AUTHORIZED
+                    && PatternConfigRevision.current() == stamp.configVersion()
+                    && network.getCraftingManager() == manager
+                    && key.network().equals(RefinedStorageReference.fromNetwork(network))
+                    && authorityCurrent.getAsBoolean();
+        } catch (RuntimeException | LinkageError failure) {
+            return false;
+        }
     }
 
     static boolean cancel(INetwork network, ServerPlayer player, Claim claim) {

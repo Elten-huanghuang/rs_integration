@@ -22,7 +22,7 @@ import net.minecraft.world.item.crafting.ShapelessRecipe;
 import javax.annotation.Nullable;
 import java.util.List;
 
-/** 阶段3仅在实际批准的窄范围内冻结候选图，普通预览仍使用原生只读报告。 */
+/** 仅在实际批准的普通工作台与同网范围内冻结候选图，普通预览仍使用原生只读报告。 */
 final class PatternPreviewGraph {
     private static final MaterialSourceSelection NETWORK_ONLY = new MaterialSourceSelection(false, true, false);
 
@@ -34,7 +34,8 @@ final class PatternPreviewGraph {
                 && NETWORK_ONLY.equals(snapshot.preferences().materialSources())
                 && snapshot.forcedRecipes().isEmpty() && !snapshot.extensionPlanning()
                 && snapshot.extensionStock().isEmpty()
-                && grouping.groups().size() == 1 && !grouping.overflowed() && grouping.unverified().isEmpty();
+                && !grouping.groups().isEmpty() && grouping.groups().size() <= PatternPreviewRuntime.MAX_GROUPS
+                && !grouping.overflowed() && grouping.unverified().isEmpty();
     }
 
     @Nullable

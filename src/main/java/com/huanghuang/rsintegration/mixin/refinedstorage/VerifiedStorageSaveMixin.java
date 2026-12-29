@@ -2,9 +2,11 @@ package com.huanghuang.rsintegration.mixin.refinedstorage;
 
 import com.huanghuang.rsintegration.config.RSStorageConfig;
 import com.huanghuang.rsintegration.storage.rs.VerifiedDataWriter;
+import com.huanghuang.rsintegration.storage.rs.PatternVerifiedSave;
 import com.refinedmods.refinedstorage.apiimpl.util.RSSavedData;
 import net.minecraft.world.level.saveddata.SavedData;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -12,11 +14,18 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import java.io.File;
 
 @Mixin(RSSavedData.class)
-public abstract class VerifiedStorageSaveMixin {
+public abstract class VerifiedStorageSaveMixin implements PatternVerifiedSave {
+    @Unique private boolean rsi$lastVerifiedWrite;
+    @Override public boolean rsi$patternSaveVerified() {
+        return rsi$lastVerifiedWrite && !((SavedData) (Object) this).isDirty();
+    }
     @Inject(method = "save(Ljava/io/File;)V", at = @At("HEAD"), cancellable = true)
     private void rsi$writeVerifiedStorage(File file, CallbackInfo ci) {
-        if (!RSStorageConfig.enabled(RSStorageConfig.VERIFY_SAVES)) return;
+        if (!RSStorageConfig.enabled(RSStorageConfig.VERIFY_SAVES)) { rsi$lastVerifiedWrite = false; return; }
         ci.cancel();
-        VerifiedDataWriter.save((SavedData) (Object) this, file);
+        SavedData data = (SavedData) (Object) this;
+        boolean dirty = data.isDirty();
+        VerifiedDataWriter.save(data, file);
+        if (dirty) rsi$lastVerifiedWrite = !data.isDirty();
     }
 }

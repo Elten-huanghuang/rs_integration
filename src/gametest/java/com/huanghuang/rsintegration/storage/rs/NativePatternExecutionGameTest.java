@@ -61,90 +61,104 @@ public final class NativePatternExecutionGameTest {
 
         Claim[] owned = new Claim[2];
         UUID[] ordinary = new UUID[1];
-        test.startSequence().thenIdle(60)
-                .thenExecute(() -> {
-                    test.assertTrue(PatternExecutionGate.enabled(fixture.player), "隔离专用启用门未开启");
-                    INetwork network = fixture.network();
-                    test.assertTrue(network.getCraftingManager() instanceof PatternManagerGuard,
-                            "实际原生管理器生命周期守卫未加载");
-                    test.assertTrue(network.insertItem(new ItemStack(Items.OAK_LOG), 2, Action.PERFORM).isEmpty(),
-                            "隔离测试原木未预置");
-                    test.assertTrue(network.insertItem(new ItemStack(Items.RAW_IRON_BLOCK), 1, Action.PERFORM).isEmpty(),
-                            "隔离测试原铁块未预置");
-                    var session = fixture.session(network);
-                    PatternLeaf leaf = fixture.leaf(session, new ItemStack(Items.OAK_PLANKS), 3);
-                    var invalid = new PatternLeaf(leaf.stamp(), leaf.target(), leaf.amount(),
-                            leaf.external(), "0".repeat(64));
-                    test.assertTrue(session.startPatternTask(fixture.player, invalid, fixture.key(invalid)) == null,
-                            "同外料但不同证书不得启动");
-                    test.assertTrue(network.getCraftingManager().getTasks().isEmpty()
-                                    && stock(network, new ItemStack(Items.OAK_LOG)) == 2,
-                            "错误证书不得扣料或启动");
-                    var key = fixture.key(leaf);
-                    owned[0] = session.startPatternTask(fixture.player, leaf, key);
-                    test.assertTrue(owned[0] != null && !owned[0].unknown(),
-                            "自有普通根未建立精确原生归属");
-                    test.assertTrue(network.getCraftingManager().getTask(owned[0].taskId()) == null,
-                            "原生 start 当下尚未登记任务，不能把短暂查不到误作失败");
-                    test.assertTrue(stock(network, new ItemStack(Items.OAK_LOG)) == 1,
-                            "自有原生普通任务应只扣一次原木");
-                    test.assertTrue(session.startPatternTask(fixture.player, leaf, key) == null
-                                    && stock(network, new ItemStack(Items.OAK_LOG)) == 1,
-                            "重复 nonce 不得启动第二份任务");
-                    var normal = network.getCraftingManager().create(new ItemStack(Items.OAK_PLANKS), 4);
+        PatternLeaf[] leaves = new PatternLeaf[2];
+        OwnerKey[] firstKey = new OwnerKey[1];
+        var sequence = test.startSequence().thenIdle(60).thenExecute(() -> {
+            test.assertTrue(PatternExecutionGate.enabled(fixture.player), "隔离专用启用门未开启");
+            INetwork network = fixture.network();
+            test.assertTrue(network.getCraftingManager() instanceof PatternManagerGuard
+                            && network instanceof NativePatternSourceHookMarker,
+                    "实际原生管理器和逐来源守卫未加载");
+            test.assertTrue(network.insertItem(new ItemStack(Items.OAK_LOG), 2, Action.PERFORM).isEmpty(),
+                    "隔离测试原木未预置");
+            test.assertTrue(network.insertItem(new ItemStack(Items.RAW_IRON_BLOCK), 1, Action.PERFORM).isEmpty(),
+                    "隔离测试原铁块未预置");
+        });
+        fixture.admission.append(sequence,
+                () -> fixture.leaf(fixture.session(fixture.network()), new ItemStack(Items.OAK_PLANKS), 3),
+                leaf -> { leaves[0] = leaf; firstKey[0] = fixture.key(leaf); });
+        fixture.admission.append(sequence, () -> {
+            var leaf = leaves[0];
+            var invalid = new PatternLeaf(leaf.stamp(), leaf.target(), leaf.amount(),
+                    leaf.external(), "0".repeat(64));
+            return fixture.session(fixture.network()).startPatternTask(fixture.player, invalid, fixture.key(invalid));
+        }, rejected -> {
+            var network = fixture.network();
+            test.assertTrue(rejected == null, "同外料但不同证书不得启动");
+            test.assertTrue(network.getCraftingManager().getTasks().isEmpty()
+                            && stock(network, new ItemStack(Items.OAK_LOG)) == 2,
+                    "错误证书不得扣料或启动");
+        });
+        fixture.admission.append(sequence, () -> {
+            var network = fixture.network();
+            var claim = fixture.session(network).startPatternTask(fixture.player, leaves[0], firstKey[0]);
+            test.assertTrue(claim != null && !claim.unknown(), "自有普通根未建立精确原生归属");
+            // 必须在真正 start 同一调用栈核对，而不是等到下一服务器 tick。
+            test.assertTrue(network.getCraftingManager().getTask(claim.taskId()) == null,
+                    "原生 start 当下尚未登记任务，不能把短暂查不到误作失败");
+            test.assertTrue(stock(network, new ItemStack(Items.OAK_LOG)) == 1, "自有原生普通任务应只扣一次原木");
+            return claim;
+        }, claim -> owned[0] = claim);
+        fixture.admission.append(sequence,
+                () -> fixture.session(fixture.network()).startPatternTask(fixture.player, leaves[0], firstKey[0]),
+                rejected -> test.assertTrue(rejected == null && stock(fixture.network(), new ItemStack(Items.OAK_LOG)) == 1,
+                        "重复 nonce 不得启动第二份任务"));
+        fixture.admission.appendOracle(sequence,
+                () -> fixture.network().getCraftingManager().create(new ItemStack(Items.OAK_PLANKS), 4),
+                normal -> {
                     test.assertTrue(normal.isOk() && normal.getTask() != null, "独立普通原生订单无法创建");
                     ordinary[0] = normal.getTask().getId();
                     test.assertTrue(!ordinary[0].equals(owned[0].taskId()), "两笔原生同目标订单不得共享UUID");
-                    network.getCraftingManager().start(normal.getTask());
-                })
-                .thenWaitUntil(() -> {
-                    var claim = owned[0];
-                    var network = fixture.network();
-                    test.assertTrue(!claim.unknown() && claim.nativeCompleted() && claim.confirmed() == 3
-                                    && network.getCraftingManager().getTask(ordinary[0]) == null
-                                    && stock(network, new ItemStack(Items.OAK_PLANKS)) == 5,
-                            "自有普通根应交付3木板，原生批次余量1+无归属普通订单4回原网");
-                })
-                .thenExecute(() -> {
-                    int delivered = fixture.publish(owned[0], Items.OAK_PLANKS);
-                    test.assertTrue(delivered == 3 && owned[0].published() == 3,
-                            "实际普通根收货必须只发布一次且精确三件");
-                    var network = fixture.network();
-                    var session = fixture.session(network);
-                    PatternLeaf leaf = fixture.leaf(session, new ItemStack(Items.IRON_INGOT), 1);
-                    // 标准普通工作台先分解原铁块，再由真实RS加工样板投料到原版熔炉。
-                    owned[1] = session.startPatternTask(fixture.player, leaf, fixture.key(leaf));
-                    test.assertTrue(owned[1] != null && !owned[1].unknown()
-                                    && !owned[1].taskId().equals(owned[0].taskId()),
-                            "混合树自有原生子单未启动或复用了旧UUID");
-                    test.assertTrue(stock(network, new ItemStack(Items.RAW_IRON_BLOCK)) == 0,
+                    fixture.network().getCraftingManager().start(normal.getTask());
+                });
+        sequence.thenWaitUntil(() -> {
+            var claim = owned[0];
+            var network = fixture.network();
+            test.assertTrue(!claim.unknown() && claim.nativeCompleted() && claim.confirmed() == 3
+                            && network.getCraftingManager().getTask(ordinary[0]) == null
+                            && stock(network, new ItemStack(Items.OAK_PLANKS)) == 5,
+                    "自有普通根应交付3木板，原生批次余量1+无归属普通订单4回原网");
+        }).thenExecute(() -> {
+            int delivered = fixture.publish(owned[0], Items.OAK_PLANKS);
+            test.assertTrue(delivered == 3 && owned[0].published() == 3, "实际普通根收货必须只发布一次且精确三件");
+        });
+        fixture.admission.append(sequence,
+                () -> fixture.leaf(fixture.session(fixture.network()), new ItemStack(Items.IRON_INGOT), 1),
+                leaf -> leaves[1] = leaf);
+        // 标准普通工作台先分解原铁块，再由真实RS加工样板投料到原版熔炉。
+        fixture.admission.append(sequence,
+                () -> fixture.session(fixture.network()).startPatternTask(fixture.player, leaves[1], fixture.key(leaves[1])),
+                claim -> {
+                    owned[1] = claim;
+                    test.assertTrue(claim != null && !claim.unknown()
+                                    && !claim.taskId().equals(owned[0].taskId()), "混合树自有原生子单未启动或复用了旧UUID");
+                    test.assertTrue(stock(fixture.network(), new ItemStack(Items.RAW_IRON_BLOCK)) == 0,
                             "混合链只应扣其真实原始一块原铁");
-                })
-                .thenWaitUntil(() -> {
-                    var claim = owned[1];
-                    var network = fixture.network();
-                    test.assertTrue(!claim.unknown() && claim.nativeCompleted() && claim.confirmed() == 1
-                                    && network.getCraftingManager().getTask(claim.taskId()) == null,
-                            "真实熔炉加工与根产物归属尚未完成: confirmed=" + claim.confirmed()
-                                    + " completed=" + claim.nativeCompleted() + " unknown=" + claim.unknown()
-                                    + " rawIron=" + stock(network, new ItemStack(Items.RAW_IRON))
-                                    + " publicIron=" + stock(network, new ItemStack(Items.IRON_INGOT))
-                                    + " furnaceSlots=" + fixture.furnace.getItem(0) + "/"
-                                    + fixture.furnace.getItem(1) + "/" + fixture.furnace.getItem(2));
-                })
-                .thenExecute(() -> {
-                    INetwork network = fixture.network();
-                    Claim mixed = owned[1];
-                    test.assertTrue(fixture.publish(mixed, Items.IRON_INGOT) == 1 && mixed.published() == 1,
-                            "真实熔炉根只交付一次");
-                    test.assertTrue(stock(network, new ItemStack(Items.IRON_INGOT)) == 0
-                                    && stock(network, new ItemStack(Items.RAW_IRON)) == 8,
-                            "根产物应归自有账户，非根中间产物批次余量应回原生网络");
-                    test.assertTrue(fixture.furnace.getItem(0).isEmpty() && fixture.furnace.getItem(2).isEmpty()
-                                    && fixture.furnace.getItem(1).is(Items.COAL) && fixture.furnace.getItem(1).getCount() == 3,
-                            "真实熔炉应消费一次燃料并实际导回其唯一产物");
-                    test.assertTrue(network.getCraftingManager().getTasks().isEmpty(), "实际原生任务未正常结束");
-                }).thenSucceed();
+                });
+        sequence.thenWaitUntil(() -> {
+            var claim = owned[1];
+            var network = fixture.network();
+            test.assertTrue(!claim.unknown() && claim.nativeCompleted() && claim.confirmed() == 1
+                            && network.getCraftingManager().getTask(claim.taskId()) == null,
+                    "真实熔炉加工与根产物归属尚未完成: confirmed=" + claim.confirmed()
+                            + " completed=" + claim.nativeCompleted() + " unknown=" + claim.unknown()
+                            + " rawIron=" + stock(network, new ItemStack(Items.RAW_IRON))
+                            + " publicIron=" + stock(network, new ItemStack(Items.IRON_INGOT))
+                            + " furnaceSlots=" + fixture.furnace.getItem(0) + "/"
+                            + fixture.furnace.getItem(1) + "/" + fixture.furnace.getItem(2));
+        }).thenExecute(() -> {
+            INetwork network = fixture.network();
+            Claim mixed = owned[1];
+            test.assertTrue(fixture.publish(mixed, Items.IRON_INGOT) == 1 && mixed.published() == 1, "真实熔炉根只交付一次");
+            test.assertTrue(stock(network, new ItemStack(Items.IRON_INGOT)) == 0
+                            && stock(network, new ItemStack(Items.RAW_IRON)) == 8,
+                    "根产物应归自有账户，非根中间产物批次余量应回原生网络");
+            test.assertTrue(fixture.furnace.getItem(0).isEmpty() && fixture.furnace.getItem(2).isEmpty()
+                            && fixture.furnace.getItem(1).is(Items.COAL) && fixture.furnace.getItem(1).getCount() == 3,
+                    "真实熔炉应消费一次燃料并实际导回其唯一产物");
+            test.assertTrue(network.getCraftingManager().getTasks().isEmpty(), "实际原生任务未正常结束");
+            fixture.admission.close();
+        }).thenSucceed();
     }
 
     private static int stock(INetwork network, ItemStack stack) {
@@ -162,6 +176,7 @@ public final class NativePatternExecutionGameTest {
     private static final class Fixture {
         final GameTestHelper test;
         final FakePlayer player;
+        final NativePatternGameTestAdmission admission;
         final ControllerBlockEntity controller;
         final DiskDriveBlockEntity drive;
         final CrafterBlockEntity crafter;
@@ -198,6 +213,7 @@ public final class NativePatternExecutionGameTest {
             furnace.setItem(1, new ItemStack(Items.COAL, 4));
 
             player = new FakePlayer(test.getLevel(), new GameProfile(UUID.randomUUID(), "RSIOwnedStage3"));
+            admission = new NativePatternGameTestAdmission(test, player);
             var disk = RSItems.ITEM_STORAGE_DISKS.get(ItemStorageType.ONE_K).get();
             var stack = new ItemStack(disk);
             disk.inventoryTick(stack, test.getLevel(), player, 0, false);

@@ -37,6 +37,7 @@ import com.huanghuang.rsintegration.mods.farmersdelight.CuttingBoardRecipeHandle
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.core.NonNullList;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
@@ -149,6 +150,43 @@ class PurePlanGraphAdapterTest extends BootstrapTest {
                     Map.of(), PatternInitialUse.Detail.NONE);
             assertThrows(IllegalArgumentException.class, () -> PatternCertifiedGraph.certify(graph,
                     new PatternPreviewBatch(List.of(entry), falseCertificate, false)));
+        }
+
+        @Test void rawDistinctGroupsKeepIndependentPortsAndOneCombinedExternalBudget() {
+            var plain = delegated(4);
+            var empty = dem(Items.IRON_INGOT, 7).withPatternBoundary(new PatternBoundary(
+                    PatternTarget.fromKnownTag(Items.IRON_INGOT, new CompoundTag()), false));
+            var result = PureRecipePlanner.resolveWithSourceStock(new ImmutableRecipeGraph(Map.of(), Map.of(), true), Map.of(),
+                    List.of(plain, empty), 80, 5000, 100, Long.MAX_VALUE, Set.of(), Map.of(),
+                    PlanningPreferences.empty(), true, StockSnapshot.EMPTY);
+            assertEquals(Status.PATTERN_PENDING, result.status());
+            var grouping = PatternDemandGroups.collect(stamp, result);
+            assertEquals(2, grouping.groups().size());
+            var graph = PatternCertifiedGraph.prepare(result, Map.of(), grouping, null);
+            assertEquals(2, graph.nodes().size());
+            assertNotEquals(graph.nodes().get(0).patternLeaf().target(), graph.nodes().get(1).patternLeaf().target());
+            for (int i = 0; i < 2; i++) {
+                var leaf = graph.nodes().get(i);
+                var root = graph.rootDemands().get(i);
+                assertEquals(grouping.groups().get(i).amount(), root.quantity());
+                assertEquals(new MaterialSource.ProducerOutput(leaf.outputs().get(0).id()), root.allocations().get(0).source());
+            }
+            var ore = FrozenKey.item(st(Items.RAW_IRON));
+            var entries = grouping.groups().stream().map(group -> new PatternPreviewBatch.Entry(
+                    group.target(), group.amount(), new NativePatternPreview(NativePatternPreview.Status.OK,
+                    List.of(), 0, Map.of(ore, group.amount()), true, 1L, "a".repeat(64)))).toList();
+            var stock = new PatternBatchStock.Check(PatternBatchStock.Status.VERIFIED, Map.of(ore, 11L), Map.of(),
+                    Map.of(), PatternInitialUse.Detail.NONE);
+            assertTrue(PatternCertifiedGraph.certify(graph, new PatternPreviewBatch(entries, stock, false))
+                    .nodes().stream().allMatch(node -> node.patternLeaf().certified()));
+            var falseShared = new PatternBatchStock.Check(PatternBatchStock.Status.VERIFIED, Map.of(ore, 7L), Map.of(),
+                    Map.of(), PatternInitialUse.Detail.NONE);
+            assertThrows(IllegalArgumentException.class, () -> PatternCertifiedGraph.certify(graph,
+                    new PatternPreviewBatch(entries, falseShared, false)));
+            // 普通余产合法，但原生叶每个尚待交付的单位必须有真实已冻结的消费端。
+            var incomplete = new CraftPlanGraph(graph.version(), graph.nodes(), graph.allocations(),
+                    List.of(graph.rootDemands().get(0)), graph.unresolvedDemands(), graph.topologicalOrder(), graph.planningRevision());
+            assertThrows(IllegalArgumentException.class, () -> CraftPlanValidator.validate(incomplete));
         }
 
         @Test void oneLeafSuppliesTwoOrdinaryConsumersWithPartialInitialStock() {

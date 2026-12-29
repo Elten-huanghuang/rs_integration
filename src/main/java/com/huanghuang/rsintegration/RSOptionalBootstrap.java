@@ -1,5 +1,11 @@
 package com.huanghuang.rsintegration;
 import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.storage.rs.OwnedPatternTasks;
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
+import net.minecraftforge.eventbus.api.EventPriority;
+import net.minecraftforge.event.server.ServerStoppingEvent;
+import net.minecraftforge.event.server.ServerStoppedEvent;
+import net.minecraftforge.event.entity.player.PlayerEvent;
 
 
 
@@ -104,6 +110,16 @@ public final class RSOptionalBootstrap {
     }
 
     public static void registerCommon() {
+        MinecraftForge.EVENT_BUS.addListener(EventPriority.LOWEST,
+                (ServerStoppingEvent event) -> OwnedPatternTasks.beginNormalStop(event.getServer()));
+        MinecraftForge.EVENT_BUS.addListener((ServerStoppedEvent event) ->
+                OwnedPatternTasks.finishNormalStop(event.getServer()));
+        MinecraftForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedInEvent event) -> {
+            if (event.getEntity() instanceof ServerPlayer player) {
+                int count = OwnedPatternTasks.pendingNotice(player);
+                if (count > 0) CraftChatNotifier.sendWarn(player, "rsi.async.pattern.recovery_pending", count);
+            }
+        });
         MinecraftForge.EVENT_BUS.register(RSDragQueue.class);
         RSGridSwipePacket.register();
         CraftStorageEndpoints.registerRefinedStorageHooks();

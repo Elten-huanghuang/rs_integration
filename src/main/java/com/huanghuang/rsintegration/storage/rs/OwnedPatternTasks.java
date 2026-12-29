@@ -9,10 +9,17 @@ import com.refinedmods.refinedstorage.api.autocrafting.task.ICraftingTask;
 import com.refinedmods.refinedstorage.api.network.INetwork;
 import com.refinedmods.refinedstorage.api.util.Action;
 import com.refinedmods.refinedstorage.apiimpl.autocrafting.task.v6.CraftingTask;
+import com.refinedmods.refinedstorage.apiimpl.API;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.nbt.Tag;
 import com.refinedmods.refinedstorage.apiimpl.autocrafting.task.v6.node.CraftingNode;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.storage.LevelResource;
+
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.fluids.FluidStack;
 
@@ -21,11 +28,14 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -42,14 +52,65 @@ public final class OwnedPatternTasks {
 
     private static final ThreadLocal<Registry> REGISTRY = new ThreadLocal<>();
     private static final ThreadLocal<Scope> SCOPE = new ThreadLocal<>();
+    private static final ThreadLocal<INetwork> SERIALIZING = new ThreadLocal<>();
+    private record Origin(UUID owner, UUID anchor, StorageReference reference, INetwork network) {}
+    public record EscrowOrigin(UUID owner, UUID anchor, UUID runtime) {}
     private static final class Registry {
+        final UUID runtime = UUID.randomUUID();
+        final Map<UUID, Origin> origins = new HashMap<>();
+        final Map<UUID, Integer> escrowRefillTick = new HashMap<>();
         final Map<ICraftingTask, Claim> tasks = new IdentityHashMap<>();
         final Map<INetwork, Integer> tracked = new IdentityHashMap<>();
         final Map<INetwork, Set<Claim>> networks = new IdentityHashMap<>();
         final Map<INetwork, ArrayDeque<Claim>> refunds = new IdentityHashMap<>();
+        final Map<UUID, INetwork> anchors = new HashMap<>();
+        final Set<UUID> conflicts = new HashSet<>();
+        final Set<INetwork> recoveryChecked = Collections.newSetFromMap(new IdentityHashMap<>());
+        final Set<UUID> unrecoverable = new HashSet<>();
+        final Map<INetwork, PatternVerifiedSave> stoppingDisks = new IdentityHashMap<>();
+        final Set<UUID> writtenNetworks = new HashSet<>();
+        final List<Claim> stoppingClaims = new ArrayList<>();
+        final Map<ICraftingTask, Claim> stoppingTasks = new IdentityHashMap<>();
+        @Nullable UUID stopEpoch;
+        @Nullable OwnedPatternJournal stoppingJournal;
     }
 
     private OwnedPatternTasks() {}
+
+    private static Registry registry() {
+        Registry current = REGISTRY.get();
+        if (current == null) {
+            current = new Registry();
+            REGISTRY.set(current);
+        }
+        return current;
+    }
+
+    /** 读到已有网络标识即登记同一进程的活实例；冲突只能冻结，不能任选其一。 */
+    public static void noteLoadedNetwork(INetwork network) {
+        if (!(network instanceof PatternNetworkIdentity identity) || identity.rsi$patternAnchor() == null
+                || network.getLevel() == null || network.getLevel().getServer() == null) return;
+        MinecraftServer server = network.getLevel().getServer();
+        if (server.isSameThread()) registerAnchor(network, identity.rsi$patternAnchor());
+        else server.execute(() -> registerAnchor(network, identity.rsi$patternAnchor()));
+    }
+
+    private static boolean registerAnchor(INetwork network, @Nullable UUID anchor) {
+        if (anchor == null) return false;
+        Registry registry = registry();
+        INetwork other = registry.anchors.putIfAbsent(anchor, network);
+        if (other != null && other != network) {
+            registry.conflicts.add(anchor);
+            freezeNetworkClaims(registry, other);
+            freezeNetworkClaims(registry, network);
+        }
+        return !registry.conflicts.contains(anchor);
+    }
+
+    private static void freezeNetworkClaims(Registry registry, INetwork network) {
+        Set<Claim> claims = registry.networks.get(network);
+        if (claims != null) for (Claim claim : List.copyOf(claims)) claim.freeze("原网身份出现重复活实例");
+    }
 
     private static boolean marked(ICraftingTask task) {
         return task instanceof OwnedPatternMarker marker && marker.rsi$patternNonce() != null;
@@ -62,7 +123,8 @@ public final class OwnedPatternTasks {
 
     /** 只接受原生适配器已重新计算并核准的标准 v6 任务；意图必须先落盘。 */
     @Nullable public static Claim prepare(OwnerKey key, ICraftingTask task, INetwork network) {
-        if (!(network instanceof NativePatternHookMarker) || !NativePatternHookMarker.class.isAssignableFrom(CraftingNode.class)
+        if (!(network instanceof NativePatternHookMarker) || !(network instanceof PatternNetworkIdentity)
+                || !NativePatternHookMarker.class.isAssignableFrom(CraftingNode.class)
                 || !(network.getCraftingManager() instanceof PatternManagerGuard)
                 || task == null || task.getClass() != CraftingTask.class
                 || !(task instanceof OwnedPatternMarker marker) || marked(task)
@@ -78,24 +140,50 @@ public final class OwnedPatternTasks {
     /** 已由原生适配器验证的标准任务进入唯一所有权登记。 */
     @Nullable static Claim claimPrepared(OwnerKey key, ICraftingTask task, INetwork network,
                                          MinecraftServer server, OwnedPatternJournal journal) {
-        if (!(task instanceof OwnedPatternMarker marker) || marked(task) || !server.isSameThread()) return null;
-        Claim claim = new Claim(key, task, network, server, journal);
+
+        if (!(task instanceof OwnedPatternMarker marker) || marked(task) || !server.isSameThread()
+                || !(network instanceof PatternNetworkIdentity identity) || registry().stopEpoch != null) return null;
+        UUID anchor = identity.rsi$ensurePatternAnchor();
+        if (!registerAnchor(network, anchor)) return null;
+        journal.openRecovery(server);
+        Claim claim = new Claim(key, task, task.getId(), anchor, network, server, journal);
         if (!journal.add(claim.taskId(), key.owner(), key.parent(), key.nonce(), claim::save, claim::receiptTag)) return null;
         if (!journal.persist(server)) {
             claim.abortBeforeStart();
             return null;
         }
-        marker.rsi$setPatternNonce(key.nonce());
-        Registry registry = REGISTRY.get();
-        if (registry == null) {
-            registry = new Registry();
-            REGISTRY.set(registry);
-        }
-        registry.tasks.put(task, claim);
-        registry.tracked.merge(network, 1, Integer::sum);
-        registry.networks.computeIfAbsent(network, ignored ->
-                Collections.newSetFromMap(new IdentityHashMap<>())).add(claim);
+        marker.rsi$setPatternOwnership(key.nonce(), key.owner(), key.parent(), anchor);
+        registerLive(claim);
         return claim;
+    }
+
+    private static void registerLive(Claim claim) {
+        Registry registry = registry();
+        registry.origins.putIfAbsent(claim.key.parent(), new Origin(claim.key.owner(), claim.lifetime, claim.key.network(), claim.network));
+        if (claim.task != null) {
+            registry.tasks.put(claim.task, claim);
+            registry.tracked.merge(claim.network, 1, Integer::sum);
+        }
+        registry.networks.computeIfAbsent(claim.network, ignored ->
+                Collections.newSetFromMap(new IdentityHashMap<>())).add(claim);
+    }
+
+    /** 只能由仍然可证的活父任务原网为其真实拒收物提供寿命标识。 */
+    @Nullable public static EscrowOrigin escrowOrigin(MinecraftServer server, StorageReference reference, UUID parent) {
+        Registry registry = REGISTRY.get();
+        if (registry == null || !server.isSameThread()) return null;
+        Origin origin = registry.origins.get(parent);
+        if (origin == null || !reference.equals(origin.reference()) || registry.conflicts.contains(origin.anchor())
+                || registry.anchors.get(origin.anchor()) != origin.network() || !matchesAnchor(origin.network(), origin.anchor())) return null;
+        return new EscrowOrigin(origin.owner(), origin.anchor(), registry.runtime);
+    }
+
+    /** 玩家重登只读本人未知记录的数量，不透露网络地址、库存或其他人。 */
+    public static int pendingNotice(ServerPlayer player) {
+        MinecraftServer server = player.server;
+        if (!server.getWorldPath(LevelResource.ROOT).resolve("data")
+                .resolve("rs_integration_owned_patterns.dat").toFile().isFile()) return 0;
+        return OwnedPatternJournal.get(server).pendingNotice(player.getUUID());
     }
 
     public static boolean matches(Claim claim, ICraftingTask task, INetwork network) {
@@ -106,7 +194,14 @@ public final class OwnedPatternTasks {
     public static boolean beforeNativeUpdate(ICraftingTask task, INetwork network) {
         if (!marked(task)) return true;
         Claim claim = claim(task);
-        if (claim == null || !claim.owns(task, network) || claim.unknown) return false;
+        if (claim == null) {
+            Registry current = registry();
+            if (current.unrecoverable.contains(task.getId())) return false;
+            claim = recoverNative(task, network);
+            if (claim == null) current.unrecoverable.add(task.getId());
+        }
+        if (claim == null || claim.unknown) return false;
+        if (!claim.owns(task, network)) { claim.freeze("当前原生任务或原网锚身份已经变化"); return false; }
         claim.registered();
         // 父图可能已经退出：原生先取消后登记的窗口必须在实际 active 后补排己有 UUID。
         if (claim.cancelRequested && claim.markCancelEnqueued()) {
@@ -120,7 +215,9 @@ public final class OwnedPatternTasks {
     public static boolean mayNativeCancel(ICraftingTask task, INetwork network) {
         if (!marked(task)) return true;
         Claim claim = claim(task);
-        return claim != null && claim.owns(task, network) && claim.registered && !claim.unknown;
+        if (claim == null || claim.unknown) return false;
+        if (!claim.owns(task, network)) { claim.freeze("当前原生任务或原网锚身份已经变化"); return false; }
+        return claim.registered;
     }
 
     public static boolean mayRemoveCancelled(ICraftingTask task) {
@@ -189,6 +286,17 @@ public final class OwnedPatternTasks {
                 }
             }
         }
+    }
+
+    static boolean matchesAnchor(INetwork network, UUID anchor) {
+        return network instanceof PatternNetworkIdentity identity && anchor != null && anchor.equals(identity.rsi$patternAnchor());
+    }
+
+    public static boolean canWriteOwned(ICraftingTask task, INetwork network) {
+        Claim claim = claim(task);
+        if (claim == null || claim.unknown) return false;
+        if (!claim.owns(task, network)) { claim.freeze("当前原生任务或原网锚身份已经变化"); return false; }
+        return claim.registered;
     }
 
     public static boolean hasTrackedOwners(INetwork network) {
@@ -310,11 +418,242 @@ public final class OwnedPatternTasks {
         }
     }
 
+    /** 记录确实随原生网络序列化的本单任务，不另行枚举原生任务表。 */
+    public static CompoundTag serializeNetwork(INetwork network, Supplier<CompoundTag> original) {
+        Registry registry = REGISTRY.get();
+        if (registry == null || registry.stopEpoch == null || !registry.stoppingDisks.containsKey(network)) {
+            return original.get();
+        }
+        INetwork previous = SERIALIZING.get();
+        SERIALIZING.set(network);
+        try { return original.get(); }
+        finally { if (previous == null) SERIALIZING.remove(); else SERIALIZING.set(previous); }
+    }
+
+    public static void recordNetworkCheckpoint(INetwork network, @Nullable UUID checkpoint) {
+        Registry registry = REGISTRY.get();
+        if (registry != null && checkpoint != null && checkpoint.equals(registry.stopEpoch)
+                && registry.stoppingDisks.containsKey(network) && network instanceof PatternNetworkIdentity identity
+                && identity.rsi$patternAnchor() != null) registry.writtenNetworks.add(identity.rsi$patternAnchor());
+    }
+
+    public static void recordTaskCheckpoint(ICraftingTask task, INetwork network, CompoundTag actual) {
+        if (SERIALIZING.get() != network) return;
+        Registry registry = REGISTRY.get();
+        Claim claim = registry == null ? null : registry.stoppingTasks.get(task);
+        if (claim != null && claim.checkpointNetwork == network && claim.checkpoint != null && !claim.unknown) {
+            claim.nativeCheckpoint = actual.copy();
+            claim.changed();
+        }
+    }
+
+    // server stopping 的监听在普通父任务退料/终止之后注册。
+    private static final Map<MinecraftServer, Registry> STOPPING = new ConcurrentHashMap<>();
+
+    public static void beginNormalStop(MinecraftServer server) {
+        Registry registry = REGISTRY.get();
+        if (registry == null || registry.anchors.isEmpty() || !server.isSameThread()) return;
+        registry.stopEpoch = UUID.randomUUID();
+        registry.stoppingJournal = OwnedPatternJournal.get(server);
+        STOPPING.put(server, registry);
+        Set<INetwork> targets = Collections.newSetFromMap(new IdentityHashMap<>());
+        targets.addAll(registry.networks.keySet());
+        for (var entry : registry.anchors.entrySet()) {
+            if (registry.stoppingJournal.hasAnchoredEscrow(entry.getKey())) targets.add(entry.getValue());
+        }
+        for (INetwork network : targets) {
+            if (!(network instanceof PatternNetworkIdentity identity)
+                    || identity.rsi$patternAnchor() == null || registry.conflicts.contains(identity.rsi$patternAnchor())
+                    || !(network.getLevel() instanceof ServerLevel level)) continue;
+            Object disk;
+            try { disk = API.instance().getStorageDiskManager(level); }
+            catch (RuntimeException | LinkageError failure) { freezeNetworkClaims(registry, network); continue; }
+            if (!(disk instanceof PatternVerifiedSave proof)) continue;
+            registry.stoppingDisks.put(network, proof);
+            identity.rsi$setPatternCheckpoint(registry.stopEpoch);
+            for (Claim claim : List.copyOf(registry.networks.getOrDefault(network, Set.of()))) {
+                if (claim.unknown || !claim.parentDone || claim.moving || !claim.startReturned || claim.aborted) continue;
+                claim.cancelRequested = true;
+                claim.checkpoint = registry.stopEpoch;
+                claim.checkpointNetwork = network;
+                claim.checkpointNativeRequired = claim.task != null;
+                if (claim.task != null && network.getCraftingManager().getTask(claim.taskId()) != claim.task) {
+                    // 待入队仍不在原生任务存档中。保留可核对证据，不复活或推测已注册。
+                    claim.freeze("正常关闭时原生任务尚未进入可持久登记");
+                    continue;
+                }
+                registry.stoppingClaims.add(claim);
+                if (claim.task != null) registry.stoppingTasks.put(claim.task, claim);
+                claim.changed();
+            }
+        }
+    }
+
+    /** 只有实际原生网络保存、任务快照及RS盘校验写都获得回执，才建立可消费的正常关闭凭据。 */
+    public static void finishNormalStop(MinecraftServer server) {
+        Registry registry = STOPPING.remove(server);
+        if (registry == null || registry.stoppingJournal == null) return;
+        int eligible = 0;
+        for (Claim claim : registry.stoppingClaims) {
+            PatternVerifiedSave storage = registry.stoppingDisks.get(claim.checkpointNetwork);
+            claim.checkpointReady = !claim.unknown && claim.parentDone && !claim.moving
+                    && registry.writtenNetworks.contains(claim.lifetime)
+                    && storage != null && storage.rsi$patternSaveVerified()
+                    && (!claim.checkpointNativeRequired || claim.nativeCheckpoint != null);
+            if (!claim.checkpointReady) claim.freeze("正常关闭未取得全部真实保存凭据");
+            else eligible++;
+            claim.changed();
+        }
+        for (var entry : registry.stoppingDisks.entrySet()) {
+            if (entry.getKey() instanceof PatternNetworkIdentity identity
+                    && identity.rsi$patternAnchor() != null && registry.writtenNetworks.contains(identity.rsi$patternAnchor())
+                    && entry.getValue().rsi$patternSaveVerified()) {
+                registry.stoppingJournal.checkpointEscrow(identity.rsi$patternAnchor(), registry.runtime, registry.stopEpoch);
+            }
+        }
+        registry.stoppingJournal.sealCleanCheckpoint(server, registry.stopEpoch);
+        RsiCore.LOGGER.info("[RSI-Pattern] 正常关闭归属凭据：候选={}，可结算={}，实际网络保存={}",
+                registry.stoppingClaims.size(), eligible, registry.writtenNetworks.size());
+        REGISTRY.remove();
+    }
+
+    @Nullable private static UUID recoveryEpoch(INetwork network, OwnedPatternJournal journal, MinecraftServer server) {
+        if (!(network instanceof PatternNetworkIdentity identity) || !registerAnchor(network, identity.rsi$patternAnchor())) return null;
+        UUID accepted = journal.openRecovery(server);
+        return accepted != null && accepted.equals(identity.rsi$patternCheckpoint()) ? accepted : null;
+    }
+
+    /** 已有同一任务和实际正常保存证据才重挂取消责任；从未调用 create/start，也不恢复父图。 */
+    @Nullable private static Claim recoverNative(ICraftingTask task, INetwork network) {
+        if (!(task instanceof OwnedPatternMarker marker) || !(network instanceof PatternNetworkIdentity identity)
+                || marker.rsi$patternOwner() == null || marker.rsi$patternParent() == null
+                || !Objects.equals(marker.rsi$patternNetwork(), identity.rsi$patternAnchor())
+                || network.getLevel() == null || network.getCraftingManager().getTask(task.getId()) != task) return null;
+        var server = network.getLevel().getServer();
+        if (server == null || !server.isSameThread()) return null;
+        var journal = OwnedPatternJournal.get(server);
+        UUID epoch = recoveryEpoch(network, journal, server);
+        if (epoch == null) return null;
+        CompoundTag saved = journal.recoveryRecord(task.getId(), identity.rsi$patternAnchor(), epoch);
+        if (saved == null || saved.getBoolean("cancelled") || saved.getBoolean("nativeCompleted")
+                || !saved.hasUUID("nonce") || !saved.hasUUID("owner") || !saved.hasUUID("parent")
+                || !marker.rsi$patternNonce().equals(saved.getUUID("nonce"))
+                || !marker.rsi$patternOwner().equals(saved.getUUID("owner"))
+                || !marker.rsi$patternParent().equals(saved.getUUID("parent"))
+                || !saved.contains("nativeCheckpoint", Tag.TAG_COMPOUND)) return null;
+        try {
+            // 读取本方当前实际任务的标准 v6 快照，与实际正常保存时的同一任务快照逐字段核对。
+            if (!saved.getCompound("nativeCheckpoint").equals(task.writeToNbt(new CompoundTag()))) {
+                RsiCore.LOGGER.warn("[RSI-Pattern] 已保存任务自身状态不一致，等待核对: {}", task.getId());
+                return null;
+            }
+            Claim restored = restoreClaim(saved, task, network, server, journal);
+            if (restored == null) return null;
+            if (!journal.reattach(restored.taskId(), restored.key.owner(), restored.key.nonce(),
+                    restored::save, restored::receiptTag)) return null;
+            registerLive(restored);
+            return restored;
+        } catch (RuntimeException | LinkageError failure) {
+            RsiCore.LOGGER.warn("[RSI-Pattern] 已保存原生任务仍待核对：{}", task.getId(), failure);
+            return null;
+        }
+    }
+
+    /** 无活动原生任务的真实拒收实物只能在原网正常凭据一致时恢复原网托管。 */
+    private static void recoverEscrow(INetwork network) {
+        if (!(network instanceof PatternNetworkIdentity identity) || identity.rsi$patternAnchor() == null
+                || network.getLevel() == null) return;
+        Registry registry = registry();
+        if (!registerAnchor(network, identity.rsi$patternAnchor()) || !registry.recoveryChecked.add(network)) return;
+        MinecraftServer server = network.getLevel().getServer();
+        if (server == null || !server.isSameThread()) return;
+        var journal = OwnedPatternJournal.get(server);
+        UUID epoch = recoveryEpoch(network, journal, server);
+        if (epoch == null) return;
+        for (UUID taskId : journal.recoveryTasks(identity.rsi$patternAnchor())) {
+            CompoundTag saved = journal.recoveryRecord(taskId, identity.rsi$patternAnchor(), epoch);
+            if (saved == null || !saved.getBoolean("cancelled") && !saved.getBoolean("nativeCompleted")
+                    || network.getCraftingManager().getTask(taskId) != null) continue;
+            try {
+                Claim restored = restoreClaim(saved, null, network, server, journal);
+                if (restored == null || !journal.reattach(taskId, restored.key.owner(), restored.key.nonce(),
+                        restored::save, restored::receiptTag)) continue;
+                registerLive(restored);
+                restored.scheduleRefund();
+                restored.retireIfSettled();
+            } catch (RuntimeException | LinkageError failure) {
+                RsiCore.LOGGER.warn("[RSI-Pattern] 已保存原网实物仍待核对：{}", taskId, failure);
+            }
+        }
+    }
+
+    @Nullable private static Claim restoreClaim(CompoundTag saved, @Nullable ICraftingTask task, INetwork network,
+                                                MinecraftServer server, OwnedPatternJournal journal) {
+        if (!saved.getBoolean("parentDone") || saved.getBoolean("moving")
+                || !saved.getBoolean("startReturned") || saved.getBoolean("aborted")) return null;
+        StorageReference reference = StorageReferenceCodec.decode(saved.getCompound("network")).orElseThrow();
+        if (!reference.equals(RefinedStorageReference.fromNetwork(network))) return null;
+        ItemStack target = readItem(saved.getCompound("target"), 1);
+        var key = new OwnerKey(saved.getUUID("owner"), saved.getUUID("parent"), saved.getUUID("nonce"), reference,
+                Objects.requireNonNull(PatternTarget.of(target)), saved.getInt("quantity"));
+        if (task != null && (!key.target().equals(PatternTarget.of(task.getRequested().getItem()))
+                || task.getQuantity() != key.quantity())) return null;
+        Claim restored = new Claim(key, task, saved.getUUID("task"), saved.getUUID("lifetime"), network, server, journal);
+        restored.startAttempted = true;
+        restored.startReturned = true;
+        restored.registered = task != null || saved.getBoolean("registered");
+        restored.cancelRequested = true; // 只结算，不续父图。
+        restored.cancelled = saved.getBoolean("cancelled");
+        restored.nativeCompleted = saved.getBoolean("nativeCompleted");
+        restored.parentDone = true;
+        restored.refundManual = saved.getBoolean("refundManual");
+        restored.confirmed = saved.getInt("confirmed");
+        restored.published = saved.getInt("published");
+        restored.returnedPublished = saved.getInt("returned");
+        if (restored.confirmed < 0 || restored.confirmed > key.quantity() || restored.published < 0
+                || restored.published > restored.confirmed || restored.returnedPublished < 0
+                || restored.returnedPublished > restored.published) return null;
+        for (Tag raw : saved.getList("held", Tag.TAG_COMPOUND)) {
+            CompoundTag entry = (CompoundTag) raw;
+            restored.refundItems.add(readItem(entry.getCompound("stack"), entry.getInt("amount")));
+        }
+        for (Tag raw : saved.getList("refundItems", Tag.TAG_COMPOUND)) {
+            CompoundTag entry = (CompoundTag) raw;
+            restored.refundItems.add(readItem(entry.getCompound("stack"), entry.getInt("amount")));
+        }
+        for (Tag raw : saved.getList("refundFluids", Tag.TAG_COMPOUND)) {
+            CompoundTag entry = (CompoundTag) raw;
+            FluidStack fluid = FluidStack.loadFluidStackFromNBT(entry.copy());
+            if (fluid.isEmpty() || fluid.getAmount() != entry.getInt("Amount")) return null;
+            fluid.setTag(entry.contains("Tag", Tag.TAG_COMPOUND) ? entry.getCompound("Tag").copy() : null);
+            restored.refundFluids.add(fluid);
+        }
+        return restored;
+    }
+
+    private static ItemStack readItem(CompoundTag raw, int amount) {
+        ItemStack stack = ItemStack.of(raw.copy());
+        if (stack.isEmpty() || amount <= 0) throw new IllegalArgumentException("持久实物无法准确解析");
+        stack.setTag(raw.contains("tag", Tag.TAG_COMPOUND) ? raw.getCompound("tag").copy() : null);
+        stack.setCount(amount);
+        return stack;
+    }
+
+
     /** 绑定网络的实际退款每 tick 最多尝试一个分片，不访问玩家背包或其它网络。 */
     public static void tickRefunds(INetwork network) {
-        Registry registry = REGISTRY.get();
-        ArrayDeque<Claim> queue = registry == null ? null : registry.refunds.get(network);
-        if (queue == null || queue.isEmpty() || !network.canRun()) return;
+        if (!(network instanceof PatternNetworkIdentity identity) || identity.rsi$patternAnchor() == null
+                || network.getLevel() == null || !network.canRun()) return;
+        recoverEscrow(network);
+        Registry registry = registry();
+        if (registry.stopEpoch != null || !registerAnchor(network, identity.rsi$patternAnchor())) return;
+        ArrayDeque<Claim> queue = registry.refunds.get(network);
+        MinecraftServer server = network.getLevel().getServer();
+        if (server == null) return;
+        // 两种专属实际托管轮转；每网每tick至多一次真实退回。
+        if ((queue == null || queue.isEmpty() || (server.getTickCount() & 1) != 0)
+                && retryParentEscrow(server, registry, network, identity.rsi$patternAnchor())) return;
+        if (queue == null || queue.isEmpty()) return;
         Claim claim = queue.removeFirst();
         claim.refundQueued = false;
         claim.retryRefund();
@@ -322,25 +661,65 @@ public final class OwnedPatternTasks {
         if (queue.isEmpty()) registry.refunds.remove(network, queue);
     }
 
+    private static boolean retryParentEscrow(MinecraftServer server, Registry registry, INetwork network, UUID anchor) {
+        var journal = OwnedPatternJournal.get(server);
+        if (!journal.hasAnchoredEscrow(anchor)
+                || server.getTickCount() < registry.escrowRefillTick.getOrDefault(anchor, 0)) return false;
+        UUID checkpoint = recoveryEpoch(network, journal, server);
+        CompoundTag entry = journal.nextEscrow(anchor, registry.runtime, checkpoint);
+        if (entry == null) return false;
+        int accepted = 0;
+        boolean unknown = false;
+        try {
+            if (!RefinedStorageReference.fromNetwork(network).equals(StorageReferenceCodec.decode(
+                    entry.getCompound("network")).orElseThrow())) throw new IllegalStateException("已保存原网不匹配");
+            ItemStack actual = readItem(entry.getCompound("stack"), entry.getInt("amount"));
+            if (FluidTokenItem.isToken(actual) || actual.getTag() != null && actual.getTag().isEmpty()) {
+                journal.sealKnownEscrow(anchor, entry.getUUID("receipt"), "原始身份暂无法安全归还");
+                return true;
+            }
+            ItemStack offered = actual.copy();
+            ItemStack rest = NativePatternWriteFence.item(network, offered, offered.getCount(), Action.PERFORM,
+                    () -> InternalStorageWrite.run(() -> network.insertItem(offered, offered.getCount(), Action.PERFORM)));
+            if (!rest.isEmpty() && (rest.getCount() > actual.getCount()
+                    || !Objects.equals(PatternTarget.of(rest), PatternTarget.of(actual)))) {
+                throw new IllegalStateException("原网真实退款回执无效");
+            }
+            accepted = actual.getCount() - rest.getCount();
+        } catch (RuntimeException | LinkageError failure) {
+            unknown = true;
+            RsiCore.LOGGER.warn("[RSI-Pattern] 原网专属托管恢复结果不明: {}", entry.getUUID("receipt"), failure);
+        }
+        journal.finishEscrow(anchor, entry.getUUID("receipt"), accepted, unknown);
+        registry.escrowRefillTick.put(anchor, server.getTickCount() + (accepted > 0 && !unknown ? 1 : 20));
+        return true;
+    }
+
     /** 原网实例卸载：不能以同坐标重新授权新网的退款。 */
     public static void networkRemoved(INetwork network) {
         Registry registry = REGISTRY.get();
-        Set<Claim> claims = registry == null ? null : registry.networks.remove(network);
-        if (claims == null) return;
-        for (Claim claim : List.copyOf(claims)) {
-            if (!claim.settled()) claim.freeze("原网络实例已失联");
+        if (registry == null) return;
+        Set<Claim> claims = registry.networks.remove(network);
+        if (claims != null) for (Claim claim : List.copyOf(claims)) {
+            if (!claim.settled() && (registry.stopEpoch == null || !registry.stopEpoch.equals(claim.checkpoint))) {
+                claim.freeze("原网络实例已失联");
+            }
             claim.unregisterNative();
             claim.network = null;
             claim.refundQueued = false;
             claim.changed();
         }
         registry.refunds.remove(network);
+        registry.recoveryChecked.remove(network);
+        if (network instanceof PatternNetworkIdentity identity) {
+            registry.anchors.remove(identity.rsi$patternAnchor(), network);
+        }
     }
 
     public static final class Claim {
         private final OwnerKey key;
         private final UUID taskId;
-        private final UUID lifetime = UUID.randomUUID();
+        private final UUID lifetime;
         private final MinecraftServer server;
         private final OwnedPatternJournal journal;
         @Nullable private INetwork network;
@@ -351,16 +730,21 @@ public final class OwnedPatternTasks {
         private final ArrayDeque<FluidStack> refundFluids = new ArrayDeque<>();
         private boolean startAttempted, startReturned, registered;
         private boolean cancelRequested, cancelEnqueued, cancelAttempted, cancelled, nativeCompleted, unknown, aborted;
-        private boolean moving, refundQueued, detached, parentDone;
+        private boolean moving, refundQueued, detached, parentDone, refundManual;
+        @Nullable private UUID checkpoint;
+        @Nullable private CompoundTag nativeCheckpoint;
+        private boolean checkpointReady, checkpointNativeRequired;
+        @Nullable private INetwork checkpointNetwork;
         @Nullable private CompoundTag nativeEvidence;
+        @Nullable private CompoundTag sourceEvidence;
         private int confirmed, published, returnedPublished;
         private int retryTick;
         private long updated = System.currentTimeMillis();
         private String detail = "";
 
-        private Claim(OwnerKey key, ICraftingTask task, INetwork network,
-                      MinecraftServer server, OwnedPatternJournal journal) {
-            this.key = key; this.task = task; this.taskId = task.getId();
+        private Claim(OwnerKey key, @Nullable ICraftingTask task, UUID taskId, UUID lifetime,
+                      INetwork network, MinecraftServer server, OwnedPatternJournal journal) {
+            this.key = key; this.task = task; this.taskId = taskId; this.lifetime = lifetime;
             this.network = network; this.manager = network.getCraftingManager();
             this.server = server; this.journal = journal;
         }
@@ -382,6 +766,8 @@ public final class OwnedPatternTasks {
             tag.putInt("confirmed", confirmed); tag.putInt("published", published);
             tag.putBoolean("registered", registered); tag.putBoolean("nativeCompleted", nativeCompleted);
             tag.putBoolean("cancelled", cancelled()); tag.putBoolean("unknown", unknown);
+            tag.putBoolean("refundManual", refundManual);
+            tag.putBoolean("refundPending", !refundItems.isEmpty() || !refundFluids.isEmpty());
             return tag;
         }
         public boolean hasPending() { return !unknown && !cancelRequested && !cancelled && !held.isEmpty(); }
@@ -402,8 +788,12 @@ public final class OwnedPatternTasks {
 
         private boolean owns(ICraftingTask candidate, INetwork net) {
             return candidate != null && net != null && task == candidate && network == net
-                    && net.getCraftingManager() == manager && candidate instanceof OwnedPatternMarker marker
-                    && key.nonce().equals(marker.rsi$patternNonce());
+                    && matchesAnchor(net, lifetime) && net.getCraftingManager() == manager
+                    && REGISTRY.get() != null && REGISTRY.get().anchors.get(lifetime) == net
+                    && !REGISTRY.get().conflicts.contains(lifetime) && candidate instanceof OwnedPatternMarker marker
+                    && key.nonce().equals(marker.rsi$patternNonce())
+                    && key.owner().equals(marker.rsi$patternOwner()) && key.parent().equals(marker.rsi$patternParent())
+                    && lifetime.equals(marker.rsi$patternNetwork());
         }
 
         public boolean markStartAttempted() {
@@ -432,7 +822,22 @@ public final class OwnedPatternTasks {
             changed();
         }
 
-        public void startThrew() { requireThread(); freeze("原生 start 结果不明"); }
+        public void startThrew() { startThrew(null); }
+
+        /** 原生源回执异常仅保留对账证据，永远不自动生成可退款物。 */
+        public void startThrew(@Nullable CompoundTag observedEvidence) {
+            requireThread();
+            if (observedEvidence != null) sourceEvidence = observedEvidence.copy();
+            freeze("原生 start 结果不明");
+            journal.persist(server);
+        }
+
+        /** 已经记录可能尝试的副作用时，保守封存，绝不释放原 UUID 的安全栅栏。 */
+        public void abortBeforeEffect() {
+            requireThread();
+            if (startAttempted) startThrew();
+            else abortBeforeStart();
+        }
 
         public void registered() {
             requireThread();
@@ -471,7 +876,7 @@ public final class OwnedPatternTasks {
             } catch (RuntimeException | LinkageError failure) {
                 freeze("父图接收实物结果不明");
                 return false;
-            } finally { moving = false; }
+            } finally { moving = false; changed(); retireIfSettled(); }
         }
 
         /** 父账本在终止时仅移交仍实际持有的本组分片。 */
@@ -503,7 +908,7 @@ public final class OwnedPatternTasks {
         }
 
         private void scheduleRefund() {
-            if (unknown || refundQueued || network == null
+            if (unknown || refundManual || refundQueued || network == null
                     || refundItems.isEmpty() && refundFluids.isEmpty()) return;
             Registry registry = REGISTRY.get();
             if (registry == null) return;
@@ -512,14 +917,24 @@ public final class OwnedPatternTasks {
         }
 
         private void retryRefund() {
-            if (unknown || network == null || !network.canRun() || server.getTickCount() < retryTick) return;
-            if (network.getCraftingManager() != manager) { freeze("原网管理器实例已变化"); return; }
+            if (unknown || moving || refundManual || network == null || !network.canRun() || server.getTickCount() < retryTick) return;
+            Registry registry = REGISTRY.get();
+            if (network.getCraftingManager() != manager || !matchesAnchor(network, lifetime) || registry == null
+                    || registry.anchors.get(lifetime) != network || registry.conflicts.contains(lifetime)
+                    || !key.network().equals(RefinedStorageReference.fromNetwork(network))) {
+                freeze("原网活身份已变化"); return;
+            }
             retryTick = server.getTickCount() + 20;
             try {
                 ItemStack item = refundItems.peekFirst();
                 if (item != null) {
-                    ItemStack rest = InternalStorageWrite.run(() ->
-                            network.insertItem(item.copy(), item.getCount(), Action.PERFORM));
+                    if (item.getTag() != null && item.getTag().isEmpty()) {
+                        refundManual = true; detail = "空标签原始实物待核对"; changed(); return;
+                    }
+                    ItemStack offered = item.copy();
+                    moving = true; changed();
+                    ItemStack rest = NativePatternWriteFence.item(network, offered, offered.getCount(), Action.PERFORM,
+                            () -> InternalStorageWrite.run(() -> network.insertItem(offered, offered.getCount(), Action.PERFORM)));
                     if (!rest.isEmpty() && (rest.getCount() > item.getCount()
                             || !Objects.equals(PatternTarget.of(rest), PatternTarget.of(item)))) {
                         freeze("原网退款物品回执不合法"); return;
@@ -529,8 +944,13 @@ public final class OwnedPatternTasks {
                 } else {
                     FluidStack fluid = refundFluids.peekFirst();
                     if (fluid == null) return;
-                    FluidStack rest = InternalStorageWrite.run(() ->
-                            network.insertFluid(fluid.copy(), fluid.getAmount(), Action.PERFORM));
+                    if (fluid.getTag() != null && fluid.getTag().isEmpty()) {
+                        refundManual = true; detail = "空标签原始流体待核对"; changed(); return;
+                    }
+                    FluidStack offered = fluid.copy();
+                    moving = true; changed();
+                    FluidStack rest = NativePatternWriteFence.fluid(network, offered, offered.getAmount(), Action.PERFORM,
+                            () -> InternalStorageWrite.run(() -> network.insertFluid(offered, offered.getAmount(), Action.PERFORM)));
                     if (!rest.isEmpty() && (rest.getAmount() > fluid.getAmount() || rest.getFluid() != fluid.getFluid()
                             || !Objects.equals(rest.getTag(), fluid.getTag()))) {
                         freeze("原网退款流体回执不合法"); return;
@@ -539,9 +959,12 @@ public final class OwnedPatternTasks {
                     if (!rest.isEmpty()) refundFluids.addFirst(rest.copy());
                 }
                 changed();
-                retireIfSettled();
+
             } catch (RuntimeException | LinkageError failure) {
                 freeze("原网退款真实写入结果不明");
+            } finally {
+                if (moving) { moving = false; changed(); }
+                retireIfSettled();
             }
         }
 
@@ -555,6 +978,7 @@ public final class OwnedPatternTasks {
                 }
                 changed();
                 RsiCore.LOGGER.warn("[RSI-Pattern] 自有原生任务 {} 暂停核对: {}", taskId, reason);
+                journal.persist(server);
             }
         }
 
@@ -572,7 +996,7 @@ public final class OwnedPatternTasks {
         }
 
         private boolean settled() {
-            return !unknown && (aborted || cancelled || nativeCompleted)
+            return !unknown && !moving && (aborted || cancelled || nativeCompleted)
                     && held.isEmpty() && refundItems.isEmpty() && refundFluids.isEmpty();
         }
 
@@ -595,6 +1019,8 @@ public final class OwnedPatternTasks {
         public void parentSettled() {
             requireThread();
             parentDone = true;
+            Registry registry = REGISTRY.get();
+            if (registry != null) registry.origins.remove(key.parent());
             changed();
             retireIfSettled();
         }
@@ -604,7 +1030,10 @@ public final class OwnedPatternTasks {
             tag.putUUID("task", taskId); tag.putUUID("owner", key.owner()); tag.putUUID("parent", key.parent());
             tag.putUUID("nonce", key.nonce()); tag.putUUID("lifetime", lifetime);
             tag.put("network", StorageReferenceCodec.encode(key.network()));
-            tag.put("target", key.target().toStack().save(new CompoundTag()));
+            ItemStack target = key.target().toStack();
+            CompoundTag rawTarget = target.save(new CompoundTag());
+            if (target.getTag() != null) rawTarget.put("tag", target.getTag().copy()); else rawTarget.remove("tag");
+            tag.put("target", rawTarget);
             tag.putInt("quantity", quantity()); tag.putInt("confirmed", confirmed); tag.putInt("published", published);
             tag.putInt("returned", returnedPublished);
             tag.putBoolean("startAttempted", startAttempted); tag.putBoolean("startReturned", startReturned);
@@ -612,9 +1041,14 @@ public final class OwnedPatternTasks {
             tag.putBoolean("cancelEnqueued", cancelEnqueued); tag.putBoolean("cancelAttempted", cancelAttempted); tag.putBoolean("cancelled", cancelled);
             tag.putBoolean("nativeCompleted", nativeCompleted); tag.putBoolean("unknown", unknown);
             tag.putBoolean("aborted", aborted); tag.putBoolean("moving", moving);
+            tag.putBoolean("parentDone", parentDone); tag.putBoolean("checkpointReady", checkpointReady);
+            tag.putBoolean("refundManual", refundManual);
+            if (checkpoint != null) tag.putUUID("checkpoint", checkpoint);
+            if (nativeCheckpoint != null) tag.put("nativeCheckpoint", nativeCheckpoint.copy());
             tag.putBoolean("settled", detached && settled()); tag.putLong("updated", updated);
             tag.putString("detail", detail);
             if (nativeEvidence != null) tag.put("nativeEvidence", nativeEvidence.copy());
+            if (sourceEvidence != null) tag.put("sourceEvidence", sourceEvidence.copy());
             tag.put("held", items(held)); tag.put("refundItems", items(refundItems));
             ListTag fluids = new ListTag();
             refundFluids.forEach(stack -> fluids.add(stack.writeToNBT(new CompoundTag())));

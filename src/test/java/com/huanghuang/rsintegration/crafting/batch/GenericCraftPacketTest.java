@@ -826,6 +826,9 @@ class GenericCraftPacketTest extends BootstrapTest {
             lifecycle.when(ServerLifecycleHooks::getCurrentServer).thenReturn(env.server());
             bindings.when(() -> PlanningStateValidator.bindingFingerprint(env.player(), Level.OVERWORLD, BlockPos.ZERO))
                     .thenReturn("test-binding");
+            // 保持绑定指纹隔离，但新增样板代次复核必须调用真实逻辑，不能被静态替身默认 false 截断。
+            bindings.when(() -> PlanningStateValidator.patternStateCurrent(eq(env.player()), any(PlanningSnapshot.class), isNull()))
+                    .thenCallRealMethod();
             projection.when(() -> ImmutableRecipeGraphProjector.capture(env.level())).thenReturn(shared);
             materials.when(() -> MaterialSources.readAllAvailable(env.player(), null, true))
                     .thenReturn(new MaterialSources.AvailabilityLoad(

@@ -48,7 +48,7 @@ import java.util.function.Supplier;
 
 /** 样板只读预览复用现有服务端准入队列；不新增线程、不持有原生任务、不派单。 */
 public final class PatternPreviewRuntime {
-    static final int MAX_GROUPS = 32;
+    static final int MAX_GROUPS = PatternGraphBudget.MAX_PATTERN_GROUPS;
     static final int MAX_EXTERNAL_ENTRIES = 4096;
     static final long MAX_BATCH_WEIGHT = 4L * 1024 * 1024;
     static final long MAX_GLOBAL_WEIGHT = 16L * 1024 * 1024;
@@ -143,6 +143,36 @@ public final class PatternPreviewRuntime {
     public static void remove(UUID player, long generation) { JOBS.remove(player, generation); }
     public static void removePlayer(UUID player) { JOBS.removePlayer(player); }
     public static void clear() { JOBS.clear(); }
+
+    /** 确认消耗租约后，候选图、冻结证明及重算结果仍占用同一个原生批次全局额度。 */
+    @Nullable
+    static Reservation reserveConfirmation(UUID player, long generation, PlanCache.Entry entry) {
+        long bytes = addWeight(4096L, presentationWeight(entry.plan()));
+        long graph = PatternGraphBudget.estimatedBytes(entry.resolvedGraph());
+        bytes = addWeight(bytes, graph);
+        // 确认同时保留客户端投影及 typed DAG；不把它们视作同一份对象。
+        bytes = addWeight(bytes, graph);
+        bytes = addWeight(bytes, entry.patternProof().estimatedBytes());
+        bytes = addWeight(bytes, stringWeight(entry.snapshot().bindingFingerprint()));
+        bytes = addWeight(bytes, stringWeight(entry.snapshot().networkFingerprint()));
+        return JOBS.reserveConfirmation(new PlanningRequestKey(player, generation), bytes);
+    }
+
+    static final class Reservation {
+        private final Jobs owner;
+        private final PlanningRequestKey key;
+        private long weight;
+
+        private Reservation(Jobs owner, PlanningRequestKey key, long weight) {
+            this.owner = owner;
+            this.key = key;
+            this.weight = weight;
+        }
+
+        boolean active() { return owner.contains(this); }
+        boolean retain(NativePatternPreview result) { return owner.reserve(this, resultWeight(result)); }
+        void release() { owner.remove(this); }
+    }
 
     private static IntegrationDiagnostic stale() {
         return IntegrationDiagnostic.error(IntegrationDiagnosticCode.STALE_PLAN);
@@ -259,7 +289,35 @@ public final class PatternPreviewRuntime {
     static final class Jobs {
         private final Map<PlanningRequestKey, Work> active = new HashMap<>();
         private final Map<ClientKey, Work> byRequest = new HashMap<>();
+        private final Map<PlanningRequestKey, Reservation> confirmations = new HashMap<>();
         private long weight;
+
+        @Nullable synchronized Reservation reserveConfirmation(PlanningRequestKey key, long bytes) {
+            if (bytes <= 0L || bytes > MAX_BATCH_WEIGHT || weight > MAX_GLOBAL_WEIGHT - bytes
+                    || active.containsKey(key) || confirmations.containsKey(key)) return null;
+            var reservation = new Reservation(this, key, bytes);
+            confirmations.put(key, reservation);
+            weight += bytes;
+            return reservation;
+        }
+
+        private synchronized boolean contains(Reservation reservation) {
+            return confirmations.get(reservation.key) == reservation;
+        }
+
+        private synchronized boolean reserve(Reservation reservation, long extra) {
+            if (!contains(reservation) || extra < 0L || extra > MAX_BATCH_WEIGHT - reservation.weight
+                    || extra > MAX_GLOBAL_WEIGHT - weight) return false;
+            reservation.weight += extra;
+            weight += extra;
+            return true;
+        }
+
+        private synchronized void remove(Reservation reservation) {
+            if (confirmations.remove(reservation.key, reservation)) weight -= reservation.weight;
+        }
+
+        synchronized long retainedWeight() { return weight; }
 
         void submit(TypedPreviewAdmissionQueue queue, Ticket ticket, BooleanSupplier current,
                     Supplier<PatternRequest> authority, PatternBatchStock.InventoryReader carried,
@@ -270,7 +328,7 @@ public final class PatternPreviewRuntime {
             synchronized (this) {
                 var existing = active.get(ticket.key());
                 if (existing != null && existing.ticket.equals(ticket)) return;
-                if (existing != null || byRequest.containsKey(clientKey(ticket))) {
+                if (existing != null || confirmations.containsKey(ticket.key()) || byRequest.containsKey(clientKey(ticket))) {
                     rejection = stale();
                     work = null;
                 } else {
@@ -321,17 +379,23 @@ public final class PatternPreviewRuntime {
         synchronized void remove(UUID player, long generation) {
             var work = active.get(new PlanningRequestKey(player, generation));
             if (work != null) remove(work);
+            var reservation = confirmations.get(new PlanningRequestKey(player, generation));
+            if (reservation != null) remove(reservation);
         }
 
         synchronized void removePlayer(UUID player) {
             for (var work : List.copyOf(active.values())) {
                 if (work.ticket.key().playerId().equals(player)) remove(work);
             }
+            for (var reservation : List.copyOf(confirmations.values())) {
+                if (reservation.key.playerId().equals(player)) remove(reservation);
+            }
         }
 
         synchronized void clear() {
             active.clear();
             byRequest.clear();
+            confirmations.clear();
             weight = 0;
         }
 

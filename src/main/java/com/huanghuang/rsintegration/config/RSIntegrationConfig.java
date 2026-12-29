@@ -1256,7 +1256,9 @@ public final class RSIntegrationConfig {
                 .defineListAllowEmpty("freeWaterMachines", DEFAULT_FREE_WATER_MACHINES,
                         value -> value instanceof String name && name.matches("[a-z0-9_]+"));
         ENABLE_NATIVE_PATTERN_PREVIEW = s
-                .comment("实验性同网 RS 样板只读需求预览；不支持自动下单或交付。")
+                .comment("默认关闭。开启后优先匹配当前选定 RS 网络的精确原生样板，并展示原生子树计算结果。",
+                        "仅自动合成开启、同网单一材料来源、标准原生任务与精确实物来源可核验且联合材料账通过时，才允许玩家明确确认执行。",
+                        "空标签身份、流体目标、未知来源、混合来源、非精确或无法安全交付的任务仅预览，不会自动派单。")
                 .define("enableNativePatternPreview", false);
         ENABLE_CATALYST_RECIPE_PREFERENCE = s
                 .comment("优先可重复使用催化剂配方",

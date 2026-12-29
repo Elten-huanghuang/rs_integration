@@ -3,11 +3,13 @@ package com.huanghuang.rsintegration.crafting.monitor;
 import com.huanghuang.rsintegration.crafting.ui.PlanTooltips;
 import com.huanghuang.rsintegration.crafting.progress.model.CraftFailureUserReason;
 import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot;
+import com.huanghuang.rsintegration.feature.pattern.model.PatternLeaf;
 import com.huanghuang.rsintegration.machine.client.MachineDisplayNameResolver;
 import com.huanghuang.rsintegration.util.PinyinUtil;
 import com.huanghuang.rsintegration.util.SharedText;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.fluids.FluidStack;
 
@@ -24,6 +26,7 @@ import java.util.function.Supplier;
 public record MonitorStepEntry(String key, int elementIndex, ItemStack item, FluidStack fluid,
                                Component title, Component state, Component counts, Component machine, List<Component> tooltip,
                                String searchText, int priority, boolean active, double completedFraction) {
+
     public static List<MonitorStepEntry> forRsi(CraftProgressSnapshot snapshot) {
         var entries = new ArrayList<MonitorStepEntry>();
         for (int index = 0; index < snapshot.nodes().size(); index++) {
@@ -38,8 +41,15 @@ public record MonitorStepEntry(String key, int elementIndex, ItemStack item, Flu
                 state = MonitorDependencyDetails.waitingLabel(node.waitingInputs().get(0));
             }
             long pending = Math.max(0L, (long) node.totalOperations() - node.completedOperations() - node.runningOperations());
-            Component counts = Component.translatable("rsi.monitor.step_counts", node.completedOperations(),
-                    node.totalOperations(), node.runningOperations());
+            boolean nativePattern = MonitorDependencyDetails.nativePattern(node);
+            // 原生叶的 operation 始终是一项；物品实收进度只读取服务端已有本地化详情，
+            // 不把加工次数、预估产量或计算百分比换算为父图已交付的件数。
+            Component receipt = nativePattern ? CraftFailureUserReason.extract(node.technicalDetail()).userReason() : null;
+            boolean hasReceipt = receipt != null && receipt.getContents() instanceof TranslatableContents text
+                    && text.getKey().startsWith("rsi.monitor.native.");
+            Component counts = nativePattern ? (hasReceipt ? receipt : Component.empty())
+                    : Component.translatable("rsi.monitor.step_counts", node.completedOperations(),
+                            node.totalOperations(), node.runningOperations());
             boolean active = node.draining() || node.runningOperations() > 0 || switch (node.state()) {
                 case SUCCEEDED, CANCELLED -> false;
                 default -> true;
@@ -49,10 +59,13 @@ public record MonitorStepEntry(String key, int elementIndex, ItemStack item, Flu
                     : rank == 1 ? ChatFormatting.AQUA
                     : active ? ChatFormatting.GOLD : ChatFormatting.GREEN;
             String machineLabel = node.machineLabel();
-            Component machineName = MachineDisplayNameResolver.displayName(node.modTypeId(), node.recipeId(), machineLabel);
+            Component machineName = nativePattern ? SharedText.machineTypeName(PatternLeaf.MOD_TYPE)
+                    : MachineDisplayNameResolver.displayName(node.modTypeId(), node.recipeId(), machineLabel);
             Component machine;
             Component location = SharedText.machineLocation(machineLabel);
-            if (machineLabel.isBlank()) {
+            if (nativePattern) {
+                machine = machineName;
+            } else if (machineLabel.isBlank()) {
                 machine = "generic".equals(node.modTypeId()) ? machineName
                         : Component.translatable("rsi.monitor.machine_unassigned", machineName);
             } else {
@@ -68,19 +81,19 @@ public record MonitorStepEntry(String key, int elementIndex, ItemStack item, Flu
                 var tooltip = new ArrayList<Component>(8 + node.waitingInputs().size());
                 tooltip.add(title.copy().withStyle(accent));
                 tooltip.add(finalState.copy().withStyle(accent));
-                tooltip.add(counts.copy().withStyle(ChatFormatting.WHITE));
-                tooltip.add(Component.translatable("rsi.monitor.pending_operations", pending).withStyle(ChatFormatting.GRAY));
+                if (!nativePattern || hasReceipt) tooltip.add(counts.copy().withStyle(ChatFormatting.WHITE));
+                if (!nativePattern) tooltip.add(Component.translatable("rsi.monitor.pending_operations", pending).withStyle(ChatFormatting.GRAY));
                 tooltip.add(machine.copy().withStyle(ChatFormatting.GRAY));
-                if (!machineLabel.isBlank()) tooltip.add(location.copy().withStyle(ChatFormatting.GRAY));
+                if (!nativePattern && !machineLabel.isBlank()) tooltip.add(location.copy().withStyle(ChatFormatting.GRAY));
                 Component detailText = CraftFailureUserReason.displayText(node.technicalDetail());
-                if (detailText != null) {
+                if (detailText != null && !hasReceipt) {
                     tooltip.add(detailText.copy()
                             .withStyle(rank == 0 ? ChatFormatting.RED : ChatFormatting.GRAY));
                 }
                 for (var input : node.waitingInputs()) {
                     tooltip.add(MonitorDependencyDetails.waitingLabel(input).copy().withStyle(ChatFormatting.GOLD));
                 }
-                if (node.machineProgress().known()) {
+                if (!nativePattern && node.machineProgress().known()) {
                     tooltip.add(Component.translatable("rsi.monitor.cycle.progress", node.machineProgress().percent())
                             .withStyle(ChatFormatting.AQUA));
                 }
@@ -91,7 +104,8 @@ public record MonitorStepEntry(String key, int elementIndex, ItemStack item, Flu
                     title, finalState, counts, machine, lazyTooltip, title.getString() + " " + node.recipeId()
                     + " " + node.modTypeId() + " " + machineName.getString() + " " + machineLabel + " " + location.getString()
                     + " " + finalState.getString(), rank, active,
-                    node.totalOperations() > 0 ? (double) node.completedOperations() / node.totalOperations() : -1));
+                    nativePattern ? (node.state() == CraftProgressSnapshot.NodeState.SUCCEEDED ? 1.0 : 0.0)
+                            : node.totalOperations() > 0 ? (double) node.completedOperations() / node.totalOperations() : -1));
         }
         return List.copyOf(entries);
     }

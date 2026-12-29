@@ -164,6 +164,54 @@ class ExtractionLedgerEndpointTest extends BootstrapTest {
         assertTrue(ledger.describeEntries().stream().anyMatch(e -> e.contains("source=inventory")));
     }
 
+    @Test void ownedNetworkAcquisitionKeepsActualPartialReceiptAndRefundsOnlyOnce() {
+        inv(); snap(new ItemStack(Items.STONE, 4));
+        ledger.setStorageEndpoint(endpoint);
+        List<ItemStack> ownedRefunds = new ArrayList<>();
+        List<ItemStack> takenRequests = new ArrayList<>();
+        ledger.setOwnedNetworkTransfers((actor, requested) -> {
+            assertSame(player, actor);
+            takenRequests.add(requested.copy());
+            return okExtract(requested.getCount(), new ItemStack(Items.STONE, 2));
+        }, stack -> ownedRefunds.add(stack.copy()));
+        assertTrue(ledger.reservePlannedMaterial(new ItemStack(Items.STONE), 4, Map.of(), null, player));
+        assertFalse(ledger.commitToEndpoint(endpoint, player));
+        assertStacks(List.of(new ItemStack(Items.STONE, 4)), takenRequests);
+        assertStacks(List.of(new ItemStack(Items.STONE, 2)), ownedRefunds);
+        assertFalse(ledger.hasUncertainTransfers());
+        ledger.refundCommittedToEndpoint(endpoint, player);
+        assertEquals(1, ownedRefunds.size());
+        assertTrue(refunds.isEmpty());
+        verify(session, never()).extractExact(any(), any(), anyLong(), eq(false));
+        verify(session, never()).extractMatching(any(), any(), anyLong(), eq(false));
+    }
+
+    @Test void ownedNetworkAcquisitionNeverFallsBackToInventoryOrAnotherEndpoint() {
+        Inventory carried = inv(new ItemStack(Items.STONE, 4)); snap();
+        ledger.setStorageEndpoint(endpoint);
+        ledger.setOwnedNetworkTransfers((actor, requested) -> fail("不能真实领取其他来源"),
+                stack -> fail("不能退款从未领取的材料"));
+        assertEquals(4, ledger.reserveExactAcrossNetworkAndInventory(new ItemStack(Items.STONE),
+                4, endpoint, player).getCount());
+        assertFalse(ledger.commitToEndpoint(endpoint, player));
+        assertEquals(4, carried.getItem(0).getCount());
+        verify(session, never()).extractExact(any(), any(), anyLong(), eq(false));
+        verify(session, never()).extractMatching(any(), any(), anyLong(), eq(false));
+
+        try (ExtractionLedger other = ExtractionLedger.external()) {
+            other.setStorageEndpoint(endpoint);
+            other.setOwnedNetworkTransfers((actor, requested) -> fail("不能切换原网"),
+                    stack -> fail("不能退款从未领取的材料"));
+            CraftStorageEndpoint changedEndpoint = () -> session;
+            snap(new ItemStack(Items.STONE, 4));
+            assertEquals(4, other.reserveExactAcrossNetworkAndInventory(new ItemStack(Items.STONE),
+                    4, changedEndpoint, player).getCount());
+            assertFalse(other.commitToEndpoint(changedEndpoint, player));
+        }
+        assertTrue(refunds.isEmpty());
+        assertEquals(4, carried.getItem(0).getCount());
+    }
+
     @Test void exactTaglessReservationCommitsThroughExactExtraction() {
         int req = Integer.MAX_VALUE - 1; inv(); snap(new ItemStack(Items.STONE, req));
         when(session.extractExact(eq(player), any(StorageItemKey.class), eq((long) req), eq(false))).thenReturn(okExtract(req, new ItemStack(Items.STONE, req)));

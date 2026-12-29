@@ -3,6 +3,7 @@ package com.huanghuang.rsintegration.crafting.tree;
 import com.huanghuang.rsintegration.crafting.plan.ParallelPlan;
 import com.huanghuang.rsintegration.crafting.plan.PlanStep;
 import com.huanghuang.rsintegration.crafting.quantity.CompactQuantityFormat;
+import com.huanghuang.rsintegration.feature.pattern.model.PatternLeaf;
 import com.huanghuang.rsintegration.machine.client.MachineDisplayNameResolver;
 import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.util.SharedText;
@@ -61,6 +62,7 @@ public final class PlanMachineLabels {
 
     @Nullable
     public static String findBoundMachineLabel(String modTypeId, ResourceLocation recipeId) {
+        if (PatternLeaf.NODE_KIND.equals(recipeId)) return SharedText.machineTypeName(PatternLeaf.MOD_TYPE).getString();
         ModType type = ModType.findById(modTypeId);
         Component name = MachineDisplayNameResolver.findDisplayName(type, recipeId);
         return name == null ? null : name.getString();

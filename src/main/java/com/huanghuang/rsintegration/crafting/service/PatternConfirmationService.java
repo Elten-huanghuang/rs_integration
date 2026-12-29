@@ -35,8 +35,10 @@ import com.huanghuang.rsintegration.feature.pattern.confirmationmodel.PatternExe
 import com.huanghuang.rsintegration.feature.pattern.confirmationmodel.PatternInitialUse;
 import com.huanghuang.rsintegration.feature.pattern.model.PatternLeaf;
 import com.huanghuang.rsintegration.feature.pattern.model.PatternTarget;
+import com.huanghuang.rsintegration.feature.pattern.model.PatternStamp;
 import com.huanghuang.rsintegration.storage.StoragePermission;
 import com.huanghuang.rsintegration.storage.StorageReference;
+import com.huanghuang.rsintegration.storage.disk.core.FrozenKey;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
@@ -46,6 +48,9 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 
 import javax.annotation.Nullable;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -64,7 +69,8 @@ public final class PatternConfirmationService {
                            PlanResponse ready, CraftPlanGraph certified, PatternPreviewBatch batch,
                            CraftPlanResultDispatcher.Sink sink) {
         if (!PatternExecutionGate.enabled(player) || !ready.canConfirmExecution()
-                || batch.incomplete() || batch.entries().size() != 1
+                || batch.incomplete() || batch.entries().isEmpty()
+                || batch.entries().size() > PatternGraphBudget.MAX_PATTERN_GROUPS
                 || batch.stock().status() != PatternBatchStock.Status.VERIFIED
                 || !SAME_NETWORK_ONLY.equals(snapshot.preferences().materialSources())
                 || !snapshot.forcedRecipes().isEmpty() || !noRouteChoices(snapshot.preferences())
@@ -74,15 +80,16 @@ public final class PatternConfirmationService {
                 || !CraftPlanningRuntime.planRequests().isCurrent(player.getUUID(), snapshot.requestGeneration())) {
             return false;
         }
-        var leaf = eligibleLeaf(player, certified, snapshot.recipeRevision());
+        var leaves = eligibleLeaves(player, certified, snapshot.recipeRevision());
         var initial = batch.initialUse();
-        var nativeEntry = batch.entries().get(0);
-        if (leaf == null || initial == null || !sameNetworkOnly(initial, batch.stock())
-                || !leaf.stamp().equals(snapshot.patternStamp()) || !leaf.stamp().equals(initial.stamp())
-                || !leaf.stamp().player().equals(player.getUUID())
-                || !leaf.target().equals(nativeEntry.target()) || leaf.amount() != nativeEntry.amount()
-                || !matchesNative(leaf, nativeEntry.preview())
+        if (leaves.isEmpty() || initial == null || !sameNetworkOnly(initial, batch.stock())
+                || leaves.size() != batch.entries().size()
+                || !snapshot.patternStamp().equals(initial.stamp())
+                || !player.getUUID().equals(snapshot.patternStamp().player())
+                || !matchesBatch(leaves, batch)
                 || ready.baseItem() != null && !ready.baseItem().isEmpty()) return false;
+        var leaf = leaves.get(0);
+        if (!leaf.stamp().equals(snapshot.patternStamp())) return false;
         var requested = ready.clickedOutput() == null || ready.clickedOutput().isEmpty()
                 ? ready.targetResult() : ready.clickedOutput();
         var requestedTarget = PatternTarget.of(requested);
@@ -121,16 +128,44 @@ public final class PatternConfirmationService {
                 && leaf.external().equals(current.external());
     }
 
-    @Nullable
-    private static PatternLeaf eligibleLeaf(ServerPlayer player, CraftPlanGraph graph, long revision) {
+    static boolean matchesBatch(List<PatternLeaf> leaves, PatternPreviewBatch batch) {
+        if (batch.incomplete() || batch.stock().status() != PatternBatchStock.Status.VERIFIED
+                || !batch.stock().deficits().isEmpty() || leaves.isEmpty() || leaves.size() != batch.entries().size()
+                || leaves.size() > PatternGraphBudget.MAX_PATTERN_GROUPS) return false;
+        var entries = new HashMap<PatternTarget, PatternPreviewBatch.Entry>();
+        for (var entry : batch.entries()) {
+            if (entries.put(entry.target(), entry) != null) return false;
+        }
+        Map<FrozenKey, Long> required = new HashMap<>(batch.stock().sameNetworkRsi());
+        try {
+            for (var leaf : leaves) {
+                var entry = entries.remove(leaf.target());
+                if (entry == null || leaf.amount() != entry.amount() || !matchesNative(leaf, entry.preview())) return false;
+                leaf.external().forEach((material, quantity) -> required.merge(material, quantity, Math::addExact));
+            }
+            return entries.isEmpty() && required.equals(batch.stock().required());
+        } catch (ArithmeticException overflow) {
+            return false;
+        }
+    }
+
+    private static List<PatternLeaf> eligibleLeaves(ServerPlayer player, CraftPlanGraph graph, long revision) {
         if (!PatternGraphBudget.supports(graph) || graph.planningRevision() != revision
-                || !PatternChainExecution.supportedGraph(graph, player.serverLevel())) return null;
-        PatternLeaf leaf = null;
+                || !PatternChainExecution.supportedGraph(graph, player.serverLevel())) return List.of();
+        List<PatternLeaf> leaves = new ArrayList<>();
+        var targets = new HashSet<PatternTarget>();
+        PatternStamp stamp = null;
         try {
             CraftPlanValidator.validate(graph);
             for (var node : graph.nodes()) {
                 if (node.patternLeaf() != null) {
-                    leaf = node.patternLeaf();
+                    var leaf = node.patternLeaf();
+                    if (leaves.size() >= PatternGraphBudget.MAX_PATTERN_GROUPS || !leaf.certified()
+                            || !targets.add(leaf.target()) || stamp != null && !stamp.equals(leaf.stamp())) {
+                        return List.of();
+                    }
+                    stamp = leaf.stamp();
+                    leaves.add(leaf);
                     continue;
                 }
                 var recipe = CraftRecipeResolver.resolve(player.serverLevel(), node.recipeId());
@@ -139,11 +174,11 @@ public final class PatternConfirmationService {
                         || RecipeStageGate.isRecipeLocked(recipe, player)
                         || !CraftingGridOperations.isCraftingRecipeAvailable(crafting, player)
                         || !StableRecipeBatch.isEligible(player.serverLevel(), ExecutionEquivalence.projectStep(node),
-                        null, Map.of())) return null;
+                        null, Map.of())) return List.of();
             }
-            return leaf;
+            return List.copyOf(leaves);
         } catch (RuntimeException | LinkageError invalid) {
-            return null;
+            return List.of();
         }
     }
 
@@ -217,33 +252,33 @@ public final class PatternConfirmationService {
             CraftChatNotifier.sendError(player, STALE);
             return true;
         }
-        var leaf = eligibleLeaf(player, entry.resolvedGraph(), entry.snapshot().recipeRevision());
-        if (leaf == null || freshEndpoint(player, leaf) == null) {
+        var leaves = eligibleLeaves(player, entry.resolvedGraph(), entry.snapshot().recipeRevision());
+        if (leaves.isEmpty() || freshEndpoint(player, leaves.get(0)) == null) {
             CraftChatNotifier.sendError(player, STALE);
             return true;
         }
 
         // 先通过所有不耗原生计算的检查，再领取同一请求服务中的一个短复验代数。
         PlanRequestService requests = CraftPlanningRuntime.planRequests();
-        long generation = requests.begin(playerId);
+        long generation = requests.begin(playerId, previewId);
         if (generation == 0L) {
             CraftChatNotifier.sendError(player, BUSY);
             return true;
         }
+        var reservation = PatternPreviewRuntime.reserveConfirmation(playerId, generation, entry);
+        if (reservation == null) {
+            requests.complete(playerId, generation);
+            CraftChatNotifier.sendError(player, BUSY);
+            return true;
+        }
         if (!cache.consumeCertifiedPattern(playerId, previewId, entry, System.nanoTime())) {
+            reservation.release();
             requests.complete(playerId, generation);
             CraftChatNotifier.sendError(player, STALE);
             return true;
         }
-        long queuedNanos = System.nanoTime();
-        var queue = CraftPlanningRuntime.typedPreviewRequests();
-        var offered = queue.offer(new TypedPreviewAdmissionQueue.Request(playerId, generation, queuedNanos,
-                () -> confirmOnAdmission(player, entry, leaf, requests, generation, previewId,
-                        dimension, position, queuedNanos),
-                () -> finishFailure(player, requests, generation, BUSY),
-                failure -> finishFailure(player, requests, generation, STALE), true,
-                () -> requests.complete(playerId, generation)));
-        if (offered == TypedPreviewAdmissionQueue.OfferResult.FULL) finishFailure(player, requests, generation, BUSY);
+        new ConfirmationWork(player, entry, leaves, requests, generation, previewId, dimension, position,
+                reservation, CraftPlanningRuntime.typedPreviewRequests(), System.nanoTime()).enqueue();
         return true;
     }
 
@@ -269,102 +304,137 @@ public final class PatternConfirmationService {
         return anchor.dimension().equals(dim);
     }
 
-    private static boolean current(ServerPlayer player, PlanCache.Entry entry, PlanRequestService requests,
-                                   long generation, long queuedNanos) {
-        long timeout = Math.max(1, RSIntegrationConfig.serverInt(
-                RSIntegrationConfig.CRAFTING_TYPED_PREVIEW_QUEUE_TIMEOUT_MS)) * 1_000_000L;
-        return CraftPlanningRuntime.planRequests() == requests && requests.isCurrent(player.getUUID(), generation)
-                && System.nanoTime() - queuedNanos <= timeout && PatternExecutionGate.enabled(player)
-                && CraftPlanningRevision.isCurrent(entry.snapshot().recipeRevision())
-                && !player.hasDisconnected() && !player.isRemoved();
-    }
+    /** 每轮排入同一原生 FIFO；取消、截止、重复包和预算释放共用一次性确认代次。 */
+    private record ConfirmationWork(ServerPlayer player, PlanCache.Entry entry, List<PatternLeaf> leaves,
+                                    PlanRequestService requests, long generation, long previewId,
+                                    @Nullable ResourceLocation dimension, @Nullable BlockPos position,
+                                    PatternPreviewRuntime.Reservation reservation, TypedPreviewAdmissionQueue queue,
+                                    long queuedNanos, List<NativePatternPreview> results) {
 
-    private static void finishFailure(ServerPlayer player, PlanRequestService requests, long generation, String key) {
-        if (requests.complete(player.getUUID(), generation) && !player.hasDisconnected() && !player.isRemoved()) {
-            CraftChatNotifier.sendError(player, key);
+        ConfirmationWork(ServerPlayer player, PlanCache.Entry entry, List<PatternLeaf> leaves,
+                         PlanRequestService requests, long generation, long previewId,
+                         @Nullable ResourceLocation dimension, @Nullable BlockPos position,
+                         PatternPreviewRuntime.Reservation reservation, TypedPreviewAdmissionQueue queue,
+                         long queuedNanos) {
+            this(player, entry, leaves, requests, generation, previewId, dimension, position,
+                    reservation, queue, queuedNanos, new ArrayList<>());
         }
-    }
 
-    private static void confirmOnAdmission(ServerPlayer player, PlanCache.Entry entry, PatternLeaf leaf,
-                                           PlanRequestService requests, long generation, long previewId,
-                                           @Nullable ResourceLocation dimension, @Nullable BlockPos position,
-                                           long queuedNanos) {
-        if (!current(player, entry, requests, generation, queuedNanos)) {
-            finishFailure(player, requests, generation, STALE);
-            return;
-        }
-        var snapshot = entry.snapshot();
-        var proof = entry.patternProof();
-        var rootRecipe = CraftRecipeResolver.resolve(player.serverLevel(), snapshot.recipeId());
-        if (proof == null || rootRecipe == null || RecipeStageGate.isRecipeLocked(rootRecipe, player)
-                || rootRecipe instanceof CraftingRecipe crafting && !CraftingGridOperations.isCraftingRecipeAvailable(crafting, player)
-                || eligibleLeaf(player, entry.resolvedGraph(), snapshot.recipeRevision()) == null
-                || !newlyProducedRoot(player, entry.resolvedGraph(), proof.output(), proof.outputCount(),
-                entry.plan().repeatCount())) {
-            finishFailure(player, requests, generation, STALE);
-            return;
-        }
-        var endpoint = freshEndpoint(player, leaf);
-        if (endpoint == null) {
-            finishFailure(player, requests, generation, STALE);
-            return;
-        }
-        boolean submitted = false;
-        try (var sourceScope = SAME_NETWORK_ONLY.enter()) {
-            var anchor = snapshot.bindingAnchor();
-            BlockPos lookup = position == null ? player.blockPosition() : position;
-            if (anchor == null || PlanningStateValidator.executionGraphState(player, snapshot, entry.resolvedGraph(),
-                    anchor.dimension(), lookup, leaf.stamp().reference()) != PlanningStateValidator.ExecutionState.CURRENT) {
-                finishFailure(player, requests, generation, STALE);
+        void enqueue() {
+            if (!current()) {
+                finishFailure(STALE);
                 return;
             }
-            // 确认时重新计算同一精确原生需求，不使用预览 task，更不会提前 start。
-            var request = PatternRequest.open(player, endpoint.session());
-            long started = System.nanoTime();
-            var fresh = request.preview(leaf.target(), leaf.amount());
-            long elapsed = System.nanoTime() - started;
-            if (elapsed > 50_000_000L) {
-                RsiCore.LOGGER.warn("[RSI-pattern-confirm] native revalidation exceeded server tick preview={} elapsedMs={}",
-                        previewId, elapsed / 1_000_000L);
+            var offered = queue.offer(new TypedPreviewAdmissionQueue.Request(player.getUUID(), generation, queuedNanos,
+                    this::confirmOne, () -> finishFailure(BUSY), failure -> finishFailure(STALE), true,
+                    this::discard));
+            if (offered == TypedPreviewAdmissionQueue.OfferResult.FULL) finishFailure(BUSY);
+        }
+
+        private boolean current() {
+            long timeout = Math.max(1, RSIntegrationConfig.serverInt(
+                    RSIntegrationConfig.CRAFTING_TYPED_PREVIEW_QUEUE_TIMEOUT_MS)) * 1_000_000L;
+            return reservation.active() && CraftPlanningRuntime.planRequests() == requests
+                    && requests.isCurrent(player.getUUID(), generation)
+                    && System.nanoTime() - queuedNanos <= timeout && PatternExecutionGate.enabled(player)
+                    && CraftPlanningRevision.isCurrent(entry.snapshot().recipeRevision())
+                    && !player.hasDisconnected() && !player.isRemoved();
+        }
+
+        private void discard() {
+            reservation.release();
+            requests.complete(player.getUUID(), generation);
+        }
+
+        private void finishFailure(String key) {
+            reservation.release();
+            if (requests.complete(player.getUUID(), generation) && !player.hasDisconnected() && !player.isRemoved()) {
+                CraftChatNotifier.sendError(player, key);
             }
-            if (!matchesNative(leaf, fresh) || !current(player, entry, requests, generation, queuedNanos)) {
-                finishFailure(player, requests, generation, STALE);
+        }
+
+        private void confirmOne() {
+            if (!current()) {
+                finishFailure(STALE);
                 return;
             }
-            var checked = PatternBatchStock.verify(proof.initial(), List.of(fresh),
-                    request::readStock, types -> MaterialSources.countInventoryForTypes(player, types),
-                    request::simulateStock);
-            if (!sameNetworkOnly(proof.initial(), checked) || !checked.required().equals(proof.required())
-                    || !checked.sameNetworkRsi().equals(proof.sameNetworkRsi())
-                    || !current(player, entry, requests, generation, queuedNanos)) {
-                finishFailure(player, requests, generation, STALE);
+            var snapshot = entry.snapshot();
+            var proof = entry.patternProof();
+            var rootRecipe = CraftRecipeResolver.resolve(player.serverLevel(), snapshot.recipeId());
+            if (proof == null || rootRecipe == null || RecipeStageGate.isRecipeLocked(rootRecipe, player)
+                    || rootRecipe instanceof CraftingRecipe crafting && !CraftingGridOperations.isCraftingRecipeAvailable(crafting, player)
+                    || eligibleLeaves(player, entry.resolvedGraph(), snapshot.recipeRevision()).isEmpty()
+                    || !newlyProducedRoot(player, entry.resolvedGraph(), proof.output(), proof.outputCount(),
+                    entry.plan().repeatCount())) {
+                finishFailure(STALE);
                 return;
             }
-            endpoint = freshEndpoint(player, leaf);
+            var leaf = leaves.get(results.size());
+            var endpoint = freshEndpoint(player, leaf);
             if (endpoint == null) {
-                finishFailure(player, requests, generation, STALE);
+                finishFailure(STALE);
                 return;
             }
-            ItemStack output = proof.output().toStack();
-            if (output.isEmpty()) {
-                finishFailure(player, requests, generation, STALE);
-                return;
+            boolean submitted = false;
+            try (var sourceScope = SAME_NETWORK_ONLY.enter()) {
+                var anchor = snapshot.bindingAnchor();
+                BlockPos lookup = position == null ? player.blockPosition() : position;
+                if (anchor == null || PlanningStateValidator.executionGraphState(player, snapshot, entry.resolvedGraph(),
+                        anchor.dimension(), lookup, leaf.stamp().reference()) != PlanningStateValidator.ExecutionState.CURRENT) {
+                    finishFailure(STALE);
+                    return;
+                }
+                var request = PatternRequest.open(player, endpoint.session());
+                long started = System.nanoTime();
+                var fresh = request.preview(leaf.target(), leaf.amount());
+                long elapsed = System.nanoTime() - started;
+                if (!matchesNative(leaf, fresh) || !current()) {
+                    finishFailure(STALE);
+                    return;
+                }
+                if (!reservation.retain(fresh)) {
+                    finishFailure(BUSY);
+                    return;
+                }
+                results.add(fresh);
+                if (results.size() < leaves.size()) {
+                    // 同步原生计算不能抢占；首次超出整 tick 就停止重算其它组，不提前执行任何部分。
+                    if (elapsed > 50_000_000L) finishFailure(BUSY);
+                    else enqueue();
+                    return;
+                }
+                var checked = PatternBatchStock.verify(proof.initial(), results,
+                        request::readStock, types -> MaterialSources.countInventoryForTypes(player, types),
+                        request::simulateStock);
+                if (!sameNetworkOnly(proof.initial(), checked) || !checked.required().equals(proof.required())
+                        || !checked.sameNetworkRsi().equals(proof.sameNetworkRsi()) || !current()) {
+                    finishFailure(STALE);
+                    return;
+                }
+                endpoint = freshEndpoint(player, leaf);
+                if (endpoint == null) {
+                    finishFailure(STALE);
+                    return;
+                }
+                ItemStack output = proof.output().toStack();
+                if (output.isEmpty() || !current() || !requests.complete(player.getUUID(), generation)) {
+                    finishFailure(STALE);
+                    return;
+                }
+                submitted = true;
+                output.setCount(proof.outputCount());
+                // 确认不派原生单；原图工作者再次进入同队列并在普通实物已经入账后才创建 native task。
+                CraftExecutionService.launchGraph(player, endpoint, entry.resolvedGraph(), snapshot.recipeId(), null,
+                        output, OutputDestination.RS_NETWORK, MachineSelectionMode.AUTO, dimension, position,
+                        Map.of(), Map.of(), previewId, ignored -> {});
+            } catch (RuntimeException | LinkageError failure) {
+                if (submitted) CraftChatNotifier.sendError(player, "rsi.progress.reason.internal_error");
+                else finishFailure(STALE);
+                RsiCore.LOGGER.warn("[RSI-pattern-confirm] Cannot submit certified pattern graph preview={}", previewId, failure);
+            } finally {
+                // 成功提交已由既有父链接管；其他失败路径亦幂等释放。
+                if (submitted) reservation.release();
             }
-            if (!current(player, entry, requests, generation, queuedNanos)
-                    || !requests.complete(player.getUUID(), generation)) {
-                finishFailure(player, requests, generation, STALE);
-                return;
-            }
-            submitted = true;
-            output.setCount(proof.outputCount());
-            // 只提交经过核验的同一 typed DAG。真实普通取料、native intent/start 和实物交付交给任务账户。
-            CraftExecutionService.launchGraph(player, endpoint, entry.resolvedGraph(), snapshot.recipeId(), null,
-                    output, OutputDestination.RS_NETWORK, MachineSelectionMode.AUTO, dimension, position,
-                    Map.of(), Map.of(), previewId, ignored -> {});
-        } catch (RuntimeException | LinkageError failure) {
-            if (submitted) CraftChatNotifier.sendError(player, "rsi.progress.reason.internal_error");
-            else finishFailure(player, requests, generation, STALE);
-            RsiCore.LOGGER.warn("[RSI-pattern-confirm] Cannot submit certified pattern graph preview={}", previewId, failure);
         }
     }
 }

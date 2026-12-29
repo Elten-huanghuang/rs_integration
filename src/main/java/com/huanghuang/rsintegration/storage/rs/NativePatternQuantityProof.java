@@ -137,7 +137,9 @@ final class NativePatternQuantityProof {
             identity.putInt("Amount", amount);
             identity.put("Nodes", actual);
             identity.put("External", counts(external, budget));
-            return hash(identity);
+            // 精确外料仍可只读展示；没有可保真回写的身份或原网目的地则不签发执行指纹。
+            return budget.writeSafe && NativePatternWriteFence.canWriteKnown(network, budget.needFluid)
+                    ? hash(identity) : "";
         } catch (RuntimeException | LinkageError unverified) {
             return null;
         }
@@ -281,8 +283,12 @@ final class NativePatternQuantityProof {
     private static final class Budget {
         private int references;
         private long bytes;
+        private boolean writeSafe = true;
+        private boolean needFluid;
         private final Map<FrozenKey, String> identities = new HashMap<>();
         void remember(FrozenKey key, CompoundTag tag) {
+            if (tag != null && tag.isEmpty()) writeSafe = false;
+            needFluid |= key.kind() == FrozenKey.Kind.FLUID;
             identities.computeIfAbsent(key, ignored -> {
                 CompoundTag identity = new CompoundTag();
                 identity.putString("Kind", key.kind().name());

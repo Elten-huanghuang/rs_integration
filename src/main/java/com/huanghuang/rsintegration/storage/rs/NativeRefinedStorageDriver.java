@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.storage.rs;
 
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
+import com.huanghuang.rsintegration.crafting.endpoint.InternalStorageWrite;
 import com.huanghuang.rsintegration.feature.pattern.model.NativePatternPreview;
 import com.huanghuang.rsintegration.feature.pattern.model.PatternLeaf;
 import com.huanghuang.rsintegration.storage.rs.OwnedPatternTasks.Claim;
@@ -13,10 +14,16 @@ import com.huanghuang.rsintegration.storage.disk.rs.UnifiedDiskAmountResolver;
 import com.huanghuang.rsintegration.storage.disk.rs.IndexedStackList;
 import com.huanghuang.rsintegration.storage.disk.rs.InfiniteDisk;
 import com.huanghuang.rsintegration.storage.StoragePermission;
+import com.huanghuang.rsintegration.storage.StorageReference;
+import com.huanghuang.rsintegration.storage.StorageOperationResult;
+import com.huanghuang.rsintegration.storage.StorageOperationMode;
+import com.huanghuang.rsintegration.storage.StorageOperationStatus;
+import com.huanghuang.rsintegration.storage.StorageDiagnosticCode;
 import com.huanghuang.rsintegration.storage.StorageIdentityChangeListener;
 import com.huanghuang.rsintegration.storage.StorageItemChangeListener;
 import com.huanghuang.rsintegration.storage.StorageItemSubscription;
 import com.refinedmods.refinedstorage.api.network.INetwork;
+import com.refinedmods.refinedstorage.blockentity.ControllerBlockEntity;
 import com.refinedmods.refinedstorage.apiimpl.autocrafting.CraftingManager;
 import com.refinedmods.refinedstorage.api.network.security.Permission;
 import com.refinedmods.refinedstorage.api.storage.cache.IStorageCache;
@@ -25,6 +32,8 @@ import com.refinedmods.refinedstorage.api.util.Action;
 import com.refinedmods.refinedstorage.api.util.IComparer;
 import com.refinedmods.refinedstorage.api.util.StackListResult;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraftforge.common.capabilities.CapabilityDispatcher;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraftforge.fluids.FluidStack;
@@ -496,6 +505,97 @@ public final class NativeRefinedStorageDriver implements RefinedStorageDriver {
         return NativePatternTaskCommands.cancel(network, player, claim);
     }
 
+    /** 只用于委托父图：核对真实仍加载的同一个控制器网络，而非仅比较可重用坐标。 */
+    private boolean patternTransferCurrent(ServerPlayer player, StorageReference original, long expectedVersion) {
+        try {
+            if (expectedVersion <= 0 || player.server == null || !player.server.isSameThread()
+                    || player.hasDisconnected() || player.isRemoved()
+                    || player.server.getPlayerList().getPlayer(player.getUUID()) != player
+                    || !(network.getLevel() instanceof ServerLevel level) || level.getServer() != player.server
+                    || network.getPosition() == null || !level.isLoaded(network.getPosition())
+                    || !(level.getBlockEntity(network.getPosition()) instanceof ControllerBlockEntity controller)
+                    || controller.getNetwork() != network
+                    || !original.equals(RefinedStorageReference.fromNetwork(network))) return false;
+            return NativePatternWriteFence.supported(network) && patternVersion(player) == expectedVersion
+                    && hasPermission(player, StoragePermission.EXTRACT)
+                    && hasPermission(player, StoragePermission.INSERT);
+        } catch (RuntimeException | LinkageError unavailable) {
+            return false;
+        }
+    }
+
+    private static boolean exactPatternParentItem(ItemStack stack) {
+        return !stack.isEmpty() && !FluidTokenItem.isToken(stack)
+                && stack.areCapsCompatible((CapabilityDispatcher) null)
+                && (stack.getTag() == null || !stack.getTag().isEmpty());
+    }
+
+    @Override
+    @Nullable
+    public ItemStack returnPatternItem(ServerPlayer player, StorageReference original, ItemStack exact,
+                                       long expectedPatternVersion) {
+        if (!exactPatternParentItem(exact) || !patternTransferCurrent(player, original, expectedPatternVersion)) {
+            return exact.copy();
+        }
+        ItemStack offered = exact.copy();
+        if (!NativePatternExtractionFence.exact(exact, offered)) return exact.copy();
+        ItemStack rest = NativePatternWriteFence.item(network, offered, offered.getCount(), Action.PERFORM,
+                () -> InternalStorageWrite.run(() -> network.insertItem(offered, offered.getCount(), Action.PERFORM)));
+        // 已经过实际目的盘逐项核对的余量仍真实有效，即使回调使下一次授权失效也不能丢弃。
+        if (!patternTransferCurrent(player, original, expectedPatternVersion)) {
+            RsiCore.LOGGER.debug("[RSI-Pattern] 父图实物写回后原网授权变化，保留实际回执");
+        }
+        return rest;
+    }
+
+    @Override
+    public StorageOperationResult takePatternItem(ServerPlayer player, StorageReference original, ItemStack exact,
+                                                  int amount, long expectedPatternVersion) {
+        if (!exactPatternParentItem(exact)) {
+            return StorageOperationResult.failedExtraction(StorageOperationMode.PERFORM, amount,
+                    StorageOperationStatus.INVALID_REQUEST, List.of(), List.of());
+        }
+        if (!patternTransferCurrent(player, original, expectedPatternVersion)) return patternUnavailable(amount, List.of());
+        ItemStack template = exact.copyWithCount(1);
+        if (!NativePatternExtractionFence.exact(exact, template)) {
+            return StorageOperationResult.failedExtraction(StorageOperationMode.PERFORM, amount,
+                    StorageOperationStatus.INVALID_REQUEST, List.of(), List.of());
+        }
+        NativePatternExtractionFence.Scope fence;
+        try {
+            fence = NativePatternExtractionFence.open(network, Action.PERFORM);
+        } catch (RuntimeException | LinkageError unavailable) {
+            return patternUnavailable(amount, List.of());
+        }
+        if (fence == null) return patternUnavailable(amount, List.of());
+        try (fence) {
+            if (!fence.expect(template, amount)) return patternUnavailable(amount, List.of());
+            ItemStack actual;
+            try {
+                actual = network.extractItem(template, amount, Action.PERFORM);
+            } catch (RuntimeException | LinkageError unknown) {
+                return StorageOperationResult.indeterminateExtraction(amount, List.of(), List.of(),
+                        StorageDiagnosticCode.NATIVE_OPERATION_FAILED_AFTER_MUTATION);
+            }
+            if (!fence.returned(template, actual)) {
+                return StorageOperationResult.indeterminateExtraction(amount, List.of(), List.of(),
+                        StorageDiagnosticCode.INVALID_NATIVE_RESPONSE);
+            }
+            // 只有实际 Network 返回且与逐来源见证相等的实物进入原账本，不根据模拟或模板补造。
+            List<ItemStack> confirmed = actual.isEmpty() ? List.of() : List.of(actual);
+            if (fence.uncertain()) return StorageOperationResult.indeterminateExtraction(amount, confirmed, List.of(),
+                    StorageDiagnosticCode.NATIVE_OPERATION_FAILED_AFTER_MUTATION);
+            if (fence.stopped() || !patternTransferCurrent(player, original, expectedPatternVersion)) {
+                return patternUnavailable(amount, confirmed);
+            }
+            return StorageOperationResult.extracted(StorageOperationMode.PERFORM, amount, confirmed);
+        }
+    }
+
+    private static StorageOperationResult patternUnavailable(int amount, List<ItemStack> confirmed) {
+        return StorageOperationResult.failedExtraction(StorageOperationMode.PERFORM, amount,
+                StorageOperationStatus.UNAVAILABLE, confirmed, List.of());
+    }
     @Override
     public boolean hasPermission(ServerPlayer player, StoragePermission permission) {
         requireAvailable();

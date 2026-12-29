@@ -17,7 +17,7 @@ final class PlanRecipeLookup {
     }
 
     static boolean open(@Nullable PlanTreeNode node, boolean uses) {
-        return node != null && open(displayedStack(node), uses);
+        return node != null && (uses || !RecipeCandidateRules.isPatternLeaf(node)) && open(displayedStack(node), uses);
     }
 
     static boolean open(@Nullable ItemStack stack, boolean uses) {

@@ -173,6 +173,10 @@ public final class RecipeCandidatePanel {
 
     private void open(PlanTreeNode node, Set<String> machines, boolean loadPreviews) {
         if (node == null) return;
+        if (loadPreviews && RecipeCandidateRules.isPatternLeaf(node)) {
+            close();
+            return;
+        }
         this.node = node;
         this.selectedNode = node;
         this.demand = node.amount;
@@ -211,7 +215,7 @@ public final class RecipeCandidatePanel {
             candidates.add(new Candidate(id, mod, details.name(), machine, details.searchText(), details.outputCount()));
             widest = Math.max(widest, Math.min(MAX_PREVIEW_WIDTH, preview.previewWidthHint(id)));
         }
-        if (!RecipeCandidateRules.canChooseStockOnly(node.depth, candidates.size())) {
+        if (!RecipeCandidateRules.canChooseStockOnly(node, candidates.size())) {
             noRecipeSelected = false;
             if (RecipeChoice.NoRecipe.INSTANCE.serialize().equals(defaultRecipeId)) defaultRecipeId = null;
         }
@@ -290,7 +294,7 @@ public final class RecipeCandidatePanel {
         }
         bounds = next;
         toolbar = RecipeCandidateLayout.embedded(bounds,
-                RecipeCandidateRules.canChooseStockOnly(node.depth, model.total()), model.total());
+                RecipeCandidateRules.canChooseStockOnly(node, model.total()), model.total());
         noRecipeRect = toolbar.stock(); forgetRect = UiRect.EMPTY;
         rowsTop = cardViewportTop = toolbar.cardsTop();
         cardViewportBottom = y + bounds.height() - 2;
@@ -333,13 +337,14 @@ public final class RecipeCandidatePanel {
         revealAfterLayout = true;
     }
     boolean stockOnlySelected() { return noRecipeSelected; }
-    boolean canForgetPreference() { return defaultRecipeId != null || noRecipeSelected; }
+    boolean canForgetPreference() { return !RecipeCandidateRules.isPatternLeaf(node) && (defaultRecipeId != null || noRecipeSelected); }
     void forgetCurrentPreference() { if (canForgetPreference()) forgetPreference(); }
     boolean scrolledToTop() { return cardScroller.offset() == 0; }
     int cardScroll() { return cardScroller.offset(); }
     void resumeCrafting() { if (noRecipeSelected) selectNoRecipe(); }
 
     @Nullable ResourceLocation displayedActiveRecipeId() {
+        if (RecipeCandidateRules.isPatternLeaf(selectedNode)) return null;
         if (pendingRecipeId != null) return pendingRecipeId;
         if (noRecipeSelected || node == null) return null;
         if (selectedNode.step != null) return selectedNode.step.recipeId();
@@ -509,7 +514,7 @@ public final class RecipeCandidatePanel {
         }
         if (hoveredCardCandidate == null) return;
         boolean bound = isCandidateBound(hoveredCardCandidate);
-        boolean canExclude = node != null && RecipeCandidateRules.canExclude(node.depth, model.total());
+        boolean canExclude = node != null && RecipeCandidateRules.canExclude(node, model.total());
         boolean excluded = canExclude && excludedRecipes.contains(hoveredCardCandidate.recipeId().toString());
         CardHit hit = cardHitAt(mouseX, mouseY);
         if (canExclude && hit != null && exclusionButton(screenCard(hit)).contains(mouseX, mouseY)) {
@@ -581,7 +586,7 @@ public final class RecipeCandidatePanel {
     }
 
     private void renderNoRecipeRow(GuiGraphics g, int mx, int my) {
-        if (!RecipeCandidateRules.canChooseStockOnly(node.depth, model.total())) return;
+        if (!RecipeCandidateRules.canChooseStockOnly(node, model.total())) return;
         boolean hover = noRecipeRect.contains(mx, my);
         int stroke = (noRecipeSelected || hover ? Color.ERROR : Color.BORDER).value();
         if (PlanUiConfig.renderingMoonlight()) {
@@ -788,7 +793,7 @@ public final class RecipeCandidatePanel {
         boolean lunar = PlanUiConfig.renderingMoonlight();
         boolean current = active && selectedNode.step != null;
         boolean preferred = !noRecipeSelected && candidate.recipeId().toString().equals(defaultRecipeId);
-        boolean canExclude = RecipeCandidateRules.canExclude(node.depth, model.total());
+        boolean canExclude = RecipeCandidateRules.canExclude(node, model.total());
         boolean excluded = canExclude && excludedRecipes.contains(candidate.recipeId().toString());
         int accent = excluded ? Color.ERROR.value() : active ? Color.ACCENT.value() : preferred ? Color.WARNING.value() : 0;
         int border = focus ? Color.ACCENT.value() : accent != 0 ? accent
@@ -951,7 +956,7 @@ public final class RecipeCandidatePanel {
         CardHit hit = cardHitAt(x, y);
         if (hit != null) {
             model.hover(hit.index());
-            if (RecipeCandidateRules.canExclude(node.depth, model.total()) && exclusionButton(screenCard(hit)).contains(x, y))
+            if (RecipeCandidateRules.canExclude(node, model.total()) && exclusionButton(screenCard(hit)).contains(x, y))
                 toggleExcluded(hit.recipeId());
             else chooseRecipe(hit.recipeId());
         }
@@ -959,7 +964,7 @@ public final class RecipeCandidatePanel {
     }
 
     private void toggleExcluded(ResourceLocation recipe) {
-        if (!RecipeCandidateRules.canExclude(node.depth, model.total())) return;
+        if (!RecipeCandidateRules.canExclude(node, model.total())) return;
         String id = recipe.toString();
         boolean exclude = !excludedRecipes.contains(id);
         excludedRecipes = new LinkedHashSet<>(excludedRecipes);
@@ -1061,7 +1066,7 @@ public final class RecipeCandidatePanel {
     }
 
     void selectNoRecipe() {
-        if (!RecipeCandidateRules.canChooseStockOnly(node.depth, model.total())) return;
+        if (!RecipeCandidateRules.canChooseStockOnly(node, model.total())) return;
         boolean cancel = noRecipeSelected;
         noRecipeSelected = !cancel;
         pendingRecipeId = null;
@@ -1077,6 +1082,7 @@ public final class RecipeCandidatePanel {
 
     private void forgetPreference() {
         PlanTreeNode owner = node;
+        if (!canForgetPreference()) return;
         pendingRecipeId = null; defaultRecipeId = null; noRecipeSelected = false;
         if (!embedded) CraftingPlanPreferences.saveRecipeChoice(preferencesPath, preferenceKey, (RecipeChoice) null);
         if (!embedded) close();

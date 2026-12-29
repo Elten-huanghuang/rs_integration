@@ -8,6 +8,10 @@ import com.huanghuang.rsintegration.storage.disk.core.FrozenKey;
 import com.huanghuang.rsintegration.storage.StorageOutputReception;
 import java.util.Map;
 import com.huanghuang.rsintegration.storage.StoragePermission;
+import com.huanghuang.rsintegration.storage.StorageReference;
+import com.huanghuang.rsintegration.storage.StorageOperationResult;
+import com.huanghuang.rsintegration.storage.StorageOperationStatus;
+import com.huanghuang.rsintegration.storage.StorageOperationMode;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.fluids.FluidStack;
@@ -49,6 +53,16 @@ public interface RefinedStorageDriver {
 
     default boolean cancelPatternTask(ServerPlayer player, Claim claim) { return false; }
 
+    /** 自有父图专用；非原生实现只能明确拒绝，不借普通接口完成真实写入。 */
+    @Nullable
+    default ItemStack returnPatternItem(ServerPlayer player, StorageReference original, ItemStack exact,
+                                        long expectedPatternVersion) { return exact.copy(); }
+
+    default StorageOperationResult takePatternItem(ServerPlayer player, StorageReference original, ItemStack exact,
+                                                  int amount, long expectedPatternVersion) {
+        return StorageOperationResult.failedExtraction(StorageOperationMode.PERFORM, amount,
+                StorageOperationStatus.UNAVAILABLE, List.of(), List.of());
+    }
     default void bindOutputReception(StorageOutputReception reception) {}
 
     RefinedStorageSnapshotRead snapshotItems();

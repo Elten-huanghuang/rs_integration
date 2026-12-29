@@ -54,6 +54,7 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
 
 import static com.huanghuang.rsintegration.crafting.support.CraftingText.describeIngredient;
@@ -148,10 +149,16 @@ public final class ExtractionLedger implements AutoCloseable {
     }
 
     /** 同源原生委托父单的真实公库余料只能交回原网络限定恢复入口。 */
+    @Nullable private CraftStorageEndpoint ownedNetworkEndpoint;
     @Nullable private Consumer<ItemStack> ownedNetworkRefund;
+    @Nullable private BiFunction<ServerPlayer, ItemStack, StorageOperationResult> ownedNetworkTake;
 
-    public void setOwnedNetworkRefund(Consumer<ItemStack> refund) {
-        if (state != State.IDLE) throw new IllegalStateException("退款目标必须在取料前固定");
+    /** 同一已证原网的真实领取/退款回调必须在任何预留开始前一并固定。 */
+    public void setOwnedNetworkTransfers(BiFunction<ServerPlayer, ItemStack, StorageOperationResult> take,
+                                         Consumer<ItemStack> refund) {
+        if (state != State.IDLE || ownedNetworkTake != null) throw new IllegalStateException("原网转移入口必须在取料前固定");
+        ownedNetworkEndpoint = Objects.requireNonNull(storageEndpoint, "storageEndpoint");
+        ownedNetworkTake = Objects.requireNonNull(take, "take");
         ownedNetworkRefund = Objects.requireNonNull(refund, "refund");
     }
 
@@ -1202,6 +1209,12 @@ public final class ExtractionLedger implements AutoCloseable {
 
     /** 实际提取前再核对预留总量，避免其他系统改动库存后还按旧数量扣料。 */
     private boolean preCheck(@Nullable CraftStorageEndpoint endpoint, ServerPlayer player) {
+        if (ownedNetworkTake != null) {
+            // 先审全批预留的真实来源；不能已取部分公库实物后才发现某条偷偷改用了其他来源。
+            for (Entry entry : entries) {
+                if (!isOwnedNetworkEntry(entry, endpoint)) return false;
+            }
+        }
         if (materialAccount != null) return canUseAccount(player, endpoint);
         for (Entry entry : entries) {
             if (entry.extensionReservation == null) continue;
@@ -1704,9 +1717,24 @@ public final class ExtractionLedger implements AutoCloseable {
         }
     }
 
+    private boolean isOwnedNetworkEntry(Entry entry, @Nullable CraftStorageEndpoint endpoint) {
+        CraftStorageEndpoint source = entry.sourceEndpoint != null ? entry.sourceEndpoint
+                : endpoint != null ? endpoint : storageEndpoint;
+        return entry.source == Source.NETWORK && entry.exactIdentity
+                && ownedNetworkEndpoint != null && source == ownedNetworkEndpoint
+                && storageEndpoint == ownedNetworkEndpoint;
+    }
+
     private StorageOperationResult extractOne(Entry entry,
                                               @Nullable CraftStorageEndpoint endpoint,
                                               ServerPlayer player) {
+        if (ownedNetworkTake != null) {
+            if (!isOwnedNetworkEntry(entry, endpoint)) {
+                return StorageOperationResult.extracted(StorageOperationMode.PERFORM, entry.count, List.of());
+            }
+            // 原有账本仍负责提取回执、部分领取的真实退款和未知证据；不走普通匹配/回退路径。
+            return ownedNetworkTake.apply(player, entry.template.copy());
+        }
         if (entry.source == Source.TASK_ACCOUNT) {
             return StorageOperationResult.extracted(StorageOperationMode.PERFORM, entry.count,
                     List.of(entry.preExtracted));
