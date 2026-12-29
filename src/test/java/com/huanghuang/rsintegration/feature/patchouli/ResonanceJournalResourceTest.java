@@ -363,6 +363,7 @@ class ResonanceJournalResourceTest {
         // 校验 PatchouliFlagSync 同步的每一个本模组动态标志均在手札中被真实引用，防止死标志漂移。
         for (String flag : List.of(
                 ResonanceJournalIds.FLAG_UNIFIED_DISK,
+                ResonanceJournalIds.FLAG_NATIVE_PATTERN,
                 ResonanceJournalIds.FLAG_GOETY_CAULDRON,
                 ResonanceJournalIds.FLAG_BINDING,
                 ResonanceJournalIds.FLAG_AUTO_EAT,

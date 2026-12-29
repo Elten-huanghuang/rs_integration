@@ -93,19 +93,22 @@ final class OwnedPatternJournal extends SavedData {
             rejectedUnifiedCheckpoints.add(raw.copy());
         }
         // 兼容旧仅含 RS 水位的记录；新记录的归墟凭据无法解析时，绝不能降级为旧格式。
-        var rejected = new LinkedHashSet<UUID>();
         var explicit = new LinkedHashSet<UUID>();
         for (Tag raw : tag.getList("cleanNetworks", Tag.TAG_COMPOUND)) {
             CompoundTag row = (CompoundTag) raw;
-            if (!row.hasUUID("anchor") || !row.hasUUID("checkpoint")) continue;
+            if (!row.hasUUID("anchor")) {
+                rejectedUnifiedCheckpoints.add(row.copy());
+                continue;
+            }
             UUID anchor = row.getUUID("anchor");
             try {
-                if (!explicit.add(anchor) || rejected.contains(anchor)) throw new IllegalArgumentException("重复网络水位");
+                // 先登记网络再检查水位，损坏行不能让同网的另一行或旧格式凭据继续授权。
+                if (!explicit.add(anchor)) throw new IllegalArgumentException("重复网络水位");
+                if (!row.hasUUID("checkpoint")) throw new IllegalArgumentException("网络水位缺失");
                 List<PatternCheckpoint> proofs = readUnifiedProofs(row);
                 clean.put(anchor, row.getUUID("checkpoint"));
                 if (!proofs.isEmpty()) cleanUnified.put(anchor, proofs);
             } catch (IllegalArgumentException invalid) {
-                rejected.add(anchor);
                 clean.remove(anchor);
                 cleanUnified.remove(anchor);
                 rejectedUnifiedCheckpoints.add(row.copy());
@@ -114,13 +117,15 @@ final class OwnedPatternJournal extends SavedData {
     }
 
     private static List<PatternCheckpoint> readUnifiedProofs(CompoundTag row) {
-        if (!row.contains("unifiedDisks") && !row.contains("unifiedRequired")) return List.of();
+        if (!row.contains("unifiedDisks") && !row.contains("unifiedRequired")
+                && !row.contains("unifiedDiskCount")) return List.of();
         if (!row.contains("unifiedRequired", Tag.TAG_BYTE) || !row.getBoolean("unifiedRequired")
                 || !row.contains("unifiedDisks", Tag.TAG_LIST)) {
             throw new IllegalArgumentException("归墟盘水位缺失");
         }
         ListTag saved = row.getList("unifiedDisks", Tag.TAG_COMPOUND);
-        if (saved.isEmpty() || saved.size() > MAX_UNIFIED_DISKS_PER_ANCHOR) {
+        if (saved.isEmpty() || saved.size() > MAX_UNIFIED_DISKS_PER_ANCHOR
+                || !row.contains("unifiedDiskCount", Tag.TAG_INT) || row.getInt("unifiedDiskCount") != saved.size()) {
             throw new IllegalArgumentException("归墟盘水位大小非法");
         }
         List<PatternCheckpoint> proofs = new ArrayList<>(saved.size());
@@ -138,6 +143,7 @@ final class OwnedPatternJournal extends SavedData {
     private static void putUnifiedProofs(CompoundTag row, List<PatternCheckpoint> proofs) {
         if (proofs == null || proofs.isEmpty()) return;
         row.putBoolean("unifiedRequired", true);
+        row.putInt("unifiedDiskCount", proofs.size());
         ListTag disks = new ListTag();
         for (PatternCheckpoint proof : proofs) {
             CompoundTag disk = new CompoundTag();
