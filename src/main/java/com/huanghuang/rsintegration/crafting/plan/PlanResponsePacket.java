@@ -159,7 +159,9 @@ public final class PlanResponsePacket {
                     FluidTokenPacketCodec.write(buf, input.material());
                     buf.writeVarLong(input.quantity());
                     buf.writeVarInt(input.role().ordinal());
-                    buf.writeVarInt(input.producer() + 1);
+                    buf.writeVarInt(input.source().ordinal());
+                    if (input.source() == PlanStep.TraceSource.PRODUCER) buf.writeVarInt(input.producer());
+                    if (input.source() == PlanStep.TraceSource.EXTENSION) buf.writeResourceLocation(input.extensionId());
                 }
             }
         }
@@ -289,6 +291,7 @@ public final class PlanResponsePacket {
         // Steps
         int stepCount = readBoundedCount(buf);
         List<PlanStep> steps = new ArrayList<>(stepCount);
+        var traceSources = PlanStep.TraceSource.values();
         for (int i = 0; i < stepCount; i++) {
             var rid = buf.readResourceLocation();
             ItemStack output = FluidTokenPacketCodec.read(buf);
@@ -335,10 +338,15 @@ public final class PlanResponsePacket {
                     var material = FluidTokenPacketCodec.read(buf);
                     long quantity = readNonNegativeVarLong(buf, "trace quantity");
                     int role = readNonNegativeVarInt(buf, "trace role");
-                    int producer = readNonNegativeVarInt(buf, "trace producer") - 1;
-                    if (quantity == 0 || role >= demandRoles.length || producer >= i)
-                        throw new DecoderException("预览需求或生产步骤引用无效");
-                    trace.add(new PlanStep.TraceInput(material, quantity, demandRoles[role], producer));
+                    int sourceId = readNonNegativeVarInt(buf, "trace source");
+                    if (quantity == 0 || role >= demandRoles.length || sourceId >= traceSources.length)
+                        throw new DecoderException("预览需求或材料来源无效");
+                    var source = traceSources[sourceId];
+                    int producer = source == PlanStep.TraceSource.PRODUCER
+                            ? readNonNegativeVarInt(buf, "trace producer") : -1;
+                    if (producer >= i) throw new DecoderException("预览生产步骤引用无效");
+                    var extension = source == PlanStep.TraceSource.EXTENSION ? buf.readResourceLocation() : null;
+                    trace.add(new PlanStep.TraceInput(material, quantity, demandRoles[role], producer, source, extension));
                 }
             }
             steps.add(new PlanStep(rid, output, batches, inputs, alternatives, modType,

@@ -68,7 +68,10 @@ public final class MissingPlanPreviewSteps {
     }
 
     public static List<ResolutionStep> project(PureRecipePlanner.Result result,
-                                                          ImmutableRecipeGraph graph) {
+                                               ImmutableRecipeGraph graph) {
+        // 有轨迹时每个配方序号只需一份展示模板。真实批数由 PlannedStep 以 long 传给卡片，
+        // 避免为巨额需求创建海量 int 分段，再对每一段重复查询替代配方。
+        boolean traced = result.previewTrace() != null;
         List<ResolutionStep> projected = new ArrayList<>();
         for (PureRecipePlanner.PlannedStep step : result.steps()) {
             ImmutableRecipeGraph.RecipeNode node = findRecipe(graph, step.recipeId());
@@ -87,10 +90,11 @@ public final class MissingPlanPreviewSteps {
                                 node,
                                 SaturatingLongMath.multiply(
                                         node.outputCount(),
-                                        executions
+                                        traced ? step.batches() : executions
                                 )
                         ),
                         node.magicCosts()));
+                if (traced) break;
                 remaining -= executions;
             }
         }

@@ -27,6 +27,7 @@ import com.huanghuang.rsintegration.crafting.model.OutputProbability;
 import com.huanghuang.rsintegration.crafting.graph.RootAllocation;
 import com.huanghuang.rsintegration.crafting.graph.RootDemand;
 import com.huanghuang.rsintegration.crafting.plan.PlanStep;
+import com.huanghuang.rsintegration.crafting.plan.PlanStep.TraceSource;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
@@ -210,14 +211,24 @@ public final class PurePlanGraphAdapter {
         cards.forEach((ordinal, card) -> steps.set(card, steps.get(card).withTraceInputs(
                 previewInputs(trace.inputs().get(ordinal), cards))));
         if (terminal >= 0 && trace.roots() != null) {
-            steps.set(terminal, steps.get(terminal).withTraceInputs(previewInputs(trace.roots(), cards)));
+            steps.set(terminal, steps.get(terminal).withTraceInputs(
+                    previewInputs(trace.roots(), cards)));
         }
     }
 
     private static List<PlanStep.TraceInput> previewInputs(List<PureRecipePlanner.PreviewDemand> demands,
                                                           Map<Integer, Integer> cards) {
-        return demands.stream().map(d -> new PlanStep.TraceInput(stack(d.material()), d.quantity(),
-                d.role(), cards.getOrDefault(d.producer(), -1))).toList();
+        return demands.stream().map(d -> {
+            int producer = cards.getOrDefault(d.producer(), -1);
+            TraceSource source;
+            if (d.producer() >= 0) source = producer >= 0 ? TraceSource.PRODUCER : TraceSource.UNKNOWN;
+            else if (d.extensionId() != null) source = TraceSource.EXTENSION;
+            else if (d.pending()) source = TraceSource.PENDING;
+            else if (d.shortage()) source = TraceSource.MISSING;
+            else source = TraceSource.STOCK;
+            return new PlanStep.TraceInput(stack(d.material()), d.quantity(), d.role(), producer,
+                    source, d.extensionId());
+        }).toList();
     }
 
     public static Map<IngredientKey, Long> previewShortages(

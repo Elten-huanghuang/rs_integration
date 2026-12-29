@@ -1666,7 +1666,13 @@ public final class CraftingPlanScreen extends Screen {
 
     private void captureHoveredNodeTip(@Nullable PlanTreeNode h, int mx, int my) {
         if (h == null) return;
-        if (h.prerequisiteBlocked) {
+        if (h.pendingRoot && !h.displayStack.isEmpty()) {
+            var tip = new ArrayList<>(Screen.getTooltipFromItem(minecraft, h.displayStack));
+            tip.add(Component.translatable("rsi.plan.workspace.tt_pending_root",
+                    PlanRenderEngine.formatCompact(h.amount) + (FluidTokenItem.isToken(h.displayStack) ? " mB" : ""))
+                    .withStyle(ChatFormatting.GOLD));
+            hoveredStepWarnings = tip; hoveredTooltipX = mx; hoveredTooltipY = my;
+        } else if (h.prerequisiteBlocked) {
             List<Component> tip = new ArrayList<>();
             if (!h.displayStack.isEmpty()) tip.add(h.displayStack.getHoverName().copy().withStyle(ChatFormatting.WHITE, ChatFormatting.BOLD));
             if (h.warnings.isEmpty()) tip.add(Component.translatable("rsi.plan.details.blocked_reason_generic").withStyle(ChatFormatting.RED));

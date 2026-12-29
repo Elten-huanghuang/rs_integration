@@ -28,10 +28,19 @@ public final class PlanMaterialBill {
     }
 
     public static Map<IngredientKey, Long> pendingRoots(PlanResponse plan) {
-        if (!plan.outcome().incomplete() || plan.graph() == null) return Map.of();
         Map<IngredientKey, Long> pending = new LinkedHashMap<>();
-        for (var root : plan.graph().roots()) {
-            if (root.pending()) mergeDemand(pending, root.display(), root.quantity());
+        if (plan.graph() == null) {
+            for (var step : plan.standaloneSteps()) {
+                if (step.traceInputs() == null) continue;
+                for (var input : step.traceInputs()) {
+                    if (input.source() == PlanStep.TraceSource.PENDING)
+                        mergeDemand(pending, input.material(), input.quantity());
+                }
+            }
+        } else if (plan.outcome().incomplete()) {
+            for (var root : plan.graph().roots()) {
+                if (root.pending()) mergeDemand(pending, root.display(), root.quantity());
+            }
         }
         return Collections.unmodifiableMap(pending);
     }

@@ -4,6 +4,7 @@ import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.plan.PlanGraphView;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.PlanStep;
+import com.huanghuang.rsintegration.crafting.plan.PlanStep.TraceSource;
 import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
 import com.huanghuang.rsintegration.crafting.matcher.MaterialMatcher;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
@@ -48,22 +49,35 @@ public final class PlanMaterialSummary {
                                    @Nullable PlanGraphView graph,
                                    boolean hasMissing,
                                    Map<IngredientKey, Long> resolverShortages) {
-        Map<IngredientKey, Long> traceDemand = graph == null ? traceDemand(steps) : Map.of();
-        Map<IngredientKey, PlanResponse.Availability> netMaterials = graph == null
-                ? buildTraceNetMaterials(neededCounts, itemSources, itemAvailable, stackAvailable,
-                        targetOutput, steps, traceDemand)
-                : buildGraphNetMaterials(graph, stackAvailable);
+        // 只有一部分树展开时，卡片的投入产出差额既不能证明缺料，也不能证明有余料。
+        boolean allTraced = !steps.isEmpty() && steps.stream().allMatch(step -> step.traceInputs() != null);
+        boolean partial = graph == null && allTraced && steps.stream().anyMatch(step -> step.traceInputs().stream()
+                .anyMatch(input -> input.source() == TraceSource.PENDING));
+        boolean tracedExtension = graph == null && allTraced && steps.stream().anyMatch(PlanStep::hasExtensionInputs);
+        Map<IngredientKey, PlanResponse.Availability> displayMaterials;
+        if (graph != null) {
+            displayMaterials = buildGraphNetMaterials(graph, stackAvailable);
+        } else if (partial || tracedExtension) {
+            // 完整追踪的扩展源步骤直接按实际分配汇总，避免混入旧物理估算的标签代表缺料行或中间产物残留。
+            displayMaterials = traceAllocations(steps, stackAvailable);
+        } else {
+            var gross = traceDemand(steps);
+            var net = buildTraceNetMaterials(neededCounts, itemSources, itemAvailable, stackAvailable,
+                    targetOutput, steps, gross);
+            displayMaterials = buildDisplayMaterials(net, itemSources, itemAvailable, stackAvailable, gross);
+            if (steps.stream().anyMatch(PlanStep::hasExtensionInputs))
+                displayMaterials.putAll(traceAllocations(steps, stackAvailable));
+        }
         Map<IngredientKey, Long> leftovers = new LinkedHashMap<>();
-        for (Map.Entry<Item, ? extends Number> entry : neededCounts.entrySet()) {
-            long count = entry.getValue() == null ? 0L : entry.getValue().longValue();
-            if (count >= 0L || entry.getKey() == targetOutput.getItem()) continue;
-            leftovers.put(IngredientKey.of(new ItemStack(entry.getKey())),
-                    count == Long.MIN_VALUE ? Long.MAX_VALUE : -count);
+        if (!partial) {
+            for (Map.Entry<Item, ? extends Number> entry : neededCounts.entrySet()) {
+                long count = entry.getValue() == null ? 0L : entry.getValue().longValue();
+                if (count >= 0L || entry.getKey() == targetOutput.getItem()) continue;
+                leftovers.put(IngredientKey.of(new ItemStack(entry.getKey())),
+                        count == Long.MIN_VALUE ? Long.MAX_VALUE : -count);
+            }
         }
 
-        Map<IngredientKey, PlanResponse.Availability> displayMaterials = graph == null
-                ? buildDisplayMaterials(netMaterials, itemSources, itemAvailable, stackAvailable, traceDemand)
-                : new LinkedHashMap<>(netMaterials);
         if (graph == null) {
             resolverShortages.forEach((key, shortage) -> displayMaterials.compute(key, (ignored, row) ->
                     row == null
@@ -72,7 +86,7 @@ public final class PlanMaterialSummary {
                             : new PlanResponse.Availability(Math.max(row.needed(), shortage), row.available(),
                                     Math.max(row.missingCount(), shortage))));
         }
-        boolean feasible = !hasMissing
+        boolean feasible = !partial && !hasMissing
                 && (graph == null || !graph.hasUnresolvedDemands())
                 && displayMaterials.values().stream().allMatch(material -> material.missingCount() == 0);
         return new Result(feasible, displayMaterials, leftovers);
@@ -215,6 +229,23 @@ public final class PlanMaterialSummary {
         return -1;
     }
 
+    private static Map<IngredientKey, PlanResponse.Availability> traceAllocations(
+            List<PlanStep> steps, Map<StackKey, ? extends Number> stock) {
+        var demand = new GraphMaterialDemand();
+        Map<IngredientKey, Long> extensions = new LinkedHashMap<>();
+        for (int i = 0; i < steps.size(); i++) {
+            var trace = steps.get(i).traceInputs();
+            if (trace == null) continue;
+            for (var input : trace) {
+                if (input.source() == TraceSource.PRODUCER || input.source() == TraceSource.UNKNOWN
+                        || input.source() == TraceSource.PENDING) continue;
+                demand.add(input.material(), input.quantity(), input.role(), i, input.source() == TraceSource.MISSING);
+                if (input.extensionId() != null) mergeDemand(extensions, input.material(), input.quantity());
+            }
+        }
+        return externalMaterials(demand, stock, extensions);
+    }
+
     /** 外部材料仅来自图上已分配的初始库存和未分配需求，保留图选定的精确身份。 */
     public static Map<IngredientKey, PlanResponse.Availability> buildGraphNetMaterials(
             PlanGraphView graph,
@@ -242,10 +273,15 @@ public final class PlanMaterialSummary {
             }
             demand.add(root.display(), root.unresolvedQuantity(), root.role(), -1, true);
         }
+        return externalMaterials(demand, stackAvailable, graph.extensionAmounts());
+    }
+
+    private static Map<IngredientKey, PlanResponse.Availability> externalMaterials(
+            GraphMaterialDemand demand, Map<StackKey, ? extends Number> stackAvailable,
+            Map<IngredientKey, Long> extensionAmounts) {
         demand.mergeCatalysts();
         Map<IngredientKey, Long> initial = demand.initial;
         Map<IngredientKey, Long> unresolved = demand.unresolved;
-        Map<IngredientKey, Long> extensionAmounts = graph.extensionAmounts();
 
         Map<IngredientKey, PlanResponse.Availability> result = new LinkedHashMap<>();
         initial.forEach((key, count) -> {

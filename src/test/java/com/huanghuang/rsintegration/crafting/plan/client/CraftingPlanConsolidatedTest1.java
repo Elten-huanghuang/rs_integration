@@ -15,8 +15,12 @@ import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import com.huanghuang.rsintegration.crafting.plan.MachineCandidateView;
 import com.huanghuang.rsintegration.crafting.plan.ParallelPlan;
+import com.huanghuang.rsintegration.crafting.plan.PlanGraphView;
+import com.huanghuang.rsintegration.crafting.plan.PlanOutcome;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.PlanStep;
+import com.huanghuang.rsintegration.crafting.plan.PlanStep.TraceInput;
+import com.huanghuang.rsintegration.crafting.plan.PlanStep.TraceSource;
 import com.huanghuang.rsintegration.crafting.plan.client.PlanPopovers.Kind;
 import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
 import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
@@ -280,6 +284,12 @@ class CraftingPlanConsolidatedTest1 {
     }
 
     @Nested class PlanExtensionViewStateTest extends BootstrapTest {
+        private static PlanResponse graphPlan(PlanGraphView graph, Map<IngredientKey, PlanResponse.Availability> materials) {
+            return new PlanResponse(false, "target", new ItemStack(Items.DIAMOND), List.of(), materials, List.of(),
+                    "test:route_gap", null, null, 0, 0, 0, List.of(), 1,
+                    null, null, null, 0L, false, false, false, null, Set.of(), Map.of(), null, graph);
+        }
+
         @Test void inventoryChangesKeepPlanIdButRejectOldAndOutOfOrderPublications() {
             ItemStack iron = new ItemStack(Items.IRON_INGOT); var pl = plan(List.of(initial(iron, 3)), List.of(), Map.of());
             var st = new PlanExtensionViewState(); var ctxs = new ArrayList<Context>(); var pubs = new ArrayList<Consumer<Decoration>>(); var q = new ArrayList<Runnable>();
@@ -293,6 +303,76 @@ class CraftingPlanConsolidatedTest1 {
             q.remove(2).run(); q.forEach(Runnable::run); q.clear(); assertEquals(List.of("new publication"), st.summaries());
             st.newPlan(); st.update(pl, sel, false, q::add, provs); assertNotEquals(ctxs.get(0).planId(), ctxs.get(2).planId());
             pubs.get(1).accept(new Decoration(List.of("previous plan"), Map.of())); q.remove(0).run(); assertTrue(st.summaries().isEmpty());
+        }
+
+        @Test void routeGapsUseGraphUnresolvedConsumablesAndRejectEmptyUnresolvedRoot() {
+            ItemStack iron = new ItemStack(Items.IRON_INGOT);
+            ItemStack catalyst = new ItemStack(Items.GOLD_INGOT);
+            var st = new PlanExtensionViewState();
+            var ctxs = new ArrayList<Context>();
+            Map<ResourceLocation, Provider> provs = Map.of(ResourceLocation.parse("test:display"), (c, p) -> ctxs.add(c));
+            var sel = new MaterialSourceSelection(true, false, false);
+
+            // 模拟完整计划中实时库存变动，使已分配催化剂在 materials 中出现缺口，routeGaps 仍只保留图内未分配消耗品。
+            var graph = new PlanGraphView(1, List.of(), List.of(), List.of(
+                    new PlanGraphView.RootView(iron, 3, 3, List.of(), DemandRole.CONSUMED.ordinal()),
+                    new PlanGraphView.RootView(catalyst, 1, 0,
+                            List.of(new PlanGraphView.RootEdgeView(new PlanGraphView.SourceView(true, -1, -1), catalyst, 1)),
+                            DemandRole.CATALYST.ordinal())),
+                    List.of(), List.of());
+            var materials = Map.of(
+                    IngredientKey.of(iron), new PlanResponse.Availability(3, 0, 3),
+                    IngredientKey.of(catalyst), new PlanResponse.Availability(1, 0, 1));
+            st.update(graphPlan(graph, materials), sel, false, Runnable::run, provs);
+            assertTrue(ctxs.get(0).complete());
+            assertEquals(Map.of(IntegrationResourceKey.item(iron), 3L), ctxs.get(0).routeGaps());
+
+            // 任意未分配根的展示物为空时，整体不提供路线缺口试算。
+            var emptyRootGraph = new PlanGraphView(1, List.of(), List.of(), List.of(
+                    new PlanGraphView.RootView(iron, 3, 3, List.of(), DemandRole.CONSUMED.ordinal()),
+                    new PlanGraphView.RootView(ItemStack.EMPTY, 2, 2, List.of(), DemandRole.CONSUMED.ordinal())),
+                    List.of(), List.of());
+            st.update(graphPlan(emptyRootGraph, Map.of(IngredientKey.of(iron), new PlanResponse.Availability(3, 0, 3))),
+                    sel, false, Runnable::run, provs);
+            assertTrue(ctxs.get(1).complete());
+            assertEquals(Map.of(), ctxs.get(1).routeGaps());
+        }
+
+        @Test void standaloneStepsExtractExtensionAllocationsAndMarkPendingIncomplete() {
+            ItemStack iron = new ItemStack(Items.IRON_INGOT);
+            ItemStack gold = new ItemStack(Items.GOLD_INGOT);
+            ResourceLocation extSource = ResourceLocation.parse("test:ext_source");
+            ResourceLocation stepRecipe = ResourceLocation.parse("test:craft");
+            var materials = Map.of(
+                    IngredientKey.of(iron), new PlanResponse.Availability(4, 4, 0),
+                    IngredientKey.of(gold), new PlanResponse.Availability(2, 2, 0));
+            var st = new PlanExtensionViewState();
+            var ctxs = new ArrayList<Context>();
+            Map<ResourceLocation, Provider> provs = Map.of(ResourceLocation.parse("test:display"), (c, p) -> ctxs.add(c));
+            var sel = new MaterialSourceSelection(true, false, false);
+            var expectedAllocations = List.of(new SourceAllocation(IntegrationResourceKey.item(iron), extSource, 4));
+
+            // 含 PENDING 输入时仍可提取已确认的扩展分配，但整体标记为不完整。
+            PlanStep pendingStep = new PlanStep(stepRecipe, new ItemStack(Items.DIAMOND), 1, List.of(iron, gold))
+                    .withTraceInputs(List.of(
+                            new TraceInput(iron, 4, DemandRole.CONSUMED, -1, TraceSource.EXTENSION, extSource),
+                            new TraceInput(gold, 2, DemandRole.CONSUMED, -1, TraceSource.PENDING, null)));
+            var pendingPlan = new PlanResponse(true, "target", new ItemStack(Items.DIAMOND), List.of(pendingStep),
+                    materials, List.of(), "test:standalone", List.of(), 1, PlanOutcome.READY, List.of());
+            st.update(pendingPlan, sel, false, Runnable::run, provs);
+            assertFalse(ctxs.get(0).complete());
+            assertEquals(expectedAllocations, ctxs.get(0).sourceAllocations());
+
+            // 所有步骤输入来源均已确认且 outcome 完整时，标记为完整并提取扩展分配。
+            PlanStep resolvedStep = new PlanStep(stepRecipe, new ItemStack(Items.DIAMOND), 1, List.of(iron, gold))
+                    .withTraceInputs(List.of(
+                            new TraceInput(iron, 4, DemandRole.CONSUMED, -1, TraceSource.EXTENSION, extSource),
+                            new TraceInput(gold, 2, DemandRole.CONSUMED, -1, TraceSource.STOCK, null)));
+            var resolvedPlan = new PlanResponse(true, "target", new ItemStack(Items.DIAMOND), List.of(resolvedStep),
+                    materials, List.of(), "test:standalone", List.of(), 1, PlanOutcome.READY, List.of());
+            st.update(resolvedPlan, sel, false, Runnable::run, provs);
+            assertTrue(ctxs.get(1).complete());
+            assertEquals(expectedAllocations, ctxs.get(1).sourceAllocations());
         }
     }
 }

@@ -35,11 +35,22 @@ public record PlanStep(
         @Nullable ParallelPlan parallelPlan,
         @Nullable List<TraceInput> traceInputs
 ) {
-    /** 生产者是本响应中先前步骤的序号；-1 表示来源未知，不代表已从库存分配。 */
-    public record TraceInput(ItemStack material, long quantity, DemandRole role, int producer) {
+    /** 无图预览也要区分实物、报价、明确缺料和未完成的诊断。 */
+    public enum TraceSource { UNKNOWN, PRODUCER, STOCK, EXTENSION, MISSING, PENDING }
+
+    public record TraceInput(ItemStack material, long quantity, DemandRole role, int producer,
+                             TraceSource source, @Nullable ResourceLocation extensionId) {
+        public TraceInput(ItemStack material, long quantity, DemandRole role, int producer) {
+            this(material, quantity, role, producer,
+                    producer < 0 ? TraceSource.UNKNOWN : TraceSource.PRODUCER, null);
+        }
+
         public TraceInput {
             material = material.copyWithCount(1);
-            if (quantity <= 0 || producer < -1) throw new IllegalArgumentException("无效的预览需求");
+            if (quantity <= 0 || producer < -1 || source == null
+                    || (producer >= 0) != (source == TraceSource.PRODUCER)
+                    || (extensionId != null) != (source == TraceSource.EXTENSION))
+                throw new IllegalArgumentException("无效的预览需求");
         }
     }
 
@@ -55,6 +66,10 @@ public record PlanStep(
     public PlanStep withTraceInputs(List<TraceInput> trace) {
         return new PlanStep(recipeId, output, batches, inputs, alternatives, modType, depth, hasOrSiblings,
                 recipeWidth, recipeHeight, alternativeModTypes, inputRoles, inferMode, parallelPlan, trace);
+    }
+
+    public boolean hasExtensionInputs() {
+        return traceInputs != null && traceInputs.stream().anyMatch(input -> input.extensionId() != null);
     }
 
     public PlanStep {

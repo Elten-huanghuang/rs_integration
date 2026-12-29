@@ -245,7 +245,8 @@ public record PlanResponseDraft(
                 step.recipeWidth(), step.recipeHeight(), step.alternativeModTypes(),
                 step.inputRoles(), step.inferMode(), step.parallelPlan(), step.traceInputs() == null ? null :
                         step.traceInputs().stream().map(input -> new PlanStep.TraceInput(
-                                input.material(), input.quantity(), input.role(), input.producer())).toList());
+                                input.material(), input.quantity(), input.role(), input.producer(),
+                                input.source(), input.extensionId())).toList());
     }
 
     private static PlanGraphView copyGraph(PlanGraphView source) {

@@ -1,8 +1,12 @@
 package com.huanghuang.rsintegration.crafting.plan.client;
 
+import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
+import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import com.huanghuang.rsintegration.crafting.plan.PlanExtensionState;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
+import com.huanghuang.rsintegration.crafting.plan.PlanStep;
+import com.huanghuang.rsintegration.crafting.plan.PlanStep.TraceSource;
 import com.huanghuang.rsintegration.api.RSIPlanExtensions.SourceAllocation;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 import com.huanghuang.rsintegration.core.RsiCore;
@@ -19,6 +23,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -71,24 +76,48 @@ public final class PlanExtensionViewState {
         if (selection.inventory()) sources.add(Source.INVENTORY);
         if (selection.storageNetwork()) sources.add(Source.STORAGE_NETWORK);
         if (selection.backpacks()) sources.add(Source.BACKPACKS);
-        List<Material> materials = plan.graph() == null ? List.of() : plan.materials().entrySet().stream()
+        record AllocationKey(IntegrationResourceKey key, ResourceLocation source) {}
+        var bySource = new LinkedHashMap<AllocationKey, Long>();
+        var external = new HashSet<IngredientKey>();
+        boolean traced = plan.graph() == null && plan.standaloneSteps().stream().anyMatch(PlanStep::hasExtensionInputs);
+        boolean complete = (plan.graph() != null || traced) && !plan.outcome().incomplete();
+        if (plan.graph() != null) {
+            plan.graph().visitExtensionAllocations((source, stack, count) ->
+                    bySource.merge(new AllocationKey(key(stack), source), count, SaturatingLongMath::add));
+        } else if (traced) {
+            // 独立步骤按卡片访问一次，不能沿树上的重复引用累计，也不能从展示库存猜测来源。
+            for (var step : plan.standaloneSteps()) {
+                if (step.traceInputs() == null) {
+                    complete = false;
+                    continue;
+                }
+                for (var input : step.traceInputs()) {
+                    if (input.source() == TraceSource.UNKNOWN || input.source() == TraceSource.PENDING) {
+                        complete = false;
+                        continue;
+                    }
+                    if (input.source() == TraceSource.PRODUCER) continue;
+                    external.add(IngredientKey.of(input.material()));
+                    if (input.extensionId() != null) {
+                        bySource.merge(new AllocationKey(key(input.material()), input.extensionId()),
+                                input.quantity(), SaturatingLongMath::add);
+                    }
+                }
+            }
+        }
+        List<Material> materials = plan.graph() == null && !traced ? List.of() : plan.materials().entrySet().stream()
+                .filter(entry -> !traced || external.contains(entry.getKey()))
                 .filter(entry -> !entry.getKey().stack(1).isEmpty())
                 .map(entry -> new Material(key(entry.getKey().stack(1)), entry.getValue().needed(),
                         entry.getValue().available(), entry.getValue().missingCount()))
                 .toList();
-        record AllocationKey(IntegrationResourceKey key, ResourceLocation source) {}
-        var bySource = new LinkedHashMap<AllocationKey, Long>();
-        if (plan.graph() != null) {
-            plan.graph().visitExtensionAllocations((source, stack, count) ->
-                    bySource.merge(new AllocationKey(key(stack), source), count, SaturatingLongMath::add));
-        }
         List<SourceAllocation> allocations = bySource.entrySet().stream()
                 .map(entry -> new SourceAllocation(entry.getKey().key(), entry.getKey().source(), entry.getValue()))
                 .toList();
         Context context = new Context(planId, revision, recipe, plan.repeatCount(),
                 Optional.ofNullable(plan.storageReference())
                         .map(reference -> new Network(reference.backendId().value(), reference.networkId())),
-                sources, materials, plan.graph() != null && !plan.outcome().incomplete(), allocations);
+                sources, materials, complete, allocations, routeGaps(plan));
         registered.forEach((id, provider) -> {
             responses.put(id, new Response(0, null));
             AtomicLong sequence = new AtomicLong();
@@ -109,6 +138,35 @@ public final class PlanExtensionViewState {
                 RsiCore.LOGGER.warn("[RSI-Plan] Extension {} failed", id, exception);
             }
         });
+    }
+
+    /** 仅收集图中未分配的消耗品需求；存在待展开根、空展示物或非消耗品时不提供整条路线试算。 */
+    private static Map<IntegrationResourceKey, Long> routeGaps(PlanResponse plan) {
+        var graph = plan.graph();
+        if (graph == null || !graph.hasUnresolvedDemands()) return Map.of();
+        for (var root : graph.roots()) {
+            if (root.pending() || root.unresolvedQuantity() > 0
+                    && (root.role() != DemandRole.CONSUMED || root.display().isEmpty())) return Map.of();
+        }
+        if (!graph.unresolved().isEmpty()) {
+            record Port(int node, int input) {}
+            var unresolved = new HashSet<Port>();
+            for (var input : graph.unresolved()) {
+                if (input.display().isEmpty()) return Map.of();
+                unresolved.add(new Port(input.consumerNodeId(), input.consumerPortIndex()));
+            }
+            for (var node : graph.nodes()) {
+                for (var port : node.inputs()) {
+                    if (port.role() == DemandRole.CONSUMED) unresolved.remove(new Port(node.nodeId(), port.portIndex()));
+                }
+            }
+            if (!unresolved.isEmpty()) return Map.of();
+        }
+        Map<IntegrationResourceKey, Long> gaps = new LinkedHashMap<>();
+        graph.visitUnresolvedDemand((stack, count) -> {
+            if (!stack.isEmpty() && count > 0) gaps.merge(key(stack), count, SaturatingLongMath::add);
+        });
+        return gaps;
     }
 
     List<String> summaries() {

@@ -172,6 +172,8 @@ public final class PlanGraphProjection {
                 var item = PurePlanGraphAdapter.displayStack(input.material());
                 int port = inputs.size();
                 inputs.add(new InputView(port, item, input.quantity(), input.role().ordinal()));
+                // 未展开的待定需求不能落入初始库存分配，遇到时直接放弃草图投影。
+                if (input.pending()) return null;
                 if (input.shortage()) unresolved.add(new UnresolvedView(i, port, item, input.quantity()));
                 else {
                     var source = draftSource(input, ports);
@@ -208,6 +210,7 @@ public final class PlanGraphProjection {
                 var part = trace.roots().get(cursor++);
                 if (part.quantity() > remaining || part.role() != root.role()) return null;
                 remaining -= part.quantity();
+                if (part.pending()) return null;
                 if (part.shortage()) missing += part.quantity();
                 else {
                     var source = draftSource(part, ports);

@@ -292,4 +292,70 @@ class PlanMaterialBillTest extends BootstrapTest {
         var r = PlanMaterialSummary.summarize(mapOf(Items.DIAMOND, -1, Items.GOLD_INGOT, -3), Map.of(), Map.of(), Map.of(), st(Items.DIAMOND), List.of(), 1, null, false);
         assertEquals(Map.of(ik(Items.GOLD_INGOT), 3L), r.leftovers());
     }
+
+    @Test void unknownTraceSourceIsNotTreatedAsPendingRootOrPartial() {
+        var tgt = st(Items.DIAMOND);
+        var unknown = new PlanStep.TraceInput(st(Items.IRON_INGOT), 2, DemandRole.CONSUMED, -1);
+        assertEquals(PlanStep.TraceSource.UNKNOWN, unknown.source());
+        var step = new PlanStep(TARGET, tgt, 1, List.of(new ItemStack(Items.IRON_INGOT, 2)))
+                .withTraceInputs(List.of(unknown));
+        var summary = PlanMaterialSummary.summarize(mapOf(Items.IRON_INGOT, 2, Items.GOLD_INGOT, -1),
+                Map.of(Items.IRON_INGOT, Ingredient.of(Items.IRON_INGOT)),
+                Map.of(Items.IRON_INGOT, 2L), Map.of(sk(st(Items.IRON_INGOT)), 2L),
+                tgt, List.of(step), 1, null, false);
+        assertTrue(summary.feasible());
+        assertEquals(Map.of(ik(Items.GOLD_INGOT), 1L), summary.leftovers());
+        var plan = new PlanResponse(summary.feasible(), "", tgt, List.of(step), summary.materials(), List.of(), TARGET.toString());
+        assertTrue(PlanMaterialBill.pendingRoots(plan).isEmpty());
+        var tree = PlanTreeModel.from(plan);
+        assertEquals(1, tree.root.children.size());
+        assertFalse(tree.root.children.get(0).pendingRoot);
+        assertFalse(tree.root.viewTruncated);
+    }
+
+    @Test void pendingTraceSourceMarksPendingRootAndPartialSummary() {
+        var tgt = st(Items.DIAMOND);
+        var stock = new PlanStep.TraceInput(st(Items.IRON_INGOT), 2, DemandRole.CONSUMED, -1, PlanStep.TraceSource.STOCK, null);
+        var pending = new PlanStep.TraceInput(st(Items.GOLD_INGOT), 3, DemandRole.CONSUMED, -1, PlanStep.TraceSource.PENDING, null);
+        var step = new PlanStep(TARGET, tgt, 1, List.of(new ItemStack(Items.IRON_INGOT, 2), new ItemStack(Items.GOLD_INGOT, 3)))
+                .withTraceInputs(List.of(stock, pending));
+        var summary = PlanMaterialSummary.summarize(mapOf(Items.IRON_INGOT, 2, Items.EMERALD, -1),
+                Map.of(Items.IRON_INGOT, Ingredient.of(Items.IRON_INGOT)),
+                Map.of(Items.IRON_INGOT, 2L), Map.of(sk(st(Items.IRON_INGOT)), 2L),
+                tgt, List.of(step), 1, null, false);
+        assertFalse(summary.feasible());
+        assertTrue(summary.leftovers().isEmpty());
+        assertEquals(Map.of(ik(Items.IRON_INGOT), new PlanResponse.Availability(2, 2, 0)), summary.materials());
+        var plan = new PlanResponse(summary.feasible(), "", tgt, List.of(step), summary.materials(), List.of(), TARGET.toString());
+        assertEquals(Map.of(ik(Items.GOLD_INGOT), 3L), PlanMaterialBill.pendingRoots(plan));
+        var tree = PlanTreeModel.from(plan);
+        assertEquals(2, tree.root.children.size());
+        assertFalse(tree.root.children.get(0).pendingRoot);
+        assertTrue(tree.root.children.get(1).pendingRoot);
+        assertTrue(tree.root.viewTruncated);
+    }
+
+    @Test void fullyTracedExtensionStepsAggregateAllocatedExternalsWithoutGhostShortages() {
+        var tgt = st(Items.DIAMOND);
+        var prod = new PlanStep(id("make_iron"), st(Items.IRON_INGOT), 2, List.of(st(Items.OAK_LOG)))
+                .withTraceInputs(List.of(new PlanStep.TraceInput(st(Items.BIRCH_LOG), 2, DemandRole.CONSUMED, -1,
+                        PlanStep.TraceSource.EXTENSION, id("ext_source"))));
+        var term = new PlanStep(TARGET, tgt, 1, List.of(new ItemStack(Items.IRON_INGOT, 2), st(Items.COAL)))
+                .withTraceInputs(List.of(
+                        new PlanStep.TraceInput(st(Items.IRON_INGOT), 2, DemandRole.CONSUMED, 0),
+                        new PlanStep.TraceInput(st(Items.COAL), 1, DemandRole.CONSUMED, -1, PlanStep.TraceSource.STOCK, null)));
+        // 模拟旧物理估算遗留的标签代表物品和中间产物需求，完整追踪的扩展源步骤不应混入这些幽灵缺料行。
+        var summary = PlanMaterialSummary.summarize(
+                Map.of(Items.OAK_LOG, 2L, Items.IRON_INGOT, 1L, Items.COAL, 1L),
+                Map.of(Items.OAK_LOG, Ingredient.of(Items.OAK_LOG, Items.BIRCH_LOG),
+                        Items.IRON_INGOT, Ingredient.of(Items.IRON_INGOT),
+                        Items.COAL, Ingredient.of(Items.COAL)),
+                Map.of(Items.COAL, 1L), Map.of(sk(st(Items.COAL)), 1L),
+                tgt, List.of(prod, term), 1, null, false);
+        assertTrue(summary.feasible());
+        assertEquals(Map.of(ik(Items.BIRCH_LOG), new PlanResponse.Availability(2, 2, 0),
+                ik(Items.COAL), new PlanResponse.Availability(1, 1, 0)), summary.materials());
+        assertFalse(summary.materials().containsKey(ik(Items.OAK_LOG)));
+        assertFalse(summary.materials().containsKey(ik(Items.IRON_INGOT)));
+    }
 }
