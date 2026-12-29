@@ -329,7 +329,8 @@ public final class RSIntegrationMixinPlugin implements IMixinConfigPlugin {
                     && hasField(t, "recipeTransferManager", "Lmezz/jei/api/recipe/transfer/IRecipeTransferManager;")
                     && hasField(t, "state", "Lmezz/jei/gui/recipes/lookups/ILookupState;")
                     && hasMethods(t, "setState:(Lmezz/jei/gui/recipes/lookups/ILookupState;Z)Z", "showCategories:(Ljava/util/List;)Z", "tick")),
-            ends("jei.IngredientFilterMixin", (t, m) -> hasField(t, "ingredientListCached") && hasMethod(t, "notifyListenersOfChange")),
+            ends("jei.IngredientFilterMixin", (t, m) -> hasMethods(t, "invalidateCache:()V",
+                    "notifyListenersOfChange:()V", "getElements:()Ljava/util/List;")),
             contains("jei.GuiTextFieldFilterAccessor", (t, m) -> isClassPresent("mezz.jei.gui.input.GuiTextFieldFilter") && hasField(t, "area")),
             contains("jei.IngredientListOverlayTetraSortMixin", (t, m) -> hasLegacyJeiInputApi()
                     && hasField(t, "searchField", "Lmezz/jei/gui/input/GuiTextFieldFilter;")

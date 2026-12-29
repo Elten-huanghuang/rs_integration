@@ -47,7 +47,7 @@ public abstract class IngredientFilterMixin implements JeiIngredientFilterRefres
         rsi$notifyListenersOfChange();
     }
 
-    @Inject(method = "getElements", at = @At("RETURN"), cancellable = true)
+    @Inject(method = "getElements()Ljava/util/List;", at = @At("RETURN"), cancellable = true)
     private void rsi$filterTetraItems(CallbackInfoReturnable<List<IElement<?>>> cir) {
         if (!TetraWorkbenchMaterialState.isActive()) {
             rsi$tetraSource = null;

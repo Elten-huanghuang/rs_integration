@@ -83,6 +83,27 @@ class RSIntegrationMixinPluginTest {
     }
 
     @Test
+    void mergedJeiFilterRequiresAllThreeHookSignatures() {
+        var plugin = new RSIntegrationMixinPlugin();
+        String mixin = "com.huanghuang.rsintegration.mixin.jei.IngredientFilterMixin";
+        assertFalse(plugin.shouldApplyMixin(IncompatibleFilter.class.getName(), mixin));
+        assertTrue(plugin.shouldApplyMixin(CompatibleFilter.class.getName(), mixin));
+    }
+
+    // 本地契约探针，不依赖特定 JEI 发行包的缓存字段名。
+    private static class CompatibleFilter {
+        public void invalidateCache() {}
+        private void notifyListenersOfChange() {}
+        public List<?> getElements() { return List.of(); }
+    }
+
+    private static class IncompatibleFilter {
+        private List<?> ingredientListCached;
+        private void notifyListenersOfChange() {}
+        public List<?> getElements(int page) { return List.of(); }
+    }
+
+    @Test
     void fluidLookupRefreshMatchesJeiRecipeLogic() {
         var plugin = new RSIntegrationMixinPlugin();
         var mixin = "com.huanghuang.rsintegration.mixin.jei.FluidContainerRecipeGuiLogicMixin";
