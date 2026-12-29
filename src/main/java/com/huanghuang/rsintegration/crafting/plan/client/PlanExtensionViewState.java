@@ -92,7 +92,7 @@ public final class PlanExtensionViewState {
                     continue;
                 }
                 for (var input : step.traceInputs()) {
-                    if (input.source() == TraceSource.UNKNOWN) {
+                    if (input.source() == TraceSource.UNKNOWN || input.source() == TraceSource.PENDING) {
                         complete = false;
                         continue;
                     }
@@ -117,7 +117,7 @@ public final class PlanExtensionViewState {
         Context context = new Context(planId, revision, recipe, plan.repeatCount(),
                 Optional.ofNullable(plan.storageReference())
                         .map(reference -> new Network(reference.backendId().value(), reference.networkId())),
-                sources, materials, complete, allocations, routeGaps(plan, materials, complete));
+                sources, materials, complete, allocations, routeGaps(plan));
         registered.forEach((id, provider) -> {
             responses.put(id, new Response(0, null));
             AtomicLong sequence = new AtomicLong();
@@ -140,13 +140,13 @@ public final class PlanExtensionViewState {
         });
     }
 
-    /** 草稿的展示缺口与实际分配分开传递。存在待展开的根或非消耗品时，不提供整条路线的试算。 */
-    private static Map<IntegrationResourceKey, Long> routeGaps(PlanResponse plan, List<Material> materials,
-                                                               boolean complete) {
+    /** 仅收集图中未分配的消耗品需求；存在待展开根、空展示物或非消耗品时不提供整条路线试算。 */
+    private static Map<IntegrationResourceKey, Long> routeGaps(PlanResponse plan) {
         var graph = plan.graph();
         if (graph == null || !graph.hasUnresolvedDemands()) return Map.of();
         for (var root : graph.roots()) {
-            if (root.pending() || root.unresolvedQuantity() > 0 && root.role() != DemandRole.CONSUMED) return Map.of();
+            if (root.pending() || root.unresolvedQuantity() > 0
+                    && (root.role() != DemandRole.CONSUMED || root.display().isEmpty())) return Map.of();
         }
         if (!graph.unresolved().isEmpty()) {
             record Port(int node, int input) {}
@@ -163,15 +163,9 @@ public final class PlanExtensionViewState {
             if (!unresolved.isEmpty()) return Map.of();
         }
         Map<IntegrationResourceKey, Long> gaps = new LinkedHashMap<>();
-        if (complete) {
-            for (var material : materials) {
-                if (material.missing() > 0) gaps.merge(material.key(), material.missing(), SaturatingLongMath::add);
-            }
-        } else {
-            graph.visitUnresolvedDemand((stack, count) -> {
-                if (!stack.isEmpty() && count > 0) gaps.merge(key(stack), count, SaturatingLongMath::add);
-            });
-        }
+        graph.visitUnresolvedDemand((stack, count) -> {
+            if (!stack.isEmpty() && count > 0) gaps.merge(key(stack), count, SaturatingLongMath::add);
+        });
         return gaps;
     }
 

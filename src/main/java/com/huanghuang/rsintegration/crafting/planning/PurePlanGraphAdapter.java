@@ -195,7 +195,7 @@ public final class PurePlanGraphAdapter {
             TraceSource source;
             if (d.producer() >= 0) source = producer >= 0 ? TraceSource.PRODUCER : TraceSource.UNKNOWN;
             else if (d.extensionId() != null) source = TraceSource.EXTENSION;
-            else if (d.pending()) source = TraceSource.UNKNOWN;
+            else if (d.pending()) source = TraceSource.PENDING;
             else if (d.shortage()) source = TraceSource.MISSING;
             else source = TraceSource.STOCK;
             return new PlanStep.TraceInput(stack(d.material()), d.quantity(), d.role(), producer,

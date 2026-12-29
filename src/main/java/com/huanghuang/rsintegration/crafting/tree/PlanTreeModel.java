@@ -722,7 +722,7 @@ public final class PlanTreeModel {
         if (step.traceInputs() != null) {
             for (var input : step.traceInputs()) {
                 quantities.merge(new TraceKey(IngredientKey.of(input.material()), input.role(), input.producer(),
-                                input.source() == PlanStep.TraceSource.UNKNOWN),
+                                input.source() == PlanStep.TraceSource.PENDING),
                         input.quantity(), SaturatingLongMath::add);
             }
         } else {

@@ -360,7 +360,9 @@ public final class PureRecipePlanner {
                     PartialTrace partial = partialBuilder.snapshot();
                     if (partial.trace().hasExtensionAllocations()
                             || limit instanceof DiagnosticLimitException && !partial.missing().isEmpty()) {
-                        if (!partial.missing().isEmpty()) missing = previewMissing(partial.missing(), provenMissing);
+                        if (!partial.missing().isEmpty() || provenMissing != null) {
+                            missing = previewMissing(partial.missing(), provenMissing);
+                        }
                         resultSteps = partial.steps();
                         previewTrace = partial.trace();
                     }
@@ -1168,7 +1170,12 @@ public final class PureRecipePlanner {
             } catch (SearchLimitException exhausted) {
                 return null;
             } finally {
-                expandedStates += Math.min(allowance, trial.expandedStates);
+                int spent = Math.min(allowance, trial.expandedStates);
+                expandedStates += spent;
+                // 全局探测计入总状态上限，但需平移当前嵌套首选分支的局部预算终点，避免恢复后立即误截断。
+                for (SearchFrame frame = preferredBranch; frame != null; frame = frame.enclosingPreferredBranch) {
+                    frame.preferredWorkEnd += spent;
+                }
                 backtracks += trial.backtracks;
             }
         }

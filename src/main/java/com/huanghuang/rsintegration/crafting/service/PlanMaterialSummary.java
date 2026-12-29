@@ -50,13 +50,15 @@ public final class PlanMaterialSummary {
                                    boolean hasMissing,
                                    Map<IngredientKey, Long> resolverShortages) {
         // 只有一部分树展开时，卡片的投入产出差额既不能证明缺料，也不能证明有余料。
-        boolean partial = graph == null && steps.stream().allMatch(step -> step.traceInputs() != null)
-                && steps.stream().anyMatch(step -> step.traceInputs().stream()
-                        .anyMatch(input -> input.source() == TraceSource.UNKNOWN));
+        boolean allTraced = !steps.isEmpty() && steps.stream().allMatch(step -> step.traceInputs() != null);
+        boolean partial = graph == null && allTraced && steps.stream().anyMatch(step -> step.traceInputs().stream()
+                .anyMatch(input -> input.source() == TraceSource.PENDING));
+        boolean tracedExtension = graph == null && allTraced && steps.stream().anyMatch(PlanStep::hasExtensionInputs);
         Map<IngredientKey, PlanResponse.Availability> displayMaterials;
         if (graph != null) {
             displayMaterials = buildGraphNetMaterials(graph, stackAvailable);
-        } else if (partial) {
+        } else if (partial || tracedExtension) {
+            // 完整追踪的扩展源步骤直接按实际分配汇总，避免混入旧物理估算的标签代表缺料行或中间产物残留。
             displayMaterials = traceAllocations(steps, stackAvailable);
         } else {
             var gross = traceDemand(steps);
@@ -235,7 +237,8 @@ public final class PlanMaterialSummary {
             var trace = steps.get(i).traceInputs();
             if (trace == null) continue;
             for (var input : trace) {
-                if (input.source() == TraceSource.PRODUCER || input.source() == TraceSource.UNKNOWN) continue;
+                if (input.source() == TraceSource.PRODUCER || input.source() == TraceSource.UNKNOWN
+                        || input.source() == TraceSource.PENDING) continue;
                 demand.add(input.material(), input.quantity(), input.role(), i, input.source() == TraceSource.MISSING);
                 if (input.extensionId() != null) mergeDemand(extensions, input.material(), input.quantity());
             }

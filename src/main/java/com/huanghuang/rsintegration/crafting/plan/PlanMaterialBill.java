@@ -33,7 +33,7 @@ public final class PlanMaterialBill {
             for (var step : plan.standaloneSteps()) {
                 if (step.traceInputs() == null) continue;
                 for (var input : step.traceInputs()) {
-                    if (input.source() == PlanStep.TraceSource.UNKNOWN)
+                    if (input.source() == PlanStep.TraceSource.PENDING)
                         mergeDemand(pending, input.material(), input.quantity());
                 }
             }

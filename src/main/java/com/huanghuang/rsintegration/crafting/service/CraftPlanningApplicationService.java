@@ -2145,8 +2145,12 @@ public final class CraftPlanningApplicationService {
         }
         boolean noReadyMachine = prerequisiteResult.noReadyMachine();
 
+        // 纯规划器已严格证明缺料，但在带扩展源且缺料诊断中断时，缺料列表与材料表可能暂时没有缺口条目。
+        boolean provenPureShortage = usedPurePlan && !timedOutMissingRoute && !precomputedPlan.feasible()
+                && precomputedPlan.failureReason() == PureRecipePlanner.FailureReason.MISSING_INPUTS;
         boolean materialShortage = coolerFuelShortage || !dedupedMissing.isEmpty()
-                || materials.values().stream().anyMatch(a -> a.missingCount() > 0);
+                || materials.values().stream().anyMatch(a -> a.missingCount() > 0)
+                || provenPureShortage;
         List<IntegrationDiagnostic> diagnostics = new ArrayList<>();
         boolean cyclicPureFailure =
                 CraftPlanDecisionRules.hasCyclicPureFailure(responsePurePlan);

@@ -747,6 +747,81 @@ class RoutedPlanningTest extends BootstrapTest {
         assertTrue(result.missing().contains(ing(1, unavailable)));
     }
 
+    @Test void sharedIntermediateMissingBranchesMergeIntoSingleProducerStep() {
+        var raw = mcMat("coal");
+        var mid = mcMat("charcoal");
+        var left = mcMat("redstone");
+        var right = mcMat("glowstone_dust");
+        var midRecipe = node(id("shared_mid"), mid, ing(2, raw));
+        var leftRecipe = node(id("shared_left"), left, ing(1, mid));
+        var rightRecipe = node(id("shared_right"), right, ing(1, mid));
+        var graph = new ImmutableRecipeGraph(Map.of(
+                mid, List.of(midRecipe),
+                left, List.of(leftRecipe),
+                right, List.of(rightRecipe)));
+
+        var result = PureRecipePlanner.resolve(graph, Map.of(),
+                List.of(ing(1, left), ing(1, right)), 20);
+
+        assertEquals(PureRecipePlanner.Status.UNRESOLVABLE, result.status());
+        assertNotNull(result.previewTrace());
+        var midSteps = result.steps().stream()
+                .filter(step -> step.recipeId().equals(midRecipe.recipeId()))
+                .toList();
+        assertEquals(1, midSteps.size(), "相同中间缺料分支应合并为单个生产步骤");
+        assertEquals(2L, midSteps.get(0).batches());
+        assertEquals(List.of(ing(4, raw)), result.missing());
+    }
+
+    @Test void fromPureDraftRejectsPreviewTraceContainingPendingDemands() {
+        var coal = mcMat("coal");
+        var charcoal = mcMat("charcoal");
+        var stepRecipe = node(id("pending_step"), charcoal, ing(1, coal));
+        var graph = new ImmutableRecipeGraph(Map.of(charcoal, List.of(stepRecipe)));
+        var pendingInput = new PureRecipePlanner.PreviewDemand(coal, 1L, DemandRole.CONSUMED, -1, false, null, true);
+        var rootDemand = new PureRecipePlanner.PreviewDemand(charcoal, 1L, DemandRole.CONSUMED, 0);
+        var trace = new PureRecipePlanner.PreviewTrace(
+                List.of(List.of(pendingInput)), List.of(rootDemand), List.of(ing(1, charcoal)));
+        var result = new PureRecipePlanner.Result(
+                PureRecipePlanner.Feasibility.INFEASIBLE,
+                List.of(new PureRecipePlanner.PlannedStep(stepRecipe.recipeId(), 1L, charcoal)),
+                List.of(), Map.of(), List.of(), PureRecipePlanner.Status.UNRESOLVABLE,
+                1, 0, 0, PureRecipePlanner.FailureReason.MISSING_INPUTS, null, trace, null, null);
+
+        assertNull(PlanGraphProjection.fromPureDraft(result, graph),
+                "含未展开 pending 输入的轨迹不能被投影为已分配的初始库存边");
+    }
+
+    @Test void quotedReverseConversionRoutesStillSolveWithoutHittingSearchLimit() {
+        var coal = mcMat("coal");
+        var charcoal = mcMat("charcoal");
+        var redstone = mcMat("redstone");
+        var glowstone = mcMat("glowstone_dust");
+        var stone = new IngredientRef(List.of(mcMat("stick")), 1, NbtMatchMode.EXACT, DemandRole.CATALYST);
+        var coalToAlch = node(id("rev_coal_to_alch"), charcoal, ing(2, coal), stone);
+        var alchToCoal = new RecipeNode(id("rev_alch_to_coal"), coal, 2, List.of(ing(1, charcoal), stone));
+        var alchToMobius = node(id("rev_alch_to_mobius"), redstone, ing(2, charcoal), stone);
+        var mobiusToAlch = new RecipeNode(id("rev_mobius_to_alch"), charcoal, 2, List.of(ing(1, redstone), stone));
+        var mobiusToAet = node(id("rev_mobius_to_aet"), glowstone, ing(2, redstone), stone);
+        var aetToMobius = new RecipeNode(id("rev_aet_to_mobius"), redstone, 2, List.of(ing(1, glowstone), stone));
+        var target = node(TARGET, RESULT, ing(1, glowstone), stone);
+        var graph = new ImmutableRecipeGraph(Map.of(
+                RESULT, List.of(target),
+                coal, List.of(alchToCoal),
+                charcoal, List.of(mobiusToAlch, coalToAlch),
+                redstone, List.of(aetToMobius, alchToMobius),
+                glowstone, List.of(mobiusToAet)));
+        var quote = DeepPlanningFixture.sharedOffers(id("emc_source"), 10, 1, Items.COAL);
+
+        var result = PureRecipePlanner.resolveWithSourceStock(graph, Map.of(mcMat("stick"), 1L),
+                target.inputs(), 32, 500, 100, Long.MAX_VALUE, Set.of(RESULT), Map.of(),
+                PlanningPreferences.empty(), true, quote);
+
+        assertEquals(PureRecipePlanner.Status.SUCCESS, result.status());
+        assertTrue(result.feasible());
+        assertEquals(8L, sharesOf(result).stream().mapToLong(Share::count).sum());
+    }
+
     private static PlanningSnapshot mixedProducerSnapshot(boolean stocked) {
         var g = new ImmutableRecipeGraph(Map.of(RESULT, List.of(node(TARGET, RESULT, ing(1, mcMat("echo_shard")), ing(2, IRON))),
                 IRON, List.of(node(id("smelting"), IRON, ing(1, mcMat("iron_ore"))))));

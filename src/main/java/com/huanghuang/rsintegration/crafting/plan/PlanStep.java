@@ -36,7 +36,7 @@ public record PlanStep(
         @Nullable List<TraceInput> traceInputs
 ) {
     /** 无图预览也要区分实物、报价、明确缺料和未完成的诊断。 */
-    public enum TraceSource { UNKNOWN, PRODUCER, STOCK, EXTENSION, MISSING }
+    public enum TraceSource { UNKNOWN, PRODUCER, STOCK, EXTENSION, MISSING, PENDING }
 
     public record TraceInput(ItemStack material, long quantity, DemandRole role, int producer,
                              TraceSource source, @Nullable ResourceLocation extensionId) {
