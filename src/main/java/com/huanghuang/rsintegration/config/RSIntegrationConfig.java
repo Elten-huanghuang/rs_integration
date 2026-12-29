@@ -205,6 +205,7 @@ public final class RSIntegrationConfig {
     public static ForgeConfigSpec.BooleanValue ENABLE_TOUHOU_LITTLE_MAID;
     public static ForgeConfigSpec.BooleanValue ENABLE_EMBERS_ALCHEMY;
     public static ForgeConfigSpec.BooleanValue ENABLE_EMBERS_MACHINES;
+    public static ForgeConfigSpec.BooleanValue ENABLE_CREATE;
     public static ForgeConfigSpec.BooleanValue ENABLE_AETHERWORKS;
     public static ForgeConfigSpec.BooleanValue ENABLE_AETHER;
     public static ForgeConfigSpec.BooleanValue ENABLE_DEEP_AETHER;
@@ -758,6 +759,10 @@ public final class RSIntegrationConfig {
                 .comment("启用余烬机器兼容",
                         "支持熔炼炉、混合离心器、压印锤和微型锅炉的远程合成；流体材料与产物需要 RS 流体存储。")
                 .define("enableEmbersMachines", true);
+        ENABLE_CREATE = c
+                .comment("启用机械动力兼容",
+                        "支持机械动力动力加工、工作盆、流体注排、机械手装配、动力合成与序列装配机器的远程绑定与递归合成；不包含鼓风机加工。")
+                .define("enableCreate", true);
         ENABLE_EMBERS_ALCHEMY_REVEAL = c
                 .comment("余烬炼金：透视配方",
                         "在计划中显示尚未破解的基座布局，不影响合成使用的模式。保留旧配置键。")

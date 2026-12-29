@@ -6,15 +6,42 @@ import net.minecraftforge.fml.util.ObfuscationReflectionHelper;
 
 import javax.annotation.Nullable;
 import java.lang.reflect.Method;
+import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Function;
 
 /** Resolves the ID method used by vanilla and third-party recipe objects. */
 public final class StandardRecipeIdResolver {
+    private static final List<Function<Object, ResourceLocation>> OVERRIDES = new CopyOnWriteArrayList<>();
 
     private StandardRecipeIdResolver() {}
+
+    /** Registers a client/viewer-side override before falling back to native {@code Recipe#getId()}. */
+    public static void registerOverride(Function<Object, ResourceLocation> override) {
+        Objects.requireNonNull(override, "override");
+        if (!OVERRIDES.contains(override)) OVERRIDES.add(override);
+    }
+
+    @Nullable
+    public static ResourceLocation resolveOverride(@Nullable Object recipe) {
+        if (recipe == null || OVERRIDES.isEmpty()) return null;
+        for (Function<Object, ResourceLocation> override : OVERRIDES) {
+            try {
+                ResourceLocation id = override.apply(recipe);
+                if (id != null) return id;
+            } catch (RuntimeException | LinkageError ignored) {
+            }
+        }
+        return null;
+    }
 
     @Nullable
     public static ResourceLocation resolve(Object recipe) {
         if (recipe == null) return null;
+
+        ResourceLocation overridden = resolveOverride(recipe);
+        if (overridden != null) return overridden;
 
         // 原生配方走接口调用，避免反射扫描到附属模组注入的失效方法签名。
         if (recipe instanceof Recipe<?> nativeRecipe) {
