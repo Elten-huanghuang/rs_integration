@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.client;
 
+import com.huanghuang.rsintegration.client.gui.ControlCenterChrome;
 import com.huanghuang.rsintegration.client.ui.UiRect;
 
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
@@ -62,7 +63,7 @@ final class MachineCenterPainter {
 
                         boolean blocked, boolean favorite, boolean openable, boolean rename, String status,
 
-                        int statusWidth) {}
+                        int statusWidth, int priority, String priorityLabel) {}
 
     MachineCenterPainter(MachineCenterLayout layout, Font font, boolean favorites) {
 
@@ -118,7 +119,15 @@ final class MachineCenterPainter {
 
     }
 
-    private Tile resolve(BindingInfo info) {
+    static String priorityLabel(int value) {
+        return Component.translatable("rsi.control_center.tag.priority", value > 0 ? "+" + value : Integer.toString(value)).getString();
+    }
+
+    static int priorityColor(int value, boolean disabled) {
+        return (disabled || value == 0 ? Color.MUTED : Color.ACCENT).value();
+    }
+
+    private Tile resolve(BindingInfo info, int priority) {
 
         boolean disabled = MachinePreferenceClient.isBlocked(info);
 
@@ -150,7 +159,8 @@ final class MachineCenterPainter {
 
         return new Tile(name, MachineTabRenderer.resolveIcon(info), dim, fitSmall(pos, space - offset),
 
-                offset, disabled, favorite, MachineEntryPolicy.isSelectable(info), canEdit, status, font.width(status));
+                offset, disabled, favorite, MachineEntryPolicy.isSelectable(info), canEdit, status, font.width(status),
+                priority, favorites ? "" : priorityLabel(priority));
 
     }
 
@@ -164,9 +174,11 @@ final class MachineCenterPainter {
 
         Tile tile = tiles.get(machine);
 
-        if (tile == null) {
+        // 优先级增量包不替换绑定快照，只刷新数值发生变化的卡片。
+        int priority = favorites ? 0 : MachinePreferenceClient.priority(machine);
+        if (tile == null || tile.priority != priority) {
 
-            tile = resolve(machine);
+            tile = resolve(machine, priority);
 
             tiles.put(machine, tile);
 
@@ -202,7 +214,7 @@ final class MachineCenterPainter {
 
         PlanSurface.card(g, x, y, w, h, fill, edge, false);
 
-        int mid = (layout.separator(y) + y) / 2;
+        int mid = layout.statusY(y);
 
         int slot = layout.slotSize();
 
@@ -216,7 +228,7 @@ final class MachineCenterPainter {
 
         int tx = layout.textX(x);
 
-        PlanSurface.strong(g, font, tile.name, tx, mid - 10, Color.TEXT.value());
+        PlanSurface.strong(g, font, tile.name, tx, favorites ? mid - 10 : layout.nameY(y), Color.TEXT.value());
 
         if (act) PlanSurface.button(g, x + w - 19, y + 3, 16, 16, favorites ? Color.SELECTED.value() : Color.ERROR_SURFACE.value(), 0);
 
@@ -226,7 +238,7 @@ final class MachineCenterPainter {
 
                 (favorites && (tile.favorite || act) ? Color.WARNING : act ? Color.ERROR : Color.MUTED).value());
 
-        int sy = layout.statusY(y);
+        int sy = favorites ? mid + 8 : mid;
 
         if (favorites) {
 
@@ -236,15 +248,20 @@ final class MachineCenterPainter {
 
             int tone = (tile.blocked ? Color.ERROR : Color.READY).value();
 
-            boolean over = hover && overToggle(info, x, y, mx, my);
+            boolean over = hover && layout.toggle(x, y, tile.statusWidth).contains(mx, my);
 
             if (over) PlanSurface.button(g, tx - 2, sy - 7, tile.statusWidth + 19, 14, Color.BACKGROUND.value(), tone);
 
-            PlanSurface.button(g, tx, sy - 5, 11, 11, Color.BACKGROUND.value(), tone);
+            UiRect box = layout.checkbox(x, y);
+            PlanSurface.button(g, box.x(), box.y(), box.w(), box.h(), Color.BACKGROUND.value(), tone);
 
-            if (!tile.blocked) PlanControlIcon.CHECK.paint(g, tx + 5, sy, 8, tone);
+            if (!tile.blocked) PlanControlIcon.CHECK.paint(g,
+                    box.x() + box.w() / 2, box.y() + box.h() / 2, 8, tone);
 
             small(g, tile.status, tx + 16, sy, tone);
+
+            ControlCenterChrome.drawTag(g, font, tile.priorityLabel, tx, layout.priorityY(y),
+                    priorityColor(tile.priority, tile.blocked));
 
         }
 

@@ -2231,9 +2231,7 @@ public final class AsyncCraftChain {
         // 由可用机器数、材料复用上限和 delegate 契约共同决定。
         int availableOperations = desiredOperations;
         boolean concurrencySafe = !concurrencyDecision(step, delegate).exclusive();
-        // 输入缓冲只能让“一台”机器整批吞下操作；只要存在多台可并行机器，
-        // 就应拆成并行组，让每台机器各自缓冲自己的份额，而不是把 11 个
-        // 操作全部塞进第一台熔炉。
+        // 这里确定可并行的机器上限。执行组根据同种机器的优先级和容量决定实际参与者。
         boolean bufferedNode = false;
         boolean operationGroup = shouldUseGraphOperationGroup(desiredOperations, availableOperations);
         // 不能并行不是错误：退回单 worker 顺序执行，绝不能让节点无限重试。
@@ -2915,8 +2913,7 @@ public final class AsyncCraftChain {
                 }
             }
             available.subtract(Origin.INITIAL, checkout.initialStacks());
-            CountedOperationMaterials.Builder builder = new CountedOperationMaterials.Builder(
-                    group.getMaterialOperations(), group.getChildCount());
+            CountedOperationMaterials.Builder builder = group.materialBuilder();
             for (MaterialPlan.Entry declared : plan.entries()) {
                 var entry = declared;
                 if (declared.slotIdentity() == null && supplementalMaterialLocks != null

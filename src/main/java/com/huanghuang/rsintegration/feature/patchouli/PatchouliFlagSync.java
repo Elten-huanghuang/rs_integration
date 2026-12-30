@@ -32,10 +32,9 @@ final class PatchouliFlagSync {
                 hasGoety && RSIntegrationConfig.isGoetyCauldronEnabled());
         api.setConfigFlag(ResonanceJournalIds.FLAG_CREATE, mods != null && mods.isLoaded(ModIds.CREATE)
                 && RSIntegrationConfig.enabled(RSIntegrationConfig.COMMON_SPEC, RSIntegrationConfig.ENABLE_CREATE));
+        // 绑定管理和同种机器的优先级说明共用机器绑定开关。
         api.setConfigFlag(ResonanceJournalIds.FLAG_BINDING,
-                RSIntegrationConfig.COMMON_SPEC.isLoaded()
-                        ? Boolean.TRUE.equals(RSIntegrationConfig.ENABLE_BINDING.get())
-                        : true);
+                RSIntegrationConfig.enabled(RSIntegrationConfig.COMMON_SPEC, RSIntegrationConfig.ENABLE_BINDING));
         api.setConfigFlag(ResonanceJournalIds.FLAG_AUTO_EAT,
                 RSIntegrationConfig.COMMON_SPEC.isLoaded()
                         ? Boolean.TRUE.equals(RSIntegrationConfig.ENABLE_AUTO_EAT.get())

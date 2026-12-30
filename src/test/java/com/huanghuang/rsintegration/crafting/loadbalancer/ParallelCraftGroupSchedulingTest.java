@@ -8,9 +8,14 @@ import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.DeepPlanningFixture;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.batch.OperationLifecycle;
+import com.huanghuang.rsintegration.crafting.batch.CountedOperationMaterials.Origin;
+import com.huanghuang.rsintegration.crafting.batch.CountedOperationMaterials.Pool;
+import com.huanghuang.rsintegration.crafting.batch.InputBufferContract;
+import com.huanghuang.rsintegration.crafting.batch.InputBufferPlan;
 import com.huanghuang.rsintegration.crafting.batch.MachineOperation;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.crafting.batch.OperationStartContext;
@@ -21,6 +26,8 @@ import com.huanghuang.rsintegration.crafting.graph.OperationId;
 import com.huanghuang.rsintegration.crafting.progress.model.CraftFailureUserReason;
 import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
+import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry.BoundMachine;
+import com.huanghuang.rsintegration.network.binding.MachineFavoriteKey;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -34,11 +41,14 @@ import net.minecraft.world.item.crafting.Ingredient;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mockito;
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -80,8 +90,106 @@ class ParallelCraftGroupSchedulingTest extends BootstrapTest {
         assertArrayEquals(new int[]{2, 1}, ParallelCraftGroup.balancedShares(3, 2));
         assertArrayEquals(new int[]{1, 1, 1}, ParallelCraftGroup.balancedShares(3, 3));
         assertArrayEquals(new int[]{2, 1, 1}, ParallelCraftGroup.balancedShares(4, 3));
+        assertArrayEquals(new int[]{3, 2}, ParallelCraftGroup.balancedShares(5, 2));
+        assertArrayEquals(new int[]{3, 3, 2}, ParallelCraftGroup.balancedShares(8, 3));
+        assertArrayEquals(new int[]{16, 16, 16, 16}, ParallelCraftGroup.balancedShares(64, 4));
         assertArrayEquals(new int[0], ParallelCraftGroup.balancedShares(0, 3));
         assertArrayEquals(new int[0], ParallelCraftGroup.balancedShares(3, 0));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"64, 5, 0, 64, 0", "80, 5, 0, 64, 16", "64, 5, 5, 32, 32", "5, 0, 0, 3, 2", "65, 0, -5, 64, 1"})
+    void priorityControlsActualDispatchAndReleasesUnusedMachines(int count, int firstRank, int secondRank,
+                                                                 int firstBatch, int secondBatch) {
+        var first = furnace(1);
+        var second = furnace(2);
+        var player = Mockito.mock(ServerPlayer.class);
+        var primary = Mockito.spy(new TrackingDelegate());
+        var backup = Mockito.spy(new TrackingDelegate());
+        var buffer = new InputBufferContract(64, List.of(new InputBufferContract.InputSlot("slot:0", 0,
+                new ItemStack(Items.RAW_IRON), 1, 64, InputConsumption.consumed())), List.of());
+        for (var child : List.of(primary, backup)) {
+            Mockito.doReturn(true).when(child).supportsInputBuffer();
+            Mockito.doAnswer(call -> buffer.plan(call.getArgument(0))).when(child).inputBufferPlan(Mockito.anyInt());
+            Mockito.doAnswer(call -> {
+                int total = call.getArgument(0), workers = call.getArgument(1);
+                return Math.min(64, (total + workers - 1) / workers);
+            }).when(child).preferredParallelBatchSize(Mockito.anyInt(), Mockito.anyInt());
+            Mockito.doReturn(true).when(child).start(Mockito.any());
+        }
+        var input = new IngredientSpec(Ingredient.of(Items.RAW_IRON), 1);
+        try (var bindings = Mockito.mockStatic(AltarBindingRegistry.class)) {
+            bindings.when(() -> AltarBindingRegistry.machinePriorities(player))
+                    .thenReturn(Map.of(key(first), firstRank, key(second), secondRank));
+            var group = new ParallelCraftGroup(List.of(first, second), ModType.CUSTOM_GUI,
+                    ResourceLocation.parse("test:smelt"), player, count, false, null, null, 2,
+                    null, List.of(primary, backup), MaterialAccess.EXTERNAL, MaterialPlan.graphSlots(List.of(input)));
+            assertEquals(secondBatch == 0 ? 1 : 2, group.getChildCount());
+            assertEquals(secondBatch == 0 ? 1 : 0, backup.preparationReleases);
+            group.setCountedOperationMaterials(group.materialBuilder().add(MaterialPlan.graphSlot(0, input),
+                    new Pool().add(Origin.INITIAL, new ItemStack(Items.RAW_IRON), count)).build());
+            assertTrue(group.start(OperationStartContext.chainReserved(player, ExtractionLedger.external(),
+                    MaterialPlan.none(), List.of(), InputBufferPlan.none())));
+            assertEquals(count, group.getRunningOperations());
+            Mockito.verify(primary).start(Mockito.argThat(ctx -> ctx.buffered()
+                    && ctx.inputSlots().get(0).getCount() == firstBatch));
+            if (secondBatch > 0) Mockito.verify(backup).start(Mockito.argThat(ctx -> ctx.buffered()
+                    && ctx.inputSlots().get(0).getCount() == secondBatch));
+            else Mockito.verify(backup, Mockito.never()).start(Mockito.any());
+        }
+    }
+
+    @Test
+    void priorityRespectsEqualPeersCapacityOtherTypesAndMultipleRounds() {
+        var machines = List.of(furnace(1), furnace(2), furnace(3));
+        var preferences = Map.of(key(machines.get(0)), 5, key(machines.get(1)), 5);
+        var full = Mockito.mock(IBatchDelegate.class);
+        Mockito.when(full.preferredParallelBatchSize(Mockito.anyInt(), Mockito.eq(1))).thenReturn(64);
+        var small = Mockito.mock(IBatchDelegate.class);
+        Mockito.when(small.preferredParallelBatchSize(Mockito.anyInt(), Mockito.eq(1))).thenReturn(8);
+        int[] shares = ParallelCraftGroup.balancedShares(65, 3);
+        MachineWorkShares.prioritize(shares, preferences, machines::get, i -> full);
+        assertArrayEquals(new int[]{33, 32, 0}, shares);
+        MachineWorkShares.prioritize(shares, preferences, machines::get, i -> i == 0 ? small : full);
+        assertArrayEquals(new int[]{8, 57, 0}, shares);
+        shares = ParallelCraftGroup.balancedShares(150, 3);
+        MachineWorkShares.prioritize(shares, preferences, machines::get, i -> full);
+        assertArrayEquals(new int[]{64, 64, 22}, shares);
+        shares = ParallelCraftGroup.balancedShares(200, 3);
+        MachineWorkShares.prioritize(shares, preferences, machines::get, i -> full);
+        assertArrayEquals(new int[]{68, 68, 64}, shares);
+        var other = new BoundMachine(machines.get(1).dim(), BlockPos.ZERO, ModType.CUSTOM_GUI, "other");
+        shares = ParallelCraftGroup.balancedShares(60, 3);
+        MachineWorkShares.prioritize(shares, preferences, i -> i == 1 ? other : machines.get(i), i -> full);
+        assertArrayEquals(new int[]{40, 20, 0}, shares);
+    }
+
+    @Test
+    void dispatchWindowLimitsOneLoadAndExplicitSelectionKeepsItsPlace() {
+        var chosen = furnace(1);
+        var high = furnace(2);
+        var machines = List.of(chosen, high);
+        var priorities = Map.of(key(high), 99);
+        var full = Mockito.mock(IBatchDelegate.class);
+        Mockito.when(full.preferredParallelBatchSize(Mockito.anyInt(), Mockito.eq(1))).thenReturn(64);
+        int previous = RSIntegrationConfig.CRAFTING_EXECUTION_WINDOW.get();
+        try {
+            RSIntegrationConfig.CRAFTING_EXECUTION_WINDOW.set(16);
+            var shares = ParallelCraftGroup.balancedShares(23, 2);
+            MachineWorkShares.prioritize(shares, priorities, machines::get, i -> full);
+            assertArrayEquals(new int[]{16, 7}, shares);
+        } finally {
+            RSIntegrationConfig.CRAFTING_EXECUTION_WINDOW.set(previous);
+        }
+    }
+
+    private static BoundMachine furnace(int x) {
+        return new BoundMachine(ResourceLocation.parse("minecraft:overworld"), new BlockPos(x, 64, 0),
+                ModType.CUSTOM_GUI, "test:furnace");
+    }
+
+    private static MachineFavoriteKey key(BoundMachine machine) {
+        return new MachineFavoriteKey(machine.dim(), machine.pos(), machine.blockKey());
     }
 
     @Test

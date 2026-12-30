@@ -118,6 +118,18 @@ class CountedOperationMaterialsTest extends BootstrapTest {
     }
 
     @Test
+    void prioritySharesReserveDurabilityForTheActualWorkload() {
+        ItemStack knife = new ItemStack(Items.IRON_SWORD);
+        knife.setDamageValue(knife.getMaxDamage() - 10);
+        var tool = new IngredientSpec(Ingredient.of(Items.IRON_SWORD), 1, InputConsumption.durability(1));
+        var plan = new CountedOperationMaterials.Builder(new int[]{40, 10}).add(MaterialPlan.graphSlot(0, tool),
+                new Pool().add(Origin.INITIAL, knife, 5)).build();
+        assertEquals(4, quantity(plan.reusableMaterials(Origin.INITIAL, 0)));
+        assertEquals(1, quantity(plan.reusableMaterials(Origin.INITIAL, 1)));
+        assertEquals(50, plan.operations());
+    }
+
+    @Test
     void graphToolsAreSharedBetweenWorkersBeforeBuyingAdditionalTools() {
         ItemStack knife = new ItemStack(Items.IRON_SWORD);
         knife.setDamageValue(knife.getMaxDamage() - 10);

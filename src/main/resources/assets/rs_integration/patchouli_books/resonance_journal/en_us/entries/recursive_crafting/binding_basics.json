@@ -20,6 +20,18 @@
       "type": "rs_integration:section_page",
       "header": "Rename, Pin & Chat Actions",
       "text": "Open Bound Machines ($(key)$(k:key.rsi.toggle_progress)$()) to rename, $(key)RMB$() pause, or $(item)X$() unbind; RS grids also accept legacy Sneak+RMB binding.$(br2)Nearby scan chat output supports clickable collapse, paging, and quick unbind."
+    },
+    {
+      "type": "rs_integration:diagram_machine_priority",
+      "anchor": "priority",
+      "header": "Machine Priority",
+      "image": "rs_integration:textures/gui/patchouli/machine_priority_en_us.png",
+      "text": "$(key)Shift + scroll$() on a card ($(item)-99 to +99$(), default 0).$(br)Priority applies per player and type across dimensions. Selected or locked machines come first."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Splitting a Smelting Job",
+      "text": "Fill higher priorities first. Split ties evenly. Skip busy or disabled furnaces. Each holds 64 items.$(br2)$(item)Two furnaces (+5, 0)$()$(br)64 items split 64/0$(br)80 items split 64/16$(br2)$(item)Three (+5, +5, 0)$()$(br)65 items split 33/32/0$(br)150 items split 64/64/22"
     }
   ]
 }

@@ -29,7 +29,7 @@
     {
       "type": "rs_integration:section_page",
       "header": "Tab 3: Bound Machine Manager",
-      "text": "$(li)Filter, search, batch enable/disable, or click 'Enable All' across your workshop.$(li)Rename, favorite, remotely open GUIs, or unbind individual machines."
+      "text": "$(li)Search, filter, toggle groups, or click Enable All.$(li)Use $(key)Shift + scroll$() on a card to set $(l:recursive_crafting/binding_basics#priority)autocrafting priority$(). Within a type, higher priorities fill first. Ties split evenly.$(li)Rename, favorite, open, or unbind machines."
     },
     {
       "type": "rs_integration:section_page",

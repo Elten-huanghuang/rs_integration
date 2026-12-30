@@ -38,9 +38,16 @@ record MachineCenterLayout(UiRect toolbar, UiRect search, UiRect grid, UiRect mo
     int slotSize() { return tileHeight < 70 || tileWidth < 154 ? 27 : 32; }
     int separator(int y) { return y + tileHeight - (tileHeight >= 70 ? 23 : 20); }
     int textX(int x) { return x + slotSize() + 14; }
-    int statusY(int y) { return (y + separator(y)) / 2 + 8; }
+    // 绑定卡片的上半区依次显示名称、自动开关和优先级，底部坐标行保持原位。
+    int statusY(int y) { return (y + separator(y)) / 2; }
+    int nameY(int y) { return statusY(y) - 17; }
+    int priorityY(int y) { return statusY(y) + 8; }
     UiRect toggle(int x, int y, int labelWidth) {
         return new UiRect(textX(x) - 2, statusY(y) - 7, 19 + labelWidth, 14);
+    }
+    // 勾号按整数中心绘制，方框使用偶数边长，避免向左上偏半格。
+    UiRect checkbox(int x, int y) {
+        return new UiRect(textX(x), statusY(y) - 6, 12, 12);
     }
     UiRect rename(int x, int y) {
         return new UiRect(x + tileWidth - 21, (separator(y) + y + tileHeight) / 2 - 8, 16, 16);

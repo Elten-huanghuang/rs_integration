@@ -71,7 +71,16 @@ class MachineCenterLayoutTest extends BootstrapTest {
         assertTrue(layout.tileHeight() >= 60);
         assertEquals(0, layout.maxOffset(layout.columns() * 3));
         int x = layout.tileX(1), y = layout.tileY(1, 0);
-        assertTrue(layout.toggle(x, y, 36).bottom() < layout.separator(y));
+        assertTrue(layout.nameY(y) > y);
+        assertTrue(layout.nameY(y) + 9 <= layout.toggle(x, y, 36).y());
+        var box = layout.checkbox(x, y);
+        assertEquals(box.w(), box.h());
+        assertEquals(0, box.w() % 2);
+        assertEquals(layout.statusY(y) * 2, box.y() + box.bottom());
+        assertTrue(layout.toggle(x, y, 36).contains(box.x(), box.y()));
+        assertTrue(layout.toggle(x, y, 36).contains(box.right() - 1, box.bottom() - 1));
+        assertTrue(layout.toggle(x, y, 36).bottom() < layout.priorityY(y));
+        assertTrue(layout.priorityY(y) + 12 <= layout.separator(y));
         assertTrue(layout.rename(x, y).y() > layout.separator(y));
         assertTrue(layout.rename(x, y).bottom() <= y + layout.tileHeight());
         for (int count = 1; count <= 100; count++) {

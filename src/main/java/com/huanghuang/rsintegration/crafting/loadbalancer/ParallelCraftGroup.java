@@ -46,6 +46,7 @@ import com.huanghuang.rsintegration.crafting.progress.model.MachineCycleProgress
 import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftMaterialView;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 import com.huanghuang.rsintegration.magic.MagicResourceTaskReservation;
+import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry.BoundMachine;
 import com.huanghuang.rsintegration.registry.ModType;
 import net.minecraft.core.BlockPos;
@@ -64,6 +65,7 @@ import javax.annotation.Nullable;
 import java.nio.charset.StandardCharsets;
 import java.util.AbstractList;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -121,7 +123,7 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
     private List<ExtractionLedger.ReservationToken> reservationTokens = List.of();
     /** Reservations for reusable materials, grouped by physical worker. */
     private List<ExtractionLedger.ReservationToken> reusableReservationTokens = List.of();
-    /** 每个 worker 的固定份额；3 个操作/2 台机器得到 2+1，而不是动态抢批。 */
+    /** 每台机器的实际份额同时用于发料和耐久工具预留。 */
     private int[] plannedShares = new int[0];
     private int[] assignedShares = new int[0];
     private boolean[] reusableReservationsSettled = new boolean[0];
@@ -180,7 +182,7 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
     }
 
     private static final class WorkerSlot {
-        final int id;
+        int id;
         final BoundMachine machine;
         IBatchDelegate delegate;
         OperationLifecycle operation;
@@ -376,7 +378,7 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
                 workers.add(new WorkerSlot(workerId++, machine, preparation.delegate()));
                 if (representativePos.equals(BlockPos.ZERO)) representativePos = machine.pos();
             }
-            this.plannedShares = balancedShares(totalOperations, workers.size());
+            assignWork(totalOperations);
             this.assignedShares = new int[workers.size()];
             refreshMaterialSpecs();
         } catch (RuntimeException exception) {
@@ -404,6 +406,25 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
 
     static boolean needsMoreWorkers(int readyWorkers, int maxWorkers, int totalOperations) {
         return readyWorkers < Math.min(Math.max(0, maxWorkers), Math.max(0, totalOperations));
+    }
+
+    private void assignWork(int totalOperations) {
+        plannedShares = balancedShares(totalOperations, workers.size());
+        if (workers.size() < 2) return;
+        var priorities = AltarBindingRegistry.machinePriorities(player);
+        if (priorities.isEmpty()) return;
+        MachineWorkShares.prioritize(plannedShares, priorities,
+                i -> workers.get(i).machine, i -> workers.get(i).delegate);
+        // 在预留材料前释放没有份额的候补机器，操作队列与工具数组共用连续编号。
+        if (workers.removeIf(worker -> {
+            if (plannedShares[worker.id] > 0) return false;
+            releasePristineDelegate(worker);
+            return true;
+        })) {
+            plannedShares = Arrays.stream(plannedShares).filter(count -> count > 0).toArray();
+            for (int i = 0; i < workers.size(); i++) workers.get(i).id = i;
+            representativePos = workers.get(0).machine.pos();
+        }
     }
 
     /**
@@ -455,6 +476,10 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
     }
 
     public int getMaterialOperations() { return operations.totalOperations(); }
+
+    public CountedOperationMaterials.Builder materialBuilder() {
+        return new CountedOperationMaterials.Builder(plannedShares);
+    }
 
     @Override
     public void configureMaterialReservation(ExtractionLedger ledger, ServerPlayer player) {
@@ -728,9 +753,12 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
             if (!sharedMaterialMode) {
                 requestedBatch = 1;
             } else if (shareRemaining > 0) {
-                int preferred = Math.max(1, delegate.preferredParallelBatchSize(
-                        operations.totalOperations(), workers.size()));
-                requestedBatch = Math.min(shareRemaining, preferred);
+                // 超出均分上限的机器按自身份额询问容量，避免把 64 + 16 截成 40 + 16。
+                int total = operations.totalOperations();
+                int preferred = shareRemaining > (total - 1) / workers.size() + 1
+                        ? delegate.preferredParallelBatchSize(shareRemaining, 1)
+                        : delegate.preferredParallelBatchSize(total, workers.size());
+                requestedBatch = Math.min(shareRemaining, Math.max(1, preferred));
             } else {
                 // 所有固定份额都已派完后仍有剩余，说明某个 worker 提前失败；
                 // 此时才允许其它 worker 以单操作粒度接管遗留工作。

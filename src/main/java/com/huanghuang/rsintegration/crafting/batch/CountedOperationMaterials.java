@@ -166,12 +166,27 @@ public final class CountedOperationMaterials {
     public static final class Builder {
         private final int operations;
         private final int workers;
+        @Nullable private final int[] shares;
         private final List<Slot> slots = new ArrayList<>();
 
         public Builder(int operations, int workers) {
             if (operations <= 0 || workers <= 0 || workers > operations) throw new IllegalArgumentException("invalid execution counts");
             this.operations = operations;
             this.workers = workers;
+            this.shares = null;
+        }
+
+        /** 预留工具必须沿用执行组的实际份额，不能再按机器数量平分耐久。 */
+        public Builder(int[] plannedShares) {
+            if (plannedShares.length == 0) throw new IllegalArgumentException("missing worker shares");
+            shares = plannedShares.clone();
+            workers = shares.length;
+            int total = 0;
+            for (int share : shares) {
+                if (share <= 0) throw new IllegalArgumentException("invalid worker share");
+                total = Math.addExact(total, share);
+            }
+            operations = total;
         }
 
         public Builder add(Entry entry, Pool pool) {
@@ -207,7 +222,8 @@ public final class CountedOperationMaterials {
                 tools.link(extra);
             }
             for (int worker = 0; worker < workers; worker++) {
-                int share = operations / workers + (worker < operations % workers ? 1 : 0);
+                int share = shares != null ? shares[worker]
+                        : operations / workers + (worker < operations % workers ? 1 : 0);
                 runs.addAll(tools.takeTool(entry.spec(), share, worker));
             }
             slots.add(new Slot(entry, List.copyOf(runs)));

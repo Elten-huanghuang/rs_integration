@@ -663,9 +663,12 @@ public final class AltarBindingRegistry {
     }
 
     public static void orderByPriority(ServerPlayer player, List<BoundMachine> machines) {
-        if (machines.size() > 1 && player.server != null && player.server.overworld() != null) {
-            orderByPriority(machines, MachineFavoritesSavedData.get(player.server).priorities(player.getUUID()));
-        }
+        if (machines.size() > 1) orderByPriority(machines, machinePriorities(player));
+    }
+
+    public static Map<MachineFavoriteKey, Integer> machinePriorities(ServerPlayer player) {
+        if (player == null || player.server == null || player.server.overworld() == null) return Map.of();
+        return MachineFavoritesSavedData.get(player.server).priorities(player.getUUID());
     }
 
     /** 同类机器只交换本组位置，同优先级保持调用方既有的本维/种类/坐标顺序。 */

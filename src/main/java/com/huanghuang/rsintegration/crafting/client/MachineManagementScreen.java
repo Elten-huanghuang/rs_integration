@@ -59,6 +59,7 @@ import com.huanghuang.rsintegration.machine.client.MachineTabRenderer;
 import com.huanghuang.rsintegration.machine.client.data.BindingCache;
 
 import com.huanghuang.rsintegration.network.binding.model.BindingInfo;
+import com.huanghuang.rsintegration.network.binding.MachineFavoritesSavedData;
 
 import com.huanghuang.rsintegration.util.SharedText;
 
@@ -170,6 +171,7 @@ public final class MachineManagementScreen extends ControlCenterScreen {
     private int scrollGrab = -1;
 
     private String summary = "";
+    private String priorityHint = "";
 
     private boolean ignoreSlash;
 
@@ -653,6 +655,7 @@ public final class MachineManagementScreen extends ControlCenterScreen {
             rowScroll.setMaxOffset(layout.maxOffset(filtered.size()));
 
             summary = Component.translatable("rsi.control_center.summary.count", filtered.size(), machines.size()).getString();
+            priorityHint = view == View.ALL_BOUND ? Component.translatable("rsi.machine.priority.hint").getString() : "";
 
         }
 
@@ -780,6 +783,10 @@ public final class MachineManagementScreen extends ControlCenterScreen {
 
             g.drawString(font, PlanWorkspaceChrome.fitText(font, summary, Math.max(0, end - gridX - 8)),
                     gridX, cy - 4, Color.TEXT.value(), false);
+            int hintX = gridX + font.width(summary) + 14;
+            if (!priorityHint.isEmpty() && hintX + font.width(priorityHint) <= end - 8) {
+                g.drawString(font, priorityHint, hintX, cy - 4, Color.MUTED.value(), false);
+            }
 
             return;
 
@@ -973,7 +980,7 @@ public final class MachineManagementScreen extends ControlCenterScreen {
 
         ItemStack icon = MachineTabRenderer.resolveIcon(info);
 
-        if (!icon.isEmpty()) FluidTokenRenderer.render(g, icon, x + 12, y + 11);
+        if (!icon.isEmpty()) FluidTokenRenderer.render(g, icon, x + 12, y + (view == View.ALL_BOUND ? 5 : 11));
 
         UiRect act = new UiRect(x + tileWidth - 19, y + 3, 16, 16);
 
@@ -1005,6 +1012,11 @@ public final class MachineManagementScreen extends ControlCenterScreen {
 
         if (view == View.ALL_BOUND) {
 
+            tx = x + 7;
+            tagY = y + 24;
+            int priority = MachinePreferenceClient.priority(info);
+            int priorityX = ControlCenterChrome.drawTagRight(g, font, MachineCenterPainter.priorityLabel(priority),
+                    x + tileWidth - 7, tagY, MachineCenterPainter.priorityColor(priority, blocked));
             int used = ControlCenterChrome.drawTag(g, font, Component.translatable(showBlocked ? "rsi.control_center.tag.blocked" : "rsi.control_center.tag.auto").getString(),
 
                     tx, tagY, (showBlocked ? Color.ERROR : Color.READY).value());
@@ -1013,7 +1025,7 @@ public final class MachineManagementScreen extends ControlCenterScreen {
 
                 String gl = Component.translatable("rsi.control_center.tag.gui").getString();
 
-                if (tx + used + 11 + font.width(gl) <= x + tileWidth - 5) ControlCenterChrome.drawTag(g, font, gl, tx + used + 3, tagY, Color.ACCENT.value());
+                if (tx + used + 11 + font.width(gl) <= priorityX - 3) ControlCenterChrome.drawTag(g, font, gl, tx + used + 3, tagY, Color.ACCENT.value());
 
             }
 
@@ -1097,11 +1109,14 @@ public final class MachineManagementScreen extends ControlCenterScreen {
 
         body.add(PlanTooltips.bodyText((dn.equals(did) ? dn : dn + " (" + did + ")") + " · " + info.pos().toShortString()));
 
-        if (view == View.ALL_BOUND) body.add(PlanTooltips.body(blocked ? ChatFormatting.RED : ChatFormatting.GREEN,
-
-                blocked ? "rsi.control_center.flag.blocked" : "rsi.control_center.tooltip.auto_enabled"));
-
-        if (view == View.ALL_BOUND) body.add(PlanTooltips.body("rsi.machine.priority", MachinePreferenceClient.priority(info)));
+        if (view == View.ALL_BOUND) {
+            body.add(PlanTooltips.body(blocked ? ChatFormatting.RED : ChatFormatting.GREEN,
+                    blocked ? "rsi.control_center.flag.blocked" : "rsi.control_center.tooltip.auto_enabled"));
+            body.add(PlanTooltips.body("rsi.machine.priority", MachinePreferenceClient.priority(info),
+                    MachineFavoritesSavedData.MAX_PRIORITY));
+            body.add(PlanTooltips.body(blocked ? "rsi.machine.priority.disabled" : "rsi.machine.priority.rule"));
+            body.add(PlanTooltips.hint("rsi.machine.priority.hint"));
+        }
         String hintKey = view == View.GUI_ONLY ? "rsi.control_center.tooltip.card_gui_hint"
 
                 : MachineEntryPolicy.isSelectable(info) ? (blocked ? "rsi.control_center.tooltip.card_open_allow_hint" : "rsi.control_center.tooltip.card_open_block_hint")

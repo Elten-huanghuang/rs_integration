@@ -1,10 +1,13 @@
 package com.huanghuang.rsintegration.crafting.client;
 
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
+import com.huanghuang.rsintegration.client.ui.UiRect;
 import com.huanghuang.rsintegration.crafting.ui.PlanScreenHost;
 import com.huanghuang.rsintegration.crafting.plan.client.PlanningTasksScreen;
 import com.huanghuang.rsintegration.machine.client.MachinePreferenceClient;
 import com.huanghuang.rsintegration.machine.client.MachineTabHandler;
+import com.huanghuang.rsintegration.machine.client.MachineTabRenderer;
+import com.huanghuang.rsintegration.network.binding.MachineFavoriteKey;
 import com.huanghuang.rsintegration.network.binding.model.BindingInfo;
 import com.huanghuang.rsintegration.network.binding.model.MachineEndpointId;
 import com.huanghuang.rsintegration.storage.StorageBackendId;
@@ -22,6 +25,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.locale.Language;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.ItemStack;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -94,6 +98,36 @@ class MachineManagementScreenTest extends BootstrapTest {
                 search.setValue(query);
                 assertEquals(List.of(machine), entries(screen));
             }
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"zh_cn, 优先级", "en_us, Priority"})
+    void boundCardsShowLivePriorityWithoutReopeningOrHovering(String locale, String label) throws IOException {
+        var language = loadLocale(locale);
+        var font = mock(Font.class);
+        var layout = MachineCenterLayout.create(new UiRect(0, 0, 654, 414), 36, 32, 4);
+        var machine = machine(51);
+        var key = MachineFavoriteKey.from(machine);
+        int original = MachinePreferenceClient.priority(machine);
+        try (var translations = mockStatic(Language.class);
+             var icons = mockStatic(MachineTabRenderer.class)) {
+            translations.when(Language::getInstance).thenReturn(language);
+            icons.when(() -> MachineTabRenderer.resolveIcon(machine)).thenReturn(ItemStack.EMPTY);
+            var painter = new MachineCenterPainter(layout, font, false);
+            for (int value : new int[]{0, 1, 99, -99, 0}) {
+                MachinePreferenceClient.updatePriority(key, value);
+                var graphics = mock(GuiGraphics.class);
+                painter.draw(graphics, machine, 0, 0, -1, -1, false, 0);
+                String expected = label + " " + (value > 0 ? "+" : "") + value;
+                verify(graphics).drawString(eq(font), eq(expected), anyInt(), anyInt(), anyInt(), eq(false));
+            }
+            var favorites = new MachineCenterPainter(layout, font, true);
+            var graphics = mock(GuiGraphics.class);
+            favorites.draw(graphics, machine, 0, 0, -1, -1, false, 0);
+            verify(graphics, never()).drawString(eq(font), eq(label + " 0"), anyInt(), anyInt(), anyInt(), eq(false));
+        } finally {
+            MachinePreferenceClient.updatePriority(key, original);
         }
     }
 

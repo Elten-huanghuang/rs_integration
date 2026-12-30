@@ -20,6 +20,18 @@
       "type": "rs_integration:section_page",
       "header": "备注、收藏与聊天栏快捷管理",
       "text": "按 $(key)$(k:key.rsi.toggle_progress)$() 切至「绑定机器」可改备注、$(key)右键$()暂停、点 $(item)X$() 解绑；RS 终端亦兼容旧式潜行右键绑定。$(br2)附近批量绑定后，聊天栏列表支持点击折叠、翻页与单键解绑；收藏的工作站会常驻终端快捷栏。"
+    },
+    {
+      "type": "rs_integration:diagram_machine_priority",
+      "anchor": "priority",
+      "header": "机器优先级",
+      "image": "rs_integration:textures/gui/patchouli/machine_priority_zh_cn.png",
+      "text": "指向卡片，按住 $(key)Shift$() 上滚调高，下滚调低。每人独立设置，默认 0（$(item)-99 到 +99$()）。$(br)同种机器跨维度比较，指定或锁定的优先。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "同款熔炉怎么分工？",
+      "text": "先装满高优先级，同级均分。跳过忙碌或禁用的炉子。假设每炉能装 64 件。$(br2)$(item)两台炉子（+5、0）$()$(br)64 件分 64、0$(br)80 件分 64、16$(br2)$(item)三台炉子（+5、+5、0）$()$(br)65 件分 33、32、0$(br)150 件分 64、64、22"
     }
   ]
 }

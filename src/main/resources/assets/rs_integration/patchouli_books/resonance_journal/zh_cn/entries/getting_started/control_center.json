@@ -29,7 +29,7 @@
     {
       "type": "rs_integration:section_page",
       "header": "页签三：绑定机器管理",
-      "text": "$(li)支持按状态筛选与关键词搜索，提供$(item)批量禁用 / 启用$()以及一键「全部启用」。$(li)单台机器支持改备注名、星标收藏、远程打开界面与解绑；已被破坏的方块会自动清理。"
+      "text": "$(li)按状态筛选、搜索、批量开关自动合成或「全部启用」。$(li)卡片显示$(l:recursive_crafting/binding_basics#priority)自动合成优先级$()，用 $(key)Shift + 滚轮$() 调整。同种机器先用满高优先级，同级均分。$(li)可改名、收藏、远程打开和解绑，已破坏的方块会自动清理。"
     },
     {
       "type": "rs_integration:section_page",

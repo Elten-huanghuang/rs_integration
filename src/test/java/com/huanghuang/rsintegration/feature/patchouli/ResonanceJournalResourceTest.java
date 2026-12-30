@@ -7,6 +7,7 @@ import com.google.gson.JsonParser;
 import com.huanghuang.rsintegration.client.gui.ControlCenterChrome;
 import org.junit.jupiter.api.Test;
 
+import javax.imageio.ImageIO;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -55,6 +56,7 @@ class ResonanceJournalResourceTest {
             "rs_integration:diagram_void_favor",
             "rs_integration:diagram_maj_compact",
             "rs_integration:diagram_bind_flow",
+            "rs_integration:diagram_machine_priority",
             "rs_integration:diagram_chest_sync"
     );
 
@@ -143,6 +145,32 @@ class ResonanceJournalResourceTest {
                     }
                 }
             }
+        }
+    }
+
+    @Test
+    void machinePriorityLinksOpenLocalizedCardDiagram() throws IOException {
+        JsonArray components = readJson(TEMPLATES_DIR.resolve("diagram_machine_priority.json"))
+                .getAsJsonArray("components");
+        JsonObject image = components.asList().stream().map(JsonElement::getAsJsonObject)
+                .filter(c -> "patchouli:image".equals(c.get("type").getAsString())).findFirst().orElseThrow();
+        assertEquals("#image", image.get("image").getAsString());
+        double scale = image.get("scale").getAsDouble();
+        assertTrue(scale > 0 && image.get("width").getAsInt() * scale <= 116);
+        for (String lang : List.of("zh_cn", "en_us")) {
+            Path entries = BOOK_ROOT.resolve(lang).resolve("entries");
+            JsonObject control = readJson(entries.resolve("getting_started/control_center.json"));
+            assertTrue(control.toString().contains("$(l:recursive_crafting/binding_basics#priority)"));
+            JsonObject page = readJson(entries.resolve("recursive_crafting/binding_basics.json"))
+                    .getAsJsonArray("pages").asList().stream().map(JsonElement::getAsJsonObject)
+                    .filter(p -> p.has("anchor") && "priority".equals(p.get("anchor").getAsString()))
+                    .findFirst().orElseThrow();
+            assertEquals("rs_integration:diagram_machine_priority", page.get("type").getAsString());
+            String path = "textures/gui/patchouli/machine_priority_" + lang + ".png";
+            assertEquals("rs_integration:" + path, page.get("image").getAsString());
+            var png = ImageIO.read(ASSETS.resolve(path).toFile());
+            assertEquals(png.getWidth(), image.get("width").getAsInt());
+            assertEquals(png.getHeight(), image.get("height").getAsInt());
         }
     }
 
