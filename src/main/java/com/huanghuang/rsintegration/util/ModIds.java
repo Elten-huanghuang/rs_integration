@@ -44,6 +44,8 @@ public final class ModIds {
     public static final String CANDLELIGHT = "candlelight";
     /** Let's Do 系列：田园乐事（烹饪锅 / 烘焙机）。 */
     public static final String FARM_AND_CHARM = "farm_and_charm";
+    /** 机械动力（Create）。 */
+    public static final String CREATE = "create";
 
     // Dependencies
     public static final String REFINED_STORAGE = "refinedstorage";

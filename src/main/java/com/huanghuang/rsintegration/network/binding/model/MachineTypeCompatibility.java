@@ -28,6 +28,8 @@ public final class MachineTypeCompatibility {
                     "vanilla_blast_furnace".equals(requestedTypeId);
             case "ironfurnaces_smoker" ->
                     "vanilla_smoker".equals(requestedTypeId);
+            case "create_crushing_wheel" ->
+                    "create_millstone".equals(requestedTypeId);
             default -> false;
         };
     }

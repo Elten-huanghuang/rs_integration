@@ -385,7 +385,7 @@ public final class BindingEventHandler {
         BlockPos pos = nearbyTarget.rootPos();
         BlockState state = level.getBlockState(pos);
         Block block = state.getBlock();
-        MachineBindingTarget currentTarget = findEnabledTarget(block);
+        MachineBindingTarget currentTarget = resolveContextualTarget(level, pos, block, findEnabledTarget(block));
         MachineBindingTarget target = currentTarget != null ? currentTarget : nearbyTarget.target();
 
         BlockEntity be = level.getBlockEntity(pos);
@@ -413,10 +413,44 @@ public final class BindingEventHandler {
         }
     }
 
+    private static final String CREATE_BASIN_BE_CLASS =
+            "com.simibubi.create.content.processing.basin.BasinBlockEntity";
+
+    private static boolean isCreatePressModType(@Nullable String typeId) {
+        return "create_press".equals(typeId) || "create_compacting".equals(typeId);
+    }
+
+    private static boolean hasCreateBasinTwoBlocksBelow(@Nullable Level level, @Nullable BlockPos pos) {
+        if (level == null || pos == null) return false;
+        BlockPos below2 = pos.below(2);
+        if (!level.isLoaded(below2)) return false;
+        BlockEntity belowBe = level.getBlockEntity(below2);
+        return belowBe != null && !belowBe.isRemoved()
+                && CREATE_BASIN_BE_CLASS.equals(belowBe.getClass().getName());
+    }
+
+    @Nullable
+    private static MachineBindingTarget resolveContextualTarget(
+            @Nullable Level level, @Nullable BlockPos pos, Block block, @Nullable MachineBindingTarget base) {
+        if (base == null || !isCreatePressModType(base.modType.id())) return base;
+        String preferredId = hasCreateBasinTwoBlocksBelow(level, pos) ? "create_compacting" : "create_press";
+        if (preferredId.equals(base.modType.id())) return base;
+        String className = block.getClass().getName();
+        for (MachineBindingTarget target : TARGETS) {
+            if (preferredId.equals(target.modType.id())
+                    && target.configFlag.get()
+                    && isTargetModLoaded(target.modId)
+                    && target.matches(block, className)) {
+                return target;
+            }
+        }
+        return base;
+    }
+
     @Nullable
     private static MachineBindingTarget resolveTargetOrCustomGui(Level level, BlockPos pos, Block block,
                                                                  boolean logNoMatch) {
-        MachineBindingTarget target = findEnabledTarget(block);
+        MachineBindingTarget target = resolveContextualTarget(level, pos, block, findEnabledTarget(block));
         if (target != null) return target;
         ResourceLocation id = ForgeRegistries.BLOCKS.getKey(block);
         if (logNoMatch) {
@@ -450,6 +484,11 @@ public final class BindingEventHandler {
         }
         if ("ironfurnaces_furnace".equals(target.modType.id()) && FurnaceMachineAccess.isIronFurnace(be)) {
             return ironFurnacePrefix(be) + "||" + block.getDescriptionId();
+        }
+        if (isCreatePressModType(target.modType.id()) && be != null && be.getLevel() != null) {
+            String prefix = hasCreateBasinTwoBlocksBelow(be.getLevel(), be.getBlockPos())
+                    ? "create_compacting" : "create_press";
+            return prefix + "||" + block.getDescriptionId();
         }
         return target.blockKey(block);
     }
