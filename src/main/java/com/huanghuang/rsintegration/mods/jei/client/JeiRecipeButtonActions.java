@@ -16,6 +16,7 @@ import com.huanghuang.rsintegration.network.machine.OpenBoundMachineGuiPacket;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.util.ModIds;
+import com.huanghuang.rsintegration.util.RsiChatNotifier;
 
 import mezz.jei.api.gui.IRecipeLayoutDrawable;
 import mezz.jei.api.recipe.RecipeIngredientRole;
@@ -45,11 +46,10 @@ final class JeiRecipeButtonActions {
             var level = Minecraft.getInstance().level;
             if (selected == null || level == null
                     || level.getRecipeManager().byKey(selected).isEmpty()) {
-                if (player != null) {
-                    player.sendSystemMessage(Component.translatable(
-                            "rsi.generic.error.recipe_not_found",
-                            selected == null ? displayId.toString() : selected.toString()));
-                }
+                if (player == null) return;
+                RsiChatNotifier.send(player, RsiChatNotifier.Channel.CRAFTING, RsiChatNotifier.Level.ERROR,
+                        Component.translatable("rsi.generic.error.recipe_not_found",
+                                selected == null ? displayId.toString() : selected.toString()));
                 return;
             }
             Runnable realHandler = createHandler(display, selected, dim, machinePos,

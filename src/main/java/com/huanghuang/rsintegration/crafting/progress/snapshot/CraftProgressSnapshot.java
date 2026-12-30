@@ -1,19 +1,22 @@
 package com.huanghuang.rsintegration.crafting.progress.snapshot;
+
 import com.huanghuang.rsintegration.crafting.progress.model.CraftProgressTiming;
 import com.huanghuang.rsintegration.crafting.progress.model.MachineCycleProgress;
-
 import com.huanghuang.rsintegration.util.SharedText;
 import net.minecraft.world.item.ItemStack;
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.Locale;
-import java.util.Set;
-import java.util.Objects;
-import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.function.ToIntFunction;
 
 /** Immutable progress snapshot sent from server to client. */
 public record CraftProgressSnapshot(
@@ -236,38 +239,50 @@ public record CraftProgressSnapshot(
      * 汇总计数不受影响，客户端仍能准确显示完成/运行数量。
      */
     public static List<NodeProgress> selectNodeDetails(List<NodeProgress> nodes, int maximum) {
-        if (nodes == null || nodes.isEmpty() || nodes.size() <= maximum) {
-            return nodes == null ? List.of() : List.copyOf(nodes);
-        }
-        int limit = Math.max(1, maximum);
-        List<NodeProgress> selected = new ArrayList<>(limit);
-        Set<Integer> selectedIds = new HashSet<>(limit);
-        addNodeDetails(nodes, selected, selectedIds, limit,
-                node -> node.state() == NodeState.RUNNING
-                        || node.state() == NodeState.FAILED
-                        || node.draining());
-        addNodeDetails(nodes, selected, selectedIds, limit,
-                node -> node.state() == NodeState.READY);
-        addNodeDetails(nodes, selected, selectedIds, limit,
-                node -> node.state() == NodeState.BLOCKED);
-        addNodeDetails(nodes, selected, selectedIds, limit,
-                node -> node.reason() != Reason.NONE
-                        || !node.technicalDetail().isBlank());
-        addNodeDetails(nodes, selected, selectedIds, limit, node -> true);
-        return List.copyOf(selected);
+        if (nodes == null) return List.of();
+        if (nodes.size() <= maximum) return List.copyOf(nodes);
+        return selectNodeDetails(nodes, maximum, NodeProgress::nodeId,
+                node -> DetailPriority.of(node.state(), node.draining(),
+                        node.reason() != Reason.NONE || !node.technicalDetail().isBlank()),
+                Function.identity());
     }
 
-    private static void addNodeDetails(List<NodeProgress> source,
-                                       List<NodeProgress> selected,
-                                       Set<Integer> selectedIds,
-                                       int limit,
-                                       Predicate<NodeProgress> predicate) {
-        if (selected.size() >= limit) return;
-        for (NodeProgress node : source) {
-            if (selected.size() >= limit) return;
-            if (!predicate.test(node) || !selectedIds.add(node.nodeId())) continue;
-            selected.add(node);
+    /** 声明顺序即展示优先级。普通诊断和原生进度文本不能当作失败依据。 */
+    public enum DetailPriority {
+        ACTIVE, READY, BLOCKED, DIAGNOSTIC, OTHER;
+
+        public static DetailPriority of(NodeState state, boolean drainingOrFailed, boolean hasDiagnostic) {
+            if (drainingOrFailed || state == NodeState.RUNNING || state == NodeState.FAILED) return ACTIVE;
+            if (state == NodeState.READY) return READY;
+            if (state == NodeState.BLOCKED) return BLOCKED;
+            return hasDiagnostic ? DIAGNOSTIC : OTHER;
         }
+    }
+
+    /** 运行时只需传入节点 ID。超限时按优先级分组，同级保序，只为入选节点构造明细。 */
+    public static <T> List<NodeProgress> selectNodeDetails(List<T> nodes, int maximum,
+                                                          ToIntFunction<T> id,
+                                                          Function<T, DetailPriority> priority,
+                                                          Function<T, NodeProgress> build) {
+        if (nodes.size() <= maximum) return nodes.stream().map(build).toList();
+        int limit = Math.max(1, maximum);
+        var groups = new EnumMap<DetailPriority, LinkedHashMap<Integer, T>>(DetailPriority.class);
+        for (T node : nodes) {
+            DetailPriority rank = priority.apply(node);
+            var group = groups.computeIfAbsent(rank, ignored -> new LinkedHashMap<>());
+            if (group.size() < limit) group.putIfAbsent(id.applyAsInt(node), node);
+            if (rank == DetailPriority.ACTIVE && group.size() == limit) break;
+        }
+
+        List<NodeProgress> selected = new ArrayList<>(limit);
+        Set<Integer> selectedIds = new HashSet<>(limit);
+        for (var group : groups.values()) {
+            for (var entry : group.entrySet()) {
+                if (selectedIds.add(entry.getKey())) selected.add(build.apply(entry.getValue()));
+                if (selected.size() == limit) return List.copyOf(selected);
+            }
+        }
+        return List.copyOf(selected);
     }
 
     @Nullable

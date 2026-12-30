@@ -37,6 +37,7 @@ import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftMaterialView
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftStorageEndpoints;
 import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot.DetailPriority;
 import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftOutputProgress;
 import com.huanghuang.rsintegration.crafting.progress.model.MachineCycleProgress;
 import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot.WaitingInput;
@@ -3315,42 +3316,16 @@ public final class AsyncCraftChain {
     }
 
     private List<CraftProgressSnapshot.NodeProgress> buildNodeProgress() {
-        int maximum = CraftProgressSnapshot.MAX_NODE_DETAILS;
-        List<NodeId> order = graphScheduler.nodeOrder();
-        if (order.size() <= maximum) {
-            List<CraftProgressSnapshot.NodeProgress> result = new ArrayList<>(order.size());
-            for (NodeId nodeId : order) result.add(buildGraphNodeProgress(nodeId));
-            return List.copyOf(result);
-        }
-
-        List<CraftProgressSnapshot.NodeProgress> result = new ArrayList<>(maximum);
-        Set<Integer> selected = new HashSet<>(maximum);
-        addGraphNodeProgress(result, selected, maximum, nodeId -> {
-            DagScheduler.NodeState state = graphScheduler.state(nodeId);
-            CraftNodeRuntime runtime = nodeRuntimes.get(nodeId);
-            return state == DagScheduler.NodeState.RUNNING
-                    || state == DagScheduler.NodeState.FAILED
-                    || runtime != null && runtime.isDraining()
-                    || !graphFailureDetails.getOrDefault(nodeId, "").isEmpty();
-        });
-        addGraphNodeProgress(result, selected, maximum,
-                nodeId -> graphScheduler.state(nodeId) == DagScheduler.NodeState.READY);
-        addGraphNodeProgress(result, selected, maximum,
-                nodeId -> graphScheduler.state(nodeId) == DagScheduler.NodeState.BLOCKED);
-        addGraphNodeProgress(result, selected, maximum, nodeId -> true);
-        return List.copyOf(result);
+        return CraftProgressSnapshot.selectNodeDetails(graphScheduler.nodeOrder(),
+                CraftProgressSnapshot.MAX_NODE_DETAILS, NodeId::value, this::nodeDetailPriority,
+                this::buildGraphNodeProgress);
     }
 
-    private void addGraphNodeProgress(List<CraftProgressSnapshot.NodeProgress> result,
-                                      Set<Integer> selected,
-                                      int maximum,
-                                      Predicate<NodeId> predicate) {
-        if (result.size() >= maximum) return;
-        for (NodeId nodeId : graphScheduler.nodeOrder()) {
-            if (result.size() >= maximum) return;
-            if (!predicate.test(nodeId) || !selected.add(nodeId.value())) continue;
-            result.add(buildGraphNodeProgress(nodeId));
-        }
+    private DetailPriority nodeDetailPriority(NodeId nodeId) {
+        CraftNodeRuntime runtime = nodeRuntimes.get(nodeId);
+        boolean drainingOrFailed = runtime != null && runtime.isDraining()
+                || !graphFailureDetails.getOrDefault(nodeId, "").isEmpty();
+        return DetailPriority.of(progressNodeState(graphScheduler.state(nodeId)), drainingOrFailed, false);
     }
 
     private CraftProgressSnapshot.NodeProgress buildGraphNodeProgress(NodeId nodeId) {

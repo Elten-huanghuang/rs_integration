@@ -2,8 +2,8 @@ package com.huanghuang.rsintegration.mods.jei.support;
 
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.network.packet.NetworkPacketIds;
+import com.huanghuang.rsintegration.util.RsiChatNotifier;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.network.NetworkDirection;
@@ -35,7 +35,7 @@ public record JeiCheatDropPacket(ItemStack stack) {
             boolean allowed = player.hasPermissions(2);
             ItemStack drop = validatedDrop(packet.stack, allowed);
             if (!allowed) {
-                player.sendSystemMessage(Component.translatable("commands.generic.permission"));
+                RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.STORAGE, "commands.generic.permission");
                 return;
             }
             if (!drop.isEmpty()) player.drop(drop, true);

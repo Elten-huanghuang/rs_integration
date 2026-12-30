@@ -4,11 +4,12 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Player;
 
 import javax.annotation.Nullable;
 
 /**
- * 全模组服务端聊天栏统一通知出口。
+ * 全模组聊天栏统一通知出口。客户端只需传入本地玩家。
  * 按功能通道统一前缀与等级配色，严格只定向发送给目标在线玩家，避免样式割裂或向离线/无效玩家发消息。
  */
 public final class RsiChatNotifier {
@@ -69,9 +70,20 @@ public final class RsiChatNotifier {
         return body.copy().withStyle(level.color());
     }
 
-    public static void send(@Nullable ServerPlayer player, Channel channel, Level level, @Nullable Component body) {
-        if (body == null || player == null || player.hasDisconnected() || player.isRemoved()) return;
-        player.sendSystemMessage(format(channel, level, body));
+    public static void send(@Nullable Player player, Channel channel, Level level, @Nullable Component body) {
+        if (body != null && canReceive(player)) player.sendSystemMessage(format(channel, level, body));
+    }
+
+    /** 用于自带前缀的通知，保留多行样式和交互事件。未发送时调用方可稍后重试。 */
+    public static boolean sendFormatted(@Nullable Player player, Component... lines) {
+        if (!canReceive(player) || lines.length == 0) return false;
+        for (Component line : lines) player.sendSystemMessage(line);
+        return true;
+    }
+
+    private static boolean canReceive(@Nullable Player player) {
+        return player != null && !player.isRemoved()
+                && (!(player instanceof ServerPlayer serverPlayer) || !serverPlayer.hasDisconnected());
     }
 
     public static void sendSuccess(@Nullable ServerPlayer player, Channel channel, Component body) {

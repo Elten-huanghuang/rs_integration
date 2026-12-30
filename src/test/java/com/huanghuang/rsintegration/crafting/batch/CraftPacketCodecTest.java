@@ -5,6 +5,7 @@ import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnap
 import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftOutputProgress;
 import com.huanghuang.rsintegration.crafting.progress.model.CraftProgressTiming;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressTracker;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot.DetailPriority;
 import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot.NodeProgress;
 import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot.NodeState;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
@@ -136,6 +137,49 @@ class CraftPacketCodecTest extends BootstrapTest {
         assertEquals(1, decoded.changedNodes().size());
         assertEquals(3, decoded.changedNodes().get(0).nodeId());
         assertEquals(0, buf.readableBytes());
+    }
+
+    @Test
+    void progressWindowPrioritizesActiveNodesThenReadyBlockedAndDiagnostics() {
+        var done = progressNode(0, NodeState.SUCCEEDED, 2);
+        var diagnostic = new NodeProgress(1, NodeState.SUCCEEDED, "", "", ItemStack.EMPTY,
+                2, 2, 0, "", CraftProgressSnapshot.Reason.NONE, "native progress", false);
+        var blocked = progressNode(2, NodeState.BLOCKED, 0);
+        var ready = progressNode(3, NodeState.READY, 0);
+        var draining = new NodeProgress(4, NodeState.CANCELLED, "", "", ItemStack.EMPTY,
+                0, 2, 0, "", CraftProgressSnapshot.Reason.NONE, "", true);
+        var failed = progressNode(5, NodeState.FAILED, 0);
+        var running = progressNode(6, NodeState.RUNNING, 0);
+        var nodes = List.of(done, diagnostic, blocked, ready, draining, failed, running, ready);
+
+        assertEquals(nodes, CraftProgressSnapshot.selectNodeDetails(nodes, nodes.size()));
+        assertEquals(List.of(draining, failed, running, ready, blocked, diagnostic),
+                CraftProgressSnapshot.selectNodeDetails(nodes, 6));
+        assertEquals(List.of(draining, failed, running, ready, blocked, diagnostic, done),
+                CraftProgressSnapshot.selectNodeDetails(nodes, 7));
+
+        List<Integer> built = new ArrayList<>();
+        var fromIds = CraftProgressSnapshot.selectNodeDetails(nodes.stream().map(NodeProgress::nodeId).toList(),
+                5, id -> id, id -> {
+                    var node = nodes.get(id);
+                    return DetailPriority.of(node.state(), node.draining(), false);
+                }, id -> {
+                    built.add(id);
+                    return nodes.get(id);
+                });
+        assertEquals(CraftProgressSnapshot.selectNodeDetails(nodes, 5), fromIds);
+        assertEquals(List.of(4, 5, 6, 3, 2), built);
+        assertEquals(List.of(running, ready), CraftProgressSnapshot.selectNodeDetails(
+                List.of(progressNode(6, NodeState.READY, 0), ready, running), 2));
+    }
+
+    @Test
+    void knownRuntimeFailureOutranksReadyEvenWhenItsStateHasNotChangedYet() {
+        var nodes = List.of(progressNode(1, NodeState.READY, 0),
+                progressNode(2, NodeState.BLOCKED, 0), progressNode(3, NodeState.RUNNING, 0));
+        var selected = CraftProgressSnapshot.selectNodeDetails(nodes, 2, NodeProgress::nodeId,
+                node -> DetailPriority.of(node.state(), node.nodeId() == 2, false), node -> node);
+        assertEquals(List.of(nodes.get(1), nodes.get(2)), selected);
     }
 
     @Test

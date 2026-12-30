@@ -8,6 +8,7 @@ import com.huanghuang.rsintegration.storage.disk.core.UnifiedDiskSummary;
 import com.huanghuang.rsintegration.storage.disk.persistence.DiskFileStore;
 import com.huanghuang.rsintegration.storage.disk.persistence.DiskFileStore.Snapshot;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
+import net.minecraft.ChatFormatting;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.network.chat.Component;
@@ -112,9 +113,23 @@ class UnifiedDiskFailureTest extends BootstrapTest {
         manager.tick();
         verifyNoInteractions(player);
         when(players.getPlayer(owner)).thenReturn(player);
+        when(player.hasDisconnected()).thenReturn(true);
+        manager.tick();
+        when(player.hasDisconnected()).thenReturn(false);
+        when(player.isRemoved()).thenReturn(true);
+        manager.tick();
+        verify(player, never()).sendSystemMessage(any(Component.class));
+        when(player.isRemoved()).thenReturn(false);
         manager.tick(); manager.tick(); manager.notifyFailure(disk, owner);
         ArgumentCaptor<Component> messages = ArgumentCaptor.forClass(Component.class);
         verify(player, times(4)).sendSystemMessage(messages.capture());
+        var lines = messages.getAllValues();
+        assertTrue(lines.get(0).getStyle().isBold());
+        assertEquals(List.of(ChatFormatting.YELLOW.getColor(), ChatFormatting.YELLOW.getColor(),
+                        ChatFormatting.YELLOW.getColor(), ChatFormatting.GRAY.getColor()),
+                lines.stream().map(line -> line.getStyle().getColor().getValue()).toList());
+        assertEquals(manager.failure(disk).reason().getContents(), lines.get(1).getContents());
+        assertEquals(manager.failure(disk).action().getContents(), lines.get(2).getContents());
         assertEquals("rsi.unified_disk.quarantine.notice",
                 ((TranslatableContents) messages.getAllValues().get(0).getContents()).getKey());
         assertEquals("item.rs_integration.unified_storage_disk.failure.quarantine_preserved",

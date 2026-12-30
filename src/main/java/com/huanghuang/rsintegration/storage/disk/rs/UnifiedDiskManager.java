@@ -11,9 +11,9 @@ import com.huanghuang.rsintegration.storage.disk.persistence.DiskFileStore.Saved
 import com.huanghuang.rsintegration.storage.disk.persistence.DiskFileStore.PatternDisk;
 import com.huanghuang.rsintegration.storage.disk.persistence.DiskFileStore.PatternCheckpoint;
 import com.huanghuang.rsintegration.storage.disk.persistence.DiskFileStore.Snapshot;
+import com.huanghuang.rsintegration.util.RsiChatNotifier;
 import com.refinedmods.refinedstorage.apiimpl.API;
 import net.minecraft.ChatFormatting;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -231,20 +231,23 @@ public final class UnifiedDiskManager implements UnifiedDiskHost {
         if (id == null || recipient == null) return;
         UnifiedDiskFailure failure = failure(id);
         if (failure == null) return;
+        if (failureNotifications.getOrDefault(id, Set.of()).contains(recipient)) return;
         ServerPlayer player = server.getPlayerList().getPlayer(recipient);
-        if (player == null || !failureNotifications.computeIfAbsent(id, ignored -> new HashSet<>()).add(recipient)) return;
+        if (player == null) return;
         Entry entry = entries.get(id);
         boolean quarantined = identityFailure == null && enabled() && entry != null && entry.error == null;
-        ChatFormatting color = quarantined ? ChatFormatting.YELLOW : ChatFormatting.RED;
-        player.sendSystemMessage(Component.translatable(quarantined
-                ? "rsi.unified_disk.quarantine.notice" : "rsi.unified_disk.failure.notice", id.toString())
-                .withStyle(color, ChatFormatting.BOLD));
-        player.sendSystemMessage(failure.reason().copy().withStyle(color));
-        player.sendSystemMessage(failure.action().copy().withStyle(ChatFormatting.YELLOW));
-        player.sendSystemMessage(Component.translatable(quarantined
-                ? "item.rs_integration.unified_storage_disk.failure.quarantine_preserved"
-                : "item.rs_integration.unified_storage_disk.failure.preserved")
-                .withStyle(ChatFormatting.GRAY));
+        var severity = quarantined ? RsiChatNotifier.Level.WARN : RsiChatNotifier.Level.ERROR;
+        if (RsiChatNotifier.sendFormatted(player,
+                RsiChatNotifier.formatBody(severity, quarantined
+                        ? "rsi.unified_disk.quarantine.notice" : "rsi.unified_disk.failure.notice", id.toString())
+                        .withStyle(ChatFormatting.BOLD),
+                failure.reason().copy().withStyle(severity.color()),
+                failure.action().copy().withStyle(RsiChatNotifier.Level.WARN.color()),
+                RsiChatNotifier.formatBody(RsiChatNotifier.Level.INFO, quarantined
+                        ? "item.rs_integration.unified_storage_disk.failure.quarantine_preserved"
+                        : "item.rs_integration.unified_storage_disk.failure.preserved"))) {
+            failureNotifications.computeIfAbsent(id, ignored -> new HashSet<>()).add(recipient);
+        }
     }
 
     public UnifiedDiskSummary summary(UUID id) {
