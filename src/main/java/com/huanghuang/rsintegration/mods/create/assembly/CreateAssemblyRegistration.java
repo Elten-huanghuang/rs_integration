@@ -194,9 +194,9 @@ public final class CreateAssemblyRegistration {
      * Sequenced Assembly anchor machine structural validity.
      */
     public static void registerStateRules() {
-        AltarBindingRegistry.registerRecipeMachineStateRule(SequencedAssemblyMachineSupport.CRAFTER_STATE_RULE);
+        AltarBindingRegistry.registerRecipeMachineStateRule(SequencedAssemblyPreviewChecks.CRAFTER_STATE_RULE);
         AltarBindingRegistry.registerRecipeMachineStateRule(
-                SequencedAssemblyMachineSupport.SEQUENCED_ASSEMBLY_STATE_RULE);
+                SequencedAssemblyPreviewChecks.SEQUENCED_ASSEMBLY_STATE_RULE);
     }
 
     /**
@@ -207,18 +207,18 @@ public final class CreateAssemblyRegistration {
         if (!PREREQUISITE_CHECKS_REGISTERED.compareAndSet(false, true)) return;
 
         CraftPrerequisiteChecks.SERVER.registerPreview(
-                SequencedAssemblyMachineSupport::inspectCrafterPreview,
+                SequencedAssemblyPreviewChecks::inspectCrafterPreview,
                 false,
                 CreateModIds.ID_MECHANICAL_CRAFTER);
 
         CraftPrerequisiteChecks.SERVER.registerPreview(
-                SequencedAssemblyMachineSupport::inspectSequencedAssemblyPreview,
+                SequencedAssemblyPreviewChecks::inspectSequencedAssemblyPreview,
                 true,
                 CreateModIds.ID_SEQUENCED_ASSEMBLY);
 
         CraftPrerequisiteChecks.SERVER.registerCandidates(
                 CreateModIds.ID_SEQUENCED_ASSEMBLY,
-                SequencedAssemblyMachineSupport::inspectSequencedAssemblyCandidates);
+                SequencedAssemblyPreviewChecks::inspectSequencedAssemblyCandidates);
     }
 
     /** Registers plan-tree machine hint lang keys via {@link CreateMachineHints}. */

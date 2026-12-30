@@ -13,6 +13,7 @@ import com.huanghuang.rsintegration.feature.resonance.api.ResonanceStorageView;
 import com.huanghuang.rsintegration.feature.resonance.bridge.ResonanceCraftingSource;
 import com.huanghuang.rsintegration.mods.create.common.CreateExclusionRules;
 import com.huanghuang.rsintegration.mods.create.common.CreateModIds;
+import com.huanghuang.rsintegration.network.ProtectionChecker;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
 import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.storage.StorageOperationResult;
@@ -28,16 +29,20 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ServerPlayerGameMode;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.RecipeManager;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraftforge.items.wrapper.RecipeWrapper;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 
@@ -55,6 +60,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -64,17 +70,33 @@ import static org.mockito.Mockito.when;
 
 /**
  * Verifies {@code create:item_application} (real {@link ManualApplicationRecipe} vs
- * {@code LogStrippingFakeRecipes} exclusion, {@code _manual_only} rule, single rollResults,
- * keepHeldItem, durability wear, container remainders) and {@code create:sandpaper_polishing}
+ * {@code LogStrippingFakeRecipes} exclusion, {@code _manual_only} rule, strict BlockItem+testBlock
+ * check, Adventure/Protection permission gate, single rollResults, held-only remainders,
+ * keepHeldItem, durability wear, offline recovery) and {@code create:sandpaper_polishing}
  * (rose quartz -> polished rose quartz, 1-durability wear, {@code projectFixedMachineWear},
- * Resonance Disk borrowing & return).
+ * Resonance Disk borrowing & return, offline recovery).
  */
 class CreateManualApplicationAndSandPaperTest extends BootstrapTest {
+    private MockedStatic<ProtectionChecker> protectionMock;
 
     @BeforeAll
     static void initRegistrations() {
         CreateDeployRegistration.registerModTypes();
         CreateDeployRegistration.registerHandlers();
+    }
+
+    @BeforeEach
+    void allowProtectionByDefault() {
+        protectionMock = mockStatic(ProtectionChecker.class);
+        protectionMock.when(() -> ProtectionChecker.canInteract(any(), any(), any())).thenReturn(true);
+    }
+
+    @AfterEach
+    void closeProtectionMock() {
+        if (protectionMock != null) {
+            protectionMock.close();
+            protectionMock = null;
+        }
     }
 
     @Test
@@ -178,6 +200,81 @@ class CreateManualApplicationAndSandPaperTest extends BootstrapTest {
         assertTrue(outputs.stream().anyMatch(s -> s.is(Items.BRICKS)));
         assertTrue(outputs.stream().anyMatch(s -> s.is(Items.BUCKET)));
         delegate.cleanup(env.player);
+    }
+
+    @Test
+    void manualApplicationRejectsNonBlockItemBaseAdventureModeAndProtectionDenialAndRecoversUnclaimed() {
+        TestEnv env = new TestEnv();
+
+        // 1) Non-BlockItem base MUST be rejected (native ManualApplicationRecipe requires a real BlockItem!)
+        ManualApplicationRecipe nonBlockRecipe = mockRealManualRecipe(
+                "create:item_application/non_block_manual_only",
+                Ingredient.of(Items.STICK),
+                Ingredient.of(Items.IRON_INGOT),
+                false,
+                List.of(new ProcessingOutput(new ItemStack(Items.IRON_SWORD), 1.0F)));
+        assertFalse(ItemApplicationBatchDelegate.verifyManualRecipeMatches(
+                nonBlockRecipe, env.level, new ItemStack(Items.STICK), new ItemStack(Items.IRON_INGOT)));
+        env.registerRecipe(nonBlockRecipe);
+
+        ItemApplicationBatchDelegate nonBlockDel = new ItemApplicationBatchDelegate();
+        nonBlockDel.setStorageEndpoint(env.endpoint);
+        assertEquals(IBatchDelegate.PreparationState.READY,
+                nonBlockDel.prepare(env.player, nonBlockRecipe.getId(), Level.OVERWORLD.location(), BlockPos.ZERO).state());
+        assertFalse(nonBlockDel.startPreparedOperation(
+                env.player,
+                List.of(new ItemStack(Items.STICK), new ItemStack(Items.IRON_INGOT)),
+                ExtractionLedger.external()));
+
+        // 2) GameType.ADVENTURE MUST be rejected at prepare()!
+        ManualApplicationRecipe blockRecipe = mockRealManualRecipe(
+                "create:item_application/stone_casing_manual_only",
+                Ingredient.of(Items.STONE),
+                Ingredient.of(Items.IRON_INGOT),
+                false,
+                List.of(new ProcessingOutput(new ItemStack(Items.IRON_BLOCK), 1.0F)));
+        env.registerRecipe(blockRecipe);
+
+        ServerPlayerGameMode adventureMode = mock(ServerPlayerGameMode.class);
+        when(adventureMode.getGameModeForPlayer()).thenReturn(GameType.ADVENTURE);
+        TestEnv.setFieldQuietly(env.player, "gameMode", adventureMode);
+
+        ItemApplicationBatchDelegate advDel = new ItemApplicationBatchDelegate();
+        advDel.setStorageEndpoint(env.endpoint);
+        IBatchDelegate.PreparationResult advPrep = advDel.prepare(
+                env.player, blockRecipe.getId(), Level.OVERWORLD.location(), BlockPos.ZERO);
+        assertEquals(IBatchDelegate.PreparationState.FATAL, advPrep.state());
+        assertTrue(advPrep.userMessage().toString().contains("rsi.create.deploy.error.manual_permission_denied"));
+
+        ServerPlayerGameMode survivalMode = mock(ServerPlayerGameMode.class);
+        when(survivalMode.getGameModeForPlayer()).thenReturn(GameType.SURVIVAL);
+        TestEnv.setFieldQuietly(env.player, "gameMode", survivalMode);
+
+        // 3) ProtectionChecker denial MUST reject manual application at prepare()!
+        protectionMock.when(() -> ProtectionChecker.canInteract(eq(env.player), eq(env.level), any()))
+                .thenReturn(false);
+        ItemApplicationBatchDelegate protDel = new ItemApplicationBatchDelegate();
+        protDel.setStorageEndpoint(env.endpoint);
+        IBatchDelegate.PreparationResult protPrep = protDel.prepare(
+                env.player, blockRecipe.getId(), Level.OVERWORLD.location(), BlockPos.ZERO);
+        assertEquals(IBatchDelegate.PreparationState.FATAL, protPrep.state());
+        assertTrue(protPrep.userMessage().toString().contains("rsi.create.deploy.error.manual_permission_denied"));
+        protectionMock.when(() -> ProtectionChecker.canInteract(any(), any(), any())).thenReturn(true);
+
+        // 4) Unclaimed pendingResults + reusable tool are NEVER silently discarded on offline cleanup(null)!
+        ItemApplicationBatchDelegate unclaimedDel = new ItemApplicationBatchDelegate();
+        unclaimedDel.setStorageEndpoint(env.endpoint);
+        assertEquals(IBatchDelegate.PreparationState.READY,
+                unclaimedDel.prepare(env.player, blockRecipe.getId(), Level.OVERWORLD.location(), BlockPos.ZERO).state());
+        assertTrue(unclaimedDel.startPreparedOperation(
+                env.player,
+                List.of(new ItemStack(Items.STONE), new ItemStack(Items.IRON_INGOT)),
+                ExtractionLedger.external()));
+        // Cancel/cleanup BEFORE outputSource().collectFinal() with player == null
+        unclaimedDel.cleanup(null);
+        verify(env.endpoint, atLeastOnce()).insert(
+                org.mockito.ArgumentMatchers.argThat(s -> s != null && s.is(Items.IRON_BLOCK)),
+                eq(false));
     }
 
     @Test
@@ -412,10 +509,14 @@ class CreateManualApplicationAndSandPaperTest extends BootstrapTest {
 
         TestEnv() {
             setFieldQuietly(player, "server", server);
+            when(player.getServer()).thenReturn(server);
             when(player.getUUID()).thenReturn(UUID.randomUUID());
             when(player.serverLevel()).thenReturn(level);
             when(player.blockPosition()).thenReturn(BlockPos.ZERO);
             when(player.isSpectator()).thenReturn(false);
+            ServerPlayerGameMode survivalMode = mock(ServerPlayerGameMode.class);
+            when(survivalMode.getGameModeForPlayer()).thenReturn(GameType.SURVIVAL);
+            setFieldQuietly(player, "gameMode", survivalMode);
             when(server.getLevel(Level.OVERWORLD)).thenReturn(level);
             when(level.dimension()).thenReturn(Level.OVERWORLD);
             when(level.getRecipeManager()).thenReturn(recipeManager);
@@ -423,11 +524,13 @@ class CreateManualApplicationAndSandPaperTest extends BootstrapTest {
 
             StorageOperationResult ok = mock(StorageOperationResult.class);
             when(ok.remainder()).thenReturn(Optional.of(ItemStack.EMPTY));
-            when(endpoint.insert(any(), any(), anyBoolean())).thenReturn(ok);
+            when(endpoint.insert(any(ServerPlayer.class), any(ItemStack.class), anyBoolean())).thenReturn(ok);
+            when(endpoint.insert(any(ItemStack.class), anyBoolean())).thenReturn(ok);
         }
 
         void registerRecipe(net.minecraft.world.item.crafting.Recipe<?> recipe) {
-            doReturn(Optional.of(recipe)).when(recipeManager).byKey(recipe.getId());
+            ResourceLocation id = recipe.getId();
+            doReturn(Optional.of(recipe)).when(recipeManager).byKey(id);
         }
 
         private static void setFieldQuietly(Object target, String name, Object value) {

@@ -1,10 +1,8 @@
 package com.huanghuang.rsintegration.mods.create.assembly;
 
-import com.huanghuang.rsintegration.crafting.CraftFluidRecovery;
 import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.OutputContract;
-import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
@@ -18,25 +16,19 @@ import com.huanghuang.rsintegration.mods.create.assembly.SequencedAssemblyMachin
 import com.huanghuang.rsintegration.mods.create.assembly.SequencedAssemblyRecipeSupport.AnalyzedAssembly;
 import com.huanghuang.rsintegration.mods.create.assembly.SequencedAssemblyRecipeSupport.AnalyzedStep;
 import com.huanghuang.rsintegration.mods.create.assembly.SequencedAssemblyRecipeSupport.AssemblyStepKind;
+import com.huanghuang.rsintegration.mods.create.assembly.SequencedAssemblyStepExecutor.DispatchResult;
+import com.huanghuang.rsintegration.mods.create.assembly.SequencedAssemblyStepExecutor.PipelineCallbacks;
+import com.huanghuang.rsintegration.mods.create.assembly.SequencedAssemblyStepExecutor.StepPollResult;
 import com.huanghuang.rsintegration.mods.create.common.CreateAbstractBatchDelegate;
 import com.huanghuang.rsintegration.mods.create.common.CreateKineticSupport;
+import com.huanghuang.rsintegration.mods.create.common.CreateMultiMachineLifecycle;
+import com.huanghuang.rsintegration.mods.create.common.CreatePhysicalRecovery;
 import com.huanghuang.rsintegration.mods.create.common.CreateProcessingOutputSemantics;
-import com.huanghuang.rsintegration.mods.create.common.CreateWorkstationLocks;
-import com.huanghuang.rsintegration.storage.transfer.PlayerUtils;
-import com.simibubi.create.content.fluids.spout.FillingBySpout;
 import com.simibubi.create.content.fluids.spout.SpoutBlockEntity;
-import com.simibubi.create.content.kinetics.belt.transport.TransportedItemStack;
-import com.simibubi.create.content.kinetics.deployer.DeployerApplicationRecipe;
 import com.simibubi.create.content.kinetics.deployer.DeployerBlockEntity;
-import com.simibubi.create.content.kinetics.deployer.DeployerItemHandler;
 import com.simibubi.create.content.kinetics.press.MechanicalPressBlockEntity;
-import com.simibubi.create.content.kinetics.press.PressingBehaviour;
 import com.simibubi.create.content.kinetics.saw.SawBlockEntity;
-import com.simibubi.create.content.logistics.depot.DepotBehaviour;
-import com.simibubi.create.content.logistics.depot.DepotBlockEntity;
 import com.simibubi.create.content.processing.sequenced.SequencedAssemblyRecipe;
-import com.simibubi.create.foundation.blockEntity.behaviour.fluid.SmartFluidTankBehaviour;
-import com.simibubi.create.foundation.fluid.SmartFluidTank;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
@@ -44,14 +36,10 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.level.block.entity.BlockEntity;
-import net.minecraftforge.common.capabilities.ForgeCapabilities;
 import net.minecraftforge.fluids.FluidStack;
-import net.minecraftforge.fluids.capability.IFluidHandler;
-import net.minecraftforge.items.IItemHandler;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
@@ -60,69 +48,104 @@ import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 /**
- * Complete real multi-machine physical pipeline delegate for Create 6.0.8
- * {@link SequencedAssemblyRecipe}.
+ * Create 6.0.8 序列装配（{@link SequencedAssemblyRecipe}）完整真实多机物理流水线执行器。
  *
- * <p>Executes EVERY step {@code 0 .. (sequence.size() * loops - 1)} on genuine bound Create
- * machines ({@link DeployerBlockEntity} + Depot, {@link MechanicalPressBlockEntity} + Depot,
- * {@link SpoutBlockEntity} + Depot, {@link SawBlockEntity}), waiting for real Create animations
- * and timers so Create itself runs {@code SequencedAssemblyRecipe#advance(ItemStack)} (producing
- * genuine {@code "SequencedAssembly":{id, Step, Progress}} NBT) and calls {@code rollResult()} on
- * the final step — ZERO fabrication, ZERO skipped steps, ZERO double-rolling.</p>
- *
- * <p>On mid-way cancellation, power loss, chunk unload, or machine demolition:</p>
+ * <p>职责清晰拆分：</p>
  * <ul>
- *     <li>Before Step 0 settles: recovers exact original inputs (items + drained fluid tokens).</li>
- *     <li>After {@code >= 1} step settles: marks inputs consumed (NEVER double-refunds already
- *     consumed earlier steps), safely extracts and returns the REAL half-built transitional item
- *     preserving its exact {@code "SequencedAssembly"} NBT, plus all remaining unexecuted future
- *     steps' materials/fluids (fluid overflow routed through {@link CraftFluidRecovery}), plus
- *     any surviving catalysts, durability tools, and byproducts.</li>
+ *     <li>本类聚焦主生命周期：{@code prepare} 多机发现、基于 {@link CreateMultiMachineLifecycle} 的
+ *     跨维度/跨区块多机保活票据 + 跨 {@code ModType} 独占锁 + 全步机器/底座 {@code ProtectionChecker}
+ *     权限复核、步骤状态机推进、可复用工具/催化剂交接与真实产物交付。</li>
+ *     <li>单步物理投料、动画/计时器观测与槽位提取委托给 {@link SequencedAssemblyStepExecutor}。</li>
+ *     <li>取消/故障/卸载/离线安全回收与资源守恒核算委托给 {@link SequencedAssemblyRecoveryPlanner}
+ *     与 {@link CreatePhysicalRecovery}。</li>
  * </ul>
  */
 public final class SequencedAssemblyBatchDelegate extends CreateAbstractBatchDelegate {
     private static final long PER_STEP_STALL_TIMEOUT_TICKS = 1200L;
+
+    /** 可选覆盖的配方解析流体凭据物品（供无注册表单元测试注入）。 */
+    @Nullable
+    private final net.minecraft.world.item.Item testFluidTokenOverride;
+    /** 同包可选覆盖的领地权限策略（供单元测试验证权限拒绝与权限变更复核）。 */
+    @Nullable
+    private final CreateMultiMachineLifecycle.InteractionPolicy permissionOverride;
+
+    private final SequencedAssemblyStepExecutor stepExecutor = new SequencedAssemblyStepExecutor();
+    private final Map<AssemblyStepKind, ResolvedStepMachine> assignedMachines = new EnumMap<>(AssemblyStepKind.class);
 
     @Nullable
     private SequencedAssemblyRecipe assemblyRecipe;
     @Nullable
     private AnalyzedAssembly analyzed;
     @Nullable
-    private UUID ownerId;
-    @Nullable
     private CraftStorageEndpoint reusableReturnEndpoint;
-
-    private final Map<AssemblyStepKind, ResolvedStepMachine> assignedMachines = new EnumMap<>(AssemblyStepKind.class);
-    private final Object pipelineLockToken = new Object();
-    private final List<ResolvedStepMachine> lockedMachines = new ArrayList<>();
 
     private int currentStep;
     private boolean pipelineCompleted;
     private boolean stepProgressObserved;
 
-    // Active step runtime state
     private ItemStack currentItem = ItemStack.EMPTY;
-    private boolean currentItemInMachine;
-    private boolean sawActiveMachineRunning;
-    private boolean activeStepSettled;
-    private int activeStepInputSlot = -1;
-    private ItemStack activePlacedHeld = ItemStack.EMPTY;
-    private boolean activeHeldIsReusable;
-    private FluidStack activeInjectedFluid = FluidStack.EMPTY;
-    private int activeSpoutPreExistingFluidMb;
-    private ItemStack activeStepInputSnapshot = ItemStack.EMPTY;
-
-    // Reusable catalysts / durability tools owned across loops (keyed by aggregatedInputSlot)
     private final Map<Integer, ItemStack> reusableHeldStock = new LinkedHashMap<>();
-    // Container remainders (e.g. empty buckets/bottles) from deploying steps
     private final List<ItemStack> collectedByproducts = new ArrayList<>();
-    // Create's genuine rolled final product or scrap (NEVER re-rolled)
     private ItemStack finalPhysicalOutput = ItemStack.EMPTY;
-
+    @Nullable
     private Component customFailureMessage;
+
+    private final PipelineCallbacks stepCallbacks = new PipelineCallbacks() {
+        @Override
+        public void consumeSlotPartial(int slotIndex, int count) {
+            placedPartial(slotIndex, count);
+        }
+
+        @Override
+        public void onStepSettled() {
+            consumed = true;
+        }
+
+        @Override
+        public void onStepProgressObserved() {
+            stepProgressObserved = true;
+        }
+
+        @Override
+        public void onStepFailure(Component message) {
+            customFailureMessage = message;
+        }
+
+        @Override
+        public void onByproductCollected(ItemStack stack) {
+            if (stack != null && !stack.isEmpty()) {
+                collectedByproducts.add(stack);
+            }
+        }
+
+        @Override
+        public void onStepCompletedWithOutput(ItemStack nextWorkpiece) {
+            currentItem = nextWorkpiece;
+        }
+    };
+
+    public SequencedAssemblyBatchDelegate() {
+        this(null, null);
+    }
+
+    /** 同包单元测试构造器：支持注入自定义权限校验策略或流体凭据物品。 */
+    SequencedAssemblyBatchDelegate(
+            @Nullable CreateMultiMachineLifecycle.InteractionPolicy permissionOverride,
+            @Nullable net.minecraft.world.item.Item testFluidTokenOverride) {
+        this.permissionOverride = permissionOverride;
+        this.testFluidTokenOverride = testFluidTokenOverride;
+    }
+
+    @Override
+    protected boolean lockPrimaryMachinePosition() {
+        // 锚点机器本身可能并非全部所需类型（或需由 pipelineLifecycle 跨多台/跨维度统一加锁），
+        // 关闭基类对单锚点的提前加锁，改由 validateMachinePreconditions 通过 pipelineLifecycle
+        // 按实际分配的机器（含锚点本身与底座）统一原子锁定。
+        return false;
+    }
 
     @Override
     protected boolean isRecipe(Recipe<?> candidate) {
@@ -133,29 +156,27 @@ public final class SequencedAssemblyBatchDelegate extends CreateAbstractBatchDel
     @Override
     protected List<IngredientSpec> resolveRequiredIngredients(Recipe<?> found) {
         if (!(found instanceof SequencedAssemblyRecipe seq)) return null;
-        AnalyzedAssembly parsed = SequencedAssemblyRecipeSupport.analyze(seq);
+        AnalyzedAssembly parsed = SequencedAssemblyRecipeSupport.analyze(seq, testFluidTokenOverride);
         return parsed == null ? null : parsed.aggregatedInputs();
     }
 
     @Override
     protected boolean bindMachine(ServerLevel currentLevel, BlockEntity root) {
-        // Anchor can be any of the 4 participating real machines; full multi-machine resolution
-        // happens in validateMachinePreconditions where player and recipe are available.
+        // 锚点可以是 4 类真实参与机器中的任意一台；完整多机发现、权限与加锁在 validateMachinePreconditions 完成。
         return SequencedAssemblyMachineSupport.stepKindFromBlockEntity(root) != null;
     }
 
     @Override
     protected PreparationResult validateMachinePreconditions(ServerPlayer player) {
-        releasePipelineLocks();
+        machineLifecycle().releaseAll();
         assignedMachines.clear();
-        ownerId = player.getUUID();
         reusableReturnEndpoint = storageEndpoint();
 
         if (!(recipe instanceof SequencedAssemblyRecipe seq)) {
             return PreparationResult.fatal("not a sequenced assembly recipe",
                     Component.translatable("rsi.create.error.recipe"));
         }
-        AnalyzedAssembly parsed = SequencedAssemblyRecipeSupport.analyze(seq);
+        AnalyzedAssembly parsed = SequencedAssemblyRecipeSupport.analyze(seq, testFluidTokenOverride);
         if (parsed == null) {
             return PreparationResult.fatal("unsupported sequenced assembly recipe",
                     Component.translatable("rsi.create.error.recipe"));
@@ -169,12 +190,21 @@ public final class SequencedAssemblyBatchDelegate extends CreateAbstractBatchDel
                     Component.translatable("rsi.create.error.fluid_storage"));
         }
 
+        // 复核锚点坐标权限（若单测注入自定义权限策略则走覆盖策略，否则走默认 ProtectionChecker）。
+        if (requiresBlockInteractionPermission() && level != null && pos != null
+                && !checkInteraction(player, level, pos)) {
+            return PreparationResult.fatal("player lacks protection permission at anchor machine",
+                    Component.translatable("rsi.create.error.structure"));
+        }
+
         ResourceLocation anchorDim = level != null ? level.dimension().location() : null;
+        Object pipelineOwner = machineLifecycle().lockOwnerToken();
+
         for (AssemblyStepKind kind : parsed.requiredKinds()) {
             List<MachineAddress> candidates = SequencedAssemblyMachineSupport.discoverBoundMachines(
                     player, kind, anchorDim, pos);
             if (candidates.isEmpty()) {
-                releasePipelineLocks();
+                machineLifecycle().releaseAll();
                 return PreparationResult.fatal(
                         "missing bound machine for sequenced assembly step: " + kind,
                         Component.translatable(
@@ -185,19 +215,23 @@ public final class SequencedAssemblyBatchDelegate extends CreateAbstractBatchDel
             ResolvedStepMachine chosen = null;
             ProbeOutcome bestFailure = null;
             for (MachineAddress addr : candidates) {
-                ServerLevel machineLevel = player.server.getLevel(
-                        ResourceKey.create(Registries.DIMENSION, addr.dim()));
+                var srv = player.getServer() != null ? player.getServer() : player.server;
+                ServerLevel machineLevel = srv != null
+                        ? srv.getLevel(ResourceKey.create(Registries.DIMENSION, addr.dim()))
+                        : (level != null && level.dimension().location().equals(addr.dim()) ? level : null);
                 if (machineLevel == null) continue;
+
+                // 探测时传入 player 与权限策略：强制对每台参与机器及底座执行 ProtectionChecker 校验！
                 ProbeOutcome probe = SequencedAssemblyMachineSupport.probeMachine(
-                        machineLevel, addr.pos(), kind, parsed, pipelineLockToken, true);
+                        machineLevel, addr.pos(), kind, parsed, pipelineOwner, true,
+                        requiresBlockInteractionPermission() ? player : null,
+                        permissionOverride);
                 if (probe.ready()) {
                     BlockPos depotPos = kind == AssemblyStepKind.CUTTING ? null : addr.pos().below(2);
                     ResolvedStepMachine candidate = new ResolvedStepMachine(
                             kind, machineLevel, addr.dim(), addr.pos(), depotPos);
-                    if (CreateWorkstationLocks.tryAcquireAll(
-                            candidate.dim(), candidate.lockPositions(), pipelineLockToken)) {
+                    if (acquireCandidateMachineLocks(candidate)) {
                         chosen = candidate;
-                        lockedMachines.add(candidate);
                         break;
                     } else {
                         bestFailure = new ProbeOutcome(ProbeStatus.BUSY,
@@ -209,7 +243,7 @@ public final class SequencedAssemblyBatchDelegate extends CreateAbstractBatchDel
             }
 
             if (chosen == null) {
-                releasePipelineLocks();
+                machineLifecycle().releaseAll();
                 if (bestFailure == null) {
                     return PreparationResult.fatal("no valid machine for " + kind,
                             Component.translatable(
@@ -231,6 +265,11 @@ public final class SequencedAssemblyBatchDelegate extends CreateAbstractBatchDel
         }
 
         return PreparationResult.ready();
+    }
+
+    /** 通过基类共享 {@code machineLifecycle()} 原子锁定步骤机器与底座坐标（同 token 重入安全）。 */
+    private boolean acquireCandidateMachineLocks(ResolvedStepMachine candidate) {
+        return machineLifecycle().acquireLocks(candidate.dim(), candidate.lockPositions());
     }
 
     @Override
@@ -257,7 +296,20 @@ public final class SequencedAssemblyBatchDelegate extends CreateAbstractBatchDel
 
     @Override
     protected boolean inputsIdle() {
-        // Real per-machine idle check is enforced in validateMachinePreconditions across all step machines.
+        // 全部步骤机器的真实空闲检查已在 validateMachinePreconditions 逐台执行。
+        return true;
+    }
+
+    @Override
+    public boolean validateExecutionContext(@Nullable ServerPlayer player) {
+        if (!super.validateExecutionContext(player)) return false;
+        if (requiresBlockInteractionPermission() && !assignedMachines.isEmpty()) {
+            for (ResolvedStepMachine machine : assignedMachines.values()) {
+                if (!checkInteractionAll(player, machine.level(), machine.lockPositions())) {
+                    return false;
+                }
+            }
+        }
         return true;
     }
 
@@ -280,10 +332,17 @@ public final class SequencedAssemblyBatchDelegate extends CreateAbstractBatchDel
         }
         BlockEntity be = machine.level().getBlockEntity(machine.machinePos());
         return switch (machine.kind()) {
-            case DEPLOYING -> be instanceof DeployerBlockEntity d && CreateKineticSupport.isPowered(d, false);
+            case DEPLOYING -> {
+                if (!(be instanceof DeployerBlockEntity d) || !CreateKineticSupport.isPowered(d, false)) {
+                    yield false;
+                }
+                // 复用本 tick 已缓存的机械手状态（零额外 NBT 序列化），红石锁定时暂停停滞计时。
+                DeployerState ds = stepExecutor.cachedDeployerState();
+                yield ds == null || !ds.redstoneLocked();
+            }
             case PRESSING -> be instanceof MechanicalPressBlockEntity p && CreateKineticSupport.isPowered(p, false);
             case CUTTING -> be instanceof SawBlockEntity s && CreateKineticSupport.isPowered(s, false);
-            case FILLING -> be instanceof SpoutBlockEntity; // Spout needs no rotation.
+            case FILLING -> be instanceof SpoutBlockEntity;
         };
     }
 
@@ -292,50 +351,81 @@ public final class SequencedAssemblyBatchDelegate extends CreateAbstractBatchDel
         if (assemblyRecipe == null || analyzed == null || !structureValid()) {
             return false;
         }
+        // 再次确认全部步骤机器与底座锁仍归本委托持有（防止在 prepare 与 start 之间被外部释放或抢占）。
+        for (ResolvedStepMachine machine : assignedMachines.values()) {
+            if (!acquireCandidateMachineLocks(machine)) {
+                return false;
+            }
+        }
+        // 启动前为每一台实际参与的步骤机器（含底座，支持跨区块与跨维度）独立申请区块保活票据，
+        // 彻底替代旧单票据 forceMachineChunk，保证多机区块票据互不覆盖！
+        if (!retainAllPipelineChunks()) {
+            machineLifecycle().releaseAllChunks();
+            return false;
+        }
+
         currentStep = 0;
         pipelineCompleted = false;
         stepProgressObserved = false;
         currentItem = materials.get(0).copyWithCount(1);
         placed(0);
-        currentItemInMachine = false;
-        sawActiveMachineRunning = false;
-        activeStepSettled = false;
-        activeStepInputSlot = -1;
-        activePlacedHeld = ItemStack.EMPTY;
-        activeHeldIsReusable = false;
-        activeInjectedFluid = FluidStack.EMPTY;
+        stepExecutor.clearActiveStep();
         collectedByproducts.clear();
         finalPhysicalOutput = ItemStack.EMPTY;
         customFailureMessage = null;
 
-        // Seed reusable catalysts/durability tools into reusableHeldStock (unless already transferred from prior op).
+        // 记录本次新迁入 reusableHeldStock 的槽位，以便 Step 0 派发失败时完整原子回滚到 remaining！
+        Map<Integer, ItemStack> newlySeededReusable = new LinkedHashMap<>();
         for (AnalyzedStep step : analyzed.sequenceSteps()) {
             if (!step.isReusableHeld() || step.aggregatedInputSlot() < 0) continue;
             int slot = step.aggregatedInputSlot();
             if (!reusableHeldStock.containsKey(slot)) {
                 ItemStack reserved = materials.get(slot);
-                if (reserved == null || reserved.isEmpty()) return false;
-                reusableHeldStock.put(slot, reserved.copyWithCount(1));
+                if (reserved == null || reserved.isEmpty()) {
+                    rollbackStepZeroSeed(newlySeededReusable);
+                    return false;
+                }
+                ItemStack copy = reserved.copyWithCount(1);
+                reusableHeldStock.put(slot, copy);
+                newlySeededReusable.put(slot, copy.copy());
                 placed(slot);
             } else {
-                // Already owned from previous worker operation; avoid double-refunding slot copy.
+                // 已从前序流水线接力持有的工具/催化剂：仅标记槽位不再二次扣退。
                 placed(slot);
             }
         }
 
-        // Retain chunks of every assigned machine in the pipeline.
-        for (ResolvedStepMachine machine : assignedMachines.values()) {
-            forceMachineChunk(machine.level(), machine.machinePos(), true);
-        }
-
-        // Dispatch Step 0 onto its real bound Create machine.
-        if (!dispatchCurrentStep()) {
-            // Roll back currentItem into remaining slot 0 so start failure refunds cleanly.
-            if (!currentItem.isEmpty()) {
-                remaining.set(0, currentItem.copy());
-                currentItem = ItemStack.EMPTY;
-            }
+        DispatchResult step0 = dispatchCurrentStep();
+        if (step0 == DispatchResult.FAILED) {
+            rollbackStepZeroSeed(newlySeededReusable);
             return false;
+        }
+        // WAIT_IDLE 表示空手机械手正在自动空拍收手中：已安全锁定并持有 currentItem，
+        // 待下几 tick 回到 WAITING 时由 isProcessingFinished 自动派发 Step 0（不丢料，取消也能全额原样退回）。
+        return true;
+    }
+
+    /** Step 0 派发失败时的原子回滚：同步恢复基底物品、本次新迁入的催化剂/工具并释放临时区块票据。 */
+    private void rollbackStepZeroSeed(Map<Integer, ItemStack> newlySeededReusable) {
+        if (!currentItem.isEmpty() && !remaining.isEmpty()) {
+            remaining.set(0, currentItem.copy());
+            currentItem = ItemStack.EMPTY;
+        }
+        for (Map.Entry<Integer, ItemStack> entry : newlySeededReusable.entrySet()) {
+            int slot = entry.getKey();
+            reusableHeldStock.remove(slot);
+            if (slot >= 0 && slot < remaining.size()) {
+                remaining.set(slot, entry.getValue().copy());
+            }
+        }
+        machineLifecycle().releaseAllChunks();
+    }
+
+    private boolean retainAllPipelineChunks() {
+        for (ResolvedStepMachine machine : assignedMachines.values()) {
+            if (!retainMachineChunks(machine.level(), machine.lockPositions())) {
+                return false;
+            }
         }
         return true;
     }
@@ -352,32 +442,32 @@ public final class SequencedAssemblyBatchDelegate extends CreateAbstractBatchDel
             return false;
         }
 
-        StepPollResult poll = pollActiveStep(step, machine);
-        if (poll == StepPollResult.FAILED) {
-            // Observed externally broken/corrupted state; observeMachineCraft will fail honestly.
-            return false;
-        }
-        if (poll != StepPollResult.STEP_DONE) {
+        // 若本步正等待空拍机械手回到 WAITING 状态（尚未放入机器），在此自动重试派发。
+        if (!stepExecutor.isCurrentItemInMachine()) {
+            DispatchResult retryDispatch = dispatchCurrentStep();
+            if (retryDispatch == DispatchResult.FAILED) {
+                if (customFailureMessage == null) {
+                    customFailureMessage = Component.translatable("rsi.create.error.assembly_step_dispatch");
+                }
+            } else if (retryDispatch == DispatchResult.STARTED) {
+                stepProgressObserved = true;
+            }
             return false;
         }
 
-        // Real Create machine completed this step! Advance step counter.
+        StepPollResult poll = stepExecutor.pollActiveStep(step, machine, reusableHeldStock, stepCallbacks);
+        if (poll == StepPollResult.FAILED || poll != StepPollResult.STEP_DONE) {
+            return false;
+        }
+
+        // 真实 Create 机器完成本步：推进步数并清空单步状态。
         currentStep++;
-        currentItemInMachine = false;
-        sawActiveMachineRunning = false;
-        activeStepSettled = false;
-        activeStepInputSlot = -1;
-        activePlacedHeld = ItemStack.EMPTY;
-        activeHeldIsReusable = false;
-        activeInjectedFluid = FluidStack.EMPTY;
-        activeSpoutPreExistingFluidMb = 0;
-        activeStepInputSnapshot = ItemStack.EMPTY;
+        stepExecutor.clearActiveStep();
         stepProgressObserved = true;
         observedCycle = MachineCycleProgress.of(currentStep, analyzed.totalSteps());
 
         if (currentStep >= analyzed.totalSteps()) {
-            // Final step completed: Create itself executed SequencedAssemblyRecipe#rollResult().
-            // NEVER re-roll! Accept Create's genuine physical output (main product or scrap).
+            // 终步完成：直接使用 Create 自己 rollResult() 产出的真实成品或废料（绝不二次掷骰）。
             finalPhysicalOutput = currentItem.copy();
             currentItem = ItemStack.EMPTY;
             pipelineCompleted = true;
@@ -385,21 +475,53 @@ public final class SequencedAssemblyBatchDelegate extends CreateAbstractBatchDel
             return true;
         }
 
-        // Verify Create produced the genuine transitional item with exact SequencedAssembly NBT.
+        // 校验 Create 产出的真实半成品携带精确的 "SequencedAssembly":{id, Step, Progress} NBT。
         if (!SequencedAssemblyRecipeSupport.isExpectedTransitionalAtStep(
                 currentItem, assemblyRecipe, currentStep)) {
             customFailureMessage = Component.translatable("rsi.create.error.assembly_unexpected_output");
             return false;
         }
 
-        // Immediately dispatch the next physical step in the pipeline!
-        if (!dispatchCurrentStep()) {
+        DispatchResult nextDispatch = dispatchCurrentStep();
+        if (nextDispatch == DispatchResult.FAILED) {
             if (customFailureMessage == null) {
                 customFailureMessage = Component.translatable("rsi.create.error.assembly_step_dispatch");
             }
-            return false;
         }
         return false;
+    }
+
+    private DispatchResult dispatchCurrentStep() {
+        if (assemblyRecipe == null || analyzed == null || currentItem.isEmpty()) return DispatchResult.FAILED;
+        AnalyzedStep step = analyzed.stepForGlobalIndex(currentStep);
+        ResolvedStepMachine machine = assignedMachines.get(step.kind());
+        if (machine == null || !CreateKineticSupport.isPosLoaded(machine.level(), machine.machinePos())) {
+            return DispatchResult.FAILED;
+        }
+
+        // 每步关键投料前复核当前步骤机器与底座的领地交互权限（若主人在线）。
+        if (requiresBlockInteractionPermission() && ownerPlayerId != null) {
+            ServerPlayer owner = resolveOwnerPlayer(null);
+            if (owner != null
+                    && !checkInteractionAll(owner, machine.level(), machine.lockPositions())) {
+                customFailureMessage = Component.translatable("rsi.create.error.structure");
+                return DispatchResult.FAILED;
+            }
+        }
+
+        // 干扰守卫 #3：Step 0 提交基础物品前检查是否存在排在前面的同名首步序列抢占。
+        if (currentStep == 0) {
+            ItemStack previewHeld = peekStepHeldItem(step);
+            FluidStack previewFluid = peekStepFluid(step);
+            if (SequencedAssemblyMachineSupport.hasStepZeroSequenceConflict(
+                    machine.level(), assemblyRecipe, step, currentItem, previewHeld, previewFluid)) {
+                customFailureMessage = Component.translatable("rsi.create.error.assembly_step0_conflict");
+                return DispatchResult.FAILED;
+            }
+        }
+
+        return stepExecutor.dispatchStep(
+                step, machine, currentItem, remaining, reusableHeldStock, stepCallbacks);
     }
 
     @Nonnull
@@ -441,394 +563,7 @@ public final class SequencedAssemblyBatchDelegate extends CreateAbstractBatchDel
     }
 
     // -------------------------------------------------------------------------
-    // Step dispatching onto real Create machines (NO skipped timers/animations)
-    // -------------------------------------------------------------------------
-
-    private boolean dispatchCurrentStep() {
-        if (assemblyRecipe == null || analyzed == null || currentItem.isEmpty()) return false;
-        AnalyzedStep step = analyzed.stepForGlobalIndex(currentStep);
-        ResolvedStepMachine machine = assignedMachines.get(step.kind());
-        if (machine == null || !CreateKineticSupport.isPosLoaded(machine.level(), machine.machinePos())) {
-            return false;
-        }
-
-        // Step 0 multi-sequence collision check before committing base item.
-        if (currentStep == 0) {
-            ItemStack previewHeld = peekStepHeldItem(step);
-            FluidStack previewFluid = peekStepFluid(step);
-            if (SequencedAssemblyMachineSupport.hasStepZeroSequenceConflict(
-                    machine.level(), assemblyRecipe, step, currentItem, previewHeld, previewFluid)) {
-                customFailureMessage = Component.translatable("rsi.create.error.assembly_step0_conflict");
-                return false;
-            }
-        }
-
-        return switch (step.kind()) {
-            case DEPLOYING -> dispatchDeployerStep(step, machine);
-            case PRESSING -> dispatchPressStep(machine);
-            case FILLING -> dispatchSpoutStep(step, machine);
-            case CUTTING -> dispatchSawStep(step, machine);
-        };
-    }
-
-    private boolean dispatchDeployerStep(AnalyzedStep step, ResolvedStepMachine machine) {
-        DeployerBlockEntity deployer = CreateKineticSupport.loadedBlockEntity(
-                machine.level(), machine.machinePos(), DeployerBlockEntity.class);
-        DepotBlockEntity depotBe = SequencedAssemblyMachineSupport.validateDepotBelow(
-                machine.level(), machine.machinePos());
-        if (deployer == null || depotBe == null) return false;
-        DepotBehaviour depot = depotBe.getBehaviour(DepotBehaviour.TYPE);
-        DeployerItemHandler handler = SequencedAssemblyMachineSupport.resolveDeployerHandler(deployer);
-        if (depot == null || !depot.isEmpty() || handler == null || handler.getSlots() != 1
-                || !handler.getHeld().isEmpty()) {
-            return false;
-        }
-
-        DeployerState ds = SequencedAssemblyMachineSupport.readDeployerState(deployer);
-        if (!SequencedAssemblyMachineSupport.DEPLOYER_MODE_USE.equals(ds.mode())
-                || ds.redstoneLocked()
-                || !SequencedAssemblyMachineSupport.DEPLOYER_STATE_WAITING.equals(ds.state())) {
-            return false;
-        }
-
-        ItemStack heldToPlace;
-        int slot = step.aggregatedInputSlot();
-        if (step.isReusableHeld()) {
-            ItemStack reusable = reusableHeldStock.get(slot);
-            if (reusable == null || reusable.isEmpty()) {
-                customFailureMessage = Component.translatable("rsi.create.error.assembly_tool_broken");
-                return false;
-            }
-            heldToPlace = reusable.copyWithCount(1);
-        } else {
-            if (slot < 0 || slot >= remaining.size() || remaining.get(slot).isEmpty()) {
-                return false;
-            }
-            heldToPlace = remaining.get(slot).copyWithCount(1);
-        }
-
-        if (!CreateKineticSupport.filterAllowsItem(deployer, heldToPlace)) {
-            customFailureMessage = Component.translatable("rsi.create.error.assembly_deployer_filter");
-            return false;
-        }
-        // Interference guard #2: SandPaperItem preempts SequencedAssemblyRecipe when a polishing recipe matches!
-        if (SequencedAssemblyMachineSupport.isPreemptedBySandpaperPolishing(
-                machine.level(), currentItem, heldToPlace)) {
-            customFailureMessage = Component.translatable("rsi.create.error.assembly_sandpaper_conflict");
-            return false;
-        }
-
-        handler.set(heldToPlace.copy());
-        // Verify Create's Deployer actually resolves a DeployerApplicationRecipe for (currentItem, heldToPlace).
-        Recipe<?> nativeMatch = deployer.getRecipe(currentItem.copy());
-        if (!(nativeMatch instanceof DeployerApplicationRecipe)) {
-            handler.set(ItemStack.EMPTY);
-            customFailureMessage = Component.translatable("rsi.create.error.assembly_deployer_conflict");
-            return false;
-        }
-
-        if (!step.isReusableHeld()) {
-            placedPartial(slot, 1);
-        } else {
-            reusableHeldStock.remove(slot);
-        }
-
-        activeStepInputSlot = slot;
-        activePlacedHeld = heldToPlace.copy();
-        activeHeldIsReusable = step.isReusableHeld();
-        sawActiveMachineRunning = false;
-        activeStepSettled = false;
-
-        depot.setCenteredHeldItem(new TransportedItemStack(currentItem.copy()));
-        depotBe.notifyUpdate();
-        currentItemInMachine = true;
-        return true;
-    }
-
-    private boolean dispatchPressStep(ResolvedStepMachine machine) {
-        MechanicalPressBlockEntity press = CreateKineticSupport.loadedBlockEntity(
-                machine.level(), machine.machinePos(), MechanicalPressBlockEntity.class);
-        DepotBlockEntity depotBe = SequencedAssemblyMachineSupport.validateDepotBelow(
-                machine.level(), machine.machinePos());
-        if (press == null || depotBe == null || press.getPressingBehaviour().running) return false;
-        DepotBehaviour depot = depotBe.getBehaviour(DepotBehaviour.TYPE);
-        if (depot == null || !depot.isEmpty()) return false;
-
-        activeStepInputSlot = -1;
-        sawActiveMachineRunning = false;
-        activeStepSettled = false;
-
-        depot.setCenteredHeldItem(new TransportedItemStack(currentItem.copy()));
-        depotBe.notifyUpdate();
-        currentItemInMachine = true;
-        return true;
-    }
-
-    private boolean dispatchSpoutStep(AnalyzedStep step, ResolvedStepMachine machine) {
-        SpoutBlockEntity spout = CreateKineticSupport.loadedBlockEntity(
-                machine.level(), machine.machinePos(), SpoutBlockEntity.class);
-        DepotBlockEntity depotBe = SequencedAssemblyMachineSupport.validateDepotBelow(
-                machine.level(), machine.machinePos());
-        if (spout == null || depotBe == null || spout.processingTicks != -1) return false;
-        DepotBehaviour depot = depotBe.getBehaviour(DepotBehaviour.TYPE);
-        if (depot == null || !depot.isEmpty()) return false;
-
-        int slot = step.aggregatedInputSlot();
-        if (slot < 0 || slot >= remaining.size() || remaining.get(slot).isEmpty()) return false;
-        FluidStack availableTokenFluid = FluidTokenItem.fluid(remaining.get(slot));
-        int reqMb = step.requiredFluidMb();
-        if (availableTokenFluid.isEmpty() || availableTokenFluid.getAmount() < reqMb) return false;
-
-        FluidStack toInject = availableTokenFluid.copy();
-        toInject.setAmount(reqMb);
-
-        // Verify on server main thread that Create's FillingBySpout matches our exact item+fluid volume.
-        if (!FillingBySpout.canItemBeFilled(machine.level(), currentItem)
-                || FillingBySpout.getRequiredAmountForItem(machine.level(), currentItem, toInject.copy()) != reqMb) {
-            customFailureMessage = Component.translatable("rsi.create.error.assembly_spout_mismatch");
-            return false;
-        }
-
-        SmartFluidTankBehaviour tankBehaviour = spout.getBehaviour(SmartFluidTankBehaviour.TYPE);
-        if (tankBehaviour == null) return false;
-        SmartFluidTank tank = tankBehaviour.getPrimaryHandler();
-        int preExistingMb = tank.isEmpty() ? 0 : tank.getFluidAmount();
-        if (!tank.isEmpty() && (!tank.getFluid().isFluidEqual(toInject) || tank.getSpace() < reqMb)) {
-            customFailureMessage = Component.translatable("rsi.create.error.assembly_spout_tank");
-            return false;
-        }
-        int filled = tank.fill(toInject.copy(), IFluidHandler.FluidAction.EXECUTE);
-        if (filled != reqMb) {
-            if (filled > 0) {
-                FluidStack undo = toInject.copy();
-                undo.setAmount(filled);
-                tank.drain(undo, IFluidHandler.FluidAction.EXECUTE);
-            }
-            return false;
-        }
-
-        placedPartial(slot, reqMb);
-        activeStepInputSlot = slot;
-        activeInjectedFluid = toInject.copy();
-        activeSpoutPreExistingFluidMb = preExistingMb;
-        activeStepInputSnapshot = currentItem.copy();
-        sawActiveMachineRunning = false;
-        activeStepSettled = false;
-
-        depot.setCenteredHeldItem(new TransportedItemStack(currentItem.copy()));
-        depotBe.notifyUpdate();
-        currentItemInMachine = true;
-        return true;
-    }
-
-    private boolean dispatchSawStep(AnalyzedStep step, ResolvedStepMachine machine) {
-        SawBlockEntity saw = CreateKineticSupport.loadedBlockEntity(
-                machine.level(), machine.machinePos(), SawBlockEntity.class);
-        if (saw == null || !saw.inventory.isEmpty()) return false;
-        if (!CreateKineticSupport.filterAllowsItem(saw, step.declaredStepResult())) {
-            customFailureMessage = Component.translatable("rsi.create.error.assembly_saw_filter");
-            return false;
-        }
-
-        activeStepInputSlot = -1;
-        sawActiveMachineRunning = false;
-        activeStepSettled = false;
-
-        ItemStack leftover = saw.inventory.insertItem(0, currentItem.copy(), false);
-        if (!leftover.isEmpty()) return false;
-        saw.sendData();
-        currentItemInMachine = true;
-        return true;
-    }
-
-    // -------------------------------------------------------------------------
-    // Step completion polling (real timers + genuine Create outputs)
-    // -------------------------------------------------------------------------
-
-    private enum StepPollResult {
-        RUNNING,
-        STEP_DONE,
-        FAILED
-    }
-
-    private StepPollResult pollActiveStep(AnalyzedStep step, ResolvedStepMachine machine) {
-        return switch (step.kind()) {
-            case DEPLOYING -> pollDeployerStep(step, machine);
-            case PRESSING -> pollPressStep(machine);
-            case FILLING -> pollSpoutStep(machine);
-            case CUTTING -> pollSawStep(machine);
-        };
-    }
-
-    private StepPollResult pollDeployerStep(AnalyzedStep step, ResolvedStepMachine machine) {
-        DeployerBlockEntity deployer = CreateKineticSupport.loadedBlockEntity(
-                machine.level(), machine.machinePos(), DeployerBlockEntity.class);
-        DepotBlockEntity depotBe = CreateKineticSupport.loadedBlockEntity(
-                machine.level(), machine.depotPos(), DepotBlockEntity.class);
-        if (deployer == null || depotBe == null) {
-            customFailureMessage = Component.translatable("rsi.create.error.structure_changed");
-            return StepPollResult.FAILED;
-        }
-        DeployerState ds = SequencedAssemblyMachineSupport.readDeployerState(deployer);
-        if (!SequencedAssemblyMachineSupport.DEPLOYER_MODE_USE.equals(ds.mode())) {
-            customFailureMessage = Component.translatable("rsi.create.error.assembly_deployer_mode");
-            return StepPollResult.FAILED;
-        }
-        if (SequencedAssemblyMachineSupport.DEPLOYER_STATE_EXPANDING.equals(ds.state())
-                || SequencedAssemblyMachineSupport.DEPLOYER_STATE_RETRACTING.equals(ds.state())) {
-            sawActiveMachineRunning = true;
-            stepProgressObserved = true;
-        }
-        if (SequencedAssemblyMachineSupport.DEPLOYER_STATE_RETRACTING.equals(ds.state())
-                && ds.timer() < 1000) {
-            activeStepSettled = true;
-            consumed = true;
-        }
-
-        if (!sawActiveMachineRunning || !SequencedAssemblyMachineSupport.DEPLOYER_STATE_WAITING.equals(ds.state())) {
-            return StepPollResult.RUNNING;
-        }
-
-        // Step finished: harvest genuine output from Depot + surviving held tool/catalyst/remainders from Deployer.
-        List<ItemStack> depotItems = drainDepot(depotBe);
-        harvestDeployerHandAndOverflow(deployer, step);
-
-        if (depotItems.isEmpty()) {
-            customFailureMessage = Component.translatable("rsi.create.error.output_removed");
-            return StepPollResult.FAILED;
-        }
-        currentItem = depotItems.get(0).copy();
-        for (int i = 1; i < depotItems.size(); i++) {
-            collectedByproducts.add(depotItems.get(i).copy());
-        }
-        activeStepSettled = true;
-        consumed = true;
-        return StepPollResult.STEP_DONE;
-    }
-
-    private StepPollResult pollPressStep(ResolvedStepMachine machine) {
-        MechanicalPressBlockEntity press = CreateKineticSupport.loadedBlockEntity(
-                machine.level(), machine.machinePos(), MechanicalPressBlockEntity.class);
-        DepotBlockEntity depotBe = CreateKineticSupport.loadedBlockEntity(
-                machine.level(), machine.depotPos(), DepotBlockEntity.class);
-        if (press == null || depotBe == null) {
-            customFailureMessage = Component.translatable("rsi.create.error.structure_changed");
-            return StepPollResult.FAILED;
-        }
-        PressingBehaviour pb = press.getPressingBehaviour();
-        if (pb.running) {
-            sawActiveMachineRunning = true;
-            stepProgressObserved = true;
-        }
-        if (pb.runningTicks >= PressingBehaviour.CYCLE / 2 || pb.finished) {
-            activeStepSettled = true;
-            consumed = true;
-        }
-        if (!sawActiveMachineRunning || pb.running) {
-            return StepPollResult.RUNNING;
-        }
-
-        List<ItemStack> depotItems = drainDepot(depotBe);
-        if (depotItems.isEmpty()) {
-            customFailureMessage = Component.translatable("rsi.create.error.output_removed");
-            return StepPollResult.FAILED;
-        }
-        currentItem = depotItems.get(0).copy();
-        for (int i = 1; i < depotItems.size(); i++) {
-            collectedByproducts.add(depotItems.get(i).copy());
-        }
-        activeStepSettled = true;
-        consumed = true;
-        return StepPollResult.STEP_DONE;
-    }
-
-    private StepPollResult pollSpoutStep(ResolvedStepMachine machine) {
-        SpoutBlockEntity spout = CreateKineticSupport.loadedBlockEntity(
-                machine.level(), machine.machinePos(), SpoutBlockEntity.class);
-        DepotBlockEntity depotBe = CreateKineticSupport.loadedBlockEntity(
-                machine.level(), machine.depotPos(), DepotBlockEntity.class);
-        if (spout == null || depotBe == null) {
-            customFailureMessage = Component.translatable("rsi.create.error.structure_changed");
-            return StepPollResult.FAILED;
-        }
-        if (spout.processingTicks >= 0) {
-            sawActiveMachineRunning = true;
-            stepProgressObserved = true;
-            // Avoid Tick-5 cross-BE tick-order race: if Depot ticked before Spout on tick 5,
-            // FillingBySpout.fillItem has not yet run. Settle unconditionally for ticks < 5,
-            // and at ticks == 5 only after confirming depot item changed or injected fluid drained.
-            if (spout.processingTicks < 5
-                    || (spout.processingTicks == 5 && hasSpoutAlreadyApplied(spout, depotBe))) {
-                activeStepSettled = true;
-                consumed = true;
-                activeInjectedFluid = FluidStack.EMPTY;
-                activeSpoutPreExistingFluidMb = 0;
-            }
-            return StepPollResult.RUNNING;
-        }
-        if (!sawActiveMachineRunning) {
-            return StepPollResult.RUNNING;
-        }
-
-        List<ItemStack> depotItems = drainDepot(depotBe);
-        if (depotItems.isEmpty()) {
-            customFailureMessage = Component.translatable("rsi.create.error.output_removed");
-            return StepPollResult.FAILED;
-        }
-        currentItem = depotItems.get(0).copy();
-        for (int i = 1; i < depotItems.size(); i++) {
-            collectedByproducts.add(depotItems.get(i).copy());
-        }
-        activeStepSettled = true;
-        consumed = true;
-        activeInjectedFluid = FluidStack.EMPTY;
-        return StepPollResult.STEP_DONE;
-    }
-
-    private StepPollResult pollSawStep(ResolvedStepMachine machine) {
-        SawBlockEntity saw = CreateKineticSupport.loadedBlockEntity(
-                machine.level(), machine.machinePos(), SawBlockEntity.class);
-        if (saw == null) {
-            customFailureMessage = Component.translatable("rsi.create.error.structure_changed");
-            return StepPollResult.FAILED;
-        }
-        if (!saw.inventory.isEmpty()) {
-            sawActiveMachineRunning = true;
-            stepProgressObserved = true;
-        }
-        if (!saw.inventory.appliedRecipe) {
-            if (sawActiveMachineRunning && saw.inventory.isEmpty()) {
-                customFailureMessage = Component.translatable("rsi.create.error.output_removed");
-                return StepPollResult.FAILED;
-            }
-            return StepPollResult.RUNNING;
-        }
-
-        // Intercept output from saw.inventory slots 1..31 BEFORE Create ejects it as an ItemEntity!
-        List<ItemStack> outputs = new ArrayList<>();
-        for (int slot = 1; slot < saw.inventory.getSlots(); slot++) {
-            ItemStack s = saw.inventory.getStackInSlot(slot);
-            if (!s.isEmpty()) outputs.add(s.copy());
-        }
-        saw.inventory.clear();
-        saw.inventory.remainingTime = -1.0F;
-        saw.sendData();
-
-        if (outputs.isEmpty()) {
-            customFailureMessage = Component.translatable("rsi.create.error.output_removed");
-            return StepPollResult.FAILED;
-        }
-        currentItem = outputs.get(0).copy();
-        for (int i = 1; i < outputs.size(); i++) {
-            collectedByproducts.add(outputs.get(i).copy());
-        }
-        activeStepSettled = true;
-        consumed = true;
-        return StepPollResult.STEP_DONE;
-    }
-
-    // -------------------------------------------------------------------------
-    // Physical output handoff & reusable tool/catalyst lifecycle
+    // 真实产物交接与跨轮可复用材料生命周期
     // -------------------------------------------------------------------------
 
     @Override
@@ -868,9 +603,9 @@ public final class SequencedAssemblyBatchDelegate extends CreateAbstractBatchDel
     @Override
     public void releaseReusableMaterials(@Nonnull ServerPlayer player) {
         CraftStorageEndpoint endpoint = reusableReturnEndpoint != null ? reusableReturnEndpoint : storageEndpoint();
-        for (ItemStack stack : collectReusableMaterials(player)) {
-            returnPhysicalItemSafe(player, stack, endpoint);
-        }
+        CreatePhysicalRecovery.returnPhysicalItemsSafely(
+                player, machineServer, ownerPlayerId, endpoint, level, pos,
+                collectReusableMaterials(player));
         reusableReturnEndpoint = null;
     }
 
@@ -893,19 +628,10 @@ public final class SequencedAssemblyBatchDelegate extends CreateAbstractBatchDel
     }
 
     // -------------------------------------------------------------------------
-    // Honest mid-way cancellation / failure / demolition / power-loss recovery
+    // 取消 / 故障 / 拆除 / 卸载 / 离线安全回收（委托给 SequencedAssemblyRecoveryPlanner）
     // -------------------------------------------------------------------------
 
-    /**
-     * Pure snapshot describing what an honest mid-way cancellation MUST return:
-     * <ul>
-     *     <li>{@code unconsumedOriginalInputs}: remaining unexecuted steps' items/fluids + catalysts
-     *     (passed to {@code settleFailureRecoveredInputs}, NEVER including already-consumed inputs!).</li>
-     *     <li>{@code transformedAndByproductReturns}: the REAL half-built transitional item (with exact
-     *     {@code "SequencedAssembly"} NBT), any worn durability tools, and any already-collected byproducts
-     *     (returned physically to storage/player without polluting committed input refunds).</li>
-     * </ul>
-     */
+    /** 纯恢复计划快照（保持公开签名稳定）。 */
     public record CancellationRecoveryPlan(
             boolean inputsConsumed,
             List<ItemStack> unconsumedOriginalInputs,
@@ -916,10 +642,7 @@ public final class SequencedAssemblyBatchDelegate extends CreateAbstractBatchDel
         }
     }
 
-    /**
-     * Pure recovery planner — directly unit-testable for every Create sequence recipe
-     * ({@code precision_mechanism}, {@code sturdy_sheet}, {@code track}, custom cutting/catalyst).
-     */
+    /** 兼容公开静态入口：委托至 {@link SequencedAssemblyRecoveryPlanner#buildCancellationRecovery}。 */
     public static CancellationRecoveryPlan buildCancellationRecovery(
             int completedSteps,
             boolean activeStepSettled,
@@ -931,80 +654,21 @@ public final class SequencedAssemblyBatchDelegate extends CreateAbstractBatchDel
             List<IngredientSpec> requiredSpecs,
             Map<Integer, ItemStack> reusableHeldStock,
             List<ItemStack> byproducts) {
-        boolean anyConsumed = completedSteps > 0 || activeStepSettled;
-        List<ItemStack> unconsumedOriginals = new ArrayList<>();
-        List<ItemStack> transformedReturns = new ArrayList<>();
-
-        // 1. Active workpiece: original base item if step 0 never settled; real half-built NBT item otherwise!
-        if (recoveredActiveItem != null && !recoveredActiveItem.isEmpty()) {
-            if (!anyConsumed && !SequencedAssemblyRecipeSupport.hasSequencedAssemblyTag(recoveredActiveItem)) {
-                unconsumedOriginals.add(recoveredActiveItem.copy());
-            } else {
-                transformedReturns.add(recoveredActiveItem.copy());
-            }
-        }
-
-        // 2. Active step's held item (from Deployer main hand):
-        if (recoveredActiveHeld != null && !recoveredActiveHeld.isEmpty()) {
-            if (!activeStepSettled) {
-                unconsumedOriginals.add(recoveredActiveHeld.copy());
-            } else if (activeHeldIsReusable && recoveredActiveHeld.isDamageableItem()
-                    && recoveredActiveHeld.getDamageValue() > 0) {
-                transformedReturns.add(recoveredActiveHeld.copy());
-            } else if (activeHeldIsReusable) {
-                unconsumedOriginals.add(recoveredActiveHeld.copy());
-            } else {
-                // Remainder from consumed item (e.g. empty bucket)
-                transformedReturns.add(recoveredActiveHeld.copy());
-            }
-        }
-
-        // 3. Active step's drained unconsumed fluid token (Spout before processingTicks <= 5):
-        if (!activeStepSettled && recoveredActiveFluidToken != null && !recoveredActiveFluidToken.isEmpty()) {
-            unconsumedOriginals.add(recoveredActiveFluidToken.copy());
-        }
-
-        // 4. All unexecuted future steps' remaining inputs (items + fluid tokens):
-        if (remainingFutureSlots != null) {
-            for (ItemStack slot : remainingFutureSlots) {
-                if (slot != null && !slot.isEmpty()) {
-                    unconsumedOriginals.add(slot.copy());
-                }
-            }
-        }
-
-        // 5. Surviving catalysts / durability tools across loops:
-        if (reusableHeldStock != null) {
-            for (Map.Entry<Integer, ItemStack> entry : reusableHeldStock.entrySet()) {
-                ItemStack stack = entry.getValue();
-                if (stack == null || stack.isEmpty()) continue;
-                int slot = entry.getKey();
-                boolean isDamagedTool = stack.isDamageableItem() && stack.getDamageValue() > 0
-                        && slot >= 0 && slot < requiredSpecs.size()
-                        && requiredSpecs.get(slot).role() == DemandRole.DURABILITY;
-                if (isDamagedTool) {
-                    transformedReturns.add(stack.copy());
-                } else {
-                    unconsumedOriginals.add(stack.copy());
-                }
-            }
-        }
-
-        // 6. Any already-collected byproducts from earlier completed steps:
-        if (byproducts != null) {
-            for (ItemStack byproduct : byproducts) {
-                if (byproduct != null && !byproduct.isEmpty()) {
-                    transformedReturns.add(byproduct.copy());
-                }
-            }
-        }
-
-        return new CancellationRecoveryPlan(anyConsumed, unconsumedOriginals, transformedReturns);
+        SequencedAssemblyRecoveryPlanner.RecoveryPlan plan =
+                SequencedAssemblyRecoveryPlanner.buildCancellationRecovery(
+                        completedSteps, activeStepSettled,
+                        recoveredActiveItem, recoveredActiveHeld, activeHeldIsReusable,
+                        recoveredActiveFluidToken, remainingFutureSlots, requiredSpecs,
+                        reusableHeldStock, byproducts);
+        return new CancellationRecoveryPlan(
+                plan.inputsConsumed(),
+                plan.unconsumedOriginalInputs(),
+                plan.transformedAndByproductReturns());
     }
 
     @Override
     protected List<ItemStack> recoverPhysicalInputs() {
-        // Handled completely by our overridden clearMachineState / clearMissingMachineState / clearUnavailableMachineState.
+        // 全量恢复统一由 clearMachineState / clearMissingMachineState / clearUnavailableMachineState 处理。
         return List.of();
     }
 
@@ -1020,173 +684,41 @@ public final class SequencedAssemblyBatchDelegate extends CreateAbstractBatchDel
 
     @Override
     protected void clearUnavailableMachineState(@Nullable ServerPlayer player) {
-        // Never force-load unloaded chunks; only recover what is already in memory / loaded step machines.
+        // 绝不强加载未加载区块；仅回收已在内存或已加载机器中的合法实物。
         settlePipelineRecovery(player, false);
     }
 
     private void settlePipelineRecovery(@Nullable ServerPlayer player, boolean inspectActiveMachine) {
-        ItemStack recoveredWorkpiece = ItemStack.EMPTY;
-        ItemStack recoveredHeld = ItemStack.EMPTY;
-        ItemStack recoveredFluidToken = ItemStack.EMPTY;
-
-        if (inspectActiveMachine && currentItemInMachine && analyzed != null && currentStep < analyzed.totalSteps()) {
-            AnalyzedStep step = analyzed.stepForGlobalIndex(currentStep);
-            ResolvedStepMachine machine = assignedMachines.get(step.kind());
-            if (machine != null && CreateKineticSupport.isPosLoaded(machine.level(), machine.machinePos())) {
-                switch (step.kind()) {
-                    case DEPLOYING -> {
-                        DepotBlockEntity depotBe = CreateKineticSupport.loadedBlockEntity(
-                                machine.level(), machine.depotPos(), DepotBlockEntity.class);
-                        if (depotBe != null) {
-                            List<ItemStack> items = drainDepot(depotBe);
-                            if (!items.isEmpty()) recoveredWorkpiece = items.get(0);
-                            for (int i = 1; i < items.size(); i++) collectedByproducts.add(items.get(i));
-                        }
-                        DeployerBlockEntity deployer = CreateKineticSupport.loadedBlockEntity(
-                                machine.level(), machine.machinePos(), DeployerBlockEntity.class);
-                        if (deployer != null) {
-                            DeployerItemHandler handler = SequencedAssemblyMachineSupport.resolveDeployerHandler(deployer);
-                            if (handler != null) {
-                                ItemStack held = handler.getHeld();
-                                if (!held.isEmpty()) {
-                                    recoveredHeld = held.copy();
-                                    handler.set(ItemStack.EMPTY);
-                                }
-                                drainDeployerOverflowToByproducts(deployer, handler);
-                            }
-                        }
-                    }
-                    case PRESSING -> {
-                        DepotBlockEntity depotBe = CreateKineticSupport.loadedBlockEntity(
-                                machine.level(), machine.depotPos(), DepotBlockEntity.class);
-                        if (depotBe != null) {
-                            List<ItemStack> items = drainDepot(depotBe);
-                            if (!items.isEmpty()) recoveredWorkpiece = items.get(0);
-                            for (int i = 1; i < items.size(); i++) collectedByproducts.add(items.get(i));
-                        }
-                    }
-                    case FILLING -> {
-                        DepotBlockEntity depotBe = CreateKineticSupport.loadedBlockEntity(
-                                machine.level(), machine.depotPos(), DepotBlockEntity.class);
-                        if (depotBe != null) {
-                            List<ItemStack> items = drainDepot(depotBe);
-                            if (!items.isEmpty()) recoveredWorkpiece = items.get(0);
-                            for (int i = 1; i < items.size(); i++) collectedByproducts.add(items.get(i));
-                        }
-                        SpoutBlockEntity spout = CreateKineticSupport.loadedBlockEntity(
-                                machine.level(), machine.machinePos(), SpoutBlockEntity.class);
-                        if (!activeStepSettled) {
-                            boolean itemAlreadyTransformed = recoveredWorkpiece.isEmpty()
-                                    || !matchesUnchangedActiveInput(recoveredWorkpiece);
-                            boolean spoutPastApplyPoint = spout != null
-                                    && ((spout.processingTicks >= 0 && spout.processingTicks < 5)
-                                    || (spout.processingTicks == 5 && hasSpoutTankConsumedInjected(spout)));
-                            if (itemAlreadyTransformed || spoutPastApplyPoint) {
-                                activeStepSettled = true;
-                                activeInjectedFluid = FluidStack.EMPTY;
-                            }
-                        }
-                        if (!activeStepSettled && !activeInjectedFluid.isEmpty() && spout != null) {
-                            // Never drain pre-existing player fluid and never double-recover if Spout
-                            // finished to -1 between polls. Only drain surplus above preExistingMb when
-                            // either processingTicks >= 5 (pre-apply) or Spout never started (!sawRunning)
-                            // with the exact unchanged input still on the Depot.
-                            boolean safeToDrain = spout.processingTicks > 5
-                                    || (spout.processingTicks == 5 && !hasSpoutTankConsumedInjected(spout))
-                                    || (spout.processingTicks == -1
-                                    && !sawActiveMachineRunning
-                                    && matchesUnchangedActiveInput(recoveredWorkpiece));
-                            if (safeToDrain) {
-                                SmartFluidTankBehaviour tb = spout.getBehaviour(SmartFluidTankBehaviour.TYPE);
-                                if (tb != null) {
-                                    SmartFluidTank tank = tb.getPrimaryHandler();
-                                    FluidStack stored = tank.getFluid();
-                                    if (!stored.isEmpty() && stored.isFluidEqual(activeInjectedFluid)) {
-                                        int surplus = Math.max(0, stored.getAmount() - activeSpoutPreExistingFluidMb);
-                                        int drainable = Math.min(activeInjectedFluid.getAmount(), surplus);
-                                        if (drainable > 0) {
-                                            FluidStack request = activeInjectedFluid.copy();
-                                            request.setAmount(drainable);
-                                            FluidStack drained = tank.drain(request, IFluidHandler.FluidAction.EXECUTE);
-                                            if (!drained.isEmpty()) {
-                                                recoveredFluidToken = FluidTokenItem.token(drained);
-                                            }
-                                        }
-                                    }
-                                }
-                                spout.processingTicks = -1;
-                                spout.notifyUpdate();
-                            }
-                        }
-                    }
-                    case CUTTING -> {
-                        SawBlockEntity saw = CreateKineticSupport.loadedBlockEntity(
-                                machine.level(), machine.machinePos(), SawBlockEntity.class);
-                        if (saw != null && !saw.inventory.isEmpty()) {
-                            if (!saw.inventory.appliedRecipe) {
-                                recoveredWorkpiece = saw.inventory.getStackInSlot(0).copy();
-                            } else {
-                                activeStepSettled = true;
-                                for (int s = 1; s < saw.inventory.getSlots(); s++) {
-                                    ItemStack st = saw.inventory.getStackInSlot(s);
-                                    if (!st.isEmpty()) {
-                                        if (recoveredWorkpiece.isEmpty()) recoveredWorkpiece = st.copy();
-                                        else collectedByproducts.add(st.copy());
-                                    }
-                                }
-                            }
-                            saw.inventory.clear();
-                            saw.inventory.remainingTime = -1.0F;
-                            saw.sendData();
-                        }
-                    }
-                }
-            }
-        } else if (!currentItemInMachine && !currentItem.isEmpty()) {
-            // Only refund in-memory currentItem when it is NOT physically sitting inside a machine
-            // (e.g. an unloaded chunk), preventing item duplication on chunk-unload cancellation.
-            recoveredWorkpiece = currentItem.copy();
-        } else if (!currentItemInMachine && !finalPhysicalOutput.isEmpty()) {
-            recoveredWorkpiece = finalPhysicalOutput.copy();
-        }
-
-        CancellationRecoveryPlan plan = buildCancellationRecovery(
-                currentStep,
-                activeStepSettled,
-                recoveredWorkpiece,
-                recoveredHeld,
-                activeHeldIsReusable,
-                recoveredFluidToken,
-                remaining,
-                required,
-                reusableHeldStock,
-                collectedByproducts);
-
-        consumed = plan.inputsConsumed() || (currentItemInMachine && !inspectActiveMachine);
-
-        // Return real half-built transitional item (with exact SequencedAssembly NBT), worn tools, and byproducts.
         CraftStorageEndpoint endpoint = reusableReturnEndpoint != null ? reusableReturnEndpoint : storageEndpoint();
-        for (ItemStack physicalReturn : plan.transformedAndByproductReturns()) {
-            returnPhysicalItemSafe(player, physicalReturn, endpoint);
-        }
+        SequencedAssemblyRecoveryPlanner.SettledRecovery settled =
+                SequencedAssemblyRecoveryPlanner.executePipelineRecovery(
+                        player,
+                        machineServer,
+                        ownerPlayerId,
+                        endpoint,
+                        level,
+                        pos,
+                        analyzed,
+                        assignedMachines,
+                        stepExecutor,
+                        currentStep,
+                        currentItem,
+                        finalPhysicalOutput,
+                        remaining,
+                        required,
+                        reusableHeldStock,
+                        collectedByproducts,
+                        inspectActiveMachine);
 
-        // Settle ONLY genuine unconsumed original inputs (never double-refunding consumed earlier steps).
-        settleFailureRecoveredInputs(plan.unconsumedOriginalInputs(), player);
+        consumed = settled.inputsConsumed();
+        settleFailureRecoveredInputs(settled.unconsumedOriginalInputs(), resolveOwnerPlayer(player));
 
-        releasePipelineLocks();
-        releaseWorkstationLocks();
+        machineLifecycle().releaseAll();
         resetState();
     }
 
     @Override
-    public void releasePreparationResources() {
-        releasePipelineLocks();
-        super.releasePreparationResources();
-    }
-
-    @Override
     protected void onResetSubclassState() {
-        releasePipelineLocks();
         assemblyRecipe = null;
         analyzed = null;
         assignedMachines.clear();
@@ -1194,15 +726,7 @@ public final class SequencedAssemblyBatchDelegate extends CreateAbstractBatchDel
         pipelineCompleted = false;
         stepProgressObserved = false;
         currentItem = ItemStack.EMPTY;
-        currentItemInMachine = false;
-        sawActiveMachineRunning = false;
-        activeStepSettled = false;
-        activeStepInputSlot = -1;
-        activePlacedHeld = ItemStack.EMPTY;
-        activeHeldIsReusable = false;
-        activeInjectedFluid = FluidStack.EMPTY;
-        activeSpoutPreExistingFluidMb = 0;
-        activeStepInputSnapshot = ItemStack.EMPTY;
+        stepExecutor.resetAll();
         reusableHeldStock.clear();
         collectedByproducts.clear();
         finalPhysicalOutput = ItemStack.EMPTY;
@@ -1231,114 +755,25 @@ public final class SequencedAssemblyBatchDelegate extends CreateAbstractBatchDel
     }
 
     // -------------------------------------------------------------------------
-    // Low-level machine extraction & fluid-safe return helpers
+    // 内部辅助与同包测试钩子
     // -------------------------------------------------------------------------
 
-    private boolean matchesUnchangedActiveInput(ItemStack stack) {
-        return stack != null && !stack.isEmpty()
-                && !activeStepInputSnapshot.isEmpty()
-                && ItemStack.isSameItemSameTags(stack, activeStepInputSnapshot);
+    private boolean checkInteraction(
+            @Nullable ServerPlayer player, @Nullable ServerLevel targetLevel, @Nullable BlockPos targetPos) {
+        if (player == null || player.hasDisconnected() || targetLevel == null || targetPos == null) {
+            return false;
+        }
+        return permissionOverride != null
+                ? permissionOverride.canInteract(player, targetLevel, targetPos)
+                : machineLifecycle().checkPlayerInteract(player, targetLevel, targetPos);
     }
 
-    private boolean hasSpoutTankConsumedInjected(SpoutBlockEntity spout) {
-        if (activeInjectedFluid.isEmpty()) return true;
-        SmartFluidTankBehaviour tb = spout.getBehaviour(SmartFluidTankBehaviour.TYPE);
-        if (tb == null) return false;
-        FluidStack stored = tb.getPrimaryHandler().getFluid();
-        if (stored.isEmpty() || !stored.isFluidEqual(activeInjectedFluid)) return true;
-        return stored.getAmount() <= activeSpoutPreExistingFluidMb;
-    }
-
-    private boolean hasSpoutAlreadyApplied(SpoutBlockEntity spout, DepotBlockEntity depotBe) {
-        if (hasSpoutTankConsumedInjected(spout)) return true;
-        DepotBehaviour depot = depotBe.getBehaviour(DepotBehaviour.TYPE);
-        if (depot == null || depot.isEmpty()) return true;
-        return !matchesUnchangedActiveInput(depot.getHeldItemStack());
-    }
-
-    private List<ItemStack> drainDepot(DepotBlockEntity depotBe) {
-        List<ItemStack> drained = new ArrayList<>();
-        IItemHandler handler = depotBe.getCapability(ForgeCapabilities.ITEM_HANDLER, null).orElse(null);
-        if (handler != null) {
-            for (int slot = 0; slot < handler.getSlots(); slot++) {
-                ItemStack stack = handler.getStackInSlot(slot);
-                if (stack.isEmpty()) continue;
-                ItemStack extracted = handler.extractItem(slot, stack.getCount(), false);
-                if (!extracted.isEmpty()) drained.add(extracted.copy());
-            }
+    private boolean checkInteractionAll(
+            @Nullable ServerPlayer player, @Nullable ServerLevel targetLevel, List<BlockPos> positions) {
+        for (BlockPos p : positions) {
+            if (!checkInteraction(player, targetLevel, p)) return false;
         }
-        DepotBehaviour depot = depotBe.getBehaviour(DepotBehaviour.TYPE);
-        if (depot != null && !depot.getHeldItemStack().isEmpty()) {
-            drained.add(depot.getHeldItemStack().copy());
-            depot.removeHeldItem();
-        }
-        depotBe.notifyUpdate();
-        return drained;
-    }
-
-    private void harvestDeployerHandAndOverflow(DeployerBlockEntity deployer, AnalyzedStep step) {
-        DeployerItemHandler handler = SequencedAssemblyMachineSupport.resolveDeployerHandler(deployer);
-        if (handler == null) return;
-        ItemStack held = handler.getHeld();
-        if (!held.isEmpty()) {
-            if (step.isReusableHeld()) {
-                reusableHeldStock.put(step.aggregatedInputSlot(), held.copy());
-            } else {
-                // Consumable produced a craftingRemainingItem (e.g. empty bucket/bottle) placed in main hand.
-                collectedByproducts.add(held.copy());
-            }
-            handler.set(ItemStack.EMPTY);
-        }
-        drainDeployerOverflowToByproducts(deployer, handler);
-    }
-
-    private void drainDeployerOverflowToByproducts(
-            DeployerBlockEntity deployer, DeployerItemHandler handler) {
-        // Slots 0 .. getSlots() - 2 are Deployer overflowItems (extractable).
-        int overflowCount = Math.max(0, handler.getSlots() - 1);
-        for (int i = 0; i < overflowCount; i++) {
-            ItemStack st = handler.extractItem(i, 64, false);
-            if (!st.isEmpty()) collectedByproducts.add(st.copy());
-        }
-        if (deployer.getPlayer() != null) {
-            Inventory inv = deployer.getPlayer().getInventory();
-            for (int i = 0; i < inv.getContainerSize(); i++) {
-                if (i == inv.selected) continue;
-                ItemStack st = inv.getItem(i);
-                if (!st.isEmpty()) {
-                    collectedByproducts.add(st.copy());
-                    inv.setItem(i, ItemStack.EMPTY);
-                }
-            }
-        }
-    }
-
-    private void returnPhysicalItemSafe(
-            @Nullable ServerPlayer player,
-            ItemStack stack,
-            @Nullable CraftStorageEndpoint endpoint) {
-        if (stack == null || stack.isEmpty()) return;
-        ServerPlayer targetPlayer = player;
-        if (targetPlayer == null && machineServer != null && ownerId != null) {
-            targetPlayer = machineServer.getPlayerList().getPlayer(ownerId);
-        }
-        if (FluidTokenItem.isToken(stack)) {
-            ItemStack leftover = endpoint != null && targetPlayer != null
-                    ? CraftStorageEndpoint.insertInternal(endpoint, targetPlayer, stack, false)
-                            .remainder().orElse(ItemStack.EMPTY)
-                    : stack.copy();
-            if (!leftover.isEmpty() && machineServer != null && ownerId != null) {
-                CraftFluidRecovery.retainToEndpoint(machineServer, ownerId, targetPlayer, leftover, endpoint);
-            }
-            return;
-        }
-        ItemStack leftover = endpoint != null && targetPlayer != null
-                ? CraftStorageEndpoint.insertInternal(endpoint, targetPlayer, stack, false)
-                        .remainder().orElse(ItemStack.EMPTY)
-                : stack.copy();
-        if (!leftover.isEmpty() && targetPlayer != null) {
-            PlayerUtils.safeGiveToStorage(targetPlayer, leftover, endpoint);
-        }
+        return true;
     }
 
     @Nullable
@@ -1363,21 +798,10 @@ public final class SequencedAssemblyBatchDelegate extends CreateAbstractBatchDel
         return copy;
     }
 
-    private void releasePipelineLocks() {
-        if (!lockedMachines.isEmpty()) {
-            lockedMachines.clear();
-        }
-        CreateWorkstationLocks.releaseAllByOwner(pipelineLockToken);
-    }
-
     private static ProbeOutcome selectMostInformativeFailure(
             @Nullable ProbeOutcome current, ProbeOutcome candidate) {
         if (current == null) return candidate;
-        // Prefer retryable (UNPOWERED / BUSY / UNLOADED) over fatal when multiple machines are bound,
-        // so one misconfigured spare machine doesn't hide a busy valid machine.
-        int currentRank = failureRank(current.status());
-        int candidateRank = failureRank(candidate.status());
-        return candidateRank > currentRank ? candidate : current;
+        return failureRank(candidate.status()) > failureRank(current.status()) ? candidate : current;
     }
 
     private static int failureRank(ProbeStatus status) {
@@ -1389,5 +813,43 @@ public final class SequencedAssemblyBatchDelegate extends CreateAbstractBatchDel
             case FILTER_CONFLICT, MODE_CONFLICT -> 1;
             case INVALID_STRUCTURE -> 0;
         };
+    }
+
+    CreateMultiMachineLifecycle pipelineLifecycleForTest() {
+        return machineLifecycle();
+    }
+
+    Map<AssemblyStepKind, ResolvedStepMachine> assignedMachinesForTest() {
+        return Map.copyOf(assignedMachines);
+    }
+
+    int currentStepForTest() {
+        return currentStep;
+    }
+
+    void seedMidwayStateForTest(
+            ServerLevel testLevel,
+            BlockPos testPos,
+            net.minecraft.server.MinecraftServer testServer,
+            java.util.UUID testOwnerId,
+            SequencedAssemblyRecipe testRecipe,
+            AnalyzedAssembly testAnalyzed,
+            int stepIndex,
+            ItemStack halfBuiltItem,
+            ItemStack remainingTool) {
+        this.level = testLevel;
+        this.pos = testPos;
+        this.machineServer = testServer;
+        this.ownerPlayerId = testOwnerId;
+        this.recipe = testRecipe;
+        this.assemblyRecipe = testRecipe;
+        this.analyzed = testAnalyzed;
+        this.required = testAnalyzed.aggregatedInputs();
+        this.currentStep = stepIndex;
+        this.currentItem = halfBuiltItem.copy();
+        this.started = true;
+        if (remainingTool != null && !remainingTool.isEmpty()) {
+            this.reusableHeldStock.put(1, remainingTool.copy());
+        }
     }
 }

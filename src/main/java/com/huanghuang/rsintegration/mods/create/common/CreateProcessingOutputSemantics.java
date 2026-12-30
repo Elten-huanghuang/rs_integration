@@ -1,6 +1,8 @@
 package com.huanghuang.rsintegration.mods.create.common;
 
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
+import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
+import com.huanghuang.rsintegration.crafting.batch.OutputAccounting;
 import com.huanghuang.rsintegration.crafting.batch.OutputContract;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
@@ -419,6 +421,45 @@ public final class CreateProcessingOutputSemantics {
                     null));
         }
         return OutputContract.fromPorts(ports);
+    }
+
+    /**
+     * 将真实从机器收取的物理产物列表按 {@link OutputContract} 的全部端口进行两遍归属
+     * （第一遍优先填满各端口保底量，第二遍填充至各端口最大上限），生成带完整 {@code ports} 记录的
+     * {@link OperationOutputSource.Handoff}。
+     *
+     * <p>解决 {@link OperationOutputSource.Handoff#physical(List, OutputContract)} 仅在单端口时填写
+     * {@code ports}、导致多端口配方（如小麦磨粉、分液池流体+空瓶、工作盆多产物、序列装配加权池）在
+     * {@link OutputAccounting#assess} 中必判短缺的问题。超出声明或未匹配的附加实物（如容器剩余物）
+     * 仍完整保留在 {@link OperationOutputSource.Handoff#stacks()} 中交付，绝不丢物。</p>
+     */
+    public static OperationOutputSource.Handoff buildIdentifiedHandoff(
+            @Nullable List<ItemStack> stacks, @Nullable OutputContract contract) {
+        return buildIdentifiedHandoff(stacks, contract, 1L);
+    }
+
+    /** 支持显式操作次数（如手部/虚拟多连批）的多端口实物归属重载。 */
+    public static OperationOutputSource.Handoff buildIdentifiedHandoff(
+            @Nullable List<ItemStack> stacks, @Nullable OutputContract contract, long operations) {
+        if (stacks == null || stacks.isEmpty()) {
+            return new OperationOutputSource.Handoff(List.of(), List.of());
+        }
+        List<ItemStack> physical = new ArrayList<>(stacks.size());
+        for (ItemStack stack : stacks) {
+            if (stack != null && !stack.isEmpty()) {
+                physical.add(stack.copy());
+            }
+        }
+        if (physical.isEmpty()) {
+            return new OperationOutputSource.Handoff(List.of(), List.of());
+        }
+        if (contract == null || contract.ports().isEmpty()) {
+            return new OperationOutputSource.Handoff(physical, List.of());
+        }
+        long safeOps = Math.max(1L, operations);
+        List<OutputAccounting.CollectedOutput> records =
+                OutputAccounting.attributeReceived(contract, safeOps, physical);
+        return new OperationOutputSource.Handoff(physical, records);
     }
 
     @Nullable

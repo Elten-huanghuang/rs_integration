@@ -129,8 +129,9 @@ public final class CreateSawBatchDelegate extends CreateAbstractBatchDelegate {
 
     @Override
     protected boolean inputsIdle() {
-        return saw != null && saw.inventory != null
-                && saw.inventory.isEmpty() && !saw.inventory.appliedRecipe;
+        // Create 6.0.8 SawBlockEntity.tick() 喷出产物清空 inventory 后不会将 appliedRecipe 复位为 false，
+        // 仅凭 inventory.isEmpty() 判断空闲态，避免手动切割过的空闲动力锯永远卡在 inputs_occupied。
+        return saw != null && saw.inventory != null && saw.inventory.isEmpty();
     }
 
     @Override
@@ -198,7 +199,10 @@ public final class CreateSawBatchDelegate extends CreateAbstractBatchDelegate {
         }
         ItemStack input = materials.get(0);
         if (input == null || input.isEmpty() || input.getCount() != 1) return false;
-        if (!saw.inventory.isEmpty() || saw.inventory.appliedRecipe) return false;
+        if (!saw.inventory.isEmpty()) return false;
+        if (saw.inventory.appliedRecipe) {
+            CreateSawSupport.resetInventoryToIdle(saw.inventory);
+        }
 
         // Re-verify exact concrete stack against SawBlockEntity.getRecipes() before touching inventory.
         // Never call saw.inventory.insertItem(..., true) (ProcessingInventory fires callback on simulate!).
@@ -235,6 +239,19 @@ public final class CreateSawBatchDelegate extends CreateAbstractBatchDelegate {
         if (saw == null || saw.inventory == null) return false;
 
         if (saw.inventory.appliedRecipe) {
+            // 严禁空截获假成功：Create 6.0.8 喷出并清空 inventory 后仍保持 appliedRecipe == true 且 remainingTime == -1f。
+            if (!CreateSawSupport.hasOutputStacks(saw.inventory)) {
+                if (saw.inventory.isEmpty() && outputContract().permitsEmptyResult()) {
+                    CreateSawSupport.resetInventoryToIdle(saw.inventory);
+                    saw.sendData();
+                    sawApplied = true;
+                    consumed = true;
+                    interceptedOutputs = List.of();
+                    outputsIntercepted = true;
+                    return true;
+                }
+                return false;
+            }
             sawApplied = true;
             consumed = true;
             if (CreateSawSupport.shouldInterceptBeforeEject(
@@ -252,8 +269,8 @@ public final class CreateSawBatchDelegate extends CreateAbstractBatchDelegate {
     @Override
     protected boolean detectExternalInputLoss(ServerLevel current, BlockEntity be) {
         if (!started || outputsIntercepted || saw == null || saw.inventory == null) return false;
-        // If items disappeared before interception (e.g. external interference or unexpected ejection)
-        return saw.inventory.isEmpty() && !saw.inventory.appliedRecipe;
+        // 无论 appliedRecipe 真假（喷出清空后 Create 不重置 appliedRecipe），只要未截获但槽位全空即视为原料/产物丢失。
+        return saw.inventory.isEmpty();
     }
 
     @Override
@@ -314,20 +331,39 @@ public final class CreateSawBatchDelegate extends CreateAbstractBatchDelegate {
 
     @Override
     protected void clearMachineState(BlockEntity be, @Nullable ServerPlayer player) {
+        // 已截获到内存缓冲或机器已完成应用但尚未交付的产物，经 CreatePhysicalRecovery 安全归还，
+        // 即使 player == null 或离线也绝不吞物，且不误报为未消耗原料退款。
         if (outputsIntercepted && !interceptedOutputs.isEmpty()) {
+            salvageInterceptedOutputs(player);
+        } else if (structureValid() && saw != null && saw.inventory != null
+                && saw.inventory.appliedRecipe && CreateSawSupport.hasOutputStacks(saw.inventory)) {
             consumed = true;
-            for (ItemStack output : interceptedOutputs) {
-                if (!output.isEmpty()) returnPhysicalItem(player, output);
-            }
-            interceptedOutputs = List.of();
-        } else if (structureValid() && saw != null && saw.inventory != null && saw.inventory.appliedRecipe) {
-            consumed = true;
-            for (ItemStack output : CreateSawSupport.interceptOutputsAndReset(saw.inventory)) {
-                if (!output.isEmpty()) returnPhysicalItem(player, output);
-            }
+            List<ItemStack> intercepted = CreateSawSupport.interceptOutputsAndReset(saw.inventory);
             saw.sendData();
+            returnPhysicalItemsSafely(player, intercepted, pos);
         }
         super.clearMachineState(be, player);
+    }
+
+    @Override
+    protected void clearMissingMachineState(@Nullable ServerPlayer player) {
+        salvageInterceptedOutputs(player);
+        super.clearMissingMachineState(player);
+    }
+
+    @Override
+    protected void clearUnavailableMachineState(@Nullable ServerPlayer player) {
+        salvageInterceptedOutputs(player);
+        super.clearUnavailableMachineState(player);
+    }
+
+    private void salvageInterceptedOutputs(@Nullable ServerPlayer player) {
+        if (outputsIntercepted && !interceptedOutputs.isEmpty()) {
+            consumed = true;
+            List<ItemStack> toReturn = interceptedOutputs;
+            interceptedOutputs = List.of();
+            returnPhysicalItemsSafely(player, toReturn, pos);
+        }
     }
 
     @Nullable

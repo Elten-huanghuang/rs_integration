@@ -3,13 +3,20 @@ package com.huanghuang.rsintegration.mods.create.common;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.tree.PlanTreeHintHooks;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
+import com.huanghuang.rsintegration.network.binding.model.MachineTypeCompatibility;
 import com.huanghuang.rsintegration.recipe.viewer.RecipeMachineCategoryPolicy;
 import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.huanghuang.rsintegration.util.ModIds;
 import com.simibubi.create.content.processing.burner.BlazeBurnerBlock;
 import com.simibubi.create.content.processing.recipe.HeatCondition;
+import com.simibubi.create.foundation.blockEntity.SmartBlockEntity;
+import com.simibubi.create.foundation.blockEntity.behaviour.filtering.FilteringBehaviour;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.material.Fluids;
+import net.minecraftforge.fluids.FluidStack;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -21,6 +28,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /**
  * Verifies Part A core hooks ({@link ModIds}, {@link RSIntegrationConfig},
@@ -61,6 +71,16 @@ class CreateCoreHookTest extends BootstrapTest {
         assertNull(normalize.invoke(null, "milling", createMillstone));
         assertNull(normalize.invoke(null, "mixing", createMixer));
         assertNull(normalize.invoke(null, "sequenced_assembly", createAssembly));
+
+        ModType createCrushing = ModType.register(
+                CreateModIds.ID_CRUSHING_WHEEL, new String[0],
+                new String[]{CreateModIds.ID_CRUSHING_WHEEL}, new String[]{CreateModIds.ID_CRUSHING_WHEEL});
+        assertTrue(MachineTypeCompatibility.isCompatible(
+                CreateModIds.ID_MILLSTONE, CreateModIds.ID_CRUSHING_WHEEL));
+        assertFalse(MachineTypeCompatibility.isCompatible(
+                CreateModIds.ID_CRUSHING_WHEEL, CreateModIds.ID_MILLSTONE));
+        assertEquals(createCrushing,
+                AltarBindingRegistry.executionTypeForBinding(createMillstone, createCrushing));
     }
 
     @Test
@@ -165,5 +185,40 @@ class CreateCoreHookTest extends BootstrapTest {
                 CreateMachineHints.tooltipKeys(mixer));
         assertTrue(PlanTreeHintHooks.tooltipKeys(millstone).contains("rsi.create.hint.kinetic"));
         assertTrue(PlanTreeHintHooks.tooltipKeys(mixer).contains("rsi.create.hint.basin_heat"));
+    }
+
+    @Test
+    void kineticSupportFilterAllowsEmptyFilterAndEnforcesNonEmptyFilter() {
+        SmartBlockEntity be = mock(SmartBlockEntity.class);
+        FilteringBehaviour filter = mock(FilteringBehaviour.class);
+        when(be.getBehaviour(FilteringBehaviour.TYPE)).thenReturn(filter);
+
+        ItemStack iron = new ItemStack(Items.IRON_INGOT);
+        FluidStack water = new FluidStack(Fluids.WATER, 250);
+
+        // 过滤激活但过滤槽为空 -> 必须放行物品与流体（即使 mock filter.test 默认返回 false）
+        when(filter.isActive()).thenReturn(true);
+        when(filter.getFilter()).thenReturn(ItemStack.EMPTY);
+        when(filter.test(any(ItemStack.class))).thenReturn(false);
+        when(filter.test(any(FluidStack.class))).thenReturn(false);
+        assertTrue(CreateKineticSupport.filterAllowsItem(be, iron));
+        assertTrue(CreateKineticSupport.filterAllowsFluid(be, water));
+
+        // 配置了非空过滤器 -> 必须严格遵循 filter.test 结果
+        when(filter.getFilter()).thenReturn(new ItemStack(Items.DIAMOND));
+        assertFalse(CreateKineticSupport.filterAllowsItem(be, iron));
+        assertFalse(CreateKineticSupport.filterAllowsFluid(be, water));
+
+        when(filter.test(iron)).thenReturn(true);
+        when(filter.test(water)).thenReturn(true);
+        assertTrue(CreateKineticSupport.filterAllowsItem(be, iron));
+        assertTrue(CreateKineticSupport.filterAllowsFluid(be, water));
+
+        // 过滤未激活 -> 始终放行
+        when(filter.isActive()).thenReturn(false);
+        when(filter.test(any(ItemStack.class))).thenReturn(false);
+        when(filter.test(any(FluidStack.class))).thenReturn(false);
+        assertTrue(CreateKineticSupport.filterAllowsItem(be, iron));
+        assertTrue(CreateKineticSupport.filterAllowsFluid(be, water));
     }
 }

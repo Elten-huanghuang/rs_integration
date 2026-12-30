@@ -29,21 +29,39 @@ import net.minecraft.world.item.Rarity;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraftforge.registries.ForgeRegistries;
+import net.minecraftforge.registries.ForgeRegistry;
 import sun.misc.Unsafe;
 
 import java.lang.reflect.Field;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
 /**
  * Pure-JUnit test fixtures for Create 6.0.8 classes that either carry {@code @Mod.EventBusSubscriber}
  * (which crashes Mockito's annotation scan when {@code FMLLoader} is absent) or extend vanilla
- * {@link Item}/{@link Block} (whose constructors reject allocation after {@code Bootstrap} freezes
- * Forge's {@code NamespacedWrapper} registries).
+ * {@link Item}/{@link Block} (whose {@link ItemStack} constructor requires a Forge registry delegate
+ * in {@link ForgeRegistries#ITEMS}).
+ *
+ * <p>Synthetic Create test items are registered once into {@code ForgeRegistries.ITEMS} by
+ * temporarily unfreezing and re-freezing the test JVM's {@link ForgeRegistry} so {@code new ItemStack(item)},
+ * {@code StrictNBTIngredient.of(stack)}, and {@code Block.byItem(item)} work natively without
+ * ever throwing {@code IllegalArgumentException: No delegate exists for value air}.</p>
  */
 final class DeployTestFixtures {
     private static final Unsafe UNSAFE = obtainUnsafe();
+    private static final Object REGISTRY_LOCK = new Object();
+
+    private static SandPaperItem sharedSandPaper;
+    private static final Map<DyeColor, BlockItem> sharedToolboxes = new EnumMap<>(DyeColor.class);
+    private static ClipboardBlockItem sharedClipboard;
+    private static ListFilterItem sharedListFilter;
+    private static AttributeFilterItem sharedAttributeFilter;
+    private static PackageFilterItem sharedPackageFilter;
+    private static ScheduleItem sharedSchedule;
 
     private DeployTestFixtures() {}
 
@@ -156,7 +174,6 @@ final class DeployTestFixtures {
      * {@link DeployerApplicationRecipe} from {@link ProcessingRecipeBuilder.ProcessingRecipeParams}
      * without touching uninitialized {@code AllRecipeTypes.DEPLOYING.getSerializer()}.
      */
-    @SuppressWarnings("unchecked")
     static DeployerApplicationRecipe createDeployerRecipeFromParams(
             ProcessingRecipeBuilder.ProcessingRecipeParams params) {
         DeployerApplicationRecipe recipe = allocate(DeployerApplicationRecipe.class);
@@ -192,14 +209,15 @@ final class DeployTestFixtures {
     }
 
     // -------------------------------------------------------------------------
-    // Frozen-registry-safe Create 6.0.8 Item / Block fixtures
+    // Forge-registry-backed Create 6.0.8 Item / Block fixtures
     // -------------------------------------------------------------------------
 
-    private static <T extends Item> T initItemFields(
+    private static <T extends Item> T registerTestItem(
             T item, String createPath, int maxStackSize, int maxDamage, String descriptionId) {
+        ResourceLocation key = new ResourceLocation("create", createPath);
         Holder.Reference<Item> holder = Holder.Reference.createStandAlone(
                 BuiltInRegistries.ITEM.holderOwner(),
-                ResourceKey.create(Registries.ITEM, new ResourceLocation("create", createPath)));
+                ResourceKey.create(Registries.ITEM, key));
         holder.bindValue(item);
         holder.bindTags(List.of());
         setField(item, "builtInRegistryHolder", holder);
@@ -210,28 +228,72 @@ final class DeployTestFixtures {
         setField(item, "descriptionId", descriptionId);
         setField(item, "requiredFeatures", FeatureFlags.VANILLA_SET);
         setField(item, "canRepair", maxDamage > 0);
+
+        synchronized (REGISTRY_LOCK) {
+            if (ForgeRegistries.ITEMS instanceof ForgeRegistry<Item> forgeItems
+                    && !forgeItems.containsKey(key)) {
+                forgeItems.unfreeze();
+                try {
+                    forgeItems.register(key, item);
+                } finally {
+                    forgeItems.freeze();
+                }
+            }
+        }
         return item;
     }
 
+    private static void registerTestBlock(Block block, String createPath) {
+        ResourceLocation key = new ResourceLocation("create", createPath);
+        Holder.Reference<Block> holder = Holder.Reference.createStandAlone(
+                BuiltInRegistries.BLOCK.holderOwner(),
+                ResourceKey.create(Registries.BLOCK, key));
+        holder.bindValue(block);
+        holder.bindTags(List.of());
+        setField(block, "builtInRegistryHolder", holder);
+        synchronized (REGISTRY_LOCK) {
+            if (ForgeRegistries.BLOCKS instanceof ForgeRegistry<Block> forgeBlocks
+                    && !forgeBlocks.containsKey(key)) {
+                forgeBlocks.unfreeze();
+                try {
+                    forgeBlocks.register(key, block);
+                } finally {
+                    forgeBlocks.freeze();
+                }
+            }
+        }
+    }
+
     static SandPaperItem createSandPaperItem(int durability) {
-        SandPaperItem item = allocate(SandPaperItem.class);
-        return initItemFields(item, "sand_paper", 1, durability, "item.create.sand_paper");
+        synchronized (REGISTRY_LOCK) {
+            if (sharedSandPaper == null) {
+                SandPaperItem item = allocate(SandPaperItem.class);
+                sharedSandPaper = registerTestItem(item, "sand_paper", 1, durability, "item.create.sand_paper");
+            }
+            setField(sharedSandPaper, "maxDamage", durability);
+            return sharedSandPaper;
+        }
     }
 
     static BlockItem createToolboxBlockItem(DyeColor color) {
-        ToolboxBlock block = allocate(ToolboxBlock.class);
-        setField(block, "color", color);
-        setField(block, "descriptionId", "block.create." + color.getName() + "_toolbox");
+        synchronized (REGISTRY_LOCK) {
+            BlockItem existing = sharedToolboxes.get(color);
+            if (existing != null) return existing;
 
-        StubToolboxBlockItem item = allocate(StubToolboxBlockItem.class);
-        item.stubBlock = block;
-        setField(item, "block", block);
-        return initItemFields(
-                item,
-                color.getName() + "_toolbox",
-                1,
-                0,
-                "block.create." + color.getName() + "_toolbox");
+            String path = color.getName() + "_toolbox";
+            ToolboxBlock block = allocate(ToolboxBlock.class);
+            setField(block, "color", color);
+            setField(block, "descriptionId", "block.create." + path);
+            registerTestBlock(block, path);
+
+            StubToolboxBlockItem item = allocate(StubToolboxBlockItem.class);
+            item.stubBlock = block;
+            setField(item, "block", block);
+            registerTestItem(item, path, 1, 0, "block.create." + path);
+            Item.BY_BLOCK.put(block, item);
+            sharedToolboxes.put(color, item);
+            return item;
+        }
     }
 
     static final class StubToolboxBlockItem extends BlockItem {
@@ -248,28 +310,53 @@ final class DeployTestFixtures {
     }
 
     static ClipboardBlockItem createClipboardItem() {
-        ClipboardBlockItem item = allocate(ClipboardBlockItem.class);
-        setField(item, "block", Blocks.OAK_PLANKS);
-        return initItemFields(item, "clipboard", 1, 0, "block.create.clipboard");
+        synchronized (REGISTRY_LOCK) {
+            if (sharedClipboard == null) {
+                ClipboardBlockItem item = allocate(ClipboardBlockItem.class);
+                setField(item, "block", Blocks.OAK_PLANKS);
+                sharedClipboard = registerTestItem(item, "clipboard", 1, 0, "block.create.clipboard");
+            }
+            return sharedClipboard;
+        }
     }
 
     static ListFilterItem createListFilterItem() {
-        ListFilterItem item = allocate(ListFilterItem.class);
-        return initItemFields(item, "filter", 64, 0, "item.create.filter");
+        synchronized (REGISTRY_LOCK) {
+            if (sharedListFilter == null) {
+                ListFilterItem item = allocate(ListFilterItem.class);
+                sharedListFilter = registerTestItem(item, "filter", 64, 0, "item.create.filter");
+            }
+            return sharedListFilter;
+        }
     }
 
     static AttributeFilterItem createAttributeFilterItem() {
-        AttributeFilterItem item = allocate(AttributeFilterItem.class);
-        return initItemFields(item, "attribute_filter", 64, 0, "item.create.attribute_filter");
+        synchronized (REGISTRY_LOCK) {
+            if (sharedAttributeFilter == null) {
+                AttributeFilterItem item = allocate(AttributeFilterItem.class);
+                sharedAttributeFilter = registerTestItem(item, "attribute_filter", 64, 0, "item.create.attribute_filter");
+            }
+            return sharedAttributeFilter;
+        }
     }
 
     static PackageFilterItem createPackageFilterItem() {
-        PackageFilterItem item = allocate(PackageFilterItem.class);
-        return initItemFields(item, "package_filter", 64, 0, "item.create.package_filter");
+        synchronized (REGISTRY_LOCK) {
+            if (sharedPackageFilter == null) {
+                PackageFilterItem item = allocate(PackageFilterItem.class);
+                sharedPackageFilter = registerTestItem(item, "package_filter", 64, 0, "item.create.package_filter");
+            }
+            return sharedPackageFilter;
+        }
     }
 
     static ScheduleItem createScheduleItem() {
-        ScheduleItem item = allocate(ScheduleItem.class);
-        return initItemFields(item, "schedule", 64, 0, "item.create.schedule");
+        synchronized (REGISTRY_LOCK) {
+            if (sharedSchedule == null) {
+                ScheduleItem item = allocate(ScheduleItem.class);
+                sharedSchedule = registerTestItem(item, "schedule", 64, 0, "item.create.schedule");
+            }
+            return sharedSchedule;
+        }
     }
 }

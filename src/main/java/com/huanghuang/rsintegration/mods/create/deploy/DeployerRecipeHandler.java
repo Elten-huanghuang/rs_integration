@@ -99,15 +99,17 @@ public final class DeployerRecipeHandler extends CreateProcessingRecipeHandlerBa
      */
     public static boolean hasMatchingInstalledCatalyst(
             @Nullable ServerPlayer player, @Nullable ItemApplicationRecipe recipe) {
-        if (player == null || player.server == null || recipe == null || !recipe.shouldKeepHeldItem()) {
+        if (player == null || player.getInventory() == null || recipe == null || !recipe.shouldKeepHeldItem()) {
             return false;
         }
+        var server = player.getServer() != null ? player.getServer() : player.server;
+        if (server == null) return false;
         Ingredient heldIngredient = recipe.getRequiredHeldItem();
         if (heldIngredient == null || heldIngredient.isEmpty()) return false;
         ModType deployerType = ModType.byId(CreateModIds.ID_DEPLOYER);
         for (AltarBindingRegistry.BoundMachine bound : AltarBindingRegistry.getBoundMachinesForRecipe(
                 player, deployerType, recipe.getId())) {
-            ServerLevel level = player.server.getLevel(ResourceKey.create(Registries.DIMENSION, bound.dim()));
+            ServerLevel level = server.getLevel(ResourceKey.create(Registries.DIMENSION, bound.dim()));
             BlockPos pos = bound.pos();
             if (!CreateKineticSupport.arePositionsLoaded(level, pos, pos.below(), pos.below(2))) continue;
             CreateDeployerSupport.StructureCheck check = CreateDeployerSupport.validateStructure(level, pos);

@@ -299,9 +299,20 @@ public final class CreatePressSupport {
     // Cycle progress & settlement boundary helpers
     // -------------------------------------------------------------------------
 
-    /** True once the pressing head has reached/passed tick 120 where Create settles the recipe. */
+    /**
+     * 仅在压头已越过第 120 tick（{@code runningTicks > 120}）或已确认结算后返回 {@code true}。
+     * 严禁使用 {@code >= 120}，避免第 120 tick 尚未执行压制前取消时误将未消耗原料当作已结算产物。
+     */
     public static boolean hasSettled(int runningTicks, boolean sawSettled) {
-        return sawSettled || runningTicks >= PRESS_SETTLE_TICK;
+        return sawSettled || runningTicks > PRESS_SETTLE_TICK;
+    }
+
+    /**
+     * 结合原生 {@code PressingBehaviour.finished} 的结算判定：
+     * 压头越过第 120 tick、已记录结算或原生 {@code finished == true} 时视为已消耗结算。
+     */
+    public static boolean hasSettled(int runningTicks, boolean finished, boolean sawSettled) {
+        return sawSettled || finished || runningTicks > PRESS_SETTLE_TICK;
     }
 
     public static MachineCycleProgress computeProgress(

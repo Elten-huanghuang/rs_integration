@@ -6,8 +6,12 @@ import com.huanghuang.rsintegration.crafting.batch.MachineOperation;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.progress.model.MachineCycleProgress;
 import com.huanghuang.rsintegration.mods.create.common.CreateModIds;
+import com.huanghuang.rsintegration.mods.create.common.CreateMultiMachineLifecycle;
 import com.huanghuang.rsintegration.mods.create.common.CreateWorkstationLocks;
+import com.huanghuang.rsintegration.network.ProtectionChecker;
 import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.storage.StorageOperationMode;
+import com.huanghuang.rsintegration.storage.StorageOperationResult;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.huanghuang.rsintegration.testutil.RsiTestKit;
 import com.simibubi.create.content.kinetics.belt.BeltBlock;
@@ -30,6 +34,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.Containers;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
@@ -39,12 +44,17 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
 import net.minecraftforge.common.util.LazyOptional;
+import net.minecraftforge.fml.ModList;
 import net.minecraftforge.items.ItemStackHandler;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -53,9 +63,12 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -67,9 +80,21 @@ import static org.mockito.Mockito.when;
  * and pre-/post-tick-120 cancel rollback.
  */
 class CreatePressKineticTest extends BootstrapTest {
+    private MockedStatic<ModList> modListMock;
+
+    @BeforeEach
+    void setUp() {
+        modListMock = mockStatic(ModList.class);
+        modListMock.when(ModList::get).thenReturn(mock(ModList.class));
+    }
 
     @AfterEach
     void tearDown() {
+        if (modListMock != null) {
+            modListMock.close();
+            modListMock = null;
+        }
+        CreateMultiMachineLifecycle.clearAllOnServerStop();
         CreateWorkstationLocks.clearAll();
     }
 
@@ -258,6 +283,7 @@ class CreatePressKineticTest extends BootstrapTest {
         doReturn(List.of(ironPress)).when(manager).getRecipes();
         when(server.getLevel(overworld)).thenReturn(level);
         RsiTestKit.setField(player, "server", server);
+        when(player.getUUID()).thenReturn(UUID.randomUUID());
         when(player.getServer()).thenReturn(server);
         when(player.serverLevel()).thenReturn(level);
         when(player.level()).thenReturn(level);
@@ -362,5 +388,183 @@ class CreatePressKineticTest extends BootstrapTest {
 
         assertTrue(handler.canHandle(valid));
         assertFalse(handler.canHandle(manualOnly));
+    }
+
+    @Test
+    void pressTick120RaceProtectsUnconsumedInputOfflineCancelRecoversOutputsAndProtectionEnforced() {
+        // 1) 纯边界断言：严格 runningTicks > 120 才视为已结算，修复第 120 tick 执行前取消竞态！
+        assertFalse(CreatePressSupport.hasSettled(119, false));
+        assertFalse(CreatePressSupport.hasSettled(120, false),
+                "runningTicks == 120 在 PressingBehaviour.tick() 执行压制前不得视为已结算");
+        assertTrue(CreatePressSupport.hasSettled(121, false));
+        assertTrue(CreatePressSupport.hasSettled(120, true, false));
+        assertTrue(CreatePressSupport.hasSettled(120, false, true));
+
+        BlockPos pressPos = new BlockPos(6, 66, 6);
+        BlockPos depotPos = pressPos.below(2);
+        ResourceLocation recipeId = new ResourceLocation("create", "pressing/iron_ingot");
+        PressingRecipe ironPress = mockPressingRecipe(
+                recipeId,
+                new ItemStack(Items.IRON_INGOT),
+                List.of(
+                        new ProcessingOutput(new ItemStack(Items.IRON_NUGGET, 1), 1.0F),
+                        new ProcessingOutput(new ItemStack(Items.FLINT, 1), 0.5F)));
+
+        ItemStackHandler depotSlots = new ItemStackHandler(9);
+        DepotBehaviour depotBehaviour = mock(DepotBehaviour.class);
+        when(depotBehaviour.isEmpty()).thenAnswer(inv -> {
+            for (int i = 0; i < depotSlots.getSlots(); i++) {
+                if (!depotSlots.getStackInSlot(i).isEmpty()) return false;
+            }
+            return true;
+        });
+        when(depotBehaviour.getHeldItemStack()).thenAnswer(inv -> depotSlots.getStackInSlot(0));
+        doAnswer(inv -> {
+            TransportedItemStack tis = inv.getArgument(0);
+            depotSlots.setStackInSlot(0, tis.stack.copy());
+            return null;
+        }).when(depotBehaviour).setCenteredHeldItem(any(TransportedItemStack.class));
+        doAnswer(inv -> {
+            depotSlots.setStackInSlot(0, ItemStack.EMPTY);
+            return null;
+        }).when(depotBehaviour).removeHeldItem();
+
+        DepotBlockEntity depot = mock(DepotBlockEntity.class);
+        when(depot.getBlockPos()).thenReturn(depotPos);
+        when(depot.isRemoved()).thenReturn(false);
+        when(depot.getBehaviour(DepotBehaviour.TYPE)).thenReturn(depotBehaviour);
+        when(depot.getCapability(ForgeCapabilities.ITEM_HANDLER, null))
+                .thenAnswer(inv -> LazyOptional.of(() -> depotSlots));
+
+        PressingBehaviour pb = mock(PressingBehaviour.class);
+        pb.running = false;
+        pb.finished = false;
+        pb.runningTicks = 0;
+
+        MechanicalPressBlockEntity press = mock(MechanicalPressBlockEntity.class);
+        when(press.getBlockPos()).thenReturn(pressPos);
+        when(press.isRemoved()).thenReturn(false);
+        when(press.getSpeed()).thenReturn(64.0F);
+        when(press.isOverStressed()).thenReturn(false);
+        when(press.getPressingBehaviour()).thenReturn(pb);
+
+        ServerLevel level = mock(ServerLevel.class);
+        MinecraftServer server = mock(MinecraftServer.class);
+        ServerPlayer player = mock(ServerPlayer.class);
+        RecipeManager manager = mock(RecipeManager.class);
+        CraftStorageEndpoint fullEndpoint = mock(CraftStorageEndpoint.class);
+        ExtractionLedger sharedLedger = mock(ExtractionLedger.class);
+        ResourceKey<Level> overworld = Level.OVERWORLD;
+
+        when(level.dimension()).thenReturn(overworld);
+        when(level.isLoaded(any())).thenReturn(true);
+        when(level.hasChunkAt(any())).thenReturn(true);
+        when(level.getBlockState(any())).thenReturn(Blocks.AIR.defaultBlockState());
+        when(level.getBlockState(depotPos)).thenReturn(Blocks.STONE.defaultBlockState());
+        when(level.getBlockEntity(pressPos)).thenReturn(press);
+        when(level.getBlockEntity(depotPos)).thenReturn(depot);
+        when(level.getRecipeManager()).thenReturn(manager);
+        when(level.getGameTime()).thenReturn(600L);
+        doReturn(Optional.of(ironPress)).when(manager).byKey(recipeId);
+        doReturn(List.of(ironPress)).when(manager).getRecipes();
+        when(server.getLevel(overworld)).thenReturn(level);
+        RsiTestKit.setField(player, "server", server);
+        when(player.getUUID()).thenReturn(UUID.randomUUID());
+        when(player.getServer()).thenReturn(server);
+        when(player.serverLevel()).thenReturn(level);
+        when(player.level()).thenReturn(level);
+        when(sharedLedger.storageEndpoint()).thenReturn(fullEndpoint);
+        when(fullEndpoint.insert(any(ItemStack.class), eq(false))).thenAnswer(inv -> {
+            ItemStack stack = inv.getArgument(0);
+            return StorageOperationResult.inserted(StorageOperationMode.PERFORM, stack, stack.copy());
+        });
+
+        // 2) 第 120 tick 压制尚未执行前取消：仍必须按未消耗原料取回原始 IRON_INGOT！
+        CreatePressBatchDelegate cancelAt120 = new CreatePressBatchDelegate();
+        cancelAt120.setStorageEndpoint(fullEndpoint);
+        assertEquals(IBatchDelegate.PreparationState.READY,
+                cancelAt120.prepare(player, recipeId, overworld.location(), pressPos).state());
+        assertTrue(CreateWorkstationLocks.isLocked(overworld.location(), pressPos));
+        assertTrue(CreateWorkstationLocks.isLocked(overworld.location(), depotPos));
+        assertTrue(cancelAt120.startPreparedOperation(
+                player, List.of(new ItemStack(Items.IRON_INGOT, 1)), sharedLedger));
+        pb.running = true;
+        pb.runningTicks = 120;
+        pb.finished = false;
+        assertEquals(MachineOperation.CraftPhase.WORKING, cancelAt120.observe(level).phase());
+
+        cancelAt120.recover(player, "cancelled right at tick 120 before pressing applies");
+        assertTrue(depotBehaviour.isEmpty());
+        List<ItemStack> recoveredAt120 = cancelAt120.failureRecoveredInputs();
+        assertNotNull(recoveredAt120);
+        assertEquals(1, recoveredAt120.size());
+        assertEquals(Items.IRON_INGOT, recoveredAt120.get(0).getItem());
+        assertEquals(0, CreateWorkstationLocks.activeLockCount());
+
+        // 3) 第 121 tick（已结算）且 player == null 离线 + 存储满时取消：通过 CreatePhysicalRecovery 安全掉落双槽成品，不吞物！
+        pb.running = false;
+        pb.runningTicks = 0;
+        pb.finished = false;
+        CreatePressBatchDelegate cancelAt121Offline = new CreatePressBatchDelegate();
+        cancelAt121Offline.setStorageEndpoint(fullEndpoint);
+        assertEquals(IBatchDelegate.PreparationState.READY,
+                cancelAt121Offline.prepare(player, recipeId, overworld.location(), pressPos).state());
+        assertTrue(cancelAt121Offline.startPreparedOperation(
+                player, List.of(new ItemStack(Items.IRON_INGOT, 1)), sharedLedger));
+        pb.running = true;
+        pb.runningTicks = 121;
+        depotSlots.setStackInSlot(0, new ItemStack(Items.IRON_NUGGET, 1));
+        depotSlots.setStackInSlot(1, new ItemStack(Items.FLINT, 1));
+
+        try (MockedStatic<Containers> containers = mockStatic(Containers.class)) {
+            cancelAt121Offline.recover(null, "offline cancel after tick 120 settlement");
+            assertTrue(depotBehaviour.isEmpty());
+            assertTrue(cancelAt121Offline.failureRecoveredInputs() != null
+                    && cancelAt121Offline.failureRecoveredInputs().isEmpty(),
+                    "已越过 tick 120 的成品不得误报为未消耗原料退款");
+            containers.verify(() -> Containers.dropItemStack(
+                    eq(level), eq(6.5D), eq(64.5D), eq(6.5D),
+                    argThat(s -> s.getItem() == Items.IRON_NUGGET && s.getCount() == 1)));
+            containers.verify(() -> Containers.dropItemStack(
+                    eq(level), eq(6.5D), eq(64.5D), eq(6.5D),
+                    argThat(s -> s.getItem() == Items.FLINT && s.getCount() == 1)));
+            assertEquals(0, CreateWorkstationLocks.activeLockCount());
+        }
+
+        // 4) 主坐标 pressPos 被序列装配锁定时返回 RETRY，不得锁住 depotPos
+        pb.running = false;
+        pb.runningTicks = 0;
+        Object seqAssemblyLock = new Object();
+        assertTrue(CreateWorkstationLocks.tryAcquire(overworld.location(), pressPos, seqAssemblyLock));
+        CreatePressBatchDelegate contendedPress = new CreatePressBatchDelegate();
+        contendedPress.setStorageEndpoint(fullEndpoint);
+        assertEquals(IBatchDelegate.PreparationState.RETRY,
+                contendedPress.prepare(player, recipeId, overworld.location(), pressPos).state());
+        assertFalse(CreateWorkstationLocks.isLocked(overworld.location(), depotPos));
+        CreateWorkstationLocks.release(overworld.location(), pressPos, seqAssemblyLock);
+
+        // 5) 置物台无领地权限 -> prepare 拒绝且不占锁；prepare 后权限被撤销 -> validateExecutionContext 拒绝
+        AtomicBoolean allowDepot = new AtomicBoolean(false);
+        try (MockedStatic<ProtectionChecker> protection = mockStatic(ProtectionChecker.class)) {
+            protection.when(() -> ProtectionChecker.canInteract(eq(player), eq(level), any(BlockPos.class)))
+                    .thenAnswer(inv -> !depotPos.equals(inv.getArgument(2)) || allowDepot.get());
+
+            CreatePressBatchDelegate protectedPress = new CreatePressBatchDelegate();
+            protectedPress.setStorageEndpoint(fullEndpoint);
+            assertEquals(IBatchDelegate.PreparationState.FATAL,
+                    protectedPress.prepare(player, recipeId, overworld.location(), pressPos).state());
+            assertEquals(0, CreateWorkstationLocks.activeLockCount());
+
+            allowDepot.set(true);
+            assertEquals(IBatchDelegate.PreparationState.READY,
+                    protectedPress.prepare(player, recipeId, overworld.location(), pressPos).state());
+            allowDepot.set(false);
+            assertFalse(protectedPress.validateExecutionContext(player));
+            assertFalse(protectedPress.startPreparedOperation(
+                    player, List.of(new ItemStack(Items.IRON_INGOT, 1)), sharedLedger));
+            assertTrue(depotBehaviour.isEmpty());
+            protectedPress.cleanup(player);
+            assertEquals(0, CreateWorkstationLocks.activeLockCount());
+        }
     }
 }

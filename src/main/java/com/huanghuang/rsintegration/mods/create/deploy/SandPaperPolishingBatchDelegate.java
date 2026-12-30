@@ -18,9 +18,9 @@ import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
 import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
 import com.huanghuang.rsintegration.feature.resonance.api.ResonanceStorageView;
 import com.huanghuang.rsintegration.mods.create.common.CreateExclusionRules;
+import com.huanghuang.rsintegration.mods.create.common.CreatePhysicalRecovery;
 import com.huanghuang.rsintegration.mods.create.common.CreateProcessingOutputSemantics;
 import com.huanghuang.rsintegration.recipe.RecipeOutputSpec;
-import com.huanghuang.rsintegration.storage.transfer.PlayerUtils;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.simibubi.create.content.equipment.sandPaper.SandPaperPolishingRecipe;
 import net.minecraft.core.BlockPos;
@@ -37,6 +37,7 @@ import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * Player manual sandpaper polishing execution delegate (NO fictional machine!).
@@ -55,6 +56,10 @@ public final class SandPaperPolishingBatchDelegate extends AbstractBatchDelegate
 
     private ServerPlayer player;
     private ServerLevel level;
+    @Nullable
+    private UUID ownerPlayerId;
+    @Nullable
+    private BlockPos dropPos;
     private SandPaperPolishingRecipe polishingRecipe;
     private List<IngredientSpec> requiredSpecs = List.of();
     private int preparedExecutions = 1;
@@ -78,7 +83,8 @@ public final class SandPaperPolishingBatchDelegate extends AbstractBatchDelegate
             @Nullable ResourceLocation dim,
             @Nonnull BlockPos pos) {
         clearRuntimeState();
-        ServerLevel resolvedLevel = ServerLevelLookup.resolveLevel(player.server, dim, player);
+        var server = player.getServer() != null ? player.getServer() : player.server;
+        ServerLevel resolvedLevel = ServerLevelLookup.resolveLevel(server, dim, player);
         if (resolvedLevel == null) {
             return PreparationResult.fatal("dimension unavailable",
                     Component.translatable("rsi.generic.error.dim_not_found"));
@@ -113,13 +119,15 @@ public final class SandPaperPolishingBatchDelegate extends AbstractBatchDelegate
 
         this.player = player;
         this.level = resolvedLevel;
+        this.ownerPlayerId = player.getUUID();
+        this.dropPos = player.blockPosition();
         this.polishingRecipe = polishing;
         this.requiredSpecs = List.of(
                 new IngredientSpec(polishing.getIngredients().get(0), 1, DemandRole.CONSUMED),
                 new IngredientSpec(sandpaper, 1, InputConsumption.durability(1L)));
         this.toolReturnEndpoint = storageEndpoint();
         setMachineDim(resolvedLevel.dimension().location());
-        setMachineServer(player.server);
+        setMachineServer(player.getServer() != null ? player.getServer() : player.server);
         return PreparationResult.ready();
     }
 
@@ -268,6 +276,8 @@ public final class SandPaperPolishingBatchDelegate extends AbstractBatchDelegate
             return rejectStart("expected 2 reserved materials, got " + materials.size());
         }
         this.player = player;
+        this.ownerPlayerId = player.getUUID();
+        this.dropPos = player.blockPosition();
         useSharedLedger(sharedLedger);
         pendingResults.clear();
         if (!toolStockInitialized) {
@@ -371,7 +381,10 @@ public final class SandPaperPolishingBatchDelegate extends AbstractBatchDelegate
 
     @Override
     public OperationOutputSource outputSource() {
-        return p -> OperationOutputSource.Handoff.physical(takeResults(), outputContract());
+        return p -> CreateProcessingOutputSemantics.buildIdentifiedHandoff(
+                takeResults(),
+                outputContract(),
+                Math.max(1L, preparedExecutions));
     }
 
     private List<ItemStack> takeResults() {
@@ -432,24 +445,42 @@ public final class SandPaperPolishingBatchDelegate extends AbstractBatchDelegate
 
     @Override
     public void releaseReusableMaterials(@Nonnull ServerPlayer player) {
+        releaseReusableMaterialsInternal(player);
+    }
+
+    private void releaseReusableMaterialsInternal(@Nullable ServerPlayer targetPlayer) {
+        ServerPlayer online = CreatePhysicalRecovery.resolveOnlinePlayer(targetPlayer, machineServer, ownerPlayerId);
         boolean resonanceAvailable = resonanceToolView != null && resonanceToolSlot >= 0;
         CraftStorageEndpoint endpoint = toolReturnEndpoint != null ? toolReturnEndpoint : storageEndpoint();
         for (ItemStack stored : List.copyOf(reusableTools)) {
             ItemStack leftover = stored.copy();
             if (resonanceAvailable) {
                 leftover = resonanceToolView.insertView(resonanceToolSlot, leftover, leftover.getCount(), false);
-                resonanceToolView.markDirty(player);
+                if (online != null) {
+                    resonanceToolView.markDirty(online);
+                }
                 resonanceAvailable = false;
             }
-            if (!leftover.isEmpty() && endpoint != null) {
-                leftover = CraftStorageEndpoint.insertInternal(endpoint, player, leftover, false)
-                        .remainder().orElse(ItemStack.EMPTY);
-            }
             if (!leftover.isEmpty()) {
-                PlayerUtils.safeGiveToStorage(player, leftover, endpoint);
+                CreatePhysicalRecovery.returnPhysicalItemSafely(
+                        online, machineServer, ownerPlayerId, endpoint, level, dropPos, leftover);
             }
         }
         clearToolState();
+    }
+
+    private void recoverUnclaimedAndClear(@Nullable ServerPlayer targetPlayer) {
+        CraftStorageEndpoint endpoint = toolReturnEndpoint != null ? toolReturnEndpoint : storageEndpoint();
+        if (!pendingResults.isEmpty()) {
+            List<ItemStack> unclaimed = List.copyOf(pendingResults);
+            pendingResults.clear();
+            CreatePhysicalRecovery.returnPhysicalItemsSafely(
+                    targetPlayer, machineServer, ownerPlayerId, endpoint, level, dropPos, unclaimed);
+        }
+        if (!reusableTools.isEmpty()) {
+            releaseReusableMaterialsInternal(targetPlayer);
+        }
+        clearRuntimeState();
     }
 
     @Override
@@ -465,7 +496,7 @@ public final class SandPaperPolishingBatchDelegate extends AbstractBatchDelegate
 
     @Override
     protected void clearVirtualState(@Nullable ServerPlayer player) {
-        clearRuntimeState();
+        recoverUnclaimedAndClear(player);
         resetState();
     }
 
@@ -477,7 +508,7 @@ public final class SandPaperPolishingBatchDelegate extends AbstractBatchDelegate
     @Override
     public void cleanup(@Nullable ServerPlayer player) {
         if (!markTerminalCleanup()) return;
-        clearRuntimeState();
+        recoverUnclaimedAndClear(player);
         resetState();
     }
 

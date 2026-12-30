@@ -4,6 +4,7 @@ import com.huanghuang.rsintegration.crafting.plan.PlanStep;
 import com.huanghuang.rsintegration.crafting.service.CraftPrerequisiteChecks;
 import com.huanghuang.rsintegration.mods.create.common.CreateKineticSupport;
 import com.huanghuang.rsintegration.mods.create.common.CreateModIds;
+import com.huanghuang.rsintegration.mods.create.common.CreateMultiMachineLifecycle;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
 import com.huanghuang.rsintegration.network.binding.model.BindingStorage;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
@@ -18,6 +19,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -120,6 +122,16 @@ public final class CreateBasinSupport {
             return Component.translatable("rsi.create.basin.error.missing_basin");
         }
         return null;
+    }
+
+    /** 校验玩家是否对操作机与工作盆位置均拥有交互权限（封装 {@link CreateMultiMachineLifecycle}）。 */
+    public static boolean canPlayerInteractBasinCluster(
+            @Nullable ServerPlayer player,
+            @Nullable ServerLevel level,
+            @Nullable BlockPos operatorPos) {
+        if (operatorPos == null) return false;
+        return CreateMultiMachineLifecycle.canPlayerInteractAll(
+                player, level, List.of(operatorPos, basinPosOf(operatorPos)));
     }
 
     @Nullable
@@ -261,12 +273,22 @@ public final class CreateBasinSupport {
             return CraftPrerequisiteChecks.Preview.of(warnings, false);
         }
 
+        if (!CreateMultiMachineLifecycle.canPlayerInteract(binding.player(), level, pos)) {
+            warnings.add(Component.translatable("rsi.create.error.structure"));
+            return CraftPrerequisiteChecks.Preview.of(warnings, true);
+        }
+
         BasinBlockEntity basin = loadedBasinBelow(level, pos);
         if (basin == null) {
             warnings.add(Component.translatable(isMixer
                     ? "rsi.create.basin.error.missing_basin"
                     : "rsi.create.basin.error.press_missing_basin"));
             return CraftPrerequisiteChecks.Preview.of(warnings, true);
+        }
+
+        if (!CreateMultiMachineLifecycle.canPlayerInteract(binding.player(), level, basin.getBlockPos())) {
+            warnings.add(Component.translatable("rsi.create.error.structure"));
+            blocked = true;
         }
 
         if (!hasDownwardFacing(basin)) {

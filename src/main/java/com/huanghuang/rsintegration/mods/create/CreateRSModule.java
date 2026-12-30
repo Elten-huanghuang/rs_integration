@@ -6,7 +6,7 @@ import com.huanghuang.rsintegration.mods.create.assembly.CreateAssemblyRegistrat
 import com.huanghuang.rsintegration.mods.create.basin.CreateBasinRegistration;
 import com.huanghuang.rsintegration.mods.create.client.CreateClientBootstrap;
 import com.huanghuang.rsintegration.mods.create.common.CreateMachineHints;
-import com.huanghuang.rsintegration.mods.create.common.CreateWorkstationLocks;
+import com.huanghuang.rsintegration.mods.create.common.CreateMultiMachineLifecycle;
 import com.huanghuang.rsintegration.mods.create.deploy.CreateDeployRegistration;
 import com.huanghuang.rsintegration.mods.create.fluid.CreateFluidRegistration;
 import com.huanghuang.rsintegration.mods.create.kinetic.CreateKineticRegistration;
@@ -97,12 +97,12 @@ public final class CreateRSModule implements IModIntegration {
 
         if (STOP_LISTENER_REGISTERED.compareAndSet(false, true)) {
             MinecraftForge.EVENT_BUS.addListener((ServerStoppingEvent event) ->
-                    CreateWorkstationLocks.clearAll());
+                    CreateMultiMachineLifecycle.clearAllOnServerStop());
         }
     }
 
     @Override
     public Supplier<DistExecutor.SafeRunnable> clientInitSupplier() {
-        return () -> CreateClientBootstrap::init;
+        return () -> () -> CreateClientBootstrap.init();
     }
 }

@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.mods.create.fluid;
 
-import com.huanghuang.rsintegration.crafting.CraftFluidRecovery;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
@@ -8,7 +7,6 @@ import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
-import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
 import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
 import com.huanghuang.rsintegration.crafting.progress.model.MachineCycleProgress;
@@ -17,7 +15,9 @@ import com.huanghuang.rsintegration.mods.common.MachineWaterSupply;
 import com.huanghuang.rsintegration.mods.create.common.CreateExclusionRules;
 import com.huanghuang.rsintegration.mods.create.common.CreateFluidIngredients;
 import com.huanghuang.rsintegration.mods.create.common.CreateKineticSupport;
-import com.huanghuang.rsintegration.mods.create.common.CreateWorkstationLocks;
+import com.huanghuang.rsintegration.mods.create.common.CreateMultiMachineLifecycle;
+import com.huanghuang.rsintegration.mods.create.common.CreatePhysicalRecovery;
+import com.huanghuang.rsintegration.mods.create.common.CreateProcessingOutputSemantics;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.storage.StorageOperationStatus;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
@@ -31,24 +31,30 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraftforge.fluids.FluidStack;
-import net.minecraftforge.items.ItemHandlerHelper;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 /**
- * Shared {@link AbstractBatchDelegate} base for Create 6.0.8 fluid machines
- * ({@link SpoutBatchDelegate} and {@link ItemDrainBatchDelegate}).
+ * Create 6.0.8 流体机器族（{@link SpoutBatchDelegate} 与 {@link ItemDrainBatchDelegate}）
+ * 的公共批量执行基类。
  *
- * <p>Resolves both static {@code RecipeManager} recipes and dynamic on-demand recipes via
- * {@link CraftRecipeResolver} / {@link CreateFluidDynamicRecipeResolver}, enforces strict single
- * RS/BD storage endpoint isolation, verifies fluid storage capacity before committing inputs,
- * manages cross-{@code ModType} auxiliary workstation locks via {@link CreateWorkstationLocks},
- * and routes any post-consumption overflow fluid returns through {@link CraftFluidRecovery} so
- * bare {@link FluidTokenItem}s never leak to the player or world.</p>
+ * <p>核心契约（与 Wave 1 {@code CreateAbstractBatchDelegate} 保持一致）：</p>
+ * <ul>
+ *     <li>{@link #prepare} 入口先执行 {@link #resetBeforePrepare}，并在调用子类结构与配方校验前
+ *     完整初始化 {@code level}/{@code pos}/{@code recipe}/{@code machineDim}/{@code machineServer}/
+ *     {@code ownerPlayerId} 与 {@code storageEndpoint}；任何非 {@code READY} 早退或异常都会原子释放
+ *     临时锁与区块票据。</li>
+ *     <li>通过 {@link CreateMultiMachineLifecycle} 统一管理领地交互权限校验、跨族主机器+辅助块锁
+ *     （始终包含主机器 {@code pos} 防止序列装配并发抢机）以及多区块保活票据（绝不强加载未加载区块）。</li>
+ *     <li>通过 {@link CreatePhysicalRecovery} 安全归还取消/离线场景下已取出的物理产物与流体凭据，
+ *     严禁静默吞容器或泄漏裸 {@code FluidTokenItem}，严格隔离 RS 与超越维度存储端点。</li>
+ * </ul>
  */
 abstract class CreateFluidBatchDelegateBase extends AbstractBatchDelegate {
     private static final long DEFAULT_STALL_TIMEOUT_TICKS = 600L;
@@ -63,28 +69,21 @@ abstract class CreateFluidBatchDelegateBase extends AbstractBatchDelegate {
     @Nullable
     protected UUID ownerPlayerId;
 
-    private final Object lockToken = new Object();
-    private final List<BlockPos> lockedAuxPositions = new ArrayList<>();
+    private final CreateMultiMachineLifecycle lifecycle = new CreateMultiMachineLifecycle();
     private long startTick;
     @Nullable
     private Component failureMessage;
 
     // -------------------------------------------------------------------------
-    // Subclass hooks
+    // 子类扩展钩子
     // -------------------------------------------------------------------------
 
     protected abstract boolean isRecipe(Recipe<?> candidate);
 
-    /**
-     * Validates machine block entity and structure, returning {@link PreparationResult#ready()}
-     * on success or a specific actionable error (such as replacing an open Belt with a Depot).
-     */
+    /** 校验机器方块实体与结构，返回 {@link PreparationResult#ready()} 或具体可操作错误提示。 */
     protected abstract PreparationResult bindAndValidateStructure(ServerLevel level, BlockPos target);
 
-    /**
-     * Performs server-side recipe verification (via {@link CreateFluidRecipeVerifier}) and caches
-     * verified fluid/item expectations before storage capacity checks run.
-     */
+    /** 执行服务端权威配方校验（通过 {@link CreateFluidRecipeVerifier}），并在容量预检前缓存预期结果。 */
     protected abstract PreparationResult bindAndVerifyRecipe(ServerLevel level, Recipe<?> found);
 
     protected abstract boolean structureValid();
@@ -97,14 +96,24 @@ abstract class CreateFluidBatchDelegateBase extends AbstractBatchDelegate {
 
     protected abstract List<ItemStack> collectPhysicalOutputs(ServerPlayer player);
 
-    /** Recovers any still-unconsumed physical items or fluids from the machine on cancel/failure. */
+    /** 取消或失败时从机器回收尚未被消耗的物理物品与流体。 */
     protected abstract List<ItemStack> recoverPhysicalInputs();
 
-    /** Optional cleanup of already-produced outputs when cancelled after the machine's consumption point. */
+    /** 若取消发生在机器消耗节点之后，安全交付已经产出的物理产物。 */
     protected void deliverPostConsumptionOutputsOnCancel(@Nullable ServerPlayer player) {}
 
     protected List<BlockPos> auxiliaryLockPositions(ServerLevel level, BlockPos machinePos) {
         return List.of();
+    }
+
+    /** 除主机器外需要协同保活的额外区块坐标，默认与辅助锁坐标一致。 */
+    protected List<BlockPos> additionalChunkPositions(ServerLevel level, BlockPos machinePos) {
+        return auxiliaryLockPositions(level, machinePos);
+    }
+
+    /** 默认在准备期与执行前强制校验领地交互权限。 */
+    protected boolean requiresBlockInteractionPermission() {
+        return true;
     }
 
     protected List<FluidStack> expectedFluidOutputs() {
@@ -130,9 +139,8 @@ abstract class CreateFluidBatchDelegateBase extends AbstractBatchDelegate {
     }
 
     /**
-     * Returns true if physical inputs disappeared externally before completion.
-     * Note: subclasses control whether {@code consumed} is set so unconsumed fluid in a Spout
-     * tank is still recovered if only the Depot item vanished before tick 5.
+     * 检测物理原料是否在完成前被外部抽走。
+     * 由子类控制是否置 {@code consumed}，以确保注液器 Tick-5 前物品被偷时仍能退回槽内未消耗流体。
      */
     protected boolean detectExternalInputLoss(ServerLevel current, BlockEntity be) {
         return false;
@@ -144,7 +152,7 @@ abstract class CreateFluidBatchDelegateBase extends AbstractBatchDelegate {
 
     protected void onResetSubclassState() {}
 
-    /** Hook for tests to inject an explicit fluid token item without mutating global registries. */
+    /** 测试缝隙：注入流体凭据物品而不修改全局注册表。 */
     @Nullable
     protected Item overrideFluidTokenItem() {
         return null;
@@ -159,7 +167,7 @@ abstract class CreateFluidBatchDelegateBase extends AbstractBatchDelegate {
     }
 
     // -------------------------------------------------------------------------
-    // Preparation & validation
+    // 准备与前置校验（先彻底重置，再初始化上下文，任何早退零污染）
     // -------------------------------------------------------------------------
 
     @Override
@@ -168,76 +176,126 @@ abstract class CreateFluidBatchDelegateBase extends AbstractBatchDelegate {
             @Nonnull ResourceLocation recipeId,
             @Nullable ResourceLocation dim,
             @Nonnull BlockPos target) {
-        releaseWorkstationLocks();
-        ownerPlayerId = player.getUUID();
-        level = ServerLevelLookup.resolveLevel(player.server, dim, player);
-        if (!CreateKineticSupport.isPosLoaded(level, target)) {
-            return PreparationResult.retry("create fluid machine chunk unloaded",
-                    Component.translatable("rsi.create.error.chunk_unloaded"));
-        }
+        CraftStorageEndpoint preassignedEndpoint = storageEndpoint();
+        resetBeforePrepare(preassignedEndpoint);
 
-        Recipe<?> found = resolveFluidRecipe(level, recipeId);
-        if (found == null || CreateExclusionRules.isExcludedRecipe(found) || !isRecipe(found)) {
-            return PreparationResult.fatal("create fluid recipe type mismatch or excluded",
-                    Component.translatable("rsi.create.error.recipe"));
-        }
-
-        PreparationResult structureResult = bindAndValidateStructure(level, target);
-        if (structureResult.state() != PreparationState.READY) {
-            return structureResult;
-        }
-
-        List<BlockPos> auxPositions = auxiliaryLockPositions(level, target);
-        for (BlockPos aux : auxPositions) {
-            if (!CreateKineticSupport.isPosLoaded(level, aux)) {
-                return PreparationResult.retry("create fluid auxiliary chunk unloaded",
+        boolean ready = false;
+        try {
+            var server = player.getServer() != null ? player.getServer() : player.server;
+            ServerLevel resolvedLevel = ServerLevelLookup.resolveLevel(server, dim, player);
+            if (!CreateKineticSupport.isPosLoaded(resolvedLevel, target)) {
+                return PreparationResult.retry("create fluid machine chunk unloaded",
                         Component.translatable("rsi.create.error.chunk_unloaded"));
             }
-        }
 
-        PreparationResult verifiedResult = bindAndVerifyRecipe(level, found);
-        if (verifiedResult.state() != PreparationState.READY) {
-            return verifiedResult;
-        }
+            if (requiresBlockInteractionPermission()
+                    && !lifecycle.checkPlayerInteract(player, resolvedLevel, target)) {
+                return PreparationResult.fatal("player lacks protection permission at create fluid machine",
+                        Component.translatable("rsi.create.error.structure"));
+            }
 
-        List<IngredientSpec> specs = resolveRequiredIngredients(found);
-        if (specs == null || specs.isEmpty()) {
-            return PreparationResult.fatal("create fluid recipe has no valid ingredients",
-                    Component.translatable("rsi.create.error.recipe"));
-        }
+            Recipe<?> found = resolveFluidRecipe(resolvedLevel, recipeId);
+            if (found == null || CreateExclusionRules.isExcludedRecipe(found) || !isRecipe(found)) {
+                return PreparationResult.fatal("create fluid recipe type mismatch or excluded",
+                        Component.translatable("rsi.create.error.recipe"));
+            }
 
-        pos = target.immutable();
-        recipe = found;
-        required = List.copyOf(specs);
-        machineDim = level.dimension().location();
-        machineServer = player.server;
+            // 在调用子类 bindAndValidateStructure / bindAndVerifyRecipe 前先完成全部公共上下文初始化。
+            level = resolvedLevel;
+            pos = target.immutable();
+            recipe = found;
+            machineDim = resolvedLevel.dimension().location();
+            machineServer = server;
+            ownerPlayerId = player.getUUID();
 
-        // Preserve chain-selected endpoint; resolve uniquely only when missing (never merge RS + BD).
-        resolveStorageEndpointIfMissing(() -> CraftEndpointSelection
-                .resolveEndpointForCraft(player, level.dimension(), target).orElse(null));
-        if (storageEndpoint() == null) {
-            return PreparationResult.fatal("storage endpoint unavailable",
-                    Component.translatable("rsi.create.error.no_storage"));
+            // 保留执行链已选定的唯一存储端点；仅在缺失时唯一解析（绝不混用 RS 与 BD）。
+            resolveStorageEndpointIfMissing(() -> CraftEndpointSelection
+                    .resolveEndpointForCraft(player, resolvedLevel.dimension(), pos).orElse(null));
+
+            PreparationResult structureResult = bindAndValidateStructure(resolvedLevel, pos);
+            if (structureResult.state() != PreparationState.READY) {
+                return structureResult;
+            }
+
+            List<BlockPos> auxPositions = auxiliaryLockPositions(resolvedLevel, pos);
+            for (BlockPos aux : auxPositions) {
+                if (aux == null) continue;
+                if (!CreateKineticSupport.isPosLoaded(resolvedLevel, aux)) {
+                    return PreparationResult.retry("create fluid auxiliary chunk unloaded",
+                            Component.translatable("rsi.create.error.chunk_unloaded"));
+                }
+                if (requiresBlockInteractionPermission()
+                        && !lifecycle.checkPlayerInteract(player, resolvedLevel, aux)) {
+                    return PreparationResult.fatal("player lacks protection permission at fluid auxiliary block",
+                            Component.translatable("rsi.create.error.structure"));
+                }
+            }
+
+            PreparationResult verifiedResult = bindAndVerifyRecipe(resolvedLevel, found);
+            if (verifiedResult.state() != PreparationState.READY) {
+                return verifiedResult;
+            }
+
+            List<IngredientSpec> specs = resolveRequiredIngredients(found);
+            if (specs == null || specs.isEmpty()) {
+                return PreparationResult.fatal("create fluid recipe has no valid ingredients",
+                        Component.translatable("rsi.create.error.recipe"));
+            }
+            required = List.copyOf(specs);
+
+            if (storageEndpoint() == null) {
+                return PreparationResult.fatal("storage endpoint unavailable",
+                        Component.translatable("rsi.create.error.no_storage"));
+            }
+            if (!canStoreFluidOutputs(player)) {
+                return PreparationResult.fatal("fluid storage unavailable or full for output",
+                        Component.translatable("rsi.create.error.fluid_storage"));
+            }
+
+            // 始终同时锁定主机器 pos 与辅助工作站，杜绝与序列装配等跨 ModType 任务并发抢机。
+            if (!lifecycle.acquireLocks(
+                    resolvedLevel.dimension().location(),
+                    collectWorkstationLockPositions(pos, auxPositions))) {
+                return PreparationResult.retry("create fluid machine or auxiliary workstation busy",
+                        Component.translatable("rsi.create.error.workstation_busy"));
+            }
+
+            if (!inputsIdle()) {
+                return PreparationResult.retry("create fluid machine inputs occupied",
+                        Component.translatable("rsi.create.error.inputs_occupied"));
+            }
+
+            PreparationResult extra = validateMachinePreconditions(player);
+            if (extra.state() != PreparationState.READY) {
+                return extra;
+            }
+            ready = true;
+            return PreparationResult.ready();
+        } finally {
+            if (!ready) {
+                resetBeforePrepare(preassignedEndpoint);
+            }
         }
-        if (!canStoreFluidOutputs(player)) {
-            return PreparationResult.fatal("fluid storage unavailable or full for output",
-                    Component.translatable("rsi.create.error.fluid_storage"));
-        }
-        if (!acquireWorkstationLocks(level.dimension().location(), auxPositions)) {
-            return PreparationResult.retry("create fluid auxiliary workstation busy",
-                    Component.translatable("rsi.create.error.workstation_busy"));
-        }
-        if (!inputsIdle()) {
-            releaseWorkstationLocks();
-            return PreparationResult.retry("create fluid machine inputs occupied",
-                    Component.translatable("rsi.create.error.inputs_occupied"));
-        }
-        PreparationResult extra = validateMachinePreconditions(player);
-        if (extra.state() != PreparationState.READY) {
-            releaseWorkstationLocks();
-            return extra;
-        }
-        return PreparationResult.ready();
+    }
+
+    /** 在新一轮 {@link #prepare} 入口或早退时清空残留锁、票据与子类状态，保留外层预注入端点。 */
+    protected final void resetBeforePrepare(@Nullable CraftStorageEndpoint preservedEndpoint) {
+        lifecycle.releaseAll();
+        releaseMachineChunk();
+        remaining.clear();
+        level = null;
+        pos = null;
+        recipe = null;
+        required = List.of();
+        started = false;
+        consumed = false;
+        startTick = 0L;
+        failureMessage = null;
+        ownerPlayerId = null;
+        machineDim = null;
+        machineServer = null;
+        onResetSubclassState();
+        setStorageEndpoint(preservedEndpoint);
     }
 
     @Nullable
@@ -286,6 +344,13 @@ abstract class CreateFluidBatchDelegateBase extends AbstractBatchDelegate {
     @Override
     public boolean validateExecutionContext(@Nullable ServerPlayer player) {
         if (player == null || level == null || pos == null || !structureValid()) return false;
+        if (requiresBlockInteractionPermission()) {
+            if (!lifecycle.checkPlayerInteract(player, level, pos)) return false;
+            List<BlockPos> auxPositions = auxiliaryLockPositions(level, pos);
+            if (!auxPositions.isEmpty() && !lifecycle.checkPlayerInteractAll(player, level, auxPositions)) {
+                return false;
+            }
+        }
         if (started) return true;
         return storageEndpoint() != null && inputsIdle() && canStoreFluidOutputs(player);
     }
@@ -297,7 +362,7 @@ abstract class CreateFluidBatchDelegateBase extends AbstractBatchDelegate {
     }
 
     // -------------------------------------------------------------------------
-    // Start & ledger accounting
+    // 启动与账本核算
     // -------------------------------------------------------------------------
 
     @Override
@@ -330,6 +395,7 @@ abstract class CreateFluidBatchDelegateBase extends AbstractBatchDelegate {
 
     private boolean start(ServerPlayer player, List<ItemStack> materials) {
         if (started) return false;
+        ownerPlayerId = player.getUUID();
         remaining.clear();
         for (ItemStack material : materials) {
             remaining.add(material == null ? ItemStack.EMPTY : material.copy());
@@ -344,11 +410,21 @@ abstract class CreateFluidBatchDelegateBase extends AbstractBatchDelegate {
                 return false;
             }
         }
+        if (!lifecycle.acquireLocks(
+                level.dimension().location(),
+                collectWorkstationLockPositions(pos, auxiliaryLockPositions(level, pos)))) {
+            return false;
+        }
         if (!placeInputs(materials)) return false;
         started = true;
         startTick = level.getGameTime();
         markCraftStarted();
-        forceMachineChunk(level, pos, true);
+        // 使用多机器生命周期独立保活主机器及辅助块所在区块，互不覆盖且绝不强加载。
+        lifecycle.retainChunk(level, pos);
+        List<BlockPos> extraChunks = additionalChunkPositions(level, pos);
+        if (extraChunks != null && !extraChunks.isEmpty()) {
+            lifecycle.retainChunks(level, extraChunks);
+        }
         return true;
     }
 
@@ -365,7 +441,7 @@ abstract class CreateFluidBatchDelegateBase extends AbstractBatchDelegate {
     }
 
     // -------------------------------------------------------------------------
-    // Observation & output handoff
+    // 运行观测与产物交接
     // -------------------------------------------------------------------------
 
     @Override
@@ -415,7 +491,8 @@ abstract class CreateFluidBatchDelegateBase extends AbstractBatchDelegate {
 
     @Override
     public OperationOutputSource outputSource() {
-        return player -> OperationOutputSource.Handoff.physical(takeVerifiedResults(player), outputContract());
+        return player -> CreateProcessingOutputSemantics.buildIdentifiedHandoff(
+                takeVerifiedResults(player), outputContract());
     }
 
     private List<ItemStack> takeVerifiedResults(ServerPlayer player) {
@@ -432,37 +509,25 @@ abstract class CreateFluidBatchDelegateBase extends AbstractBatchDelegate {
     }
 
     // -------------------------------------------------------------------------
-    // Safe fluid-aware recovery & idempotent cleanup
+    // 无玩家上下文安全物理回收与幂等清理
     // -------------------------------------------------------------------------
 
     /**
-     * Safely returns a physical output item or fluid token to the unique {@code storageEndpoint()}
-     * (used only for already-produced outputs when cancelled after the machine's consumption point).
-     * Fluid tokens that cannot fit in storage or when the player is offline are ALWAYS routed
-     * through {@link CraftFluidRecovery} so bare {@link FluidTokenItem}s never leak.
+     * 安全归还已产出的物理物品或流体凭据（委托 {@link CreatePhysicalRecovery}）：
+     * <ul>
+     *     <li>流体凭据绝不裸掉或塞入背包，满仓/离线强制走 {@code CraftFluidRecovery}；</li>
+     *     <li>普通物品优先写回原存储端点（含离线无玩家写回），满仓/断开时在线给背包、离线安全掉落至机器坐标。</li>
+     * </ul>
      */
     protected final void returnPhysicalOutputSafely(@Nullable ServerPlayer player, @Nonnull ItemStack stack) {
-        if (stack.isEmpty()) return;
-        CraftStorageEndpoint endpoint = storageEndpoint();
-        ItemStack leftover = stack.copy();
-        if (endpoint != null) {
-            leftover = player != null
-                    ? insertIntoStorage(player, leftover, false)
-                    : CraftStorageEndpoint.insertInternal(endpoint, leftover, false)
-                            .remainder().orElse(ItemStack.EMPTY);
-        }
-        if (leftover.isEmpty()) return;
-        if (FluidTokenItem.isToken(leftover)) {
-            if (player != null) {
-                CraftFluidRecovery.retainToEndpoint(player, leftover, endpoint);
-            } else if (machineServer != null && ownerPlayerId != null) {
-                CraftFluidRecovery.retainToEndpoint(machineServer, ownerPlayerId, null, leftover, endpoint);
-            }
-            return;
-        }
-        if (player != null) {
-            ItemHandlerHelper.giveItemToPlayer(player, leftover);
-        }
+        returnPhysicalOutputSafely(player, stack, pos);
+    }
+
+    protected final void returnPhysicalOutputSafely(
+            @Nullable ServerPlayer player, @Nonnull ItemStack stack, @Nullable BlockPos dropPos) {
+        CreatePhysicalRecovery.returnPhysicalItemSafely(
+                player, machineServer, ownerPlayerId, storageEndpoint(),
+                level, dropPos != null ? dropPos : pos, stack);
     }
 
     @Override
@@ -483,45 +548,46 @@ abstract class CreateFluidBatchDelegateBase extends AbstractBatchDelegate {
             }
         }
         settleFailureRecoveredInputs(recovered, player);
-        releaseWorkstationLocks();
+        lifecycle.releaseAll();
         resetState();
     }
 
     @Override
     protected void clearMissingMachineState(@Nullable ServerPlayer player) {
         settleFailureRecoveredInputs(collectRemainingInputs(), player);
-        releaseWorkstationLocks();
+        lifecycle.releaseAll();
         resetState();
     }
 
     @Override
     protected void clearUnavailableMachineState(@Nullable ServerPlayer player) {
-        // Never force-load unloaded chunks or claim unreachable machine contents as recovered.
+        // 绝不强加载未加载区块，也不虚报未触达的机器内物品为已回收。
         settleFailureRecoveredInputs(collectRemainingInputs(), player);
-        releaseWorkstationLocks();
+        lifecycle.releaseAll();
         resetState();
     }
 
     @Override
     public void releasePreparationResources() {
-        releaseWorkstationLocks();
+        lifecycle.releaseAll();
     }
 
     @Override
     public void cleanup(@Nullable ServerPlayer player) {
         if (!markTerminalCleanup()) return;
-        releaseWorkstationLocks();
+        lifecycle.releaseAll();
         resetState();
     }
 
     @Override
     protected void resetState() {
-        releaseWorkstationLocks();
+        lifecycle.releaseAll();
         remaining.clear();
         started = false;
         consumed = false;
         startTick = 0L;
         failureMessage = null;
+        ownerPlayerId = null;
         onResetSubclassState();
         super.resetState();
     }
@@ -532,9 +598,24 @@ abstract class CreateFluidBatchDelegateBase extends AbstractBatchDelegate {
         return pos;
     }
 
-    protected final boolean hasActiveLockAt(@Nullable BlockPos auxPos) {
-        return auxPos != null && level != null
-                && lockToken.equals(CreateWorkstationLocks.ownerOf(level.dimension().location(), auxPos));
+    protected final CreateMultiMachineLifecycle machineLifecycle() {
+        return lifecycle;
+    }
+
+    protected final boolean hasActiveLockAt(@Nullable BlockPos targetPos) {
+        return targetPos != null && level != null
+                && lifecycle.holdsLock(level.dimension().location(), targetPos);
+    }
+
+    private static Set<BlockPos> collectWorkstationLockPositions(BlockPos primaryPos, List<BlockPos> auxPositions) {
+        Set<BlockPos> lockPositions = new LinkedHashSet<>();
+        lockPositions.add(primaryPos.immutable());
+        if (auxPositions != null) {
+            for (BlockPos aux : auxPositions) {
+                if (aux != null) lockPositions.add(aux.immutable());
+            }
+        }
+        return lockPositions;
     }
 
     private List<ItemStack> collectRemainingInputs() {
@@ -544,23 +625,5 @@ abstract class CreateFluidBatchDelegateBase extends AbstractBatchDelegate {
         }
         remaining.clear();
         return out;
-    }
-
-    private boolean acquireWorkstationLocks(ResourceLocation dim, List<BlockPos> positions) {
-        if (positions == null || positions.isEmpty()) return true;
-        if (!CreateWorkstationLocks.tryAcquireAll(dim, positions, lockToken)) {
-            return false;
-        }
-        for (BlockPos aux : positions) {
-            if (aux != null) lockedAuxPositions.add(aux.immutable());
-        }
-        return true;
-    }
-
-    protected final void releaseWorkstationLocks() {
-        if (!lockedAuxPositions.isEmpty()) {
-            lockedAuxPositions.clear();
-        }
-        CreateWorkstationLocks.releaseAllByOwner(lockToken);
     }
 }

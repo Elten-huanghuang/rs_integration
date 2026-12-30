@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.create.basin;
 
+import com.huanghuang.rsintegration.crafting.CraftFluidRecovery;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.MachineOperation;
@@ -7,16 +8,18 @@ import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.progress.model.MachineCycleProgress;
 import com.huanghuang.rsintegration.mods.create.common.CreateKineticSupport;
+import com.huanghuang.rsintegration.mods.create.common.CreateMultiMachineLifecycle;
 import com.huanghuang.rsintegration.mods.create.common.CreateWorkstationLocks;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
+import com.huanghuang.rsintegration.network.ProtectionChecker;
 import com.huanghuang.rsintegration.storage.StorageBackendId;
 import com.huanghuang.rsintegration.storage.StorageCapability;
 import com.huanghuang.rsintegration.storage.StorageOperationMode;
 import com.huanghuang.rsintegration.storage.StorageOperationResult;
-import com.huanghuang.rsintegration.storage.StorageOperationStatus;
 import com.huanghuang.rsintegration.storage.StorageReference;
 import com.huanghuang.rsintegration.storage.StorageSession;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
+import com.huanghuang.rsintegration.util.ForcedChunkTicketManager;
 import com.simibubi.create.content.kinetics.mixer.CompactingRecipe;
 import com.simibubi.create.content.kinetics.mixer.MechanicalMixerBlockEntity;
 import com.simibubi.create.content.kinetics.mixer.MixingRecipe;
@@ -43,6 +46,8 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.players.PlayerList;
+import net.minecraft.world.Containers;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -58,25 +63,32 @@ import net.minecraftforge.common.util.LazyOptional;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.capability.IFluidHandler;
 import net.minecraftforge.fluids.capability.templates.FluidTank;
+import net.minecraftforge.items.ItemHandlerHelper;
 import net.minecraftforge.items.ItemStackHandler;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
 
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyDouble;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.when;
 
 /**
@@ -89,8 +101,21 @@ class CreateBasinBatchDelegateTest extends BootstrapTest {
     private static final BlockPos BASIN_POS = OPERATOR_POS.below(2);
     private static final BlockPos HEAT_POS = OPERATOR_POS.below(3);
 
+    private MockedStatic<ProtectionChecker> protectionMock;
+
+    @BeforeEach
+    void setUp() {
+        protectionMock = mockStatic(ProtectionChecker.class);
+        protectionMock.when(() -> ProtectionChecker.canInteract(any(), any(), any())).thenReturn(true);
+    }
+
     @AfterEach
     void tearDown() {
+        if (protectionMock != null) {
+            protectionMock.close();
+            protectionMock = null;
+        }
+        CreateMultiMachineLifecycle.clearAllOnServerStop();
         CreateWorkstationLocks.clearAll();
         CreatePotionMixingCatalog.setTestRecipes(null);
     }
@@ -167,7 +192,9 @@ class CreateBasinBatchDelegateTest extends BootstrapTest {
     private static final class BasinWorldFixture {
         final ServerLevel level = mock(ServerLevel.class);
         final MinecraftServer server = mock(MinecraftServer.class);
+        final PlayerList playerList = mock(PlayerList.class);
         final ServerPlayer player = mock(ServerPlayer.class);
+        final UUID playerUuid = UUID.randomUUID();
         final RecipeManager recipeManager = mock(RecipeManager.class);
         final CraftStorageEndpoint endpoint = mock(CraftStorageEndpoint.class);
         final StorageSession storageSession = mock(StorageSession.class);
@@ -180,6 +207,7 @@ class CreateBasinBatchDelegateTest extends BootstrapTest {
         final SmartFluidTankBehaviour outputTankBehaviour = mock(SmartFluidTankBehaviour.class);
         final FilteringBehaviour filter = mock(FilteringBehaviour.class);
         final List<ItemStack> deliveredInternal = new ArrayList<>();
+        final List<ItemStack> deliveredOffline = new ArrayList<>();
         final Map<BlazeBurnerBlock.HeatLevel, BlockState> heatStates =
                 new EnumMap<>(BlazeBurnerBlock.HeatLevel.class);
         final Map<Direction, BlockState> basinStates = new EnumMap<>(Direction.class);
@@ -189,6 +217,8 @@ class CreateBasinBatchDelegateTest extends BootstrapTest {
         boolean canContinueProcessing = true;
         BlazeBurnerBlock.HeatLevel heatLevel = BlazeBurnerBlock.HeatLevel.KINDLED;
         boolean fluidStorageCapable = true;
+        boolean playerOnline = true;
+        boolean acceptOfflineInsert = true;
 
         @SuppressWarnings("unchecked")
         BasinWorldFixture(Collection<Recipe<?>> managerRecipes) {
@@ -225,6 +255,10 @@ class CreateBasinBatchDelegateTest extends BootstrapTest {
             });
 
             when(server.getLevel(overworldKey)).thenReturn(level);
+            when(server.getPlayerList()).thenReturn(playerList);
+            when(playerList.getPlayer(playerUuid)).thenAnswer(inv -> playerOnline ? player : null);
+            when(player.getUUID()).thenReturn(playerUuid);
+            when(player.hasDisconnected()).thenAnswer(inv -> !playerOnline);
             when(player.serverLevel()).thenReturn(level);
             when(player.level()).thenReturn(level);
             when(player.getServer()).thenReturn(server);
@@ -235,16 +269,27 @@ class CreateBasinBatchDelegateTest extends BootstrapTest {
             when(storageSession.supports(StorageCapability.FLUID_STORAGE))
                     .thenAnswer(inv -> fluidStorageCapable);
             when(endpoint.insert(eq(player), any(ItemStack.class), eq(true))).thenAnswer(inv -> {
+                ItemStack stack = inv.getArgument(1);
                 if (!fluidStorageCapable) {
-                    return StorageOperationResult.failedInsert(
-                            StorageOperationMode.SIMULATE, inv.getArgument(1), StorageOperationStatus.REJECTED);
+                    return StorageOperationResult.inserted(
+                            StorageOperationMode.SIMULATE, stack, stack.copy());
                 }
                 return StorageOperationResult.inserted(
-                        StorageOperationMode.SIMULATE, inv.getArgument(1), ItemStack.EMPTY);
+                        StorageOperationMode.SIMULATE, stack, ItemStack.EMPTY);
             });
             when(endpoint.insert(eq(player), any(ItemStack.class), eq(false))).thenAnswer(inv -> {
                 ItemStack stack = inv.getArgument(1);
                 deliveredInternal.add(stack.copy());
+                return StorageOperationResult.inserted(
+                        StorageOperationMode.PERFORM, stack, ItemStack.EMPTY);
+            });
+            when(endpoint.insert(any(ItemStack.class), eq(false))).thenAnswer(inv -> {
+                ItemStack stack = inv.getArgument(0);
+                if (!acceptOfflineInsert) {
+                    return StorageOperationResult.inserted(
+                            StorageOperationMode.PERFORM, stack, stack.copy());
+                }
+                deliveredOffline.add(stack.copy());
                 return StorageOperationResult.inserted(
                         StorageOperationMode.PERFORM, stack, ItemStack.EMPTY);
             });
@@ -767,5 +812,310 @@ class CreateBasinBatchDelegateTest extends BootstrapTest {
         delegate.recover(world.player, "stalled");
         assertTrue(world.inputInv.isEmpty());
         assertFalse(CreateWorkstationLocks.isLocked(OVERWORLD, BASIN_POS));
+    }
+
+    @Test
+    void offlineNullPlayerCancelConservesFinishedItemsAndFluidsWithoutLeakingBareTokens() {
+        Item tokenItem = testFluidToken();
+        CompoundTag awkwardNbt = new CompoundTag();
+        awkwardNbt.putString("Potion", "minecraft:awkward");
+        awkwardNbt.putString("Bottle", "REGULAR");
+        FluidStack awkward1000 = new FluidStack(Fluids.WATER, 1000, awkwardNbt);
+
+        MixingRecipe hybridRecipe = CreateBasinRecipesTest.mockMixing(
+                new ResourceLocation("create", "mixing/hybrid_offline_test"),
+                List.of(Ingredient.of(Items.COPPER_INGOT)),
+                List.of(FluidIngredient.fromFluid(Fluids.WATER, 1000)),
+                List.of(new ProcessingOutput(new ItemStack(Items.GOLD_INGOT, 2), 1.0F)),
+                List.of(awkward1000),
+                HeatCondition.HEATED);
+
+        BasinWorldFixture world = new BasinWorldFixture(List.of(hybridRecipe));
+        MechanicalMixerBlockEntity mixer = world.attachMixer(64.0F, false);
+
+        ExtractionLedger sharedLedger = mock(ExtractionLedger.class);
+        when(sharedLedger.storageEndpoint()).thenReturn(world.endpoint);
+        ItemStack copper = new ItemStack(Items.COPPER_INGOT, 1);
+        ItemStack waterToken = FluidTokenItem.token(tokenItem, new FluidStack(Fluids.WATER, 1000));
+
+        // 场景 A：玩家离线（player == null），原存储可接收无玩家内部写回 -> 成品物品与流体凭据均无损回仓且不二次退料
+        CreateMixerBatchDelegate delegateA = new CreateMixerBatchDelegate();
+        delegateA.setTestFluidTokenItem(tokenItem);
+        delegateA.setStorageEndpoint(world.endpoint);
+        assertEquals(IBatchDelegate.PreparationState.READY,
+                delegateA.prepare(world.player, hybridRecipe.getId(), OVERWORLD, OPERATOR_POS).state());
+        assertTrue(delegateA.startPreparedOperation(world.player, List.of(copper, waterToken), sharedLedger));
+
+        world.inputInv.setStackInSlot(0, ItemStack.EMPTY);
+        world.inputFluids.drain(1000, IFluidHandler.FluidAction.EXECUTE);
+        world.outputInv.setStackInSlot(0, new ItemStack(Items.GOLD_INGOT, 2));
+        world.outputFluids.fill(awkward1000.copy(), IFluidHandler.FluidAction.EXECUTE);
+        mixer.running = true;
+        world.playerOnline = false;
+        world.acceptOfflineInsert = true;
+
+        try (MockedStatic<Containers> containers = mockStatic(Containers.class);
+             MockedStatic<ItemHandlerHelper> giver = mockStatic(ItemHandlerHelper.class)) {
+            delegateA.recover(null, "offline cancel");
+
+            assertTrue(delegateA.failureRecoveredInputs() == null || delegateA.failureRecoveredInputs().isEmpty());
+            assertTrue(world.outputInv.isEmpty());
+            assertTrue(world.outputFluids.isEmpty());
+            assertEquals(2, world.deliveredOffline.size());
+            assertTrue(world.deliveredOffline.stream().anyMatch(s -> s.is(Items.GOLD_INGOT) && s.getCount() == 2));
+            assertTrue(world.deliveredOffline.stream().anyMatch(s ->
+                    FluidTokenItem.isToken(s)
+                            && FluidTokenItem.fluid(s).getAmount() == 1000
+                            && FluidTokenItem.fluid(s).getTag() != null
+                            && "minecraft:awkward".equals(FluidTokenItem.fluid(s).getTag().getString("Potion"))));
+            assertFalse(CreateWorkstationLocks.isLocked(OVERWORLD, OPERATOR_POS));
+            assertFalse(CreateWorkstationLocks.isLocked(OVERWORLD, BASIN_POS));
+            containers.verify(() -> Containers.dropItemStack(any(), anyDouble(), anyDouble(), anyDouble(), any()), never());
+            giver.verify(() -> ItemHandlerHelper.giveItemToPlayer(any(), any()), never());
+        }
+
+        // 场景 B：玩家离线且存储拒收/满 -> 普通物品安全掉落至 BASIN_POS，流体凭据走 CraftFluidRecovery 绝不裸掉
+        world.playerOnline = true;
+        mixer.running = false;
+        CreateMixerBatchDelegate delegateB = new CreateMixerBatchDelegate();
+        delegateB.setTestFluidTokenItem(tokenItem);
+        delegateB.setStorageEndpoint(world.endpoint);
+        assertEquals(IBatchDelegate.PreparationState.READY,
+                delegateB.prepare(world.player, hybridRecipe.getId(), OVERWORLD, OPERATOR_POS).state());
+        assertTrue(delegateB.startPreparedOperation(world.player, List.of(copper, waterToken), sharedLedger));
+
+        world.inputInv.setStackInSlot(0, ItemStack.EMPTY);
+        world.inputFluids.drain(1000, IFluidHandler.FluidAction.EXECUTE);
+        world.outputInv.setStackInSlot(0, new ItemStack(Items.GOLD_INGOT, 2));
+        world.outputFluids.fill(awkward1000.copy(), IFluidHandler.FluidAction.EXECUTE);
+        world.playerOnline = false;
+        world.acceptOfflineInsert = false;
+
+        try (MockedStatic<CraftFluidRecovery> recovery = mockStatic(CraftFluidRecovery.class);
+             MockedStatic<Containers> containers = mockStatic(Containers.class);
+             MockedStatic<ItemHandlerHelper> giver = mockStatic(ItemHandlerHelper.class)) {
+            delegateB.recover(null, "offline full storage cancel");
+
+            containers.verify(() -> Containers.dropItemStack(
+                    eq(world.level),
+                    eq(BASIN_POS.getX() + 0.5D),
+                    eq(BASIN_POS.getY() + 0.5D),
+                    eq(BASIN_POS.getZ() + 0.5D),
+                    argThat(s -> s.is(Items.GOLD_INGOT) && s.getCount() == 2)));
+            containers.verify(() -> Containers.dropItemStack(
+                    any(), anyDouble(), anyDouble(), anyDouble(), argThat(FluidTokenItem::isToken)), never());
+            recovery.verify(() -> CraftFluidRecovery.retainToEndpoint(
+                    eq(world.server),
+                    eq(world.playerUuid),
+                    eq(null),
+                    argThat(s -> FluidTokenItem.isToken(s)
+                            && FluidTokenItem.fluid(s).getAmount() == 1000
+                            && FluidTokenItem.fluid(s).getTag() != null
+                            && "minecraft:awkward".equals(FluidTokenItem.fluid(s).getTag().getString("Potion"))),
+                    eq(world.endpoint)));
+            giver.verify(() -> ItemHandlerHelper.giveItemToPlayer(any(), any()), never());
+            assertTrue(world.outputInv.isEmpty());
+            assertTrue(world.outputFluids.isEmpty());
+            assertFalse(CreateWorkstationLocks.isLocked(OVERWORLD, OPERATOR_POS));
+            assertFalse(CreateWorkstationLocks.isLocked(OVERWORLD, BASIN_POS));
+        }
+
+        // 场景 C：玩家离线且 BASIN_POS 区块在取消时已卸载 -> 严禁强加载或向未加载坐标掉落，锁仍安全释放
+        world.playerOnline = true;
+        CreateMixerBatchDelegate delegateC = new CreateMixerBatchDelegate();
+        delegateC.setTestFluidTokenItem(tokenItem);
+        delegateC.setStorageEndpoint(world.endpoint);
+        assertEquals(IBatchDelegate.PreparationState.READY,
+                delegateC.prepare(world.player, hybridRecipe.getId(), OVERWORLD, OPERATOR_POS).state());
+        assertTrue(delegateC.startPreparedOperation(world.player, List.of(copper, waterToken), sharedLedger));
+
+        world.outputInv.setStackInSlot(0, new ItemStack(Items.GOLD_INGOT, 2));
+        world.playerOnline = false;
+        when(world.level.isLoaded(BASIN_POS)).thenReturn(false);
+
+        try (MockedStatic<Containers> containers = mockStatic(Containers.class)) {
+            delegateC.recover(null, "basin unloaded during offline cancel");
+            containers.verify(() -> Containers.dropItemStack(any(), anyDouble(), anyDouble(), anyDouble(), any()), never());
+            assertFalse(CreateWorkstationLocks.isLocked(OVERWORLD, OPERATOR_POS));
+            assertFalse(CreateWorkstationLocks.isLocked(OVERWORLD, BASIN_POS));
+        }
+    }
+
+    @Test
+    void protectionPermissionDeniesOperatorOrBasinInPrepareAndRevalidatesBeforeStart() {
+        MixingRecipe brass = CreateBasinRecipesTest.mockMixing(
+                new ResourceLocation("create", "mixing/brass_ingot"),
+                List.of(Ingredient.of(Items.COPPER_INGOT), Ingredient.of(Items.IRON_INGOT)),
+                List.of(),
+                List.of(new ProcessingOutput(new ItemStack(Items.GOLD_INGOT, 2), 1.0F)),
+                List.of(),
+                HeatCondition.HEATED);
+
+        BasinWorldFixture world = new BasinWorldFixture(List.of(brass));
+        world.attachMixer(64.0F, false);
+
+        AtomicBoolean allowOperator = new AtomicBoolean(false);
+        AtomicBoolean allowBasin = new AtomicBoolean(true);
+        protectionMock.when(() -> ProtectionChecker.canInteract(any(), any(), any())).thenAnswer(inv -> {
+            BlockPos queried = inv.getArgument(2);
+            if (OPERATOR_POS.equals(queried)) return allowOperator.get();
+            if (BASIN_POS.equals(queried)) return allowBasin.get();
+            return true;
+        });
+
+        CreateMixerBatchDelegate delegate = new CreateMixerBatchDelegate();
+        delegate.setStorageEndpoint(world.endpoint);
+
+        // 1) 操作机无权限 -> FATAL 且不留任何锁
+        IBatchDelegate.PreparationResult deniedOp = delegate.prepare(
+                world.player, brass.getId(), OVERWORLD, OPERATOR_POS);
+        assertEquals(IBatchDelegate.PreparationState.FATAL, deniedOp.state());
+        assertEquals("rsi.create.error.structure", messageKey(deniedOp));
+        assertFalse(CreateWorkstationLocks.isLocked(OVERWORLD, OPERATOR_POS));
+        assertFalse(CreateWorkstationLocks.isLocked(OVERWORLD, BASIN_POS));
+
+        // 2) 操作机有权限、工作盆无权限 -> FATAL 且不留任何锁
+        allowOperator.set(true);
+        allowBasin.set(false);
+        IBatchDelegate.PreparationResult deniedBasin = delegate.prepare(
+                world.player, brass.getId(), OVERWORLD, OPERATOR_POS);
+        assertEquals(IBatchDelegate.PreparationState.FATAL, deniedBasin.state());
+        assertEquals("rsi.create.error.structure", messageKey(deniedBasin));
+        assertFalse(CreateWorkstationLocks.isLocked(OVERWORLD, OPERATOR_POS));
+        assertFalse(CreateWorkstationLocks.isLocked(OVERWORLD, BASIN_POS));
+
+        // 3) 均允许 -> READY 并持有双锁；投料前撤销工作盆权限 -> 拒绝投料且盆内零污染
+        allowBasin.set(true);
+        assertEquals(IBatchDelegate.PreparationState.READY,
+                delegate.prepare(world.player, brass.getId(), OVERWORLD, OPERATOR_POS).state());
+        assertTrue(CreateWorkstationLocks.isLocked(OVERWORLD, OPERATOR_POS));
+        assertTrue(CreateWorkstationLocks.isLocked(OVERWORLD, BASIN_POS));
+
+        allowBasin.set(false);
+        assertFalse(delegate.validateExecutionContext(world.player));
+        ExtractionLedger sharedLedger = mock(ExtractionLedger.class);
+        when(sharedLedger.storageEndpoint()).thenReturn(world.endpoint);
+        assertFalse(delegate.startPreparedOperation(
+                world.player,
+                List.of(new ItemStack(Items.COPPER_INGOT), new ItemStack(Items.IRON_INGOT)),
+                sharedLedger));
+        assertTrue(world.inputInv.isEmpty());
+
+        delegate.releasePreparationResources();
+        assertFalse(CreateWorkstationLocks.isLocked(OVERWORLD, OPERATOR_POS));
+        assertFalse(CreateWorkstationLocks.isLocked(OVERWORLD, BASIN_POS));
+    }
+
+    @Test
+    void locksOperatorAndBasinRetainsLoadedChunksAndClearsAllOnServerStop() {
+        CompactingRecipe ironBlock = CreateBasinRecipesTest.mockCompacting(
+                new ResourceLocation("create", "compacting/iron_block"),
+                List.of(Ingredient.of(Items.IRON_INGOT)),
+                List.of(),
+                List.of(new ProcessingOutput(new ItemStack(Items.IRON_BLOCK), 1.0F)),
+                List.of(),
+                HeatCondition.NONE);
+
+        BasinWorldFixture world = new BasinWorldFixture(List.of(ironBlock));
+        world.attachPress(32.0F, false);
+
+        CreateCompactingBatchDelegate pressDelegate = new CreateCompactingBatchDelegate();
+        pressDelegate.setStorageEndpoint(world.endpoint);
+
+        // 1) 若外部任务（如序列装配或单件压制）独占了操作机 OPERATOR_POS，压实委托必须被跨 ModType 互斥拦截
+        Object otherOwner = new Object();
+        assertTrue(CreateWorkstationLocks.tryAcquire(OVERWORLD, OPERATOR_POS, otherOwner));
+        IBatchDelegate.PreparationResult operatorBusy = pressDelegate.prepare(
+                world.player, ironBlock.getId(), OVERWORLD, OPERATOR_POS);
+        assertEquals(IBatchDelegate.PreparationState.RETRY, operatorBusy.state());
+        assertEquals("rsi.create.error.workstation_busy", messageKey(operatorBusy));
+        assertFalse(CreateWorkstationLocks.isLocked(OVERWORLD, BASIN_POS));
+        CreateWorkstationLocks.releaseAllByOwner(otherOwner);
+
+        // 2) 热源位置 HEAT_POS 未加载时，准备阶段安全返回 chunk_unloaded，绝不强加载区块
+        when(world.level.isLoaded(HEAT_POS)).thenReturn(false);
+        try (MockedStatic<ForcedChunkTicketManager> tickets = mockStatic(ForcedChunkTicketManager.class)) {
+            IBatchDelegate.PreparationResult unloadedHeat = pressDelegate.prepare(
+                    world.player, ironBlock.getId(), OVERWORLD, OPERATOR_POS);
+            assertEquals(IBatchDelegate.PreparationState.RETRY, unloadedHeat.state());
+            assertEquals("rsi.create.error.chunk_unloaded", messageKey(unloadedHeat));
+            tickets.verify(() -> ForcedChunkTicketManager.retain(any(), any()), never());
+        }
+        when(world.level.isLoaded(HEAT_POS)).thenReturn(true);
+
+        // 3) 全部已加载：准备锁住 [OPERATOR_POS, BASIN_POS]，启动保活 [OPERATOR_POS, BASIN_POS, HEAT_POS]，
+        //    停服清理 CreateMultiMachineLifecycle.clearAllOnServerStop() 释放全部锁与区块票据
+        assertEquals(List.of(BASIN_POS, HEAT_POS), pressDelegate.additionalChunkPositions(world.level, OPERATOR_POS));
+        try (MockedStatic<ForcedChunkTicketManager> tickets = mockStatic(ForcedChunkTicketManager.class)) {
+            tickets.when(() -> ForcedChunkTicketManager.retain(any(), any())).thenReturn(true);
+            tickets.when(() -> ForcedChunkTicketManager.release(any(), any())).thenReturn(true);
+
+            assertEquals(IBatchDelegate.PreparationState.READY,
+                    pressDelegate.prepare(world.player, ironBlock.getId(), OVERWORLD, OPERATOR_POS).state());
+            assertTrue(CreateWorkstationLocks.isLocked(OVERWORLD, OPERATOR_POS));
+            assertTrue(CreateWorkstationLocks.isLocked(OVERWORLD, BASIN_POS));
+
+            ExtractionLedger sharedLedger = mock(ExtractionLedger.class);
+            when(sharedLedger.storageEndpoint()).thenReturn(world.endpoint);
+            assertTrue(pressDelegate.startPreparedOperation(
+                    world.player, List.of(new ItemStack(Items.IRON_INGOT, 1)), sharedLedger));
+            tickets.verify(() -> ForcedChunkTicketManager.retain(eq(world.level), eq(OPERATOR_POS)));
+
+            CreateMultiMachineLifecycle.clearAllOnServerStop();
+            assertFalse(CreateWorkstationLocks.isLocked(OVERWORLD, OPERATOR_POS));
+            assertFalse(CreateWorkstationLocks.isLocked(OVERWORLD, BASIN_POS));
+            tickets.verify(() -> ForcedChunkTicketManager.release(eq(world.level), eq(OPERATOR_POS)));
+        }
+    }
+
+    @Test
+    void partialPlacementFailureRollsBackItemsAndFluidsAtomically() {
+        Item tokenItem = testFluidToken();
+        BasinWorldFixture world = new BasinWorldFixture(List.of());
+
+        // 模拟流体罐 SIMULATE 通过但 EXECUTE 仅写入 0 mB 的并发异常场景
+        IFluidHandler failingTank = mock(IFluidHandler.class);
+        when(failingTank.fill(any(FluidStack.class), eq(IFluidHandler.FluidAction.SIMULATE))).thenReturn(1000);
+        when(failingTank.fill(any(FluidStack.class), eq(IFluidHandler.FluidAction.EXECUTE))).thenReturn(0);
+        when(world.inputTankBehaviour.getCapability()).thenAnswer(inv -> LazyOptional.of(() -> failingTank));
+
+        ItemStack copper = new ItemStack(Items.COPPER_INGOT, 2);
+        ItemStack waterToken = FluidTokenItem.token(tokenItem, new FluidStack(Fluids.WATER, 1000));
+        List<ItemStack> materials = List.of(copper, waterToken);
+        CreateBasinInventoryIO.PartitionedInputs partitioned =
+                CreateBasinInventoryIO.validateAndPartitionInputs(materials);
+        assertNotNull(partitioned);
+
+        List<ItemStack> placedItems = new ArrayList<>();
+        List<FluidStack> placedFluids = new ArrayList<>();
+        List<ItemStack> remaining = new ArrayList<>(List.of(copper.copy(), waterToken.copy()));
+
+        boolean placed = CreateBasinInventoryIO.placeIntoBasin(
+                world.basin,
+                partitioned,
+                placedItems,
+                placedFluids,
+                remaining,
+                (index, count) -> {
+                    ItemStack cur = remaining.get(index);
+                    if (count >= cur.getCount()) {
+                        remaining.set(index, ItemStack.EMPTY);
+                    } else {
+                        cur.shrink(count);
+                    }
+                },
+                tokenItem);
+
+        assertFalse(placed);
+        assertTrue(world.inputInv.isEmpty(), "已放入的铜锭必须被原子抽回");
+        assertTrue(placedItems.isEmpty());
+        assertTrue(placedFluids.isEmpty());
+        int remainingCopper = remaining.stream()
+                .filter(s -> s.is(Items.COPPER_INGOT))
+                .mapToInt(ItemStack::getCount)
+                .sum();
+        assertEquals(2, remainingCopper);
+        assertTrue(remaining.stream().anyMatch(s ->
+                FluidTokenItem.isToken(s) && FluidTokenItem.fluid(s).getAmount() == 1000));
     }
 }

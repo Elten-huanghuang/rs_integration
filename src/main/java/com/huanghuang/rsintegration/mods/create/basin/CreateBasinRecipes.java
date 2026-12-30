@@ -5,6 +5,7 @@ import com.huanghuang.rsintegration.mods.create.common.CreateExclusionRules;
 import com.huanghuang.rsintegration.mods.create.common.CreateFluidIngredients;
 import com.huanghuang.rsintegration.mods.create.common.CreateKineticSupport;
 import com.huanghuang.rsintegration.mods.create.common.CreateModIds;
+import com.simibubi.create.AllRecipeTypes;
 import com.simibubi.create.content.kinetics.crafter.MechanicalCraftingRecipe;
 import com.simibubi.create.content.kinetics.mixer.CompactingRecipe;
 import com.simibubi.create.content.kinetics.mixer.MixingRecipe;
@@ -24,6 +25,8 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
+import net.minecraft.world.item.crafting.RecipeManager;
+import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraftforge.common.crafting.IShapedRecipe;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.items.ItemHandlerHelper;
@@ -568,7 +571,7 @@ public final class CreateBasinRecipes {
         return SelectionOutcome.unique();
     }
 
-    /** Live-world convenience wrapper over {@link ServerLevel}'s {@code RecipeManager} and {@link CreatePotionMixingCatalog}. */
+    /** 真实世界选方冲突预检：按具体 {@code RecipeType} 精准拉取候选配方，避免扫描全服 {@code getRecipes()}。 */
     public static SelectionOutcome evaluateNativeSelection(
             ServerLevel level,
             OperatorKind kind,
@@ -582,13 +585,19 @@ public final class CreateBasinRecipes {
         Predicate<FluidStack> fluidFilter = filterActive ? filter::test : fluid -> true;
         BlazeBurnerBlock.HeatLevel heat = CreateKineticSupport.heatLevelBelow(level, basin.getBlockPos());
 
-        List<MixingRecipe> potionPool = kind == OperatorKind.MIXER && CreateKineticSupport.allowBrewingInMixer()
+        boolean allowShapeless = CreateKineticSupport.allowShapelessInMixer();
+        boolean allowSquare = CreateKineticSupport.allowShapedSquareInPress();
+        boolean allowBrewing = CreateKineticSupport.allowBrewingInMixer();
+
+        List<MixingRecipe> potionPool = kind == OperatorKind.MIXER && allowBrewing
                 ? CreatePotionMixingCatalog.allRecipes()
                 : List.of();
+        Collection<? extends Recipe<?>> basePool = collectTypedBasinPool(
+                level.getRecipeManager(), kind, allowShapeless, allowSquare);
         return evaluateNativeSelection(
                 kind,
                 target,
-                level.getRecipeManager().getRecipes(),
+                basePool,
                 potionPool,
                 plannedItems,
                 plannedFluids,
@@ -596,9 +605,59 @@ public final class CreateBasinRecipes {
                 itemFilter,
                 fluidFilter,
                 level.registryAccess(),
-                CreateKineticSupport.allowShapelessInMixer(),
-                CreateKineticSupport.allowShapedSquareInPress(),
-                CreateKineticSupport.allowBrewingInMixer());
+                allowShapeless,
+                allowSquare,
+                allowBrewing);
+    }
+
+    /**
+     * 仅按当前操作机相关的 {@code RecipeType} 检索候选列表（{@code MIXING}/{@code COMPACTING}
+     * 以及按配置开关按需追加 {@code CRAFTING}），彻底避免扫描熔炼、锻造及其他模组的数万条无关配方。
+     * 在未初始化 Forge 注册表或仅桩化 {@code getRecipes()} 的轻量单测中优雅回退至 {@code getRecipes()}。
+     */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    static Collection<? extends Recipe<?>> collectTypedBasinPool(
+            RecipeManager manager,
+            OperatorKind kind,
+            boolean allowShapelessInMixer,
+            boolean allowShapedSquareInPress) {
+        if (manager == null) return List.of();
+        List<Recipe<?>> typed = new ArrayList<>();
+        boolean primaryAvailable = false;
+        try {
+            RecipeType primaryType = kind == OperatorKind.MIXER
+                    ? AllRecipeTypes.MIXING.getType()
+                    : AllRecipeTypes.COMPACTING.getType();
+            if (primaryType != null) {
+                List<?> primaryRecipes = manager.getAllRecipesFor(primaryType);
+                if (primaryRecipes != null) {
+                    primaryAvailable = true;
+                    for (Object r : primaryRecipes) {
+                        if (r instanceof Recipe<?> recipe) typed.add(recipe);
+                    }
+                }
+            }
+        } catch (RuntimeException | LinkageError ignored) {
+            primaryAvailable = false;
+        }
+
+        if (!primaryAvailable) {
+            Collection<Recipe<?>> fallback = manager.getRecipes();
+            return fallback == null ? List.of() : fallback;
+        }
+
+        boolean needCrafting = kind == OperatorKind.MIXER ? allowShapelessInMixer : allowShapedSquareInPress;
+        if (needCrafting) {
+            try {
+                List<CraftingRecipe> craftingRecipes = manager.getAllRecipesFor(RecipeType.CRAFTING);
+                if (craftingRecipes != null) {
+                    typed.addAll(craftingRecipes);
+                }
+            } catch (RuntimeException | LinkageError ignored) {
+                // 测试桩未配置 CRAFTING 列表时不影响主类型配方。
+            }
+        }
+        return typed;
     }
 
     private static boolean sameRecipeId(Recipe<?> a, Recipe<?> b) {

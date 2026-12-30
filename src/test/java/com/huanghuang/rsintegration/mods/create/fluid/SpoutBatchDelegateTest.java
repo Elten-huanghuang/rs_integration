@@ -8,8 +8,10 @@ import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.progress.model.MachineCycleProgress;
 import com.huanghuang.rsintegration.mods.create.common.CreateModIds;
+import com.huanghuang.rsintegration.mods.create.common.CreateMultiMachineLifecycle;
 import com.huanghuang.rsintegration.mods.create.common.CreateWorkstationLocks;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
+import com.huanghuang.rsintegration.network.ProtectionChecker;
 import com.huanghuang.rsintegration.storage.StorageBackendId;
 import com.huanghuang.rsintegration.storage.StorageCapability;
 import com.huanghuang.rsintegration.storage.StorageOperationMode;
@@ -37,6 +39,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.Containers;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -70,6 +73,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
@@ -93,18 +97,24 @@ class SpoutBatchDelegateTest extends BootstrapTest {
     private static final BlockPos DEPOT_POS = SPOUT_POS.below(2);
 
     private MockedStatic<ForcedChunkTicketManager> tickets;
+    private MockedStatic<ProtectionChecker> protection;
 
     @BeforeEach
     void setUp() {
+        CreateMultiMachineLifecycle.clearAllOnServerStop();
         CreateWorkstationLocks.clearAll();
         tickets = mockStatic(ForcedChunkTicketManager.class);
         tickets.when(() -> ForcedChunkTicketManager.retain(any(), any())).thenReturn(true);
         tickets.when(() -> ForcedChunkTicketManager.release(any(), any())).thenReturn(true);
+        protection = mockStatic(ProtectionChecker.class);
+        protection.when(() -> ProtectionChecker.canInteract(any(), any(), any())).thenReturn(true);
     }
 
     @AfterEach
     void tearDown() {
+        CreateMultiMachineLifecycle.clearAllOnServerStop();
         CreateWorkstationLocks.clearAll();
+        if (protection != null) protection.close();
         if (tickets != null) tickets.close();
     }
 
@@ -149,10 +159,13 @@ class SpoutBatchDelegateTest extends BootstrapTest {
         final CraftStorageEndpoint endpoint = () -> session;
         final ExtractionLedger sharedLedger = mock(ExtractionLedger.class);
         long gameTime = 100L;
+        boolean storageFull = false;
 
         SpoutFixture(String backendId) {
             when(player.getUUID()).thenReturn(UUID.randomUUID());
             RsiTestKit.setField(player, "server", server);
+            when(player.getServer()).thenReturn(server);
+            when(player.hasDisconnected()).thenReturn(false);
             when(player.serverLevel()).thenReturn(level);
             when(server.getLevel(Level.OVERWORLD)).thenReturn(level);
             when(level.dimension()).thenReturn(Level.OVERWORLD);
@@ -210,9 +223,22 @@ class SpoutBatchDelegateTest extends BootstrapTest {
             when(session.insert(any(ServerPlayer.class), any(ItemStack.class), anyBoolean())).thenAnswer(inv -> {
                 ItemStack s = inv.getArgument(1);
                 boolean sim = inv.getArgument(2);
+                StorageOperationMode mode = sim ? StorageOperationMode.SIMULATE : StorageOperationMode.PERFORM;
+                if (storageFull) {
+                    return StorageOperationResult.inserted(mode, s, s.copy());
+                }
                 if (!sim) endpointInserted.add(s.copy());
-                return StorageOperationResult.inserted(
-                        sim ? StorageOperationMode.SIMULATE : StorageOperationMode.PERFORM, s, ItemStack.EMPTY);
+                return StorageOperationResult.inserted(mode, s, ItemStack.EMPTY);
+            });
+            when(session.insertInternal(any(ItemStack.class), anyBoolean())).thenAnswer(inv -> {
+                ItemStack s = inv.getArgument(0);
+                boolean sim = inv.getArgument(1);
+                StorageOperationMode mode = sim ? StorageOperationMode.SIMULATE : StorageOperationMode.PERFORM;
+                if (storageFull) {
+                    return StorageOperationResult.inserted(mode, s, s.copy());
+                }
+                if (!sim) endpointInserted.add(s.copy());
+                return StorageOperationResult.inserted(mode, s, ItemStack.EMPTY);
             });
             when(sharedLedger.storageEndpoint()).thenReturn(endpoint);
             delegate.setStorageEndpoint(endpoint);
@@ -548,5 +574,73 @@ class SpoutBatchDelegateTest extends BootstrapTest {
         assertTrue(f.endpointInserted.isEmpty());
         List<ItemStack> recovered = f.delegate.failureRecoveredInputs();
         assertEquals(2, recovered.size());
+    }
+
+    @Test
+    void locksBothMainSpoutAndDepotAndDeniesWhenProtectionRejectsEitherPosition() {
+        SpoutFixture f = new SpoutFixture("refinedstorage");
+        ResourceLocation id = CreateModIds.id("filling/water_bottle");
+        ItemStack waterBottle = PotionUtils.setPotion(new ItemStack(Items.POTION), Potions.WATER);
+        f.registerStaticRecipe(id, Items.GLASS_BOTTLE, Fluids.WATER, 250, waterBottle);
+
+        // 1. 领地权限拒绝 Spout -> FATAL 且无残留锁
+        protection.when(() -> ProtectionChecker.canInteract(eq(f.player), eq(f.level), eq(SPOUT_POS)))
+                .thenReturn(false);
+        PreparationResult deniedSpout = f.delegate.prepare(f.player, id, OVERWORLD, SPOUT_POS);
+        assertEquals(PreparationState.FATAL, deniedSpout.state());
+        assertEquals("rsi.create.error.structure", translationKey(deniedSpout));
+        assertFalse(CreateWorkstationLocks.isLocked(OVERWORLD, SPOUT_POS));
+        assertFalse(CreateWorkstationLocks.isLocked(OVERWORLD, DEPOT_POS));
+
+        // 2. 领地权限拒绝 Depot -> FATAL 且无残留锁
+        protection.when(() -> ProtectionChecker.canInteract(eq(f.player), eq(f.level), eq(SPOUT_POS)))
+                .thenReturn(true);
+        protection.when(() -> ProtectionChecker.canInteract(eq(f.player), eq(f.level), eq(DEPOT_POS)))
+                .thenReturn(false);
+        PreparationResult deniedDepot = f.delegate.prepare(f.player, id, OVERWORLD, SPOUT_POS);
+        assertEquals(PreparationState.FATAL, deniedDepot.state());
+        assertEquals("rsi.create.error.structure", translationKey(deniedDepot));
+        assertFalse(CreateWorkstationLocks.isLocked(OVERWORLD, SPOUT_POS));
+        assertFalse(CreateWorkstationLocks.isLocked(OVERWORLD, DEPOT_POS));
+
+        // 3. 权限通过 -> 同时锁定主机器 SPOUT_POS 与辅助 DEPOT_POS（防序列装配并发抢机）
+        protection.when(() -> ProtectionChecker.canInteract(eq(f.player), eq(f.level), eq(DEPOT_POS)))
+                .thenReturn(true);
+        assertEquals(PreparationState.READY, f.delegate.prepare(f.player, id, OVERWORLD, SPOUT_POS).state());
+        assertTrue(CreateWorkstationLocks.isLocked(OVERWORLD, SPOUT_POS));
+        assertTrue(CreateWorkstationLocks.isLocked(OVERWORLD, DEPOT_POS));
+        f.delegate.cleanup(f.player);
+        assertFalse(CreateWorkstationLocks.isLocked(OVERWORLD, SPOUT_POS));
+        assertFalse(CreateWorkstationLocks.isLocked(OVERWORLD, DEPOT_POS));
+    }
+
+    @Test
+    void offlineCancelAfterTick5WithFullStorageDropsOutputAtDepotInsteadOfSwallowing() {
+        SpoutFixture f = new SpoutFixture("refinedstorage");
+        ResourceLocation id = CreateModIds.id("filling/water_bottle");
+        ItemStack waterBottle = PotionUtils.setPotion(new ItemStack(Items.POTION), Potions.WATER);
+        f.registerStaticRecipe(id, Items.GLASS_BOTTLE, Fluids.WATER, 250, waterBottle);
+
+        assertEquals(PreparationState.READY, f.delegate.prepare(f.player, id, OVERWORLD, SPOUT_POS).state());
+        ItemStack waterToken = FluidTokenItem.token(InkFluidTestFixtures.tokenItem(), new FluidStack(Fluids.WATER, 250));
+        assertTrue(f.delegate.startPreparedOperation(
+                f.player, List.of(new ItemStack(Items.GLASS_BOTTLE), waterToken), f.sharedLedger));
+
+        // Tick-4：已结算，水瓶在置物台上
+        f.spout.processingTicks = 4;
+        f.tank.setFluid(FluidStack.EMPTY);
+        f.depotSlots.setStackInSlot(0, waterBottle.copy());
+        f.gameTime++;
+        assertEquals(CraftPhase.WORKING, f.delegate.observe(f.level).phase());
+
+        // 玩家离线且原存储满：必须安全掉落至 Depot 坐标，绝不静默吞物
+        f.storageFull = true;
+        try (MockedStatic<Containers> containersMock = mockStatic(Containers.class)) {
+            f.delegate.recover(null, "offline cancel after tick 5");
+            assertTrue(f.depotSlots.getStackInSlot(0).isEmpty());
+            containersMock.verify(() -> Containers.dropItemStack(
+                    eq(f.level), eq(DEPOT_POS.getX() + 0.5D), eq(DEPOT_POS.getY() + 0.5D),
+                    eq(DEPOT_POS.getZ() + 0.5D), any(ItemStack.class)));
+        }
     }
 }

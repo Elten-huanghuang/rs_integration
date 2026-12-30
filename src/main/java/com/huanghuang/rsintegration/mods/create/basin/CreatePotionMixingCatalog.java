@@ -83,7 +83,12 @@ public final class CreatePotionMixingCatalog {
     }
 
     public static boolean isPotionMixingId(@Nullable ResourceLocation id) {
-        if (id == null) return false;
+        return isPotionMixingId(id, CreateKineticSupport.allowBrewingInMixer());
+    }
+
+    /** 带显式 {@code allowBrewingInMixer} 开关的纯逻辑重载，供配置热切与单元测试验证。 */
+    public static boolean isPotionMixingId(@Nullable ResourceLocation id, boolean allowBrewingInMixer) {
+        if (id == null || !allowBrewingInMixer) return false;
         if (CreateModIds.MOD_ID.equals(id.getNamespace())) {
             String path = id.getPath();
             if (path.startsWith(VANILLA_PREFIX) || path.startsWith(MODDED_PREFIX)) {

@@ -274,21 +274,29 @@ public final class CreateFluidStructureSupport {
         return fallbackNoBelt != null ? fallbackNoBelt : fallbackAny;
     }
 
-    /** Reads {@code ItemDrainBlockEntity}'s protected {@code processingTicks} via public {@code write}. */
-    public static int readDrainProcessingTicks(@Nullable ItemDrainBlockEntity drain) {
-        if (drain == null) return 0;
+    /** 分液池单次 NBT 快照（合并 {@code ProcessingTicks} 与 {@code HeldItem.Pos}，避免同 tick 重复序列化）。 */
+    public record DrainState(int processingTicks, float beltPosition) {
+        public static final DrainState EMPTY = new DrainState(0, -1.0F);
+    }
+
+    /** 单次调用 {@code drain.write(tag, false)} 读取分液池加工倒计时与传送位置快照。 */
+    public static DrainState readDrainState(@Nullable ItemDrainBlockEntity drain) {
+        if (drain == null) return DrainState.EMPTY;
         CompoundTag tag = new CompoundTag();
         drain.write(tag, false);
-        return tag.getInt("ProcessingTicks");
+        int ticks = tag.getInt("ProcessingTicks");
+        float beltPos = tag.contains("HeldItem") ? tag.getCompound("HeldItem").getFloat("Pos") : -1.0F;
+        return new DrainState(ticks, beltPos);
+    }
+
+    /** Reads {@code ItemDrainBlockEntity}'s protected {@code processingTicks} via public {@code write}. */
+    public static int readDrainProcessingTicks(@Nullable ItemDrainBlockEntity drain) {
+        return readDrainState(drain).processingTicks();
     }
 
     /** Reads {@code ItemDrainBlockEntity}'s {@code heldItem.beltPosition} via public {@code write}. */
     public static float readDrainBeltPosition(@Nullable ItemDrainBlockEntity drain) {
-        if (drain == null) return -1.0F;
-        CompoundTag tag = new CompoundTag();
-        drain.write(tag, false);
-        if (!tag.contains("HeldItem")) return -1.0F;
-        return tag.getCompound("HeldItem").getFloat("Pos");
+        return readDrainState(drain).beltPosition();
     }
 
     // -------------------------------------------------------------------------

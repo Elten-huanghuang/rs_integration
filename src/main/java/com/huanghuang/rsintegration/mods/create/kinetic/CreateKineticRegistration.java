@@ -105,24 +105,32 @@ public final class CreateKineticRegistration {
 
                 @Override
                 public boolean accepts(BlockEntity be, Recipe<?> recipe) {
-                    if (recipe instanceof MillingRecipe) {
-                        if (be instanceof MillstoneBlockEntity) return true;
-                        if (be instanceof CrushingWheelControllerBlockEntity ctrl) {
-                            return ctrl.getLevel() != null
-                                    && CreateCrushingWheelSupport.findPairedWheels(
-                                            ctrl.getLevel(), ctrl.getBlockPos()) != null;
-                        }
-                        return false;
-                    }
-                    if (recipe instanceof CrushingRecipe) {
-                        return be instanceof CrushingWheelControllerBlockEntity ctrl
-                                && ctrl.getLevel() != null
-                                && CreateCrushingWheelSupport.findPairedWheels(
-                                        ctrl.getLevel(), ctrl.getBlockPos()) != null;
-                    }
-                    return true;
+                    return acceptsCrushingOrMillingMachine(be, recipe);
                 }
             };
+
+    /**
+     * 实时状态规则判定：石磨接受全部 {@link MillingRecipe}；粉碎轮控制器仅在成对粉碎轮完整时接受
+     * {@link CrushingRecipe} 以及未被更高优先级 {@code CRUSHING} 配方遮蔽的 {@link MillingRecipe} 回退。
+     */
+    static boolean acceptsCrushingOrMillingMachine(BlockEntity be, Recipe<?> recipe) {
+        if (recipe instanceof MillingRecipe mr) {
+            if (be instanceof MillstoneBlockEntity) return true;
+            if (be instanceof CrushingWheelControllerBlockEntity ctrl) {
+                var ctrlLevel = ctrl.getLevel();
+                return ctrlLevel != null
+                        && CreateCrushingWheelSupport.findPairedWheels(ctrlLevel, ctrl.getBlockPos()) != null
+                        && !CreateCrushingWheelSupport.isMillingShadowedByCrushing(ctrlLevel, mr);
+            }
+            return false;
+        }
+        if (recipe instanceof CrushingRecipe) {
+            return be instanceof CrushingWheelControllerBlockEntity ctrl
+                    && ctrl.getLevel() != null
+                    && CreateCrushingWheelSupport.findPairedWheels(ctrl.getLevel(), ctrl.getBlockPos()) != null;
+        }
+        return true;
+    }
 
     private CreateKineticRegistration() {}
 
@@ -306,23 +314,10 @@ public final class CreateKineticRegistration {
                 level, pos, level.getBlockState(pos), controller)) {
             warnings.add(Component.translatable("rsi.create.error.crushing_wheels_not_powered"));
         }
-        if (binding.recipe() instanceof MillingRecipe mr && !mr.getIngredients().isEmpty()) {
-            ItemStack[] samples = mr.getIngredients().get(0).getItems();
-            if (samples.length > 0) {
-                boolean allShadowed = true;
-                for (ItemStack sample : samples) {
-                    if (sample == null || sample.isEmpty()) continue;
-                    var match = CreateCrushingWheelSupport.resolveNativeRecipe(level, sample);
-                    if (match.isEmpty() || mr.getId().equals(match.get().getId())) {
-                        allShadowed = false;
-                        break;
-                    }
-                }
-                if (allShadowed) {
-                    warnings.add(Component.translatable("rsi.create.error.crushing_recipe_conflict"));
-                    blocked = true;
-                }
-            }
+        if (binding.recipe() instanceof MillingRecipe mr
+                && CreateCrushingWheelSupport.isMillingShadowedByCrushing(level, mr)) {
+            warnings.add(Component.translatable("rsi.create.error.crushing_recipe_conflict"));
+            blocked = true;
         }
         return CraftPrerequisiteChecks.Preview.of(warnings, blocked);
     }

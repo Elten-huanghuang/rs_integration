@@ -23,6 +23,7 @@ import net.minecraftforge.registries.ForgeRegistries;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -57,7 +58,19 @@ public final class CreateFluidDynamicRecipeResolver {
     private static final String SPOUT_POTION_PREFIX = "rsi_spout_potion/";
     private static final String DRAIN_POTION_PREFIX = "rsi_drain_potion/";
 
+    /** 不可变扁平索引缓存，按注册表数量快照惰性重建，避免每次解析动态 ID 全量遍历注册表。 */
+    private record CachedIndex<T>(int registrySize, Map<String, List<T>> index) {}
+
+    private static volatile CachedIndex<Item> itemIndexCache;
+    private static volatile CachedIndex<Fluid> fluidIndexCache;
+
     private CreateFluidDynamicRecipeResolver() {}
+
+    /** 清空动态解析的物品/流体扁平索引缓存（供数据包重载或单元测试调用）。 */
+    public static void invalidateCache() {
+        itemIndexCache = null;
+        fluidIndexCache = null;
+    }
 
     public static void registerLookup(VirtualRecipeCatalogs registry) {
         registry.registerLookup(LOOKUP_ID, CreateFluidDynamicRecipeResolver::resolve);
@@ -240,6 +253,11 @@ public final class CreateFluidDynamicRecipeResolver {
     }
 
     private static Map<String, List<Item>> buildItemFlatKeyIndex() {
+        int size = registeredItemCount();
+        CachedIndex<Item> cached = itemIndexCache;
+        if (cached != null && cached.registrySize() == size) {
+            return cached.index();
+        }
         Map<String, List<Item>> map = new HashMap<>();
         Iterable<Item> items = allRegisteredItems();
         for (Item item : items) {
@@ -249,10 +267,17 @@ public final class CreateFluidDynamicRecipeResolver {
             String flat = key.getNamespace() + "_" + key.getPath();
             map.computeIfAbsent(flat, ignored -> new ArrayList<>(1)).add(item);
         }
-        return map;
+        Map<String, List<Item>> immutable = Collections.unmodifiableMap(map);
+        itemIndexCache = new CachedIndex<>(size, immutable);
+        return immutable;
     }
 
     private static Map<String, List<Fluid>> buildFluidFlatKeyIndex() {
+        int size = registeredFluidCount();
+        CachedIndex<Fluid> cached = fluidIndexCache;
+        if (cached != null && cached.registrySize() == size) {
+            return cached.index();
+        }
         Map<String, List<Fluid>> map = new HashMap<>();
         Iterable<Fluid> fluids = allRegisteredFluids();
         for (Fluid fluid : fluids) {
@@ -263,7 +288,31 @@ public final class CreateFluidDynamicRecipeResolver {
             String flat = key.getNamespace() + "_" + key.getPath();
             map.computeIfAbsent(flat, ignored -> new ArrayList<>(1)).add(fluid);
         }
-        return map;
+        Map<String, List<Fluid>> immutable = Collections.unmodifiableMap(map);
+        fluidIndexCache = new CachedIndex<>(size, immutable);
+        return immutable;
+    }
+
+    private static int registeredItemCount() {
+        try {
+            if (ForgeRegistries.ITEMS != null && !ForgeRegistries.ITEMS.getValues().isEmpty()) {
+                return ForgeRegistries.ITEMS.getValues().size();
+            }
+        } catch (RuntimeException | LinkageError ignored) {
+            // 回退到 BuiltInRegistries。
+        }
+        return BuiltInRegistries.ITEM.size();
+    }
+
+    private static int registeredFluidCount() {
+        try {
+            if (ForgeRegistries.FLUIDS != null && !ForgeRegistries.FLUIDS.getValues().isEmpty()) {
+                return ForgeRegistries.FLUIDS.getValues().size();
+            }
+        } catch (RuntimeException | LinkageError ignored) {
+            // 回退到 BuiltInRegistries。
+        }
+        return BuiltInRegistries.FLUID.size();
     }
 
     private static Iterable<Item> allRegisteredItems() {

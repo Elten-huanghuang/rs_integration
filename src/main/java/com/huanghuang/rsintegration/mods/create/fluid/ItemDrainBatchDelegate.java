@@ -31,29 +31,30 @@ import net.minecraftforge.items.IItemHandler;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.UUID;
 
 /**
- * Physical executor for Create 6.0.8 Item Drain emptying ({@link ItemDrainBlockEntity}).
+ * Create 6.0.8 分液池（{@link ItemDrainBlockEntity}）真实物理批量执行器。
  *
- * <p>Strictly enforces Create 6.0.8's Item Drain hardware rules (see {@code machine-io-spec.md} §8):
+ * <p>严格遵守 Create 6.0.8 分液池硬件与防喷飞规则：
  * <ul>
- *     <li>Internal tank capacity is 1500 mB; {@code ITEM_HANDLER} is ONLY exposed on horizontal
- *     faces ({@code NORTH/SOUTH/EAST/WEST}, never {@code UP}/{@code DOWN}/{@code null});
- *     {@code FLUID_HANDLER} strictly excludes {@code Direction.UP}.</li>
- *     <li>Inserts 1 item through a horizontal {@code ITEM_HANDLER} face (never vertically at
- *     {@code beltPosition = 0.5f}) so the real 20-tick emptying cycle ({@code 20 -> 5 -> 0}) runs.</li>
- *     <li>Pre-checks internal tank free space AND network fluid storage capacity via
- *     {@code canStoreFluidOutputs} before committing inputs.</li>
- *     <li>Harvests BOTH the drained fluid (non-{@code UP} {@code FLUID_HANDLER}) AND the returned
- *     empty/partial container (horizontal {@code ITEM_HANDLER}, with exact-match entity fallback)
- *     immediately at {@code processingTicks == 0} inside the 4-tick anti-ejection window before
- *     {@code beltPosition > 1.0f}.</li>
- * </ul>
+ *     <li>内部储罐容量 1500 mB；{@code ITEM_HANDLER} 仅在 4 个水平面暴露（绝不访问
+ *     {@code UP}/{@code DOWN}/{@code null}）；{@code FLUID_HANDLER} 严格排除 {@code Direction.UP}；</li>
+ *     <li>经水平面投入单件待排液容器，让分液池跑完真实 20 tick 排液周期（{@code 20 -> 5 -> 0}），
+ *     并在单 tick 内复用一次 {@link CreateFluidStructureSupport.DrainState} 快照避免重复 NBT 序列化；</li>
+ *     <li>在 {@code processingTicks == 0} 的 4-tick 防喷飞窗口内立刻从内部抽取产出流体与返还容器；
+ *     兜底实体回收严格限定为非玩家丢弃、排除投料前已有实体快照、极窄出口盒（{@code <= 0.5D}）、
+ *     年龄 {@code < 10} tick 且物品+NBT 精确匹配；</li>
+ *     <li>取消/离线场景统一经 {@code CreatePhysicalRecovery} 安全归还，绝不吞容器、绝不漏裸流体凭据。</li>
+ * </ul></p>
  */
 public class ItemDrainBatchDelegate extends CreateFluidBatchDelegateBase {
     private static final int DRAIN_SETTLEMENT_TICK = 5;
-    private static final int MAX_FALLBACK_ENTITY_AGE = 12;
+    private static final int MAX_FALLBACK_ENTITY_AGE = 10;
+    private static final double FALLBACK_BOX_INFLATE = 0.5D;
 
     private ItemDrainBlockEntity drain;
     private Direction activeInsertSide;
@@ -69,6 +70,9 @@ public class ItemDrainBatchDelegate extends CreateFluidBatchDelegateBase {
     private boolean outputsHandedOff;
     private int lastObservedTicks = -1;
     private float lastObservedBeltPos = -1.0F;
+    private CreateFluidStructureSupport.DrainState cachedDrainState;
+    private long cachedDrainStateTick = Long.MIN_VALUE;
+    private final Set<UUID> preExistingExitEntityIds = new HashSet<>();
     private final List<ItemStack> harvestedOutputs = new ArrayList<>();
 
     @Nonnull
@@ -235,9 +239,12 @@ public class ItemDrainBatchDelegate extends CreateFluidBatchDelegateBase {
         IItemHandler itemHandler = drain.getCapability(ForgeCapabilities.ITEM_HANDLER, activeInsertSide).orElse(null);
         if (itemHandler == null) return false;
 
+        // 投料前记录出口窄盒内已存在的掉落物 UUID 快照，确保兜底回收绝不误吸旁边原有空桶/空瓶。
+        snapshotPreExistingExitEntities();
         preExistingTankAmount = tank.getFluidAmount();
         ItemStack leftover = itemHandler.insertItem(0, single.copy(), false);
         if (!leftover.isEmpty()) {
+            preExistingExitEntityIds.clear();
             return false;
         }
 
@@ -250,25 +257,63 @@ public class ItemDrainBatchDelegate extends CreateFluidBatchDelegateBase {
         harvestedOutputs.clear();
         lastObservedTicks = -1;
         lastObservedBeltPos = -1.0F;
+        invalidateDrainStateCache();
         return true;
+    }
+
+    private CreateFluidStructureSupport.DrainState currentDrainState() {
+        if (drain == null) return CreateFluidStructureSupport.DrainState.EMPTY;
+        long now = level != null ? level.getGameTime() : Long.MIN_VALUE;
+        if (cachedDrainState != null && now != Long.MIN_VALUE && cachedDrainStateTick == now) {
+            return cachedDrainState;
+        }
+        CreateFluidStructureSupport.DrainState fresh = CreateFluidStructureSupport.readDrainState(drain);
+        cachedDrainState = fresh;
+        cachedDrainStateTick = now;
+        return fresh;
+    }
+
+    private void invalidateDrainStateCache() {
+        cachedDrainState = null;
+        cachedDrainStateTick = Long.MIN_VALUE;
+    }
+
+    @Nullable
+    private AABB exitSearchBox() {
+        if (pos == null || activeInsertSide == null) return null;
+        BlockPos exitPos = pos.relative(activeInsertSide.getOpposite());
+        return new AABB(exitPos).inflate(FALLBACK_BOX_INFLATE);
+    }
+
+    private void snapshotPreExistingExitEntities() {
+        preExistingExitEntityIds.clear();
+        AABB box = exitSearchBox();
+        if (level == null || box == null) return;
+        List<ItemEntity> existing = level.getEntitiesOfClass(ItemEntity.class, box, ItemEntity::isAlive);
+        if (existing == null || existing.isEmpty()) return;
+        for (ItemEntity entity : existing) {
+            if (entity != null && entity.getUUID() != null) {
+                preExistingExitEntityIds.add(entity.getUUID());
+            }
+        }
     }
 
     @Override
     protected boolean isProcessingFinished(ServerLevel current, BlockEntity be) {
-        updateDrainProgressState();
-        int ticks = CreateFluidStructureSupport.readDrainProcessingTicks(drain);
-        if (!fluidSettled || ticks > 0) {
+        CreateFluidStructureSupport.DrainState state = currentDrainState();
+        updateDrainProgressState(state);
+        if (!fluidSettled || state.processingTicks() > 0) {
             return false;
         }
-        // Processing completed (20 -> 5 -> 0): harvest immediately inside the 4-tick anti-ejection window!
+        // 排液完成（20 -> 5 -> 0）：立刻在 4-tick 防喷飞窗口内从分液池内部收取产物！
         if (!outputsHarvested) {
             harvestPhysicalOutputsNow();
         }
         return true;
     }
 
-    private void updateDrainProgressState() {
-        int ticks = CreateFluidStructureSupport.readDrainProcessingTicks(drain);
+    private void updateDrainProgressState(CreateFluidStructureSupport.DrainState state) {
+        int ticks = state.processingTicks();
         if (ticks > 0) {
             sawProcessing = true;
         }
@@ -283,10 +328,10 @@ public class ItemDrainBatchDelegate extends CreateFluidBatchDelegateBase {
             }
         }
         if (sawProcessing && ticks > 0 && ticks < DRAIN_SETTLEMENT_TICK) {
-            // Strictly past tick 5 settlement point.
+            // 已严格越过 Tick-5 结算点。
             consumed = true;
         } else if (sawProcessing && ticks == DRAIN_SETTLEMENT_TICK) {
-            // At tick 5, only mark consumed if fluid settled above or held item already changed.
+            // Tick-5 处仅在储罐已入液或容器已变化时判已消费，防止跨 BE tick 顺序竞态。
             ItemStack held = drain.getHeldItemStack();
             if (held.isEmpty() || !ItemStack.isSameItemSameTags(held, placedInput)) {
                 consumed = true;
@@ -355,17 +400,21 @@ public class ItemDrainBatchDelegate extends CreateFluidBatchDelegateBase {
     }
 
     private ItemStack recoverEjectedContainerEntity() {
-        if (level == null || pos == null || activeInsertSide == null || expectedReturn.isEmpty()) {
+        if (level == null || expectedReturn.isEmpty()) {
             return ItemStack.EMPTY;
         }
-        Direction exitDir = activeInsertSide.getOpposite();
-        BlockPos exitPos = pos.relative(exitDir);
-        AABB searchBox = new AABB(exitPos).inflate(1.25D);
+        AABB searchBox = exitSearchBox();
+        if (searchBox == null) return ItemStack.EMPTY;
         List<ItemEntity> entities = level.getEntitiesOfClass(ItemEntity.class, searchBox,
                 entity -> entity.isAlive()
-                        && entity.getAge() <= MAX_FALLBACK_ENTITY_AGE
+                        && !preExistingExitEntityIds.contains(entity.getUUID())
+                        && entity.getOwner() == null
+                        && entity.getAge() < MAX_FALLBACK_ENTITY_AGE
                         && !entity.getItem().isEmpty()
                         && ItemStack.isSameItemSameTags(entity.getItem(), expectedReturn));
+        if (entities == null || entities.isEmpty()) {
+            return ItemStack.EMPTY;
+        }
         for (ItemEntity entity : entities) {
             ItemStack entityStack = entity.getItem();
             ItemStack taken = entityStack.split(1);
@@ -382,8 +431,9 @@ public class ItemDrainBatchDelegate extends CreateFluidBatchDelegateBase {
     @Override
     protected boolean hasProcessingProgress() {
         if (drain == null) return false;
-        int ticks = CreateFluidStructureSupport.readDrainProcessingTicks(drain);
-        float beltPos = CreateFluidStructureSupport.readDrainBeltPosition(drain);
+        CreateFluidStructureSupport.DrainState state = currentDrainState();
+        int ticks = state.processingTicks();
+        float beltPos = state.beltPosition();
         boolean progressed = (ticks > 0 && ticks != lastObservedTicks)
                 || (beltPos >= 0.0F && Math.abs(beltPos - lastObservedBeltPos) > 1e-4F);
         lastObservedTicks = ticks;
@@ -394,7 +444,7 @@ public class ItemDrainBatchDelegate extends CreateFluidBatchDelegateBase {
     @Override
     protected MachineCycleProgress sampleCycleProgress(ServerLevel current, BlockEntity be) {
         if (drain == null) return MachineCycleProgress.UNKNOWN;
-        int ticks = CreateFluidStructureSupport.readDrainProcessingTicks(drain);
+        int ticks = currentDrainState().processingTicks();
         if (ticks > 0) {
             int completed = Mth.clamp(ItemDrainBlockEntity.FILLING_TIME - ticks, 0, ItemDrainBlockEntity.FILLING_TIME);
             return MachineCycleProgress.of(completed, ItemDrainBlockEntity.FILLING_TIME);
@@ -407,10 +457,10 @@ public class ItemDrainBatchDelegate extends CreateFluidBatchDelegateBase {
 
     @Override
     protected boolean detectExternalInputLoss(ServerLevel current, BlockEntity be) {
-        updateDrainProgressState();
+        CreateFluidStructureSupport.DrainState state = currentDrainState();
+        updateDrainProgressState(state);
         if (fluidSettled) return false;
-        int ticks = CreateFluidStructureSupport.readDrainProcessingTicks(drain);
-        if (ticks == 0 && drain.getHeldItemStack().isEmpty()) {
+        if (state.processingTicks() == 0 && drain.getHeldItemStack().isEmpty()) {
             consumed = true;
             return true;
         }
@@ -435,8 +485,9 @@ public class ItemDrainBatchDelegate extends CreateFluidBatchDelegateBase {
     @Override
     protected List<ItemStack> recoverPhysicalInputs() {
         List<ItemStack> recovered = new ArrayList<>();
+        invalidateDrainStateCache();
         if (drain != null) {
-            updateDrainProgressState();
+            updateDrainProgressState(currentDrainState());
         }
         if (fluidSettled || consumed) {
             return recovered;
@@ -464,7 +515,7 @@ public class ItemDrainBatchDelegate extends CreateFluidBatchDelegateBase {
             harvestPhysicalOutputsNow();
         }
         for (ItemStack stack : harvestedOutputs) {
-            returnPhysicalOutputSafely(player, stack);
+            returnPhysicalOutputSafely(player, stack, pos);
         }
         harvestedOutputs.clear();
         outputsHandedOff = true;
@@ -493,6 +544,8 @@ public class ItemDrainBatchDelegate extends CreateFluidBatchDelegateBase {
         outputsHandedOff = false;
         lastObservedTicks = -1;
         lastObservedBeltPos = -1.0F;
+        invalidateDrainStateCache();
+        preExistingExitEntityIds.clear();
         harvestedOutputs.clear();
     }
 }

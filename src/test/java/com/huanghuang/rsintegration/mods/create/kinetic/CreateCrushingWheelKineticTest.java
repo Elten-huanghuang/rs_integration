@@ -6,8 +6,12 @@ import com.huanghuang.rsintegration.crafting.batch.MachineOperation;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.progress.model.MachineCycleProgress;
 import com.huanghuang.rsintegration.mods.create.common.CreateModIds;
+import com.huanghuang.rsintegration.mods.create.common.CreateMultiMachineLifecycle;
 import com.huanghuang.rsintegration.mods.create.common.CreateWorkstationLocks;
+import com.huanghuang.rsintegration.network.ProtectionChecker;
 import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.storage.StorageOperationMode;
+import com.huanghuang.rsintegration.storage.StorageOperationResult;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.huanghuang.rsintegration.testutil.RsiTestKit;
 import com.simibubi.create.content.kinetics.crusher.AbstractCrushingRecipe;
@@ -30,6 +34,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.Containers;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -39,11 +44,21 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import net.minecraftforge.common.world.ForgeChunkManager;
+import net.minecraftforge.fml.ModList;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
 
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -52,8 +67,16 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -63,9 +86,21 @@ import static org.mockito.Mockito.when;
  * fallback entity filter, and safe unconsumed rollback.
  */
 class CreateCrushingWheelKineticTest extends BootstrapTest {
+    private MockedStatic<ModList> modListMock;
+
+    @BeforeEach
+    void setUp() {
+        modListMock = mockStatic(ModList.class);
+        modListMock.when(ModList::get).thenReturn(mock(ModList.class));
+    }
 
     @AfterEach
     void tearDown() {
+        if (modListMock != null) {
+            modListMock.close();
+            modListMock = null;
+        }
+        CreateMultiMachineLifecycle.clearAllOnServerStop();
         CreateWorkstationLocks.clearAll();
     }
 
@@ -329,6 +364,7 @@ class CreateCrushingWheelKineticTest extends BootstrapTest {
         doReturn(List.of(gravelCrushing, shadowedMilling)).when(manager).getRecipes();
         when(server.getLevel(overworld)).thenReturn(level);
         RsiTestKit.setField(player, "server", server);
+        when(player.getUUID()).thenReturn(UUID.randomUUID());
         when(player.getServer()).thenReturn(server);
         when(player.serverLevel()).thenReturn(level);
         when(player.level()).thenReturn(level);
@@ -443,5 +479,343 @@ class CreateCrushingWheelKineticTest extends BootstrapTest {
         assertEquals(com.huanghuang.rsintegration.recipe.ModRecipeHandler.TerminalMode.ACTUAL_OUTPUT,
                 handler.terminalMode(tuff));
         assertTrue(handler.usesFrozenTerminalPrefix(tuff));
+    }
+
+    @Test
+    void crushingOfflineCancelSalvagesInterceptedOutputsRetainsCrossChunkAndEnforcesProtection() {
+        // 故意跨区块边界布置：左轮在 chunk (0,0)，控制器与右轮在 chunk (1,0)
+        BlockPos wheelLeft = new BlockPos(15, 64, 0);
+        BlockPos ctrlPos = new BlockPos(16, 64, 0);
+        BlockPos wheelRight = new BlockPos(17, 64, 0);
+
+        ResourceLocation crushingId = new ResourceLocation("create", "crushing/gravel");
+        CrushingRecipe gravelCrushing = mockCrushingRecipe(
+                crushingId,
+                new ItemStack(Items.GRAVEL),
+                List.of(
+                        new ProcessingOutput(new ItemStack(Items.SAND, 1), 1.0F),
+                        new ProcessingOutput(new ItemStack(Items.FLINT, 1), 0.10F)),
+                250);
+
+        CrushingWheelBlock wheelBlock = mock(CrushingWheelBlock.class);
+        CrushingWheelControllerBlock ctrlBlock = mock(CrushingWheelControllerBlock.class);
+        BlockState wheelState = mock(BlockState.class);
+        when(wheelState.getBlock()).thenReturn(wheelBlock);
+        when(wheelState.getValue(CrushingWheelBlock.AXIS)).thenReturn(Direction.Axis.Z);
+        BlockState ctrlState = mock(BlockState.class);
+        when(ctrlState.getBlock()).thenReturn(ctrlBlock);
+        when(ctrlState.getValue(CrushingWheelControllerBlock.VALID)).thenReturn(true);
+        when(ctrlState.hasProperty(CrushingWheelControllerBlock.FACING)).thenReturn(true);
+        when(ctrlState.getValue(CrushingWheelControllerBlock.FACING)).thenReturn(Direction.DOWN);
+
+        StubCrushingWheelBE leftBe = new StubCrushingWheelBE(wheelLeft, wheelState, 128.0F, false);
+        StubCrushingWheelBE rightBe = new StubCrushingWheelBE(wheelRight, wheelState, -128.0F, false);
+        ProcessingInventory inventory = new ProcessingInventory(stack -> {});
+
+        CrushingWheelControllerBlockEntity ctrlBe = mock(CrushingWheelControllerBlockEntity.class);
+        ctrlBe.inventory = inventory;
+        ctrlBe.crushingspeed = 2.56F;
+        when(ctrlBe.getBlockPos()).thenReturn(ctrlPos);
+        when(ctrlBe.isRemoved()).thenReturn(false);
+        when(ctrlBe.isOccupied()).thenAnswer(inv -> !inventory.isEmpty());
+
+        ServerLevel level = mock(ServerLevel.class);
+        MinecraftServer server = mock(MinecraftServer.class);
+        ServerPlayer player = mock(ServerPlayer.class);
+        RecipeManager manager = mock(RecipeManager.class);
+        CraftStorageEndpoint endpoint = mock(CraftStorageEndpoint.class);
+        ExtractionLedger sharedLedger = mock(ExtractionLedger.class);
+        ResourceKey<Level> overworld = Level.OVERWORLD;
+
+        when(level.dimension()).thenReturn(overworld);
+        when(level.isLoaded(any())).thenReturn(true);
+        when(level.hasChunkAt(any())).thenReturn(true);
+        when(level.getBlockState(any())).thenReturn(Blocks.AIR.defaultBlockState());
+        when(level.getBlockState(wheelLeft)).thenReturn(wheelState);
+        when(level.getBlockState(wheelRight)).thenReturn(wheelState);
+        when(level.getBlockState(ctrlPos)).thenReturn(ctrlState);
+        when(level.getBlockEntity(wheelLeft)).thenReturn(leftBe);
+        when(level.getBlockEntity(wheelRight)).thenReturn(rightBe);
+        when(level.getBlockEntity(ctrlPos)).thenReturn(ctrlBe);
+        when(level.getRecipeManager()).thenReturn(manager);
+        when(level.getGameTime()).thenReturn(500L);
+        doReturn(Optional.of(gravelCrushing)).when(manager).byKey(crushingId);
+        doReturn(List.of(gravelCrushing)).when(manager).getRecipes();
+        when(server.getLevel(overworld)).thenReturn(level);
+        RsiTestKit.setField(player, "server", server);
+        when(player.getUUID()).thenReturn(UUID.randomUUID());
+        when(player.getServer()).thenReturn(server);
+        when(player.serverLevel()).thenReturn(level);
+        when(player.level()).thenReturn(level);
+        when(sharedLedger.storageEndpoint()).thenReturn(endpoint);
+
+        // 1) 配对粉碎轮无领地权限 -> prepare 返回 FATAL 且不占任何锁
+        AtomicBoolean allowRightWheel = new AtomicBoolean(false);
+        try (MockedStatic<ProtectionChecker> protection = mockStatic(ProtectionChecker.class)) {
+            protection.when(() -> ProtectionChecker.canInteract(eq(player), eq(level), any(BlockPos.class)))
+                    .thenAnswer(inv -> !wheelRight.equals(inv.getArgument(2)) || allowRightWheel.get());
+
+            CreateCrushingWheelBatchDelegate denied = new CreateCrushingWheelBatchDelegate();
+            denied.setStorageEndpoint(endpoint);
+            assertEquals(IBatchDelegate.PreparationState.FATAL,
+                    denied.prepare(player, crushingId, overworld.location(), ctrlPos).state());
+            assertEquals(0, CreateWorkstationLocks.activeLockCount());
+
+            // 放行后 prepare 成功并锁住全部 3 个方块；若 start 前权限被撤销，validateExecutionContext 必须拒绝！
+            allowRightWheel.set(true);
+            assertEquals(IBatchDelegate.PreparationState.READY,
+                    denied.prepare(player, crushingId, overworld.location(), ctrlPos).state());
+            assertTrue(CreateWorkstationLocks.isLocked(overworld.location(), ctrlPos));
+            assertTrue(CreateWorkstationLocks.isLocked(overworld.location(), wheelLeft));
+            assertTrue(CreateWorkstationLocks.isLocked(overworld.location(), wheelRight));
+
+            allowRightWheel.set(false);
+            assertFalse(denied.validateExecutionContext(player));
+            assertFalse(denied.startPreparedOperation(
+                    player, List.of(new ItemStack(Items.GRAVEL, 1)), sharedLedger));
+            assertTrue(inventory.isEmpty());
+            denied.cleanup(player);
+            assertEquals(0, CreateWorkstationLocks.activeLockCount());
+        }
+
+        // 2) 跨区块粉碎轮同时保活 chunk (0,0) 与 chunk (1,0)，且在截获产物后即使方块消失 + 离线取消仍安全归还产物！
+        List<ItemStack> recoveredToStorage = new ArrayList<>();
+        when(endpoint.insert(any(ItemStack.class), eq(false))).thenAnswer(inv -> {
+            ItemStack stack = inv.getArgument(0);
+            recoveredToStorage.add(stack.copy());
+            return StorageOperationResult.inserted(StorageOperationMode.PERFORM, stack, ItemStack.EMPTY);
+        });
+
+        Set<String> forcedChunks = new LinkedHashSet<>();
+        try (MockedStatic<ForgeChunkManager> chunkMgr = mockStatic(ForgeChunkManager.class)) {
+            chunkMgr.when(() -> ForgeChunkManager.forceChunk(
+                    eq(level), anyString(), any(BlockPos.class), anyInt(), anyInt(), anyBoolean(), anyBoolean()))
+                    .thenAnswer(inv -> {
+                        int cx = inv.getArgument(3);
+                        int cz = inv.getArgument(4);
+                        boolean add = inv.getArgument(5);
+                        String chunkKey = cx + "," + cz;
+                        if (add) forcedChunks.add(chunkKey);
+                        else forcedChunks.remove(chunkKey);
+                        return true;
+                    });
+
+            CreateCrushingWheelBatchDelegate delegate = new CreateCrushingWheelBatchDelegate();
+            delegate.setStorageEndpoint(endpoint);
+            assertEquals(IBatchDelegate.PreparationState.READY,
+                    delegate.prepare(player, crushingId, overworld.location(), ctrlPos).state());
+            assertTrue(delegate.startPreparedOperation(
+                    player, List.of(new ItemStack(Items.GRAVEL, 1)), sharedLedger));
+            assertEquals(Set.of("0,0", "1,0"), forcedChunks,
+                    "跨区块边界的控制器与左轮必须独立保活两个区块而不互相覆盖");
+
+            // 进入应用后截获窗口，将产物截获到内存缓冲
+            inventory.clear();
+            inventory.setStackInSlot(1, new ItemStack(Items.SAND, 1));
+            inventory.setStackInSlot(2, new ItemStack(Items.FLINT, 1));
+            inventory.appliedRecipe = true;
+            inventory.remainingTime = 2.0F;
+            assertEquals(MachineOperation.CraftPhase.DONE, delegate.observe(level).phase());
+            assertTrue(inventory.isEmpty());
+
+            // 模拟在交付前控制器方块被破坏，且玩家已离线（player == null）触发 recover
+            when(level.getBlockEntity(ctrlPos)).thenReturn(null);
+            delegate.recover(null, "offline cancel after interception and block break");
+
+            assertEquals(2, recoveredToStorage.size(), "已截获到内存的产物在方块消失+离线取消时绝不可丢失");
+            assertEquals(Items.SAND, recoveredToStorage.get(0).getItem());
+            assertEquals(Items.FLINT, recoveredToStorage.get(1).getItem());
+            assertTrue(forcedChunks.isEmpty(), "取消清理后跨区块保活票据必须全部释放");
+            assertEquals(0, CreateWorkstationLocks.activeLockCount());
+        }
+
+        // 3) 玩家离线且存储满时在 appliedRecipe == true 期间取消：截获并安全掉落于控制器坐标
+        when(level.getBlockEntity(ctrlPos)).thenReturn(ctrlBe);
+        CraftStorageEndpoint fullEndpoint = mock(CraftStorageEndpoint.class);
+        when(fullEndpoint.insert(any(ItemStack.class), eq(false))).thenAnswer(inv -> {
+            ItemStack stack = inv.getArgument(0);
+            return StorageOperationResult.inserted(StorageOperationMode.PERFORM, stack, stack.copy());
+        });
+        when(sharedLedger.storageEndpoint()).thenReturn(fullEndpoint);
+
+        CreateCrushingWheelBatchDelegate offlineDrop = new CreateCrushingWheelBatchDelegate();
+        offlineDrop.setStorageEndpoint(fullEndpoint);
+        assertEquals(IBatchDelegate.PreparationState.READY,
+                offlineDrop.prepare(player, crushingId, overworld.location(), ctrlPos).state());
+        assertTrue(offlineDrop.startPreparedOperation(
+                player, List.of(new ItemStack(Items.GRAVEL, 1)), sharedLedger));
+        inventory.clear();
+        inventory.setStackInSlot(1, new ItemStack(Items.SAND, 1));
+        inventory.appliedRecipe = true;
+        inventory.remainingTime = 18.0F;
+
+        try (MockedStatic<Containers> containers = mockStatic(Containers.class)) {
+            offlineDrop.recover(null, "offline cancel during applied phase");
+            assertTrue(inventory.isEmpty());
+            containers.verify(() -> Containers.dropItemStack(
+                    eq(level), eq(16.5D), eq(64.5D), eq(0.5D),
+                    argThat(s -> s.getItem() == Items.SAND && s.getCount() == 1)));
+            assertEquals(0, CreateWorkstationLocks.activeLockCount());
+        }
+    }
+
+    @Test
+    void highSpeed256RpmBypassEjectWithoutSeeingSawAppliedCompletesAndIgnoresPreExistingEntities() {
+        BlockPos wheelLeft = new BlockPos(0, 68, 0);
+        BlockPos ctrlPos = new BlockPos(1, 68, 0);
+        BlockPos wheelRight = new BlockPos(2, 68, 0);
+
+        ResourceLocation blazeId = new ResourceLocation("create", "crushing/blaze_rod");
+        CrushingRecipe blazeCrushing = mockCrushingRecipe(
+                blazeId,
+                new ItemStack(Items.BLAZE_ROD),
+                List.of(
+                        new ProcessingOutput(new ItemStack(Items.BLAZE_POWDER, 3), 1.0F),
+                        new ProcessingOutput(new ItemStack(Items.BLAZE_POWDER, 3), 0.25F)),
+                100);
+
+        CrushingWheelBlock wheelBlock = mock(CrushingWheelBlock.class);
+        CrushingWheelControllerBlock ctrlBlock = mock(CrushingWheelControllerBlock.class);
+        BlockState wheelState = mock(BlockState.class);
+        when(wheelState.getBlock()).thenReturn(wheelBlock);
+        when(wheelState.getValue(CrushingWheelBlock.AXIS)).thenReturn(Direction.Axis.Z);
+        BlockState ctrlState = mock(BlockState.class);
+        when(ctrlState.getBlock()).thenReturn(ctrlBlock);
+        when(ctrlState.getValue(CrushingWheelControllerBlock.VALID)).thenReturn(true);
+        when(ctrlState.hasProperty(CrushingWheelControllerBlock.FACING)).thenReturn(true);
+        when(ctrlState.getValue(CrushingWheelControllerBlock.FACING)).thenReturn(Direction.DOWN);
+
+        // 256 RPM -> crushingspeed = 256 / 50 = 5.12f -> step = clamp(5.12 * 4, 0.25, 20) = 20.0f/tick
+        StubCrushingWheelBE leftBe = new StubCrushingWheelBE(wheelLeft, wheelState, 256.0F, false);
+        StubCrushingWheelBE rightBe = new StubCrushingWheelBE(wheelRight, wheelState, -256.0F, false);
+        ProcessingInventory inventory = new ProcessingInventory(stack -> {});
+
+        CrushingWheelControllerBlockEntity ctrlBe = mock(CrushingWheelControllerBlockEntity.class);
+        ctrlBe.inventory = inventory;
+        ctrlBe.crushingspeed = 5.12F;
+        when(ctrlBe.getBlockPos()).thenReturn(ctrlPos);
+        when(ctrlBe.isRemoved()).thenReturn(false);
+        when(ctrlBe.isOccupied()).thenAnswer(inv -> !inventory.isEmpty());
+
+        // 构造一个投料前已存在地上的旧手动粉碎实体（同控制器标签），验证绝不被误收！
+        ItemEntity staleManualEntity = mock(ItemEntity.class);
+        CompoundTag ctrlTag = new CompoundTag();
+        ctrlTag.put(CreateCrushingWheelSupport.BYPASS_NBT_KEY, NbtUtils.writeBlockPos(ctrlPos));
+        when(staleManualEntity.isAlive()).thenReturn(true);
+        when(staleManualEntity.getUUID()).thenReturn(UUID.randomUUID());
+        when(staleManualEntity.getPersistentData()).thenReturn(ctrlTag);
+        when(staleManualEntity.getItem()).thenReturn(new ItemStack(Items.GRAVEL, 1));
+
+        // 构造本轮 256 RPM 极速完成并吐出的新产物实体（带 BypassCrushingWheel == ctrlPos）
+        ItemEntity freshOutputEntity = mock(ItemEntity.class);
+        when(freshOutputEntity.isAlive()).thenReturn(true);
+        when(freshOutputEntity.getUUID()).thenReturn(UUID.randomUUID());
+        when(freshOutputEntity.getPersistentData()).thenReturn(ctrlTag);
+        when(freshOutputEntity.getItem()).thenReturn(new ItemStack(Items.BLAZE_POWDER, 3));
+
+        List<ItemEntity> worldEntities = new ArrayList<>();
+        worldEntities.add(staleManualEntity);
+
+        ServerLevel level = mock(ServerLevel.class);
+        MinecraftServer server = mock(MinecraftServer.class);
+        ServerPlayer player = mock(ServerPlayer.class);
+        RecipeManager manager = mock(RecipeManager.class);
+        CraftStorageEndpoint endpoint = mock(CraftStorageEndpoint.class);
+        ExtractionLedger sharedLedger = mock(ExtractionLedger.class);
+        ResourceKey<Level> overworld = Level.OVERWORLD;
+
+        when(level.dimension()).thenReturn(overworld);
+        when(level.isLoaded(any())).thenReturn(true);
+        when(level.hasChunkAt(any())).thenReturn(true);
+        when(level.getBlockState(any())).thenReturn(Blocks.AIR.defaultBlockState());
+        when(level.getBlockState(wheelLeft)).thenReturn(wheelState);
+        when(level.getBlockState(wheelRight)).thenReturn(wheelState);
+        when(level.getBlockState(ctrlPos)).thenReturn(ctrlState);
+        when(level.getBlockEntity(wheelLeft)).thenReturn(leftBe);
+        when(level.getBlockEntity(wheelRight)).thenReturn(rightBe);
+        when(level.getBlockEntity(ctrlPos)).thenReturn(ctrlBe);
+        when(level.getRecipeManager()).thenReturn(manager);
+        when(level.getGameTime()).thenReturn(1000L);
+        doReturn(Optional.of(blazeCrushing)).when(manager).byKey(blazeId);
+        doReturn(List.of(blazeCrushing)).when(manager).getRecipes();
+        when(level.getEntitiesOfClass(eq(ItemEntity.class), any(AABB.class), any())).thenAnswer(inv -> {
+            @SuppressWarnings("unchecked")
+            java.util.function.Predicate<ItemEntity> pred = inv.getArgument(2);
+            List<ItemEntity> matched = new ArrayList<>();
+            for (ItemEntity e : worldEntities) {
+                if (pred.test(e)) matched.add(e);
+            }
+            return matched;
+        });
+        when(server.getLevel(overworld)).thenReturn(level);
+        RsiTestKit.setField(player, "server", server);
+        when(player.getUUID()).thenReturn(UUID.randomUUID());
+        when(player.getServer()).thenReturn(server);
+        when(player.serverLevel()).thenReturn(level);
+        when(player.level()).thenReturn(level);
+        when(sharedLedger.storageEndpoint()).thenReturn(endpoint);
+
+        // 1) 256 RPM 极速加工：跳过 appliedRecipe == true 观测窗口，控制器已吐出新实体并清空 inventory！
+        CreateCrushingWheelBatchDelegate fastDelegate = new CreateCrushingWheelBatchDelegate();
+        fastDelegate.setStorageEndpoint(endpoint);
+        assertEquals(IBatchDelegate.PreparationState.READY,
+                fastDelegate.prepare(player, blazeId, overworld.location(), ctrlPos).state());
+        assertTrue(fastDelegate.startPreparedOperation(
+                player, List.of(new ItemStack(Items.BLAZE_ROD, 1)), sharedLedger));
+
+        // 模拟 Create 在两次 observe 之间完成 applyRecipe() -> 吐出 freshOutputEntity -> inventory.clear()
+        inventory.clear();
+        inventory.appliedRecipe = false;
+        inventory.remainingTime = 0.0F;
+        worldEntities.add(freshOutputEntity);
+
+        assertEquals(MachineOperation.CraftPhase.DONE, fastDelegate.observe(level).phase(),
+                "256 RPM 跨 tick 完成吐出带本控制器标签实体时，必须判 DONE 而非误报外部抽走！");
+        List<ItemStack> collected = fastDelegate.outputSource().collectFinal(player).stacks();
+        assertEquals(1, collected.size());
+        assertEquals(Items.BLAZE_POWDER, collected.get(0).getItem());
+        assertEquals(3, collected.get(0).getCount());
+        verify(freshOutputEntity).discard();
+        verify(staleManualEntity, never()).discard();
+        fastDelegate.cleanup(player);
+
+        // 2) 真实外部偷料（inventory 被清空且没有任何新吐出标签实体，只有投料前旧实体）：仍必须诚实报 FAILED！
+        worldEntities.clear();
+        worldEntities.add(staleManualEntity);
+        CreateCrushingWheelBatchDelegate stolenDelegate = new CreateCrushingWheelBatchDelegate();
+        stolenDelegate.setStorageEndpoint(endpoint);
+        assertEquals(IBatchDelegate.PreparationState.READY,
+                stolenDelegate.prepare(player, blazeId, overworld.location(), ctrlPos).state());
+        assertTrue(stolenDelegate.startPreparedOperation(
+                player, List.of(new ItemStack(Items.BLAZE_ROD, 1)), sharedLedger));
+        inventory.clear();
+        inventory.appliedRecipe = false;
+        assertEquals(MachineOperation.CraftPhase.FAILED, stolenDelegate.observe(level).phase());
+        verify(staleManualEntity, never()).discard();
+        stolenDelegate.cleanup(player);
+
+        // 3) 状态规则核验：粉碎轮在 AUTO 模式下接受未被遮蔽的磨粉回退（如圆石），拒绝被更高优先级 CRUSHING 遮蔽的磨粉（如沙砾）
+        CrushingRecipe gravelCrushing = mockCrushingRecipe(
+                new ResourceLocation("create", "crushing/gravel"),
+                new ItemStack(Items.GRAVEL),
+                List.of(new ProcessingOutput(new ItemStack(Items.SAND, 1), 1.0F)),
+                250);
+        MillingRecipe cobbleMilling = mockMillingRecipe(
+                new ResourceLocation("create", "milling/cobblestone"),
+                new ItemStack(Items.COBBLESTONE),
+                List.of(new ProcessingOutput(new ItemStack(Items.GRAVEL, 1), 1.0F)),
+                250);
+        MillingRecipe shadowedGravelMilling = mockMillingRecipe(
+                new ResourceLocation("create", "milling/gravel"),
+                new ItemStack(Items.GRAVEL),
+                List.of(new ProcessingOutput(new ItemStack(Items.FLINT, 1), 1.0F)),
+                250);
+        doReturn(List.of(gravelCrushing, cobbleMilling, shadowedGravelMilling)).when(manager).getRecipes();
+        when(ctrlBe.getLevel()).thenReturn(level);
+
+        assertTrue(CreateKineticRegistration.acceptsCrushingOrMillingMachine(ctrlBe, cobbleMilling),
+                "未被 CRUSHING 遮蔽的磨粉配方（milling/cobblestone）必须允许由粉碎轮自动回退承接");
+        assertFalse(CreateKineticRegistration.acceptsCrushingOrMillingMachine(ctrlBe, shadowedGravelMilling),
+                "被 CRUSHING 遮蔽的磨粉配方（milling/gravel）不得在 AUTO 模式下被粉碎轮误接管");
     }
 }

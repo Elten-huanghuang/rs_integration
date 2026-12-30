@@ -145,17 +145,24 @@ public final class CreateKineticSupport {
 
     public static boolean filterAllowsItem(@Nullable BlockEntity be, ItemStack stack) {
         FilteringBehaviour filter = filteringBehaviour(be);
-        return filter == null || !filter.isActive() || filter.test(stack);
+        if (filter == null || !filter.isActive()) return true;
+        ItemStack configured = filter.getFilter();
+        if (configured != null && configured.isEmpty()) return true;
+        return filter.test(stack);
     }
 
     public static boolean filterAllowsFluid(@Nullable BlockEntity be, FluidStack fluid) {
         FilteringBehaviour filter = filteringBehaviour(be);
-        return filter == null || !filter.isActive() || filter.test(fluid);
+        if (filter == null || !filter.isActive()) return true;
+        ItemStack configured = filter.getFilter();
+        if (configured != null && configured.isEmpty()) return true;
+        return filter.test(fluid);
     }
 
     public static ItemStack filterStack(@Nullable BlockEntity be) {
         FilteringBehaviour filter = filteringBehaviour(be);
-        return filter == null ? ItemStack.EMPTY : filter.getFilter();
+        ItemStack configured = filter == null ? null : filter.getFilter();
+        return configured == null ? ItemStack.EMPTY : configured;
     }
 
     // -------------------------------------------------------------------------

@@ -502,8 +502,9 @@ public class SpoutBatchDelegate extends CreateFluidBatchDelegateBase {
         if (outputCollected || depot == null || depotBehaviour == null) return;
         List<ItemStack> produced = extractAllFromDepot();
         outputCollected = true;
+        BlockPos dropTarget = depotPos != null ? depotPos : pos;
         for (ItemStack stack : produced) {
-            returnPhysicalOutputSafely(player, stack);
+            returnPhysicalOutputSafely(player, stack, dropTarget);
         }
     }
 

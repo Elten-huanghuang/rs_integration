@@ -24,6 +24,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.CraftingBookCategory;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
+import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraft.world.item.crafting.ShapedRecipe;
 import net.minecraft.world.item.crafting.ShapelessRecipe;
 import net.minecraft.world.level.material.Fluids;
@@ -491,5 +492,47 @@ class CreateBasinRecipesTest extends BootstrapTest {
                 HeatCondition.NONE);
         assertFalse(handler.supportsDeterministicProjection(allRandom));
         assertEquals(ModRecipeHandler.TerminalMode.ACTUAL_OUTPUT, handler.terminalMode(allRandom));
+    }
+
+    @Test
+    void collectTypedBasinPoolFallsBackGracefullyAndNativeSelectionRespectsBrewingToggle() {
+        MixingRecipe brass = mockMixing(
+                new ResourceLocation("create", "mixing/brass_ingot"),
+                List.of(Ingredient.of(Items.COPPER_INGOT), Ingredient.of(Items.IRON_INGOT)),
+                List.of(),
+                List.of(new ProcessingOutput(new ItemStack(Items.GOLD_INGOT, 2), 1.0F)),
+                List.of(),
+                HeatCondition.HEATED);
+
+        RecipeManager manager = mock(RecipeManager.class);
+        when(manager.getRecipes()).thenReturn(List.<Recipe<?>>of(brass));
+
+        var pool = CreateBasinRecipes.collectTypedBasinPool(
+                manager, CreateBasinRecipes.OperatorKind.MIXER, true, true);
+        assertEquals(1, pool.size());
+        assertTrue(pool.contains(brass));
+
+        // allowBrewingInMixer = false 时，原生选方禁止命中动态酿造配方
+        MixingRecipe potionBrew = mockMixing(
+                new ResourceLocation("create", "potion_mixing_vanilla_0"),
+                List.of(Ingredient.of(Items.NETHER_WART)),
+                List.of(FluidIngredient.fromFluid(Fluids.WATER, 1000)),
+                List.of(),
+                List.of(new FluidStack(Fluids.LAVA, 1000)),
+                HeatCondition.HEATED);
+        CreateBasinRecipes.SelectionOutcome disabledBrew = CreateBasinRecipes.evaluateNativeSelection(
+                CreateBasinRecipes.OperatorKind.MIXER,
+                potionBrew,
+                List.of(),
+                List.of(potionBrew),
+                List.of(new ItemStack(Items.NETHER_WART)),
+                List.of(new FluidStack(Fluids.WATER, 1000)),
+                BlazeBurnerBlock.HeatLevel.KINDLED,
+                stack -> true,
+                fluid -> true,
+                RegistryAccess.EMPTY,
+                true, true, false);
+        assertEquals(CreateBasinRecipes.SelectionStatus.NO_MATCH, disabledBrew.status());
+        assertFalse(disabledBrew.isSafe());
     }
 }
