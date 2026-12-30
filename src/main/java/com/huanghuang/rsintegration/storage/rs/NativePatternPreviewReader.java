@@ -1,6 +1,8 @@
 package com.huanghuang.rsintegration.storage.rs;
 
 import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
+import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import com.huanghuang.rsintegration.feature.pattern.guard.PatternNativeAdmission;
 import com.huanghuang.rsintegration.feature.pattern.model.NativePatternPreview;
 import com.huanghuang.rsintegration.feature.pattern.model.NativePatternPreview.Row;
@@ -445,10 +447,26 @@ final class NativePatternPreviewReader {
                 int available = wire.getInt(offset);
                 int toCraft = wire.getInt(offset + 5);
                 if (available < 0 || toCraft < 0) return null;
-                return new Row(fluid, id, variant(tag), available, wire.getBoolean(offset + 4), toCraft);
+                boolean missing = wire.getBoolean(offset + 4);
+                // 保留原始变体用于草稿图标，不能从截断后的展示字符串反推 NBT。
+                IngredientKey gapKey = missing && toCraft > 0 && (fluid || tag != null)
+                        && (tag == null || tag.sizeInBytes() <= NativePatternPreview.MAX_GAP_TAG_BYTES)
+                        ? gapKey(element) : null;
+                return new Row(fluid, id, variant(tag), available, missing, toCraft, gapKey);
             } finally {
                 wire.release();
             }
+        } catch (RuntimeException | LinkageError unsupported) {
+            return null;
+        }
+    }
+
+    @Nullable
+    private static IngredientKey gapKey(ICraftingPreviewElement element) {
+        try {
+            ItemStack display = element instanceof ItemCraftingPreviewElement item ? item.getStack()
+                    : FluidTokenItem.token(((FluidCraftingPreviewElement) element).getStack());
+            return display.isEmpty() ? null : IngredientKey.of(display);
         } catch (RuntimeException | LinkageError unsupported) {
             return null;
         }

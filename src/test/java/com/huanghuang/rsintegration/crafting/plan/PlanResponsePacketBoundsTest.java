@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting.plan;
 
 import com.huanghuang.rsintegration.crafting.plan.client.MissingMaterialBookmarkList;
+import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import com.huanghuang.rsintegration.crafting.planning.model.PatternBoundary;
 import com.huanghuang.rsintegration.feature.pattern.PatternPendingPreview;
 import com.huanghuang.rsintegration.feature.pattern.PatternBatchStock;
@@ -24,6 +25,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -150,7 +152,41 @@ class PlanResponsePacketBoundsTest extends BootstrapTest {
         assertEquals(Long.toString(deficit), conflicts.get(0).arguments().get(6));
         assertFalse(plan.success());
         assertTrue(plan.executionBlocked());
-        assertTrue(plan.materials().isEmpty());
+        var decoded = PlanResponsePacket.decodePayload(PlanResponsePacket.encodePayload(plan, 1L)).plan();
+        var key = IngredientKey.of(new ItemStack(Items.COPPER_INGOT));
+        assertEquals(Map.of(key, deficit), PlanMaterialBill.draftGaps(decoded));
+        assertEquals(new PlanResponse.Availability(deficit + 7, 7, deficit), decoded.materials().get(key));
+        assertFalse(decoded.canConfirmExecution());
+        assertTrue(MissingMaterialBookmarkList.from(decoded).isEmpty());
+    }
+
+    @Test
+    void nativeDraftUsesMarkedQuantitiesBeyondDiagnosticLimitWithoutSubtractingStockTwice() {
+        var output = new ItemStack(Items.OAK_STAIRS, 4);
+        var target = PatternTarget.of(output);
+        var base = PatternPendingPreview.root(ResourceLocation.parse("minecraft:oak_stairs"), output, 1,
+                null, null, null, null, null, new PatternBoundary(target, false));
+        var log = ResourceLocation.parse("minecraft:oak_log");
+        var ordinary = new NativePatternPreview.Row(false, log, "", 7, false, 24);
+        var rows = new ArrayList<>(Collections.nCopies(12, ordinary));
+        rows.add(new NativePatternPreview.Row(false, log, "", 3, true, 2));
+        rows.add(new NativePatternPreview.Row(false, log, "", 3, true, 0));
+        var tagged = new ItemStack(Items.OAK_LOG);
+        tagged.getOrCreateTag().putInt("variant", 1);
+        rows.add(new NativePatternPreview.Row(false, log, "…", 0, true, 5, IngredientKey.of(tagged)));
+        var first = new NativePatternPreview(NativePatternPreview.Status.MISSING, rows, 0, Map.of(), false, 0);
+        var second = new NativePatternPreview(NativePatternPreview.Status.MISSING,
+                List.of(new NativePatternPreview.Row(false, log, "", 3, true, 1)), 0, Map.of(), false, 0);
+        var batch = new PatternPreviewBatch(List.of(new PatternPreviewBatch.Entry(target, 4, first),
+                new PatternPreviewBatch.Entry(PatternTarget.of(new ItemStack(Items.OAK_SLAB)), 6, second)),
+                PatternBatchStock.unknown(), true);
+        var response = PatternPendingPreview.withNativeResults(base, batch);
+        var decoded = PlanResponsePacket.decodePayload(PlanResponsePacket.encodePayload(response, 1L)).plan();
+        var plain = IngredientKey.of(new ItemStack(Items.OAK_LOG));
+        assertEquals(Map.of(plain, 3L, IngredientKey.of(tagged), 5L), PlanMaterialBill.draftGaps(decoded));
+        assertEquals(3, decoded.materials().get(plain).available());
+        assertTrue(decoded.executionBlocked());
+        assertFalse(decoded.canConfirmExecution());
     }
 
     @Test

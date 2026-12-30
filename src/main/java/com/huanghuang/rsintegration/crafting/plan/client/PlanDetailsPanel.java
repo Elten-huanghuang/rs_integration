@@ -127,7 +127,7 @@ public final class PlanDetailsPanel {
     private List<PlanTreeNode> blockedSteps = List.of();
     private Runnable backAction = this::showSummary, beforeNavigate = () -> {};
     @Nullable private Runnable machineShortcut;
-    private boolean conditions, totalView;
+    private boolean conditions, autoConditions, totalView;
     private List<VariantRow> matchingVariants = List.of();
     private int variantIndex, variantViewport;
     private static final int VARIANT_HEIGHT = 28, VARIANT_STRIDE = VARIANT_HEIGHT + 3;
@@ -196,6 +196,7 @@ public final class PlanDetailsPanel {
 
     public void toggleConditions() {
         conditions = !conditions;
+        autoConditions = false;
         releaseFocus();
         if (conditions) {
             conditionScroll.reset();
@@ -249,12 +250,14 @@ public final class PlanDetailsPanel {
 
     public void showSummary() {
         conditions = false;
+        autoConditions = false;
         mode = Mode.SUMMARY; variants = false; recipePage = false; mainScroll.reset();
         recipes.clearSearch(); resetSearch();
     }
 
     public void showOrderConfigAndExpandTips() {
         if (!conditions) toggleConditions();
+        else autoConditions = false;
         tipsExpanded = true;
         conditionScroll.reset();
     }
@@ -329,6 +332,7 @@ public final class PlanDetailsPanel {
 
     private void selectNode(PlanTreeNode selected) {
         conditions = false;
+        autoConditions = false;
         node = selected;
         selection = PlanNodeSelection.capture(root, selected);
         selectedWasStep = selected.step != null && !selected.referenceOnly;
@@ -336,7 +340,8 @@ public final class PlanDetailsPanel {
     }
 
     public void update(PlanResponse plan, PlanResponse preview, PlanTreeNode root, List<Component> warnings) {
-        boolean openNativePreview = plan != null && this.plan != plan && !plan.canConfirmExecution()
+        boolean planChanged = plan != null && this.plan != plan;
+        boolean openNativePreview = planChanged && !plan.canConfirmExecution()
                 && plan.hasNativePatternPreview();
         this.plan = plan; this.root = root; previewFailure = List.of();
         summary.bindRoot(root);
@@ -349,6 +354,11 @@ public final class PlanDetailsPanel {
         rebuildIndexes(warnings);
         if (mode == Mode.DETAIL && node != null) bindRecipes();
         if (openNativePreview) showReadOnlyConditions();
+        else if (planChanged && autoConditions) {
+            // 原生草稿自动展开的条件页在新计划不再是只读草稿时收起，避免遮挡摘要与回车确认。
+            if (conditions) toggleConditions();
+            else autoConditions = false;
+        }
     }
 
     public void updateInventory(PlanResponse plan) { this.plan = plan; rebuildBlockers(); }
@@ -395,8 +405,10 @@ public final class PlanDetailsPanel {
     }
 
     private void showReadOnlyConditions() {
-        if (!conditions) toggleConditions();
-        else {
+        if (!conditions) {
+            toggleConditions();
+            autoConditions = true;
+        } else {
             conditionScroll.reset();
             tipsExpanded = true;
         }
@@ -1580,8 +1592,8 @@ public final class PlanDetailsPanel {
             return true;
         }
         boolean enter = key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER;
-        // 在选择器内点击空白处后，回车仍由选择器处理。
-        if (conditions) return enter;
+        // 草稿状态按回车只会触发重算不会下单；其他计划查看条件页时继续拦截回车。
+        if (conditions) return enter && (plan == null || !plan.outcome().incomplete());
         if (!keyboardFocus) return enter && (variants || recipePage);
         if (variants && search.isFocused()) {
             if (enter) {

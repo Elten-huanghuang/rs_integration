@@ -19,6 +19,18 @@
     {
       "type": "rs_integration:section_page",
       "flag": "rs_integration:native_pattern",
+      "header": "查看样板缺料",
+      "text": "在材料清单点$(item)仅看缺料$()，查看原料与预计缺口。原生子单各自预览，可能共用同一批库存。$(br2)若已核实整单共享库存不足，清单会优先显示合计缺额，不重复叠加子单估算。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "flag": "rs_integration:native_pattern",
+      "header": "补料后重算再确认",
+      "text": "样板缺料或未通过核验时，预览以$(item)草稿$()展示，不能直接启动制作。$(br2)把缺少的材料存入所选网络或调整数量后，点击$(item)重算计划$()获取新预览；确认无误后再按下确认开始委托。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "flag": "rs_integration:native_pattern",
       "header": "从同一网络取料",
       "text": "若预览提示需要随身材料，请先把缺少的数量存入选中的网络，再刷新计划。$(br2)系统只计算能核实来源和数量的材料。若网络中还有其他存储设备，仅凭终端显示的总量无法确认能否派单。"
     },

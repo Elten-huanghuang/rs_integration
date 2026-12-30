@@ -19,6 +19,18 @@
     {
       "type": "rs_integration:section_page",
       "flag": "rs_integration:native_pattern",
+      "header": "Missing Pattern Inputs",
+      "text": "Select $(item)Missing only$() in the material list to see estimated shortages. Native suborders preview separately and may share the same stock.$(br2)When the full order has a verified shared-stock deficit, the list shows that combined amount instead."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "flag": "rs_integration:native_pattern",
+      "header": "Restock, Recalculate & Confirm",
+      "text": "When pattern inputs are missing or unverified, the preview opens as a $(item)Draft$() and cannot start directly.$(br2)Deposit the missing supplies into the selected network or adjust the quantity, then click $(item)Recalculate plan$(). Review the refreshed preview before confirming."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "flag": "rs_integration:native_pattern",
       "header": "One Network for All Inputs",
       "text": "If the preview needs items you carry, deposit the missing amount in the selected network and refresh the plan.$(br2)Only verified sources count. With mixed storage devices, the grid total alone cannot confirm that an order can run."
     },

@@ -8,6 +8,13 @@ import com.huanghuang.rsintegration.crafting.MaterialSourceSelection;
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import com.huanghuang.rsintegration.crafting.plan.PlanGraphView;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
+import com.huanghuang.rsintegration.crafting.plan.PlanResponsePacket;
+import com.huanghuang.rsintegration.crafting.planning.model.PatternBoundary;
+import com.huanghuang.rsintegration.feature.pattern.PatternBatchStock;
+import com.huanghuang.rsintegration.feature.pattern.PatternPendingPreview;
+import com.huanghuang.rsintegration.feature.pattern.PatternPreviewBatch;
+import com.huanghuang.rsintegration.feature.pattern.model.NativePatternPreview;
+import com.huanghuang.rsintegration.feature.pattern.model.PatternTarget;
 import com.huanghuang.rsintegration.crafting.plan.PlanStep;
 import com.huanghuang.rsintegration.crafting.plan.client.PlanMaterialTableModel.Kind;
 import com.huanghuang.rsintegration.crafting.tree.PlanTreeNode;
@@ -45,6 +52,37 @@ import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 class PlanMaterialGridTest extends BootstrapTest {
+
+    @Test
+    void nativePatternReturnsOnlyMissingIngredientsToTheMaterialFilter() {
+        var output = new ItemStack(Items.OAK_STAIRS, 4);
+        var target = PatternTarget.of(output);
+        var base = PatternPendingPreview.root(ResourceLocation.parse("minecraft:oak_stairs"), output, 1,
+                null, null, null, null, null, new PatternBoundary(target, false));
+        var logs = new NativePatternPreview.Row(false, ResourceLocation.parse("minecraft:oak_log"), "", 0, true, 2);
+        var stairs = new NativePatternPreview.Row(false, ResourceLocation.parse("minecraft:oak_stairs"), "", 0, false, 4);
+        var preview = new NativePatternPreview(NativePatternPreview.Status.MISSING, List.of(logs, stairs),
+                0, Map.of(), false, 0);
+        var batch = new PatternPreviewBatch(List.of(new PatternPreviewBatch.Entry(target, 4, preview)),
+                PatternBatchStock.unknown(), false);
+        var response = PatternPendingPreview.withNativeResults(base, batch);
+        var decoded = PlanResponsePacket.decodePayload(PlanResponsePacket.encodePayload(response, 1)).plan();
+        assertFalse(decoded.canConfirmExecution());
+        assertFalse(decoded.supportsLiveInventory());
+        assertNull(decoded.graph());
+        var table = new PlanMaterialTable(mock(Font.class), k -> fail(), (s, n) -> fail(), () -> fail());
+        table.update(decoded);
+        table.setOnlyMissing(true);
+        assertTrue(table.isOnlyMissing());
+        assertEquals(1, table.filteredMissing().size());
+        var gap = table.filteredMissing().get(0);
+        assertTrue(gap.stack().is(Items.OAK_LOG));
+        assertEquals(2, gap.missing());
+        assertTrue(table.filteredStock().isEmpty());
+        table.update(base);
+        assertFalse(table.isOnlyMissing());
+        assertTrue(table.filteredMissing().isEmpty());
+    }
 
     @Test
     void sharedCompactQuantityKeepsFluidUnitsAndLongBoundariesAcrossLocales() {

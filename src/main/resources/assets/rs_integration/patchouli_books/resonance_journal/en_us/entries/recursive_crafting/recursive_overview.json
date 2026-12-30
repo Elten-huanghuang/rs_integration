@@ -35,7 +35,7 @@
     {
       "type": "rs_integration:section_page",
       "header": "Stock-Only, Disabled & Drafts",
-      "text": "$(li)Toggle 'Stock Only' per material, or $(item)disable / restore$() candidate recipes to steer recursion.$(li)Clearly labels draft gaps, pending recalculation, incomplete compute, expired plans, and read-only mode."
+      "text": "$(li)Toggle 'Stock Only' per material, or $(item)disable / restore$() candidate recipes to steer recursion.$(li)Drafts list known gaps. After restocking or changing the quantity, click $(item)Recalculate plan$() to refresh the preview with your current choices. Crafting still requires confirmation."
     },
     {
       "type": "rs_integration:section_page",

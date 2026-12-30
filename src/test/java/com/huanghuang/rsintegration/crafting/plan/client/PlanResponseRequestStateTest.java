@@ -254,11 +254,23 @@ class PlanResponseRequestStateTest {
     }
 
     @Test
-    void readOnlyDraftRemainsBlockedEvenWithPreparationEnabledOrARefreshScheduled() {
+    void draftCanOnlyRecalculateUntilAFreshExecutablePlanArrives() {
         PlanResponseRequestState state = new PlanResponseRequestState(10L, POPPY);
 
-        assertEquals(BLOCKED, state.confirmation(true, false, true));
+        assertEquals(RECALCULATE, state.confirmation(true, false, false));
+        assertEquals(RECALCULATE, state.confirmation(true, false, true));
         state.scheduleRefresh();
+        assertEquals(RECALCULATE, state.confirmation(true, true, true));
+        state.beginPreview(11L, POPPY);
+        assertEquals(WAIT, state.confirmation(true, false, true));
+        assertFalse(state.accept(10L, POPPY));
+        assertTrue(state.failPreview(11L));
+        assertEquals(RECALCULATE, state.confirmation(true, false, false));
+        state.beginPreview(12L, POPPY);
+        assertTrue(state.accept(12L, POPPY));
+        assertEquals(RECALCULATE, state.confirmation(true, false, true));
+        assertEquals(EXECUTE, state.confirmation(false, false, true));
+        state.cancel(id -> {});
         assertEquals(BLOCKED, state.confirmation(true, true, true));
     }
 

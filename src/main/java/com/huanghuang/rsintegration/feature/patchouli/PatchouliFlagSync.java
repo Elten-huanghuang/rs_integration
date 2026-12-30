@@ -25,6 +25,7 @@ final class PatchouliFlagSync {
 
         api.setConfigFlag(ResonanceJournalIds.FLAG_STORAGE_BACKENDS, hasRs || hasBd);
         api.setConfigFlag(ResonanceJournalIds.FLAG_UNIFIED_DISK, hasRs && UnifiedDiskVisibility.visible());
+        // 样板缺料页与同网取料说明共用原生预览开关，普通草稿重算始终可用。
         api.setConfigFlag(ResonanceJournalIds.FLAG_NATIVE_PATTERN, hasRs && PatternConfigRevision.enabled());
         api.setConfigFlag(ResonanceJournalIds.FLAG_GOETY_CAULDRON,
                 hasGoety && RSIntegrationConfig.isGoetyCauldronEnabled());

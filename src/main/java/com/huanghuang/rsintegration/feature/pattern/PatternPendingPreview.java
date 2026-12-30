@@ -1,6 +1,10 @@
 package com.huanghuang.rsintegration.feature.pattern;
 
 import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnostic;
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
+import com.huanghuang.rsintegration.crafting.model.IngredientKey;
+import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
+import com.huanghuang.rsintegration.feature.pattern.model.NativePatternPreview;
 import com.huanghuang.rsintegration.crafting.plan.PlanOutcome;
 import com.huanghuang.rsintegration.crafting.plan.PlanGraphView;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
@@ -21,6 +25,7 @@ import net.minecraft.world.item.ItemStack;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -93,7 +98,64 @@ public final class PatternPendingPreview {
     /** 原生显示汇总与真实合计取料分开。任一信息失效都不得授予执行资格。 */
     public static PlanResponse withNativeResults(PlanResponse base, PatternPreviewBatch batch) {
         requireReadOnly(base);
-        return base.withDiagnostics(nativeDiagnostics(base, batch, false));
+        var report = base.withDiagnostics(nativeDiagnostics(base, batch, false));
+        var gaps = draftGaps(batch);
+        return gaps.isEmpty() ? report : report.withMaterialAvailability(gaps);
+    }
+
+    /** 仅填充禁止执行的草稿。联合模拟有实测缺额时优先用它，不与子单重复相加。 */
+    private static Map<IngredientKey, PlanResponse.Availability> draftGaps(PatternPreviewBatch batch) {
+        Map<IngredientKey, PlanResponse.Availability> gaps = new LinkedHashMap<>();
+        var stock = batch.stock();
+        if (stock.status() == PatternBatchStock.Status.CONFLICT) {
+            for (var entry : stock.deficits().entrySet()) {
+                FrozenKey key = entry.getKey();
+                IngredientKey display = conflictKey(key);
+                if (display == null) continue;
+                long deficit = entry.getValue();
+                long available = Math.max(0L, stock.required().getOrDefault(key, deficit) - deficit);
+                addGap(gaps, display, deficit, available);
+                if (gaps.size() >= MAX_VISIBLE_NATIVE_ROWS) break;
+            }
+        } else {
+            for (var entry : batch.entries()) {
+                if (entry.preview().status() != NativePatternPreview.Status.MISSING) continue;
+                for (var row : entry.preview().rows()) {
+                    if (!row.missing() || row.toCraft() <= 0) continue;
+                    // RS 已将不足量写入缺料行的 toCraft，不能再减 available，也不能计入普通待制作行。
+                    IngredientKey key = row.gapKey();
+                    if (key == null && !row.fluid() && row.variant().isEmpty()) {
+                        var stack = new ItemStack(BuiltInRegistries.ITEM.get(row.resourceId()));
+                        if (!stack.isEmpty()) key = IngredientKey.of(stack);
+                    }
+                    if (key != null) addGap(gaps, key, row.toCraft(), row.available());
+                }
+            }
+        }
+        return Map.copyOf(gaps);
+    }
+
+    @Nullable
+    private static IngredientKey conflictKey(FrozenKey key) {
+        if (key.payloadBytes() > NativePatternPreview.MAX_GAP_TAG_BYTES) return null;
+        try {
+            ItemStack stack = key.kind() == FrozenKey.Kind.FLUID
+                    ? FluidTokenItem.token(key.fluidStack(1)) : key.itemStack(1);
+            return stack.isEmpty() ? null : IngredientKey.of(stack);
+        } catch (RuntimeException | LinkageError unsupportedDisplay) {
+            return null;
+        }
+    }
+
+    private static void addGap(Map<IngredientKey, PlanResponse.Availability> gaps, IngredientKey key,
+                               long missing, long available) {
+        var previous = gaps.get(key);
+        if (previous != null) {
+            // 各子单可能看到了同一批库存，不能重复累计可用量。
+            available = Math.max(available, previous.available());
+            missing = SaturatingLongMath.add(missing, previous.missingCount());
+        }
+        gaps.put(key, new PlanResponse.Availability(SaturatingLongMath.add(available, missing), available, missing));
     }
 
     /** 仅供确认服务提交经过证书核验的完整 DAG；最终许可仍由服务端决定。 */

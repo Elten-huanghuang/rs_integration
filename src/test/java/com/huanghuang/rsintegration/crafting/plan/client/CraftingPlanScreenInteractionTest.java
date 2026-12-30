@@ -17,6 +17,10 @@ import com.huanghuang.rsintegration.crafting.tree.PlanTreeNode;
 import com.huanghuang.rsintegration.crafting.ui.ClientPlanningPreferences;
 import com.huanghuang.rsintegration.crafting.ui.PlanBackgroundClient;
 import com.huanghuang.rsintegration.crafting.ui.PlanScreenHost;
+import com.huanghuang.rsintegration.crafting.ui.PlanUiButton;
+import com.huanghuang.rsintegration.crafting.planning.model.PatternBoundary;
+import com.huanghuang.rsintegration.feature.pattern.PatternPendingPreview;
+import com.huanghuang.rsintegration.feature.pattern.model.PatternTarget;
 import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceLayout;
 import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceLayout.Rect;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
@@ -482,6 +486,67 @@ class CraftingPlanScreenInteractionTest extends BootstrapTest {
                 preview.keyReleased(key, 0, 0);
                 assertTrue(preview.keyPressed(key, 0, 0));
                 verify(sent).request(eq(false), anyLong(), anyMap(), anyMap(), any());
+            } finally {
+                PlanBackgroundClient.clear();
+            }
+        });
+    }
+
+    @Test
+    void draftButtonRequestsOnePreviewAndWaitsForSeparateConfirmation() {
+        withClient(game -> {
+            var ready = plan(true);
+            var output = ready.targetResult();
+            var draft = PatternPendingPreview.root(ResourceLocation.parse(ready.recipeId()), output, 1,
+                    null, null, null, null, null, new PatternBoundary(PatternTarget.of(output), false));
+            var requests = mock(CraftingPlanScreen.RequestHandler.class);
+            var parent = mock(Runnable.class);
+            var screen = new CraftingPlanScreen(draft, 42, requests, parent);
+            try {
+                screen.init(game, 640, 360);
+                PlanDetailsPanel details = getField(screen, "detailsPanel");
+                assertTrue(details.showingConditions());
+                var button = screen.children().stream().filter(PlanUiButton.class::isInstance)
+                        .map(PlanUiButton.class::cast)
+                        .filter(b -> b.getMessage().getString().equals(Component.translatable("rsi.plan.recalculate").getString()))
+                        .findFirst().orElseThrow();
+                assertTrue(button.active);
+                button.onPress();
+                assertFalse(button.active);
+                screen.keyPressed(GLFW.GLFW_KEY_ENTER, 0, 0);
+                long request = screen.activeRequestId();
+                verify(requests, only()).request(eq(true), eq(request), anyMap(), anyMap(), any());
+                assertTrue(screen.acceptResponse(request, ready));
+                assertFalse(details.showingConditions());
+                verifyNoMoreInteractions(requests);
+                verifyNoInteractions(parent);
+                screen.keyReleased(GLFW.GLFW_KEY_ENTER, 0, 0);
+                screen.keyPressed(GLFW.GLFW_KEY_ENTER, 0, 0);
+                verify(requests).request(eq(false), anyLong(), anyMap(), anyMap(), any());
+            } finally {
+                PlanBackgroundClient.clear();
+            }
+        });
+    }
+
+    @Test
+    void nativeDraftEnterTriggersRecalculateEvenWhileAutoConditionsAreOpen() {
+        withClient(game -> {
+            var ready = plan(true);
+            var output = ready.targetResult();
+            var draft = PatternPendingPreview.root(ResourceLocation.parse(ready.recipeId()), output, 1,
+                    null, null, null, null, null, new PatternBoundary(PatternTarget.of(output), false));
+            var requests = mock(CraftingPlanScreen.RequestHandler.class);
+            var screen = new CraftingPlanScreen(draft, 42, requests, () -> {});
+            try {
+                screen.init(game, 640, 360);
+                PlanDetailsPanel details = getField(screen, "detailsPanel");
+                assertTrue(details.showingConditions());
+                assertTrue(screen.keyPressed(GLFW.GLFW_KEY_ENTER, 0, 0));
+                long request = screen.activeRequestId();
+                verify(requests, only()).request(eq(true), eq(request), anyMap(), anyMap(), any());
+                assertTrue(screen.acceptResponse(request, ready));
+                assertFalse(details.showingConditions());
             } finally {
                 PlanBackgroundClient.clear();
             }

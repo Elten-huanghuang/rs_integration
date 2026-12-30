@@ -70,11 +70,11 @@ public final class PlanResponseRequestState {
         retryRequired = true;
     }
 
-    Confirmation confirmation(boolean readOnly, boolean inventoryRequiresReplan, boolean executable) {
-        if (cancelled || readOnly) return Confirmation.BLOCKED;
+    Confirmation confirmation(boolean draft, boolean inventoryRequiresReplan, boolean executable) {
+        if (cancelled) return Confirmation.BLOCKED;
         if (refreshScheduled) return Confirmation.RECALCULATE;
         if (pending) return Confirmation.WAIT;
-        if (retryRequired || inventoryRequiresReplan) return Confirmation.RECALCULATE;
+        if (draft || retryRequired || inventoryRequiresReplan) return Confirmation.RECALCULATE;
         return executable ? Confirmation.EXECUTE : Confirmation.BLOCKED;
     }
 

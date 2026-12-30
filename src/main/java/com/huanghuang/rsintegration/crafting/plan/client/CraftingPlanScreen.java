@@ -517,7 +517,8 @@ public final class CraftingPlanScreen extends Screen {
         if (conf == Confirmation.BLOCKED && plan.outcome().incomplete()) return workspaceText("draft_only");
         if (conf == Confirmation.BLOCKED && externalRequest == null) return workspaceText("resolve_issues");
         if (conf == Confirmation.WAIT) return Component.translatable("rsi.plan.confirm_waiting");
-        if (conf == Confirmation.RECALCULATE && responseRequests.refreshRequired()) return Component.translatable("rsi.plan.recalculate");
+        if (conf == Confirmation.RECALCULATE && (plan.outcome().incomplete() || responseRequests.refreshRequired()))
+            return Component.translatable("rsi.plan.recalculate");
         if (partialPreparation) return Component.translatable("rsi.plan.prepare.action");
         if (invAct.labelKey != null) {
             Component label = Component.translatable(invAct.labelKey);
@@ -740,7 +741,6 @@ public final class CraftingPlanScreen extends Screen {
     }
 
     private void onConfirm() {
-        if (plan.outcome().incomplete()) return;
         commitRepeatCountInput();
         Confirmation conf = confirmation(inventoryConfirmationAction());
         if (conf == Confirmation.RECALCULATE) { refreshPlan(); return; }
@@ -1789,7 +1789,9 @@ public final class CraftingPlanScreen extends Screen {
     }
 
     private void toggleShortage() {
-        if (embersDetailsOpen) switchView(true, false);
+        // 原生样板仅返回缺料清单，没有可高亮的原生子树。
+        if (embersDetailsOpen || !materialView && missingChain.isEmpty() && !materialTable.model().missing().isEmpty())
+            switchView(true, false);
         boolean filtering = materialView ? materialTable.isOnlyMissing() : onlyMissingTree;
         if (!filtering && detailsPanel.shortageCount() > 0
                 && (materialView ? materialTable.model().missing().isEmpty() : missingChain.isEmpty())) {

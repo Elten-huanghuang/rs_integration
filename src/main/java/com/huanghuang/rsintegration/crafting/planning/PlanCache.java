@@ -10,6 +10,7 @@ import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
 import com.huanghuang.rsintegration.crafting.graph.PatternGraphBudget;
 import com.huanghuang.rsintegration.feature.pattern.confirmationmodel.PatternExecutionProof;
+import com.huanghuang.rsintegration.feature.pattern.model.NativePatternPreview;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import net.minecraft.resources.ResourceLocation;
 
@@ -497,7 +498,8 @@ public final class PlanCache {
     /** 只读摘要按有界字符串和显示栈大小计费；普通计划仍用既有图节点权重。 */
     private static long readOnlyWeight(PlanResponse plan) {
         long bytes = 512L + displayBytes(plan.targetResult()) * 2L
-                + displayBytes(plan.clickedOutput()) + displayBytes(plan.baseItem());
+                + displayBytes(plan.clickedOutput()) + displayBytes(plan.baseItem())
+                + plan.materials().size() * NativePatternPreview.GAP_WEIGHT;
         for (var diagnostic : plan.diagnostics()) {
             bytes += 128L + 2L * diagnostic.code().name().length();
             for (String arg : diagnostic.arguments()) bytes += 64L + arg.length() * 2L;

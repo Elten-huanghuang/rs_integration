@@ -258,9 +258,10 @@ public record IntegrationDiagnostic(
                 boolean fluid = "fluid".equals(arguments.get(4));
                 return Component.translatable(fluid ? "rsi.plan.native_preview.row_fluid" : "rsi.plan.native_preview.row_item",
                         arguments.get(2), arguments.get(3), fluid ? Component.literal(arguments.get(5)) : itemName(arguments.get(5)),
-                        arguments.get(6).isEmpty() ? "-" : arguments.get(6), arguments.get(7), arguments.get(9),
+                        arguments.get(6).isEmpty() ? "-" : arguments.get(6), arguments.get(7),
                         Component.translatable("missing".equals(arguments.get(8))
-                                ? "rsi.plan.native_preview.missing_marked" : "rsi.plan.native_preview.missing_not_marked"));
+                                ? "rsi.plan.native_preview.missing_marked" : "rsi.plan.native_preview.missing_not_marked"),
+                        arguments.get(9));
             }
             if (arguments.size() == 4 && "native_rows_omitted".equals(arguments.get(1))) {
                 return Component.translatable("rsi.plan.native_preview.rows_omitted", arguments.get(2), arguments.get(3));

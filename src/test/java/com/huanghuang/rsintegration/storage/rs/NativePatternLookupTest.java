@@ -444,6 +444,19 @@ class NativePatternLookupTest extends BootstrapTest {
         assertEquals(3, item.available());
         assertTrue(item.missing());
         assertEquals(11, item.toCraft());
+        assertNotNull(item.gapKey());
+        var tagged = new ItemStack(Items.OAK_LOG);
+        tagged.getOrCreateTag().putString("variant", "oak".repeat(40));
+        var gap = NativePatternPreviewReader.display(new ItemCraftingPreviewElement(tagged, 1, true, 2));
+        assertNotNull(gap);
+        assertTrue(gap.variant().endsWith("…"));
+        assertNotNull(gap.gapKey());
+        assertTrue(gap.gapKey().matches(tagged));
+        tagged.getOrCreateTag().putString("variant", "oak".repeat(2048));
+        var oversized = NativePatternPreviewReader.display(new ItemCraftingPreviewElement(tagged, 1, true, 2));
+        assertNotNull(oversized);
+        assertNull(oversized.gapKey());
+        assertTrue(oversized.missing());
 
         FluidStack water = new FluidStack(Fluids.WATER, 100);
         var fluid = NativePatternPreviewReader.display(new FluidCraftingPreviewElement(water, 50, false, 200));

@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.feature.pattern.model;
 
+import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import com.huanghuang.rsintegration.storage.disk.core.FrozenKey;
 import net.minecraft.resources.ResourceLocation;
 
@@ -13,13 +14,21 @@ import javax.annotation.Nullable;
 public record NativePatternPreview(Status status, List<Row> rows, int omittedRows,
                                    Map<FrozenKey, Long> external, boolean externalVerified,
                                    long calculationNanos, String planFingerprint, @Nullable RouteScope routeScope) {
+    public static final int MAX_GAP_TAG_BYTES = 2048;
+    public static final long GAP_WEIGHT = 256L + MAX_GAP_TAG_BYTES;
+
     public enum Status {
         OK, MISSING, NO_PATTERN, TOO_COMPLEX, RECURSIVE, UNSUPPORTED, STALE, UNSAFE_QUANTITY, FAILED
     }
 
     /** 原生展示元素按原生规则汇总，数量及缺料标记不能充当精确外部材料账。 */
     public record Row(boolean fluid, ResourceLocation resourceId, String variant,
-                      int available, boolean missing, int toCraft) {
+                      int available, boolean missing, int toCraft, @Nullable IngredientKey gapKey) {
+        public Row(boolean fluid, ResourceLocation resourceId, String variant,
+                   int available, boolean missing, int toCraft) {
+            this(fluid, resourceId, variant, available, missing, toCraft, null);
+        }
+
         public Row {
             Objects.requireNonNull(resourceId, "resourceId");
             Objects.requireNonNull(variant, "variant");

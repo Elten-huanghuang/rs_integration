@@ -292,6 +292,7 @@ public final class PatternPreviewRuntime {
         if (preview.routeScope() != null) weight = addWeight(weight, preview.routeScope().estimatedBytes());
         for (var row : preview.rows()) {
             weight = addWeight(weight, 128L + 2L * row.variant().length());
+            if (row.gapKey() != null) weight = addWeight(weight, NativePatternPreview.GAP_WEIGHT);
             if (weight > MAX_BATCH_WEIGHT) return weight;
         }
         for (var key : preview.external().keySet()) {
