@@ -55,6 +55,7 @@ final class PatchouliFlagSync {
         api.setConfigFlag(ResonanceJournalIds.FLAG_UPDATE_CHECK,
                 !RSIntegrationConfig.CLIENT_SPEC.isLoaded()
                         || Boolean.TRUE.equals(RSIntegrationConfig.ENABLE_UPDATE_CHECK.get()));
+        // 自定义底板只影响悬停插画，关闭时仍可阅读 Phoebe 手札并在预览区查看插画。
         api.setConfigFlag(ResonanceJournalIds.FLAG_PHOEBE, PhoebeJourney.loaded());
         api.setConfigFlag(ResonanceJournalIds.FLAG_LOVIN_ACTIVE, hasYuusha && LovinConfig.enabled());
     }

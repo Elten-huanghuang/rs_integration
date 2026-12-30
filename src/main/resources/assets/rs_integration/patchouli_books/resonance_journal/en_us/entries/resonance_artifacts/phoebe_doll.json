@@ -28,7 +28,7 @@
     {
       "type": "rs_integration:section_page",
       "header": "Travel Titles",
-      "text": "Right-click Phoebe in a functional head slot to inspect 12 titles. Choose Auto, Hidden or an unlocked title. Search Travel Notes by name, pinyin, mod or ID.$(br2)Hold Shift to read The Unfinished Page."
+      "text": "Right-click Phoebe in a head slot to view 12 titles. Pick Auto, Hidden or a title. Search Travel Notes by name, pinyin, mod or ID.$(br2)Hold Shift for The Unfinished Page. Turning off custom tooltips keeps the preview art."
     },
     {
       "type": "patchouli:multiblock",

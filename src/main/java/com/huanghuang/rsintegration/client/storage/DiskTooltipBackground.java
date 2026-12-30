@@ -80,6 +80,8 @@ public final class DiskTooltipBackground {
             texture("kk_doll_story"), 0, 0, 0xFFA9C8E7, 0xFFD6AD66, Artwork.FLUID_STORY);
     private static final Theme LOVIN_DOLL = new Theme(
             texture("lovin_doll_story"), 0, 0, 0xFFEAB878, 0xFF427E80, Artwork.LOVIN_STORY);
+    private static final Theme PHOEBE_DOLL = new Theme(
+            texture("phoebe_doll_story"), 0, 0, 0xFFF5D796, 0xFF78B5EA, Artwork.FLUID_STORY);
     private static final Theme GOOSE_DOLL = new Theme(
             texture("goose_doll_story"), 0, 0, 0xFFEAB878, 0xFF3F6B8C, Artwork.GOOSE_STORY);
 
@@ -224,6 +226,7 @@ public final class DiskTooltipBackground {
             case "huang_love_doll" -> HUANG_LOVE_DOLL;
             case "kk_doll" -> KK_DOLL;
             case "lovin_doll" -> LOVIN_DOLL;
+            case "phoebe_doll" -> PHOEBE_DOLL;
             case "goose_doll" -> GOOSE_DOLL;
             case "resonance_storage_disk" -> RESONANCE_DISK;
             case "resonance_network_generator" -> RESONANCE;

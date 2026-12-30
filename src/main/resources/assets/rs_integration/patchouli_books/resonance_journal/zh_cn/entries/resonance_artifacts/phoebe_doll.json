@@ -28,7 +28,7 @@
     {
       "type": "rs_integration:section_page",
       "header": "旅行头衔",
-      "text": "在功能头饰栏右键 Phoebe，查看 12 个头衔与解锁条件，选择自动、隐藏或指定头衔。打开$(item)旅途手记$()可按名称、拼音、模组或 ID 查询记录。$(br2)按住 Shift 阅读《未写完的那一页》。"
+      "text": "右键功能头饰栏中的 Phoebe，查看 12 个头衔并选择自动、隐藏或指定头衔。$(item)旅途手记$()支持名称、拼音、模组和 ID 搜索。$(br2)按住 Shift 阅读《未写完的那一页》。关闭自定义提示框底板后，预览区仍保留插画。"
     },
     {
       "type": "patchouli:multiblock",

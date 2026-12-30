@@ -104,7 +104,7 @@ final class PhoebeBookScreen extends DollGalleryScreen {
         drawControlSurface(g, x, top + 38, 220, 20, Color.SURFACE.value(), Color.BORDER.value(), search.isFocused());
         g.drawString(font, counts, x, top + 63, Color.MUTED.value(), false);
         if (entries.isEmpty()) g.drawString(font, text("empty"), x, top + 87, Color.MUTED.value(), false);
-        LovinTitleArt.stage(g, gx, top + galleryY(), GALLERY_W, galleryH());
+        PhoebeTitleArt.stage(g, gx, top + galleryY(), GALLERY_W, galleryH());
         g.drawString(font, text("rewards"), gx, top + 230, Color.ACCENT.value(), false);
         for (int i = 0; i < rewards.size(); i++) {
             g.drawString(font, UiDraw.ellipsize(font, rewards.get(i).getString(), GALLERY_W),
@@ -112,8 +112,7 @@ final class PhoebeBookScreen extends DollGalleryScreen {
         }
         g.drawString(font, text("counts", state.biomes(), state.structures()), x, top + H - 18, Color.TEXT.value(), false);
         renderWidgets(g, mx, my, partial);
-        LovinTitleArt.doll(g, gx + GALLERY_W / 2, top + galleryY() + galleryH() / 2, galleryH(),
-                yaw, DollDisplayStyle.NORMAL, DollBlockEntityRenderer.PHOEBE_SKIN);
+        PhoebeTitleArt.doll(g, gx, top + galleryY(), GALLERY_W, galleryH(), yaw, DollDisplayStyle.NORMAL);
     }
 
     private final class Row extends Button {

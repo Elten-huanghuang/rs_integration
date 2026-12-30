@@ -69,7 +69,7 @@ final class PhoebeTitleScreen extends DollTitleSelectionScreen {
     @Override protected void drawPanel(GuiGraphics g, int mx, int my, float partial) {
         int x = left + PAD, gx = left + GALLERY_X;
         drawFrameShell(g);
-        LovinTitleArt.banner(g, x, top + 36, W - PAD * 2, 46);
+        PhoebeTitleArt.banner(g, x, top + 36, W - PAD * 2, 46);
         g.drawString(font, common("chat"), x + 9, top + 44, 0xfff2cf8b, false);
         drawChatPreview(g, x, previews[displayed() + 1]);
         g.drawString(font, common("list"), x, top + 92, Color.TEXT.value(), false);
@@ -77,10 +77,9 @@ final class PhoebeTitleScreen extends DollTitleSelectionScreen {
         g.drawString(font, text("counts", state.biomes(), state.structures()), x, top + 107, Color.MUTED.value(), false);
         g.drawString(font, common("styles"), gx, top + 92, Color.TEXT.value(), false);
         right(g, styles[style], left + W - PAD, top + 92, Color.MUTED.value());
-        LovinTitleArt.stage(g, gx, top + GALLERY_Y, GALLERY_W, GALLERY_H);
+        PhoebeTitleArt.stage(g, gx, top + GALLERY_Y, GALLERY_W, GALLERY_H);
         g.drawString(font, common("rotate"), gx, top + 314, Color.MUTED.value(), false);
         renderWidgets(g, mx, my, partial);
-        LovinTitleArt.doll(g, gx + GALLERY_W / 2, top + GALLERY_Y + GALLERY_H / 2,
-                GALLERY_H, yaw, STYLES[style], DollBlockEntityRenderer.PHOEBE_SKIN);
+        PhoebeTitleArt.doll(g, gx, top + GALLERY_Y, GALLERY_W, GALLERY_H, yaw, STYLES[style]);
     }
 }
