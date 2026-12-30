@@ -9,6 +9,7 @@ import com.huanghuang.rsintegration.mods.create.common.CreateModIds;
 import com.huanghuang.rsintegration.mods.create.common.CreateMultiMachineLifecycle;
 import com.huanghuang.rsintegration.mods.create.common.CreateWorkstationLocks;
 import com.huanghuang.rsintegration.network.ProtectionChecker;
+import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.storage.StorageOperationMode;
 import com.huanghuang.rsintegration.storage.StorageOperationResult;
@@ -23,6 +24,7 @@ import com.simibubi.create.content.kinetics.crusher.CrushingWheelControllerBlock
 import com.simibubi.create.content.kinetics.millstone.MillingRecipe;
 import com.simibubi.create.content.processing.recipe.ProcessingInventory;
 import com.simibubi.create.content.processing.recipe.ProcessingOutput;
+import com.simibubi.create.foundation.blockEntity.behaviour.BlockEntityBehaviour;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.NonNullList;
@@ -47,6 +49,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraftforge.common.world.ForgeChunkManager;
 import net.minecraftforge.fml.ModList;
+import net.minecraftforge.items.wrapper.RecipeWrapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -60,6 +63,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Predicate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -120,7 +124,7 @@ class CreateCrushingWheelKineticTest extends BootstrapTest {
         }
 
         @Override
-        public void addBehaviours(List<com.simibubi.create.foundation.blockEntity.behaviour.BlockEntityBehaviour> behaviours) {
+        public void addBehaviours(List<BlockEntityBehaviour> behaviours) {
             // No-op in headless unit tests.
         }
 
@@ -147,7 +151,7 @@ class CreateCrushingWheelKineticTest extends BootstrapTest {
         when(recipe.getFluidResults()).thenReturn(NonNullList.create());
         when(recipe.getProcessingDuration()).thenReturn(duration);
         when(recipe.matches(any(), any())).thenAnswer(inv -> {
-            var wrapper = inv.getArgument(0, net.minecraftforge.items.wrapper.RecipeWrapper.class);
+            var wrapper = inv.getArgument(0, RecipeWrapper.class);
             return wrapper != null && ItemStack.isSameItem(wrapper.getItem(0), input);
         });
         return recipe;
@@ -165,7 +169,7 @@ class CreateCrushingWheelKineticTest extends BootstrapTest {
         when(recipe.getFluidResults()).thenReturn(NonNullList.create());
         when(recipe.getProcessingDuration()).thenReturn(duration);
         when(recipe.matches(any(), any())).thenAnswer(inv -> {
-            var wrapper = inv.getArgument(0, net.minecraftforge.items.wrapper.RecipeWrapper.class);
+            var wrapper = inv.getArgument(0, RecipeWrapper.class);
             return wrapper != null && ItemStack.isSameItem(wrapper.getItem(0), input);
         });
         return recipe;
@@ -476,7 +480,7 @@ class CreateCrushingWheelKineticTest extends BootstrapTest {
 
         assertTrue(handler.canHandle(tuff));
         assertFalse(handler.supportsDeterministicProjection(tuff));
-        assertEquals(com.huanghuang.rsintegration.recipe.ModRecipeHandler.TerminalMode.ACTUAL_OUTPUT,
+        assertEquals(ModRecipeHandler.TerminalMode.ACTUAL_OUTPUT,
                 handler.terminalMode(tuff));
         assertTrue(handler.usesFrozenTerminalPrefix(tuff));
     }
@@ -740,7 +744,7 @@ class CreateCrushingWheelKineticTest extends BootstrapTest {
         doReturn(List.of(blazeCrushing)).when(manager).getRecipes();
         when(level.getEntitiesOfClass(eq(ItemEntity.class), any(AABB.class), any())).thenAnswer(inv -> {
             @SuppressWarnings("unchecked")
-            java.util.function.Predicate<ItemEntity> pred = inv.getArgument(2);
+            Predicate<ItemEntity> pred = inv.getArgument(2);
             List<ItemEntity> matched = new ArrayList<>();
             for (ItemEntity e : worldEntities) {
                 if (pred.test(e)) matched.add(e);

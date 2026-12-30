@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.mods.create.assembly;
 
 import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
+import com.huanghuang.rsintegration.mods.create.common.CreateExclusionRules;
 import com.huanghuang.rsintegration.mods.create.common.CreateMachineHints;
 import com.huanghuang.rsintegration.mods.create.common.CreateModIds;
 import com.huanghuang.rsintegration.recipe.GenericRecipeHandler;
@@ -157,9 +158,9 @@ class CreateAssemblyExclusionAndRegistrationTest extends BootstrapTest {
                 "", CookingBookCategory.MISC,
                 Ingredient.of(Items.RAW_IRON), new ItemStack(Items.IRON_INGOT), 0.7F, 100);
 
-        assertFalse(com.huanghuang.rsintegration.mods.create.common.CreateExclusionRules.isExcludedRecipe(smelting));
-        assertFalse(com.huanghuang.rsintegration.mods.create.common.CreateExclusionRules.isExcludedRecipe(smoking));
-        assertFalse(com.huanghuang.rsintegration.mods.create.common.CreateExclusionRules.isExcludedRecipe(blasting));
+        assertFalse(CreateExclusionRules.isExcludedRecipe(smelting));
+        assertFalse(CreateExclusionRules.isExcludedRecipe(smoking));
+        assertFalse(CreateExclusionRules.isExcludedRecipe(blasting));
 
         // Crafting the Create Encased Fan block itself MUST remain completely unobstructed!
         ShapedRecipe encasedFanCrafting = new ShapedRecipe(
@@ -172,7 +173,7 @@ class CreateAssemblyExclusionAndRegistrationTest extends BootstrapTest {
                         Ingredient.of(Items.OAK_PLANKS),
                         Ingredient.of(Items.IRON_INGOT)),
                 new ItemStack(Items.PISTON));
-        assertFalse(com.huanghuang.rsintegration.mods.create.common.CreateExclusionRules.isExcludedRecipe(encasedFanCrafting));
+        assertFalse(CreateExclusionRules.isExcludedRecipe(encasedFanCrafting));
         assertEquals(GenericRecipeHandler.class, ModRecipeHandlers.claimFor(encasedFanCrafting).winner().getClass());
     }
 }

@@ -236,6 +236,10 @@ class ResonanceJournalResourceTest {
                 String catId = entry.get("category").getAsString();
                 assertTrue(validCategoryIds.contains(catId), "条目引用了不存在的分类 " + catId + " (" + context + ")");
 
+                if ("world_compendium/create.json".equals(rel)) {
+                    assertEquals(ResonanceJournalIds.FLAG_CREATE, entry.get("flag").getAsString(), context);
+                    assertEquals("rs_integration:world_tech", catId, context);
+                }
                 if (rel.startsWith("secrets/")) {
                     assertTrue(entry.has("secret") && entry.get("secret").getAsBoolean(),
                             "彩蛋条目必须标记 secret=true: " + context);
@@ -365,6 +369,7 @@ class ResonanceJournalResourceTest {
                 ResonanceJournalIds.FLAG_UNIFIED_DISK,
                 ResonanceJournalIds.FLAG_NATIVE_PATTERN,
                 ResonanceJournalIds.FLAG_GOETY_CAULDRON,
+                ResonanceJournalIds.FLAG_CREATE,
                 ResonanceJournalIds.FLAG_BINDING,
                 ResonanceJournalIds.FLAG_AUTO_EAT,
                 ResonanceJournalIds.FLAG_CONTAINER_TRANSFER,

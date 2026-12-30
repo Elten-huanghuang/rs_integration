@@ -34,8 +34,10 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -48,6 +50,7 @@ import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * Create 6.0.8 序列装配（{@link SequencedAssemblyRecipe}）完整真实多机物理流水线执行器。
@@ -67,7 +70,7 @@ public final class SequencedAssemblyBatchDelegate extends CreateAbstractBatchDel
 
     /** 可选覆盖的配方解析流体凭据物品（供无注册表单元测试注入）。 */
     @Nullable
-    private final net.minecraft.world.item.Item testFluidTokenOverride;
+    private final Item testFluidTokenOverride;
     /** 同包可选覆盖的领地权限策略（供单元测试验证权限拒绝与权限变更复核）。 */
     @Nullable
     private final CreateMultiMachineLifecycle.InteractionPolicy permissionOverride;
@@ -134,7 +137,7 @@ public final class SequencedAssemblyBatchDelegate extends CreateAbstractBatchDel
     /** 同包单元测试构造器：支持注入自定义权限校验策略或流体凭据物品。 */
     SequencedAssemblyBatchDelegate(
             @Nullable CreateMultiMachineLifecycle.InteractionPolicy permissionOverride,
-            @Nullable net.minecraft.world.item.Item testFluidTokenOverride) {
+            @Nullable Item testFluidTokenOverride) {
         this.permissionOverride = permissionOverride;
         this.testFluidTokenOverride = testFluidTokenOverride;
     }
@@ -830,8 +833,8 @@ public final class SequencedAssemblyBatchDelegate extends CreateAbstractBatchDel
     void seedMidwayStateForTest(
             ServerLevel testLevel,
             BlockPos testPos,
-            net.minecraft.server.MinecraftServer testServer,
-            java.util.UUID testOwnerId,
+            MinecraftServer testServer,
+            UUID testOwnerId,
             SequencedAssemblyRecipe testRecipe,
             AnalyzedAssembly testAnalyzed,
             int stepIndex,

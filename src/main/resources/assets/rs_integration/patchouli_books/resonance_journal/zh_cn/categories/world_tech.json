@@ -1,6 +1,6 @@
 {
   "name": "工坊与辅助",
-  "description": "余烬、天华、Tetra、拔刀剑、TaCZ、熔炉扩展、建筑手杖、饰品与自动备份等工坊及辅助联动模组。",
+  "description": "机械动力、余烬、天华、Tetra、拔刀剑、TaCZ、熔炉扩展、建筑手杖、饰品与自动备份等工坊及辅助联动模组。",
   "icon": "minecraft:anvil",
   "sortnum": 1,
   "parent": "rs_integration:world_compendium"

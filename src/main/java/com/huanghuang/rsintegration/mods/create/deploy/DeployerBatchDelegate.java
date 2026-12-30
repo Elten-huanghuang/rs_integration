@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.create.deploy;
 
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate;
@@ -73,7 +74,7 @@ public final class DeployerBatchDelegate extends CreateAbstractBatchDelegate {
     private int lastObservedTimer = -1;
     private boolean progressedSinceLastTick;
     private boolean redstoneWaiting;
-    private boolean basePlacedOnDepot;
+    private ItemStack placedBase = ItemStack.EMPTY;
     @Nullable
     private String startFailureDetail;
     @Nullable
@@ -413,7 +414,7 @@ public final class DeployerBatchDelegate extends CreateAbstractBatchDelegate {
         // Place base item directly centered on the Depot (beltPosition = 0.5f) so real Deployer cycle starts next tick.
         depotBehaviour.setCenteredHeldItem(new TransportedItemStack(baseStack));
         depot.notifyUpdate();
-        basePlacedOnDepot = true;
+        placedBase = materials.get(0).copyWithCount(1);
         placed(0);
 
         awaitingWaitingToFeed = false;
@@ -428,34 +429,16 @@ public final class DeployerBatchDelegate extends CreateAbstractBatchDelegate {
         return true;
     }
 
-    /**
-     * Checks Create 6.0.8's native {@link DeployerBlockEntity#getRecipe(ItemStack)} with the
-     * target held item currently installed in the Deployer's hand.
-     *
-     * <p>Matches when the resolved recipe ID equals {@code recipe.getId()} or corresponds to the
-     * same underlying recipe across Create's {@code _using_deployer} suffix. In pure-JUnit mocks
-     * where {@code getRecipe(ItemStack)} returns {@code null} (unstubbed default) and the deployer
-     * has no world recipe manager backing it, falls back safely only when no conflicting recipe
-     * was returned; when {@code getRecipe} returns a different recipe (e.g. SequencedAssemblyRecipe,
-     * SandPaperPolishingRecipe, or another DeployerApplicationRecipe), returns {@code false}.</p>
-     */
+    /** 原生选方失败时撤回刚换入的手持物，避免将基底交给其他配方。 */
     private boolean verifyNativeDeployerSelection(ItemStack baseStack) {
         if (deployer == null || recipe == null) return false;
-        Recipe<?> nativeMatch;
         try {
-            nativeMatch = deployer.getRecipe(baseStack.copy());
-        } catch (RuntimeException | LinkageError ignored) {
-            // Headless unit test without Forge AllRecipeTypes / MinecraftForge.EVENT_BUS initialized.
-            return true;
+            Recipe<?> nativeMatch = deployer.getRecipe(baseStack.copy());
+            return nativeMatch != null && matchesTargetRecipeId(nativeMatch.getId(), recipe.getId());
+        } catch (RuntimeException | LinkageError failure) {
+            RsiCore.LOGGER.warn("[RSI-Create] 无法校验机械手 {} 的配方 {}", pos, recipe.getId(), failure);
+            return false;
         }
-        if (nativeMatch == null) {
-            // In real Create runtime, DeployerBlockEntity#getRecipe returns null if the recipe does
-            // not actually match on this Deployer (e.g. _manual_only, custom DeployerRecipeSearchEvent
-            // cancel, or mismatched inputs). In Mockito mocks, unstubbed getRecipe returns null, so
-            // check if this is a real DeployerBlockEntity instance before rejecting null.
-            return isMockedDeployer(deployer);
-        }
-        return matchesTargetRecipeId(nativeMatch.getId(), recipe.getId());
     }
 
     static boolean matchesTargetRecipeId(@Nullable ResourceLocation actualId, @Nullable ResourceLocation targetId) {
@@ -465,10 +448,6 @@ public final class DeployerBatchDelegate extends CreateAbstractBatchDelegate {
         if (strippedActual != null && strippedActual.equals(targetId)) return true;
         ResourceLocation strippedTarget = CreateDeployRecipeLookup.stripUsingDeployerSuffix(targetId);
         return strippedTarget != null && strippedTarget.equals(actualId);
-    }
-
-    private static boolean isMockedDeployer(DeployerBlockEntity be) {
-        return be.getClass() != DeployerBlockEntity.class;
     }
 
     // -------------------------------------------------------------------------
@@ -585,7 +564,7 @@ public final class DeployerBatchDelegate extends CreateAbstractBatchDelegate {
         if (!started || awaitingWaitingToFeed || consumed || sawRetractingSettlement || depotBehaviour == null) {
             return false;
         }
-        return basePlacedOnDepot && depotBehaviour.isEmpty();
+        return !placedBase.isEmpty() && depotBehaviour.isEmpty();
     }
 
     @Nullable
@@ -608,6 +587,7 @@ public final class DeployerBatchDelegate extends CreateAbstractBatchDelegate {
     protected List<ItemStack> collectPhysicalOutputs(ServerPlayer player) {
         List<ItemStack> collected = new ArrayList<>();
         collectDepotAllSlots(collected);
+        placedBase = ItemStack.EMPTY;
         DeployerHeldItemSession.drainOverflowAndFakePlayerExtras(deployer, collected);
         heldSession.harvestCompletedMainHand(
                 CreateDeployerSupport.itemHandler(deployer),
@@ -696,36 +676,51 @@ public final class DeployerBatchDelegate extends CreateAbstractBatchDelegate {
     @Override
     protected List<ItemStack> recoverPhysicalInputs() {
         List<ItemStack> recovered = new ArrayList<>();
-        if (basePlacedOnDepot) {
-            collectDepotAllSlots(recovered);
-            basePlacedOnDepot = false;
+        if (!placedBase.isEmpty() && CreateDeployerSupport.sameStack(placedBase, depotBehaviour.getHeldItemStack())) {
+            recovered.add(depotBehaviour.getHeldItemStack().copy());
+            depotBehaviour.removeHeldItem();
+            depot.notifyUpdate();
         }
-        DeployerHeldItemSession.drainOverflowAndFakePlayerExtras(deployer, recovered);
         heldSession.collectPhysicalHeldForRecovery(CreateDeployerSupport.itemHandler(deployer), recovered);
         return recovered;
     }
 
     @Override
     protected void clearMachineState(BlockEntity be, @Nullable ServerPlayer player) {
-        ServerLevel dropLevel = level;
-        BlockPos dropPos = pos;
-        var savedServer = machineServer;
-        var savedOwner = ownerPlayerId;
-        var savedEndpoint = storageEndpoint();
-        if (consumed && structureValid()) {
+        boolean valid = structureValid();
+        if (valid && !placedBase.isEmpty() && (consumed || hasAppliedAtCancellation())) {
+            consumed = true;
             List<ItemStack> finished = new ArrayList<>();
             collectDepotAllSlots(finished);
             DeployerHeldItemSession.drainOverflowAndFakePlayerExtras(deployer, finished);
             heldSession.collectPhysicalHeldForRecovery(CreateDeployerSupport.itemHandler(deployer), finished);
-            // Offline-safe physical recovery (handles player == null without silently dropping items).
-            returnPhysicalItemsSafely(player, finished, dropPos);
+            returnPhysicalItemsSafely(player, finished, pos);
         }
-        // Snapshot any remaining replaced held item before super.clearMachineState calls resetState().
-        // If !consumed && structureValid(), recoverPhysicalInputs() already restored it into the hand.
-        if (heldSession.hasReplacedHeldItem() && (consumed || !structureValid())) {
-            heldSession.returnReplacedHeldItemFallback(player, savedServer, savedOwner, savedEndpoint, dropLevel, dropPos);
+        if (heldSession.hasReplacedHeldItem() && (consumed || !valid)) {
+            heldSession.returnReplacedHeldItemFallback(player, machineServer, ownerPlayerId, storageEndpoint(), level, pos);
         }
         super.clearMachineState(be, player);
+    }
+
+    private boolean hasAppliedAtCancellation() {
+        // 同一 tick 内置物台可能在机械手快照之后完成转换，不能只看上一轮 observe 的计时器。
+        var state = currentDeployerState(deployer, true);
+        if (state.isRetracting() && state.timer() < CreateDeployerSupport.PHASE_TICKS) return true;
+        if (!state.isRetracting() && !state.isWaiting()) return false;
+        ItemStack held = depotBehaviour.getHeldItemStack();
+        if (CreateDeployerSupport.sameStack(placedBase, held)) return false;
+        var ports = outputContract().ports();
+        if (ports.stream().anyMatch(port -> ItemStack.isSameItemSameTags(port.prototype(), held))) return true;
+        // 多产物可能全部在置物台的处理输出槽中。
+        IItemHandler handler = depot.getCapability(ForgeCapabilities.ITEM_HANDLER, null).orElse(null);
+        if (handler == null) return false;
+        for (int slot = 1; slot < handler.getSlots(); slot++) {
+            ItemStack stack = handler.getStackInSlot(slot);
+            if (!stack.isEmpty() && ports.stream().anyMatch(port -> ItemStack.isSameItemSameTags(port.prototype(), stack))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override
@@ -785,7 +780,7 @@ public final class DeployerBatchDelegate extends CreateAbstractBatchDelegate {
         lastObservedTimer = -1;
         progressedSinceLastTick = false;
         redstoneWaiting = false;
-        basePlacedOnDepot = false;
+        placedBase = ItemStack.EMPTY;
         startFailureDetail = null;
         preemptionErrorMessage = null;
         invalidateCachedState();

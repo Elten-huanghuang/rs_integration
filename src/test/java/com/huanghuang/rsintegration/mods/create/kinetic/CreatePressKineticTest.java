@@ -46,6 +46,7 @@ import net.minecraftforge.common.capabilities.ForgeCapabilities;
 import net.minecraftforge.common.util.LazyOptional;
 import net.minecraftforge.fml.ModList;
 import net.minecraftforge.items.ItemStackHandler;
+import net.minecraftforge.items.wrapper.RecipeWrapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -109,7 +110,7 @@ class CreatePressKineticTest extends BootstrapTest {
         when(recipe.getRollableResults()).thenReturn(outputs);
         when(recipe.getFluidResults()).thenReturn(NonNullList.create());
         when(recipe.matches(any(), any())).thenAnswer(inv -> {
-            var wrapper = inv.getArgument(0, net.minecraftforge.items.wrapper.RecipeWrapper.class);
+            var wrapper = inv.getArgument(0, RecipeWrapper.class);
             return wrapper != null && ItemStack.isSameItem(wrapper.getItem(0), input);
         });
         return recipe;

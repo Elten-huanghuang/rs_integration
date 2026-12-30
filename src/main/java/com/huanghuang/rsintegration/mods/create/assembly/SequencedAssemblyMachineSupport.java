@@ -22,6 +22,8 @@ import com.simibubi.create.content.kinetics.deployer.DeployerApplicationRecipe;
 import com.simibubi.create.content.kinetics.deployer.DeployerBlockEntity;
 import com.simibubi.create.content.kinetics.deployer.DeployerItemHandler;
 import com.simibubi.create.content.kinetics.press.MechanicalPressBlockEntity;
+import com.simibubi.create.content.kinetics.press.PressingRecipe;
+import com.simibubi.create.content.kinetics.saw.CuttingRecipe;
 import com.simibubi.create.content.kinetics.saw.SawBlock;
 import com.simibubi.create.content.kinetics.saw.SawBlockEntity;
 import com.simibubi.create.content.logistics.depot.DepotBehaviour;
@@ -637,8 +639,8 @@ public final class SequencedAssemblyMachineSupport {
             if (firstSub == null) continue;
 
             boolean matchesKind = switch (stepZeroKind) {
-                case PRESSING -> firstSub instanceof com.simibubi.create.content.kinetics.press.PressingRecipe;
-                case CUTTING -> firstSub instanceof com.simibubi.create.content.kinetics.saw.CuttingRecipe;
+                case PRESSING -> firstSub instanceof PressingRecipe;
+                case CUTTING -> firstSub instanceof CuttingRecipe;
                 case DEPLOYING -> firstSub instanceof DeployerApplicationRecipe dar
                         && stepZeroHeld != null && !stepZeroHeld.isEmpty()
                         && dar.getRequiredHeldItem().test(stepZeroHeld);

@@ -3232,6 +3232,7 @@
   "patchouli.rs_integration.template.live_status.title": "运行状态",
   "patchouli.rs_integration.template.live_status.features": "机器绑定：$(item)%s$() · 容器转移：$(item)%s$() · 自动进食：$(item)%s$()",
   "patchouli.rs_integration.template.live_status.free_water": "免费补水机器列表：当前共 $(item)%s$() 项",
+  "patchouli.rs_integration.template.live_status.create": "机械动力：$(item)%s$()",
   "patchouli.rs_integration.template.live_status.goety": "女巫坩埚一键炼制：$(item)%s$() · 虚拟灵魂烛台：$(item)%s$()",
   "patchouli.rs_integration.template.live_status.rs_storage": "高速磁盘操纵器：$(item)%s$() · 归墟盘上限 $(item)%s$() 物品 / $(item)%s$() 流体",
   "patchouli.rs_integration.template.live_status.hint": "在 JEI 配置编辑器修改并保存后，此处数值会自动刷新。",

@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.create.assembly;
 
+import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate.PreparationResult;
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate.PreparationState;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
@@ -22,11 +23,14 @@ import com.huanghuang.rsintegration.storage.StorageOperationMode;
 import com.huanghuang.rsintegration.storage.StorageOperationResult;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.huanghuang.rsintegration.util.ForcedChunkTicketManager;
+import com.simibubi.create.content.kinetics.base.HorizontalKineticBlock;
 import com.simibubi.create.content.kinetics.belt.BeltBlockEntity;
+import com.simibubi.create.content.kinetics.crafter.MechanicalCrafterBlock;
 import com.simibubi.create.content.kinetics.crafter.MechanicalCrafterBlockEntity;
 import com.simibubi.create.content.kinetics.crafter.MechanicalCraftingRecipe;
 import com.simibubi.create.content.logistics.depot.DepotBehaviour;
 import com.simibubi.create.content.logistics.depot.DepotBlockEntity;
+import net.createmod.catnip.math.Pointing;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.NonNullList;
@@ -35,6 +39,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.Level;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.players.PlayerList;
 import net.minecraft.world.Containers;
@@ -49,12 +54,16 @@ import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.item.crafting.ShapedRecipe;
 import net.minecraft.world.item.crafting.ShapelessRecipe;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
 import net.minecraftforge.common.util.LazyOptional;
 import net.minecraftforge.items.ItemStackHandler;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 
 import java.util.ArrayList;
@@ -174,16 +183,16 @@ class MechanicalCrafterAssemblyTest extends BootstrapTest {
             // for all 4 Pointing values (UP/DOWN/RIGHT=front.getCounterClockWise()/LEFT=front.getClockWise())
             // AND agrees with pointingFromFacing(clickedFace, front) where clickedFace = targetDir.getOpposite()!
             for (Direction targetDir : new Direction[]{Direction.UP, Direction.DOWN, front.getCounterClockWise(), front.getClockWise()}) {
-                net.createmod.catnip.math.Pointing pointing = pointingForTargetDirection(front, targetDir);
+                Pointing pointing = pointingForTargetDirection(front, targetDir);
                 assertEquals(pointing,
-                        com.simibubi.create.content.kinetics.crafter.MechanicalCrafterBlock
+                        MechanicalCrafterBlock
                                 .pointingFromFacing(targetDir.getOpposite(), front),
                         "pointingFromFacing(clickedFace, front) mismatch for front=" + front + " targetDir=" + targetDir);
-                net.minecraft.world.level.block.state.BlockState probeState = mock(net.minecraft.world.level.block.state.BlockState.class);
-                when(probeState.hasProperty(com.simibubi.create.content.kinetics.base.HorizontalKineticBlock.HORIZONTAL_FACING)).thenReturn(true);
-                when(probeState.getValue(com.simibubi.create.content.kinetics.base.HorizontalKineticBlock.HORIZONTAL_FACING)).thenReturn(front);
-                when(probeState.hasProperty(com.simibubi.create.content.kinetics.crafter.MechanicalCrafterBlock.POINTING)).thenReturn(true);
-                when(probeState.getValue(com.simibubi.create.content.kinetics.crafter.MechanicalCrafterBlock.POINTING)).thenReturn(pointing);
+                BlockState probeState = mock(BlockState.class);
+                when(probeState.hasProperty(HorizontalKineticBlock.HORIZONTAL_FACING)).thenReturn(true);
+                when(probeState.getValue(HorizontalKineticBlock.HORIZONTAL_FACING)).thenReturn(front);
+                when(probeState.hasProperty(MechanicalCrafterBlock.POINTING)).thenReturn(true);
+                when(probeState.getValue(MechanicalCrafterBlock.POINTING)).thenReturn(pointing);
                 assertEquals(targetDir, MechanicalCrafterTopology.targetDirectionOf(probeState),
                         "targetDirectionOf mismatch for front=" + front + " pointing=" + pointing);
             }
@@ -394,80 +403,14 @@ class MechanicalCrafterAssemblyTest extends BootstrapTest {
 
     @Test
     void delegateInsertsPerCellDirectlyTriggersRedstoneAndDrainsPrimaryPlusRemaindersDuringInserting() {
-        // 2x1 array (left -> right) running a 1x1 recipe with 1 uncovered empty slot + bucket remainder!
-        NonNullList<Ingredient> grid = NonNullList.of(Ingredient.EMPTY, Ingredient.of(Items.MILK_BUCKET));
-        MechanicalCraftingRecipe bucketRecipe = testMechanicalRecipe(
-                new ResourceLocation("create", "mechanical_crafting/milk_test"),
-                1, 1, grid, new ItemStack(Items.CAKE, 1), true);
-
-        ServerLevel level = mock(ServerLevel.class);
-        when(level.dimension()).thenReturn(net.minecraft.world.level.Level.OVERWORLD);
-
-        BlockPos leftPos = new BlockPos(0, 64, 0);
-        BlockPos termPos = new BlockPos(1, 64, 0);
-        BlockPos depotPos = new BlockPos(2, 64, 0);
-        when(level.isLoaded(any(BlockPos.class))).thenReturn(true);
-        when(level.hasChunkAt(any(BlockPos.class))).thenReturn(true);
-
-        AtomicReference<String> leftPhase = new AtomicReference<>(MechanicalCrafterTopology.PHASE_IDLE);
-        AtomicReference<String> termPhase = new AtomicReference<>(MechanicalCrafterTopology.PHASE_IDLE);
-        AtomicInteger termCountdown = new AtomicInteger(0);
-        AtomicBoolean redstonePulsed = new AtomicBoolean(false);
-
-        MechanicalCrafterBlockEntity leftBe = mockCrafter(leftPos, Direction.SOUTH, Direction.EAST, leftPhase, new AtomicInteger(0));
-        MechanicalCrafterBlockEntity termBe = mockCrafter(termPos, Direction.SOUTH, Direction.EAST, termPhase, termCountdown);
-
-        // When terminal.checkCompletedRecipe(true) is called, transition into CRAFTING (2000 countdown).
-        doAnswer(inv -> {
-            if (Boolean.TRUE.equals(inv.getArgument(0))) {
-                redstonePulsed.set(true);
-                leftPhase.set(MechanicalCrafterTopology.PHASE_WAITING);
-                termPhase.set(MechanicalCrafterTopology.PHASE_CRAFTING);
-                termCountdown.set(2000);
-            }
-            return null;
-        }).when(termBe).checkCompletedRecipe(true);
-
-        // Output Depot at (2, 64, 0) backed by a 1-slot ItemStackHandler
-        DepotBlockEntity depotBe = mock(DepotBlockEntity.class);
-        DepotBehaviour depotBehaviour = mock(DepotBehaviour.class);
-        ItemStackHandler depotInv = new ItemStackHandler(1);
-        when(depotBe.getBlockPos()).thenReturn(depotPos);
-        when(depotBe.isRemoved()).thenReturn(false);
-        when(depotBe.getBehaviour(DepotBehaviour.TYPE)).thenReturn(depotBehaviour);
-        when(depotBehaviour.isEmpty()).thenAnswer(inv -> depotInv.getStackInSlot(0).isEmpty());
-        when(depotBehaviour.getHeldItemStack()).thenAnswer(inv -> depotInv.getStackInSlot(0));
-        when(depotBe.getCapability(eq(ForgeCapabilities.ITEM_HANDLER), any()))
-                .thenAnswer(inv -> LazyOptional.of(() -> depotInv));
-
-        when(level.getBlockEntity(leftPos)).thenReturn(leftBe);
-        when(level.getBlockEntity(termPos)).thenReturn(termBe);
-        when(level.getBlockEntity(depotPos)).thenReturn(depotBe);
-
-        // Configure delegate via package-private test hooks
-        MechanicalCrafterBatchDelegate delegate = new MechanicalCrafterBatchDelegate();
-        delegate.initForTest(level, termPos, bucketRecipe,
-                MechanicalCrafterRecipeHandler.extractNonEmptyIngredients(bucketRecipe));
-
-        assertTrue(delegate.bindMachine(level, leftBe));
-        assertTrue(delegate.structureValid());
-        assertTrue(delegate.inputsIdle());
-        assertTrue(delegate.isPowered());
-        assertEquals(IBatchDelegateReady(), delegate.validateMachinePreconditions(null).state());
-
-        // Lock positions MUST include BOTH crafters AND the output Depot!
-        List<BlockPos> locks = delegate.auxiliaryLockPositions(level, termPos);
-        assertTrue(locks.containsAll(List.of(leftPos, termPos, depotPos)));
-
-        // Place inputs -> must call getInventory().insertItem directly and NEVER getCapability(ITEM_HANDLER)!
-        delegate.addRemainingForTest(new ItemStack(Items.MILK_BUCKET));
-        assertTrue(delegate.placeInputs(List.of(new ItemStack(Items.MILK_BUCKET))));
-        delegate.markStartedForTest();
-
-        assertTrue(redstonePulsed.get(), "Uncovered empty cell must trigger terminal.checkCompletedRecipe(true)");
-        verify(leftBe, never()).getCapability(eq(ForgeCapabilities.ITEM_HANDLER), any());
-        verify(termBe, never()).getCapability(eq(ForgeCapabilities.ITEM_HANDLER), any());
-        verify(leftBe.getInventory()).insertItem(eq(0), any(ItemStack.class), eq(false));
+        CakeCraft fixture = startCakeCraft();
+        MechanicalCrafterBatchDelegate delegate = fixture.delegate();
+        ServerLevel level = fixture.level();
+        MechanicalCrafterBlockEntity termBe = fixture.terminal();
+        AtomicReference<String> termPhase = fixture.phase();
+        AtomicReference<String> leftPhase = fixture.leftPhase();
+        AtomicInteger termCountdown = fixture.countdown();
+        ItemStackHandler depotInv = fixture.depot();
 
         // During CRAFTING (countdown 1000/2000), isProcessingFinished refreshes snapshot once and
         // sampleCycleProgress reuses it cleanly -> 2000/3000
@@ -499,7 +442,7 @@ class MechanicalCrafterAssemblyTest extends BootstrapTest {
     @Test
     void idleRollbackRecoversItemsViaSetStackInSlotBecauseInventoryForbidsExtraction() {
         ServerLevel level = mock(ServerLevel.class);
-        when(level.dimension()).thenReturn(net.minecraft.world.level.Level.OVERWORLD);
+        when(level.dimension()).thenReturn(Level.OVERWORLD);
         BlockPos pos = new BlockPos(0, 64, 0);
         BlockPos outPos = new BlockPos(0, 63, 0);
         when(level.isLoaded(any(BlockPos.class))).thenReturn(true);
@@ -536,7 +479,7 @@ class MechanicalCrafterAssemblyTest extends BootstrapTest {
     @Test
     void terminalPointingIntoBeltFailsClosedEvenWhenBeltExposesItemHandlerCapability() {
         ServerLevel level = mock(ServerLevel.class);
-        when(level.dimension()).thenReturn(net.minecraft.world.level.Level.OVERWORLD);
+        when(level.dimension()).thenReturn(Level.OVERWORLD);
         BlockPos pos = new BlockPos(0, 64, 0);
         BlockPos beltPos = new BlockPos(1, 64, 0);
         when(level.isLoaded(any(BlockPos.class))).thenReturn(true);
@@ -580,7 +523,7 @@ class MechanicalCrafterAssemblyTest extends BootstrapTest {
                 1, 1, grid, new ItemStack(Items.CAKE, 1), true);
 
         ServerLevel level = mock(ServerLevel.class);
-        when(level.dimension()).thenReturn(net.minecraft.world.level.Level.OVERWORLD);
+        when(level.dimension()).thenReturn(Level.OVERWORLD);
         when(level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
         when(level.isLoaded(any(BlockPos.class))).thenReturn(true);
         when(level.hasChunkAt(any(BlockPos.class))).thenReturn(true);
@@ -666,7 +609,7 @@ class MechanicalCrafterAssemblyTest extends BootstrapTest {
     @Test
     void openAirRejectsRemainderRecipesUsesNarrowExactCaptureAndReturnsBufferedItemsOnClose() {
         ServerLevel level = mock(ServerLevel.class);
-        when(level.dimension()).thenReturn(net.minecraft.world.level.Level.OVERWORLD);
+        when(level.dimension()).thenReturn(Level.OVERWORLD);
         when(level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
         when(level.isLoaded(any(BlockPos.class))).thenReturn(true);
         when(level.hasChunkAt(any(BlockPos.class))).thenReturn(true);
@@ -711,7 +654,7 @@ class MechanicalCrafterAssemblyTest extends BootstrapTest {
                         ? List.of(new ItemStack(Items.GOLD_INGOT, 1))
                         : List.of();
         AtomicReference<ItemStack> armedExpected = new AtomicReference<>(ItemStack.EMPTY);
-        AtomicReference<net.minecraft.world.phys.AABB> armedBox = new AtomicReference<>();
+        AtomicReference<AABB> armedBox = new AtomicReference<>();
 
         MechanicalCrafterBatchDelegate exactDelegate = new MechanicalCrafterBatchDelegate(
                 null,
@@ -765,7 +708,7 @@ class MechanicalCrafterAssemblyTest extends BootstrapTest {
     @Test
     void crafterArrayChecksProtectionOnEveryCellAndOutputAndRetainsMultiChunkTickets() {
         ServerLevel level = mock(ServerLevel.class);
-        when(level.dimension()).thenReturn(net.minecraft.world.level.Level.OVERWORLD);
+        when(level.dimension()).thenReturn(Level.OVERWORLD);
         when(level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
         when(level.isLoaded(any(BlockPos.class))).thenReturn(true);
         when(level.hasChunkAt(any(BlockPos.class))).thenReturn(true);
@@ -804,7 +747,7 @@ class MechanicalCrafterAssemblyTest extends BootstrapTest {
         when(player.hasDisconnected()).thenReturn(false);
         when(player.getServer()).thenReturn(server);
         when(player.serverLevel()).thenReturn(level);
-        when(server.getLevel(net.minecraft.world.level.Level.OVERWORLD)).thenReturn(level);
+        when(server.getLevel(Level.OVERWORLD)).thenReturn(level);
 
         // 模拟出口箱位于他人领地（禁止访问 chestPos），其他格子允许
         AtomicBoolean allowChest = new AtomicBoolean(false);
@@ -843,8 +786,8 @@ class MechanicalCrafterAssemblyTest extends BootstrapTest {
     // Helpers
     // -------------------------------------------------------------------------
 
-    private static com.huanghuang.rsintegration.crafting.batch.IBatchDelegate.PreparationState IBatchDelegateReady() {
-        return com.huanghuang.rsintegration.crafting.batch.IBatchDelegate.PreparationState.READY;
+    private static IBatchDelegate.PreparationState IBatchDelegateReady() {
+        return IBatchDelegate.PreparationState.READY;
     }
 
     private static MechanicalCrafterBlockEntity mockCrafter(
@@ -866,14 +809,14 @@ class MechanicalCrafterAssemblyTest extends BootstrapTest {
         when(be.craftingItemPresent()).thenAnswer(i -> !slot.get().isEmpty());
         when(be.craftingItemOrCoverPresent()).thenAnswer(i -> !slot.get().isEmpty());
 
-        net.minecraft.world.level.block.state.BlockState state = mock(net.minecraft.world.level.block.state.BlockState.class);
-        when(state.hasProperty(com.simibubi.create.content.kinetics.base.HorizontalKineticBlock.HORIZONTAL_FACING))
+        BlockState state = mock(BlockState.class);
+        when(state.hasProperty(HorizontalKineticBlock.HORIZONTAL_FACING))
                 .thenReturn(true);
-        when(state.getValue(com.simibubi.create.content.kinetics.base.HorizontalKineticBlock.HORIZONTAL_FACING))
+        when(state.getValue(HorizontalKineticBlock.HORIZONTAL_FACING))
                 .thenReturn(front);
-        when(state.hasProperty(com.simibubi.create.content.kinetics.crafter.MechanicalCrafterBlock.POINTING))
+        when(state.hasProperty(MechanicalCrafterBlock.POINTING))
                 .thenReturn(true);
-        when(state.getValue(com.simibubi.create.content.kinetics.crafter.MechanicalCrafterBlock.POINTING))
+        when(state.getValue(MechanicalCrafterBlock.POINTING))
                 .thenReturn(pointingForTargetDirection(front, targetDir));
         assertEquals(targetDir, MechanicalCrafterTopology.targetDirectionOf(state));
         when(be.getBlockState()).thenReturn(state);
@@ -904,11 +847,11 @@ class MechanicalCrafterAssemblyTest extends BootstrapTest {
      * Exact inverse of Create's {@code MechanicalCrafterBlock.getTargetDirection(state)}
      * (and verified against {@code pointingFromFacing(clickedFace, front)} for all 4 facings).
      */
-    private static net.createmod.catnip.math.Pointing pointingForTargetDirection(Direction front, Direction targetDir) {
-        if (targetDir == Direction.UP) return net.createmod.catnip.math.Pointing.UP;
-        if (targetDir == Direction.DOWN) return net.createmod.catnip.math.Pointing.DOWN;
-        if (targetDir == front.getCounterClockWise()) return net.createmod.catnip.math.Pointing.RIGHT;
-        if (targetDir == front.getClockWise()) return net.createmod.catnip.math.Pointing.LEFT;
+    private static Pointing pointingForTargetDirection(Direction front, Direction targetDir) {
+        if (targetDir == Direction.UP) return Pointing.UP;
+        if (targetDir == Direction.DOWN) return Pointing.DOWN;
+        if (targetDir == front.getCounterClockWise()) return Pointing.RIGHT;
+        if (targetDir == front.getClockWise()) return Pointing.LEFT;
         throw new IllegalArgumentException("targetDir " + targetDir + " is not planar for front " + front);
     }
 
@@ -987,5 +930,132 @@ class MechanicalCrafterAssemblyTest extends BootstrapTest {
                 grid,
                 new ItemStack(Items.GRINDSTONE, 2),
                 acceptMirrored);
+    }
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void returnsBufferedOutputsExactlyOnceWhenCrafterDisappearsOrUnloads(boolean unloaded) {
+        var fixture = startCakeCraft();
+        fixture.phase().set(MechanicalCrafterTopology.PHASE_INSERTING);
+        fixture.depot().setStackInSlot(0, new ItemStack(Items.CAKE));
+        assertFalse(fixture.delegate().isProcessingFinished(fixture.level(), fixture.terminal()));
+        assertTrue(fixture.depot().getStackInSlot(0).isEmpty());
+        BlockPos terminalPos = fixture.terminal().getBlockPos();
+        if (unloaded) {
+            when(fixture.level().hasChunkAt(terminalPos)).thenReturn(false);
+        } else {
+            when(fixture.level().getBlockEntity(terminalPos)).thenReturn(null);
+        }
+        ServerPlayer owner = mock(ServerPlayer.class);
+        when(owner.serverLevel()).thenReturn(fixture.level());
+        when(owner.hasDisconnected()).thenReturn(true);
+        fixture.delegate().recover(owner, "cancel");
+        fixture.delegate().recover(owner, "repeat");
+        assertEquals(1, fixture.returned().size(), "已取出的成品只能退回一次");
+        assertTrue(fixture.returned().get(0).is(Items.CAKE));
+    }
+
+    @Test
+    void cancelDuringCraftingLeavesIdenticalExternalOutputInDepot() {
+        var fixture = startCakeCraft();
+        assertEquals(MechanicalCrafterTopology.PHASE_CRAFTING, fixture.phase().get());
+        fixture.depot().setStackInSlot(0, new ItemStack(Items.CAKE));
+        assertFalse(fixture.delegate().isProcessingFinished(fixture.level(), fixture.terminal()));
+        ServerPlayer owner = mock(ServerPlayer.class);
+        when(owner.serverLevel()).thenReturn(fixture.level());
+        fixture.delegate().recover(owner, "cancel");
+        assertTrue(fixture.returned().isEmpty());
+        assertEquals(1, fixture.depot().getStackInSlot(0).getCount(), "外部放入的同款蛋糕应留在置物台");
+    }
+
+    private record CakeCraft(MechanicalCrafterBatchDelegate delegate, ServerLevel level,
+                             MechanicalCrafterBlockEntity terminal, AtomicReference<String> phase,
+                             AtomicReference<String> leftPhase, AtomicInteger countdown,
+                             ItemStackHandler depot, List<ItemStack> returned) {}
+
+    private CakeCraft startCakeCraft() {
+        // 2x1 array (left -> right) running a 1x1 recipe with 1 uncovered empty slot + bucket remainder!
+        NonNullList<Ingredient> grid = NonNullList.of(Ingredient.EMPTY, Ingredient.of(Items.MILK_BUCKET));
+        MechanicalCraftingRecipe bucketRecipe = testMechanicalRecipe(
+                new ResourceLocation("create", "mechanical_crafting/milk_test"),
+                1, 1, grid, new ItemStack(Items.CAKE, 1), true);
+
+        ServerLevel level = mock(ServerLevel.class);
+        when(level.dimension()).thenReturn(Level.OVERWORLD);
+
+        BlockPos leftPos = new BlockPos(0, 64, 0);
+        BlockPos termPos = new BlockPos(1, 64, 0);
+        BlockPos depotPos = new BlockPos(2, 64, 0);
+        when(level.isLoaded(any(BlockPos.class))).thenReturn(true);
+        when(level.hasChunkAt(any(BlockPos.class))).thenReturn(true);
+
+        AtomicReference<String> leftPhase = new AtomicReference<>(MechanicalCrafterTopology.PHASE_IDLE);
+        AtomicReference<String> termPhase = new AtomicReference<>(MechanicalCrafterTopology.PHASE_IDLE);
+        AtomicInteger termCountdown = new AtomicInteger(0);
+        AtomicBoolean redstonePulsed = new AtomicBoolean(false);
+
+        MechanicalCrafterBlockEntity leftBe = mockCrafter(leftPos, Direction.SOUTH, Direction.EAST, leftPhase, new AtomicInteger(0));
+        MechanicalCrafterBlockEntity termBe = mockCrafter(termPos, Direction.SOUTH, Direction.EAST, termPhase, termCountdown);
+
+        // When terminal.checkCompletedRecipe(true) is called, transition into CRAFTING (2000 countdown).
+        doAnswer(inv -> {
+            if (Boolean.TRUE.equals(inv.getArgument(0))) {
+                redstonePulsed.set(true);
+                leftPhase.set(MechanicalCrafterTopology.PHASE_WAITING);
+                termPhase.set(MechanicalCrafterTopology.PHASE_CRAFTING);
+                termCountdown.set(2000);
+            }
+            return null;
+        }).when(termBe).checkCompletedRecipe(true);
+
+        // Output Depot at (2, 64, 0) backed by a 1-slot ItemStackHandler
+        DepotBlockEntity depotBe = mock(DepotBlockEntity.class);
+        DepotBehaviour depotBehaviour = mock(DepotBehaviour.class);
+        ItemStackHandler depotInv = new ItemStackHandler(1);
+        when(depotBe.getBlockPos()).thenReturn(depotPos);
+        when(depotBe.isRemoved()).thenReturn(false);
+        when(depotBe.getBehaviour(DepotBehaviour.TYPE)).thenReturn(depotBehaviour);
+        when(depotBehaviour.isEmpty()).thenAnswer(inv -> depotInv.getStackInSlot(0).isEmpty());
+        when(depotBehaviour.getHeldItemStack()).thenAnswer(inv -> depotInv.getStackInSlot(0));
+        when(depotBe.getCapability(eq(ForgeCapabilities.ITEM_HANDLER), any()))
+                .thenAnswer(inv -> LazyOptional.of(() -> depotInv));
+
+        when(level.getBlockEntity(leftPos)).thenReturn(leftBe);
+        when(level.getBlockEntity(termPos)).thenReturn(termBe);
+        when(level.getBlockEntity(depotPos)).thenReturn(depotBe);
+
+        // Configure delegate via package-private test hooks
+        MechanicalCrafterBatchDelegate delegate = new MechanicalCrafterBatchDelegate();
+        delegate.initForTest(level, termPos, bucketRecipe,
+                MechanicalCrafterRecipeHandler.extractNonEmptyIngredients(bucketRecipe));
+
+        assertTrue(delegate.bindMachine(level, leftBe));
+        assertTrue(delegate.structureValid());
+        assertTrue(delegate.inputsIdle());
+        assertTrue(delegate.isPowered());
+        assertEquals(IBatchDelegateReady(), delegate.validateMachinePreconditions(null).state());
+
+        // Lock positions MUST include BOTH crafters AND the output Depot!
+        List<BlockPos> locks = delegate.auxiliaryLockPositions(level, termPos);
+        assertTrue(locks.containsAll(List.of(leftPos, termPos, depotPos)));
+
+        // Place inputs -> must call getInventory().insertItem directly and NEVER getCapability(ITEM_HANDLER)!
+        delegate.addRemainingForTest(new ItemStack(Items.MILK_BUCKET));
+        assertTrue(delegate.placeInputs(List.of(new ItemStack(Items.MILK_BUCKET))));
+        delegate.markStartedForTest();
+
+        assertTrue(redstonePulsed.get(), "Uncovered empty cell must trigger terminal.checkCompletedRecipe(true)");
+        verify(leftBe, never()).getCapability(eq(ForgeCapabilities.ITEM_HANDLER), any());
+        verify(termBe, never()).getCapability(eq(ForgeCapabilities.ITEM_HANDLER), any());
+        verify(leftBe.getInventory()).insertItem(eq(0), any(ItemStack.class), eq(false));
+
+        CraftStorageEndpoint endpoint = mock(CraftStorageEndpoint.class);
+        List<ItemStack> returnedToStorage = new ArrayList<>();
+        when(endpoint.insert(any(ItemStack.class), eq(false))).thenAnswer(inv -> {
+            ItemStack st = inv.getArgument(0);
+            returnedToStorage.add(st.copy());
+            return StorageOperationResult.inserted(StorageOperationMode.PERFORM, st, ItemStack.EMPTY);
+        });
+        delegate.setStorageEndpoint(endpoint);
+        return new CakeCraft(delegate, level, termBe, termPhase, leftPhase, termCountdown, depotInv, returnedToStorage);
     }
 }

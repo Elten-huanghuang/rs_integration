@@ -27,6 +27,7 @@ import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.FireworkRocketRecipe;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
+import net.minecraft.world.item.crafting.ShapedRecipe;
 import net.minecraftforge.common.crafting.IShapedRecipe;
 
 import javax.annotation.Nonnull;
@@ -39,7 +40,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * Specialized {@code ModRecipeHandler} for Create 6.0.8 {@link MechanicalCraftingRecipe}.
  *
  * <p>Uses {@link #CLAIM_PRIORITY_SPECIALIZED} ({@code 0}) so {@link MechanicalCraftingRecipe}
- * (which extends vanilla {@link net.minecraft.world.item.crafting.ShapedRecipe}, including
+ * (which extends vanilla {@link ShapedRecipe}, including
  * grids larger than 3×3 up to 9×9 such as Crushing Wheels) NEVER degrades to
  * {@link ModType#GENERIC}.</p>
  *

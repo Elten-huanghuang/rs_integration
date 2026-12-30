@@ -40,9 +40,12 @@ import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraft.world.level.Level;
 import net.minecraftforge.fml.ModList;
 import net.minecraftforge.items.ItemStackHandler;
+import net.minecraftforge.items.wrapper.RecipeWrapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 
 import java.util.ArrayList;
@@ -107,7 +110,7 @@ class CreateMillstoneKineticTest extends BootstrapTest {
         when(recipe.getFluidResults()).thenReturn(NonNullList.create());
         when(recipe.getProcessingDuration()).thenReturn(duration);
         when(recipe.matches(any(), any())).thenAnswer(inv -> {
-            var wrapper = inv.getArgument(0, net.minecraftforge.items.wrapper.RecipeWrapper.class);
+            var wrapper = inv.getArgument(0, RecipeWrapper.class);
             return wrapper != null && ItemStack.isSameItem(wrapper.getItem(0), input);
         });
         return recipe;
@@ -220,50 +223,16 @@ class CreateMillstoneKineticTest extends BootstrapTest {
     }
 
     @Test
-    void delegateRunsRealTimerCollectsOutputsAndRecoversUnconsumedFromPublicInputInv() {
-        BlockPos pos = new BlockPos(10, 64, 10);
-        ResourceLocation recipeId = new ResourceLocation("create", "milling/wheat");
-        MillingRecipe wheatRecipe = mockMillingRecipe(
-                recipeId,
-                new ItemStack(Items.WHEAT),
-                List.of(
-                        new ProcessingOutput(new ItemStack(Items.BREAD, 1), 1.0F),
-                        new ProcessingOutput(new ItemStack(Items.BREAD, 2), 0.25F),
-                        new ProcessingOutput(new ItemStack(Items.WHEAT_SEEDS, 1), 0.25F)),
-                150);
-
-        MillstoneBlockEntity millstone = mock(MillstoneBlockEntity.class);
-        millstone.inputInv = new ItemStackHandler(1);
-        millstone.outputInv = new ItemStackHandler(9);
-        millstone.timer = 0;
-        when(millstone.getBlockPos()).thenReturn(pos);
-        when(millstone.isRemoved()).thenReturn(false);
-        when(millstone.getSpeed()).thenReturn(64.0F);
-        when(millstone.isOverStressed()).thenReturn(false);
-
-        ServerLevel level = mock(ServerLevel.class);
-        MinecraftServer server = mock(MinecraftServer.class);
-        ServerPlayer player = mock(ServerPlayer.class);
-        RecipeManager manager = mock(RecipeManager.class);
-        CraftStorageEndpoint endpoint = mock(CraftStorageEndpoint.class);
-        ExtractionLedger sharedLedger = mock(ExtractionLedger.class);
+    void delegateRunsRealTimerAndCollectsOutputs() {
+        MillstoneFixture fixture = millstoneFixture();
+        MillstoneBlockEntity millstone = fixture.millstone();
+        ServerPlayer player = fixture.player();
+        ResourceLocation recipeId = fixture.recipeId();
+        BlockPos pos = millstone.getBlockPos();
         ResourceKey<Level> overworld = Level.OVERWORLD;
-
-        when(level.dimension()).thenReturn(overworld);
-        when(level.isLoaded(pos)).thenReturn(true);
-        when(level.hasChunkAt(pos)).thenReturn(true);
-        when(level.getBlockEntity(pos)).thenReturn(millstone);
-        when(level.getRecipeManager()).thenReturn(manager);
-        when(level.getGameTime()).thenReturn(100L);
-        doReturn(Optional.of(wheatRecipe)).when(manager).byKey(recipeId);
-        doReturn(List.of(wheatRecipe)).when(manager).getRecipes();
-        when(server.getLevel(overworld)).thenReturn(level);
-        RsiTestKit.setField(player, "server", server);
-        when(player.getUUID()).thenReturn(UUID.randomUUID());
-        when(player.getServer()).thenReturn(server);
-        when(player.serverLevel()).thenReturn(level);
-        when(player.level()).thenReturn(level);
-        when(sharedLedger.storageEndpoint()).thenReturn(endpoint);
+        CraftStorageEndpoint endpoint = fixture.endpoint();
+        ExtractionLedger sharedLedger = fixture.ledger();
+        ServerLevel level = fixture.level();
 
         // 1) Overstressed millstone waits before consuming inputs.
         when(millstone.isOverStressed()).thenReturn(true);
@@ -318,24 +287,6 @@ class CreateMillstoneKineticTest extends BootstrapTest {
         assertEquals(Items.BOWL, collected.get(2).getItem());
         assertTrue(CreateMillstoneBatchDelegate.isOutputInventoryEmpty(millstone.outputInv));
         delegate.cleanup(player);
-
-        // 4) Cancel BEFORE consumption: must extract unconsumed input directly from public inputInv!
-        CreateMillstoneBatchDelegate cancelDelegate = new CreateMillstoneBatchDelegate();
-        cancelDelegate.setStorageEndpoint(endpoint);
-        assertEquals(IBatchDelegate.PreparationState.READY,
-                cancelDelegate.prepare(player, recipeId, overworld.location(), pos).state());
-        assertTrue(cancelDelegate.startPreparedOperation(player, List.of(new ItemStack(Items.WHEAT, 1)), sharedLedger));
-        millstone.timer = 90;
-
-        cancelDelegate.recover(player, "cancelled");
-        assertTrue(millstone.inputInv.getStackInSlot(0).isEmpty());
-        assertEquals(0, millstone.timer);
-        List<ItemStack> recovered = cancelDelegate.failureRecoveredInputs();
-        assertNotNull(recovered);
-        assertEquals(1, recovered.size());
-        assertEquals(Items.WHEAT, recovered.get(0).getItem());
-        assertEquals(1, recovered.get(0).getCount());
-        assertFalse(CreateWorkstationLocks.isLocked(overworld.location(), pos));
     }
 
     @Test
@@ -410,14 +361,16 @@ class CreateMillstoneKineticTest extends BootstrapTest {
         assertTrue(offlineToStorage.startPreparedOperation(
                 player, List.of(new ItemStack(Items.WHEAT, 1)), sharedLedger));
 
-        // 模拟石磨已完成磨粉并将产物写入 outputInv，此时离线取消到达（player == null）
-        millstone.inputInv.setStackInSlot(0, ItemStack.EMPTY);
+        // 本轮已经完成，管道又放入了同款小麦，此时收到离线取消。
+        millstone.inputInv.setStackInSlot(0, new ItemStack(Items.WHEAT, 3));
         millstone.timer = 0;
         millstone.outputInv.setStackInSlot(0, new ItemStack(Items.BREAD, 2));
         millstone.outputInv.setStackInSlot(1, new ItemStack(Items.WHEAT_SEEDS, 1));
 
         try (MockedStatic<Containers> containers = mockStatic(Containers.class)) {
             offlineToStorage.recover(null, "offline cancel after finish");
+            assertEquals(3, millstone.inputInv.getStackInSlot(0).getCount());
+            millstone.inputInv.setStackInSlot(0, ItemStack.EMPTY);
             assertEquals(2, insertedBack.size(), "离线取消时成品必须经 CreatePhysicalRecovery 归还存储，绝不吞物");
             assertEquals(Items.BREAD, insertedBack.get(0).getItem());
             assertEquals(2, insertedBack.get(0).getCount());
@@ -469,5 +422,89 @@ class CreateMillstoneKineticTest extends BootstrapTest {
         assertEquals(MachineOperation.CraftPhase.FAILED, stolenInput.observe(level).phase());
         stolenInput.cleanup(player);
         assertFalse(CreateWorkstationLocks.isLocked(overworld.location(), pos));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 4})
+    void cancellationRecoversOnlyThePlacedWheat(int extra) {
+        MillstoneFixture fixture = millstoneFixture();
+        MillstoneBlockEntity millstone = fixture.millstone();
+        ServerPlayer player = fixture.player();
+        ResourceLocation recipeId = fixture.recipeId();
+        BlockPos pos = millstone.getBlockPos();
+        ResourceKey<Level> overworld = Level.OVERWORLD;
+        CraftStorageEndpoint endpoint = fixture.endpoint();
+        ExtractionLedger sharedLedger = fixture.ledger();
+        CreateMillstoneBatchDelegate cancelDelegate = new CreateMillstoneBatchDelegate();
+        cancelDelegate.setStorageEndpoint(endpoint);
+        assertEquals(IBatchDelegate.PreparationState.READY,
+                cancelDelegate.prepare(player, recipeId, overworld.location(), pos).state());
+        assertTrue(cancelDelegate.startPreparedOperation(player, List.of(new ItemStack(Items.WHEAT, 1)), sharedLedger));
+        millstone.timer = 90;
+
+        if (extra > 0) {
+            assertTrue(millstone.inputInv.insertItem(0, new ItemStack(Items.WHEAT, extra), false).isEmpty());
+        }
+        cancelDelegate.recover(player, "cancelled");
+        assertEquals(extra, millstone.inputInv.getStackInSlot(0).getCount(), "保留外部追加的小麦");
+
+        assertEquals(0, millstone.timer);
+        List<ItemStack> recovered = cancelDelegate.failureRecoveredInputs();
+        assertNotNull(recovered);
+        assertEquals(1, recovered.size());
+        assertEquals(Items.WHEAT, recovered.get(0).getItem());
+        assertEquals(1, recovered.get(0).getCount());
+        assertFalse(CreateWorkstationLocks.isLocked(overworld.location(), pos));
+    }
+
+    private record MillstoneFixture(MillstoneBlockEntity millstone, ServerLevel level, ServerPlayer player,
+                                    ResourceLocation recipeId, CraftStorageEndpoint endpoint, ExtractionLedger ledger) {}
+
+    private MillstoneFixture millstoneFixture() {
+        BlockPos pos = new BlockPos(10, 64, 10);
+        ResourceLocation recipeId = new ResourceLocation("create", "milling/wheat");
+        MillingRecipe wheatRecipe = mockMillingRecipe(
+                recipeId,
+                new ItemStack(Items.WHEAT),
+                List.of(
+                        new ProcessingOutput(new ItemStack(Items.BREAD, 1), 1.0F),
+                        new ProcessingOutput(new ItemStack(Items.BREAD, 2), 0.25F),
+                        new ProcessingOutput(new ItemStack(Items.WHEAT_SEEDS, 1), 0.25F)),
+                150);
+
+        MillstoneBlockEntity millstone = mock(MillstoneBlockEntity.class);
+        millstone.inputInv = new ItemStackHandler(1);
+        millstone.outputInv = new ItemStackHandler(9);
+        millstone.timer = 0;
+        when(millstone.getBlockPos()).thenReturn(pos);
+        when(millstone.isRemoved()).thenReturn(false);
+        when(millstone.getSpeed()).thenReturn(64.0F);
+        when(millstone.isOverStressed()).thenReturn(false);
+
+        ServerLevel level = mock(ServerLevel.class);
+        MinecraftServer server = mock(MinecraftServer.class);
+        ServerPlayer player = mock(ServerPlayer.class);
+        RecipeManager manager = mock(RecipeManager.class);
+        CraftStorageEndpoint endpoint = mock(CraftStorageEndpoint.class);
+        ExtractionLedger sharedLedger = mock(ExtractionLedger.class);
+        ResourceKey<Level> overworld = Level.OVERWORLD;
+
+        when(level.dimension()).thenReturn(overworld);
+        when(level.isLoaded(pos)).thenReturn(true);
+        when(level.hasChunkAt(pos)).thenReturn(true);
+        when(level.getBlockEntity(pos)).thenReturn(millstone);
+        when(level.getRecipeManager()).thenReturn(manager);
+        when(level.getGameTime()).thenReturn(100L);
+        doReturn(Optional.of(wheatRecipe)).when(manager).byKey(recipeId);
+        doReturn(List.of(wheatRecipe)).when(manager).getRecipes();
+        when(server.getLevel(overworld)).thenReturn(level);
+        RsiTestKit.setField(player, "server", server);
+        when(player.getUUID()).thenReturn(UUID.randomUUID());
+        when(player.getServer()).thenReturn(server);
+        when(player.serverLevel()).thenReturn(level);
+        when(player.level()).thenReturn(level);
+        when(sharedLedger.storageEndpoint()).thenReturn(endpoint);
+
+        return new MillstoneFixture(millstone, level, player, recipeId, endpoint, sharedLedger);
     }
 }

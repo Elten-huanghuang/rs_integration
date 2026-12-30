@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.emi;
 
+import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 import com.huanghuang.rsintegration.util.SharedText;
 import com.huanghuang.rsintegration.machine.client.ClientBindingLookup;
 import com.huanghuang.rsintegration.registry.ModType;
@@ -488,7 +489,7 @@ public final class EmiCraftButtonResolver {
 
     private static ItemStack matchingSingleOutput(
             @Nullable EmiIngredient focused, EmiRecipe emiRecipe,
-            Recipe<?> candidate, com.huanghuang.rsintegration.recipe.ModRecipeHandler handler) {
+            Recipe<?> candidate, ModRecipeHandler handler) {
         if (focused == null || focused.isEmpty()) return ItemStack.EMPTY;
         List<EmiStack> stacks = focused.getEmiStacks();
         if (stacks.size() != 1) return ItemStack.EMPTY;

@@ -21,6 +21,7 @@ import com.refinedmods.refinedstorage.apiimpl.storage.ItemStorageType;
 import com.refinedmods.refinedstorage.blockentity.ControllerBlockEntity;
 import com.refinedmods.refinedstorage.blockentity.DiskDriveBlockEntity;
 import com.simibubi.create.AllBlocks;
+import com.simibubi.create.AllItems;
 import com.simibubi.create.content.kinetics.base.DirectionalKineticBlock;
 import com.simibubi.create.content.kinetics.motor.CreativeMotorBlockEntity;
 import com.simibubi.create.content.processing.burner.BlazeBurnerBlock;
@@ -40,6 +41,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.fluids.FluidStack;
+import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -93,7 +95,7 @@ final class CreateGameTestHarness {
         void bind(BlockPos relPos, String modTypePrefix, Block block) {
             BlockPos abs = test.absolutePos(relPos);
             String blockKey = modTypePrefix + "||" + block.getDescriptionId();
-            String blockId = net.minecraftforge.registries.ForgeRegistries.BLOCKS.getKey(block).toString();
+            String blockId = ForgeRegistries.BLOCKS.getKey(block).toString();
             test.assertTrue(BindingStorage.addBinding(player.server, terminal, dimension, abs,
                     blockKey, blockId, new ItemStack(block), player.getUUID()),
                     "应登记真实机械动力机器绑定: " + blockKey + " @ " + abs);
@@ -191,7 +193,7 @@ final class CreateGameTestHarness {
         BlockPos abs = test.absolutePos(relPos);
         // 通过真实燃料喂食（创造烈焰蛋糕）让燃烧室方块实体进入持久燃烧态，防止 tick 重置回 SMOULDERING。
         BlazeBurnerBlock.tryInsert(state, test.getLevel(), abs,
-                new ItemStack(com.simibubi.create.AllItems.CREATIVE_BLAZE_CAKE.get()), false, false, false);
+                new ItemStack(AllItems.CREATIVE_BLAZE_CAKE.get()), false, false, false);
     }
 
     static CraftRequestCoordinator.Request request(ResourceLocation recipeId, boolean preview,

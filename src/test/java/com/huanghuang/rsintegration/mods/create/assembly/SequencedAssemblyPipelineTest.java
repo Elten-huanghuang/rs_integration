@@ -25,6 +25,7 @@ import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
 import com.huanghuang.rsintegration.network.binding.model.BindingStorage;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 import com.huanghuang.rsintegration.recipe.RecipeOutputSpec;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.storage.StorageCapability;
 import com.huanghuang.rsintegration.storage.StorageOperationMode;
 import com.huanghuang.rsintegration.storage.StorageOperationResult;
@@ -36,6 +37,7 @@ import com.simibubi.create.content.fluids.spout.SpoutBlockEntity;
 import com.simibubi.create.content.fluids.transfer.FillingRecipe;
 import com.simibubi.create.content.kinetics.base.DirectionalKineticBlock;
 import com.simibubi.create.content.kinetics.belt.behaviour.BeltProcessingBehaviour;
+import com.simibubi.create.content.kinetics.belt.transport.TransportedItemStack;
 import com.simibubi.create.content.kinetics.deployer.DeployerApplicationRecipe;
 import com.simibubi.create.content.kinetics.deployer.DeployerBlockEntity;
 import com.simibubi.create.content.kinetics.deployer.DeployerFakePlayer;
@@ -553,7 +555,7 @@ class SequencedAssemblyPipelineTest extends BootstrapTest {
 
             bindings.when(() -> AltarBindingRegistry.getBoundMachinesForType(eq(player), any()))
                     .thenAnswer(inv -> {
-                        var mt = (com.huanghuang.rsintegration.registry.ModType) inv.getArgument(1);
+                        var mt = (ModType) inv.getArgument(1);
                         if (mt == null) return List.of();
                         return switch (mt.id()) {
                             case CreateModIds.ID_DEPLOYER -> List.of(
@@ -774,7 +776,7 @@ class SequencedAssemblyPipelineTest extends BootstrapTest {
             tickets.when(() -> ForcedChunkTicketManager.release(any(), any())).thenReturn(true);
             bindings.when(() -> AltarBindingRegistry.getBoundMachinesForType(eq(player), any()))
                     .thenAnswer(inv -> {
-                        var mt = (com.huanghuang.rsintegration.registry.ModType) inv.getArgument(1);
+                        var mt = (ModType) inv.getArgument(1);
                         if (mt == null) return List.of();
                         return List.of(new AltarBindingRegistry.BoundMachine(
                                 overworldId, deployerPos, mt, CreateModIds.ID_DEPLOYER + "||block.create.deployer"));
@@ -909,7 +911,7 @@ class SequencedAssemblyPipelineTest extends BootstrapTest {
         when(depot.isEmpty()).thenAnswer(i -> held.get().isEmpty());
         when(depot.getHeldItemStack()).thenAnswer(i -> held.get());
         doAnswer(i -> {
-            var transported = (com.simibubi.create.content.kinetics.belt.transport.TransportedItemStack) i.getArgument(0);
+            var transported = (TransportedItemStack) i.getArgument(0);
             held.set(transported.stack.copy());
             return null;
         }).when(depot).setCenteredHeldItem(any());

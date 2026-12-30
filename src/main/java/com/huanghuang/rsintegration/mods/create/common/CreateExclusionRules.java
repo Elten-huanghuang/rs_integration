@@ -1,6 +1,9 @@
 package com.huanghuang.rsintegration.mods.create.common;
 
 import com.simibubi.create.AllRecipeTypes;
+import com.simibubi.create.content.kinetics.fan.processing.HauntingRecipe;
+import com.simibubi.create.content.kinetics.fan.processing.SplashingRecipe;
+import com.simibubi.create.content.processing.recipe.ProcessingRecipe;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.crafting.Recipe;
@@ -26,10 +29,6 @@ import javax.annotation.Nullable;
  * globally banned merely because a fan recipe can also produce it.</p>
  */
 public final class CreateExclusionRules {
-    private static final String SPLASHING_RECIPE_CLASS =
-            "com.simibubi.create.content.kinetics.fan.processing.SplashingRecipe";
-    private static final String HAUNTING_RECIPE_CLASS =
-            "com.simibubi.create.content.kinetics.fan.processing.HauntingRecipe";
     private static final String CONVERSION_RECIPE_CLASS =
             "com.simibubi.create.compat.jei.ConversionRecipe";
     private static final String LOG_STRIPPING_SUFFIX = "_via_vanilla_stripping";
@@ -70,8 +69,7 @@ public final class CreateExclusionRules {
 
     public static boolean isExcludedFanRecipe(@Nullable Recipe<?> recipe) {
         if (recipe == null) return false;
-        String className = recipe.getClass().getName();
-        if (SPLASHING_RECIPE_CLASS.equals(className) || HAUNTING_RECIPE_CLASS.equals(className)) {
+        if (recipe instanceof SplashingRecipe || recipe instanceof HauntingRecipe) {
             return true;
         }
         ResourceLocation typeId = recipeTypeId(recipe);
@@ -126,7 +124,9 @@ public final class CreateExclusionRules {
 
     @Nullable
     public static ResourceLocation recipeTypeId(@Nullable Recipe<?> recipe) {
-        if (recipe == null) return null;
+        // 全局排除规则会遍历其他模组的配方，不能为此触发它们的注册表初始化。
+        // 鼓风机、工作盆等类型的兜底识别只针对 Create 加工配方，包含其他命名空间下的扩展。
+        if (!(recipe instanceof ProcessingRecipe<?>)) return null;
         RecipeType<?> type = recipe.getType();
         if (type == null) return null;
         try {

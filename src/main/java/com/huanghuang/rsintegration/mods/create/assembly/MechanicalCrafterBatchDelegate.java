@@ -476,11 +476,7 @@ public final class MechanicalCrafterBatchDelegate extends CreateAbstractBatchDel
 
     @Override
     protected List<ItemStack> collectPhysicalOutputs(ServerPlayer player) {
-        if (level != null) {
-            outputCollector.drainOutputTargetIntoCollected(level);
-            outputCollector.drainWorldCaptureIntoCollected(
-                    player, machineServer, ownerPlayerId, storageEndpoint(), level);
-        }
+        // 只移交出料阶段已经取出的实物，避免交接时再次扫描外部容器。
         return outputCollector.takeCollectedOutputs();
     }
 
@@ -492,35 +488,28 @@ public final class MechanicalCrafterBatchDelegate extends CreateAbstractBatchDel
 
     @Override
     protected void clearMachineState(BlockEntity be, @Nullable ServerPlayer player) {
-        if (consumed && level != null) {
-            // 已进入 EXPORTING/CRAFTING/INSERTING：绝不二次退还原料；
-            // 按预算回收全部已产出的真实成品/剩余物并通过 CreatePhysicalRecovery 无玩家安全归还。
-            outputCollector.drainOutputTargetIntoCollected(level);
-            outputCollector.drainWorldCaptureIntoCollected(
-                    player, machineServer, ownerPlayerId, storageEndpoint(), level);
-            List<ItemStack> salvaged = outputCollector.takeCollectedOutputs();
-            BlockPos dropPos = outputCollector.outputPos() != null ? outputCollector.outputPos() : pos;
-            returnPhysicalItemsSafely(player, salvaged, dropPos);
-        } else {
-            // 尚未消耗或取消早退：严禁丢弃捕获缓冲区内已拦截的任何真实物品！
-            outputCollector.closeAndReturnWorldCapture(
-                    player, machineServer, ownerPlayerId, storageEndpoint(), level);
-        }
+        returnBufferedOutputs(player);
         super.clearMachineState(be, player);
     }
 
     @Override
     protected void clearMissingMachineState(@Nullable ServerPlayer player) {
-        outputCollector.closeAndReturnWorldCapture(
-                player, machineServer, ownerPlayerId, storageEndpoint(), level);
+        returnBufferedOutputs(player);
         super.clearMissingMachineState(player);
     }
 
     @Override
     protected void clearUnavailableMachineState(@Nullable ServerPlayer player) {
+        returnBufferedOutputs(player);
+        super.clearUnavailableMachineState(player);
+    }
+
+    private void returnBufferedOutputs(@Nullable ServerPlayer player) {
+        // 启动后原料已由阵列接管，但不能据此认领出口中的同款外来物品。
+        // 取消时不再抽取出口，只归还此前已拦截或从出口取出的实物。
         outputCollector.closeAndReturnWorldCapture(
                 player, machineServer, ownerPlayerId, storageEndpoint(), level);
-        super.clearUnavailableMachineState(player);
+        returnPhysicalItemsSafely(player, outputCollector.takeCollectedOutputs(), outputCollector.outputPos());
     }
 
     @Override

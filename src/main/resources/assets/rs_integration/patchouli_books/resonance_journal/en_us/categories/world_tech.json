@@ -1,6 +1,6 @@
 {
   "name": "Workshop & Utility",
-  "description": "Embers, Aetherworks, Tetra, SlashBlade, TaCZ, furnaces, wands, accessories, and backup mods.",
+  "description": "Create, Embers, Aetherworks, Tetra, SlashBlade, TaCZ, furnaces, wands, accessories, and backup mods.",
   "icon": "minecraft:anvil",
   "sortnum": 1,
   "parent": "rs_integration:world_compendium"

@@ -32,6 +32,7 @@ import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 
 /**
  * 序列装配单步物理驱动与状态观测协作者（同包 package-private）。
@@ -617,7 +618,7 @@ final class SequencedAssemblyStepExecutor {
     static void drainDeployerOverflowToByproducts(
             DeployerBlockEntity deployer,
             DeployerItemHandler handler,
-            java.util.function.Consumer<ItemStack> byproductSink) {
+            Consumer<ItemStack> byproductSink) {
         int overflowCount = Math.max(0, handler.getSlots() - 1);
         for (int i = 0; i < overflowCount; i++) {
             ItemStack st = handler.extractItem(i, 64, false);

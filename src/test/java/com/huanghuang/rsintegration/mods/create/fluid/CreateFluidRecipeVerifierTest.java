@@ -31,6 +31,7 @@ import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Method;
 import java.util.List;
+import java.util.function.BiFunction;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -389,11 +390,11 @@ class CreateFluidRecipeVerifierTest extends BootstrapTest {
 
     @Test
     void dynamicResolverRebuildsVerifiedRecipesForJeiFillAndEmptyIdsAndRejectsMilkBucket() {
-        java.util.function.BiFunction<ResourceLocation, CreateFluidRecipeVerifier.VerifiedFilling, FillingRecipe>
+        BiFunction<ResourceLocation, CreateFluidRecipeVerifier.VerifiedFilling, FillingRecipe>
                 mockFillBuilder = (id, v) -> mockFilling(
                         id, Ingredient.of(v.inputItem()),
                         FluidIngredient.fromFluidStack(v.requiredFluid()), v.expectedOutput());
-        java.util.function.BiFunction<ResourceLocation, CreateFluidRecipeVerifier.VerifiedEmptying, EmptyingRecipe>
+        BiFunction<ResourceLocation, CreateFluidRecipeVerifier.VerifiedEmptying, EmptyingRecipe>
                 mockEmptyBuilder = (id, v) -> mockEmptying(
                         id, Ingredient.of(v.inputItem()), v.drainedFluid(), v.returnedContainer());
 

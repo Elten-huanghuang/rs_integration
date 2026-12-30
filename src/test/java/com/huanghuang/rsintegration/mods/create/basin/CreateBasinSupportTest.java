@@ -18,6 +18,7 @@ import com.simibubi.create.content.processing.recipe.ProcessingOutput;
 import com.simibubi.create.foundation.blockEntity.behaviour.filtering.FilteringBehaviour;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.NonNullList;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
@@ -26,7 +27,9 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.CraftingBookCategory;
 import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.item.crafting.ShapelessRecipe;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -189,11 +192,11 @@ class CreateBasinSupportTest extends BootstrapTest {
         when(otherMachine.getLevel()).thenReturn(level);
         when(otherMachine.isRemoved()).thenReturn(false);
         assertTrue(CreateBasinSupport.acceptsLiveMachineState(otherMachine,
-                new net.minecraft.world.item.crafting.ShapelessRecipe(
+                new ShapelessRecipe(
                         new ResourceLocation("minecraft", "fermented_spider_eye"),
-                        "", net.minecraft.world.item.crafting.CraftingBookCategory.MISC,
+                        "", CraftingBookCategory.MISC,
                         new ItemStack(Items.FERMENTED_SPIDER_EYE),
-                        net.minecraft.core.NonNullList.of(Ingredient.EMPTY,
+                        NonNullList.of(Ingredient.EMPTY,
                                 Ingredient.of(Items.SPIDER_EYE), Ingredient.of(Items.SUGAR)))));
     }
 

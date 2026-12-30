@@ -28,6 +28,8 @@ final class PatchouliFlagSync {
         api.setConfigFlag(ResonanceJournalIds.FLAG_NATIVE_PATTERN, hasRs && PatternConfigRevision.enabled());
         api.setConfigFlag(ResonanceJournalIds.FLAG_GOETY_CAULDRON,
                 hasGoety && RSIntegrationConfig.isGoetyCauldronEnabled());
+        api.setConfigFlag(ResonanceJournalIds.FLAG_CREATE, mods != null && mods.isLoaded(ModIds.CREATE)
+                && RSIntegrationConfig.enabled(RSIntegrationConfig.COMMON_SPEC, RSIntegrationConfig.ENABLE_CREATE));
         api.setConfigFlag(ResonanceJournalIds.FLAG_BINDING,
                 RSIntegrationConfig.COMMON_SPEC.isLoaded()
                         ? Boolean.TRUE.equals(RSIntegrationConfig.ENABLE_BINDING.get())

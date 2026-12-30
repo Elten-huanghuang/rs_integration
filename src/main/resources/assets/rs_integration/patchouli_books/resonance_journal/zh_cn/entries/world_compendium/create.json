@@ -1,0 +1,60 @@
+{
+  "category": "rs_integration:world_tech",
+  "icon": "create:mechanical_press",
+  "sortnum": 28,
+  "read_by_default": true,
+  "flag": "rs_integration:create",
+  "name": "机械动力",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "绑定机器",
+      "text": "手持终端对准机器，按 $(key)$(k:key.rsi.bind_machine)$() 绑定，再从 JEI 或 EMI 发起合成。$(br2)在 common.toml 中可用 $(item)integrations.enableCreate$() 开关联动，默认开启。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "动力与区块",
+      "text": "让机器所在区块保持加载，并确认你有操作权限。若机器停转，先检查转速和应力。$(br2)请为订单留出独立的进出料口，避免漏斗或管道中途取放物品。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "磨粉与切割",
+      "text": "清空石磨的输入与输出槽。两只粉碎轮须同轴反向旋转，绑定任意一只即可。找不到粉碎配方时会尝试磨粉。$(br2)动力锯锯片朝上。有多种切法时，用目标成品设置过滤槽。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "压制与搅拌",
+      "text": "动力辊压机正下方两格放置物台可单件压制，换成工作盆可压实。$(br2)动力搅拌器默认至少需要 30 RPM。清空工作盆，关闭侧向出料嘴，按配方提供加热或超级加热。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "注液与排液",
+      "text": "在注液器正下方两格放空置物台，单次最多注入 1000 mB。分液池侧面留出投料空间。$(br2)流体从选定的 RS 或超越维度网络存取，两个网络的库存分开计算。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "机械手",
+      "text": "让机械手朝下，正下方两格放置物台。切到使用模式，解除红石锁定，确认过滤槽允许手持物。$(br2)可自动化的手动应用会优先使用就绪的机械手。仅限手动的配方仍需手动执行。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "手持加工",
+      "text": "没有就绪的机械手时，可手动应用的配方会走手持加工。砂纸打磨优先借用共振磁盘中的砂纸，每次消耗一点耐久。$(br2)配方界面还支持工具箱染色与物品复制。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "动力合成器",
+      "text": "合成器须朝向一致，箭头不能成环，所有路径汇入同一个出口。绑定阵列中的任意一台即可。$(br2)出口放空置物台或专用空箱。取消后请检查出口，已收取的成品会退回。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "序列装配",
+      "text": "先绑定每一步要用的机器，让过滤槽放行半成品。按实际产量结算精密构件等概率产物。$(br2)中途取消时，回收的半成品保留装配进度，未使用的材料也会退回。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "支持范围",
+      "text": "鼓风机的洗涤、烟熏、熔炼和缠魂加工暂不支持。原版熔炉、高炉和烟熏炉仍可独立绑定。$(br2)仅用于展示的转换条目和原木去皮示例没有下单入口。"
+    }
+  ]
+}

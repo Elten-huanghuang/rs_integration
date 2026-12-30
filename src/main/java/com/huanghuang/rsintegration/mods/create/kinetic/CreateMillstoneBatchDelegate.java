@@ -4,6 +4,7 @@ import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;
 import com.huanghuang.rsintegration.crafting.batch.OutputContract;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.progress.model.MachineCycleProgress;
+import com.huanghuang.rsintegration.crafting.service.OperationInputRecovery;
 import com.huanghuang.rsintegration.mods.create.common.CreateAbstractBatchDelegate;
 import com.huanghuang.rsintegration.mods.create.common.CreateKineticSupport;
 import com.huanghuang.rsintegration.mods.create.common.CreateProcessingOutputSemantics;
@@ -52,6 +53,7 @@ public final class CreateMillstoneBatchDelegate extends CreateAbstractBatchDeleg
 
     private MillstoneBlockEntity millstone;
     private MillingRecipe millingRecipe;
+    private OperationInputRecovery inputRecovery;
     private List<RecipeOutputSpec> declaredOutputs = List.of();
     private int expectedDuration = DEFAULT_DURATION;
     private int lastObservedTimer = -1;
@@ -172,6 +174,8 @@ public final class CreateMillstoneBatchDelegate extends CreateAbstractBatchDeleg
             }
             return false;
         }
+        inputRecovery = new OperationInputRecovery();
+        inputRecovery.hold(input).place(millstone, millstone.inputInv, 0);
         placed(0);
         lastObservedTimer = -1;
         millstone.setChanged();
@@ -182,7 +186,9 @@ public final class CreateMillstoneBatchDelegate extends CreateAbstractBatchDeleg
     @Override
     protected boolean isProcessingFinished(ServerLevel current, BlockEntity be) {
         if (millstone == null || millstone.inputInv == null) return false;
-        return millstone.inputInv.getStackInSlot(0).isEmpty() && millstone.timer <= 0;
+        // 原生石磨每轮只消耗一件。外部续料时，已有产物同样证明本轮已结束。
+        return !isOutputInventoryEmpty(millstone.outputInv)
+                || (millstone.inputInv.getStackInSlot(0).isEmpty() && millstone.timer <= 0);
     }
 
     @Override
@@ -226,13 +232,14 @@ public final class CreateMillstoneBatchDelegate extends CreateAbstractBatchDeleg
 
     @Override
     protected List<ItemStack> recoverPhysicalInputs() {
-        if (millstone == null || millstone.inputInv == null) return List.of();
-        // MillstoneInventoryHandler forbids extracting slot 0 (inputInv); read public inputInv directly.
-        ItemStack unconsumed = millstone.inputInv.extractItem(0, Integer.MAX_VALUE, false);
-        millstone.timer = 0;
-        millstone.setChanged();
-        millstone.sendData();
-        return unconsumed.isEmpty() ? List.of() : List.of(unconsumed);
+        if (inputRecovery == null) return List.of();
+        // 仅从投料时的原机器取回匹配的那一件，保留管道续料和被替换的槽位。
+        List<ItemStack> recovered = inputRecovery.recover(level);
+        if (!recovered.isEmpty()) {
+            millstone.timer = 0;
+            millstone.sendData();
+        }
+        return recovered;
     }
 
     @Override
@@ -254,6 +261,8 @@ public final class CreateMillstoneBatchDelegate extends CreateAbstractBatchDeleg
 
     @Override
     protected void onResetSubclassState() {
+        if (inputRecovery != null) inputRecovery.release();
+        inputRecovery = null;
         millstone = null;
         millingRecipe = null;
         declaredOutputs = List.of();

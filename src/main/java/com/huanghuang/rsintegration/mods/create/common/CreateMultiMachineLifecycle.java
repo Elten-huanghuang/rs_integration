@@ -16,6 +16,7 @@ import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Create 多机器生命周期协作者：统一管理多台关联机器的区块保活票据、跨族工作站锁以及领地交互权限校验。
@@ -60,7 +61,7 @@ public final class CreateMultiMachineLifecycle {
 
     /** 全局活跃生命周期注册表，确保停服时能兜底清空一切残留票据与工作站锁。 */
     private static final Set<CreateMultiMachineLifecycle> ACTIVE_INSTANCES =
-            Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
+            Collections.newSetFromMap(new ConcurrentHashMap<>());
 
     public record ChunkKey(ResourceLocation dimension, ChunkPos chunkPos) {
         public ChunkKey {

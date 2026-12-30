@@ -10,6 +10,7 @@ import com.simibubi.create.content.equipment.toolbox.ToolboxDyeingRecipe;
 import com.simibubi.create.content.kinetics.base.DirectionalAxisKineticBlock;
 import com.simibubi.create.content.kinetics.base.DirectionalKineticBlock;
 import com.simibubi.create.content.kinetics.base.HorizontalKineticBlock;
+import com.simibubi.create.content.kinetics.base.RotatedPillarKineticBlock;
 import com.simibubi.create.content.kinetics.crafter.MechanicalCrafterBlock;
 import com.simibubi.create.content.kinetics.deployer.DeployerBlockEntity;
 import com.simibubi.create.foundation.recipe.ItemCopyingRecipe;
@@ -22,6 +23,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.material.Fluids;
@@ -142,7 +144,7 @@ public final class CreateDeployAndAssemblyGameTest {
         // 既不覆盖任何合成格，又与侧邻 (5,2,5) 和 (6,3,5) 同轴 Z 小齿轮棋盘格奇偶一致啮合驱动整阵！
         BlockPos cogPos = new BlockPos(6, 2, 5);
         test.setBlock(cogPos, AllBlocks.COGWHEEL.getDefaultState()
-                .setValue(com.simibubi.create.content.kinetics.base.RotatedPillarKineticBlock.AXIS, Direction.Axis.Z));
+                .setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Z));
         CreateGameTestHarness.placeMotor(test, new BlockPos(6, 2, 6), Direction.NORTH, 256);
 
         session.bind(terminalPos, CreateModIds.ID_MECHANICAL_CRAFTER, AllBlocks.MECHANICAL_CRAFTER.get());
@@ -325,7 +327,7 @@ public final class CreateDeployAndAssemblyGameTest {
                 .orElseThrow();
         ItemStack srcFilter = new ItemStack(AllItems.PACKAGE_FILTER.get());
         srcFilter.getOrCreateTag().putString("Address", "factory-line-1");
-        srcFilter.enchant(net.minecraft.world.item.enchantment.Enchantments.UNBREAKING, 1);
+        srcFilter.enchant(Enchantments.UNBREAKING, 1);
         ItemStack blankFilter = new ItemStack(AllItems.PACKAGE_FILTER.get());
         var copyResult = CreateSpecialCraftingSupport.verifyAndAssembleItemCopying(
                 copyRecipe, new ItemStack[]{srcFilter, blankFilter}, level);

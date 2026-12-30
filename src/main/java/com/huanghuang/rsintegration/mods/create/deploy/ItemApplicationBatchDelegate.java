@@ -67,7 +67,8 @@ public final class ItemApplicationBatchDelegate extends AbstractBatchDelegate {
             @Nonnull ResourceLocation recipeId,
             @Nullable ResourceLocation dim,
             @Nonnull BlockPos pos) {
-        releaseDelegatedDeployer();
+        releasePreparationResources();
+        delegatedDeployer = null;
         manualExecutor.reset();
         level = null;
 
@@ -523,7 +524,8 @@ public final class ItemApplicationBatchDelegate extends AbstractBatchDelegate {
 
     @Override
     public void releasePreparationResources() {
-        releaseDelegatedDeployer();
+        // recover() 随后还要读取机器坐标，直到物理回收完成都必须保留委托。
+        if (delegatedDeployer != null) delegatedDeployer.releasePreparationResources();
     }
 
     @Override
@@ -544,12 +546,5 @@ public final class ItemApplicationBatchDelegate extends AbstractBatchDelegate {
         return delegatedDeployer != null
                 ? delegatedDeployer.lastStartFailureDetail()
                 : manualExecutor.lastStartFailureDetail();
-    }
-
-    private void releaseDelegatedDeployer() {
-        if (delegatedDeployer != null) {
-            delegatedDeployer.releasePreparationResources();
-            delegatedDeployer = null;
-        }
     }
 }

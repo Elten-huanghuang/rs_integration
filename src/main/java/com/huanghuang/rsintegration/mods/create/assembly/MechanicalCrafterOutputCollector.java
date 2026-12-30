@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.mods.create.assembly;
 
 import com.huanghuang.rsintegration.crafting.CraftOutputInterceptor;
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate.PreparationResult;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.mods.create.common.CreateKineticSupport;
 import com.huanghuang.rsintegration.mods.create.common.CreatePhysicalRecovery;
@@ -14,11 +15,13 @@ import com.simibubi.create.foundation.blockEntity.SmartBlockEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Recipe;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.phys.AABB;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
@@ -85,7 +88,7 @@ final class MechanicalCrafterOutputCollector {
     interface WorldCaptureArmer {
         @Nullable
         WorldCaptureHandle arm(
-                net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dim,
+                ResourceKey<Level> dim,
                 AABB region,
                 ItemStack expectedOutput,
                 boolean allowOverlappingOrigins);
@@ -223,7 +226,7 @@ final class MechanicalCrafterOutputCollector {
             ServerLevel level,
             MechanicalCrafterBlockEntity terminal,
             Recipe<?> recipe,
-            List<com.huanghuang.rsintegration.crafting.consumption.IngredientSpec> required) {
+            List<IngredientSpec> required) {
         detectOutputTarget(level, terminal);
         if (outputPos == null || !CreateKineticSupport.isPosLoaded(level, outputPos)) {
             return PreparationResult.retry(
@@ -566,7 +569,7 @@ final class MechanicalCrafterOutputCollector {
     }
 
     private static boolean recipeMayProduceRemainders(
-            List<com.huanghuang.rsintegration.crafting.consumption.IngredientSpec> required) {
+            List<IngredientSpec> required) {
         if (required == null) return false;
         for (var spec : required) {
             if (spec == null || spec.ingredient() == null) continue;

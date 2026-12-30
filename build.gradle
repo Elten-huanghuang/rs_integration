@@ -689,6 +689,8 @@ tasks.withType(Test).configureEach {
 
 
 test {
+    // 全量测试会在同一工作进程中加载多个模组，默认 512 MiB 无法容纳完整回归集。
+    maxHeapSize = '1g'
     inputs.files(craftingGuardSources).withPathSensitivity(PathSensitivity.RELATIVE)
     useJUnitPlatform()
     if (providers.gradleProperty('sophisticatedCoreCompatibilityJar').isPresent()) {

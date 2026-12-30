@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.create.common;
 
+import com.huanghuang.rsintegration.mods.create.basin.CreateBasinRecipes;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.simibubi.create.compat.jei.ConversionRecipe;
 import com.simibubi.create.content.kinetics.fan.processing.HauntingRecipe;
@@ -10,6 +11,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.CookingBookCategory;
 import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.SmeltingRecipe;
 import org.junit.jupiter.api.Test;
 
@@ -17,6 +19,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -85,6 +89,15 @@ class CreateExclusionRulesTest extends BootstrapTest {
         when(manualOnly.getId()).thenReturn(new ResourceLocation("create", "milling/secret_manual_only"));
         assertTrue(CreateExclusionRules.isIgnoredInAutomation(manualOnly));
         assertTrue(CreateExclusionRules.isExcludedRecipe(manualOnly));
+    }
+
+    @Test
+    void globalExclusionsLeaveUnrelatedRecipeRegistriesUntouched() {
+        Recipe<?> external = mock(Recipe.class);
+        when(external.getId()).thenReturn(new ResourceLocation("example", "alchemy/test"));
+        assertFalse(CreateExclusionRules.isGloballyExcludedRecipe(external));
+        assertFalse(CreateBasinRecipes.isStandaloneBasinBaseRecipe(external));
+        verify(external, never()).getType();
     }
 
     @Test

@@ -51,6 +51,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.AABB;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
+import net.minecraftforge.common.crafting.StrictNBTIngredient;
 import net.minecraftforge.common.util.LazyOptional;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.capability.IFluidHandler;
@@ -486,7 +487,7 @@ class ItemDrainBatchDelegateTest extends BootstrapTest {
         ResourceLocation id = CreateModIds.id("emptying/partial_tank");
         EmptyingRecipe recipe = DrainFixture.mockEmptying(
                 id,
-                net.minecraftforge.common.crafting.StrictNBTIngredient.of(fullTank),
+                StrictNBTIngredient.of(fullTank),
                 new FluidStack(Fluids.LAVA, 1000),
                 partialReturn);
         doReturn(Optional.of(recipe)).when(f.recipeManager).byKey(id);

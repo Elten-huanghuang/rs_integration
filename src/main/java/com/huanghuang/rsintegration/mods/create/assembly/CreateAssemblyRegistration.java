@@ -184,9 +184,7 @@ public final class CreateAssemblyRegistration {
     public static void registerExclusions() {
         ModType.registerRecipeExclusion(
                 "create_excluded_recipes",
-                recipe -> recipe != null
-                        && (CreateExclusionRules.isExcludedFanRecipe(recipe)
-                        || CreateExclusionRules.isDisplayOnlyRecipe(recipe)));
+                CreateExclusionRules::isGloballyExcludedRecipe);
     }
 
     /**

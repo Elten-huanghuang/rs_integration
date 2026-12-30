@@ -35,6 +35,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
@@ -44,7 +45,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentMatchers;
 import org.mockito.MockedStatic;
+import org.mockito.Mockito;
 
 import java.lang.reflect.Field;
 import java.util.List;
@@ -273,7 +276,7 @@ class CreateManualApplicationAndSandPaperTest extends BootstrapTest {
         // Cancel/cleanup BEFORE outputSource().collectFinal() with player == null
         unclaimedDel.cleanup(null);
         verify(env.endpoint, atLeastOnce()).insert(
-                org.mockito.ArgumentMatchers.argThat(s -> s != null && s.is(Items.IRON_BLOCK)),
+                ArgumentMatchers.argThat(s -> s != null && s.is(Items.IRON_BLOCK)),
                 eq(false));
     }
 
@@ -357,7 +360,7 @@ class CreateManualApplicationAndSandPaperTest extends BootstrapTest {
         env.registerRecipe(roseQuartz);
 
         try (MockedStatic<CreateDeployToolSemantics> sem = mockStatic(CreateDeployToolSemantics.class,
-                org.mockito.Mockito.CALLS_REAL_METHODS)) {
+                Mockito.CALLS_REAL_METHODS)) {
             sem.when(CreateDeployToolSemantics::sandPaperIngredient).thenReturn(paperIng);
 
             // 1) Handler declares DURABILITY(1L) & projects through projectFixedMachineWear
@@ -427,7 +430,7 @@ class CreateManualApplicationAndSandPaperTest extends BootstrapTest {
             // Returns worn sandpaper (damage 3 + 3 = 6, 2 uses remaining) back into Resonance slot 4!
             delegate.releaseReusableMaterials(env.player);
             verify(resonanceView).insertView(eq(4),
-                    org.mockito.ArgumentMatchers.argThat(s -> s.is(sandPaper) && s.getDamageValue() == 6),
+                    ArgumentMatchers.argThat(s -> s.is(sandPaper) && s.getDamageValue() == 6),
                     eq(1), eq(false));
             verify(resonanceView).markDirty(env.player);
 
@@ -528,7 +531,7 @@ class CreateManualApplicationAndSandPaperTest extends BootstrapTest {
             when(endpoint.insert(any(ItemStack.class), anyBoolean())).thenReturn(ok);
         }
 
-        void registerRecipe(net.minecraft.world.item.crafting.Recipe<?> recipe) {
+        void registerRecipe(Recipe<?> recipe) {
             ResourceLocation id = recipe.getId();
             doReturn(Optional.of(recipe)).when(recipeManager).byKey(id);
         }

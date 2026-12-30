@@ -19,6 +19,7 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
 import net.minecraftforge.items.ItemStackHandler;
 import net.minecraftforge.items.wrapper.RecipeWrapper;
 
@@ -114,7 +115,7 @@ final class ManualItemApplicationExecutor {
     }
 
     /**
-     * Strictly verifies BOTH {@link ManualApplicationRecipe#matches(RecipeWrapper, net.minecraft.world.level.Level)}
+     * Strictly verifies BOTH {@link ManualApplicationRecipe#matches(RecipeWrapper, Level)}
      * AND that {@code base} is a real {@link BlockItem} passing {@link ManualApplicationRecipe#testBlock}.
      */
     static boolean verifyManualRecipeMatches(

@@ -3232,6 +3232,7 @@
   "patchouli.rs_integration.template.live_status.title": "Live Status",
   "patchouli.rs_integration.template.live_status.features": "Binding: $(item)%s$() · Transfer: $(item)%s$() · Auto-Eat: $(item)%s$()",
   "patchouli.rs_integration.template.live_status.free_water": "Free-water machine entries: $(item)%s$()",
+  "patchouli.rs_integration.template.live_status.create": "Create $(item)%s$()",
   "patchouli.rs_integration.template.live_status.goety": "Witch's Cauldron brewing: $(item)%s$() · Virtual candles: $(item)%s$()",
   "patchouli.rs_integration.template.live_status.rs_storage": "Fast Disk Manipulator: $(item)%s$() · Guixu Disk $(item)%s$() items / $(item)%s$() fluids",
   "patchouli.rs_integration.template.live_status.hint": "Values here refresh automatically after editing settings in the in-game config editor.",

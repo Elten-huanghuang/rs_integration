@@ -13,6 +13,7 @@ import com.huanghuang.rsintegration.mods.common.MachineWaterSupply;
 import com.huanghuang.rsintegration.mods.create.common.CreateAbstractBatchDelegate;
 import com.huanghuang.rsintegration.mods.create.common.CreateKineticSupport;
 import com.huanghuang.rsintegration.mods.create.common.CreateMultiMachineLifecycle;
+import com.huanghuang.rsintegration.mods.create.common.CreatePhysicalRecovery;
 import com.huanghuang.rsintegration.mods.create.common.CreateProcessingOutputSemantics;
 import com.huanghuang.rsintegration.recipe.RecipeOutputSpec;
 import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
@@ -46,7 +47,7 @@ import java.util.List;
  * 工作盆类 Create 6.0.8 机器（动力搅拌器 + 工作盆、动力辊压机压实 + 工作盆）共享的真实执行基类。
  *
  * <p>基于 Wave 1 公共底座 {@link CreateAbstractBatchDelegate}、{@link CreateMultiMachineLifecycle}
- * 与 {@link com.huanghuang.rsintegration.mods.create.common.CreatePhysicalRecovery} 统一编排：</p>
+ * 与 {@link CreatePhysicalRecovery} 统一编排：</p>
  * <ul>
  *     <li>通过 {@link #resolveTargetRecipe} 服务端独立回查普通配方与动态药水酿造（{@link CreatePotionMixingCatalog}）；</li>
  *     <li>通过 {@link CreateMultiMachineLifecycle} 统一锁定 {@code [operatorPos, basinPos]}（防搅拌器与压机争用同一工作盆）、

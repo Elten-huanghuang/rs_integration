@@ -7,6 +7,7 @@ import com.huanghuang.rsintegration.crafting.progress.model.MachineCycleProgress
 import com.huanghuang.rsintegration.mods.create.common.CreateFluidIngredients;
 import com.huanghuang.rsintegration.mods.create.common.CreateKineticSupport;
 import com.huanghuang.rsintegration.mods.create.common.CreateProcessingOutputSemantics;
+import com.huanghuang.rsintegration.mods.create.common.CreateWorkstationLocks;
 import com.huanghuang.rsintegration.recipe.RecipeOutputSpec;
 import com.simibubi.create.content.fluids.spout.SpoutBlockEntity;
 import com.simibubi.create.content.fluids.transfer.FillingRecipe;
@@ -25,6 +26,7 @@ import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
+import net.minecraftforge.common.crafting.StrictNBTIngredient;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.capability.IFluidHandler;
 import net.minecraftforge.fluids.capability.IFluidHandler.FluidAction;
@@ -43,7 +45,7 @@ import java.util.List;
  * <ul>
  *     <li>Strictly requires a {@link DepotBlockEntity} at {@code pos.below(2)}; rejects open
  *     Belts and world blocks before consuming materials.</li>
- *     <li>Locks the Depot via {@link com.huanghuang.rsintegration.mods.create.common.CreateWorkstationLocks}
+ *     <li>Locks the Depot via {@link CreateWorkstationLocks}
  *     (cross-{@code ModType}) and {@code supportOffsets} (same-{@code ModType}).</li>
  *     <li>Server-verifies every static and dynamic {@link FillingRecipe} via
  *     {@link CreateFluidRecipeVerifier} (never trusting client outputs or >1000 mB recipes).</li>
@@ -179,7 +181,7 @@ public class SpoutBatchDelegate extends CreateFluidBatchDelegateBase {
         if (verifiedFilling != null && !verifiedFilling.fromStaticRecipe()) {
             Ingredient itemIng = verifiedFilling.inputItem().hasTag()
                     && !verifiedFilling.inputItem().getTag().isEmpty()
-                    ? net.minecraftforge.common.crafting.StrictNBTIngredient.of(verifiedFilling.inputItem())
+                    ? StrictNBTIngredient.of(verifiedFilling.inputItem())
                     : Ingredient.of(verifiedFilling.inputItem());
             FluidIngredient exactFluidIng = FluidIngredient.fromFluidStack(verifiedFilling.requiredFluid());
             IngredientSpec fluidSpec = overrideFluidTokenItem() != null

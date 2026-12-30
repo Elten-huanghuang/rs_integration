@@ -13,6 +13,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -65,7 +67,7 @@ class CreateKineticRegistrationTest extends BootstrapTest {
         // Verify RecipeAliasHooks registered for Milling -> Crushing Wheel and Stonecutting -> Saw.
         Set<String> aliasIds = RecipeAliasHooks.all().stream()
                 .map(RecipeAliasHooks.AliasSupport::aliasModTypeId)
-                .collect(java.util.stream.Collectors.toSet());
+                .collect(Collectors.toSet());
         assertTrue(aliasIds.contains(CreateModIds.ID_CRUSHING_WHEEL));
         assertTrue(aliasIds.contains(CreateModIds.ID_SAW));
     }
@@ -104,7 +106,7 @@ class CreateKineticRegistrationTest extends BootstrapTest {
                 "AllFanProcessingTypes"
         );
 
-        java.util.regex.Pattern comments = java.util.regex.Pattern.compile("//[^\\r\\n]*|/\\*(?s:.*?)\\*/");
+        Pattern comments = Pattern.compile("//[^\\r\\n]*|/\\*(?s:.*?)\\*/");
         for (Path file : files) {
             String source = comments.matcher(Files.readString(file)).replaceAll(" ");
             for (String forbidden : forbiddenSnippets) {

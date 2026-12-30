@@ -55,6 +55,10 @@ public final class LiveStatusProcessor implements IComponentProcessor {
                 onOff(binding), onOff(transfer), onOff(autoEat)));
 
         ModList mods = ModList.get();
+        if (mods != null && mods.isLoaded(ModIds.CREATE)) {
+            boolean create = RSIntegrationConfig.enabled(RSIntegrationConfig.COMMON_SPEC, RSIntegrationConfig.ENABLE_CREATE);
+            lines.add("$(li)" + I18n.get("patchouli.rs_integration.template.live_status.create", onOff(create)));
+        }
         if (mods != null && mods.isLoaded(ModIds.GOETY)) {
             int candles = RSIntegrationConfig.COMMON_SPEC.isLoaded()
                     ? RSIntegrationConfig.GOETY_BRAZIER_VIRTUAL_CANDLE_COUNT.get()

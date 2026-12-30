@@ -6,6 +6,7 @@ import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate.PreparationRes
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate.PreparationState;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
+import com.huanghuang.rsintegration.crafting.recovery.CraftItemRecovery;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.graph.TaskFluidAccess;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
@@ -14,6 +15,7 @@ import com.huanghuang.rsintegration.storage.StorageOperationResult;
 import com.huanghuang.rsintegration.storage.StorageOperationStatus;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
@@ -35,6 +37,7 @@ import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.items.ItemHandlerHelper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentMatchers;
 import org.mockito.MockedStatic;
 
 import javax.annotation.Nullable;
@@ -352,9 +355,21 @@ class CreateCommonLifecycleAndRecoveryTest extends BootstrapTest {
                     null, server, ownerUuid, fullEndpoint, level, dropPos, halfBuilt);
             containers.verify(() -> Containers.dropItemStack(
                     eq(level), eq(3.5D), eq(65.5D), eq(4.5D),
-                    org.mockito.ArgumentMatchers.argThat(s ->
+                    ArgumentMatchers.argThat(s ->
                             ItemStack.isSameItemSameTags(s, halfBuilt) && s.getCount() == 1)));
         }
+
+        // 区块已卸载时不能丢到世界，保留原始 NBT 等玩家登录领取。
+        when(level.isLoaded(dropPos)).thenReturn(false);
+        CraftItemRecovery pending = mock(CraftItemRecovery.class);
+        try (var storage = mockStatic(CraftItemRecovery.class)) {
+            storage.when(() -> CraftItemRecovery.get(server)).thenReturn(pending);
+            CreatePhysicalRecovery.returnPhysicalItemSafely(
+                    null, server, ownerUuid, fullEndpoint, level, dropPos, halfBuilt);
+            verify(pending).retain(eq(ownerUuid), ArgumentMatchers.argThat(
+                    stack -> ItemStack.isSameItemSameTags(stack, halfBuilt) && stack.getCount() == 1));
+        }
+        when(level.isLoaded(dropPos)).thenReturn(true);
 
         // 场景 C：调用方传 player == null，但通过 ownerUuid 解析到在线玩家，且存储满 -> 交给在线玩家背包而不掉落
         ServerPlayer onlinePlayer = mockPlayer(level, ownerUuid);
@@ -367,7 +382,7 @@ class CreateCommonLifecycleAndRecoveryTest extends BootstrapTest {
                     null, server, ownerUuid, fullEndpoint, level, dropPos, halfBuilt);
             giver.verify(() -> ItemHandlerHelper.giveItemToPlayer(
                     eq(onlinePlayer),
-                    org.mockito.ArgumentMatchers.argThat(s -> ItemStack.isSameItemSameTags(s, halfBuilt))));
+                    ArgumentMatchers.argThat(s -> ItemStack.isSameItemSameTags(s, halfBuilt))));
             containers.verify(() -> Containers.dropItemStack(any(), anyDouble(), anyDouble(), anyDouble(), any()), never());
         }
     }
@@ -402,7 +417,7 @@ class CreateCommonLifecycleAndRecoveryTest extends BootstrapTest {
 
             recovery.verify(() -> CraftFluidRecovery.retainToEndpoint(
                     eq(server), eq(ownerUuid), eq(null),
-                    org.mockito.ArgumentMatchers.argThat(s ->
+                    ArgumentMatchers.argThat(s ->
                             FluidTokenItem.isToken(s) && s.getCount() == 500),
                     eq(fullEndpoint)));
             giver.verify(() -> ItemHandlerHelper.giveItemToPlayer(any(), any()), never());
@@ -425,7 +440,7 @@ class CreateCommonLifecycleAndRecoveryTest extends BootstrapTest {
             fluidAccess.verify(() -> TaskFluidAccess.refundNetwork(eq(fullEndpoint), eq(onlinePlayer), any()));
             recovery.verify(() -> CraftFluidRecovery.retainToEndpoint(
                     eq(onlinePlayer),
-                    org.mockito.ArgumentMatchers.argThat(s ->
+                    ArgumentMatchers.argThat(s ->
                             FluidTokenItem.isToken(s) && s.getCount() == 500),
                     eq(fullEndpoint)));
             giver.verify(() -> ItemHandlerHelper.giveItemToPlayer(any(), any()), never());
@@ -513,7 +528,7 @@ class CreateCommonLifecycleAndRecoveryTest extends BootstrapTest {
 
     private static ServerLevel mockLoadedLevel(ResourceLocation dimId) {
         ServerLevel level = mock(ServerLevel.class);
-        ResourceKey<Level> key = ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION, dimId);
+        ResourceKey<Level> key = ResourceKey.create(Registries.DIMENSION, dimId);
         when(level.dimension()).thenReturn(key);
         return level;
     }

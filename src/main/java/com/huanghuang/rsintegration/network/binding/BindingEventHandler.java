@@ -413,8 +413,7 @@ public final class BindingEventHandler {
         }
     }
 
-    private static final String CREATE_BASIN_BE_CLASS =
-            "com.simibubi.create.content.processing.basin.BasinBlockEntity";
+    private static final ResourceLocation CREATE_BASIN = new ResourceLocation(ModIds.CREATE, "basin");
 
     private static boolean isCreatePressModType(@Nullable String typeId) {
         return "create_press".equals(typeId) || "create_compacting".equals(typeId);
@@ -426,7 +425,7 @@ public final class BindingEventHandler {
         if (!level.isLoaded(below2)) return false;
         BlockEntity belowBe = level.getBlockEntity(below2);
         return belowBe != null && !belowBe.isRemoved()
-                && CREATE_BASIN_BE_CLASS.equals(belowBe.getClass().getName());
+                && CREATE_BASIN.equals(ForgeRegistries.BLOCKS.getKey(belowBe.getBlockState().getBlock()));
     }
 
     @Nullable

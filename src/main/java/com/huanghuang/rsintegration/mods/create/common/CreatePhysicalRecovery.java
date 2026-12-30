@@ -5,6 +5,7 @@ import com.huanghuang.rsintegration.crafting.CraftFluidRecovery;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.graph.TaskFluidAccess;
+import com.huanghuang.rsintegration.crafting.recovery.CraftItemRecovery;
 import com.huanghuang.rsintegration.storage.StorageOperationResult;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
@@ -66,7 +67,7 @@ public final class CreatePhysicalRecovery {
      *     <li>若为 {@link FluidTokenItem}，强制走 {@link #returnPhysicalFluidTokenSafely}，绝不裸掉；</li>
      *     <li>若为普通物品：优先写回原 {@code endpoint}（有在线玩家时走授权内部写回，无玩家时走合法无玩家内部写回），
      *     若原网络满或断开，则余量交给在线玩家背包（{@link ItemHandlerHelper#giveItemToPlayer}）；
-     *     仍无在线玩家时安全掉落到指定坐标（{@link Containers#dropItemStack}）并记录告警日志。</li>
+     *     玩家离线时优先掉落在已加载的机器坐标，无法掉落时由 {@link CraftItemRecovery} 暂存。</li>
      * </ul>
      */
     public static void returnPhysicalItemSafely(
@@ -115,6 +116,11 @@ public final class CreatePhysicalRecovery {
             return;
         }
 
+        // 离线且机器所在区块已卸载时，按归属玩家暂存，登录后由统一退款流程领取。
+        if (server != null && ownerPlayerId != null) {
+            CraftItemRecovery.get(server).retain(ownerPlayerId, leftover);
+            return;
+        }
         RsiCore.LOGGER.error(
                 "{} 无法投递已取出物理物品（玩家离线、原存储不可用且目标坐标未加载）：owner={} item={}x{}",
                 LOG_TAG, ownerPlayerId, leftover.getCount(), leftover.getItem());

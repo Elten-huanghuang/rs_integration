@@ -16,6 +16,7 @@ import com.huanghuang.rsintegration.mods.create.common.CreateWorkstationLocks;
 import com.huanghuang.rsintegration.network.ProtectionChecker;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
 import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.storage.StorageOperationMode;
 import com.huanghuang.rsintegration.storage.StorageOperationResult;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.huanghuang.rsintegration.util.ForcedChunkTicketManager;
@@ -62,6 +63,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentMatchers;
 import org.mockito.MockedStatic;
 
 import java.lang.reflect.Field;
@@ -602,7 +606,7 @@ class CreateDeployerHandlerAndDelegateTest extends BootstrapTest {
         when(fixture.level.getBlockEntity(fixture.deployerPos)).thenReturn(null);
         brokenDelegate.recover(fixture.player, "machine_broken");
         verify(fixture.endpoint).insert(eq(fixture.player),
-                org.mockito.ArgumentMatchers.argThat(s -> ItemStack.isSameItemSameTags(originalPlayerItem, s)),
+                ArgumentMatchers.argThat(s -> ItemStack.isSameItemSameTags(originalPlayerItem, s)),
                 eq(false));
     }
 
@@ -667,7 +671,7 @@ class CreateDeployerHandlerAndDelegateTest extends BootstrapTest {
         // Releasing reusable tool inserts worn sandpaper (damage=1) back into Resonance slot 2!
         delegate.releaseReusableMaterials(fixture.player);
         verify(resonanceView).insertView(eq(2),
-                org.mockito.ArgumentMatchers.argThat(s -> s.is(sandPaper) && s.getDamageValue() == 1),
+                ArgumentMatchers.argThat(s -> s.is(sandPaper) && s.getDamageValue() == 1),
                 eq(1), eq(false));
         verify(resonanceView).markDirty(fixture.player);
     }
@@ -749,7 +753,7 @@ class CreateDeployerHandlerAndDelegateTest extends BootstrapTest {
         // and player's original diamond restored into Deployer hand!
         assertTrue(ItemStack.isSameItemSameTags(playerOriginal, fixture.heldSlot.get()));
         verify(fixture.endpoint, atLeastOnce()).insert(
-                org.mockito.ArgumentMatchers.argThat(s -> s != null && s.is(Items.GOLD_NUGGET)),
+                ArgumentMatchers.argThat(s -> s != null && s.is(Items.GOLD_NUGGET)),
                 eq(false));
         assertFalse(CreateWorkstationLocks.isLocked(Level.OVERWORLD.location(), fixture.deployerPos));
         assertFalse(CreateWorkstationLocks.isLocked(Level.OVERWORLD.location(), fixture.depotPos));
@@ -1024,6 +1028,108 @@ class CreateDeployerHandlerAndDelegateTest extends BootstrapTest {
                     throw new RuntimeException(e);
                 }
             }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void manualApplicationRefundsBothMaterialsBeforeAndAfterDeployerFeed(boolean deferred) {
+        DeployerFixture fixture = new DeployerFixture();
+        ManualApplicationRecipe recipe = mockManualRecipe("create:item_application/cancellation",
+                Ingredient.of(Items.STONE), Ingredient.of(Items.GOLD_INGOT), false,
+                List.of(new ProcessingOutput(new ItemStack(Items.GOLD_BLOCK), 1.0F)));
+        fixture.registerRecipe(recipe);
+        if (deferred) {
+            fixture.state = "RETRACTING";
+            fixture.timer = 400;
+        }
+        ItemApplicationBatchDelegate delegate = new ItemApplicationBatchDelegate();
+        delegate.setStorageEndpoint(fixture.endpoint);
+        ModType type = ModType.byId(CreateModIds.ID_DEPLOYER);
+        var machine = new AltarBindingRegistry.BoundMachine(
+                Level.OVERWORLD.location(), fixture.deployerPos, type, CreateModIds.ID_DEPLOYER);
+        try (var bindings = mockStatic(AltarBindingRegistry.class); var tickets = mockStatic(ForcedChunkTicketManager.class)) {
+            bindings.when(() -> AltarBindingRegistry.getBoundMachinesForRecipe(fixture.player, type, recipe.getId())).thenReturn(List.of(machine));
+            assertEquals(IBatchDelegate.PreparationState.READY,
+                    delegate.prepare(fixture.player, recipe.getId(), Level.OVERWORLD.location(), BlockPos.ZERO).state());
+            assertTrue(delegate.isUsingBoundDeployer());
+            assertTrue(delegate.startPreparedOperation(fixture.player,
+                    List.of(new ItemStack(Items.STONE), new ItemStack(Items.GOLD_INGOT)), ExtractionLedger.external()));
+            assertEquals(deferred, fixture.depotBehaviour.isEmpty());
+            delegate.recover(null, "cancel");
+            assertNotNull(delegate.failureRecoveredInputs());
+            assertEquals(2, delegate.failureRecoveredInputs().size());
+            assertTrue(delegate.failureRecoveredInputs().stream().anyMatch(stack -> stack.is(Items.STONE)));
+            assertTrue(delegate.failureRecoveredInputs().stream().anyMatch(stack -> stack.is(Items.GOLD_INGOT)));
+            assertTrue(fixture.depotBehaviour.isEmpty());
+            assertTrue(fixture.heldSlot.get().isEmpty());
+            assertFalse(CreateWorkstationLocks.isLocked(Level.OVERWORLD.location(), fixture.deployerPos));
+            assertFalse(CreateWorkstationLocks.isLocked(Level.OVERWORLD.location(), fixture.depotPos));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"missing", "exception", "linkage"})
+    void rejectsUnverifiedNativeRecipeAndRollsBackHeldItem(String failure) {
+        DeployerFixture fixture = new DeployerFixture();
+        var recipe = mockDeployingRecipe("create:deploying/cancellation", Ingredient.of(Items.STONE), Ingredient.of(Items.GOLD_INGOT), false,
+                List.of(new ProcessingOutput(new ItemStack(Items.GOLD_BLOCK), 1.0F)));
+        fixture.registerRecipe(recipe);
+        var delegate = fixture.newDelegate();
+        assertEquals(IBatchDelegate.PreparationState.READY,
+                    delegate.prepare(fixture.player, recipe.getId(), Level.OVERWORLD.location(), fixture.deployerPos).state());
+        switch (failure) {
+            case "missing" -> doReturn(null).when(fixture.deployer).getRecipe(any(ItemStack.class));
+            case "exception" -> when(fixture.deployer.getRecipe(any(ItemStack.class))).thenThrow(new IllegalStateException());
+            case "linkage" -> when(fixture.deployer.getRecipe(any(ItemStack.class))).thenThrow(new NoSuchMethodError());
+        }
+        try (var tickets = mockStatic(ForcedChunkTicketManager.class)) {
+            assertFalse(delegate.startPreparedOperation(fixture.player,
+                    List.of(new ItemStack(Items.STONE), new ItemStack(Items.GOLD_INGOT)),
+                    ExtractionLedger.external()), "选方失败时不得投料");
+            assertTrue(fixture.depotBehaviour.isEmpty());
+            assertTrue(fixture.heldSlot.get().isEmpty());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void cancellationAtRetractionBoundaryDistinguishesInputFromOutput(boolean transformed) {
+        DeployerFixture fixture = new DeployerFixture();
+        var recipe = mockDeployingRecipe("create:deploying/cancellation", Ingredient.of(Items.STONE), Ingredient.of(Items.GOLD_INGOT), false,
+                List.of(new ProcessingOutput(new ItemStack(Items.GOLD_BLOCK), 1.0F)));
+        fixture.registerRecipe(recipe);
+        var delegate = fixture.newDelegate();
+        assertEquals(IBatchDelegate.PreparationState.READY,
+                    delegate.prepare(fixture.player, recipe.getId(), Level.OVERWORLD.location(), fixture.deployerPos).state());
+        try (var tickets = mockStatic(ForcedChunkTicketManager.class)) {
+            assertTrue(delegate.startPreparedOperation(fixture.player,
+                    List.of(new ItemStack(Items.STONE), new ItemStack(Items.GOLD_INGOT)), ExtractionLedger.external()));
+            fixture.gameTime++;
+            fixture.state = "EXPANDING";
+            delegate.observe(fixture.level);
+            fixture.gameTime++;
+            fixture.state = "RETRACTING";
+            fixture.timer = 1000;
+            // 同一计时值下，置物台可能尚未执行本轮转换，也可能已经产出。
+            if (transformed) {
+                fixture.heldSlot.set(ItemStack.EMPTY);
+                fixture.depotInv.setStackInSlot(0, new ItemStack(Items.GOLD_BLOCK));
+            }
+            List<ItemStack> returns = new ArrayList<>();
+            when(fixture.endpoint.insert(any(ItemStack.class), eq(false))).thenAnswer(inv -> {
+                ItemStack stack = inv.getArgument(0);
+                returns.add(stack.copy());
+                return StorageOperationResult.inserted(StorageOperationMode.PERFORM, stack, ItemStack.EMPTY);
+            });
+            delegate.recover(null, "cancel");
+            assertEquals(transformed ? 0 : 2, delegate.failureRecoveredInputs().size());
+            assertEquals(transformed ? 1 : 0, returns.size());
+            if (transformed) {
+                assertTrue(returns.get(0).is(Items.GOLD_BLOCK));
+                assertEquals(1, returns.get(0).getCount());
+            }
+            assertTrue(fixture.depotBehaviour.isEmpty());
         }
     }
 }
