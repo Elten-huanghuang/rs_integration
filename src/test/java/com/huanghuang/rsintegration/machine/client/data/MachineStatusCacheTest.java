@@ -38,17 +38,26 @@ class MachineStatusCacheTest {
     }
 
     @Test
-    void clearingOneDimensionDoesNotTouchAnotherOrSequenceState() {
+    void removingOneBindingPreservesOtherDimensionsAndOnlyLogoutResetsSequence() {
         MachineStatusCache cache = MachineStatusCache.getInstance();
-        cache.put(OVERWORLD, BlockPos.ZERO, MachineStatus.UNKNOWN);
-        cache.put(NETHER, BlockPos.ZERO, MachineStatus.UNKNOWN);
-        cache.acceptSequence(9L);
+        var output = new MachineStatus(MachineState.HAS_OUTPUT, 40, 40,
+                ItemStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY);
+        var working = new MachineStatus(MachineState.WORKING, 20, 40,
+                ItemStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY);
+        cache.put(OVERWORLD, BlockPos.ZERO, output);
+        cache.put(NETHER, BlockPos.ZERO, working);
+        assertTrue(cache.acceptSequence(9L));
+        assertTrue(cache.hasAnyOutput());
 
-        cache.clearDimension(OVERWORLD);
+        cache.remove(OVERWORLD, BlockPos.ZERO);
 
         assertEquals(MachineStatus.UNKNOWN, cache.get(OVERWORLD, BlockPos.ZERO));
-        assertEquals(MachineStatus.UNKNOWN, cache.get(NETHER, BlockPos.ZERO));
+        assertFalse(cache.hasAnyOutput());
+        assertEquals(working, cache.get(NETHER, BlockPos.ZERO));
         assertFalse(cache.acceptSequence(9L));
         assertTrue(cache.acceptSequence(10L));
+        cache.clear();
+        assertEquals(MachineStatus.UNKNOWN, cache.get(NETHER, BlockPos.ZERO));
+        assertTrue(cache.acceptSequence(1L));
     }
 }

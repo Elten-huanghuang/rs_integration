@@ -3,6 +3,7 @@ package com.huanghuang.rsintegration.network.machine;
 import com.huanghuang.rsintegration.machine.MachineStatus;
 import com.huanghuang.rsintegration.machine.MachineStatusKey;
 import com.huanghuang.rsintegration.network.machine.MachineStatusDeltaPacket.Entry;
+import net.minecraft.resources.ResourceLocation;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -14,6 +15,11 @@ import java.util.function.LongSupplier;
 /** 服务端按玩家保存已发状态。中途发送失败时，下次扫描只需补发尚未成功的差异。 */
 final class MachineStatusDeltaPublisher {
     private final Map<MachineStatusKey, MachineStatus> lastSent = new HashMap<>();
+
+    void invalidateDimension(ResourceLocation dimension) {
+        // 只让旧值失效，保留键以便下一次扫描仍能通知客户端移除已解绑的机器。
+        lastSent.replaceAll((key, status) -> key.dimension().equals(dimension) ? null : status);
+    }
 
     void publish(Map<MachineStatusKey, MachineStatus> current, LongSupplier nextSequence,
                  Consumer<MachineStatusDeltaPacket> sender) {

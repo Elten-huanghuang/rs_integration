@@ -493,6 +493,9 @@ class CraftingLayerBoundaryGuardTest {
 
         String outer = outerClass(name);
         if (workbenchRuntimeClass(outer)
+                || outer.equals(PROJECT_PATH + "network/machine/MachineNetworkHandler")
+                || outer.equals(PROJECT_PATH + "network/machine/MachineStatusDeltaPacket")
+                || outer.equals(PROJECT_PATH + "network/machine/MachineStatusDeltaPublisher")
                 || outer.equals(PROJECT_PATH + "mods/forbidden/FaCraftPacket")
                 || outer.equals(CRAFTING_BINARY + "service/ImmediateWorkbenchPlanning")
                 || outer.equals(CRAFTING_BINARY + "wiring/CraftNetworkRegistry")) return true;

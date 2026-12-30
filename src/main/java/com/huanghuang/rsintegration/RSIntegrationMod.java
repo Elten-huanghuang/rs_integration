@@ -70,7 +70,6 @@ import com.huanghuang.rsintegration.feature.villager.client.VillagerRestockClien
 import com.huanghuang.rsintegration.feature.villager.tradelock.VillagerTradeLockService;
 import com.huanghuang.rsintegration.feature.villager.tradelock.VillagerTradeLockSnapshotPacket;
 import com.huanghuang.rsintegration.machine.client.MachineFavoritesClient;
-import com.huanghuang.rsintegration.machine.client.data.MachineStatusCache;
 import com.huanghuang.rsintegration.magic.MagicResourceTaskLedger;
 import com.huanghuang.rsintegration.magic.route.AuthorityPolicy;
 import com.huanghuang.rsintegration.magic.route.MagicResourceRouter;
@@ -760,7 +759,6 @@ public final class RSIntegrationMod {
         bus.addListener((PlayerEvent.PlayerChangedDimensionEvent e) -> {
             if (e.getEntity() instanceof ServerPlayer sp) {
                 if (loaded(ModIds.REFINED_STORAGE)) RSOptionalBootstrap.onPlayerChangedDimension(sp);
-                MachineStatusCache.getInstance().clearDimension(e.getFrom().location());
             }
         });
         bus.addListener((ServerStoppingEvent e) -> {

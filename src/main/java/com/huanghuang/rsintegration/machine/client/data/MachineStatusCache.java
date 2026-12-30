@@ -7,7 +7,6 @@ import com.huanghuang.rsintegration.network.binding.model.BindingInfo;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 
-import java.util.ArrayList;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -67,13 +66,7 @@ public final class MachineStatusCache {
         return true;
     }
 
-    public void clearDimension(ResourceLocation dim) {
-        if (dim == null) return;
-        for (MachineStatusKey key : new ArrayList<>(statusMap.keySet())) {
-            if (key.dimension().equals(dim)) statusMap.remove(key);
-        }
-    }
-
+    /** 跨维度绑定在同一次连接内由服务端增量维护，断开连接时才重置序号。 */
     public void clear() {
         statusMap.clear();
         lastSequence = -1L;

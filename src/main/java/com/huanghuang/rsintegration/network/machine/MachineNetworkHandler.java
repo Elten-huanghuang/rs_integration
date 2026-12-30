@@ -121,6 +121,18 @@ public final class MachineNetworkHandler {
     }
 
     @SubscribeEvent
+    public static void onPlayerChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
+        if (!(event.getEntity() instanceof ServerPlayer player)) return;
+        UUID playerId = player.getUUID();
+        var publisher = statusPublishers.get(playerId);
+        if (publisher != null) {
+            publisher.invalidateDimension(event.getFrom().location());
+            publisher.invalidateDimension(event.getTo().location());
+        }
+        markMachineStatusDirty(playerId);
+    }
+
+    @SubscribeEvent
     public static void onPlayerLogout(
             PlayerEvent.PlayerLoggedOutEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;

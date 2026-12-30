@@ -65,6 +65,50 @@ import static org.mockito.ArgumentMatchers.eq;
 
 class MachinePacketCodecTest extends BootstrapTest {
     @Test
+    void dimensionChangeRestoresUnchangedStatusesAndRemovesStaleBindingsOnlyForThatPlayer() {
+        var overworld = ResourceLocation.parse("minecraft:overworld");
+        var nether = ResourceLocation.parse("minecraft:the_nether");
+        var home = new MachineStatusKey(overworld, BlockPos.ZERO);
+        var away = new MachineStatusKey(nether, BlockPos.ZERO);
+        var stale = new MachineStatusKey(overworld, BlockPos.ZERO.above());
+        var other = new MachineStatusKey(ResourceLocation.parse("minecraft:the_end"), BlockPos.ZERO);
+        var ready = new MachineStatus(MachineState.HAS_OUTPUT, 40, 40,
+                ItemStack.EMPTY, new ItemStack(Items.IRON_INGOT), ItemStack.EMPTY);
+        var working = new MachineStatus(MachineState.WORKING, 10, 40,
+                ItemStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY);
+        var before = Map.of(home, ready, away, working, stale, working, other, ready);
+        var after = Map.of(home, ready, away, working, other, ready);
+        var player = new MachineStatusDeltaPublisher();
+        var spectator = new MachineStatusDeltaPublisher();
+        var sequence = new AtomicLong();
+        var cache = MachineStatusCache.getInstance();
+        MachineStatusDeltaClientPacketHandler.register();
+        cache.clear();
+        try {
+            player.publish(before, sequence::incrementAndGet, ClientPacketBridge::dispatch);
+            spectator.publish(before, sequence::incrementAndGet, ignored -> {});
+            cache.remove(overworld, home.pos());
+            player.invalidateDimension(overworld);
+            player.invalidateDimension(nether);
+            List<MachineStatusDeltaPacket> sent = new ArrayList<>();
+            spectator.publish(before, sequence::incrementAndGet, sent::add);
+            assertTrue(sent.isEmpty());
+            assertThrows(IllegalStateException.class, () -> player.publish(after, sequence::incrementAndGet,
+                    packet -> { throw new IllegalStateException("模拟切换维度后发送失败"); }));
+            player.publish(after, sequence::incrementAndGet, sent::add);
+            player.publish(after, sequence::incrementAndGet, sent::add);
+            assertEquals(1, sent.size());
+            assertEquals(3, sent.get(0).entries().size());
+            assertTrue(sent.get(0).entries().stream().noneMatch(entry -> entry.dim().equals(other.dimension())));
+            ClientPacketBridge.dispatch(sent.get(0));
+            after.forEach((key, status) -> assertEquals(status, cache.get(key.dimension(), key.pos())));
+            assertEquals(MachineStatus.UNKNOWN, cache.get(overworld, stale.pos()));
+        } finally {
+            cache.clear();
+        }
+    }
+
+    @Test
     void statusBatchesRetryOnlyUnsentChangesAndApplyInSequence() {
         var publisher = new MachineStatusDeltaPublisher();
         var sequence = new AtomicLong(75);
