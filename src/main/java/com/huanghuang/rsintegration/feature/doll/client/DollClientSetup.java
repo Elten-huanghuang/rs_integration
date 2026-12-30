@@ -36,6 +36,7 @@ public final class DollClientSetup {
         modBus.addListener(MobModelDollClient::registerReloadListener);
         LovinClient.register();
         GooseClient.register();
+        PhoebeClient.register();
         MobModelDollItem.registerClientExtensionInitializer(MobModelDollClient::initialize);
         MinecraftForge.EVENT_BUS.register(DollTooltipClient.class);
         MinecraftForge.EVENT_BUS.register(DollFlightClient.class);

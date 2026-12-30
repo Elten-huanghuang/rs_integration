@@ -17,7 +17,8 @@ public final class RsiChatNotifier {
         MACHINE("rsi.chat.prefix.machine"),
         QUEST("rsi.chat.prefix.quest"),
         STORAGE("rsi.chat.prefix.storage"),
-        LOVIN("rsi.chat.prefix.lovin");
+        LOVIN("rsi.chat.prefix.lovin"),
+        PHOEBE("rsi.chat.prefix.phoebe");
 
         private final String prefixKey;
 

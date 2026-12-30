@@ -1,0 +1,29 @@
+{
+  "parent": "rs_integration:doll/phoebe/companion",
+  "conditions": [
+    {
+      "type": "forge:mod_loaded",
+      "modid": "the_long_travail"
+    }
+  ],
+  "display": {
+    "icon": {
+      "item": "rs_integration:phoebe_doll"
+    },
+    "title": {
+      "translate": "advancement.rs_integration.doll.phoebe.witness.title"
+    },
+    "description": {
+      "translate": "advancement.rs_integration.doll.phoebe.witness.description"
+    },
+    "frame": "challenge",
+    "show_toast": true,
+    "announce_to_chat": false,
+    "hidden": false
+  },
+  "criteria": {
+    "unlocked": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

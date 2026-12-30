@@ -3,6 +3,7 @@ package com.huanghuang.rsintegration;
 import com.huanghuang.rsintegration.core.RsiBlocks;
 import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.core.RsiItems;
+import com.huanghuang.rsintegration.feature.doll.PhoebeJourney;
 import com.huanghuang.rsintegration.feature.doll.DollBlockItem;
 import com.huanghuang.rsintegration.feature.doll.DollRegistry;
 import com.huanghuang.rsintegration.feature.doll.MobModelDollItem;
@@ -64,6 +65,7 @@ public final class ModItems {
                         output.accept(RESONANT_EXPERIENCE_WAND.get());
                         output.accept(KK_DOLL.get());
                         output.accept(GOOSE_DOLL.get());
+                        if (PhoebeJourney.loaded()) output.accept(RsiItems.PHOEBE_DOLL.get());
                         if (RESONANCE_STORAGE_DISK != null) {
                             output.accept(RESONANCE_STORAGE_DISK.get());
                         }
@@ -123,6 +125,7 @@ public final class ModItems {
                 () -> new BlockItem(DollRegistry.KK_DOLL.get(), new Item.Properties()),
                 () -> new BlockItem(DollRegistry.LOVIN_DOLL.get(), new Item.Properties()),
                 () -> new BlockItem(DollRegistry.GOOSE_DOLL.get(), new Item.Properties()),
+                () -> new BlockItem(DollRegistry.PHOEBE_DOLL.get(), new Item.Properties()),
                 () -> new MobModelDollItem(DollRegistry.MOB_MODEL_DOLL.get()),
                 () -> IForgeMenuType.create(ResonanceBackpackContainer::new),
                 RSI_TAB

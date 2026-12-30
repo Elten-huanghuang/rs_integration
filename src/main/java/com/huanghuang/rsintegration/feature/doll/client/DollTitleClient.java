@@ -5,6 +5,7 @@ import com.huanghuang.rsintegration.feature.doll.DollTitles.State;
 import com.huanghuang.rsintegration.feature.doll.DollTitles.Update;
 import com.huanghuang.rsintegration.feature.doll.GooseTitle;
 import com.huanghuang.rsintegration.feature.doll.LovinTitle;
+import com.huanghuang.rsintegration.feature.doll.PhoebeTitle;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.toasts.SystemToast;
 import net.minecraft.network.chat.Component;
@@ -60,8 +61,13 @@ public final class DollTitleClient {
                 styled = LovinTitle.chatName(lovin, sender);
             } else {
                 int goose = GooseTitle.displayedIn(sender);
-                if (goose == GooseTitle.HIDDEN) return;
-                styled = GooseTitle.chatName(goose, sender);
+                if (goose >= 0) {
+                    styled = GooseTitle.chatName(goose, sender);
+                } else {
+                    int phoebe = PhoebeTitle.displayedIn(sender);
+                    if (phoebe < 0) return;
+                    styled = PhoebeTitle.chatName(phoebe, sender);
+                }
             }
         }
         styled.setStyle(message.getStyle()).append(" ").append(body);
@@ -90,6 +96,9 @@ public final class DollTitleClient {
                 int goose = GooseTitle.displayedIn(tab);
                 if (goose != GooseTitle.HIDDEN) {
                     event.setContent(GooseTitle.prefix(goose, event.getContent(), player.getScoreboardName()));
+                } else {
+                    int phoebe = PhoebeTitle.displayedIn(tab);
+                    if (phoebe >= 0) event.setContent(PhoebeTitle.prefix(phoebe, event.getContent(), player.getScoreboardName()));
                 }
             }
         }

@@ -33,6 +33,7 @@ public final class RsiItems {
     private static volatile Supplier<? extends Item> kkDollFactory = missing("kk_doll");
     private static volatile Supplier<? extends Item> lovinDollFactory = missing("lovin_doll");
     private static volatile Supplier<? extends Item> gooseDollFactory = missing("goose_doll");
+    private static volatile Supplier<? extends Item> phoebeDollFactory = missing("phoebe_doll");
     private static volatile Supplier<? extends Item> mobModelDollFactory = missing("mob_model_doll");
     private static volatile Supplier<? extends MenuType<?>> resonanceBackpackFactory = missing("resonance_backpack");
 
@@ -66,6 +67,8 @@ public final class RsiItems {
             ITEMS.register("lovin_doll", () -> lovinDollFactory.get());
     public static final RegistryObject<Item> GOOSE_DOLL =
             ITEMS.register("goose_doll", () -> gooseDollFactory.get());
+    public static final RegistryObject<Item> PHOEBE_DOLL =
+            ITEMS.register("phoebe_doll", () -> phoebeDollFactory.get());
     public static final RegistryObject<Item> MOB_MODEL_DOLL =
             ITEMS.register("mob_model_doll", () -> mobModelDollFactory.get());
     public static final RegistryObject<MenuType<?>> RESONANCE_BACKPACK =
@@ -92,6 +95,7 @@ public final class RsiItems {
             Supplier<? extends Item> kkDoll,
             Supplier<? extends Item> lovinDoll,
             Supplier<? extends Item> gooseDoll,
+            Supplier<? extends Item> phoebeDoll,
             Supplier<? extends Item> mobModelDoll,
             Supplier<? extends MenuType<?>> resonanceBackpack,
             RegistryObject<CreativeModeTab> rsiTab) {
@@ -105,6 +109,7 @@ public final class RsiItems {
         kkDollFactory = Objects.requireNonNull(kkDoll);
         lovinDollFactory = Objects.requireNonNull(lovinDoll);
         gooseDollFactory = Objects.requireNonNull(gooseDoll);
+        phoebeDollFactory = Objects.requireNonNull(phoebeDoll);
         mobModelDollFactory = Objects.requireNonNull(mobModelDoll);
         resonanceBackpackFactory = Objects.requireNonNull(resonanceBackpack);
         RSI_TAB = Objects.requireNonNull(rsiTab);

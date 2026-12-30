@@ -276,6 +276,7 @@ public final class RSIntegrationConfig {
     public static final ForgeConfigSpec.ConfigValue<String> LOVIN_MODE;
     public static final LovinSettings LOVIN;
     public static final GooseSettings GOOSE;
+    public static final PhoebeSettings PHOEBE;
     public static ForgeConfigSpec.BooleanValue ENABLE_VILLAGER_TRADE_LOCK;
     public static ForgeConfigSpec.BooleanValue ENABLE_JEI_MARQUEE_SELECTION;
     public static ForgeConfigSpec.BooleanValue ENABLE_JEI_BOOKMARK_MARQUEE_SELECTION;
@@ -1014,6 +1015,7 @@ public final class RSIntegrationConfig {
                 .define("enableCreativeFlight", true);
         LOVIN = new LovinSettings(s);
         GOOSE = new GooseSettings(s);
+        PHOEBE = new PhoebeSettings(s);
         s.pop();
 
         s.comment("模组兼容").push("integrations");

@@ -87,6 +87,10 @@ final class LovinTitleArt {
     }
 
     static void doll(GuiGraphics g, int cx, int cy, int height, float yaw, DollDisplayStyle style) {
+        doll(g, cx, cy, height, yaw, style, DollBlockEntityRenderer.LOVIN_SKIN);
+    }
+
+    static void doll(GuiGraphics g, int cx, int cy, int height, float yaw, DollDisplayStyle style, ResourceLocation skin) {
         // 渲染器绕脚底缩放，按坐姿中心补偿偏移，保持四个视角都在画面内。
         float scale = style.scale();
         float factor = height * .8f * Math.min(1f, 1.16f / scale);
@@ -106,7 +110,7 @@ final class LovinTitleArt {
             pose.translate(-.5f, -6.9f * scale / 16f, -.5f - scale / 16f);
             DollBlockEntityRenderer.renderDoll(pose, g.bufferSource(), LightTexture.FULL_BRIGHT,
                     OverlayTexture.NO_OVERLAY, style, DollLaughAnimation.Pose.IDLE, -1, 0,
-                    DollBlockEntityRenderer.LOVIN_SKIN);
+                    skin);
         } finally {
             pose.popPose();
         }

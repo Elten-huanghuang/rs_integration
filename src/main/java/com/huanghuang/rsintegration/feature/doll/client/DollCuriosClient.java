@@ -19,6 +19,7 @@ public final class DollCuriosClient {
 
     public static void register() {
         CuriosRendererRegistry.register(RsiItems.HUANG_LOVE_DOLL.get(), DollCurioRenderer::new);
+        CuriosRendererRegistry.register(RsiItems.PHOEBE_DOLL.get(), DollCurioRenderer::new);
         CuriosRendererRegistry.register(RsiItems.KK_DOLL.get(), DollCurioRenderer::new);
         CuriosRendererRegistry.register(RsiItems.LOVIN_DOLL.get(), DollCurioRenderer::new);
         CuriosRendererRegistry.register(RsiItems.GOOSE_DOLL.get(), GooseCurioRenderer::new);
@@ -37,6 +38,9 @@ public final class DollCuriosClient {
         } else if (slot.getItem().is(RsiItems.LOVIN_DOLL.get()) && LovinClient.active()) {
             event.setCanceled(true);
             LovinTitleScreen.open();
+        } else if (slot.getItem().is(RsiItems.PHOEBE_DOLL.get()) && PhoebeClient.wearing()) {
+            event.setCanceled(true);
+            PhoebeTitleScreen.open();
         } else if (slot.getItem().is(RsiItems.GOOSE_DOLL.get())
                 && GooseClient.state().active() && GooseClient.state().wearing()) {
             event.setCanceled(true);

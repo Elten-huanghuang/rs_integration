@@ -1,0 +1,26 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "conditions": [
+    {
+      "type": "forge:mod_loaded",
+      "modid": "the_long_travail"
+    }
+  ],
+  "pattern": [
+    "MMM",
+    "MPM",
+    "MMM"
+  ],
+  "key": {
+    "M": {
+      "item": "minecraft:map"
+    },
+    "P": {
+      "item": "rs_integration:phoebe_doll"
+    }
+  },
+  "result": {
+    "item": "rs_integration:phoebe_doll",
+    "count": 2
+  }
+}

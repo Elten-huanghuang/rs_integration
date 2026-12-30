@@ -180,4 +180,6 @@ public final class NetworkPacketIds {
     public static final int GOOSE_BOOK = 199;
     public static final int GOOSE_THEME_SAVED = 200;
     public static final int SIDE_PANEL_ITEM_FRAGMENT = 201;
+    public static final int PHOEBE_STATE = 202;
+    public static final int PHOEBE_SELECT = 203;
 }

@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.feature.doll.client;
 
 import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.feature.doll.LovinTitle;
+import com.huanghuang.rsintegration.feature.doll.PhoebeTitle;
 import net.minecraft.Util;
 import net.minecraft.resources.ResourceLocation;
 
@@ -56,7 +57,7 @@ public final class LovinModernText {
                 Object font = Api.INSTANCE.font.invoke(layout, i);
                 if (!(font instanceof Atlas atlas)) continue;
                 ResourceLocation id = atlas.rsi$lovinFont();
-                if (id == null || LovinTitle.advance(id, glyphs[i]) < 0) continue;
+                if (id == null || LovinTitle.advance(id, glyphs[i]) < 0 && PhoebeTitle.advance(id, glyphs[i]) < 0) continue;
                 if (matched == null) matched = new ArrayList<>();
                 matched.add(new Cell(i, font, id, glyphs[i]));
             }
@@ -76,7 +77,9 @@ public final class LovinModernText {
         phase = frame;
         try {
             for (Cell cell : cells) {
-                int cp = LovinTitle.glyph(cell.id, cell.original, now);
+                int cp = cell.id.getPath().startsWith(PhoebeTitle.FONT_PREFIX)
+                        ? PhoebeTitle.glyph(cell.id, cell.original, now)
+                        : LovinTitle.glyph(cell.id, cell.original, now);
                 // 位图字形按码点查找，不使用矢量字体的字号。
                 Object glyph = Api.INSTANCE.glyph.invoke(cell.font, 0, cp);
                 if (glyph != null) baked[cell.index] = glyph;

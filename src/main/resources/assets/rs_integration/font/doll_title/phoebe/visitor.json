@@ -1,0 +1,13 @@
+{
+  "providers": [
+    {
+      "type": "bitmap",
+      "file": "rs_integration:font/doll_title/phoebe/visitor.png",
+      "height": 9,
+      "ascent": 7,
+      "chars": [
+        "[遗迹访客]"
+      ]
+    }
+  ]
+}

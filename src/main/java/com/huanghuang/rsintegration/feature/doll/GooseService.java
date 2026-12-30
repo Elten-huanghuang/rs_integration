@@ -206,7 +206,13 @@ public final class GooseService {
         return s.progress.preferGoose();
     }
 
+    static boolean manualChoice(ServerPlayer player) {
+        Session session = SESSIONS.get(player);
+        return session != null && session.state.shown() >= 0 && session.state.choice() >= 0;
+    }
+
     static void otherDollTitleSelected(ServerPlayer player) {
+        PhoebeService.otherSelected(player);
         Session s = SESSIONS.get(player);
         if (s != null && s.progress.preferGoose()) {
             s.progress.preferGoose(false);
@@ -314,6 +320,7 @@ public final class GooseService {
         Session s = session(p);
         GooseState current = state(p, true);
         if (!GooseState.selectable(choice, current.unlocked())) return;
+        PhoebeService.otherSelected(p);
         s.progress.choice(choice);
         s.progress.preferGoose(choice != GooseState.HIDDEN);
         s.dirty = true;

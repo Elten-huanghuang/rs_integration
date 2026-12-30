@@ -39,6 +39,7 @@ public final class DollCurioItem implements ICurioItem {
             CuriosApi.registerCurio(RsiItems.KK_DOLL.get(), new DollCurioItem());
             CuriosApi.registerCurio(RsiItems.LOVIN_DOLL.get(), new DollCurioItem());
             CuriosApi.registerCurio(RsiItems.GOOSE_DOLL.get(), new DollCurioItem());
+            CuriosApi.registerCurio(RsiItems.PHOEBE_DOLL.get(), new DollCurioItem());
         });
     }
 
@@ -46,21 +47,29 @@ public final class DollCurioItem implements ICurioItem {
         return !wornDoll(entity).isEmpty();
     }
 
-    // Lovin 和大鹅的 Alt 段已经使用本服的实际状态说明栏位和佩戴效果，隐藏 Curios 默认灰色槽位行以保持版面整洁（不影响佩戴）。
+    // 这些玩偶的 Alt 段已经使用本服的实际状态说明栏位和佩戴效果，隐藏 Curios 默认灰色槽位行以保持版面整洁（不影响佩戴）。
     @Override
     public List<Component> getSlotsTooltip(List<Component> tooltip, ItemStack stack) {
-        return stack.is(RsiItems.LOVIN_DOLL.get()) || (RsiItems.GOOSE_DOLL.isPresent() && stack.is(RsiItems.GOOSE_DOLL.get()))
+        return phoebe(stack) || stack.is(RsiItems.LOVIN_DOLL.get()) || (RsiItems.GOOSE_DOLL.isPresent() && stack.is(RsiItems.GOOSE_DOLL.get()))
                 ? List.of() : ICurioItem.super.getSlotsTooltip(tooltip, stack);
     }
 
     @Override
     public List<Component> getAttributesTooltip(List<Component> tooltip, ItemStack stack) {
-        return stack.is(RsiItems.LOVIN_DOLL.get()) || (RsiItems.GOOSE_DOLL.isPresent() && stack.is(RsiItems.GOOSE_DOLL.get()))
+        return phoebe(stack) || stack.is(RsiItems.LOVIN_DOLL.get()) || (RsiItems.GOOSE_DOLL.isPresent() && stack.is(RsiItems.GOOSE_DOLL.get()))
                 ? List.of() : ICurioItem.super.getAttributesTooltip(tooltip, stack);
     }
 
     static ItemStack wornDoll(LivingEntity entity) {
         return functionalHead(entity, RsiItems.HUANG_LOVE_DOLL.get());
+    }
+
+    public static boolean phoebe(ItemStack stack) {
+        return RsiItems.PHOEBE_DOLL.isPresent() && stack.is(RsiItems.PHOEBE_DOLL.get());
+    }
+
+    static boolean wearingPhoebe(LivingEntity player) {
+        return !functionalHead(player, RsiItems.PHOEBE_DOLL.get()).isEmpty();
     }
 
     public static boolean wearingGoose(LivingEntity entity) {
@@ -106,7 +115,7 @@ public final class DollCurioItem implements ICurioItem {
         for (int i = 0; i < head.getStacks().getSlots(); i++) {
             ItemStack visible = visibleHead(head, i);
             if (visible.is(RsiItems.LOVIN_DOLL.get())) return true;
-            if (visible.is(RsiItems.HUANG_LOVE_DOLL.get())
+            if (phoebe(visible) || visible.is(RsiItems.HUANG_LOVE_DOLL.get())
                     || RsiItems.GOOSE_DOLL.isPresent() && visible.is(RsiItems.GOOSE_DOLL.get())) return false;
         }
         return false;
@@ -163,6 +172,7 @@ public final class DollCurioItem implements ICurioItem {
 
     @Override
     public boolean canEquip(SlotContext slot, ItemStack stack) {
+        if (phoebe(stack) && !PhoebeJourney.loaded()) return false;
         if (stack.is(RsiItems.LOVIN_DOLL.get()) && !LovinGate.active(slot.entity())) return false;
         // 功能栏与外观栏共用唯一性限制，改名或换槽也不能重复佩戴。
         return CuriosApi.getCuriosInventory(slot.entity()).resolve()
@@ -192,7 +202,7 @@ public final class DollCurioItem implements ICurioItem {
     @Override
     public Multimap<Attribute, AttributeModifier> getAttributeModifiers(SlotContext slot, UUID uuid, ItemStack stack) {
         Multimap<Attribute, AttributeModifier> modifiers = HashMultimap.create();
-        if (isFunctionalHead(slot) && (!stack.is(RsiItems.LOVIN_DOLL.get())
+        if (isFunctionalHead(slot) && (!phoebe(stack) || PhoebeJourney.loaded()) && (!stack.is(RsiItems.LOVIN_DOLL.get())
                 || (slot.entity() != null && LovinGate.active(slot.entity())))) {
             CuriosApi.addSlotModifier(modifiers, HEAD_SLOT, uuid, 1.0D, AttributeModifier.Operation.ADDITION);
         }

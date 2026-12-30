@@ -1,0 +1,58 @@
+{
+  "category": "rs_integration:resonance_artifacts",
+  "icon": "rs_integration:phoebe_doll",
+  "flag": "rs_integration:phoebe",
+  "sortnum": 15,
+  "read_by_default": true,
+  "name": "Phoebe Doll",
+  "extra_recipe_mappings": {
+    "rs_integration:phoebe_doll": 0
+  },
+  "pages": [
+    {
+      "type": "patchouli:spotlight",
+      "item": "rs_integration:phoebe_doll",
+      "title": "A Companion",
+      "text": "Equip The Long Travail and start a journey to receive Phoebe once. Existing journeys qualify. Make room if your bag is full.$(br2)Wear one in a functional head slot for an extra head slot. Cosmetic slots grant no bonuses."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Travel Notes",
+      "text": "While wearing the diary, completed targets across all six aspects count once per ID and kind. Essence counts. Names stay hidden until decoded.$(br2)Records survive rerolls, death and doll swaps. Phoebe works without the diary."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Travel Gifts",
+      "text": "By default, each biome adds 1% speed up to 20%. Each structure adds 0.25 luck up to 5. Over 10 biomes grant Looting II. Over 10 structures grant one curio slot.$(br2)Servers can tune or disable each bonus. Hold Alt to see your values."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Travel Titles",
+      "text": "Right-click Phoebe in a functional head slot to inspect 12 titles. Choose Auto, Hidden or an unlocked title. Search Travel Notes by name, pinyin, mod or ID.$(br2)Hold Shift to read The Unfinished Page."
+    },
+    {
+      "type": "patchouli:multiblock",
+      "name": "Phoebe Doll",
+      "multiblock": {
+        "pattern": [
+          [
+            "   ",
+            " 0 ",
+            "   "
+          ]
+        ],
+        "mapping": {
+          "0": "rs_integration:phoebe_doll"
+        },
+        "symmetrical": true
+      },
+      "enable_visualize": false,
+      "text": "Right-click empty-handed to chat. Sneak to check progress. Try holding an empty map or the diary."
+    },
+    {
+      "type": "patchouli:crafting",
+      "recipe": "rs_integration:phoebe_doll",
+      "text": "Surround Phoebe with eight empty maps for two dolls. Your records stay with you.$(br2)Rename her Dinnerbone, Mini or Giant on an anvil to change her pose or size."
+    }
+  ]
+}

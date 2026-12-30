@@ -30,6 +30,8 @@ public final class DollBlockEntityRenderer implements BlockEntityRenderer<DollBl
             ResourceLocation.fromNamespaceAndPath(RsiCore.MOD_ID, "textures/block/huang_love_doll.png");
     static final ResourceLocation KK_SKIN =
             ResourceLocation.fromNamespaceAndPath(RsiCore.MOD_ID, "textures/block/kk_doll.png");
+    static final ResourceLocation PHOEBE_SKIN =
+            ResourceLocation.fromNamespaceAndPath(RsiCore.MOD_ID, "textures/block/phoebe_doll.png");
     static final ResourceLocation LOVIN_SKIN =
             ResourceLocation.fromNamespaceAndPath(RsiCore.MOD_ID, "textures/block/lovin_doll.png");
     private static final float UNIT = 1.0F / 16.0F;
@@ -40,6 +42,7 @@ public final class DollBlockEntityRenderer implements BlockEntityRenderer<DollBl
 
     static ResourceLocation skin(Item item) {
         if (item == RsiItems.LOVIN_DOLL.get()) return LOVIN_SKIN;
+        if (RsiItems.PHOEBE_DOLL.isPresent() && item == RsiItems.PHOEBE_DOLL.get()) return PHOEBE_SKIN;
         if (item == RsiItems.KK_DOLL.get()) return KK_SKIN;
         return HUANG_SKIN;
     }

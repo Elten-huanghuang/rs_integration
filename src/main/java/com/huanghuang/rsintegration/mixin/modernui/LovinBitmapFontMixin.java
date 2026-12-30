@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.mixin.modernui;
 
 import com.huanghuang.rsintegration.feature.doll.GooseTitle;
 import com.huanghuang.rsintegration.feature.doll.LovinTitle;
+import com.huanghuang.rsintegration.feature.doll.PhoebeTitle;
 import com.huanghuang.rsintegration.feature.doll.client.LovinModernText;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import net.minecraft.resources.ResourceLocation;
@@ -24,9 +25,12 @@ public abstract class LovinBitmapFontMixin implements LovinModernText.Atlas {
     @Inject(method = "<init>", at = @At("RETURN"), require = 0, remap = false)
     private void rsi$alignLovinCells(CallbackInfo ci) {
         rsi$lovinFont = LovinTitle.bitmapFont(mName);
+        boolean phoebe = rsi$lovinFont == null;
+        if (phoebe) rsi$lovinFont = PhoebeTitle.bitmapFont(mName);
         if (rsi$lovinFont != null) {
             for (var entry : mGlyphs.int2ObjectEntrySet()) {
-                float advance = LovinTitle.advance(rsi$lovinFont, entry.getIntKey());
+                float advance = phoebe ? PhoebeTitle.advance(rsi$lovinFont, entry.getIntKey())
+                        : LovinTitle.advance(rsi$lovinFont, entry.getIntKey());
                 if (advance > 0 && entry.getValue() instanceof LovinBitmapGlyphAccessor glyph) {
                     glyph.rsi$setLovinAdvance(advance);
                 }

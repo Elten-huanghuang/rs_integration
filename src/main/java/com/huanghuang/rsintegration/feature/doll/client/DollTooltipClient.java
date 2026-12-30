@@ -45,6 +45,10 @@ public final class DollTooltipClient {
             GooseTooltip.appendModel(event.getToolTip(), event.getItemStack());
             return;
         }
+        if (RsiItems.PHOEBE_DOLL.isPresent() && event.getItemStack().is(RsiItems.PHOEBE_DOLL.get())) {
+            PhoebeClient.tooltip(event.getToolTip(), Screen.hasShiftDown(), Screen.hasAltDown(), showAbilities());
+            return;
+        }
         if (RsiItems.GOOSE_DOLL.isPresent() && event.getItemStack().is(RsiItems.GOOSE_DOLL.get())) {
             GooseTooltip.append(event.getToolTip(), GooseClient.state(), CuriosAccess.isPresent(),
                     Screen.hasShiftDown(), Screen.hasAltDown(), showAbilities());

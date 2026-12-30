@@ -1,0 +1,58 @@
+{
+  "category": "rs_integration:resonance_artifacts",
+  "icon": "rs_integration:phoebe_doll",
+  "flag": "rs_integration:phoebe",
+  "sortnum": 15,
+  "read_by_default": true,
+  "name": "Phoebe 玩偶",
+  "extra_recipe_mappings": {
+    "rs_integration:phoebe_doll": 0
+  },
+  "pages": [
+    {
+      "type": "patchouli:spotlight",
+      "item": "rs_integration:phoebe_doll",
+      "title": "同行之人",
+      "text": "戴上$(item)苦旅$()并开启旅程后，每人获赠一只 Phoebe。已有旅程也能补领。背包满时，腾出空间后再发放。$(br2)戴在 Curios 功能头饰栏可增加一格头饰栏。同款限戴一只，外观栏不提供加成。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "日记与手记",
+      "text": "佩戴苦旅时，六个主题中已完成的群系和结构分别按注册 ID 去重。精粹代完成也计入，未解密前隐藏名称。$(br2)进度随玩家保存。重抽、换玩偶或死亡均保留记录。佩戴 Phoebe 享受加成时可摘下苦旅。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "旅途馈赠",
+      "text": "默认每种群系加 1% 移速，上限 20%。每种结构加 0.25 幸运，上限 5。群系超过 10 种获得抢夺 +2，结构超过 10 种增加一格通用饰品槽。$(br2)各项可在服务端单独调整或关闭，按住 Alt 查看实际收益。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "旅行头衔",
+      "text": "在功能头饰栏右键 Phoebe，查看 12 个头衔与解锁条件，选择自动、隐藏或指定头衔。打开$(item)旅途手记$()可按名称、拼音、模组或 ID 查询记录。$(br2)按住 Shift 阅读《未写完的那一页》。"
+    },
+    {
+      "type": "patchouli:multiblock",
+      "name": "Phoebe 玩偶",
+      "multiblock": {
+        "pattern": [
+          [
+            "   ",
+            " 0 ",
+            "   "
+          ]
+        ],
+        "mapping": {
+          "0": "rs_integration:phoebe_doll"
+        },
+        "symmetrical": true
+      },
+      "enable_visualize": false,
+      "text": "空手右键听她说话，潜行空手右键查看进度。试试拿空地图或苦旅与她交谈。"
+    },
+    {
+      "type": "patchouli:crafting",
+      "recipe": "rs_integration:phoebe_doll",
+      "text": "用 8 张空地图围住玩偶可合成两只。分享玩偶不会转移记录。$(br2)铁砧改名为“倒立”“迷你”或“巨大”可改变外观。"
+    }
+  ]
+}

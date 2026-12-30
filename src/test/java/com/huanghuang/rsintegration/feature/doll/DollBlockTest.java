@@ -26,6 +26,8 @@ import net.minecraft.core.NonNullList;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.StringTag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
@@ -42,6 +44,8 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
+import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.monster.warden.Warden;
 import net.minecraft.world.entity.player.Abilities;
 import net.minecraft.world.entity.player.Inventory;
@@ -73,6 +77,7 @@ import net.minecraftforge.event.entity.player.AdvancementEvent.AdvancementEarnEv
 import net.minecraftforge.event.entity.player.AdvancementEvent.AdvancementProgressEvent;
 import net.minecraftforge.event.entity.player.ItemTooltipEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.items.ItemHandlerHelper;
 import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.ForgeRegistry;
 import org.junit.jupiter.api.BeforeAll;
@@ -485,6 +490,157 @@ class DollBlockTest extends BootstrapTest {
              var wing = resource(assets + "textures/block/lovin_doll_wing.png")) {
             assertEquals(64, ImageIO.read(skin).getWidth());
             assertEquals(16, ImageIO.read(wing).getWidth());
+        }
+    }
+
+    @Nested class Phoebe {
+        private final List<Integer> goals = List.of(5, 10, 20, 5, 10, 20, 15, 25);
+
+        private CompoundTag diary(String aspect, String... ids) {
+            CompoundTag diary = new CompoundTag(), themes = new CompoundTag(), entry = new CompoundTag();
+            diary.putBoolean("Initialized", true);
+            diary.putUUID("JourneyId", UUID.randomUUID());
+            diary.put("Requirements", themes);
+            themes.put(aspect, entry);
+            var completed = new ListTag();
+            for (String id : ids) completed.add(StringTag.valueOf(id));
+            var remaining = new ListTag();
+            remaining.add(StringTag.valueOf("example:unfinished"));
+            entry.put("Biomes", remaining);
+            entry.put("Structures", new ListTag());
+            entry.put("CompletedBiomes", completed);
+            entry.put("CompletedStructures", completed.copy());
+            return diary;
+        }
+
+        @Test void rerollsPreserveDistinctIdsWithoutLeakingEncryptedNames() {
+            var saved = new CompoundTag();
+            var progress = new PhoebeProgress(saved);
+            assertFalse(PhoebeJourney.merge(new CompoundTag(), progress));
+            assertFalse(progress.pending());
+            var first = diary("flourishing", "a:river", "a:river", "b:river", "bad ID");
+            first.putInt("Version", 999);
+            assertTrue(PhoebeJourney.merge(first, progress));
+            assertTrue(progress.pending());
+            assertTrue(PhoebeProgress.visible(progress.biomes(), 0).isEmpty());
+            var replay = new PhoebeProgress(saved.copy());
+            assertTrue(replay.pending());
+            replay.gifted();
+            assertTrue(PhoebeJourney.merge(diary("abyss", "b:river", "c:sea"), replay));
+            assertFalse(replay.pending());
+            assertEquals(3, replay.biomes().size());
+            assertEquals(3, replay.structures().size());
+            assertEquals(List.of("a:river", "b:river"), PhoebeProgress.visible(replay.biomes(), 1)
+                    .stream().map(ResourceLocation::toString).toList());
+            assertEquals(2, PhoebeProgress.visible(replay.structures(), 2).size());
+            assertFalse(PhoebeJourney.merge(diary("unknown", "d:lost"), replay));
+            assertEquals(3, replay.biomes().size());
+            assertEquals(0, new PhoebeProgress(new CompoundTag()).biomes().size());
+        }
+
+        @Test void effectiveWitnessesAndCustomMilestonesUnlockTheFinalTitle() {
+            var progress = new PhoebeProgress(new CompoundTag());
+            var journal = diary("underworld", "minecraft:plains");
+            journal.putInt("Witnesses", 31);
+            journal.putInt("ForcedWitnesses", 32);
+            journal.putInt("ForcedMalices", 1);
+            PhoebeJourney.merge(journal, progress);
+            assertEquals(3, progress.unlock(true, true, goals, PhoebeJourney.ALL));
+            var tiny = List.of(1, 1, 1, 1, 1, 1, 1, 1);
+            assertEquals(1023, progress.unlock(false, false, tiny, PhoebeJourney.ALL));
+            journal.putInt("Witnesses", 1);
+            journal.putInt("ForcedMalices", 0);
+            PhoebeJourney.merge(journal, progress);
+            assertEquals(4095, progress.unlock(false, false, tiny, PhoebeJourney.ALL));
+            assertEquals(4095, progress.unlock(false, false, goals, PhoebeJourney.ALL));
+        }
+
+        private PhoebeState state(int b, int s, PhoebeState.Rules rules) {
+            return new PhoebeState(true, 3, PhoebeState.AUTO, b, s, rules,
+                    List.of(ResourceLocation.fromNamespaceAndPath("a", "river")), List.of());
+        }
+
+        @Test void strictThresholdsCapsAndOwnerPacketRoundTrip() {
+            var rules = new PhoebeState.Rules(1, 20, .25, 5, 10, 2, 10, 1, goals);
+            assertEquals(0, state(10, 11, rules).looting());
+            assertEquals(0, state(11, 10, rules).slots());
+            assertEquals(2, state(11, 0, rules).looting());
+            assertEquals(1, state(0, 11, rules).slots());
+            assertEquals(20, state(25, 11, rules).speed());
+            assertEquals(5, state(11, 25, rules).luck());
+            var custom = state(30, 12, new PhoebeState.Rules(2, 0, 0, 5, 8, 0, 8, 3, goals));
+            assertEquals(60, custom.speed());
+            assertEquals(0, custom.luck());
+            assertEquals(0, custom.looting());
+            assertEquals(3, custom.slots());
+            assertEquals(1, custom.shown());
+            assertFalse(custom.available(32));
+            var buf = new FriendlyByteBuf(Unpooled.buffer());
+            try {
+                custom.encode(buf);
+                assertEquals(custom, PhoebeState.decode(buf));
+                assertFalse(buf.isReadable());
+            } finally {
+                buf.release();
+            }
+        }
+
+        @Test void unequipRemovesOnlyPhoebeBonusesAndReturnsTruncatedCosmeticsOnce() {
+            var player = mock(ServerPlayer.class);
+            var speed = new AttributeInstance(Attributes.MOVEMENT_SPEED, ignored -> {});
+            var luck = new AttributeInstance(Attributes.LUCK, ignored -> {});
+            var other = new AttributeModifier(UUID.randomUUID(), "other", 1, AttributeModifier.Operation.ADDITION);
+            luck.addTransientModifier(other);
+            when(player.getAttribute(Attributes.MOVEMENT_SPEED)).thenReturn(speed);
+            when(player.getAttribute(Attributes.LUCK)).thenReturn(luck);
+            var inventory = mock(ICuriosItemHandler.class);
+            var hat = new ItemStack(Items.LEATHER_HELMET);
+            var group = curiosSlots(List.of(ItemStack.EMPTY, ItemStack.EMPTY), List.of(ItemStack.EMPTY, hat));
+            var modifiers = new HashMap<UUID, AttributeModifier>();
+            modifiers.put(other.getId(), other);
+            when(group.getModifiers()).thenReturn(modifiers);
+            when(inventory.getCurios()).thenReturn(Map.of("curio", group));
+            doAnswer(call -> {
+                AttributeModifier modifier = call.getArgument(0);
+                return modifiers.put(modifier.getId(), modifier);
+            }).when(group).addTransientModifier(any());
+            doAnswer(call -> modifiers.remove((UUID) call.getArgument(0))).when(group).removeModifier(any());
+            when(group.getCosmeticStacks().getSlots()).thenAnswer(call -> modifiers.size());
+            var equipped = state(20, 12, new PhoebeState.Rules(1, 20, .25, 5, 10, 2, 10, 1, goals));
+            try (var api = mockStatic(CuriosApi.class); var delivery = mockStatic(ItemHandlerHelper.class)) {
+                api.when(() -> CuriosApi.getCuriosInventory(player)).thenReturn(LazyOptional.of(() -> inventory));
+                PhoebeEffects.apply(player, equipped);
+                PhoebeEffects.apply(player, equipped);
+                assertEquals(2, modifiers.size());
+                assertEquals(speed.getBaseValue() * 1.2, speed.getValue(), 1e-6);
+                assertEquals(4, luck.getValue());
+                PhoebeEffects.apply(player, null);
+                PhoebeEffects.apply(player, null);
+                assertEquals(Map.of(other.getId(), other), modifiers);
+                assertEquals(speed.getBaseValue(), speed.getValue());
+                assertEquals(1, luck.getValue());
+                delivery.verify(() -> ItemHandlerHelper.giveItemToPlayer(player, hat), times(1));
+                delivery.verifyNoMoreInteractions();
+            }
+        }
+
+        @Test void bitmapFramesAndCopyRecipeMatchTheVisibleDoll() throws IOException {
+            for (int i = 0; i < PhoebeState.COUNT; i++) {
+                Component label = PhoebeTitle.label(i);
+                assertEquals(i, PhoebeTitle.displayedIn(PhoebeTitle.preview(i, "Alex")));
+                var font = label.getStyle().getFont();
+                var chars = readJson("assets/rs_integration/font/" + font.getPath() + ".json")
+                        .getAsJsonArray("providers").get(0).getAsJsonObject().getAsJsonArray("chars");
+                assertEquals(label.getString(), chars.get(0).getAsString());
+                assertEquals(i < 9 ? 1 : 27, chars.size());
+                int glyph = PhoebeTitle.glyph(font, '[', 500);
+                assertEquals(i >= 9, glyph != '[');
+                if (i >= 9) assertEquals(glyph, chars.get(3).getAsString().codePointAt(0));
+            }
+            var recipe = readJson("data/rs_integration/recipes/phoebe_doll.json");
+            assertEquals("the_long_travail", recipe.getAsJsonArray("conditions").get(0).getAsJsonObject().get("modid").getAsString());
+            assertEquals("minecraft:map", recipe.getAsJsonObject("key").getAsJsonObject("M").get("item").getAsString());
+            assertEquals(2, recipe.getAsJsonObject("result").get("count").getAsInt());
         }
     }
 

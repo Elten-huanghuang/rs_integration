@@ -3,6 +3,7 @@ package com.huanghuang.rsintegration.feature.patchouli;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.config.RSStorageConfig;
 import com.huanghuang.rsintegration.feature.doll.LovinConfig;
+import com.huanghuang.rsintegration.feature.doll.PhoebeJourney;
 import com.huanghuang.rsintegration.feature.pattern.guard.PatternConfigRevision;
 import com.huanghuang.rsintegration.storage.disk.UnifiedDiskVisibility;
 import com.huanghuang.rsintegration.util.ModIds;
@@ -55,6 +56,7 @@ final class PatchouliFlagSync {
         api.setConfigFlag(ResonanceJournalIds.FLAG_UPDATE_CHECK,
                 !RSIntegrationConfig.CLIENT_SPEC.isLoaded()
                         || Boolean.TRUE.equals(RSIntegrationConfig.ENABLE_UPDATE_CHECK.get()));
+        api.setConfigFlag(ResonanceJournalIds.FLAG_PHOEBE, PhoebeJourney.loaded());
         api.setConfigFlag(ResonanceJournalIds.FLAG_LOVIN_ACTIVE, hasYuusha && LovinConfig.enabled());
     }
 }

@@ -3,6 +3,7 @@ package com.huanghuang.rsintegration.mods.emi;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.core.RsiItems;
+import com.huanghuang.rsintegration.feature.doll.PhoebeJourney;
 import com.huanghuang.rsintegration.crafting.client.MachineManagementScreen;
 import com.huanghuang.rsintegration.crafting.plan.client.PlanningTasksScreen;
 import com.huanghuang.rsintegration.crafting.progress.client.CraftProgressScreen;
@@ -48,6 +49,7 @@ public final class RSEmiPlugin implements EmiPlugin {
         registry.removeEmiStacks(stack -> huangLoveDoll.equals(stack.getId())
                 || lovin.equals(stack.getId()) || mobModel.equals(stack.getId()));
         registry.removeRecipes(lovin);
+        if (!PhoebeJourney.loaded()) registry.removeEmiStacks(stack -> RsiItems.PHOEBE_DOLL.getId().equals(stack.getId()));
         if (RSIntegrationConfig.ENABLE_BOTANIA.get()
                 && ModList.get().isLoaded(ModIds.BOTANIA)
                 && RsiItems.RESONANT_MANA_POOL != null) {

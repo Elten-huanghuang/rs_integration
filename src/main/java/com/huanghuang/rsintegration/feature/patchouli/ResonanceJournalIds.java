@@ -20,6 +20,7 @@ public final class ResonanceJournalIds {
     public static final String FLAG_JEI_INTEGRATION = RsiCore.MOD_ID + ":jei_integration";
     public static final String FLAG_UPDATE_CHECK = RsiCore.MOD_ID + ":update_check";
     public static final String FLAG_STORAGE_BACKENDS = RsiCore.MOD_ID + ":has_storage_mod";
+    public static final String FLAG_PHOEBE = RsiCore.MOD_ID + ":phoebe";
     public static final String FLAG_LOVIN_ACTIVE = RsiCore.MOD_ID + ":lovin_active";
 
     private ResonanceJournalIds() {}

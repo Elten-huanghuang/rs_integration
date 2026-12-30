@@ -1,0 +1,13 @@
+{
+  "providers": [
+    {
+      "type": "bitmap",
+      "file": "rs_integration:font/doll_title/phoebe/miracle.png",
+      "height": 9,
+      "ascent": 7,
+      "chars": [
+        "[见证奇迹]"
+      ]
+    }
+  ]
+}

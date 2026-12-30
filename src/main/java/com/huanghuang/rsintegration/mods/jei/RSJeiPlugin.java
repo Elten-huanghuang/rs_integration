@@ -28,6 +28,7 @@ import net.minecraftforge.registries.RegistryObject;
 
 import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.core.RsiItems;
+import com.huanghuang.rsintegration.feature.doll.PhoebeJourney;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.IronSpellBooksRecipe;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.IronSpellBooksRecipeCatalog;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.client.AlchemistCauldronRecipeCategory;
@@ -125,6 +126,10 @@ public final class RSJeiPlugin implements IModPlugin {
         for (var item : List.of(RsiItems.ALCHEMIST_INK_FLUID.get(), RsiItems.HUANG_LOVE_DOLL.get(),
                 RsiItems.LOVIN_DOLL.get(), RsiItems.MOB_MODEL_DOLL.get())) {
             var uid = helper.getUniqueId(new ItemStack(item), UidContext.Ingredient);
+            ingredients.getIngredientByUid(VanillaTypes.ITEM_STACK, uid).ifPresent(hidden::add);
+        }
+        if (!PhoebeJourney.loaded()) {
+            var uid = helper.getUniqueId(new ItemStack(RsiItems.PHOEBE_DOLL.get()), UidContext.Ingredient);
             ingredients.getIngredientByUid(VanillaTypes.ITEM_STACK, uid).ifPresent(hidden::add);
         }
         if (!hidden.isEmpty()) ingredients.removeIngredientsAtRuntime(VanillaTypes.ITEM_STACK, hidden);

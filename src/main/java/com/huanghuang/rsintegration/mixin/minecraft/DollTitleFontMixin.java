@@ -3,6 +3,7 @@ package com.huanghuang.rsintegration.mixin.minecraft;
 import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.feature.doll.GooseTitle;
 import com.huanghuang.rsintegration.feature.doll.LovinTitle;
+import com.huanghuang.rsintegration.feature.doll.PhoebeTitle;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.mojang.blaze3d.font.GlyphInfo;
 import net.minecraft.Util;
@@ -34,6 +35,9 @@ public abstract class DollTitleFontMixin {
             if (step == LovinTitle.CELL_WIDTH) return rsi$lovinCell;
             return step > LovinTitle.CELL_WIDTH ? rsi$lovinLeading : rsi$lovinTrailing;
         }
+        if (name.getPath().startsWith(PhoebeTitle.FONT_PREFIX)) {
+            return PhoebeTitle.advance(name, codepoint) > 0 ? rsi$lovinCell : original;
+        }
         if (name.getPath().startsWith(GooseTitle.FONT_PREFIX)) {
             return GooseTitle.advance(name, codepoint) > 0 ? rsi$lovinCell : original;
         }
@@ -48,6 +52,9 @@ public abstract class DollTitleFontMixin {
         }
         if (name.getPath().startsWith(GooseTitle.FONT_PREFIX)) {
             return GooseTitle.glyph(name, codepoint, Util.getMillis());
+        }
+        if (name.getPath().startsWith(PhoebeTitle.FONT_PREFIX)) {
+            return PhoebeTitle.glyph(name, codepoint, Util.getMillis());
         }
         if (name.getPath().equals("doll_title/family")) return codepoint;
         // 字图第一行是可独立使用的静态字符，其余 64 行对应四秒循环。每帧预留 64 个字位。

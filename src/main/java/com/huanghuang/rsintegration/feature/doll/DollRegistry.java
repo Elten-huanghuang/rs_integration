@@ -37,6 +37,10 @@ public final class DollRegistry {
             "lovin_doll",
             () -> new LovinDollBlock(BlockBehaviour.Properties.copy(Blocks.WHITE_WOOL).noOcclusion()));
 
+    public static final RegistryObject<Block> PHOEBE_DOLL = BLOCKS.register(
+            "phoebe_doll",
+            () -> new PhoebeDollBlock(BlockBehaviour.Properties.copy(Blocks.WHITE_WOOL).noOcclusion()));
+
     public static final RegistryObject<Block> GOOSE_DOLL = BLOCKS.register(
             "goose_doll",
             () -> new GooseDollBlock(BlockBehaviour.Properties.copy(Blocks.WHITE_WOOL).noOcclusion()));
@@ -49,7 +53,8 @@ public final class DollRegistry {
 
     public static final RegistryObject<BlockEntityType<DollBlockEntity>> DOLL_BLOCK_ENTITY = BLOCK_ENTITIES.register(
             "huang_love_doll",
-            () -> BlockEntityType.Builder.of(DollBlockEntity::new, HUANG_LOVE_DOLL.get(), KK_DOLL.get(), LOVIN_DOLL.get(), GOOSE_DOLL.get()).build(null));
+            () -> BlockEntityType.Builder.of(DollBlockEntity::new, HUANG_LOVE_DOLL.get(), KK_DOLL.get(),
+                    LOVIN_DOLL.get(), GOOSE_DOLL.get(), PHOEBE_DOLL.get()).build(null));
 
     public static final RegistryObject<BlockEntityType<MobModelDollBlockEntity>> MOB_MODEL_DOLL_BLOCK_ENTITY = BLOCK_ENTITIES.register(
             "mob_model_doll",
@@ -78,6 +83,7 @@ public final class DollRegistry {
         DollFlightSync.register();
         DollVisionSync.register();
         DollTitles.register();
+        PhoebeService.register();
         GooseRegistry.register(modBus);
         GooseCopyRecipe.register(modBus);
         LovinRegistry.register(modBus);

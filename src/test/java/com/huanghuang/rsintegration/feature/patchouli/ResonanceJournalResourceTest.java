@@ -176,6 +176,7 @@ class ResonanceJournalResourceTest {
         assertTrue(validEntryIds.contains("secrets/goose_doll"));
         assertTrue(validEntryIds.contains("secrets/lovin_doll"));
         assertTrue(validEntryIds.contains("secrets/kk_doll"));
+        assertTrue(validEntryIds.contains("resonance_artifacts/phoebe_doll"));
 
         // 校验欢迎页与 LiveStatusProcessor 中的内部跳转链接均真实存在。
         for (JsonObject langObj : List.of(zhLang, enLang)) {
@@ -377,6 +378,7 @@ class ResonanceJournalResourceTest {
                 ResonanceJournalIds.FLAG_JEI_INTEGRATION,
                 ResonanceJournalIds.FLAG_UPDATE_CHECK,
                 ResonanceJournalIds.FLAG_STORAGE_BACKENDS,
+                ResonanceJournalIds.FLAG_PHOEBE,
                 ResonanceJournalIds.FLAG_LOVIN_ACTIVE
         )) {
             assertTrue(referencedRsiFlags.contains(flag),

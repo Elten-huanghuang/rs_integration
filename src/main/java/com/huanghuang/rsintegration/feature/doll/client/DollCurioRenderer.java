@@ -36,7 +36,7 @@ public final class DollCurioRenderer implements ICurioRenderer {
 
         for (int i = 0; i < slot.index(); i++) {
             ItemStack visible = DollCurioItem.visibleHead(group, i);
-            if (visible.is(RsiItems.HUANG_LOVE_DOLL.get()) || visible.is(RsiItems.KK_DOLL.get())
+            if (DollCurioItem.phoebe(visible) || visible.is(RsiItems.HUANG_LOVE_DOLL.get()) || visible.is(RsiItems.KK_DOLL.get())
                     || visible.is(RsiItems.LOVIN_DOLL.get())
                     || (RsiItems.GOOSE_DOLL.isPresent() && visible.is(RsiItems.GOOSE_DOLL.get()))) return false;
         }
