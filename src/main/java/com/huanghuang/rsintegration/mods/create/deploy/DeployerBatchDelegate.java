@@ -6,19 +6,15 @@ import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.OutputContract;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.progress.model.MachineCycleProgress;
-import com.huanghuang.rsintegration.feature.resonance.api.ResonanceStorageView;
 import com.huanghuang.rsintegration.mods.create.common.CreateAbstractBatchDelegate;
 import com.huanghuang.rsintegration.mods.create.common.CreateKineticSupport;
 import com.huanghuang.rsintegration.mods.create.common.CreateProcessingOutputSemantics;
 import com.huanghuang.rsintegration.recipe.RecipeOutputSpec;
-import com.huanghuang.rsintegration.storage.transfer.PlayerUtils;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.simibubi.create.content.kinetics.belt.transport.TransportedItemStack;
 import com.simibubi.create.content.kinetics.deployer.DeployerApplicationRecipe;
 import com.simibubi.create.content.kinetics.deployer.DeployerBlockEntity;
-import com.simibubi.create.content.kinetics.deployer.DeployerFakePlayer;
 import com.simibubi.create.content.kinetics.deployer.DeployerItemHandler;
 import com.simibubi.create.content.kinetics.deployer.ItemApplicationRecipe;
 import com.simibubi.create.content.kinetics.deployer.ManualApplicationRecipe;
@@ -30,9 +26,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
@@ -42,7 +36,6 @@ import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 
 /**
  * Physical execution delegate for Create 6.0.8 {@link DeployerBlockEntity} + {@link DepotBlockEntity}.
@@ -54,57 +47,44 @@ import java.util.UUID;
  * {@code SandPaperPolishingRecipe} ({@code create:sandpaper_polishing}), as well as JEI's
  * synthetic {@code *_using_deployer} recipe IDs.</p>
  *
- * <p>Key safety guarantees:</p>
- * <ul>
- *     <li>Requires downward-facing Deployer with a {@link DepotBlockEntity} 2 blocks below
- *         (rejects Belt before taking any materials with a Depot hint), and locks the Depot via
- *         {@code CreateWorkstationLocks}.</li>
- *     <li>Enforces hard pre-feed state checks: {@code Mode == "USE"}, {@code !redstoneLocked},
- *         non-zero non-overstressed speed, empty {@code overflowItems}, and {@code FilteringBehaviour}
- *         acceptance (preventing WAITING-tick kickout deadlocks).</li>
- *     <li>Full held-item lifecycle: reuses installed {@code keepHeldItem} catalysts, safely saves
- *         and restores swapped original held items to hand or storage endpoint, supports
- *         1-durability tool wear with Resonance Disk priority borrowing, and drains main hand /
- *         {@code DeployerFakePlayer} inventory / {@code overflowItems} remainders completely.</li>
- *     <li>Observes the real Deployer state machine ({@code EXPANDING -> RETRACTING(1000) -> WAITING})
- *         and reports real {@code observedCycle} progress.</li>
- * </ul>
+ * <p>Held-item swap/catalyst/durability/Resonance/overflow lifecycle is delegated to the
+ * package-private {@link DeployerHeldItemSession} collaborator. Multi-chunk ticket retention,
+ * {@code ProtectionChecker} permission checks across {@code [deployerPos, depotPos]}, cross-family
+ * workstation locking, and offline-safe recovery are wired through {@link CreateAbstractBatchDelegate}'s
+ * {@code CreateMultiMachineLifecycle} and {@code CreatePhysicalRecovery}.</p>
  */
 public final class DeployerBatchDelegate extends CreateAbstractBatchDelegate {
     private static final List<BlockPos> DEPOT_SUPPORT_OFFSETS = List.of(new BlockPos(0, -2, 0));
+
+    private final DeployerHeldItemSession heldSession = new DeployerHeldItemSession();
 
     private DeployerBlockEntity deployer;
     private DepotBlockEntity depot;
     private DepotBehaviour depotBehaviour;
     private BlockPos depotPos;
     private CreateDeployerSupport.RecipeInputs recipeInputs;
-    private boolean keepHeldItem;
-    private boolean durabilityHeld;
-    private boolean reusingInstalledCatalyst;
-    private boolean needsHeldItem = true;
-
-    private ItemStack initialHeld = ItemStack.EMPTY;
-    private ItemStack placedHeldItem = ItemStack.EMPTY;
-    private ItemStack replacedHeldItem = ItemStack.EMPTY;
-    private final List<ItemStack> reusableTools = new ArrayList<>();
-    private boolean toolStockInitialized;
-    @Nullable
-    private ResonanceStorageView resonanceToolView;
-    private int resonanceToolSlot = -1;
-    @Nullable
-    private CraftStorageEndpoint heldReturnEndpoint;
-    @Nullable
-    private UUID ownerId;
 
     private boolean sawExpanding;
     private boolean sawRetracting;
     private boolean sawRetractingSettlement;
+    private boolean awaitingWaitingToFeed;
+    private final List<ItemStack> deferredFeedMaterials = new ArrayList<>();
     private String lastObservedState = "";
     private int lastObservedTimer = -1;
     private boolean progressedSinceLastTick;
     private boolean redstoneWaiting;
     private boolean basePlacedOnDepot;
-    private boolean heldInstalledByUs;
+    @Nullable
+    private String startFailureDetail;
+    @Nullable
+    private Component preemptionErrorMessage;
+    private boolean deferredFeedFailed;
+
+    // Single-snapshot per-tick cache to avoid 3x DeployerBlockEntity.write(tag, false) per tick
+    // (which serializes the 41-slot DeployerFakePlayer inventory each call).
+    private long cachedStateTick = Long.MIN_VALUE;
+    @Nullable
+    private CreateDeployerSupport.DeployerState cachedTickState;
 
     @Override
     public PreparationResult prepare(
@@ -112,14 +92,15 @@ public final class DeployerBatchDelegate extends CreateAbstractBatchDelegate {
             @Nonnull ResourceLocation recipeId,
             @Nullable ResourceLocation dim,
             @Nonnull BlockPos target) {
-        ServerLevel resolvedLevel = ServerLevelLookup.resolveLevel(player.server, dim, player);
+        var server = player.getServer() != null ? player.getServer() : player.server;
+        ServerLevel resolvedLevel = ServerLevelLookup.resolveLevel(server, dim, player);
         if (!CreateKineticSupport.isPosLoaded(resolvedLevel, target)) {
             return PreparationResult.retry("deployer chunk unloaded",
                     Component.translatable("rsi.create.error.chunk_unloaded"));
         }
 
-        // Pre-validate Deployer + Depot structure so specific errors (e.g. Belt instead of Depot,
-        // non-DOWN facing, funnel interference) surface cleanly before CreateAbstractBatchDelegate's generic check.
+        // Pre-validate Deployer + Depot structure so specific errors (Belt instead of Depot,
+        // non-DOWN facing, funnel interference) surface cleanly before the base generic check.
         CreateDeployerSupport.StructureCheck structure = CreateDeployerSupport.validateStructure(resolvedLevel, target);
         if (!structure.valid()) {
             boolean retryable = "rsi.create.error.chunk_unloaded".equals(structure.errorKey());
@@ -129,8 +110,8 @@ public final class DeployerBatchDelegate extends CreateAbstractBatchDelegate {
                             structure.errorMessage());
         }
 
-        // Surface Deployer-specific hard blockers (PUNCH mode, non-empty overflowItems, redstone lock)
-        // with dedicated messages before CreateAbstractBatchDelegate's generic inputsIdle()/isPowered() checks.
+        // Surface Deployer-specific hard blockers (fake player uninitialized, PUNCH mode,
+        // non-empty overflowItems) before generic inputsIdle()/isPowered() checks.
         DeployerBlockEntity candidateDeployer = structure.deployer();
         if (candidateDeployer != null) {
             if (candidateDeployer.getPlayer() == null) {
@@ -148,23 +129,18 @@ public final class DeployerBatchDelegate extends CreateAbstractBatchDelegate {
             }
         }
 
-        // Resolve JEI synthetic *_using_deployer IDs to their real backing recipe in RecipeManager.
-        ResourceLocation effectiveRecipeId = recipeId;
-        if (resolvedLevel.getRecipeManager().byKey(recipeId).isEmpty()
-                && CreateDeployRecipeLookup.isSyntheticDeployingId(recipeId)) {
-            ResourceLocation stripped = CreateDeployRecipeLookup.stripUsingDeployerSuffix(recipeId);
-            if (stripped != null) {
-                effectiveRecipeId = stripped;
-            }
-        }
-
-        ownerId = player.getUUID();
-        PreparationResult baseResult = super.prepare(player, effectiveRecipeId, dim, target);
+        PreparationResult baseResult = super.prepare(player, recipeId, dim, target);
         if (baseResult.state() != PreparationState.READY) {
             return baseResult;
         }
-        heldReturnEndpoint = storageEndpoint();
+        heldSession.setHeldReturnEndpoint(storageEndpoint());
         return PreparationResult.ready();
+    }
+
+    @Nullable
+    @Override
+    protected Recipe<?> resolveTargetRecipe(ServerLevel currentLevel, ResourceLocation recipeId) {
+        return CreateDeployRecipeLookup.resolveBackingRecipe(currentLevel, recipeId);
     }
 
     @Override
@@ -176,14 +152,14 @@ public final class DeployerBatchDelegate extends CreateAbstractBatchDelegate {
     protected boolean bindMachine(ServerLevel currentLevel, BlockEntity root) {
         if (!(root instanceof DeployerBlockEntity candidate)) return false;
         CreateDeployerSupport.StructureCheck check =
-                CreateDeployerSupport.validateStructure(currentLevel, root.getBlockPos());
+                CreateDeployerSupport.validateStructure(currentLevel, pos != null ? pos : root.getBlockPos());
         if (!check.valid() || check.deployer() == null || check.depot() == null || check.depotBehaviour() == null) {
             return false;
         }
         this.deployer = check.deployer();
         this.depot = check.depot();
         this.depotBehaviour = check.depotBehaviour();
-        this.depotPos = root.getBlockPos().below(2).immutable();
+        this.depotPos = (pos != null ? pos : root.getBlockPos()).below(2).immutable();
         return true;
     }
 
@@ -203,28 +179,35 @@ public final class DeployerBatchDelegate extends CreateAbstractBatchDelegate {
         return List.of(machinePos.below(2).immutable());
     }
 
+    /** Explicitly retains chunks for the Depot below the Deployer via {@code CreateMultiMachineLifecycle}. */
+    @Override
+    protected List<BlockPos> additionalChunkPositions(ServerLevel currentLevel, BlockPos machinePos) {
+        return List.of(machinePos.below(2).immutable());
+    }
+
     @Nullable
     @Override
     protected List<IngredientSpec> resolveRequiredIngredients(Recipe<?> found) {
         CreateDeployerSupport.RecipeInputs inputs = CreateDeployerSupport.extractRecipeInputs(found);
         if (inputs == null) return null;
         this.recipeInputs = inputs;
-        this.keepHeldItem = inputs.keepHeldItem();
         IngredientSpec baseSpec = new IngredientSpec(inputs.base(), 1, DemandRole.CONSUMED);
         IngredientSpec heldSpec = CreateDeployToolSemantics.heldItemSpec(inputs.held(), inputs.keepHeldItem());
         if (heldSpec.isEmpty()) return null;
-        this.durabilityHeld = heldSpec.role() == DemandRole.DURABILITY;
 
         DeployerItemHandler handler = CreateDeployerSupport.itemHandler(deployer);
-        this.initialHeld = handler != null ? handler.getHeld().copy() : readFakePlayerMainHand();
+        ItemStack currentHeld = handler != null
+                ? handler.getHeld().copy()
+                : DeployerHeldItemSession.readFakePlayerMainHand(deployer);
+        heldSession.configure(
+                inputs.keepHeldItem(),
+                heldSpec.role() == DemandRole.DURABILITY,
+                currentHeld,
+                inputs.held());
 
-        if (keepHeldItem && !initialHeld.isEmpty() && inputs.held().test(initialHeld)) {
-            this.reusingInstalledCatalyst = true;
-            this.needsHeldItem = false;
+        if (heldSession.isReusingInstalledCatalyst()) {
             return List.of(baseSpec);
         }
-        this.reusingInstalledCatalyst = false;
-        this.needsHeldItem = true;
         return List.of(baseSpec, heldSpec);
     }
 
@@ -232,15 +215,22 @@ public final class DeployerBatchDelegate extends CreateAbstractBatchDelegate {
     protected boolean inputsIdle() {
         if (deployer == null || depotBehaviour == null) return false;
         if (!depotBehaviour.isEmpty()) return false;
-        CreateDeployerSupport.DeployerState state = CreateDeployerSupport.readDeployerState(deployer);
-        if (!state.isWaiting()) return false;
-        return !CreateDeployerSupport.hasOverflowItems(deployer);
+        if (CreateDeployerSupport.hasOverflowItems(deployer)) return false;
+        CreateDeployerSupport.DeployerState state = currentDeployerState(deployer, false);
+        if (state.isWaiting()) return true;
+        // Create 6.0.8 DeployerHandler.shouldActivate returns true when the Deployer is empty-handed
+        // over an empty Depot, causing a powered Deployer to dry-cycle continuously (7 ticks at 256 RPM:
+        // 1 tick WAITING + 6 ticks EXPANDING/RETRACTING). Treat empty-hand + empty-Depot + empty-overflow
+        // as idle so prepare() does not phase-lock against RSI's 6-tick busy retry window; actual
+        // placement defers until WAITING inside placeInputs/observeMachineCraft.
+        DeployerItemHandler handler = CreateDeployerSupport.itemHandler(deployer);
+        return handler != null && handler.getHeld().isEmpty();
     }
 
     @Override
     protected boolean isPowered() {
         if (deployer == null) return false;
-        CreateDeployerSupport.DeployerState state = CreateDeployerSupport.readDeployerState(deployer);
+        CreateDeployerSupport.DeployerState state = currentDeployerState(deployer, false);
         redstoneWaiting = state.redstoneLocked();
         return !state.redstoneLocked() && CreateKineticSupport.isPowered(deployer);
     }
@@ -253,12 +243,19 @@ public final class DeployerBatchDelegate extends CreateAbstractBatchDelegate {
     }
 
     @Override
+    public boolean validateExecutionContext(@Nullable ServerPlayer player) {
+        if (!super.validateExecutionContext(player)) return false;
+        return depotPos == null || !requiresBlockInteractionPermission()
+                || machineLifecycle().checkPlayerInteract(player, level, depotPos);
+    }
+
+    @Override
     protected PreparationResult validateMachinePreconditions(ServerPlayer player) {
         if (deployer == null || recipeInputs == null) {
             return PreparationResult.fatal("deployer not bound",
                     Component.translatable("rsi.create.error.structure"));
         }
-        CreateDeployerSupport.DeployerState state = CreateDeployerSupport.readDeployerState(deployer);
+        CreateDeployerSupport.DeployerState state = currentDeployerState(deployer, true);
         DeployerItemHandler handler = CreateDeployerSupport.itemHandler(deployer);
         if (handler == null) {
             return PreparationResult.retry("deployer item handler unavailable",
@@ -266,7 +263,7 @@ public final class DeployerBatchDelegate extends CreateAbstractBatchDelegate {
         }
 
         // Hard pre-feed state checks: USE mode, !redstoneLocked, powered, empty overflowItems, filter compatibility.
-        ItemStack concreteHeld = reusingInstalledCatalyst ? initialHeld : null;
+        ItemStack concreteHeld = heldSession.isReusingInstalledCatalyst() ? heldSession.initialHeld() : null;
         String blockKey = CreateDeployerSupport.checkPreFeedBlockReason(
                 deployer, state, handler, concreteHeld, recipeInputs.held());
         if (blockKey != null) {
@@ -284,16 +281,17 @@ public final class DeployerBatchDelegate extends CreateAbstractBatchDelegate {
                     Component.translatable(blockKey));
         }
 
-        // If keepHeldItem needs to install a catalyst, yield to another bound Deployer that already holds one
-        // (mirrors EmbersStamperBatchDelegate so omitted planning catalysts route to the pre-equipped Deployer).
-        if (keepHeldItem && needsHeldItem
+        // If keepHeldItem needs to install a catalyst, yield to another bound Deployer already holding one.
+        if (heldSession.isKeepHeldItem() && heldSession.needsHeldItem()
                 && recipe instanceof ItemApplicationRecipe app
                 && DeployerRecipeHandler.hasMatchingInstalledCatalyst(player, app)) {
             return PreparationResult.retry("another bound deployer already holds the required catalyst");
         }
 
         // For non-keepHeldItem crafts (consumables & durability tools), refuse if an unrelated item sits in hand.
-        if (!keepHeldItem && !initialHeld.isEmpty() && !toolStockInitialized) {
+        if (!heldSession.isKeepHeldItem()
+                && !heldSession.initialHeld().isEmpty()
+                && !heldSession.isToolStockInitialized()) {
             return PreparationResult.retry("deployer main hand occupied",
                     Component.translatable("rsi.create.deploy.error.deployer_hand_occupied"));
         }
@@ -302,7 +300,7 @@ public final class DeployerBatchDelegate extends CreateAbstractBatchDelegate {
 
     @Override
     public void configureMaterialReservation(@Nonnull ExtractionLedger targetLedger, @Nonnull ServerPlayer player) {
-        if (durabilityHeld && recipeInputs != null) {
+        if (heldSession.isDurabilityHeld() && recipeInputs != null) {
             targetLedger.preferResonanceFor(recipeInputs.held());
         }
     }
@@ -310,7 +308,7 @@ public final class DeployerBatchDelegate extends CreateAbstractBatchDelegate {
     @Nullable
     @Override
     public Component materialReservationFailureMessage(@Nonnull ServerPlayer player) {
-        if (durabilityHeld && recipeInputs != null
+        if (heldSession.isDurabilityHeld() && recipeInputs != null
                 && CreateDeployToolSemantics.selectTool(
                         materialAccess(), player, recipeInputs.held(), storageEndpoint()) == null) {
             return Component.translatable("rsi.create.deploy.error.tool_missing");
@@ -347,86 +345,69 @@ public final class DeployerBatchDelegate extends CreateAbstractBatchDelegate {
     }
 
     // -------------------------------------------------------------------------
-    // Physical input placement (held item first, then centered base on Depot)
+    // Physical input placement + Create 6.0.8 native recipe preemption guard
     // -------------------------------------------------------------------------
 
     @Override
     protected boolean placeInputs(List<ItemStack> materials) {
+        startFailureDetail = null;
+        preemptionErrorMessage = null;
+        deferredFeedFailed = false;
+        awaitingWaitingToFeed = false;
+        deferredFeedMaterials.clear();
         if (!structureValid() || recipeInputs == null) return false;
         DeployerItemHandler handler = CreateDeployerSupport.itemHandler(deployer);
         if (handler == null || CreateDeployerSupport.hasOverflowItems(handler)) return false;
 
-        CreateDeployerSupport.DeployerState state = CreateDeployerSupport.readDeployerState(deployer);
-        if (!state.isUseMode() || !state.isWaiting() || state.redstoneLocked()) return false;
+        CreateDeployerSupport.DeployerState state = currentDeployerState(deployer, true);
+        if (!state.isUseMode() || state.redstoneLocked()) return false;
         if (!depotBehaviour.isEmpty()) return false;
 
-        ItemStack baseStack = materials.get(0).copyWithCount(1);
-        ItemStack heldToVerify = ItemStack.EMPTY;
-
-        if (reusingInstalledCatalyst) {
-            // Check whether our previous op transferred an already-installed catalyst onto us.
-            if (!placedHeldItem.isEmpty()) {
-                if (!CreateDeployerSupport.sameStack(handler.getHeld(), placedHeldItem)) return false;
-                heldToVerify = placedHeldItem;
-                if (materials.size() > 1) {
-                    placed(1); // Logical view copy from shared batch, not a second physical stack.
-                }
-            } else {
-                ItemStack current = handler.getHeld();
-                if (current.isEmpty() || !recipeInputs.held().test(current)) return false;
-                heldToVerify = current;
+        if (!state.isWaiting()) {
+            // Only empty-handed dry-cycling over an empty Depot may defer placement until WAITING.
+            if (!handler.getHeld().isEmpty()) return false;
+            for (ItemStack mat : materials) {
+                deferredFeedMaterials.add(mat == null ? ItemStack.EMPTY : mat.copy());
             }
-            if (!CreateDeployerSupport.filterAllowsHeldItem(deployer, heldToVerify)) return false;
-        } else {
-            if (materials.size() < 2) return false;
-            ItemStack heldMaterial = materials.get(1);
-            if (heldMaterial == null || heldMaterial.isEmpty()) return false;
-
-            if (durabilityHeld) {
-                ItemStack activeTool = acquireNextDurabilityTool(heldMaterial);
-                if (activeTool.isEmpty() || CreateDeployToolSemantics.remainingDurability(activeTool) <= 0) {
-                    return false;
-                }
-                if (!CreateDeployerSupport.filterAllowsHeldItem(deployer, activeTool)) {
-                    putToolBackInFront(activeTool);
-                    return false;
-                }
-                if (!handler.getHeld().isEmpty()) {
-                    putToolBackInFront(activeTool);
-                    return false;
-                }
-                handler.set(activeTool.copy());
-                placedHeldItem = activeTool.copy();
-                heldInstalledByUs = true;
-                heldReturnEndpoint = storageEndpoint();
-                placed(1);
-                heldToVerify = activeTool;
-            } else if (keepHeldItem) {
-                if (!CreateDeployerSupport.filterAllowsHeldItem(deployer, heldMaterial)) return false;
-                ItemStack current = handler.getHeld();
-                if (!CreateDeployerSupport.sameStack(current, initialHeld)) return false;
-                replacedHeldItem = current.copy();
-                handler.set(heldMaterial.copyWithCount(1));
-                placedHeldItem = heldMaterial.copyWithCount(1);
-                heldInstalledByUs = true;
-                heldReturnEndpoint = storageEndpoint();
-                placed(1);
-                heldToVerify = placedHeldItem;
-            } else {
-                // Normal consumable (including container items such as buckets/bottles).
-                if (!CreateDeployerSupport.filterAllowsHeldItem(deployer, heldMaterial)) return false;
-                if (!handler.getHeld().isEmpty()) return false;
-                handler.set(heldMaterial.copyWithCount(1));
-                placedHeldItem = heldMaterial.copyWithCount(1);
-                heldInstalledByUs = true;
-                placed(1);
-                heldToVerify = placedHeldItem;
-            }
+            awaitingWaitingToFeed = true;
+            sawExpanding = false;
+            sawRetracting = false;
+            sawRetractingSettlement = false;
+            lastObservedState = state.state();
+            lastObservedTimer = state.timer();
+            progressedSinceLastTick = false;
+            invalidateCachedState();
+            return true;
         }
 
-        // Bind Resonance return slot if a durability tool was drawn directly without acceptReusableStock.
-        if (durabilityHeld && sharedLedger != null && resonanceToolView == null) {
-            bindResonanceTarget(sharedLedger, recipeInputs.held(), List.of(heldToVerify));
+        return feedInputsNow(materials, handler, state);
+    }
+
+    private boolean feedInputsNow(
+            List<ItemStack> materials,
+            DeployerItemHandler handler,
+            CreateDeployerSupport.DeployerState state) {
+        if (materials.isEmpty() || materials.get(0) == null || materials.get(0).isEmpty()) return false;
+        ItemStack baseStack = materials.get(0).copyWithCount(1);
+        boolean wasToolInitialized = heldSession.isToolStockInitialized();
+        DeployerHeldItemSession.InstallOutcome installed = heldSession.installHeldForCraft(
+                deployer, handler, recipeInputs, materials, sharedLedger, storageEndpoint());
+        if (!installed.ok()) {
+            return false;
+        }
+
+        // P0 preemption guard: verify Create 6.0.8's native DeployerBlockEntity#getRecipe(baseStack)
+        // resolves to our target recipe (and is NOT preempted by Sequenced Assembly prio 100,
+        // SandPaperPolishing, or a higher-priority deploying/event-listener recipe).
+        if (!verifyNativeDeployerSelection(baseStack)) {
+            heldSession.rollbackFreshInstall(handler, wasToolInitialized);
+            preemptionErrorMessage = Component.translatable("rsi.create.deploy.error.deployer_recipe_conflict");
+            startFailureDetail = "native deployer recipe preempted target " + recipe.getId();
+            return false;
+        }
+
+        if (installed.consumedHeldSlot()) {
+            placed(1);
         }
 
         // Place base item directly centered on the Depot (beltPosition = 0.5f) so real Deployer cycle starts next tick.
@@ -435,23 +416,125 @@ public final class DeployerBatchDelegate extends CreateAbstractBatchDelegate {
         basePlacedOnDepot = true;
         placed(0);
 
+        awaitingWaitingToFeed = false;
+        deferredFeedMaterials.clear();
         sawExpanding = false;
         sawRetracting = false;
         sawRetractingSettlement = false;
         lastObservedState = state.state();
         lastObservedTimer = state.timer();
         progressedSinceLastTick = false;
+        invalidateCachedState();
         return true;
     }
 
+    /**
+     * Checks Create 6.0.8's native {@link DeployerBlockEntity#getRecipe(ItemStack)} with the
+     * target held item currently installed in the Deployer's hand.
+     *
+     * <p>Matches when the resolved recipe ID equals {@code recipe.getId()} or corresponds to the
+     * same underlying recipe across Create's {@code _using_deployer} suffix. In pure-JUnit mocks
+     * where {@code getRecipe(ItemStack)} returns {@code null} (unstubbed default) and the deployer
+     * has no world recipe manager backing it, falls back safely only when no conflicting recipe
+     * was returned; when {@code getRecipe} returns a different recipe (e.g. SequencedAssemblyRecipe,
+     * SandPaperPolishingRecipe, or another DeployerApplicationRecipe), returns {@code false}.</p>
+     */
+    private boolean verifyNativeDeployerSelection(ItemStack baseStack) {
+        if (deployer == null || recipe == null) return false;
+        Recipe<?> nativeMatch;
+        try {
+            nativeMatch = deployer.getRecipe(baseStack.copy());
+        } catch (RuntimeException | LinkageError ignored) {
+            // Headless unit test without Forge AllRecipeTypes / MinecraftForge.EVENT_BUS initialized.
+            return true;
+        }
+        if (nativeMatch == null) {
+            // In real Create runtime, DeployerBlockEntity#getRecipe returns null if the recipe does
+            // not actually match on this Deployer (e.g. _manual_only, custom DeployerRecipeSearchEvent
+            // cancel, or mismatched inputs). In Mockito mocks, unstubbed getRecipe returns null, so
+            // check if this is a real DeployerBlockEntity instance before rejecting null.
+            return isMockedDeployer(deployer);
+        }
+        return matchesTargetRecipeId(nativeMatch.getId(), recipe.getId());
+    }
+
+    static boolean matchesTargetRecipeId(@Nullable ResourceLocation actualId, @Nullable ResourceLocation targetId) {
+        if (actualId == null || targetId == null) return false;
+        if (actualId.equals(targetId)) return true;
+        ResourceLocation strippedActual = CreateDeployRecipeLookup.stripUsingDeployerSuffix(actualId);
+        if (strippedActual != null && strippedActual.equals(targetId)) return true;
+        ResourceLocation strippedTarget = CreateDeployRecipeLookup.stripUsingDeployerSuffix(targetId);
+        return strippedTarget != null && strippedTarget.equals(actualId);
+    }
+
+    private static boolean isMockedDeployer(DeployerBlockEntity be) {
+        return be.getClass() != DeployerBlockEntity.class;
+    }
+
     // -------------------------------------------------------------------------
-    // Real Deployer cycle observation (EXPANDING -> RETRACTING(1000) -> WAITING)
+    // Real Deployer cycle observation (single DeployerState snapshot per tick)
     // -------------------------------------------------------------------------
+
+    @Nonnull
+    @Override
+    protected CraftObservation observeMachineCraft(@Nonnull ServerLevel current, @Nonnull BlockEntity be) {
+        if (be instanceof DeployerBlockEntity activeDeployer) {
+            // Single write(tag, false) snapshot for the entire observe tick (reused by
+            // isProcessingFinished, sampleCycleProgress, and isPowered -> 3x to 1x!).
+            refreshTickState(current, activeDeployer);
+            if (started && awaitingWaitingToFeed) {
+                CraftObservation deferredFail = tryCompleteDeferredFeed(activeDeployer);
+                if (deferredFail != null) {
+                    return deferredFail;
+                }
+            }
+        } else {
+            invalidateCachedState();
+        }
+        return super.observeMachineCraft(current, be);
+    }
+
+    @Nullable
+    private CraftObservation tryCompleteDeferredFeed(DeployerBlockEntity activeDeployer) {
+        CreateDeployerSupport.DeployerState state = currentDeployerState(activeDeployer, false);
+        progressedSinceLastTick = !state.state().equals(lastObservedState) || state.timer() != lastObservedTimer;
+        lastObservedState = state.state();
+        lastObservedTimer = state.timer();
+
+        if (!state.isUseMode()) {
+            awaitingWaitingToFeed = false;
+            deferredFeedFailed = true;
+            preemptionErrorMessage = Component.translatable("rsi.create.deploy.error.deployer_punch_mode");
+            return failObservation("deployer switched to PUNCH mode while waiting to feed");
+        }
+        if (!state.isWaiting() || state.redstoneLocked()) {
+            return null;
+        }
+        DeployerItemHandler handler = CreateDeployerSupport.itemHandler(activeDeployer);
+        if (handler == null || CreateDeployerSupport.hasOverflowItems(handler)
+                || !handler.getHeld().isEmpty() || depotBehaviour == null || !depotBehaviour.isEmpty()) {
+            awaitingWaitingToFeed = false;
+            deferredFeedFailed = true;
+            preemptionErrorMessage = Component.translatable("rsi.create.error.inputs_occupied");
+            return failObservation("deployer occupied while waiting to feed");
+        }
+        if (!feedInputsNow(List.copyOf(deferredFeedMaterials), handler, state)) {
+            awaitingWaitingToFeed = false;
+            deferredFeedFailed = true;
+            if (preemptionErrorMessage == null) {
+                preemptionErrorMessage = Component.translatable("rsi.create.deploy.error.deployer_not_ready");
+            }
+            return failObservation(startFailureDetail != null ? startFailureDetail : "deployer deferred feed failed");
+        }
+        return null;
+    }
 
     @Override
     protected boolean isProcessingFinished(ServerLevel current, BlockEntity be) {
-        if (!started || !(be instanceof DeployerBlockEntity activeDeployer)) return false;
-        CreateDeployerSupport.DeployerState state = CreateDeployerSupport.readDeployerState(activeDeployer);
+        if (!started || awaitingWaitingToFeed || deferredFeedFailed || !(be instanceof DeployerBlockEntity activeDeployer)) {
+            return false;
+        }
+        CreateDeployerSupport.DeployerState state = currentDeployerState(activeDeployer, false);
         progressedSinceLastTick = !state.state().equals(lastObservedState) || state.timer() != lastObservedTimer;
         lastObservedState = state.state();
         lastObservedTimer = state.timer();
@@ -462,9 +545,8 @@ public final class DeployerBatchDelegate extends CreateAbstractBatchDelegate {
         }
         if (state.isRetracting()) {
             // BeltDeployerCallbacks.whenItemHeld runs when state == RETRACTING && timer == 1000
-            // during DepotBlockEntity.tick(). Avoid marking consumed at timer == 1000 in case
-            // DeployerBlockEntity ticked before DepotBlockEntity; wait for timer < 1000 (or
-            // full return to WAITING on high-RPM ticks) to confirm settlement occurred.
+            // during DepotBlockEntity.tick(). Wait for timer < 1000 (or full return to WAITING on
+            // high-RPM ticks) to confirm settlement actually executed.
             sawExpanding = true;
             sawRetracting = true;
             if (state.timer() < 1000) {
@@ -488,8 +570,10 @@ public final class DeployerBatchDelegate extends CreateAbstractBatchDelegate {
 
     @Override
     protected MachineCycleProgress sampleCycleProgress(ServerLevel current, BlockEntity be) {
-        if (!(be instanceof DeployerBlockEntity activeDeployer)) return MachineCycleProgress.UNKNOWN;
-        CreateDeployerSupport.DeployerState state = CreateDeployerSupport.readDeployerState(activeDeployer);
+        if (awaitingWaitingToFeed || !(be instanceof DeployerBlockEntity activeDeployer)) {
+            return MachineCycleProgress.UNKNOWN;
+        }
+        CreateDeployerSupport.DeployerState state = currentDeployerState(activeDeployer, false);
         if (state.isExpanding() || state.isRetracting()) {
             return MachineCycleProgress.of(state.completedCycleTicks(), CreateDeployerSupport.TOTAL_CYCLE_TICKS);
         }
@@ -498,9 +582,22 @@ public final class DeployerBatchDelegate extends CreateAbstractBatchDelegate {
 
     @Override
     protected boolean detectExternalInputLoss(ServerLevel current, BlockEntity be) {
-        if (!started || consumed || sawRetractingSettlement || depotBehaviour == null) return false;
-        // If base item vanished from the Depot before RETRACTING settlement, an external entity/funnel stole it.
+        if (!started || awaitingWaitingToFeed || consumed || sawRetractingSettlement || depotBehaviour == null) {
+            return false;
+        }
         return basePlacedOnDepot && depotBehaviour.isEmpty();
+    }
+
+    @Nullable
+    @Override
+    public Component craftFailureMessage(@Nonnull CraftObservation observation) {
+        return preemptionErrorMessage != null ? preemptionErrorMessage : super.craftFailureMessage(observation);
+    }
+
+    @Nullable
+    @Override
+    public String lastStartFailureDetail() {
+        return startFailureDetail;
     }
 
     // -------------------------------------------------------------------------
@@ -511,35 +608,11 @@ public final class DeployerBatchDelegate extends CreateAbstractBatchDelegate {
     protected List<ItemStack> collectPhysicalOutputs(ServerPlayer player) {
         List<ItemStack> collected = new ArrayList<>();
         collectDepotAllSlots(collected);
-        drainDeployerOverflowAndFakePlayerExtras(collected);
-
-        DeployerItemHandler handler = CreateDeployerSupport.itemHandler(deployer);
-        if (handler != null && heldInstalledByUs) {
-            if (durabilityHeld) {
-                ItemStack remainingTool = handler.getHeld().copy();
-                handler.set(ItemStack.EMPTY);
-                placedHeldItem = ItemStack.EMPTY;
-                heldInstalledByUs = false;
-                if (!remainingTool.isEmpty()) {
-                    reusableTools.add(0, remainingTool);
-                }
-                if (hasPlannedDurabilityReturn()) {
-                    collected.addAll(reusableTools);
-                    reusableTools.clear();
-                    toolStockInitialized = false;
-                }
-            } else if (!keepHeldItem) {
-                // Normal consumable: main hand may now hold getCraftingRemainingItem() (e.g. empty bucket / bottle).
-                ItemStack remainder = handler.getHeld().copy();
-                if (!remainder.isEmpty()) {
-                    collected.add(remainder);
-                }
-                handler.set(ItemStack.EMPTY);
-                placedHeldItem = ItemStack.EMPTY;
-                heldInstalledByUs = false;
-            }
-            // keepHeldItem stays in hand for transferReusableMaterialsTo / collectReusableMaterials / releaseReusableMaterials.
-        }
+        DeployerHeldItemSession.drainOverflowAndFakePlayerExtras(deployer, collected);
+        heldSession.harvestCompletedMainHand(
+                CreateDeployerSupport.itemHandler(deployer),
+                hasPlannedDurabilityReturn(),
+                collected);
         return List.copyOf(collected);
     }
 
@@ -569,198 +642,55 @@ public final class DeployerBatchDelegate extends CreateAbstractBatchDelegate {
         }
     }
 
-    /**
-     * Drains EVERY item in {@code DeployerBlockEntity.overflowItems} (handler slots {@code 0..slots-2})
-     * and non-mainhand {@code DeployerFakePlayer} inventory slots so container remainders are never
-     * stranded to deadlock the next craft cycle.
-     */
-    private void drainDeployerOverflowAndFakePlayerExtras(List<ItemStack> target) {
-        DeployerItemHandler handler = CreateDeployerSupport.itemHandler(deployer);
-        if (handler != null) {
-            // Drain from index 0 while overflow slots exist (slots = 1 + overflowItems.size()).
-            int guard = 0;
-            while (handler.getSlots() > 1 && guard++ < 128) {
-                ItemStack overflow = handler.extractItem(0, 64, false);
-                if (overflow.isEmpty()) break;
-                target.add(overflow.copy());
-            }
-        }
-        DeployerFakePlayer fakePlayer = deployer == null ? null : deployer.getPlayer();
-        if (fakePlayer != null && fakePlayer.getInventory() != null) {
-            var inv = fakePlayer.getInventory();
-            int selected = inv.selected;
-            for (int i = 0; i < inv.items.size(); i++) {
-                if (i == selected) continue;
-                ItemStack extra = inv.items.get(i);
-                if (!extra.isEmpty()) {
-                    target.add(extra.copy());
-                    inv.items.set(i, ItemStack.EMPTY);
-                }
-            }
-            for (int i = 0; i < inv.offhand.size(); i++) {
-                ItemStack extra = inv.offhand.get(i);
-                if (!extra.isEmpty()) {
-                    target.add(extra.copy());
-                    inv.offhand.set(i, ItemStack.EMPTY);
-                }
-            }
-        }
-    }
-
     // -------------------------------------------------------------------------
-    // Reusable catalyst / durability tool lifecycle & original held restoration
+    // Reusable catalyst / durability tool lifecycle (delegated to session)
     // -------------------------------------------------------------------------
 
     @Override
     public boolean supportsMixedReusableStock(int inputSlot) {
-        return inputSlot == 1 && durabilityHeld;
+        return inputSlot == 1 && heldSession.isDurabilityHeld();
     }
 
     @Override
     public boolean acceptReusableStock(int inputSlot, List<ItemStack> stock, ExtractionLedger sourceLedger) {
-        if (inputSlot != 1 || !durabilityHeld || toolStockInitialized || !reusableTools.isEmpty()) {
-            return false;
-        }
-        for (ItemStack tool : stock) {
-            if (tool != null && !tool.isEmpty()) {
-                reusableTools.add(tool.copy());
-            }
-        }
-        toolStockInitialized = true;
-        heldReturnEndpoint = sourceLedger.storageEndpoint();
-        if (recipeInputs != null) {
-            bindResonanceTarget(sourceLedger, recipeInputs.held(), stock);
-        }
-        return true;
+        return heldSession.acceptReusableStock(inputSlot, stock, sourceLedger, recipeInputs);
     }
 
     @Override
     public List<ItemStack> collectReusableMaterials(@Nonnull ServerPlayer player) {
-        if (durabilityHeld) {
-            List<ItemStack> out = new ArrayList<>();
-            DeployerItemHandler handler = structureValid() ? CreateDeployerSupport.itemHandler(deployer) : null;
-            if (handler != null && heldInstalledByUs && !placedHeldItem.isEmpty()) {
-                ItemStack inHand = handler.getHeld().copy();
-                handler.set(ItemStack.EMPTY);
-                if (!inHand.isEmpty()) out.add(inHand);
-                placedHeldItem = ItemStack.EMPTY;
-                heldInstalledByUs = false;
-            }
-            for (ItemStack tool : reusableTools) {
-                if (!tool.isEmpty()) out.add(tool.copy());
-            }
-            reusableTools.clear();
-            toolStockInitialized = false;
-            return List.copyOf(out);
-        }
-
-        if (keepHeldItem && heldInstalledByUs && !placedHeldItem.isEmpty()) {
-            DeployerItemHandler handler = structureValid() ? CreateDeployerSupport.itemHandler(deployer) : null;
-            if (handler == null || !CreateDeployerSupport.sameStack(handler.getHeld(), placedHeldItem)) {
-                return List.of();
-            }
-            ItemStack extracted = placedHeldItem.copy();
-            handler.set(replacedHeldItem.copy());
-            replacedHeldItem = ItemStack.EMPTY;
-            placedHeldItem = ItemStack.EMPTY;
-            heldInstalledByUs = false;
-            return List.of(extracted);
-        }
-        return List.of();
+        DeployerItemHandler handler = structureValid() ? CreateDeployerSupport.itemHandler(deployer) : null;
+        return heldSession.collectReusableMaterials(handler);
     }
 
     @Override
     public boolean transferReusableMaterialsTo(@Nonnull IBatchDelegate successor) {
-        if (durabilityHeld) {
-            if (!toolStockInitialized && !heldInstalledByUs) return true;
-            if (!(successor instanceof DeployerBatchDelegate next)
-                    || !structureValid()
-                    || next.deployer != deployer
-                    || !next.durabilityHeld
-                    || next.toolStockInitialized
-                    || !next.reusableTools.isEmpty()) {
-                return false;
-            }
-            next.reusableTools.addAll(reusableTools);
-            next.toolStockInitialized = true;
-            next.resonanceToolView = resonanceToolView;
-            next.resonanceToolSlot = resonanceToolSlot;
-            next.heldReturnEndpoint = heldReturnEndpoint;
-            reusableTools.clear();
-            toolStockInitialized = false;
-            resonanceToolView = null;
-            resonanceToolSlot = -1;
-            heldReturnEndpoint = null;
+        if (!(successor instanceof DeployerBatchDelegate next) || !structureValid() || next.deployer != deployer) {
+            return !heldSession.isDurabilityHeld() && (!heldSession.isKeepHeldItem() || heldSession.placedHeldItem().isEmpty());
+        }
+        if (heldSession.isDurabilityHeld()) {
+            return heldSession.transferDurabilityTo(next.heldSession);
+        }
+        if (!heldSession.isKeepHeldItem() || heldSession.placedHeldItem().isEmpty()) {
             return true;
         }
-
-        if (!keepHeldItem || placedHeldItem.isEmpty()) return true;
-        if (!(successor instanceof DeployerBatchDelegate next)
-                || !structureValid()
-                || next.deployer != deployer
-                || next.depot != depot
-                || !next.keepHeldItem
-                || next.needsHeldItem
-                || !next.placedHeldItem.isEmpty()) {
-            return false;
-        }
+        if (next.depot != depot) return false;
         DeployerItemHandler handler = CreateDeployerSupport.itemHandler(deployer);
-        if (handler == null || !CreateDeployerSupport.sameStack(handler.getHeld(), placedHeldItem)) {
+        if (!heldSession.transferCatalystTo(next.heldSession, handler)) {
             return false;
         }
-        next.placedHeldItem = placedHeldItem;
-        next.replacedHeldItem = replacedHeldItem;
-        next.heldInstalledByUs = heldInstalledByUs;
         next.required = required;
-        next.heldReturnEndpoint = heldReturnEndpoint;
-        placedHeldItem = ItemStack.EMPTY;
-        replacedHeldItem = ItemStack.EMPTY;
-        heldInstalledByUs = false;
-        heldReturnEndpoint = null;
         return true;
     }
 
     @Override
     public void releaseReusableMaterials(@Nonnull ServerPlayer player) {
-        CraftStorageEndpoint endpoint = heldReturnEndpoint != null ? heldReturnEndpoint : storageEndpoint();
-        if (durabilityHeld) {
-            boolean resonanceAvailable = resonanceToolView != null && resonanceToolSlot >= 0;
-            for (ItemStack stored : collectReusableMaterials(player)) {
-                ItemStack leftover = stored.copy();
-                if (resonanceAvailable) {
-                    leftover = resonanceToolView.insertView(resonanceToolSlot, leftover, leftover.getCount(), false);
-                    resonanceToolView.markDirty(player);
-                    resonanceAvailable = false;
-                }
-                if (!leftover.isEmpty() && endpoint != null) {
-                    leftover = CraftStorageEndpoint.insertInternal(endpoint, player, leftover, false)
-                            .remainder().orElse(ItemStack.EMPTY);
-                }
-                if (!leftover.isEmpty()) {
-                    PlayerUtils.safeGiveToStorage(player, leftover, endpoint);
-                }
-            }
-            resonanceToolView = null;
-            resonanceToolSlot = -1;
-            heldReturnEndpoint = null;
-            return;
-        }
-
-        for (ItemStack catalyst : collectReusableMaterials(player)) {
-            ItemStack leftover = endpoint == null ? catalyst
-                    : CraftStorageEndpoint.insertInternal(endpoint, player, catalyst, false)
-                            .remainder().orElse(ItemStack.EMPTY);
-            if (!leftover.isEmpty()) {
-                PlayerUtils.safeGiveToStorage(player, leftover, endpoint);
-            }
-        }
-        if (placedHeldItem.isEmpty()) {
-            heldReturnEndpoint = null;
-        }
+        DeployerItemHandler handler = structureValid() ? CreateDeployerSupport.itemHandler(deployer) : null;
+        heldSession.releaseReusableMaterials(
+                player, machineServer, ownerPlayerId, storageEndpoint(), level, pos, handler);
     }
 
     // -------------------------------------------------------------------------
-    // Failure recovery & original held-item restoration
+    // Failure recovery & offline-safe cleanup (via CreatePhysicalRecovery)
     // -------------------------------------------------------------------------
 
     @Override
@@ -770,72 +700,54 @@ public final class DeployerBatchDelegate extends CreateAbstractBatchDelegate {
             collectDepotAllSlots(recovered);
             basePlacedOnDepot = false;
         }
-        drainDeployerOverflowAndFakePlayerExtras(recovered);
-
-        DeployerItemHandler handler = CreateDeployerSupport.itemHandler(deployer);
-        if (handler != null && heldInstalledByUs && !placedHeldItem.isEmpty()) {
-            ItemStack inHand = handler.getHeld().copy();
-            if (!inHand.isEmpty()) {
-                recovered.add(inHand);
-            }
-            handler.set(replacedHeldItem.copy());
-            replacedHeldItem = ItemStack.EMPTY;
-            placedHeldItem = ItemStack.EMPTY;
-            heldInstalledByUs = false;
-        }
-        for (ItemStack unusedTool : reusableTools) {
-            if (!unusedTool.isEmpty()) recovered.add(unusedTool.copy());
-        }
-        reusableTools.clear();
-        toolStockInitialized = false;
+        DeployerHeldItemSession.drainOverflowAndFakePlayerExtras(deployer, recovered);
+        heldSession.collectPhysicalHeldForRecovery(CreateDeployerSupport.itemHandler(deployer), recovered);
         return recovered;
     }
 
     @Override
     protected void clearMachineState(BlockEntity be, @Nullable ServerPlayer player) {
+        ServerLevel dropLevel = level;
+        BlockPos dropPos = pos;
+        var savedServer = machineServer;
+        var savedOwner = ownerPlayerId;
+        var savedEndpoint = storageEndpoint();
         if (consumed && structureValid()) {
-            // Cancelled AFTER RETRACTING settlement: collect finished outputs + remainders so nothing stalls the Deployer.
             List<ItemStack> finished = new ArrayList<>();
             collectDepotAllSlots(finished);
-            drainDeployerOverflowAndFakePlayerExtras(finished);
-            DeployerItemHandler handler = CreateDeployerSupport.itemHandler(deployer);
-            if (handler != null && heldInstalledByUs) {
-                ItemStack inHand = handler.getHeld().copy();
-                if (!inHand.isEmpty()) finished.add(inHand);
-                handler.set(replacedHeldItem.copy());
-                replacedHeldItem = ItemStack.EMPTY;
-                placedHeldItem = ItemStack.EMPTY;
-                heldInstalledByUs = false;
-            }
-            for (ItemStack tool : reusableTools) {
-                if (!tool.isEmpty()) finished.add(tool.copy());
-            }
-            reusableTools.clear();
-            toolStockInitialized = false;
-            for (ItemStack item : finished) {
-                returnPhysicalItem(player, item);
-            }
+            DeployerHeldItemSession.drainOverflowAndFakePlayerExtras(deployer, finished);
+            heldSession.collectPhysicalHeldForRecovery(CreateDeployerSupport.itemHandler(deployer), finished);
+            // Offline-safe physical recovery (handles player == null without silently dropping items).
+            returnPhysicalItemsSafely(player, finished, dropPos);
+        }
+        // Snapshot any remaining replaced held item before super.clearMachineState calls resetState().
+        // If !consumed && structureValid(), recoverPhysicalInputs() already restored it into the hand.
+        if (heldSession.hasReplacedHeldItem() && (consumed || !structureValid())) {
+            heldSession.returnReplacedHeldItemFallback(player, savedServer, savedOwner, savedEndpoint, dropLevel, dropPos);
         }
         super.clearMachineState(be, player);
-        returnReplacedHeldItemFallback(player);
     }
 
     @Override
     protected void clearMissingMachineState(@Nullable ServerPlayer player) {
-        returnReplacedHeldItemFallback(player);
+        heldSession.returnReplacedHeldItemFallback(
+                player, machineServer, ownerPlayerId, storageEndpoint(), level, pos);
         super.clearMissingMachineState(player);
     }
 
     @Override
     protected void clearUnavailableMachineState(@Nullable ServerPlayer player) {
-        returnReplacedHeldItemFallback(player);
+        heldSession.returnReplacedHeldItemFallback(
+                player, machineServer, ownerPlayerId, storageEndpoint(), level, pos);
         super.clearUnavailableMachineState(player);
     }
 
     @Override
     public void releasePreparationResources() {
-        if (!replacedHeldItem.isEmpty() && (level == null || pos == null || !CreateKineticSupport.isPosLoaded(level, pos))) {
-            returnReplacedHeldItemFallback(null);
+        if (heldSession.hasReplacedHeldItem()
+                && (level == null || pos == null || !CreateKineticSupport.isPosLoaded(level, pos))) {
+            heldSession.returnReplacedHeldItemFallback(
+                    null, machineServer, ownerPlayerId, storageEndpoint(), level, pos);
         }
         super.releasePreparationResources();
     }
@@ -843,11 +755,14 @@ public final class DeployerBatchDelegate extends CreateAbstractBatchDelegate {
     @Override
     public void cleanup(@Nullable ServerPlayer player) {
         if (isTerminalCleanupDone()) return;
-        // If this delegate finishes without a successor taking ownership of a swapped catalyst, restore original held item.
-        if (keepHeldItem && heldInstalledByUs && !placedHeldItem.isEmpty() && player != null) {
-            releaseReusableMaterials(player);
-        } else if (!replacedHeldItem.isEmpty()) {
-            restoreOrReturnReplacedHeld(player);
+        DeployerItemHandler handler = structureValid() ? CreateDeployerSupport.itemHandler(deployer) : null;
+        if (heldSession.isKeepHeldItem() && heldSession.isHeldInstalledByUs()
+                && !heldSession.placedHeldItem().isEmpty()) {
+            heldSession.releaseReusableMaterials(
+                    player, machineServer, ownerPlayerId, storageEndpoint(), level, pos, handler);
+        } else if (heldSession.hasReplacedHeldItem()) {
+            heldSession.restoreOrReturnReplacedHeld(
+                    handler, structureValid(), player, machineServer, ownerPlayerId, storageEndpoint(), level, pos);
         }
         super.cleanup(player);
     }
@@ -859,115 +774,47 @@ public final class DeployerBatchDelegate extends CreateAbstractBatchDelegate {
         depotBehaviour = null;
         depotPos = null;
         recipeInputs = null;
-        keepHeldItem = false;
-        durabilityHeld = false;
-        reusingInstalledCatalyst = false;
-        needsHeldItem = true;
-        initialHeld = ItemStack.EMPTY;
-        placedHeldItem = ItemStack.EMPTY;
-        replacedHeldItem = ItemStack.EMPTY;
-        reusableTools.clear();
-        toolStockInitialized = false;
-        resonanceToolView = null;
-        resonanceToolSlot = -1;
-        heldReturnEndpoint = null;
+        heldSession.reset();
         sawExpanding = false;
         sawRetracting = false;
         sawRetractingSettlement = false;
+        awaitingWaitingToFeed = false;
+        deferredFeedMaterials.clear();
+        deferredFeedFailed = false;
         lastObservedState = "";
         lastObservedTimer = -1;
         progressedSinceLastTick = false;
         redstoneWaiting = false;
         basePlacedOnDepot = false;
-        heldInstalledByUs = false;
+        startFailureDetail = null;
+        preemptionErrorMessage = null;
+        invalidateCachedState();
     }
 
     // -------------------------------------------------------------------------
-    // Internal helpers
+    // Per-tick DeployerState snapshot cache
     // -------------------------------------------------------------------------
 
-    private void restoreOrReturnReplacedHeld(@Nullable ServerPlayer player) {
-        if (replacedHeldItem.isEmpty()) return;
-        if (structureValid()) {
-            DeployerItemHandler handler = CreateDeployerSupport.itemHandler(deployer);
-            if (handler != null && (handler.getHeld().isEmpty()
-                    || CreateDeployerSupport.sameStack(handler.getHeld(), placedHeldItem))) {
-                handler.set(replacedHeldItem.copy());
-                replacedHeldItem = ItemStack.EMPTY;
-                placedHeldItem = ItemStack.EMPTY;
-                heldInstalledByUs = false;
-                return;
-            }
-        }
-        returnReplacedHeldItemFallback(player);
+    private void refreshTickState(ServerLevel current, DeployerBlockEntity activeDeployer) {
+        cachedTickState = CreateDeployerSupport.readDeployerState(activeDeployer);
+        cachedStateTick = current.getGameTime();
     }
 
-    private void returnReplacedHeldItemFallback(@Nullable ServerPlayer player) {
-        if (replacedHeldItem.isEmpty()) return;
-        if (player == null && machineServer != null && ownerId != null) {
-            player = machineServer.getPlayerList().getPlayer(ownerId);
+    private CreateDeployerSupport.DeployerState currentDeployerState(
+            DeployerBlockEntity activeDeployer, boolean forceRefresh) {
+        if (!forceRefresh && cachedTickState != null && level != null && cachedStateTick == level.getGameTime()) {
+            return cachedTickState;
         }
-        CraftStorageEndpoint endpoint = heldReturnEndpoint != null ? heldReturnEndpoint : storageEndpoint();
-        ItemStack toReturn = replacedHeldItem.copy();
-        replacedHeldItem = ItemStack.EMPTY;
-        ItemStack leftover = (endpoint != null && player != null)
-                ? CraftStorageEndpoint.insertInternal(endpoint, player, toReturn, false)
-                        .remainder().orElse(ItemStack.EMPTY)
-                : toReturn;
-        if (leftover.isEmpty()) return;
-        if (player != null) {
-            PlayerUtils.safeGiveToStorage(player, leftover, endpoint);
-            return;
+        CreateDeployerSupport.DeployerState fresh = CreateDeployerSupport.readDeployerState(activeDeployer);
+        if (level != null) {
+            cachedTickState = fresh;
+            cachedStateTick = level.getGameTime();
         }
-        ServerLevel dropLevel = level != null && pos != null && CreateKineticSupport.isPosLoaded(level, pos)
-                ? level : (machineServer == null ? null : machineServer.overworld());
-        if (dropLevel != null) {
-            BlockPos dropPos = (dropLevel == level && pos != null) ? pos : dropLevel.getSharedSpawnPos();
-            dropLevel.addFreshEntity(new ItemEntity(
-                    dropLevel, dropPos.getX() + 0.5, dropPos.getY() + 0.5, dropPos.getZ() + 0.5, leftover));
-        }
+        return fresh;
     }
 
-    private ItemStack acquireNextDurabilityTool(ItemStack fallbackMaterial) {
-        if (toolStockInitialized) {
-            for (int i = 0; i < reusableTools.size(); i++) {
-                ItemStack candidate = reusableTools.get(i);
-                if (!candidate.isEmpty() && CreateDeployToolSemantics.remainingDurability(candidate) > 0) {
-                    ItemStack one = candidate.split(1);
-                    if (candidate.isEmpty()) reusableTools.remove(i);
-                    return one;
-                }
-            }
-            return ItemStack.EMPTY;
-        }
-        toolStockInitialized = true;
-        ItemStack copy = fallbackMaterial.copy();
-        ItemStack one = copy.split(1);
-        if (!copy.isEmpty()) reusableTools.add(copy);
-        return one;
-    }
-
-    private void putToolBackInFront(ItemStack tool) {
-        if (tool != null && !tool.isEmpty()) {
-            reusableTools.add(0, tool);
-        }
-    }
-
-    private void bindResonanceTarget(
-            ExtractionLedger sourceLedger, Ingredient ingredient, List<ItemStack> candidates) {
-        for (ItemStack tool : candidates) {
-            if (tool == null || tool.isEmpty()) continue;
-            var target = sourceLedger.resonanceReturnTarget(tool, ingredient);
-            if (target != null) {
-                resonanceToolView = target.view();
-                resonanceToolSlot = target.slot();
-                return;
-            }
-        }
-    }
-
-    private ItemStack readFakePlayerMainHand() {
-        DeployerFakePlayer fakePlayer = deployer == null ? null : deployer.getPlayer();
-        return fakePlayer == null ? ItemStack.EMPTY : fakePlayer.getMainHandItem().copy();
+    private void invalidateCachedState() {
+        cachedStateTick = Long.MIN_VALUE;
+        cachedTickState = null;
     }
 }

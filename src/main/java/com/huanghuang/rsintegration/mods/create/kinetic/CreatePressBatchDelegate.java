@@ -48,9 +48,9 @@ import java.util.List;
  *     <li>Never extracts Depot slot 0 while pressing is running; waits until full head retraction
  *     ({@code !running}) and then double-clears BOTH slot 0 ({@code heldItem}) AND slots {@code 1..8}
  *     ({@code processingOutputBuffer}).</li>
- *     <li>On cancel before {@code runningTicks == 120}, safely removes unconsumed input from Depot
- *     slot 0; at/after tick 120, recovers finished outputs via {@code returnPhysicalItem} without
- *     misreporting them as input refunds.</li>
+ *     <li>On cancel at or before {@code runningTicks == 120}, safely removes unconsumed input from Depot
+ *     slot 0; strictly after tick 120 ({@code runningTicks > 120}), recovers finished outputs via
+ *     {@code CreatePhysicalRecovery} without misreporting them as input refunds.</li>
  * </ul>
  */
 public final class CreatePressBatchDelegate extends CreateAbstractBatchDelegate {
@@ -118,7 +118,13 @@ public final class CreatePressBatchDelegate extends CreateAbstractBatchDelegate 
 
     @Override
     protected List<BlockPos> auxiliaryLockPositions(ServerLevel level, BlockPos machinePos) {
+        // 基类默认锁定辊压机主坐标，此处补充下方 2 格置物台坐标，防止与序列装配/注液器/机械手跨 ModType 争用。
         return List.of(machinePos.below(2));
+    }
+
+    @Override
+    protected List<BlockPos> additionalChunkPositions(ServerLevel level, BlockPos machinePos) {
+        return List.of(machinePos.below(1), machinePos.below(2));
     }
 
     @Override
@@ -187,10 +193,11 @@ public final class CreatePressBatchDelegate extends CreateAbstractBatchDelegate 
 
     @Override
     public boolean validateExecutionContext(@Nullable ServerPlayer player) {
+        // 基类已复核辊压机主坐标与辅助置物台坐标的领地权限；此处确保置物台底座仍然合法就绪。
         if (!super.validateExecutionContext(player)) return false;
+        if (depot == null || depotBehaviour == null) return false;
         if (started) return true;
-        return depot != null && depotBehaviour != null
-                && CreatePressSupport.inspectPressBase(level, pos).isReadyForPressing();
+        return CreatePressSupport.inspectPressBase(level, pos).isReadyForPressing();
     }
 
     @Override
@@ -255,7 +262,10 @@ public final class CreatePressBatchDelegate extends CreateAbstractBatchDelegate 
     protected boolean detectExternalInputLoss(ServerLevel current, BlockEntity be) {
         if (!started || sawSettled || depotBehaviour == null || press == null) return false;
         PressingBehaviour pb = press.getPressingBehaviour();
-        if (pb != null && pb.running) return false;
+        // 压头越过第 120 tick 完成结算后，纯概率配方可能合法产出为空，此时不再视为空槽丢料。
+        if (pb != null && pb.running && CreatePressSupport.hasSettled(pb.runningTicks, sawSettled)) {
+            return false;
+        }
         return depotBehaviour.isEmpty();
     }
 
@@ -292,8 +302,8 @@ public final class CreatePressBatchDelegate extends CreateAbstractBatchDelegate 
     protected List<ItemStack> recoverPhysicalInputs() {
         if (depot == null || depotBehaviour == null || press == null) return List.of();
         PressingBehaviour pb = press.getPressingBehaviour();
-        if (pb != null && CreatePressSupport.hasSettled(pb.runningTicks, sawSettled)) {
-            // Already settled at tick 120: items on Depot are outputs, not unconsumed inputs.
+        if (isPressCycleSettled(pb)) {
+            // 压头已越过第 120 tick 完成结算：置物台上的物品为已结算产物而非未消耗原料。
             consumed = true;
             return List.of();
         }
@@ -309,16 +319,29 @@ public final class CreatePressBatchDelegate extends CreateAbstractBatchDelegate 
     protected void clearMachineState(BlockEntity be, @Nullable ServerPlayer player) {
         if (press != null && depot != null && depotBehaviour != null) {
             PressingBehaviour pb = press.getPressingBehaviour();
-            boolean settled = consumed || (pb != null && CreatePressSupport.hasSettled(pb.runningTicks, sawSettled));
-            if (settled) {
+            if (isPressCycleSettled(pb)) {
                 consumed = true;
-                for (ItemStack output : drainDepotAllSlots(depot, depotBehaviour)) {
-                    if (!output.isEmpty()) returnPhysicalItem(player, output);
-                }
+                List<ItemStack> outputs = drainDepotAllSlots(depot, depotBehaviour);
                 depot.notifyUpdate();
+                // 即使 player == null 或离线，也通过 CreatePhysicalRecovery 安全归还成品（优先回存储，次选在线玩家，最后安全掉落置物台）。
+                returnPhysicalItemsSafely(player, outputs, depot.getBlockPos());
             }
         }
         super.clearMachineState(be, player);
+    }
+
+    /**
+     * 判断本次辊压周期是否已越过第 120 tick 结算点：
+     * 运行中要求严格 {@code runningTicks > 120}（修复 tick 120 尚未压制前取消竞态）；
+     * 非运行态仅在已观测到本轮启动（{@code sawRunning}）后才采信 {@code pb.finished}，防止残留旧周期标记误判。
+     */
+    private boolean isPressCycleSettled(@Nullable PressingBehaviour pb) {
+        if (consumed || sawSettled) return true;
+        if (pb == null) return false;
+        if (pb.running) {
+            return CreatePressSupport.hasSettled(pb.runningTicks, sawSettled);
+        }
+        return sawRunning && CreatePressSupport.hasSettled(pb.runningTicks, pb.finished, sawSettled);
     }
 
     @Nullable

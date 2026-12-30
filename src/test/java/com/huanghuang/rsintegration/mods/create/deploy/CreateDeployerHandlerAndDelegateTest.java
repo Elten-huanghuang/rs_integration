@@ -11,7 +11,9 @@ import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph
 import com.huanghuang.rsintegration.crafting.progress.model.MachineCycleProgress;
 import com.huanghuang.rsintegration.feature.resonance.api.ResonanceStorageView;
 import com.huanghuang.rsintegration.mods.create.common.CreateModIds;
+import com.huanghuang.rsintegration.mods.create.common.CreateMultiMachineLifecycle;
 import com.huanghuang.rsintegration.mods.create.common.CreateWorkstationLocks;
+import com.huanghuang.rsintegration.network.ProtectionChecker;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
 import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.storage.StorageOperationResult;
@@ -58,6 +60,7 @@ import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.ItemStackHandler;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 
@@ -78,10 +81,13 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -89,9 +95,12 @@ import static org.mockito.Mockito.when;
  * Verifies Create 6.0.8 Deployer handler, support rules, lookup, and physical batch delegate:
  * consumables, keepHeldItem catalysts (reuse & swap/restore), durability tools, container
  * remainders, overflowItems draining, FilteringBehaviour rejection, PUNCH/redstone/Belt blocking,
- * real EXPANDING -> RETRACTING -> WAITING observation, workstation locks, and 3-family priority.
+ * native recipe preemption guard, per-tick single NBT snapshot, ProtectionChecker enforcement,
+ * offline recovery without item loss, real EXPANDING -> RETRACTING -> WAITING observation,
+ * workstation locks, and 3-family priority.
  */
 class CreateDeployerHandlerAndDelegateTest extends BootstrapTest {
+    private MockedStatic<ProtectionChecker> protectionMock;
 
     @BeforeAll
     static void registerDeployTypes() {
@@ -99,8 +108,19 @@ class CreateDeployerHandlerAndDelegateTest extends BootstrapTest {
         CreateDeployRegistration.registerHandlers();
     }
 
+    @BeforeEach
+    void allowProtectionByDefault() {
+        protectionMock = mockStatic(ProtectionChecker.class);
+        protectionMock.when(() -> ProtectionChecker.canInteract(any(), any(), any())).thenReturn(true);
+    }
+
     @AfterEach
     void tearDownLocks() {
+        if (protectionMock != null) {
+            protectionMock.close();
+            protectionMock = null;
+        }
+        CreateMultiMachineLifecycle.clearAllOnServerStop();
         CreateWorkstationLocks.clearAll();
     }
 
@@ -309,7 +329,7 @@ class CreateDeployerHandlerAndDelegateTest extends BootstrapTest {
         assertTrue(rsRes.userMessage().toString().contains("rsi.create.deploy.wait.deployer_redstone_locked"));
         fixture.redstoneLocked = false;
 
-        // 3) Unpowered (speed == 0) / overstressed -> WAITING
+        // 3) Unpowered (speed == 0) / overstressed -> WAITING (RETRY)
         when(fixture.deployer.getSpeed()).thenReturn(0.0F);
         IBatchDelegate.PreparationResult noPowerRes = fixture.newDelegate().prepare(
                 fixture.player, recipe.getId(), Level.OVERWORLD.location(), fixture.deployerPos);
@@ -378,13 +398,15 @@ class CreateDeployerHandlerAndDelegateTest extends BootstrapTest {
         assertTrue(lockRes.userMessage().toString().contains("rsi.create.error.workstation_busy"));
         CreateWorkstationLocks.releaseAllByOwner(otherMachine);
 
-        // 10) All preconditions clean -> READY and Depot locked!
+        // 10) All preconditions clean -> READY and BOTH Deployer + Depot locked!
         DeployerBatchDelegate readyDelegate = fixture.newDelegate();
         IBatchDelegate.PreparationResult ok = readyDelegate.prepare(
                 fixture.player, recipe.getId(), Level.OVERWORLD.location(), fixture.deployerPos);
         assertEquals(IBatchDelegate.PreparationState.READY, ok.state());
+        assertTrue(CreateWorkstationLocks.isLocked(Level.OVERWORLD.location(), fixture.deployerPos));
         assertTrue(CreateWorkstationLocks.isLocked(Level.OVERWORLD.location(), fixture.depotPos));
         readyDelegate.releasePreparationResources();
+        assertFalse(CreateWorkstationLocks.isLocked(Level.OVERWORLD.location(), fixture.deployerPos));
         assertFalse(CreateWorkstationLocks.isLocked(Level.OVERWORLD.location(), fixture.depotPos));
     }
 
@@ -421,7 +443,9 @@ class CreateDeployerHandlerAndDelegateTest extends BootstrapTest {
         assertEquals(Items.WATER_BUCKET, fixture.heldSlot.get().getItem());
         assertEquals(Items.SPONGE, fixture.depotInv.getStackInSlot(0).getItem());
 
-        // Tick 1: EXPANDING timer=600 -> WORKING, observedCycle = 400/2000
+        // Tick 1: EXPANDING timer=600 -> WORKING, observedCycle = 400/2000 (single write(tag, false) snapshot!)
+        clearInvocations(fixture.deployer);
+        fixture.gameTime = 101L;
         fixture.state = "EXPANDING";
         fixture.timer = 600;
         MachineOperation.CraftObservation obs1 = delegate.observe(fixture.level);
@@ -430,8 +454,10 @@ class CreateDeployerHandlerAndDelegateTest extends BootstrapTest {
         assertTrue(p1.known());
         assertEquals(400L, p1.completedTicks());
         assertEquals(2000L, p1.totalTicks());
+        verify(fixture.deployer, times(1)).write(any(CompoundTag.class), eq(false));
 
         // Tick 2a: RETRACTING timer=1000 -> Depot may not have ticked yet, so NOT prematurely marked consumed!
+        fixture.gameTime = 102L;
         fixture.state = "RETRACTING";
         fixture.timer = 1000;
         MachineOperation.CraftObservation obs2a = delegate.observe(fixture.level);
@@ -441,6 +467,7 @@ class CreateDeployerHandlerAndDelegateTest extends BootstrapTest {
                 "RETRACTING && timer == 1000 must not prematurely mark consumed before Depot ticks");
 
         // Tick 2b: RETRACTING timer<1000 -> BeltDeployerCallbacks settlement guaranteed done!
+        fixture.gameTime = 103L;
         fixture.timer = 800;
         fixture.depotInv.setStackInSlot(0, new ItemStack(Items.WET_SPONGE));
         fixture.depotInv.setStackInSlot(1, new ItemStack(Items.KELP));
@@ -455,6 +482,7 @@ class CreateDeployerHandlerAndDelegateTest extends BootstrapTest {
                 "RETRACTING && timer < 1000 confirms settlement");
 
         // Tick 3: WAITING timer=500 -> DONE!
+        fixture.gameTime = 104L;
         fixture.state = "WAITING";
         fixture.timer = 500;
         MachineOperation.CraftObservation obs3 = delegate.observe(fixture.level);
@@ -509,13 +537,16 @@ class CreateDeployerHandlerAndDelegateTest extends BootstrapTest {
         assertEquals(Items.GOLD_INGOT, fixture.heldSlot.get().getItem());
 
         // Complete cycle
+        fixture.gameTime = 101L;
         fixture.state = "EXPANDING";
         fixture.timer = 500;
         delegate.observe(fixture.level);
+        fixture.gameTime = 102L;
         fixture.state = "RETRACTING";
-        fixture.timer = 1000;
+        fixture.timer = 800;
         fixture.depotInv.setStackInSlot(0, new ItemStack(Items.GOLD_NUGGET));
         delegate.observe(fixture.level);
+        fixture.gameTime = 103L;
         fixture.state = "WAITING";
         fixture.timer = 500;
         assertEquals(MachineOperation.CraftPhase.DONE, delegate.observe(fixture.level).phase());
@@ -541,6 +572,7 @@ class CreateDeployerHandlerAndDelegateTest extends BootstrapTest {
                     List.of(new ItemStack(Items.IRON_INGOT), new ItemStack(Items.GOLD_INGOT)),
                     ExtractionLedger.external()));
         }
+        fixture.gameTime = 104L;
         fixture.state = "EXPANDING";
         fixture.timer = 800;
         cancelDelegate.observe(fixture.level);
@@ -555,6 +587,8 @@ class CreateDeployerHandlerAndDelegateTest extends BootstrapTest {
         assertTrue(recovered.stream().anyMatch(s -> s.is(Items.GOLD_INGOT)));
 
         // Case 3: Machine broken/missing before cleanup -> original diamond returned safely to original storage endpoint!
+        fixture.state = "WAITING";
+        fixture.timer = 0;
         fixture.heldSlot.set(originalPlayerItem.copy());
         DeployerBatchDelegate brokenDelegate = fixture.newDelegate();
         assertEquals(IBatchDelegate.PreparationState.READY,
@@ -608,16 +642,19 @@ class CreateDeployerHandlerAndDelegateTest extends BootstrapTest {
         }
 
         // Simulate Create wearing the held sandpaper by 1 durability during RETRACTING settlement
+        fixture.gameTime = 101L;
         fixture.state = "EXPANDING";
         fixture.timer = 400;
         delegate.observe(fixture.level);
+        fixture.gameTime = 102L;
         fixture.state = "RETRACTING";
-        fixture.timer = 1000;
+        fixture.timer = 800;
         ItemStack wornPaper = fixture.heldSlot.get().copy();
         wornPaper.setDamageValue(1);
         fixture.heldSlot.set(wornPaper);
         fixture.depotInv.setStackInSlot(0, new ItemStack(Items.DIAMOND));
         delegate.observe(fixture.level);
+        fixture.gameTime = 103L;
         fixture.state = "WAITING";
         fixture.timer = 500;
         assertEquals(MachineOperation.CraftPhase.DONE, delegate.observe(fixture.level).phase());
@@ -633,6 +670,187 @@ class CreateDeployerHandlerAndDelegateTest extends BootstrapTest {
                 org.mockito.ArgumentMatchers.argThat(s -> s.is(sandPaper) && s.getDamageValue() == 1),
                 eq(1), eq(false));
         verify(resonanceView).markDirty(fixture.player);
+    }
+
+    @Test
+    void nativePreemptionProtectionDenialMultiChunkRetentionAndOfflineRecoveryWorkCleanly() {
+        DeployerFixture fixture = new DeployerFixture();
+        DeployerApplicationRecipe target = mockDeployingRecipe(
+                "create:deploying/target_gear",
+                Ingredient.of(Items.IRON_INGOT),
+                Ingredient.of(Items.GOLD_INGOT),
+                true,
+                List.of(new ProcessingOutput(new ItemStack(Items.GOLD_NUGGET), 1.0F)));
+        DeployerApplicationRecipe preempting = mockDeployingRecipe(
+                "create:sequenced_assembly/higher_priority_step",
+                Ingredient.of(Items.IRON_INGOT),
+                Ingredient.of(Items.GOLD_INGOT),
+                false,
+                List.of(new ProcessingOutput(new ItemStack(Items.EMERALD), 1.0F)));
+        fixture.registerRecipe(target);
+
+        // 1) Native DeployerBlockEntity.getRecipe preemption blocks placement and restores original held item!
+        ItemStack playerOriginal = new ItemStack(Items.DIAMOND);
+        fixture.heldSlot.set(playerOriginal.copy());
+        doReturn(preempting).when(fixture.deployer).getRecipe(any(ItemStack.class));
+
+        DeployerBatchDelegate preemptDel = fixture.newDelegate();
+        assertEquals(IBatchDelegate.PreparationState.READY,
+                preemptDel.prepare(fixture.player, target.getId(), Level.OVERWORLD.location(), fixture.deployerPos).state());
+        try (MockedStatic<ForcedChunkTicketManager> tickets = mockStatic(ForcedChunkTicketManager.class)) {
+            assertFalse(preemptDel.startPreparedOperation(
+                    fixture.player,
+                    List.of(new ItemStack(Items.IRON_INGOT), new ItemStack(Items.GOLD_INGOT)),
+                    ExtractionLedger.external()));
+        }
+        assertTrue(ItemStack.isSameItemSameTags(playerOriginal, fixture.heldSlot.get()),
+                "Original held item must be restored immediately when native recipe is preempted");
+        assertTrue(fixture.depotInv.getStackInSlot(0).isEmpty(), "Base item must NOT be placed on Depot on preemption");
+        preemptDel.releasePreparationResources();
+        doReturn(target).when(fixture.deployer).getRecipe(any(ItemStack.class));
+
+        // 2) ProtectionChecker denial on either Deployer OR Depot blocks prepare() before locking!
+        protectionMock.when(() -> ProtectionChecker.canInteract(eq(fixture.player), eq(fixture.level), eq(fixture.depotPos)))
+                .thenReturn(false);
+        assertEquals(IBatchDelegate.PreparationState.FATAL,
+                fixture.newDelegate().prepare(fixture.player, target.getId(), Level.OVERWORLD.location(), fixture.deployerPos).state());
+        assertFalse(CreateWorkstationLocks.isLocked(Level.OVERWORLD.location(), fixture.deployerPos));
+        assertFalse(CreateWorkstationLocks.isLocked(Level.OVERWORLD.location(), fixture.depotPos));
+        protectionMock.when(() -> ProtectionChecker.canInteract(any(), any(), any())).thenReturn(true);
+
+        // 3) Offline recovery (player == null) AFTER RETRACTING settlement returns finished outputs
+        //    AND replaced held item safely via CreatePhysicalRecovery (never silently drops)!
+        fixture.heldSlot.set(playerOriginal.copy());
+        DeployerBatchDelegate offlineDel = fixture.newDelegate();
+        assertEquals(IBatchDelegate.PreparationState.READY,
+                offlineDel.prepare(fixture.player, target.getId(), Level.OVERWORLD.location(), fixture.deployerPos).state());
+        try (MockedStatic<ForcedChunkTicketManager> tickets = mockStatic(ForcedChunkTicketManager.class)) {
+            tickets.when(() -> ForcedChunkTicketManager.retain(any(), any())).thenReturn(true);
+            tickets.when(() -> ForcedChunkTicketManager.release(any(), any())).thenReturn(true);
+            assertTrue(offlineDel.startPreparedOperation(
+                    fixture.player,
+                    List.of(new ItemStack(Items.IRON_INGOT), new ItemStack(Items.GOLD_INGOT)),
+                    ExtractionLedger.external()));
+
+            fixture.gameTime = 101L;
+            fixture.state = "EXPANDING";
+            fixture.timer = 500;
+            offlineDel.observe(fixture.level);
+            fixture.gameTime = 102L;
+            fixture.state = "RETRACTING";
+            fixture.timer = 800;
+            fixture.depotInv.setStackInSlot(0, new ItemStack(Items.GOLD_NUGGET));
+            offlineDel.observe(fixture.level);
+
+            // Simulate offline failure recovery (player == null)
+            offlineDel.recover(null, "player_disconnected");
+        }
+        // Output gold nugget and installed gold ingot returned via offline endpoint.insert(stack, false),
+        // and player's original diamond restored into Deployer hand!
+        assertTrue(ItemStack.isSameItemSameTags(playerOriginal, fixture.heldSlot.get()));
+        verify(fixture.endpoint, atLeastOnce()).insert(
+                org.mockito.ArgumentMatchers.argThat(s -> s != null && s.is(Items.GOLD_NUGGET)),
+                eq(false));
+        assertFalse(CreateWorkstationLocks.isLocked(Level.OVERWORLD.location(), fixture.deployerPos));
+        assertFalse(CreateWorkstationLocks.isLocked(Level.OVERWORLD.location(), fixture.depotPos));
+    }
+
+    @Test
+    void emptyHandDryCyclingDeployerPreparesDefersFeedUntilWaitingAndRefundsFullyIfCancelledBeforeFeed() {
+        DeployerFixture fixture = new DeployerFixture();
+        DeployerApplicationRecipe recipe = mockDeployingRecipe(
+                "create:deploying/dry_cycle_cogwheel",
+                Ingredient.of(Items.STICK),
+                Ingredient.of(Items.OAK_PLANKS),
+                false,
+                List.of(new ProcessingOutput(new ItemStack(Items.OAK_BUTTON), 1.0F)));
+        fixture.registerRecipe(recipe);
+
+        // 1) Empty-handed Deployer dry-cycling in EXPANDING over an empty Depot MUST prepare READY
+        //    (avoiding 256 RPM 7-tick vs 6-tick busy retry phase-lock) and defer actual feed until WAITING!
+        fixture.state = "EXPANDING";
+        fixture.timer = 600;
+        fixture.heldSlot.set(ItemStack.EMPTY);
+
+        DeployerBatchDelegate delegate = fixture.newDelegate();
+        assertEquals(IBatchDelegate.PreparationState.READY,
+                delegate.prepare(fixture.player, recipe.getId(), Level.OVERWORLD.location(), fixture.deployerPos).state());
+        try (MockedStatic<ForcedChunkTicketManager> tickets = mockStatic(ForcedChunkTicketManager.class)) {
+            tickets.when(() -> ForcedChunkTicketManager.retain(any(), any())).thenReturn(true);
+            tickets.when(() -> ForcedChunkTicketManager.release(any(), any())).thenReturn(true);
+            assertTrue(delegate.startPreparedOperation(
+                    fixture.player,
+                    List.of(new ItemStack(Items.STICK), new ItemStack(Items.OAK_PLANKS)),
+                    ExtractionLedger.external()));
+
+            // Still dry-cycling -> nothing placed on hand or Depot yet!
+            assertTrue(fixture.heldSlot.get().isEmpty());
+            assertTrue(fixture.depotInv.getStackInSlot(0).isEmpty());
+
+            // Dry cycle moves into RETRACTING -> still waiting for WAITING before feeding
+            fixture.gameTime = 101L;
+            fixture.state = "RETRACTING";
+            fixture.timer = 500;
+            assertEquals(MachineOperation.CraftPhase.WORKING, delegate.observe(fixture.level).phase());
+            assertTrue(fixture.heldSlot.get().isEmpty());
+            assertTrue(fixture.depotInv.getStackInSlot(0).isEmpty());
+
+            // Dry cycle reaches WAITING -> immediately feeds held item + Depot base!
+            fixture.gameTime = 102L;
+            fixture.state = "WAITING";
+            fixture.timer = 0;
+            assertEquals(MachineOperation.CraftPhase.WORKING, delegate.observe(fixture.level).phase());
+            assertEquals(Items.OAK_PLANKS, fixture.heldSlot.get().getItem());
+            assertEquals(Items.STICK, fixture.depotInv.getStackInSlot(0).getItem());
+
+            // Real processing cycle completes cleanly: EXPANDING -> RETRACTING(<1000) -> WAITING
+            fixture.gameTime = 103L;
+            fixture.state = "EXPANDING";
+            fixture.timer = 500;
+            assertEquals(MachineOperation.CraftPhase.WORKING, delegate.observe(fixture.level).phase());
+            fixture.gameTime = 104L;
+            fixture.state = "RETRACTING";
+            fixture.timer = 700;
+            fixture.heldSlot.set(ItemStack.EMPTY);
+            fixture.depotInv.setStackInSlot(0, new ItemStack(Items.OAK_BUTTON));
+            assertEquals(MachineOperation.CraftPhase.WORKING, delegate.observe(fixture.level).phase());
+            fixture.gameTime = 105L;
+            fixture.state = "WAITING";
+            fixture.timer = 0;
+            assertEquals(MachineOperation.CraftPhase.DONE, delegate.observe(fixture.level).phase());
+
+            List<ItemStack> outs = delegate.outputSource().collectFinal(fixture.player).stacks();
+            assertEquals(1, outs.size());
+            assertEquals(Items.OAK_BUTTON, outs.get(0).getItem());
+            delegate.cleanup(fixture.player);
+        }
+
+        // 2) Cancel while still awaiting WAITING -> 100% of unplaced materials refunded, machine untouched!
+        fixture.state = "RETRACTING";
+        fixture.timer = 400;
+        fixture.heldSlot.set(ItemStack.EMPTY);
+        DeployerBatchDelegate cancelDel = fixture.newDelegate();
+        assertEquals(IBatchDelegate.PreparationState.READY,
+                cancelDel.prepare(fixture.player, recipe.getId(), Level.OVERWORLD.location(), fixture.deployerPos).state());
+        try (MockedStatic<ForcedChunkTicketManager> tickets = mockStatic(ForcedChunkTicketManager.class)) {
+            assertTrue(cancelDel.startPreparedOperation(
+                    fixture.player,
+                    List.of(new ItemStack(Items.STICK), new ItemStack(Items.OAK_PLANKS)),
+                    ExtractionLedger.external()));
+            cancelDel.recover(fixture.player, "cancelled_before_waiting");
+        }
+        List<ItemStack> refunded = cancelDel.failureRecoveredInputs();
+        assertNotNull(refunded);
+        assertEquals(2, refunded.size());
+        assertTrue(refunded.stream().anyMatch(s -> s.is(Items.STICK)));
+        assertTrue(refunded.stream().anyMatch(s -> s.is(Items.OAK_PLANKS)));
+
+        // 3) Non-empty hand while EXPANDING is NOT dry-cycling -> prepare() MUST still return RETRY (busy)!
+        fixture.state = "EXPANDING";
+        fixture.timer = 500;
+        fixture.heldSlot.set(new ItemStack(Items.DIAMOND));
+        assertEquals(IBatchDelegate.PreparationState.RETRY,
+                fixture.newDelegate().prepare(fixture.player, recipe.getId(), Level.OVERWORLD.location(), fixture.deployerPos).state());
     }
 
     // -------------------------------------------------------------------------
@@ -662,6 +880,7 @@ class CreateDeployerHandlerAndDelegateTest extends BootstrapTest {
         final MinecraftServer server = mock(MinecraftServer.class);
         final ServerLevel level = mock(ServerLevel.class);
         final ServerPlayer player = mock(ServerPlayer.class);
+        final Inventory playerInv = new Inventory(player);
         final RecipeManager recipeManager = mock(RecipeManager.class);
         final CraftStorageEndpoint endpoint = mock(CraftStorageEndpoint.class);
         final DeployerBlockEntity deployer = mock(DeployerBlockEntity.class);
@@ -683,18 +902,21 @@ class CreateDeployerHandlerAndDelegateTest extends BootstrapTest {
         String mode = "USE";
         int timer = 0;
         boolean redstoneLocked = false;
+        long gameTime = 100L;
 
         DeployerFixture() {
             // Player & server wiring
             setFieldQuietly(player, "server", server);
+            when(player.getServer()).thenReturn(server);
             when(player.getUUID()).thenReturn(UUID.randomUUID());
+            when(player.getInventory()).thenReturn(playerInv);
             when(player.serverLevel()).thenReturn(level);
             when(server.getLevel(Level.OVERWORLD)).thenReturn(level);
             when(level.dimension()).thenReturn(Level.OVERWORLD);
             when(level.getRecipeManager()).thenReturn(recipeManager);
             when(level.isLoaded(any(BlockPos.class))).thenReturn(true);
             when(level.hasChunkAt(any(BlockPos.class))).thenReturn(true);
-            when(level.getGameTime()).thenReturn(100L);
+            when(level.getGameTime()).thenAnswer(inv -> gameTime);
 
             // Blocks & BlockStates
             when(level.getBlockState(deployerPos.below())).thenReturn(Blocks.AIR.defaultBlockState());
@@ -774,11 +996,14 @@ class CreateDeployerHandlerAndDelegateTest extends BootstrapTest {
 
             StorageOperationResult okInsert = mock(StorageOperationResult.class);
             when(okInsert.remainder()).thenReturn(Optional.of(ItemStack.EMPTY));
-            when(endpoint.insert(any(), any(), anyBoolean())).thenReturn(okInsert);
+            when(endpoint.insert(any(ServerPlayer.class), any(ItemStack.class), anyBoolean())).thenReturn(okInsert);
+            when(endpoint.insert(any(ItemStack.class), anyBoolean())).thenReturn(okInsert);
         }
 
         void registerRecipe(Recipe<?> recipe) {
-            doReturn(Optional.of(recipe)).when(recipeManager).byKey(recipe.getId());
+            ResourceLocation id = recipe.getId();
+            doReturn(Optional.of(recipe)).when(recipeManager).byKey(id);
+            doReturn(recipe).when(deployer).getRecipe(any(ItemStack.class));
         }
 
         DeployerBatchDelegate newDelegate() {

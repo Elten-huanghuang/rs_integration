@@ -1,28 +1,25 @@
 package com.huanghuang.rsintegration.mods.create.basin;
 
-import com.huanghuang.rsintegration.crafting.CraftFluidRecovery;
 import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;
 import com.huanghuang.rsintegration.crafting.batch.OutputContract;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
-import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
-import com.huanghuang.rsintegration.crafting.graph.TaskFluidAccess;
+import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.crafting.model.OutputKind;
 import com.huanghuang.rsintegration.crafting.model.OutputProbability;
 import com.huanghuang.rsintegration.crafting.progress.model.MachineCycleProgress;
 import com.huanghuang.rsintegration.crafting.service.CraftRecipeResolver;
 import com.huanghuang.rsintegration.mods.common.MachineWaterSupply;
 import com.huanghuang.rsintegration.mods.create.common.CreateAbstractBatchDelegate;
-import com.huanghuang.rsintegration.mods.create.common.CreateExclusionRules;
-import com.huanghuang.rsintegration.mods.create.common.CreateFluidIngredients;
 import com.huanghuang.rsintegration.mods.create.common.CreateKineticSupport;
+import com.huanghuang.rsintegration.mods.create.common.CreateMultiMachineLifecycle;
 import com.huanghuang.rsintegration.mods.create.common.CreateProcessingOutputSemantics;
-import com.huanghuang.rsintegration.mods.create.common.CreateWorkstationLocks;
 import com.huanghuang.rsintegration.recipe.RecipeOutputSpec;
 import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
 import com.huanghuang.rsintegration.storage.StorageOperationStatus;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
+import com.simibubi.create.content.kinetics.mixer.MechanicalMixerBlockEntity;
+import com.simibubi.create.content.kinetics.press.MechanicalPressBlockEntity;
 import com.simibubi.create.content.processing.basin.BasinBlockEntity;
 import com.simibubi.create.content.processing.basin.BasinRecipe;
 import com.simibubi.create.content.processing.burner.BlazeBurnerBlock;
@@ -30,10 +27,8 @@ import com.simibubi.create.content.processing.recipe.HeatCondition;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.Containers;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Recipe;
@@ -41,33 +36,25 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.capability.IFluidHandler;
 import net.minecraftforge.items.IItemHandler;
-import net.minecraftforge.items.ItemHandlerHelper;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 
 /**
- * Shared real-execution batch delegate for Basin-operated Create 6.0.8 machines
- * (Mechanical Mixer + Basin and Mechanical Press Compacting + Basin).
+ * 工作盆类 Create 6.0.8 机器（动力搅拌器 + 工作盆、动力辊压机压实 + 工作盆）共享的真实执行基类。
  *
- * <p>Enforces every {@code create-6.0.8-machine-io-spec.md} §5 safety invariant:</p>
+ * <p>基于 Wave 1 公共底座 {@link CreateAbstractBatchDelegate}、{@link CreateMultiMachineLifecycle}
+ * 与 {@link com.huanghuang.rsintegration.mods.create.common.CreatePhysicalRecovery} 统一编排：</p>
  * <ul>
- *     <li>Resolves both standard {@code RecipeManager} recipes and virtual
- *     {@link CreatePotionMixingCatalog} ({@code PotionMixingRecipes.ALL}) recipes server-side.</li>
- *     <li>Acquires cross-{@code ModType} exclusive lock on {@code basinPos = pos.below(2)} via
- *     {@link CreateWorkstationLocks} so Mixer and Compacting Press never contend on one Basin.</li>
- *     <li>Blocks {@code BasinBlock.FACING != Direction.DOWN} (side spout) and non-empty
- *     {@code spoutputBuffer}/{@code spoutputFluidBuffer} before consuming any materials.</li>
- *     <li>Validates basin cleanliness, {@code FilteringBehaviour}, 9-slot stacked item capacity,
- *     2-variety x 1000 mB fluid tank limits, and Create's native recipe-selection priority
- *     before placing any inputs.</li>
- *     <li>Inserts items strictly via {@link ItemHandlerHelper#insertItemStacked} and fluids via
- *     {@code inputTank.getCapability()}, lets Create run the real processing cycle, collects all
- *     physical outputs/remainders/fluids from {@code outputInventory} and {@code outputTank},
- *     and accurately distinguishes consumed vs unconsumed on cancellation/failure.</li>
+ *     <li>通过 {@link #resolveTargetRecipe} 服务端独立回查普通配方与动态药水酿造（{@link CreatePotionMixingCatalog}）；</li>
+ *     <li>通过 {@link CreateMultiMachineLifecycle} 统一锁定 {@code [operatorPos, basinPos]}（防搅拌器与压机争用同一工作盆）、
+ *     保活 {@code [operatorPos, basinPos, heatPos]} 全部已加载区块（绝不强加载）并校验操作机与工作盆的领地权限；</li>
+ *     <li>扣料前严格阻断侧向出料嘴（{@code BasinBlock.FACING != DOWN}）、出料缓冲堵塞、盆内残留、过滤槽冲突与
+ *     Create 原生选方优先级冲突；</li>
+ *     <li>物品与流体物理投料、产出回收与未消耗回滚委托同包协作者 {@link CreateBasinInventoryIO}；
+ *     消费后取消时已产出物品/流体通过 {@link #returnPhysicalItemSafely} 安全退回原存储或离线兜底，绝不吞物、绝不二次退款。</li>
  * </ul>
  */
 abstract class AbstractBasinBatchDelegate extends CreateAbstractBatchDelegate {
@@ -76,17 +63,11 @@ abstract class AbstractBasinBatchDelegate extends CreateAbstractBatchDelegate {
     protected BasinBlockEntity basin;
     protected BlockPos basinPos;
 
-    private final Object basinLockToken = new Object();
-    @Nullable
-    private BlockPos lockedBasinPos;
-
     private final List<ItemStack> placedItems = new ArrayList<>();
     private final List<FluidStack> placedFluids = new ArrayList<>();
     private boolean observedRunning;
     private long lastProgressValue = -1L;
     private long placementTick;
-    @Nullable
-    private UUID ownerPlayerId;
     @Nullable
     private Item testFluidTokenItem;
 
@@ -113,7 +94,7 @@ abstract class AbstractBasinBatchDelegate extends CreateAbstractBatchDelegate {
     protected abstract Component missingBasinMessage();
 
     // -------------------------------------------------------------------------
-    // Concurrency & output contract
+    // 并发能力、锁与多区块保活配置
     // -------------------------------------------------------------------------
 
     @Override
@@ -127,14 +108,28 @@ abstract class AbstractBasinBatchDelegate extends CreateAbstractBatchDelegate {
                 List.of(new BlockPos(0, -2, 0)));
     }
 
+    /**
+     * 声明下方工作盆为跨 {@code ModType} 辅助锁坐标；基类会自动将操作机自身 {@code machinePos}
+     * 与辅助坐标合并为 {@code [operatorPos, basinPos]} 原子加锁，杜绝跨族争用。
+     */
     @Override
     protected List<BlockPos> auxiliaryLockPositions(ServerLevel current, BlockPos machinePos) {
         return List.of(CreateBasinSupport.basinPosOf(machinePos));
     }
 
+    /** 运行期同时保活操作机、工作盆与下方热源所在已加载区块（互不覆盖，绝不强加载）。 */
+    @Override
+    protected List<BlockPos> additionalChunkPositions(ServerLevel current, BlockPos machinePos) {
+        return List.of(
+                CreateBasinSupport.basinPosOf(machinePos),
+                CreateBasinSupport.heatSourcePosOf(machinePos));
+    }
+
     @Override
     protected List<FluidStack> expectedFluidOutputs() {
-        return CreateBasinRecipes.expectedFluidOutputs(recipe);
+        // 测试环境注入自定义 FluidTokenItem 时，跳过基类 canStoreFluidOutputs 的 RsiItems 查表，
+        // 统一由 validateMachinePreconditions / validateExecutionContext 中的 canStoreBasinFluidOutputs 校验。
+        return testFluidTokenItem != null ? List.of() : CreateBasinRecipes.expectedFluidOutputs(recipe);
     }
 
     @Override
@@ -149,7 +144,7 @@ abstract class AbstractBasinBatchDelegate extends CreateAbstractBatchDelegate {
         ItemStack result = recipe.getResultItem(level.registryAccess());
         if (result == null || result.isEmpty()) return OutputContract.none();
         RecipeOutputSpec spec = RecipeOutputSpec.item(
-                com.huanghuang.rsintegration.crafting.model.MaterialKey.of(result),
+                MaterialKey.of(result),
                 result.getCount(),
                 result.getCount(),
                 result.getCount(),
@@ -162,125 +157,19 @@ abstract class AbstractBasinBatchDelegate extends CreateAbstractBatchDelegate {
     }
 
     // -------------------------------------------------------------------------
-    // Preparation (supports RecipeManager + VirtualRecipeCatalogs / PotionMixing)
+    // 配方解析与结构/热源/过滤/出料嘴/选方预检（复用基类 prepare 模板）
     // -------------------------------------------------------------------------
 
-    @Override
-    public PreparationResult prepare(
-            @Nonnull ServerPlayer player,
-            @Nonnull ResourceLocation recipeId,
-            @Nullable ResourceLocation dim,
-            @Nonnull BlockPos target) {
-        releaseBasinLock();
-        releaseWorkstationLocks();
-        MinecraftServer server = player.getServer() != null ? player.getServer() : player.server;
-        level = ServerLevelLookup.resolveLevel(server, dim, player);
-        BlockPos expectedBasinPos = CreateBasinSupport.basinPosOf(target);
-        BlockPos expectedHeatPos = CreateBasinSupport.heatSourcePosOf(target);
-        if (!CreateKineticSupport.arePositionsLoaded(level, target, expectedBasinPos, expectedHeatPos)) {
-            return PreparationResult.retry("create basin chunk unloaded",
-                    Component.translatable("rsi.create.error.chunk_unloaded"));
-        }
-
-        Recipe<?> found = resolveBasinRecipe(level, recipeId);
-        if (found == null
-                || CreateExclusionRules.isExcludedRecipe(found)
-                || CreateBasinRecipes.isStandaloneBasinBaseRecipe(found)
-                || !isRecipe(found)) {
-            return PreparationResult.fatal("create basin recipe mismatch or excluded",
-                    Component.translatable("rsi.create.error.recipe"));
-        }
-
-        pos = target.immutable();
-        BlockEntity root = level.getBlockEntity(target);
-        if (root == null || root.isRemoved() || !bindMachine(level, root) || !isBasinPresent()) {
-            pos = null;
-            return PreparationResult.fatal("create basin machine structure invalid",
-                    missingBasinMessage());
-        }
-
-        if (!CreateBasinSupport.hasDownwardFacing(basin)) {
-            return PreparationResult.fatal("create basin has horizontal output spout",
-                    Component.translatable("rsi.create.basin.error.side_spout"));
-        }
-        if (!basin.canContinueProcessing()) {
-            return PreparationResult.retry("create basin spoutput buffer blocked",
-                    Component.translatable("rsi.create.basin.error.spoutput_blocked"));
-        }
-        if (!CreateBasinRecipes.validateRecipeFluidBounds(found)) {
-            return PreparationResult.fatal("create basin recipe exceeds fluid tank bounds",
-                    Component.translatable("rsi.create.basin.error.capacity_exceeded"));
-        }
-
-        List<IngredientSpec> specs = resolveRequiredIngredients(found);
-        if (specs == null || specs.isEmpty()) {
-            return PreparationResult.fatal("create basin recipe has no valid ingredients",
-                    Component.translatable("rsi.create.error.recipe"));
-        }
-
-        recipe = found;
-        required = List.copyOf(specs);
-        machineDim = level.dimension().location();
-        machineServer = server;
-        ownerPlayerId = player.getUUID();
-
-        // Preserve chain-selected endpoint; resolve uniquely only when missing (strict RS vs BD isolation).
-        resolveStorageEndpointIfMissing(() -> CraftEndpointSelection
-                .resolveEndpointForCraft(player, level.dimension(), target).orElse(null));
-        if (storageEndpoint() == null) {
-            return PreparationResult.fatal("storage endpoint unavailable",
-                    Component.translatable("rsi.create.error.no_storage"));
-        }
-        if (!canStoreBasinFluidOutputs(player)) {
-            return PreparationResult.fatal("fluid storage unavailable for create basin output",
-                    Component.translatable("rsi.create.error.fluid_storage"));
-        }
-
-        if (!acquireBasinLock(level.dimension().location(), basinPos)) {
-            return PreparationResult.retry("create basin locked by another task",
-                    Component.translatable("rsi.create.error.workstation_busy"));
-        }
-
-        if (!inputsIdle()) {
-            releaseBasinLock();
-            return PreparationResult.retry("create basin or operator occupied",
-                    Component.translatable("rsi.create.basin.error.basin_not_empty"));
-        }
-
-        if (!CreateBasinRecipes.filterAllowsRecipe(basin.getFilter(), found, level.registryAccess())) {
-            releaseBasinLock();
-            return PreparationResult.fatal("create basin filter rejects target output",
-                    Component.translatable("rsi.create.basin.error.filter_mismatch"));
-        }
-
-        if (!isKineticPowered()) {
-            releaseBasinLock();
-            return PreparationResult.waiting("create basin operator lacks sufficient kinetic power",
-                    kineticUnpoweredMessage());
-        }
-        if (!isHeatSatisfied()) {
-            releaseBasinLock();
-            return PreparationResult.waiting("create basin heat source insufficient",
-                    heatUnpoweredMessage());
-        }
-
-        PreparationResult extra = validateMachinePreconditions(player);
-        if (extra.state() != PreparationState.READY) {
-            releaseBasinLock();
-            return extra;
-        }
-        return PreparationResult.ready();
-    }
-
     @Nullable
-    protected Recipe<?> resolveBasinRecipe(ServerLevel current, ResourceLocation recipeId) {
-        Recipe<?> found = current.getRecipeManager().byKey(recipeId).orElse(null);
+    @Override
+    protected Recipe<?> resolveTargetRecipe(ServerLevel currentLevel, ResourceLocation recipeId) {
+        Recipe<?> found = currentLevel.getRecipeManager().byKey(recipeId).orElse(null);
         if (found != null) return found;
-        found = VirtualRecipeCatalogs.server().resolve(current, recipeId);
+        found = VirtualRecipeCatalogs.server().resolve(currentLevel, recipeId);
         if (found != null) return found;
-        found = CraftRecipeResolver.resolve(current, recipeId);
+        found = CraftRecipeResolver.resolve(currentLevel, recipeId);
         if (found != null) return found;
-        return CreatePotionMixingCatalog.resolve(current, recipeId);
+        return CreatePotionMixingCatalog.resolve(currentLevel, recipeId);
     }
 
     @Nullable
@@ -290,29 +179,10 @@ abstract class AbstractBasinBatchDelegate extends CreateAbstractBatchDelegate {
     }
 
     @Override
-    protected PreparationResult validateMachinePreconditions(ServerPlayer player) {
-        // When all recipe ingredients have a single unambiguous representative stack,
-        // detect native priority conflicts early before deducting materials from storage.
-        List<ItemStack> nominalItems = new ArrayList<>();
-        List<FluidStack> nominalFluids = new ArrayList<>();
-        if (extractUnambiguousNominalInputs(required, nominalItems, nominalFluids)) {
-            if (!CreateBasinRecipes.validateBasinItemInputCapacity(nominalItems)
-                    || !CreateBasinRecipes.validateBasinFluidInputCapacity(nominalFluids)) {
-                return PreparationResult.fatal("create basin input capacity exceeded",
-                        Component.translatable("rsi.create.basin.error.capacity_exceeded"));
-            }
-            CreateBasinRecipes.SelectionOutcome selection = CreateBasinRecipes.evaluateNativeSelection(
-                    level, operatorKind(), basin, recipe, nominalItems, nominalFluids);
-            if (!selection.isSafe()) {
-                return PreparationResult.fatal("create basin native selection conflict",
-                        Component.translatable("rsi.create.basin.error.recipe_conflict"));
-            }
-        }
-        return PreparationResult.ready();
-    }
-
-    @Override
     protected boolean bindMachine(ServerLevel current, BlockEntity root) {
+        if (CreateBasinRecipes.isStandaloneBasinBaseRecipe(recipe)) {
+            return false;
+        }
         if (!bindOperator(current, root)) return false;
         BlockPos expectedBasin = CreateBasinSupport.basinPosOf(root.getBlockPos());
         BasinBlockEntity foundBasin = CreateKineticSupport.loadedBlockEntity(
@@ -323,9 +193,25 @@ abstract class AbstractBasinBatchDelegate extends CreateAbstractBatchDelegate {
         return true;
     }
 
+    /** 覆写：若工作盆长出侧向出料嘴、缓冲堵塞或盆内有残留，将基类通用提示细化为可操作提示。 */
+    @Override
+    public PreparationResult prepare(
+            @Nonnull ServerPlayer player,
+            @Nonnull ResourceLocation recipeId,
+            @Nullable ResourceLocation dim,
+            @Nonnull BlockPos target) {
+        PreparationResult result = super.prepare(player, recipeId, dim, target);
+        if (result.state() != PreparationState.READY) {
+            return refineFailureMessage(player, recipeId, dim, target, result);
+        }
+        return result;
+    }
+
+    /** 检查操作机、工作盆与热源所在区块是否已加载且实体完整。 */
     protected boolean isBasinPresent() {
         if (level == null || pos == null || basin == null || basinPos == null) return false;
-        if (!CreateKineticSupport.arePositionsLoaded(level, pos, basinPos, CreateBasinSupport.heatSourcePosOf(pos))) {
+        if (!CreateKineticSupport.arePositionsLoaded(
+                level, pos, basinPos, CreateBasinSupport.heatSourcePosOf(pos))) {
             return false;
         }
         if (basin.isRemoved() || level.getBlockEntity(basinPos) != basin) return false;
@@ -368,6 +254,52 @@ abstract class AbstractBasinBatchDelegate extends CreateAbstractBatchDelegate {
         return !isKineticPowered() ? kineticUnpoweredMessage() : heatUnpoweredMessage();
     }
 
+    @Override
+    protected PreparationResult validateMachinePreconditions(ServerPlayer player) {
+        if (!canInteractBasinCluster(player)) {
+            return PreparationResult.fatal("player lacks protection permission at basin cluster",
+                    Component.translatable("rsi.create.error.structure"));
+        }
+        if (!CreateBasinSupport.hasDownwardFacing(basin)) {
+            return PreparationResult.fatal("create basin has horizontal output spout",
+                    Component.translatable("rsi.create.basin.error.side_spout"));
+        }
+        if (!basin.canContinueProcessing()) {
+            return PreparationResult.retry("create basin spoutput buffer blocked",
+                    Component.translatable("rsi.create.basin.error.spoutput_blocked"));
+        }
+        if (!CreateBasinRecipes.validateRecipeFluidBounds(recipe)) {
+            return PreparationResult.fatal("create basin recipe exceeds fluid tank bounds",
+                    Component.translatable("rsi.create.basin.error.capacity_exceeded"));
+        }
+        if (!canStoreBasinFluidOutputs(player)) {
+            return PreparationResult.fatal("fluid storage unavailable for create basin output",
+                    Component.translatable("rsi.create.error.fluid_storage"));
+        }
+        if (!CreateBasinRecipes.filterAllowsRecipe(basin.getFilter(), recipe, level.registryAccess())) {
+            return PreparationResult.fatal("create basin filter rejects target output",
+                    Component.translatable("rsi.create.basin.error.filter_mismatch"));
+        }
+
+        // 若全部原料均有唯一代表物，在扣料前提前拦截容量超限与 Create 原生选方优先级冲突。
+        List<ItemStack> nominalItems = new ArrayList<>();
+        List<FluidStack> nominalFluids = new ArrayList<>();
+        if (CreateBasinInventoryIO.extractUnambiguousNominalInputs(required, nominalItems, nominalFluids)) {
+            if (!CreateBasinRecipes.validateBasinItemInputCapacity(nominalItems)
+                    || !CreateBasinRecipes.validateBasinFluidInputCapacity(nominalFluids)) {
+                return PreparationResult.fatal("create basin input capacity exceeded",
+                        Component.translatable("rsi.create.basin.error.capacity_exceeded"));
+            }
+            CreateBasinRecipes.SelectionOutcome selection = CreateBasinRecipes.evaluateNativeSelection(
+                    level, operatorKind(), basin, recipe, nominalItems, nominalFluids);
+            if (!selection.isSafe()) {
+                return PreparationResult.fatal("create basin native selection conflict",
+                        Component.translatable("rsi.create.basin.error.recipe_conflict"));
+            }
+        }
+        return PreparationResult.ready();
+    }
+
     @Nullable
     @Override
     public Component validateOutputStorage(@Nonnull ServerPlayer player) {
@@ -378,9 +310,11 @@ abstract class AbstractBasinBatchDelegate extends CreateAbstractBatchDelegate {
     @Override
     public boolean validateExecutionContext(@Nullable ServerPlayer player) {
         if (player == null || level == null || pos == null || !structureValid()) return false;
+        if (!canInteractBasinCluster(player)) return false;
         if (started) return true;
         return storageEndpoint() != null
-                && hasBasinLock()
+                && hasActiveLockAt(pos)
+                && hasActiveLockAt(basinPos)
                 && inputsIdle()
                 && isPowered()
                 && CreateBasinSupport.hasDownwardFacing(basin)
@@ -393,7 +327,7 @@ abstract class AbstractBasinBatchDelegate extends CreateAbstractBatchDelegate {
         if (testFluidTokenItem == null) {
             return canStoreFluidOutputs(player);
         }
-        List<FluidStack> fluids = expectedFluidOutputs();
+        List<FluidStack> fluids = CreateBasinRecipes.expectedFluidOutputs(recipe);
         if (fluids == null || fluids.isEmpty()) return true;
         if (player == null || storageEndpoint() == null
                 || !MachineWaterSupply.supportsFluidStorage(storageEndpoint())) {
@@ -410,8 +344,77 @@ abstract class AbstractBasinBatchDelegate extends CreateAbstractBatchDelegate {
         return true;
     }
 
+    /** 校验玩家对操作机与工作盆的领地交互权限（通过基类 {@link #canOwnerInteract} 封装 {@code ProtectionChecker}）。 */
+    private boolean canInteractBasinCluster(@Nullable ServerPlayer player) {
+        if (player == null || player.hasDisconnected() || level == null || pos == null) {
+            return false;
+        }
+        BlockPos expectedBasin = basinPos != null ? basinPos : CreateBasinSupport.basinPosOf(pos);
+        return canOwnerInteract(player, level, pos)
+                && canOwnerInteract(player, level, expectedBasin);
+    }
+
+    /**
+     * 当基类 {@link CreateAbstractBatchDelegate#prepare} 在通用阶段提前返回时，
+     * 为侧向出料嘴、工作盆缺失、出料缓冲堵塞与盆内残留提供更精确的可操作提示。
+     */
+    private PreparationResult refineFailureMessage(
+            ServerPlayer player,
+            ResourceLocation recipeId,
+            @Nullable ResourceLocation dim,
+            BlockPos target,
+            PreparationResult baseResult) {
+        String detail = baseResult.detail();
+        var server = player.getServer() != null ? player.getServer() : player.server;
+        ServerLevel probeLevel = ServerLevelLookup.resolveLevel(server, dim, player);
+        BlockPos probeBasinPos = CreateBasinSupport.basinPosOf(target);
+        BlockPos probeHeatPos = CreateBasinSupport.heatSourcePosOf(target);
+
+        if ("create machine structure invalid".equals(detail)) {
+            if (!CreateKineticSupport.arePositionsLoaded(probeLevel, target, probeBasinPos, probeHeatPos)) {
+                return PreparationResult.retry("create basin chunk unloaded",
+                        Component.translatable("rsi.create.error.chunk_unloaded"));
+            }
+            BlockEntity probeOperator = probeLevel != null ? probeLevel.getBlockEntity(target) : null;
+            boolean expectedOperator = operatorKind() == CreateBasinRecipes.OperatorKind.MIXER
+                    ? probeOperator instanceof MechanicalMixerBlockEntity
+                    : probeOperator instanceof MechanicalPressBlockEntity;
+            if (!expectedOperator) {
+                return baseResult;
+            }
+            BasinBlockEntity probeBasin = CreateBasinSupport.loadedBasinBelow(probeLevel, target);
+            if (probeBasin == null) {
+                return PreparationResult.fatal(detail, missingBasinMessage());
+            }
+            if (!CreateBasinSupport.hasDownwardFacing(probeBasin)) {
+                return PreparationResult.fatal("create basin has horizontal output spout",
+                        Component.translatable("rsi.create.basin.error.side_spout"));
+            }
+        } else if ("create machine inputs occupied".equals(detail)) {
+            BasinBlockEntity probeBasin = CreateBasinSupport.loadedBasinBelow(probeLevel, target);
+            if (probeBasin != null && !probeBasin.canContinueProcessing()) {
+                return PreparationResult.retry("create basin spoutput buffer blocked",
+                        Component.translatable("rsi.create.basin.error.spoutput_blocked"));
+            }
+            return PreparationResult.retry(detail,
+                    Component.translatable("rsi.create.basin.error.basin_not_empty"));
+        } else if ("create machine lacks kinetic power or heat".equals(detail)) {
+            // 基类在 inputsIdle 之后、validateMachinePreconditions 之前判 isPowered()；
+            // 若工作盆过滤槽与配方冲突或流体存储不可用，优先返回明确的 FATAL 阻断原因。
+            BasinBlockEntity probeBasin = CreateBasinSupport.loadedBasinBelow(probeLevel, target);
+            Recipe<?> probeRecipe = probeLevel != null ? resolveTargetRecipe(probeLevel, recipeId) : null;
+            if (probeBasin != null && probeRecipe != null
+                    && !CreateBasinRecipes.filterAllowsRecipe(
+                            probeBasin.getFilter(), probeRecipe, probeLevel.registryAccess())) {
+                return PreparationResult.fatal("create basin filter rejects target output",
+                        Component.translatable("rsi.create.basin.error.filter_mismatch"));
+            }
+        }
+        return baseResult;
+    }
+
     // -------------------------------------------------------------------------
-    // Physical input placement (stacked item insertion + variety-checked fluids)
+    // 物理投料（委托 CreateBasinInventoryIO）
     // -------------------------------------------------------------------------
 
     @Override
@@ -421,84 +424,25 @@ abstract class AbstractBasinBatchDelegate extends CreateAbstractBatchDelegate {
             return false;
         }
 
-        List<IndexedItem> itemInputs = new ArrayList<>();
-        List<IndexedFluid> fluidInputs = new ArrayList<>();
-        List<ItemStack> rawItems = new ArrayList<>();
-        List<FluidStack> rawFluids = new ArrayList<>();
-
-        for (int i = 0; i < materials.size(); i++) {
-            ItemStack stack = materials.get(i);
-            if (stack == null || stack.isEmpty()) continue;
-            if (CreateFluidIngredients.isFluidToken(stack)) {
-                FluidStack fluid = CreateFluidIngredients.fluidFromToken(stack);
-                if (fluid.isEmpty()) return false;
-                fluidInputs.add(new IndexedFluid(i, fluid));
-                rawFluids.add(fluid);
-            } else {
-                itemInputs.add(new IndexedItem(i, stack.copy()));
-                rawItems.add(stack.copy());
-            }
-        }
-
-        if (!CreateBasinRecipes.validateBasinItemInputCapacity(rawItems)
-                || !CreateBasinRecipes.validateBasinFluidInputCapacity(rawFluids)) {
-            return false;
-        }
+        CreateBasinInventoryIO.PartitionedInputs partitioned =
+                CreateBasinInventoryIO.validateAndPartitionInputs(materials);
+        if (partitioned == null) return false;
 
         CreateBasinRecipes.SelectionOutcome selection = CreateBasinRecipes.evaluateNativeSelection(
-                level, operatorKind(), basin, recipe, rawItems, rawFluids);
+                level, operatorKind(), basin, recipe,
+                partitioned.rawItems(), partitioned.rawFluids());
         if (!selection.isSafe()) {
             return false;
         }
 
-        IFluidHandler inputFluidHandler = fluidInputs.isEmpty()
-                ? null
-                : basin.getTanks().getFirst().getCapability().orElse(null);
-        if (!fluidInputs.isEmpty() && inputFluidHandler == null) return false;
-
-        // Simulate all fluid fills before mutating any container.
-        if (!fluidInputs.isEmpty()) {
-            List<FluidStack> mergedFluids = mergeIdenticalFluids(rawFluids);
-            for (FluidStack merged : mergedFluids) {
-                int simFilled = inputFluidHandler.fill(merged.copy(), IFluidHandler.FluidAction.SIMULATE);
-                if (simFilled != merged.getAmount()) return false;
-            }
-        }
-
-        placedItems.clear();
-        placedFluids.clear();
-
-        IItemHandler inputItemHandler = basin.getInputInventory();
-        for (IndexedItem entry : itemInputs) {
-            ItemStack toInsert = entry.stack().copy();
-            ItemStack leftover = ItemHandlerHelper.insertItemStacked(inputItemHandler, toInsert, false);
-            int inserted = entry.stack().getCount() - leftover.getCount();
-            if (inserted > 0) {
-                placedItems.add(entry.stack().copyWithCount(inserted));
-                placedPartial(entry.index(), inserted);
-            }
-            if (!leftover.isEmpty()) {
-                rollbackPartialPlacement(inputItemHandler, inputFluidHandler);
-                return false;
-            }
-        }
-
-        for (IndexedFluid entry : fluidInputs) {
-            int filled = inputFluidHandler.fill(entry.fluid().copy(), IFluidHandler.FluidAction.EXECUTE);
-            if (filled > 0) {
-                FluidStack placedCopy = entry.fluid().copy();
-                placedCopy.setAmount(filled);
-                placedFluids.add(placedCopy);
-                placedPartial(entry.index(), filled);
-            }
-            if (filled != entry.fluid().getAmount()) {
-                rollbackPartialPlacement(inputItemHandler, inputFluidHandler);
-                return false;
-            }
+        if (!CreateBasinInventoryIO.placeIntoBasin(
+                basin, partitioned, placedItems, placedFluids, remaining,
+                this::placedPartial, testFluidTokenItem)) {
+            return false;
         }
 
         observedRunning = false;
-        lastProgressValue = -1;
+        lastProgressValue = -1L;
         placementTick = level.getGameTime();
         basin.notifyChangeOfContents();
         basin.sendData();
@@ -506,7 +450,7 @@ abstract class AbstractBasinBatchDelegate extends CreateAbstractBatchDelegate {
     }
 
     // -------------------------------------------------------------------------
-    // Processing observation & completion detection
+    // 加工进度观测与完成判定
     // -------------------------------------------------------------------------
 
     @Override
@@ -528,18 +472,18 @@ abstract class AbstractBasinBatchDelegate extends CreateAbstractBatchDelegate {
         boolean runningNow = isOperatorRunning();
         if (runningNow) {
             observedRunning = true;
-            if (basinHasAnyOutput(basin)) {
+            if (CreateBasinInventoryIO.basinHasAnyOutput(basin)) {
                 consumed = true;
             }
             return false;
         }
-        boolean hasOutput = basinHasAnyOutput(basin);
-        boolean inputsEmpty = basinInputsEmpty(basin);
+        boolean hasOutput = CreateBasinInventoryIO.basinHasAnyOutput(basin);
+        boolean inputsEmpty = CreateBasinInventoryIO.basinInputsEmpty(basin);
         if (hasOutput) {
             consumed = true;
             return true;
         }
-        // Legal zero-drop completion for all-probabilistic basin recipes after a real run.
+        // 全概率工作盆配方经过真实运转后的合法零掉落完成。
         if (observedRunning && inputsEmpty) {
             consumed = true;
             return true;
@@ -551,18 +495,19 @@ abstract class AbstractBasinBatchDelegate extends CreateAbstractBatchDelegate {
     protected boolean detectExternalInputLoss(ServerLevel current, BlockEntity be) {
         if (!started || consumed || observedRunning || isOperatorRunning()) return false;
         if (current.getGameTime() - placementTick <= EXTERNAL_LOSS_GRACE_TICKS) return false;
-        return basinInputsEmpty(basin) && !basinHasAnyOutput(basin);
+        return CreateBasinInventoryIO.basinInputsEmpty(basin)
+                && !CreateBasinInventoryIO.basinHasAnyOutput(basin);
     }
 
     // -------------------------------------------------------------------------
-    // Output collection & cancellation rollback (strict conservation)
+    // 物理产物收集、未消耗回滚与无玩家上下文安全取消兜底
     // -------------------------------------------------------------------------
 
     @Override
-    protected List<ItemStack> collectPhysicalOutputs(ServerPlayer player) {
+    protected List<ItemStack> collectPhysicalOutputs(@Nullable ServerPlayer player) {
         if (basin == null || basin.isRemoved()) return List.of();
         IFluidHandler outputFluid = basin.getTanks().getSecond().getCapability().orElse(null);
-        List<ItemStack> collected = collectBasinOutputs(
+        List<ItemStack> collected = CreateBasinInventoryIO.collectBasinOutputs(
                 basin.getOutputInventory(), outputFluid, testFluidTokenItem);
         basin.notifyChangeOfContents();
         basin.sendData();
@@ -573,9 +518,9 @@ abstract class AbstractBasinBatchDelegate extends CreateAbstractBatchDelegate {
     protected List<ItemStack> recoverPhysicalInputs() {
         if (basin == null || basin.isRemoved()) return List.of();
         List<ItemStack> recovered = new ArrayList<>();
-        recovered.addAll(extractPlacedItems(basin.getInputInventory(), placedItems));
+        recovered.addAll(CreateBasinInventoryIO.extractPlacedItems(basin.getInputInventory(), placedItems));
         IFluidHandler inputFluid = basin.getTanks().getFirst().getCapability().orElse(null);
-        recovered.addAll(drainPlacedFluids(inputFluid, placedFluids, testFluidTokenItem));
+        recovered.addAll(CreateBasinInventoryIO.drainPlacedFluids(inputFluid, placedFluids, testFluidTokenItem));
         placedItems.clear();
         placedFluids.clear();
         basin.notifyChangeOfContents();
@@ -583,93 +528,55 @@ abstract class AbstractBasinBatchDelegate extends CreateAbstractBatchDelegate {
         return recovered;
     }
 
-    private void rollbackPartialPlacement(
-            @Nullable IItemHandler inputItemHandler,
-            @Nullable IFluidHandler inputFluidHandler) {
-        List<ItemStack> pulledItems = extractPlacedItems(inputItemHandler, placedItems);
-        List<ItemStack> pulledFluids = drainPlacedFluids(inputFluidHandler, placedFluids, testFluidTokenItem);
-        placedItems.clear();
-        placedFluids.clear();
-        for (ItemStack pulled : pulledItems) {
-            if (!pulled.isEmpty()) remaining.add(pulled);
-        }
-        for (ItemStack pulled : pulledFluids) {
-            if (!pulled.isEmpty()) remaining.add(pulled);
-        }
-        basin.notifyChangeOfContents();
-        basin.sendData();
-    }
-
     @Override
     protected void clearMachineState(BlockEntity be, @Nullable ServerPlayer player) {
-        // If atomic BasinRecipe.apply already produced outputs right before cancellation,
-        // salvage the finished outputs safely (with CraftFluidRecovery / offline fallback)
-        // and never double-refund inputs.
-        if (structureValid() && basinHasAnyOutput(basin)) {
-            consumed = true;
-            List<ItemStack> finishedOutputs = collectPhysicalOutputs(player);
-            for (ItemStack output : finishedOutputs) {
-                if (output != null && !output.isEmpty()) {
-                    returnPhysicalOutputSafely(player, output);
-                }
-            }
-        }
+        salvageOrRecoverFromIntactBasin(player);
         super.clearMachineState(be, player);
     }
 
-    /**
-     * Safely delivers already-produced physical outputs (items or fluid tokens) when cancelled
-     * after atomic consumption: routes fluid tokens via {@link TaskFluidAccess#refundNetwork} +
-     * {@link CraftFluidRecovery} so bare tokens never leak, and handles storage overflow and
-     * offline players without silently dropping items.
-     */
-    protected final void returnPhysicalOutputSafely(@Nullable ServerPlayer player, @Nonnull ItemStack stack) {
-        if (stack.isEmpty()) return;
-        CraftStorageEndpoint endpoint = storageEndpoint();
-        ItemStack leftover = stack.copy();
-        if (FluidTokenItem.isToken(leftover)) {
-            if (endpoint != null && player != null) {
-                leftover = TaskFluidAccess.refundNetwork(endpoint, player, leftover)
-                        .remainder().orElse(ItemStack.EMPTY);
-            }
-            if (!leftover.isEmpty()) {
-                if (player != null) {
-                    CraftFluidRecovery.retainToEndpoint(player, leftover, endpoint);
-                } else if (machineServer != null && ownerPlayerId != null) {
-                    CraftFluidRecovery.retainToEndpoint(
-                            machineServer, ownerPlayerId, null, leftover, endpoint);
-                }
-            }
-            return;
-        }
-        if (endpoint != null) {
-            leftover = player != null
-                    ? insertIntoStorage(player, leftover, false)
-                    : CraftStorageEndpoint.insertInternal(endpoint, leftover, false)
-                            .remainder().orElse(ItemStack.EMPTY);
-        }
-        if (leftover.isEmpty()) return;
-        if (player != null) {
-            ItemHandlerHelper.giveItemToPlayer(player, leftover);
-        } else if (level != null && basinPos != null) {
-            Containers.dropItemStack(
-                    level,
-                    basinPos.getX() + 0.5D,
-                    basinPos.getY() + 0.5D,
-                    basinPos.getZ() + 0.5D,
-                    leftover);
-        }
+    @Override
+    protected void clearMissingMachineState(@Nullable ServerPlayer player) {
+        // 操作机在加工中途被拆除但下方工作盆仍已加载且完整时，仍需安全抢救已产出物或回滚未消耗原料。
+        salvageOrRecoverFromIntactBasin(player);
+        super.clearMissingMachineState(player);
     }
 
-    @Override
-    public void releasePreparationResources() {
-        releaseBasinLock();
-        super.releasePreparationResources();
+    /**
+     * 当工作盆所在区块已加载且实体完整时：
+     * <ul>
+     *     <li>若原子 {@code BasinRecipe.apply} 已产出物品或流体，经 {@link #returnPhysicalItemsSafely}
+     *     安全归还原存储或离线兜底，并标记 {@code consumed = true} 杜绝二次退料；</li>
+     *     <li>若尚未消费但操作机结构已变化/拆除导致基类跳过常规回滚，提前从完好工作盆抽回未消耗原料入
+     *     {@code remaining}，由基类统一走账本退款。</li>
+     * </ul>
+     */
+    private void salvageOrRecoverFromIntactBasin(@Nullable ServerPlayer player) {
+        if (level == null || basin == null || basinPos == null
+                || !CreateKineticSupport.isPosLoaded(level, basinPos)
+                || basin.isRemoved()
+                || level.getBlockEntity(basinPos) != basin) {
+            return;
+        }
+        if (CreateBasinInventoryIO.basinHasAnyOutput(basin)) {
+            consumed = true;
+            List<ItemStack> finishedOutputs = collectPhysicalOutputs(player);
+            returnPhysicalItemsSafely(player, finishedOutputs, basinPos);
+            return;
+        }
+        if (!consumed && !structureValid()) {
+            List<ItemStack> physical = recoverPhysicalInputs();
+            for (ItemStack stack : physical) {
+                if (stack != null && !stack.isEmpty()) {
+                    remaining.add(stack.copy());
+                }
+            }
+        }
     }
 
     @Override
     protected void onResetSubclassState() {
-        releaseBasinLock();
+        basin = null;
+        basinPos = null;
         placedItems.clear();
         placedFluids.clear();
         observedRunning = false;
@@ -678,175 +585,13 @@ abstract class AbstractBasinBatchDelegate extends CreateAbstractBatchDelegate {
     }
 
     // -------------------------------------------------------------------------
-    // Cross-ModType basin lock management
+    // 包内测试转发入口（保持既有测试与外部断言简洁兼容）
     // -------------------------------------------------------------------------
 
-    protected final boolean acquireBasinLock(ResourceLocation dim, BlockPos targetBasinPos) {
-        if (dim == null || targetBasinPos == null) return false;
-        if (!CreateWorkstationLocks.tryAcquire(dim, targetBasinPos, basinLockToken)) {
-            return false;
-        }
-        lockedBasinPos = targetBasinPos.immutable();
-        return true;
-    }
-
-    protected final boolean hasBasinLock() {
-        return lockedBasinPos != null && level != null
-                && basinLockToken.equals(CreateWorkstationLocks.ownerOf(
-                        level.dimension().location(), lockedBasinPos));
-    }
-
-    protected final void releaseBasinLock() {
-        lockedBasinPos = null;
-        CreateWorkstationLocks.releaseAllByOwner(basinLockToken);
-    }
-
-    // -------------------------------------------------------------------------
-    // Pure / package-private IO helpers (directly unit-testable for conservation)
-    // -------------------------------------------------------------------------
-
-    static boolean basinInputsEmpty(@Nullable BasinBlockEntity targetBasin) {
-        if (targetBasin == null) return true;
-        return targetBasin.getInputInventory().isEmpty()
-                && targetBasin.getTanks().getFirst().isEmpty();
-    }
-
-    static boolean basinHasAnyOutput(@Nullable BasinBlockEntity targetBasin) {
-        if (targetBasin == null) return false;
-        return !targetBasin.getOutputInventory().isEmpty()
-                || !targetBasin.getTanks().getSecond().isEmpty();
-    }
-
-    /**
-     * Collects ALL physical items (primary, secondary, and container remainders) from
-     * {@code outputInv} and drains ALL physical fluids from {@code outputTank}, wrapping
-     * fluids as {@link FluidTokenItem} tokens without fabricating any template output.
-     */
     static List<ItemStack> collectBasinOutputs(
             @Nullable IItemHandler outputInv,
             @Nullable IFluidHandler outputTank,
             @Nullable Item testFluidTokenItem) {
-        List<ItemStack> collected = new ArrayList<>();
-        if (outputInv != null) {
-            int slots = outputInv.getSlots();
-            for (int slot = 0; slot < slots; slot++) {
-                ItemStack inSlot = outputInv.getStackInSlot(slot);
-                if (inSlot.isEmpty()) continue;
-                ItemStack extracted = outputInv.extractItem(slot, inSlot.getCount(), false);
-                if (!extracted.isEmpty()) {
-                    collected.add(extracted);
-                }
-            }
-        }
-        if (outputTank != null) {
-            int tanks = outputTank.getTanks();
-            for (int tank = 0; tank < tanks; tank++) {
-                FluidStack stored = outputTank.getFluidInTank(tank);
-                if (stored.isEmpty()) continue;
-                FluidStack drained = outputTank.drain(stored.copy(), IFluidHandler.FluidAction.EXECUTE);
-                if (!drained.isEmpty()) {
-                    ItemStack token = testFluidTokenItem != null
-                            ? CreateFluidIngredients.tokenFromFluid(drained, testFluidTokenItem)
-                            : CreateFluidIngredients.tokenFromFluid(drained);
-                    if (!token.isEmpty()) {
-                        collected.add(token);
-                    }
-                }
-            }
-        }
-        return collected;
+        return CreateBasinInventoryIO.collectBasinOutputs(outputInv, outputTank, testFluidTokenItem);
     }
-
-    /**
-     * Physically extracts ONLY up to the exact {@code placed} item stacks from {@code inputInv},
-     * supporting stacked entries (e.g. 9x identical ingredients stacked in one Basin slot)
-     * and never fabricating missing items.
-     */
-    static List<ItemStack> extractPlacedItems(
-            @Nullable IItemHandler inputInv, List<ItemStack> placed) {
-        if (inputInv == null || placed == null || placed.isEmpty()) return List.of();
-        List<ItemStack> recovered = new ArrayList<>();
-        int slots = inputInv.getSlots();
-        for (ItemStack expected : placed) {
-            if (expected == null || expected.isEmpty()) continue;
-            int needed = expected.getCount();
-            for (int slot = 0; slot < slots && needed > 0; slot++) {
-                ItemStack present = inputInv.getStackInSlot(slot);
-                if (present.isEmpty() || !ItemStack.isSameItemSameTags(present, expected)) continue;
-                int take = Math.min(needed, present.getCount());
-                ItemStack extracted = inputInv.extractItem(slot, take, false);
-                if (!extracted.isEmpty()) {
-                    recovered.add(extracted);
-                    needed -= extracted.getCount();
-                }
-            }
-        }
-        return recovered;
-    }
-
-    /**
-     * Physically drains ONLY up to the exact {@code placed} fluid stacks from {@code inputTank}
-     * and returns them as {@link FluidTokenItem} tokens for endpoint refund / {@code CraftFluidRecovery}.
-     */
-    static List<ItemStack> drainPlacedFluids(
-            @Nullable IFluidHandler inputTank,
-            List<FluidStack> placed,
-            @Nullable Item testFluidTokenItem) {
-        if (inputTank == null || placed == null || placed.isEmpty()) return List.of();
-        List<ItemStack> recovered = new ArrayList<>();
-        for (FluidStack expected : placed) {
-            if (expected == null || expected.isEmpty()) continue;
-            FluidStack drained = inputTank.drain(expected.copy(), IFluidHandler.FluidAction.EXECUTE);
-            if (!drained.isEmpty()) {
-                ItemStack token = testFluidTokenItem != null
-                        ? CreateFluidIngredients.tokenFromFluid(drained, testFluidTokenItem)
-                        : CreateFluidIngredients.tokenFromFluid(drained);
-                if (!token.isEmpty()) {
-                    recovered.add(token);
-                }
-            }
-        }
-        return recovered;
-    }
-
-    private static List<FluidStack> mergeIdenticalFluids(List<FluidStack> fluids) {
-        List<FluidStack> merged = new ArrayList<>(fluids.size());
-        for (FluidStack fluid : fluids) {
-            if (fluid == null || fluid.isEmpty()) continue;
-            boolean combined = false;
-            for (FluidStack existing : merged) {
-                if (existing.isFluidEqual(fluid)) {
-                    existing.grow(fluid.getAmount());
-                    combined = true;
-                    break;
-                }
-            }
-            if (!combined) merged.add(fluid.copy());
-        }
-        return merged;
-    }
-
-    private static boolean extractUnambiguousNominalInputs(
-            List<IngredientSpec> specs, List<ItemStack> outItems, List<FluidStack> outFluids) {
-        for (IngredientSpec spec : specs) {
-            if (spec == null || spec.isEmpty()) continue;
-            ItemStack[] choices = spec.ingredient().getItems();
-            if (choices == null || choices.length != 1 || choices[0].isEmpty()) {
-                return false;
-            }
-            ItemStack sample = choices[0].copyWithCount(spec.count());
-            if (CreateFluidIngredients.isFluidToken(sample)) {
-                FluidStack fluid = CreateFluidIngredients.fluidFromToken(sample);
-                if (fluid.isEmpty()) return false;
-                outFluids.add(fluid);
-            } else {
-                outItems.add(sample);
-            }
-        }
-        return true;
-    }
-
-    private record IndexedItem(int index, ItemStack stack) {}
-
-    private record IndexedFluid(int index, FluidStack fluid) {}
 }

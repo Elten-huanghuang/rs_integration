@@ -4,6 +4,7 @@ import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
 import com.huanghuang.rsintegration.mods.create.common.CreateFluidIngredients;
+import com.huanghuang.rsintegration.mods.create.common.CreateKineticSupport;
 import com.huanghuang.rsintegration.mods.create.common.CreateModIds;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.registry.ModType;
@@ -26,6 +27,7 @@ import net.minecraft.world.level.material.Fluids;
 import net.minecraftforge.fluids.FluidStack;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
 
 import java.util.List;
 
@@ -35,6 +37,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mockStatic;
 
 /**
  * Verifies {@code create:automatic_brewing} ({@link CreatePotionMixingCatalog}):
@@ -140,10 +143,22 @@ class CreatePotionMixingCatalogTest extends BootstrapTest {
         assertSame(healingRecipe, CreatePotionMixingCatalog.resolve(healingId, true));
         assertNull(CreatePotionMixingCatalog.resolve(new ResourceLocation("create", "potion_mixing_vanilla_999"), true));
 
-        // Disabled by CRecipes.allowBrewingInMixer = false -> refuses lookup and listing
+        // Disabled by CRecipes.allowBrewingInMixer = false -> refuses lookup, listing, AND isPotionMixingId
+        assertTrue(CreatePotionMixingCatalog.isPotionMixingId(awkwardId, true));
+        assertFalse(CreatePotionMixingCatalog.isPotionMixingId(awkwardId, false));
+        assertFalse(CreatePotionMixingCatalog.isPotionMixingId(healingId, false));
         assertNull(CreatePotionMixingCatalog.resolve(awkwardId, false));
         assertTrue(CreatePotionMixingCatalog.allRecipes(false).isEmpty());
         assertEquals(2, CreatePotionMixingCatalog.allRecipes(true).size());
+
+        // 通过生产单参入口验证 CreateKineticSupport.allowBrewingInMixer() == false 的实时门控
+        try (MockedStatic<CreateKineticSupport> kinetic = mockStatic(CreateKineticSupport.class)) {
+            kinetic.when(CreateKineticSupport::allowBrewingInMixer).thenReturn(false);
+            assertFalse(CreatePotionMixingCatalog.isPotionMixingId(awkwardId));
+            assertFalse(CreatePotionMixingCatalog.isPotionMixingId(healingId));
+            assertNull(CreatePotionMixingCatalog.resolve(null, awkwardId));
+            assertTrue(CreatePotionMixingCatalog.allRecipes().isEmpty());
+        }
 
         // Mixing handler extracts 1 item + 1000 mB tagged fluid input and 1000 mB tagged fluid output
         Item tokenItem = testFluidToken();

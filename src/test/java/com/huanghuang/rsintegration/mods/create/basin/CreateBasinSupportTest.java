@@ -3,6 +3,7 @@ package com.huanghuang.rsintegration.mods.create.basin;
 import com.huanghuang.rsintegration.crafting.service.CraftPrerequisiteChecks;
 import com.huanghuang.rsintegration.mods.create.common.CreateMachineHints;
 import com.huanghuang.rsintegration.mods.create.common.CreateModIds;
+import com.huanghuang.rsintegration.network.ProtectionChecker;
 import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.simibubi.create.content.kinetics.mixer.CompactingRecipe;
@@ -20,6 +21,9 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
@@ -27,8 +31,10 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
 
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -37,6 +43,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
 /**
@@ -256,5 +263,91 @@ class CreateBasinSupportTest extends BootstrapTest {
         assertTrue(CreateMachineHints.tooltipKeys(CreateModIds.ID_MIXER).contains("rsi.create.hint.basin.heat"));
         assertTrue(CreateMachineHints.tooltipKeys(CreateModIds.ID_COMPACTING).contains("rsi.create.hint.compacting.basin"));
         assertTrue(CreateMachineHints.tooltipKeys(CreateModIds.ID_COMPACTING).contains("rsi.create.hint.basin.no_spout"));
+    }
+
+    @Test
+    void inspectPreviewAndClusterPermissionCheckEnforceProtectionOnOperatorAndBasin() {
+        BlockPos operatorPos = new BlockPos(4, 66, 4);
+        BlockPos basinPos = operatorPos.below(2);
+        BlockPos heatPos = basinPos.below();
+        ResourceLocation overworld = new ResourceLocation("minecraft", "overworld");
+
+        ServerLevel level = mock(ServerLevel.class);
+        MinecraftServer server = mock(MinecraftServer.class);
+        ServerPlayer player = mock(ServerPlayer.class);
+        when(level.dimension()).thenReturn(Level.OVERWORLD);
+        when(level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
+        when(level.isLoaded(operatorPos)).thenReturn(true);
+        when(level.isLoaded(basinPos)).thenReturn(true);
+        when(level.isLoaded(heatPos)).thenReturn(true);
+        when(server.getLevel(Level.OVERWORLD)).thenReturn(level);
+        when(player.getServer()).thenReturn(server);
+        when(player.serverLevel()).thenReturn(level);
+        when(player.hasDisconnected()).thenReturn(false);
+
+        MechanicalMixerBlockEntity mixer = mock(MechanicalMixerBlockEntity.class);
+        when(mixer.getBlockPos()).thenReturn(operatorPos);
+        when(mixer.isRemoved()).thenReturn(false);
+        when(mixer.getSpeed()).thenReturn(64.0F);
+        when(mixer.isOverStressed()).thenReturn(false);
+
+        BasinBlockEntity basin = mock(BasinBlockEntity.class);
+        when(basin.getBlockPos()).thenReturn(basinPos);
+        when(basin.isRemoved()).thenReturn(false);
+        BlockState downBasinState = mockBasinState(Direction.DOWN);
+        when(basin.getBlockState()).thenReturn(downBasinState);
+        when(basin.canContinueProcessing()).thenReturn(true);
+        FilteringBehaviour filter = mock(FilteringBehaviour.class);
+        when(filter.isActive()).thenReturn(false);
+        when(filter.getFilter()).thenReturn(ItemStack.EMPTY);
+        when(basin.getFilter()).thenReturn(filter);
+
+        BlockState kindled = mockBlazeBurnerState(BlazeBurnerBlock.HeatLevel.KINDLED);
+        when(level.getBlockEntity(operatorPos)).thenReturn(mixer);
+        when(level.getBlockEntity(basinPos)).thenReturn(basin);
+        when(level.getBlockState(heatPos)).thenReturn(kindled);
+
+        MixingRecipe brass = CreateBasinRecipesTest.mockMixing(
+                new ResourceLocation("create", "mixing/brass_ingot"),
+                List.of(Ingredient.of(Items.COPPER_INGOT), Ingredient.of(Items.IRON_INGOT)),
+                List.of(),
+                List.of(new ProcessingOutput(new ItemStack(Items.GOLD_INGOT, 2), 1.0F)),
+                List.of(),
+                HeatCondition.HEATED);
+        CraftPrerequisiteChecks.Binding binding = new CraftPrerequisiteChecks.Binding(
+                player, brass, overworld, operatorPos, null);
+
+        AtomicBoolean allowOperator = new AtomicBoolean(false);
+        AtomicBoolean allowBasin = new AtomicBoolean(true);
+
+        try (MockedStatic<ProtectionChecker> protection = mockStatic(ProtectionChecker.class)) {
+            protection.when(() -> ProtectionChecker.canInteract(any(), any(), any())).thenAnswer(inv -> {
+                BlockPos queried = inv.getArgument(2);
+                if (operatorPos.equals(queried)) return allowOperator.get();
+                if (basinPos.equals(queried)) return allowBasin.get();
+                return true;
+            });
+
+            // 1) 操作机无权限 -> 集群校验 false 且预览阻断
+            assertFalse(CreateBasinSupport.canPlayerInteractBasinCluster(player, level, operatorPos));
+            CraftPrerequisiteChecks.Preview deniedOp = CreateBasinSupport.inspectPreview(binding, List.of());
+            assertTrue(deniedOp.blocked());
+            assertTrue(warningKeys(deniedOp).contains("rsi.create.error.structure"));
+
+            // 2) 操作机有权限、工作盆无权限 -> 集群校验 false 且预览阻断
+            allowOperator.set(true);
+            allowBasin.set(false);
+            assertFalse(CreateBasinSupport.canPlayerInteractBasinCluster(player, level, operatorPos));
+            CraftPrerequisiteChecks.Preview deniedBasin = CreateBasinSupport.inspectPreview(binding, List.of());
+            assertTrue(deniedBasin.blocked());
+            assertTrue(warningKeys(deniedBasin).contains("rsi.create.error.structure"));
+
+            // 3) 两者皆有权限 -> 集群校验 true 且预览放行
+            allowBasin.set(true);
+            assertTrue(CreateBasinSupport.canPlayerInteractBasinCluster(player, level, operatorPos));
+            CraftPrerequisiteChecks.Preview allowed = CreateBasinSupport.inspectPreview(binding, List.of());
+            assertFalse(allowed.blocked());
+            assertFalse(warningKeys(allowed).contains("rsi.create.error.structure"));
+        }
     }
 }

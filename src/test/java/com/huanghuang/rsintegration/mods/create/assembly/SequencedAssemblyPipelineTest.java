@@ -1,56 +1,99 @@
 package com.huanghuang.rsintegration.mods.create.assembly;
 
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
+import com.huanghuang.rsintegration.crafting.ExtractionLedger;
+import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate.PreparationResult;
+import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate.PreparationState;
 import com.huanghuang.rsintegration.crafting.batch.OutputContract;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.mods.create.assembly.SequencedAssemblyBatchDelegate.CancellationRecoveryPlan;
+import com.huanghuang.rsintegration.mods.create.assembly.SequencedAssemblyMachineSupport.MachineAddress;
 import com.huanghuang.rsintegration.mods.create.assembly.SequencedAssemblyMachineSupport.ProbeOutcome;
 import com.huanghuang.rsintegration.mods.create.assembly.SequencedAssemblyMachineSupport.ProbeStatus;
 import com.huanghuang.rsintegration.mods.create.assembly.SequencedAssemblyRecipeSupport.AnalyzedAssembly;
 import com.huanghuang.rsintegration.mods.create.assembly.SequencedAssemblyRecipeSupport.AssemblyStepKind;
 import com.huanghuang.rsintegration.mods.create.common.CreateModIds;
+import com.huanghuang.rsintegration.mods.create.common.CreateMultiMachineLifecycle;
 import com.huanghuang.rsintegration.mods.create.common.CreateProcessingOutputSemantics;
+import com.huanghuang.rsintegration.mods.create.common.CreateWorkstationLocks;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
+import com.huanghuang.rsintegration.network.ProtectionChecker;
+import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
 import com.huanghuang.rsintegration.network.binding.model.BindingStorage;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 import com.huanghuang.rsintegration.recipe.RecipeOutputSpec;
+import com.huanghuang.rsintegration.storage.StorageCapability;
+import com.huanghuang.rsintegration.storage.StorageOperationMode;
+import com.huanghuang.rsintegration.storage.StorageOperationResult;
+import com.huanghuang.rsintegration.storage.StorageSession;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
+import com.huanghuang.rsintegration.util.ForcedChunkTicketManager;
+import com.simibubi.create.content.fluids.spout.FillingBySpout;
+import com.simibubi.create.content.fluids.spout.SpoutBlockEntity;
 import com.simibubi.create.content.fluids.transfer.FillingRecipe;
+import com.simibubi.create.content.kinetics.base.DirectionalKineticBlock;
+import com.simibubi.create.content.kinetics.belt.behaviour.BeltProcessingBehaviour;
 import com.simibubi.create.content.kinetics.deployer.DeployerApplicationRecipe;
+import com.simibubi.create.content.kinetics.deployer.DeployerBlockEntity;
+import com.simibubi.create.content.kinetics.deployer.DeployerFakePlayer;
+import com.simibubi.create.content.kinetics.deployer.DeployerItemHandler;
+import com.simibubi.create.content.kinetics.press.MechanicalPressBlockEntity;
+import com.simibubi.create.content.kinetics.press.PressingBehaviour;
 import com.simibubi.create.content.kinetics.press.PressingRecipe;
 import com.simibubi.create.content.kinetics.saw.CuttingRecipe;
 import com.simibubi.create.content.kinetics.saw.SawBlock;
 import com.simibubi.create.content.kinetics.saw.SawBlockEntity;
+import com.simibubi.create.content.logistics.depot.DepotBehaviour;
+import com.simibubi.create.content.logistics.depot.DepotBlockEntity;
 import com.simibubi.create.content.processing.recipe.ProcessingInventory;
 import com.simibubi.create.content.processing.recipe.ProcessingOutput;
 import com.simibubi.create.content.processing.sequenced.SequencedAssemblyRecipe;
 import com.simibubi.create.content.processing.sequenced.SequencedRecipe;
 import com.simibubi.create.foundation.blockEntity.behaviour.filtering.FilteringBehaviour;
+import com.simibubi.create.foundation.blockEntity.behaviour.fluid.SmartFluidTankBehaviour;
 import com.simibubi.create.foundation.fluid.FluidIngredient;
+import com.simibubi.create.foundation.fluid.SmartFluidTank;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.players.PlayerList;
+import net.minecraft.world.Containers;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraft.world.item.crafting.RecipeSerializer;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.Fluids;
+import net.minecraftforge.common.capabilities.ForgeCapabilities;
+import net.minecraftforge.common.util.LazyOptional;
 import net.minecraftforge.fluids.FluidStack;
+import net.minecraftforge.items.ItemStackHandler;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -59,7 +102,13 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyDouble;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
 /**
@@ -84,6 +133,12 @@ class SequencedAssemblyPipelineTest extends BootstrapTest {
         CreateAssemblyRegistration.registerModTypes();
         CreateAssemblyRegistration.registerHandlers();
         CreateAssemblyRegistration.registerExclusions();
+    }
+
+    @AfterEach
+    void tearDown() {
+        CreateMultiMachineLifecycle.clearAllOnServerStop();
+        CreateWorkstationLocks.clearAll();
     }
 
     // -------------------------------------------------------------------------
@@ -432,6 +487,451 @@ class SequencedAssemblyPipelineTest extends BootstrapTest {
                 custom, AssemblyStepKind.CUTTING,
                 new ItemStack(Items.IRON_BLOCK), null, null);
         assertNull(noConflict);
+    }
+
+    // -------------------------------------------------------------------------
+    // 5. Wave 2 真实 prepare() + startPreparedOperation()：
+    //    覆盖 precision_mechanism / sturdy_sheet / track 进入加工阶段、
+    //    辅助机器领地权限拒绝、多机跨区块保活票据互不覆盖与全量释放
+    // -------------------------------------------------------------------------
+
+    @Test
+    void realPrepareAndStartSucceedForPrecisionMechanismSturdySheetAndTrackWithMultiChunkTicketsAndProtection() {
+        ResourceLocation overworldId = Level.OVERWORLD.location();
+        ServerLevel level = mock(ServerLevel.class);
+        MinecraftServer server = mock(MinecraftServer.class);
+        when(level.dimension()).thenReturn(Level.OVERWORLD);
+        when(level.getGameTime()).thenReturn(100L);
+        when(level.isLoaded(any(BlockPos.class))).thenReturn(true);
+        when(level.hasChunkAt(any(BlockPos.class))).thenReturn(true);
+        when(level.getBlockState(any(BlockPos.class))).thenReturn(Blocks.AIR.defaultBlockState());
+        when(server.getLevel(Level.OVERWORLD)).thenReturn(level);
+
+        // 将 3 类真实机器放在不同区块，验证多机跨区块票据互不覆盖：
+        // Deployer @ (2, 66, 2) [chunk 0,0], Press @ (34, 66, 2) [chunk 2,0], Spout @ (66, 66, 2) [chunk 4,0]
+        BlockPos deployerPos = new BlockPos(2, 66, 2);
+        BlockPos pressPos = new BlockPos(34, 66, 2);
+        BlockPos spoutPos = new BlockPos(66, 66, 2);
+
+        DeployerBlockEntity deployer = mockReadyDeployer(level, deployerPos);
+        MechanicalPressBlockEntity press = mockReadyPress(level, pressPos);
+        SpoutBlockEntity spout = mockReadySpout(level, spoutPos);
+
+        SequencedAssemblyRecipe precision = buildPrecisionMechanismRecipe();
+        SequencedAssemblyRecipe sturdy = buildSturdySheetRecipe();
+        SequencedAssemblyRecipe track = buildTrackRecipe();
+
+        RecipeManager manager = mock(RecipeManager.class);
+        doReturn(Optional.of(precision)).when(manager).byKey(precision.getId());
+        doReturn(Optional.of(sturdy)).when(manager).byKey(sturdy.getId());
+        doReturn(Optional.of(track)).when(manager).byKey(track.getId());
+        when(level.getRecipeManager()).thenReturn(manager);
+
+        ServerPlayer player = mock(ServerPlayer.class);
+        UUID ownerId = UUID.randomUUID();
+        when(player.getUUID()).thenReturn(ownerId);
+        when(player.hasDisconnected()).thenReturn(false);
+        when(player.getServer()).thenReturn(server);
+        when(player.serverLevel()).thenReturn(level);
+
+        CraftStorageEndpoint fluidCapableEndpoint = mock(CraftStorageEndpoint.class);
+        StorageSession fluidSession = mock(StorageSession.class);
+        when(fluidSession.supports(StorageCapability.FLUID_STORAGE)).thenReturn(true);
+        when(fluidCapableEndpoint.session()).thenReturn(fluidSession);
+
+        try (MockedStatic<AltarBindingRegistry> bindings = mockStatic(AltarBindingRegistry.class);
+             MockedStatic<ProtectionChecker> protection = mockStatic(ProtectionChecker.class);
+             MockedStatic<BeltProcessingBehaviour> beltCheck = mockStatic(BeltProcessingBehaviour.class);
+             MockedStatic<ForcedChunkTicketManager> tickets = mockStatic(ForcedChunkTicketManager.class);
+             MockedStatic<FillingBySpout> filling = mockStatic(FillingBySpout.class)) {
+            protection.when(() -> ProtectionChecker.canInteract(any(), any(), any())).thenReturn(true);
+            beltCheck.when(() -> BeltProcessingBehaviour.isBlocked(any(), any())).thenReturn(false);
+            tickets.when(() -> ForcedChunkTicketManager.retain(any(), any())).thenReturn(true);
+            tickets.when(() -> ForcedChunkTicketManager.release(any(), any())).thenReturn(true);
+            filling.when(() -> FillingBySpout.canItemBeFilled(any(), any())).thenReturn(true);
+            filling.when(() -> FillingBySpout.getRequiredAmountForItem(any(), any(), any())).thenReturn(500);
+
+            bindings.when(() -> AltarBindingRegistry.getBoundMachinesForType(eq(player), any()))
+                    .thenAnswer(inv -> {
+                        var mt = (com.huanghuang.rsintegration.registry.ModType) inv.getArgument(1);
+                        if (mt == null) return List.of();
+                        return switch (mt.id()) {
+                            case CreateModIds.ID_DEPLOYER -> List.of(
+                                    new AltarBindingRegistry.BoundMachine(overworldId, deployerPos, mt,
+                                            CreateModIds.ID_DEPLOYER + "||block.create.deployer"));
+                            case CreateModIds.ID_PRESS -> List.of(
+                                    new AltarBindingRegistry.BoundMachine(overworldId, pressPos, mt,
+                                            CreateModIds.ID_PRESS + "||block.create.mechanical_press"));
+                            case CreateModIds.ID_SPOUT -> List.of(
+                                    new AltarBindingRegistry.BoundMachine(overworldId, spoutPos, mt,
+                                            CreateModIds.ID_SPOUT + "||block.create.spout"));
+                            case CreateModIds.ID_SEQUENCED_ASSEMBLY -> List.of(
+                                    new AltarBindingRegistry.BoundMachine(overworldId, deployerPos, mt,
+                                            CreateModIds.ID_DEPLOYER + "||block.create.deployer"),
+                                    new AltarBindingRegistry.BoundMachine(overworldId, pressPos, mt,
+                                            CreateModIds.ID_PRESS + "||block.create.mechanical_press"),
+                                    new AltarBindingRegistry.BoundMachine(overworldId, spoutPos, mt,
+                                            CreateModIds.ID_SPOUT + "||block.create.spout"));
+                            default -> List.of();
+                        };
+                    });
+
+            // A) 辅助机器（Press）位于他人领地 -> track 真实 prepare() 必须 FATAL 拒绝且不留任何锁！
+            CreateMultiMachineLifecycle.InteractionPolicy denyPress =
+                    (p, l, target) -> !target.equals(pressPos) && !target.equals(pressPos.below(2));
+            SequencedAssemblyBatchDelegate deniedTrack = new SequencedAssemblyBatchDelegate(denyPress, testFluidToken());
+            deniedTrack.setStorageEndpoint(fluidCapableEndpoint);
+            PreparationResult deniedResult = deniedTrack.prepare(player, track.getId(), overworldId, deployerPos);
+            assertEquals(PreparationState.FATAL, deniedResult.state(), "无辅助压机领地权限必须 FATAL 拒绝");
+            assertFalse(CreateWorkstationLocks.isLocked(overworldId, deployerPos), "准备失败不得遗留任何锁");
+            assertFalse(CreateWorkstationLocks.isLocked(overworldId, pressPos));
+
+            // B) 权限通过 -> precision_mechanism（5 轮 15 步）真实 prepare() + startPreparedOperation() 进入加工！
+            CreateMultiMachineLifecycle.InteractionPolicy allowAll = (p, l, target) -> true;
+            SequencedAssemblyBatchDelegate precisionDelegate =
+                    new SequencedAssemblyBatchDelegate(allowAll, testFluidToken());
+            precisionDelegate.setStorageEndpoint(fluidCapableEndpoint);
+            PreparationResult precisionPrep = precisionDelegate.prepare(player, precision.getId(), overworldId, deployerPos);
+            assertEquals(PreparationState.READY, precisionPrep.state(), precisionPrep.detail());
+            assertTrue(precisionDelegate.startPreparedOperation(
+                    player,
+                    List.of(
+                            new ItemStack(Items.GOLD_INGOT, 1),
+                            new ItemStack(Items.OAK_BUTTON, 5),
+                            new ItemStack(Items.STONE_BUTTON, 5),
+                            new ItemStack(Items.IRON_NUGGET, 5)),
+                    mock(ExtractionLedger.class)));
+            assertEquals(1, precisionDelegate.pipelineLifecycleForTest().retainedChunkCount());
+            precisionDelegate.cleanup(player);
+            assertEquals(0, precisionDelegate.pipelineLifecycleForTest().retainedChunkCount());
+            assertFalse(CreateWorkstationLocks.isLocked(overworldId, deployerPos));
+
+            // 清空机械手和置物台供下一配方复用
+            clearMockDeployerAndDepot(level, deployerPos);
+
+            // C) track（Deployer chunk 0 + Press chunk 2）：真实 prepare() + startPreparedOperation()
+            //    同时保活 2 个不同区块，互不覆盖，cleanup 后全量释放！
+            SequencedAssemblyBatchDelegate trackDelegate =
+                    new SequencedAssemblyBatchDelegate(allowAll, testFluidToken());
+            trackDelegate.setStorageEndpoint(fluidCapableEndpoint);
+            PreparationResult trackPrep = trackDelegate.prepare(player, track.getId(), overworldId, deployerPos);
+            assertEquals(PreparationState.READY, trackPrep.state(), trackPrep.detail());
+            assertTrue(trackDelegate.startPreparedOperation(
+                    player,
+                    List.of(
+                            new ItemStack(Items.SMOOTH_STONE_SLAB, 1),
+                            new ItemStack(Items.IRON_NUGGET, 1),
+                            new ItemStack(Items.GOLD_NUGGET, 1)),
+                    mock(ExtractionLedger.class)));
+            assertEquals(2, trackDelegate.pipelineLifecycleForTest().retainedChunkCount(),
+                    "机械手与压机分处不同区块，必须同时保活 2 张票据且互不覆盖");
+            assertTrue(trackDelegate.pipelineLifecycleForTest().isChunkRetained(level, deployerPos));
+            assertTrue(trackDelegate.pipelineLifecycleForTest().isChunkRetained(level, pressPos));
+            trackDelegate.cleanup(player);
+            assertEquals(0, trackDelegate.pipelineLifecycleForTest().retainedChunkCount());
+            assertFalse(CreateWorkstationLocks.isLocked(overworldId, pressPos));
+
+            // D) sturdy_sheet（Spout chunk 4 + Press chunk 2，含 500 mB 岩浆注液）：
+            //    真实 prepare() + startPreparedOperation() 同时保活 2 个区块并注入 500 mB 岩浆！
+            SequencedAssemblyBatchDelegate sturdyDelegate =
+                    new SequencedAssemblyBatchDelegate(allowAll, testFluidToken());
+            sturdyDelegate.setStorageEndpoint(fluidCapableEndpoint);
+            PreparationResult sturdyPrep = sturdyDelegate.prepare(player, sturdy.getId(), overworldId, spoutPos);
+            assertEquals(PreparationState.READY, sturdyPrep.state(), sturdyPrep.detail());
+            ItemStack lava500 = FluidTokenItem.token(testFluidToken(), new FluidStack(Fluids.LAVA, 500));
+            assertTrue(sturdyDelegate.startPreparedOperation(
+                    player,
+                    List.of(new ItemStack(Items.CRYING_OBSIDIAN, 1), lava500),
+                    mock(ExtractionLedger.class)));
+            assertEquals(2, sturdyDelegate.pipelineLifecycleForTest().retainedChunkCount(),
+                    "注液器与压机分处不同区块，必须同时保活 2 张票据");
+            assertTrue(sturdyDelegate.pipelineLifecycleForTest().isChunkRetained(level, spoutPos));
+            assertTrue(sturdyDelegate.pipelineLifecycleForTest().isChunkRetained(level, pressPos));
+            sturdyDelegate.cleanup(player);
+            assertEquals(0, sturdyDelegate.pipelineLifecycleForTest().retainedChunkCount());
+            assertFalse(CreateWorkstationLocks.isLocked(overworldId, spoutPos));
+            assertFalse(CreateWorkstationLocks.isLocked(overworldId, pressPos));
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // 6. Wave 2 P1-2 & P2-8: player == null（玩家离线）中途取消返还半成品 NBT 与受损工具绝不丢失
+    // -------------------------------------------------------------------------
+
+    @Test
+    void offlineNullPlayerMidwayCancelReturnsHalfBuiltNbtItemAndWornToolSafely() {
+        ServerLevel level = mock(ServerLevel.class);
+        BlockPos anchorPos = new BlockPos(5, 65, 5);
+        when(level.dimension()).thenReturn(Level.OVERWORLD);
+        when(level.isLoaded(anchorPos)).thenReturn(true);
+
+        UUID ownerId = UUID.randomUUID();
+        MinecraftServer server = mock(MinecraftServer.class);
+        PlayerList playerList = mock(PlayerList.class);
+        when(server.getPlayerList()).thenReturn(playerList);
+        when(playerList.getPlayer(ownerId)).thenReturn(null); // 玩家已离线
+
+        SequencedAssemblyRecipe custom = new TestSequencedAssemblyRecipe(
+                new ResourceLocation("custompack", "sequenced_assembly/offline_recovery_blade"),
+                Ingredient.of(Items.IRON_BLOCK),
+                new ItemStack(Items.IRON_INGOT),
+                3,
+                List.of(
+                        mockDeployingStep("off_shears", Ingredient.of(Items.SHEARS), false, Items.IRON_INGOT),
+                        mockPressingStep("off_press", Items.IRON_INGOT)),
+                List.of(new ProcessingOutput(new ItemStack(Items.DIAMOND_SWORD), 1.0F)));
+        AnalyzedAssembly analyzed = SequencedAssemblyRecipeSupport.analyze(custom, testFluidToken());
+        assertNotNull(analyzed);
+
+        // 半成品带真实 Step=3 NBT，剪刀已磨损 2 点耐久
+        ItemStack halfBuilt = new ItemStack(Items.IRON_INGOT, 1);
+        halfBuilt.setTag(SequencedAssemblyRecipeSupport.createSequencedAssemblyTag(custom.getId(), 3, 6));
+        ItemStack wornShears = new ItemStack(Items.SHEARS, 1);
+        wornShears.setDamageValue(2);
+
+        // 模拟原存储已满（拒收）+ 玩家离线 -> 必须安全在机器坐标掉落而非静默吞物！
+        CraftStorageEndpoint fullEndpoint = mock(CraftStorageEndpoint.class);
+        when(fullEndpoint.insert(any(ItemStack.class), eq(false))).thenAnswer(inv -> {
+            ItemStack st = inv.getArgument(0);
+            return StorageOperationResult.inserted(StorageOperationMode.PERFORM, st, st.copy());
+        });
+
+        SequencedAssemblyBatchDelegate delegate = new SequencedAssemblyBatchDelegate(null, testFluidToken());
+        delegate.setStorageEndpoint(fullEndpoint);
+        delegate.seedMidwayStateForTest(level, anchorPos, server, ownerId, custom, analyzed, 3, halfBuilt, wornShears);
+
+        List<ItemStack> droppedStacks = new ArrayList<>();
+        try (MockedStatic<Containers> containers = mockStatic(Containers.class)) {
+            containers.when(() -> Containers.dropItemStack(
+                            eq(level), anyDouble(), anyDouble(), anyDouble(), any(ItemStack.class)))
+                    .thenAnswer(inv -> {
+                        droppedStacks.add(((ItemStack) inv.getArgument(4)).copy());
+                        return null;
+                    });
+
+            // 模拟 CraftNodeRuntime.cleanupFailure() 传入 player == null
+            delegate.clearMachineState(null, null);
+        }
+
+        // 必须安全退还带精确 Step=3 NBT 的半成品 + 磨损 2 点耐久的剪刀，绝不静默丢弃！
+        assertEquals(2, droppedStacks.size(), "离线且存储满时半成品与受损工具都必须安全掉落，绝不静默吞物");
+        assertTrue(droppedStacks.stream().anyMatch(
+                s -> SequencedAssemblyRecipeSupport.isExpectedTransitionalAtStep(s, custom, 3)),
+                "半成品必须保留完整 SequencedAssembly Step=3 NBT");
+        assertTrue(droppedStacks.stream().anyMatch(
+                s -> s.getItem() == Items.SHEARS && s.getDamageValue() == 2),
+                "受损耐久工具必须完整归还");
+    }
+
+    // -------------------------------------------------------------------------
+    // 7. Wave 3 实机 GameTest 回归：空手机械手对着空置物台自动空拍（EXPANDING/RETRACTING）
+    //    不再导致 precision_mechanism prepare() 假性 BUSY 超时，并等回到 WAITING 后真实投料
+    // -------------------------------------------------------------------------
+
+    @Test
+    void idleEmptyHandDeployerDryCyclingStillPreparesAndDispatchesStepZeroOnceWaiting() {
+        ResourceLocation overworldId = Level.OVERWORLD.location();
+        ServerLevel level = mock(ServerLevel.class);
+        MinecraftServer server = mock(MinecraftServer.class);
+        when(level.dimension()).thenReturn(Level.OVERWORLD);
+        when(level.getGameTime()).thenReturn(200L);
+        when(level.isLoaded(any(BlockPos.class))).thenReturn(true);
+        when(level.hasChunkAt(any(BlockPos.class))).thenReturn(true);
+        when(level.getBlockState(any(BlockPos.class))).thenReturn(Blocks.AIR.defaultBlockState());
+        when(server.getLevel(Level.OVERWORLD)).thenReturn(level);
+
+        BlockPos deployerPos = new BlockPos(4, 66, 4);
+        AtomicReference<String> deployerState = new AtomicReference<>("EXPANDING");
+        DeployerBlockEntity deployer = mockReadyDeployer(level, deployerPos);
+        doAnswer(i -> {
+            CompoundTag tag = i.getArgument(0);
+            tag.putString("Mode", "USE");
+            tag.putString("State", deployerState.get());
+            tag.putInt("Timer", 500);
+            tag.putBoolean("Powered", false);
+            return null;
+        }).when(deployer).write(any(CompoundTag.class), anyBoolean());
+
+        SequencedAssemblyRecipe precision = buildPrecisionMechanismRecipe();
+        RecipeManager manager = mock(RecipeManager.class);
+        doReturn(Optional.of(precision)).when(manager).byKey(precision.getId());
+        when(level.getRecipeManager()).thenReturn(manager);
+
+        ServerPlayer player = mock(ServerPlayer.class);
+        when(player.getUUID()).thenReturn(UUID.randomUUID());
+        when(player.hasDisconnected()).thenReturn(false);
+        when(player.getServer()).thenReturn(server);
+        when(player.serverLevel()).thenReturn(level);
+
+        CraftStorageEndpoint endpoint = mock(CraftStorageEndpoint.class);
+        try (MockedStatic<AltarBindingRegistry> bindings = mockStatic(AltarBindingRegistry.class);
+             MockedStatic<ProtectionChecker> protection = mockStatic(ProtectionChecker.class);
+             MockedStatic<BeltProcessingBehaviour> beltCheck = mockStatic(BeltProcessingBehaviour.class);
+             MockedStatic<ForcedChunkTicketManager> tickets = mockStatic(ForcedChunkTicketManager.class)) {
+            protection.when(() -> ProtectionChecker.canInteract(any(), any(), any())).thenReturn(true);
+            beltCheck.when(() -> BeltProcessingBehaviour.isBlocked(any(), any())).thenReturn(false);
+            tickets.when(() -> ForcedChunkTicketManager.retain(any(), any())).thenReturn(true);
+            tickets.when(() -> ForcedChunkTicketManager.release(any(), any())).thenReturn(true);
+            bindings.when(() -> AltarBindingRegistry.getBoundMachinesForType(eq(player), any()))
+                    .thenAnswer(inv -> {
+                        var mt = (com.huanghuang.rsintegration.registry.ModType) inv.getArgument(1);
+                        if (mt == null) return List.of();
+                        return List.of(new AltarBindingRegistry.BoundMachine(
+                                overworldId, deployerPos, mt, CreateModIds.ID_DEPLOYER + "||block.create.deployer"));
+                    });
+
+            SequencedAssemblyBatchDelegate delegate =
+                    new SequencedAssemblyBatchDelegate((p, l, pos) -> true, testFluidToken());
+            delegate.setStorageEndpoint(endpoint);
+
+            // 机械手空手对着空 Depot 处于 EXPANDING 空拍中 -> prepare() 必须 READY，绝不假性 BUSY！
+            PreparationResult prep = delegate.prepare(player, precision.getId(), overworldId, deployerPos);
+            assertEquals(PreparationState.READY, prep.state(), prep.detail());
+
+            // 启动时仍处 EXPANDING -> 等待收手（WAIT_IDLE），绝不提前写入主手/置物台，也不失败！
+            assertTrue(delegate.startPreparedOperation(
+                    player,
+                    List.of(
+                            new ItemStack(Items.GOLD_INGOT, 1),
+                            new ItemStack(Items.OAK_BUTTON, 5),
+                            new ItemStack(Items.STONE_BUTTON, 5),
+                            new ItemStack(Items.IRON_NUGGET, 5)),
+                    mock(ExtractionLedger.class)));
+            DepotBlockEntity depotBe = (DepotBlockEntity) level.getBlockEntity(deployerPos.below(2));
+            assertTrue(depotBe.getBehaviour(DepotBehaviour.TYPE).isEmpty(), "空拍期间不得提前塞入置物台");
+
+            // 仍在 RETRACTING -> 继续耐心等待
+            deployerState.set("RETRACTING");
+            assertFalse(delegate.isProcessingFinished(level, deployer));
+            assertTrue(depotBe.getBehaviour(DepotBehaviour.TYPE).isEmpty());
+
+            // 回到 WAITING -> 立即正式派发 Step 0（写入齿轮主手 + 金板到置物台）！
+            deployerState.set("WAITING");
+            assertFalse(delegate.isProcessingFinished(level, deployer));
+            assertFalse(depotBe.getBehaviour(DepotBehaviour.TYPE).isEmpty(), "回到 WAITING 后必须自动真实投料");
+            assertEquals(Items.GOLD_INGOT, depotBe.getBehaviour(DepotBehaviour.TYPE).getHeldItemStack().getItem());
+
+            delegate.cleanup(player);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // 物理机器夹具辅助（真实 prepare/start 测试用）
+    // -------------------------------------------------------------------------
+
+    private static DeployerBlockEntity mockReadyDeployer(ServerLevel level, BlockPos pos) {
+        DeployerBlockEntity deployer = mock(DeployerBlockEntity.class);
+        BlockState downState = mock(BlockState.class);
+        when(downState.hasProperty(DirectionalKineticBlock.FACING)).thenReturn(true);
+        when(downState.getValue(DirectionalKineticBlock.FACING)).thenReturn(Direction.DOWN);
+        when(deployer.getBlockPos()).thenReturn(pos);
+        when(deployer.getBlockState()).thenReturn(downState);
+        when(deployer.isRemoved()).thenReturn(false);
+        when(deployer.getSpeed()).thenReturn(64.0F);
+        when(deployer.isOverStressed()).thenReturn(false);
+        when(deployer.getPlayer()).thenReturn(allocateStubFakePlayer());
+
+        AtomicReference<ItemStack> held = new AtomicReference<>(ItemStack.EMPTY);
+        DeployerItemHandler handler = mock(DeployerItemHandler.class);
+        when(handler.getSlots()).thenReturn(1);
+        when(handler.getHeld()).thenAnswer(i -> held.get());
+        doAnswer(i -> {
+            held.set(((ItemStack) i.getArgument(0)).copy());
+            return null;
+        }).when(handler).set(any(ItemStack.class));
+        when(deployer.getCapability(eq(ForgeCapabilities.ITEM_HANDLER), any()))
+                .thenAnswer(i -> LazyOptional.of(() -> handler));
+        doAnswer(i -> {
+            CompoundTag tag = i.getArgument(0);
+            tag.putString("Mode", "USE");
+            tag.putString("State", "WAITING");
+            tag.putInt("Timer", 0);
+            tag.putBoolean("Powered", false);
+            return null;
+        }).when(deployer).write(any(CompoundTag.class), anyBoolean());
+        DeployerApplicationRecipe matchRecipe = mock(DeployerApplicationRecipe.class);
+        doReturn(matchRecipe).when(deployer).getRecipe(any(ItemStack.class));
+
+        when(level.getBlockEntity(pos)).thenReturn(deployer);
+        attachEmptyDepotBelow(level, pos);
+        return deployer;
+    }
+
+    private static void clearMockDeployerAndDepot(ServerLevel level, BlockPos deployerPos) {
+        DeployerBlockEntity deployer = (DeployerBlockEntity) level.getBlockEntity(deployerPos);
+        if (deployer != null) {
+            DeployerItemHandler h = SequencedAssemblyMachineSupport.resolveDeployerHandler(deployer);
+            if (h != null) h.set(ItemStack.EMPTY);
+        }
+        DepotBlockEntity depot = (DepotBlockEntity) level.getBlockEntity(deployerPos.below(2));
+        if (depot != null) {
+            DepotBehaviour b = depot.getBehaviour(DepotBehaviour.TYPE);
+            if (b != null) b.removeHeldItem();
+        }
+    }
+
+    private static MechanicalPressBlockEntity mockReadyPress(ServerLevel level, BlockPos pos) {
+        MechanicalPressBlockEntity press = mock(MechanicalPressBlockEntity.class);
+        PressingBehaviour pb = mock(PressingBehaviour.class);
+        pb.running = false;
+        when(press.getBlockPos()).thenReturn(pos);
+        when(press.isRemoved()).thenReturn(false);
+        when(press.getSpeed()).thenReturn(64.0F);
+        when(press.isOverStressed()).thenReturn(false);
+        when(press.getPressingBehaviour()).thenReturn(pb);
+        when(level.getBlockEntity(pos)).thenReturn(press);
+        attachEmptyDepotBelow(level, pos);
+        return press;
+    }
+
+    private static SpoutBlockEntity mockReadySpout(ServerLevel level, BlockPos pos) {
+        SpoutBlockEntity spout = mock(SpoutBlockEntity.class);
+        SmartFluidTankBehaviour tankBehaviour = mock(SmartFluidTankBehaviour.class);
+        SmartFluidTank tank = new SmartFluidTank(1000, f -> {});
+        when(tankBehaviour.getPrimaryHandler()).thenReturn(tank);
+        when(spout.getBlockPos()).thenReturn(pos);
+        when(spout.isRemoved()).thenReturn(false);
+        when(spout.getBehaviour(SmartFluidTankBehaviour.TYPE)).thenReturn(tankBehaviour);
+        spout.processingTicks = -1;
+        when(level.getBlockEntity(pos)).thenReturn(spout);
+        attachEmptyDepotBelow(level, pos);
+        return spout;
+    }
+
+    private static void attachEmptyDepotBelow(ServerLevel level, BlockPos machinePos) {
+        BlockPos depotPos = machinePos.below(2);
+        DepotBlockEntity depotBe = mock(DepotBlockEntity.class);
+        DepotBehaviour depot = mock(DepotBehaviour.class);
+        AtomicReference<ItemStack> held = new AtomicReference<>(ItemStack.EMPTY);
+        when(depotBe.getBlockPos()).thenReturn(depotPos);
+        when(depotBe.isRemoved()).thenReturn(false);
+        when(depotBe.getBehaviour(DepotBehaviour.TYPE)).thenReturn(depot);
+        when(depot.isEmpty()).thenAnswer(i -> held.get().isEmpty());
+        when(depot.getHeldItemStack()).thenAnswer(i -> held.get());
+        doAnswer(i -> {
+            var transported = (com.simibubi.create.content.kinetics.belt.transport.TransportedItemStack) i.getArgument(0);
+            held.set(transported.stack.copy());
+            return null;
+        }).when(depot).setCenteredHeldItem(any());
+        doAnswer(i -> {
+            held.set(ItemStack.EMPTY);
+            return null;
+        }).when(depot).removeHeldItem();
+        ItemStackHandler inv = new ItemStackHandler(1);
+        when(depotBe.getCapability(eq(ForgeCapabilities.ITEM_HANDLER), any()))
+                .thenAnswer(i -> LazyOptional.of(() -> inv));
+        when(level.getBlockEntity(depotPos)).thenReturn(depotBe);
+    }
+
+    private static DeployerFakePlayer allocateStubFakePlayer() {
+        try {
+            var f = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+            f.setAccessible(true);
+            sun.misc.Unsafe unsafe = (sun.misc.Unsafe) f.get(null);
+            return (DeployerFakePlayer) unsafe.allocateInstance(DeployerFakePlayer.class);
+        } catch (Exception e) {
+            throw new IllegalStateException("Failed to allocate DeployerFakePlayer stub", e);
+        }
     }
 
     // -------------------------------------------------------------------------

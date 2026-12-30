@@ -1,17 +1,11 @@
 package com.huanghuang.rsintegration.mods.create.assembly;
 
-import com.huanghuang.rsintegration.crafting.plan.MachineCandidateView;
-import com.huanghuang.rsintegration.crafting.plan.PlanStep;
-import com.huanghuang.rsintegration.crafting.service.CraftPrerequisiteChecks;
-import com.huanghuang.rsintegration.mods.common.MachineWaterSupply;
-import com.huanghuang.rsintegration.mods.create.assembly.MechanicalCrafterTopology.GridLayout;
-import com.huanghuang.rsintegration.mods.create.assembly.MechanicalCrafterTopology.TopologyResult;
 import com.huanghuang.rsintegration.mods.create.assembly.SequencedAssemblyRecipeSupport.AnalyzedAssembly;
 import com.huanghuang.rsintegration.mods.create.assembly.SequencedAssemblyRecipeSupport.AnalyzedStep;
 import com.huanghuang.rsintegration.mods.create.assembly.SequencedAssemblyRecipeSupport.AssemblyStepKind;
 import com.huanghuang.rsintegration.mods.create.common.CreateKineticSupport;
 import com.huanghuang.rsintegration.mods.create.common.CreateModIds;
-import com.huanghuang.rsintegration.mods.create.common.CreateProcessingOutputSemantics;
+import com.huanghuang.rsintegration.mods.create.common.CreateMultiMachineLifecycle;
 import com.huanghuang.rsintegration.mods.create.common.CreateWorkstationLocks;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry.BoundMachine;
@@ -24,8 +18,6 @@ import com.simibubi.create.content.fluids.spout.SpoutBlockEntity;
 import com.simibubi.create.content.fluids.transfer.FillingRecipe;
 import com.simibubi.create.content.kinetics.base.DirectionalKineticBlock;
 import com.simibubi.create.content.kinetics.belt.behaviour.BeltProcessingBehaviour;
-import com.simibubi.create.content.kinetics.crafter.MechanicalCrafterBlockEntity;
-import com.simibubi.create.content.kinetics.crafter.MechanicalCraftingRecipe;
 import com.simibubi.create.content.kinetics.deployer.DeployerApplicationRecipe;
 import com.simibubi.create.content.kinetics.deployer.DeployerBlockEntity;
 import com.simibubi.create.content.kinetics.deployer.DeployerItemHandler;
@@ -47,11 +39,9 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -60,22 +50,18 @@ import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.items.IItemHandler;
 
 import javax.annotation.Nullable;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
 /**
- * Real-machine discovery, structural validation, interference guards (Saw filter, Deployer
- * filter/mode/SandPaper preemption, Step 0 recipe ambiguity), {@code RecipeMachineStateRule}s,
- * and {@code CraftPrerequisiteChecks} for both Mechanical Crafter and Sequenced Assembly.
+ * 序列装配真实机器发现、结构/权限/空闲探测与 3 大干扰守卫（动力锯过滤槽、机械手过滤/模式/砂纸抢占、
+ * Step 0 多序列首步冲突）。
  *
- * <p>Strictly server-safe: NEVER references client classes (never calls
- * {@code DeployerBlockEntity#getHandPose()}) and NEVER force-loads chunks.</p>
+ * <p>严格服务端安全：绝不引用任何客户端类（不调用 {@code DeployerBlockEntity#getHandPose()}），
+ * 绝不强加载未加载区块；预览/候选检查与状态规则已拆分至 {@link SequencedAssemblyPreviewChecks}。</p>
  */
 public final class SequencedAssemblyMachineSupport {
     public static final String DEPLOYER_MODE_USE = "USE";
@@ -132,7 +118,7 @@ public final class SequencedAssemblyMachineSupport {
     }
 
     // -------------------------------------------------------------------------
-    // Anchor machine identification (no reflection, works on client & server)
+    // 锚点机器识别（零反射、客户端/服务端通用）
     // -------------------------------------------------------------------------
 
     public static boolean isSequencedAssemblyBlockKey(@Nullable String blockKey) {
@@ -169,9 +155,8 @@ public final class SequencedAssemblyMachineSupport {
     }
 
     /**
-     * Predicate for {@code AltarBindingRegistry.registerDynamicTypeMatcher(ID_SEQUENCED_ASSEMBLY, ...)}
-     * recognizing any of the 4 participating Create machines (or an explicit assembly binding)
-     * as a valid Sequenced Assembly anchor without fabricating any synthetic block.
+     * 提供给 {@code AltarBindingRegistry.registerDynamicTypeMatcher(ID_SEQUENCED_ASSEMBLY, ...)} 的锚点判定：
+     * 复用玩家已绑定的 4 类真实 Create 机器（机械手、压机、注液器、动力锯），不虚构新方块。
      */
     public static boolean isAnchorBindingEntry(@Nullable BindingStorage.BindingEntry entry) {
         if (entry == null) return false;
@@ -186,7 +171,7 @@ public final class SequencedAssemblyMachineSupport {
     }
 
     // -------------------------------------------------------------------------
-    // Server-safe Deployer NBT state reader (NEVER calls getHandPose())
+    // 服务端安全机械手 NBT 状态读取（严禁调用 getHandPose()）
     // -------------------------------------------------------------------------
 
     public static DeployerState readDeployerState(DeployerBlockEntity deployer) {
@@ -210,7 +195,7 @@ public final class SequencedAssemblyMachineSupport {
     }
 
     // -------------------------------------------------------------------------
-    // Dynamic bound-machine discovery across player's real Create bindings
+    // 动态发现玩家已绑定的真实参与机器
     // -------------------------------------------------------------------------
 
     public static List<MachineAddress> discoverBoundMachines(
@@ -219,10 +204,11 @@ public final class SequencedAssemblyMachineSupport {
             @Nullable ResourceLocation anchorDim,
             @Nullable BlockPos anchorPos) {
         Set<MachineAddress> ordered = new LinkedHashSet<>();
+        var server = player.getServer() != null ? player.getServer() : player.server;
 
-        // Prefer the explicit anchor machine if it matches the requested kind.
-        if (anchorDim != null && anchorPos != null && player.server != null) {
-            ServerLevel anchorLevel = player.server.getLevel(ResourceKey.create(Registries.DIMENSION, anchorDim));
+        // 优先使用本次触发的锚点机器（若其类型匹配）。
+        if (anchorDim != null && anchorPos != null && server != null) {
+            ServerLevel anchorLevel = server.getLevel(ResourceKey.create(Registries.DIMENSION, anchorDim));
             if (CreateKineticSupport.isPosLoaded(anchorLevel, anchorPos)
                     && stepKindFromBlockEntity(anchorLevel.getBlockEntity(anchorPos)) == kind) {
                 ordered.add(new MachineAddress(anchorDim, anchorPos));
@@ -242,8 +228,8 @@ public final class SequencedAssemblyMachineSupport {
                 AssemblyStepKind inferred = stepKindFromBlockKey(bound.blockKey());
                 if (inferred == kind) {
                     ordered.add(new MachineAddress(bound.dim(), bound.pos()));
-                } else if (inferred == null && player.server != null) {
-                    ServerLevel lvl = player.server.getLevel(ResourceKey.create(Registries.DIMENSION, bound.dim()));
+                } else if (inferred == null && server != null) {
+                    ServerLevel lvl = server.getLevel(ResourceKey.create(Registries.DIMENSION, bound.dim()));
                     if (CreateKineticSupport.isPosLoaded(lvl, bound.pos())
                             && stepKindFromBlockEntity(lvl.getBlockEntity(bound.pos())) == kind) {
                         ordered.add(new MachineAddress(bound.dim(), bound.pos()));
@@ -256,9 +242,10 @@ public final class SequencedAssemblyMachineSupport {
     }
 
     // -------------------------------------------------------------------------
-    // Real machine structure, power, idle, and interference-guard probing
+    // 真实机器结构、权限、动力、空闲与干扰守卫探测
     // -------------------------------------------------------------------------
 
+    /** 向后兼容重载（不传玩家时跳过领地权限校验，用于既有无玩家单测）。 */
     public static ProbeOutcome probeMachine(
             ServerLevel level,
             BlockPos pos,
@@ -266,9 +253,38 @@ public final class SequencedAssemblyMachineSupport {
             AnalyzedAssembly assembly,
             @Nullable Object lockOwner,
             boolean checkIdleAndLocks) {
+        return probeMachine(level, pos, kind, assembly, lockOwner, checkIdleAndLocks, null);
+    }
+
+    /** 完整探测（当 {@code player != null} 时同时校验机器与置物台底座的领地交互权限）。 */
+    public static ProbeOutcome probeMachine(
+            ServerLevel level,
+            BlockPos pos,
+            AssemblyStepKind kind,
+            AnalyzedAssembly assembly,
+            @Nullable Object lockOwner,
+            boolean checkIdleAndLocks,
+            @Nullable ServerPlayer player) {
+        return probeMachine(level, pos, kind, assembly, lockOwner, checkIdleAndLocks, player, null);
+    }
+
+    /** 同包带权限策略重载（支持单测注入权限拒绝策略与运行时复核）。 */
+    static ProbeOutcome probeMachine(
+            ServerLevel level,
+            BlockPos pos,
+            AssemblyStepKind kind,
+            AnalyzedAssembly assembly,
+            @Nullable Object lockOwner,
+            boolean checkIdleAndLocks,
+            @Nullable ServerPlayer player,
+            @Nullable CreateMultiMachineLifecycle.InteractionPolicy permissionOverride) {
         if (!CreateKineticSupport.isPosLoaded(level, pos)) {
             return new ProbeOutcome(ProbeStatus.UNLOADED,
                     Component.translatable("rsi.create.error.chunk_unloaded"));
+        }
+        if (player != null && !checkInteract(permissionOverride, player, level, pos)) {
+            return new ProbeOutcome(ProbeStatus.INVALID_STRUCTURE,
+                    Component.translatable("rsi.create.error.structure"));
         }
         BlockEntity be = level.getBlockEntity(pos);
         if (be == null || be.isRemoved() || stepKindFromBlockEntity(be) != kind) {
@@ -277,11 +293,22 @@ public final class SequencedAssemblyMachineSupport {
         }
 
         return switch (kind) {
-            case DEPLOYING -> probeDeployer(level, (DeployerBlockEntity) be, assembly, lockOwner, checkIdleAndLocks);
-            case PRESSING -> probePress(level, (MechanicalPressBlockEntity) be, lockOwner, checkIdleAndLocks);
-            case FILLING -> probeSpout(level, (SpoutBlockEntity) be, assembly, lockOwner, checkIdleAndLocks);
+            case DEPLOYING -> probeDeployer(level, (DeployerBlockEntity) be, assembly, lockOwner, checkIdleAndLocks, player, permissionOverride);
+            case PRESSING -> probePress(level, (MechanicalPressBlockEntity) be, lockOwner, checkIdleAndLocks, player, permissionOverride);
+            case FILLING -> probeSpout(level, (SpoutBlockEntity) be, assembly, lockOwner, checkIdleAndLocks, player, permissionOverride);
             case CUTTING -> probeSaw(level, (SawBlockEntity) be, assembly, lockOwner, checkIdleAndLocks);
         };
+    }
+
+    private static boolean checkInteract(
+            @Nullable CreateMultiMachineLifecycle.InteractionPolicy permissionOverride,
+            ServerPlayer player,
+            ServerLevel level,
+            BlockPos pos) {
+        if (player.hasDisconnected()) return false;
+        return permissionOverride != null
+                ? permissionOverride.canInteract(player, level, pos)
+                : CreateMultiMachineLifecycle.canPlayerInteract(player, level, pos);
     }
 
     private static ProbeOutcome probeDeployer(
@@ -289,13 +316,19 @@ public final class SequencedAssemblyMachineSupport {
             DeployerBlockEntity deployer,
             AnalyzedAssembly assembly,
             @Nullable Object lockOwner,
-            boolean checkIdleAndLocks) {
+            boolean checkIdleAndLocks,
+            @Nullable ServerPlayer player,
+            @Nullable CreateMultiMachineLifecycle.InteractionPolicy permissionOverride) {
         BlockPos pos = deployer.getBlockPos();
         BlockPos mid = pos.below(1);
         BlockPos depotPos = pos.below(2);
         if (!CreateKineticSupport.arePositionsLoaded(level, pos, mid, depotPos)) {
             return new ProbeOutcome(ProbeStatus.UNLOADED,
                     Component.translatable("rsi.create.error.chunk_unloaded"));
+        }
+        if (player != null && !checkInteract(permissionOverride, player, level, depotPos)) {
+            return new ProbeOutcome(ProbeStatus.INVALID_STRUCTURE,
+                    Component.translatable("rsi.create.error.structure"));
         }
         BlockState state = deployer.getBlockState();
         if (!state.hasProperty(DirectionalKineticBlock.FACING)
@@ -326,8 +359,7 @@ public final class SequencedAssemblyMachineSupport {
                     Component.translatable("rsi.create.error.workstation_busy"));
         }
 
-        // Interference guard: Deployer's FilteringBehaviour must accept EVERY deploying step's held item,
-        // otherwise DeployerBlockEntity.tick() kicks our held item into overflowItems and deadlocks!
+        // 干扰守卫：机械手过滤槽必须放行全部机械手步骤所需的手持物，否则会被弹出到 overflowItems 死锁。
         FilteringBehaviour filter = CreateKineticSupport.filteringBehaviour(deployer);
         if (filter != null && filter.isActive() && !filter.getFilter().isEmpty()) {
             for (AnalyzedStep step : assembly.sequenceSteps()) {
@@ -354,10 +386,14 @@ public final class SequencedAssemblyMachineSupport {
             }
             DepotBehaviour depot = depotBe.getBehaviour(DepotBehaviour.TYPE);
             DeployerItemHandler handler = resolveDeployerHandler(deployer);
+            // 注意 Create 6.0.8 真实行为：当机械手空手对着空置物台通电时，DeployerHandler.shouldActivate(EMPTY)
+            // 返回 true，导致机械手周期性空手自动伸手再收回（256 RPM 下 80% 时间处于 EXPANDING/RETRACTING）。
+            // 若强要求 prepare 期必须命中 WAITING，重试退避可能持续错过 1-tick WAITING 窗口而假性超时。
+            // 当且仅当置物台为空、主手为空、无溢出项（getSlots()==1）时，空手空拍属于合法空闲态，
+            // 允许通过 prepare 并由 SequencedAssemblyStepExecutor 在回到 WAITING 时再正式投料！
             if (depot == null || !depot.isEmpty()
                     || handler == null || handler.getSlots() != 1
-                    || !handler.getHeld().isEmpty()
-                    || !DEPLOYER_STATE_WAITING.equals(ds.state())) {
+                    || !handler.getHeld().isEmpty()) {
                 return new ProbeOutcome(ProbeStatus.BUSY,
                         Component.translatable("rsi.create.error.inputs_occupied"));
             }
@@ -369,13 +405,19 @@ public final class SequencedAssemblyMachineSupport {
             ServerLevel level,
             MechanicalPressBlockEntity press,
             @Nullable Object lockOwner,
-            boolean checkIdleAndLocks) {
+            boolean checkIdleAndLocks,
+            @Nullable ServerPlayer player,
+            @Nullable CreateMultiMachineLifecycle.InteractionPolicy permissionOverride) {
         BlockPos pos = press.getBlockPos();
         BlockPos mid = pos.below(1);
         BlockPos depotPos = pos.below(2);
         if (!CreateKineticSupport.arePositionsLoaded(level, pos, mid, depotPos)) {
             return new ProbeOutcome(ProbeStatus.UNLOADED,
                     Component.translatable("rsi.create.error.chunk_unloaded"));
+        }
+        if (player != null && !checkInteract(permissionOverride, player, level, depotPos)) {
+            return new ProbeOutcome(ProbeStatus.INVALID_STRUCTURE,
+                    Component.translatable("rsi.create.error.structure"));
         }
         DepotBlockEntity depotBe = validateDepotBelow(level, pos);
         if (depotBe == null) {
@@ -406,13 +448,19 @@ public final class SequencedAssemblyMachineSupport {
             SpoutBlockEntity spout,
             AnalyzedAssembly assembly,
             @Nullable Object lockOwner,
-            boolean checkIdleAndLocks) {
+            boolean checkIdleAndLocks,
+            @Nullable ServerPlayer player,
+            @Nullable CreateMultiMachineLifecycle.InteractionPolicy permissionOverride) {
         BlockPos pos = spout.getBlockPos();
         BlockPos mid = pos.below(1);
         BlockPos depotPos = pos.below(2);
         if (!CreateKineticSupport.arePositionsLoaded(level, pos, mid, depotPos)) {
             return new ProbeOutcome(ProbeStatus.UNLOADED,
                     Component.translatable("rsi.create.error.chunk_unloaded"));
+        }
+        if (player != null && !checkInteract(permissionOverride, player, level, depotPos)) {
+            return new ProbeOutcome(ProbeStatus.INVALID_STRUCTURE,
+                    Component.translatable("rsi.create.error.structure"));
         }
         DepotBlockEntity depotBe = validateDepotBelow(level, pos);
         if (depotBe == null) {
@@ -427,7 +475,7 @@ public final class SequencedAssemblyMachineSupport {
         SmartFluidTank tank = tankBehaviour.getPrimaryHandler();
         FluidStack present = tank.getFluid();
 
-        // Verify tank can accommodate every filling step's fluid without overwriting unrelated player fluid.
+        // 校验注液器储罐能够容纳全部注液步骤所需流体，绝不覆盖玩家预存异种流体。
         for (AnalyzedStep step : assembly.sequenceSteps()) {
             if (step.kind() != AssemblyStepKind.FILLING || step.extraFluidIngredient() == null) continue;
             if (step.requiredFluidMb() > tank.getCapacity()) {
@@ -478,8 +526,7 @@ public final class SequencedAssemblyMachineSupport {
                     Component.translatable("rsi.create.error.no_power"));
         }
 
-        // Interference guard #1 (machine-io-spec.md §10.2):
-        // SawBlockEntity.getRecipes() gates SequencedAssemblyRecipe behind filtering.test(resultItem)!
+        // 干扰守卫 #1：SawBlockEntity.getRecipes() 会用过滤槽校验过渡产物是否被允许。
         FilteringBehaviour filter = CreateKineticSupport.filteringBehaviour(saw);
         if (filter != null && filter.isActive() && !filter.getFilter().isEmpty()) {
             for (AnalyzedStep step : assembly.sequenceSteps()) {
@@ -514,7 +561,6 @@ public final class SequencedAssemblyMachineSupport {
         if (!(be instanceof DepotBlockEntity depotBe) || depotBe.isRemoved()) return null;
         if (depotBe.getBehaviour(DepotBehaviour.TYPE) == null) return null;
         if (BeltProcessingBehaviour.isBlocked(level, depotPos)) return null;
-        // Reject if an adjacent BeltFunnel sits directly above the Depot and would hijack items.
         if (AbstractFunnelBlock.isFunnel(level.getBlockState(mid))) return null;
         return depotBe;
     }
@@ -526,13 +572,12 @@ public final class SequencedAssemblyMachineSupport {
     }
 
     // -------------------------------------------------------------------------
-    // Create 6.0.8 Interference Guards (§10.2)
+    // Create 6.0.8 干扰守卫
     // -------------------------------------------------------------------------
 
     /**
-     * Interference Guard #2: In Create 6.0.8, {@code DeployerBlockEntity#getRecipe} checks
-     * {@code heldItem instanceof SandPaperItem} and matches {@code SANDPAPER_POLISHING} BEFORE
-     * firing {@code DeployerRecipeSearchEvent} (where {@code SequencedAssemblyRecipe} sits at priority 100).
+     * 干扰守卫 #2：Create 6.0.8 中 {@code DeployerBlockEntity#getRecipe} 在触发
+     * {@code DeployerRecipeSearchEvent} 之前先检查手持 {@link SandPaperItem} 是否命中打磨配方。
      */
     public static boolean isPreemptedBySandpaperPolishing(
             Level level, ItemStack currentItem, ItemStack heldItem) {
@@ -549,11 +594,8 @@ public final class SequencedAssemblyMachineSupport {
     }
 
     /**
-     * Interference Guard #3: On Step 0 (untagged base item), Create's 3-arg
-     * {@code SequencedAssemblyRecipe.getRecipe(level, stack, type, clazz)} returns the FIRST
-     * matching {@link SequencedAssemblyRecipe} in {@code RecipeManager}. If an earlier recipe
-     * shares the same base item and first machine type (and held item/fluid where applicable),
-     * it would hijack Step 0 and stamp the wrong {@code SequencedAssembly.id}.
+     * 干扰守卫 #3：Step 0（尚未携带 {@code SequencedAssembly} NBT 的基础物品）在 Create 中会命中
+     * {@code RecipeManager} 中排在前面的同名首步序列；提前检测并阻止抢占。
      */
     public static boolean hasStepZeroSequenceConflict(
             Level level,
@@ -573,7 +615,7 @@ public final class SequencedAssemblyMachineSupport {
                 != null;
     }
 
-    /** Pure helper for unit-testing Step 0 multi-sequence collision detection. */
+    /** 纯函数版本的 Step 0 多序列冲突判定，便于直接单测。 */
     @Nullable
     public static ResourceLocation findConflictingStepZeroRecipe(
             List<SequencedAssemblyRecipe> allSequences,
@@ -586,7 +628,6 @@ public final class SequencedAssemblyMachineSupport {
         for (SequencedAssemblyRecipe other : allSequences) {
             if (other == null) continue;
             if (other.getId().equals(target.getId())) {
-                // Reached target first -> Create's stream will pick target cleanly.
                 return null;
             }
             if (other.getIngredient() == null || !other.getIngredient().test(baseItem)) continue;
@@ -610,217 +651,5 @@ public final class SequencedAssemblyMachineSupport {
             }
         }
         return null;
-    }
-
-    // -------------------------------------------------------------------------
-    // Live RecipeMachineStateRules (AltarBindingRegistry)
-    // -------------------------------------------------------------------------
-
-    public static final AltarBindingRegistry.RecipeMachineStateRule CRAFTER_STATE_RULE =
-            new AltarBindingRegistry.RecipeMachineStateRule() {
-                @Override
-                public boolean requiresLiveState(Recipe<?> recipe) {
-                    return recipe instanceof MechanicalCraftingRecipe;
-                }
-
-                @Override
-                public boolean accepts(@Nullable BlockEntity be, Recipe<?> recipe) {
-                    if (!(be instanceof MechanicalCrafterBlockEntity crafter) || be.getLevel() == null) {
-                        return false;
-                    }
-                    TopologyResult result = MechanicalCrafterTopology.analyzeChain(be.getLevel(), crafter);
-                    if (!result.valid()) return false;
-                    var specs = MechanicalCrafterRecipeHandler.extractNonEmptyIngredients(recipe);
-                    return MechanicalCrafterTopology.fitRecipe(result.layout(), recipe, specs).isPresent();
-                }
-            };
-
-    public static final AltarBindingRegistry.RecipeMachineStateRule SEQUENCED_ASSEMBLY_STATE_RULE =
-            new AltarBindingRegistry.RecipeMachineStateRule() {
-                @Override
-                public boolean requiresLiveState(Recipe<?> recipe) {
-                    return recipe instanceof SequencedAssemblyRecipe;
-                }
-
-                @Override
-                public boolean accepts(@Nullable BlockEntity be, Recipe<?> recipe) {
-                    if (!(recipe instanceof SequencedAssemblyRecipe seq) || be == null || be.isRemoved()) {
-                        return false;
-                    }
-                    AssemblyStepKind kind = stepKindFromBlockEntity(be);
-                    if (kind == null) return false;
-                    AnalyzedAssembly analyzed = SequencedAssemblyRecipeSupport.analyze(seq);
-                    if (analyzed == null || !analyzed.requiredKinds().contains(kind)) return false;
-                    Level lvl = be.getLevel();
-                    if (lvl == null) return true;
-                    return switch (kind) {
-                        case DEPLOYING -> be.getBlockState().hasProperty(DirectionalKineticBlock.FACING)
-                                && be.getBlockState().getValue(DirectionalKineticBlock.FACING) == Direction.DOWN
-                                && validateDepotBelow(lvl, be.getBlockPos()) != null;
-                        case PRESSING, FILLING -> validateDepotBelow(lvl, be.getBlockPos()) != null;
-                        case CUTTING -> be.getBlockState().hasProperty(SawBlock.FACING)
-                                && be.getBlockState().getValue(SawBlock.FACING) == Direction.UP;
-                    };
-                }
-            };
-
-    // -------------------------------------------------------------------------
-    // CraftPrerequisiteChecks (Preview & Candidate views)
-    // -------------------------------------------------------------------------
-
-    public static CraftPrerequisiteChecks.Preview inspectCrafterPreview(
-            CraftPrerequisiteChecks.Binding binding, List<PlanStep> steps) {
-        if (binding == null || binding.player() == null || binding.recipe() == null) {
-            return CraftPrerequisiteChecks.Preview.info(List.of());
-        }
-        Recipe<?> recipe = binding.recipe();
-        if (!MechanicalCrafterRecipeHandler.isSupportedByCrafter(recipe)) {
-            return CraftPrerequisiteChecks.Preview.info(List.of());
-        }
-        List<Component> warnings = new ArrayList<>();
-        boolean blocked = false;
-        MinecraftServer server = binding.player().server;
-        if (binding.dimension() != null && binding.position() != null && server != null) {
-            ServerLevel lvl = server.getLevel(ResourceKey.create(Registries.DIMENSION, binding.dimension()));
-            if (CreateKineticSupport.isPosLoaded(lvl, binding.position())) {
-                MechanicalCrafterBlockEntity be = CreateKineticSupport.loadedBlockEntity(
-                        lvl, binding.position(), MechanicalCrafterBlockEntity.class);
-                if (be != null) {
-                    TopologyResult result = MechanicalCrafterTopology.analyzeChain(lvl, be);
-                    if (!result.valid()) {
-                        warnings.add(MechanicalCrafterTopology.errorComponent(result.error()));
-                        blocked = true;
-                    } else {
-                        GridLayout layout = result.layout();
-                        var specs = MechanicalCrafterRecipeHandler.extractNonEmptyIngredients(recipe);
-                        if (MechanicalCrafterTopology.fitRecipe(layout, recipe, specs).isEmpty()) {
-                            warnings.add(Component.translatable("rsi.create.error.crafter_layout_mismatch"));
-                            blocked = true;
-                        }
-                    }
-                }
-            }
-        }
-        return CraftPrerequisiteChecks.Preview.of(warnings, blocked);
-    }
-
-    public static CraftPrerequisiteChecks.Preview inspectSequencedAssemblyPreview(
-            CraftPrerequisiteChecks.Binding binding, List<PlanStep> steps) {
-        if (binding == null || binding.player() == null
-                || !(binding.recipe() instanceof SequencedAssemblyRecipe seq)) {
-            return CraftPrerequisiteChecks.Preview.info(List.of());
-        }
-        AnalyzedAssembly analyzed = SequencedAssemblyRecipeSupport.analyze(seq);
-        if (analyzed == null) {
-            return CraftPrerequisiteChecks.Preview.of(
-                    List.of(Component.translatable("rsi.create.error.recipe")), true);
-        }
-
-        List<Component> warnings = new ArrayList<>();
-        boolean blocked = false;
-        ServerPlayer player = binding.player();
-
-        if (analyzed.hasFluidSteps()
-                && (binding.endpoint() == null || !MachineWaterSupply.supportsFluidStorage(binding.endpoint()))) {
-            warnings.add(Component.translatable("rsi.create.error.fluid_storage"));
-            blocked = true;
-        }
-
-        for (AssemblyStepKind kind : analyzed.requiredKinds()) {
-            List<MachineAddress> addresses = discoverBoundMachines(
-                    player, kind, binding.dimension(), binding.position());
-            if (addresses.isEmpty()) {
-                warnings.add(Component.translatable(
-                        "rsi.create.error.assembly_missing_machine",
-                        Component.translatable(kind.displayLangKey())));
-                blocked = true;
-                continue;
-            }
-            boolean anyUsable = false;
-            Component firstFatal = null;
-            for (MachineAddress addr : addresses) {
-                ServerLevel lvl = player.server.getLevel(ResourceKey.create(Registries.DIMENSION, addr.dim()));
-                if (lvl == null) continue;
-                ProbeOutcome outcome = probeMachine(lvl, addr.pos(), kind, analyzed, null, false);
-                if (outcome.ready() || outcome.status() == ProbeStatus.UNLOADED
-                        || outcome.status() == ProbeStatus.UNPOWERED
-                        || outcome.status() == ProbeStatus.BUSY) {
-                    anyUsable = true;
-                    break;
-                }
-                if (firstFatal == null && outcome.reason() != null) {
-                    firstFatal = outcome.reason();
-                }
-            }
-            if (!anyUsable) {
-                warnings.add(firstFatal != null ? firstFatal
-                        : Component.translatable(
-                                "rsi.create.error.assembly_missing_machine",
-                                Component.translatable(kind.displayLangKey())));
-                blocked = true;
-            }
-        }
-
-        if (!CreateProcessingOutputSemantics.isWeightedPoolDeterministic(seq.resultPool)) {
-            int pct = (int) Math.round(
-                    CreateProcessingOutputSemantics.weightedPoolProbability(seq.resultPool, 0) * 100.0D);
-            warnings.add(Component.translatable("rsi.create.warn.assembly_probabilistic", pct));
-        }
-
-        return CraftPrerequisiteChecks.Preview.of(warnings, blocked);
-    }
-
-    public static CraftPrerequisiteChecks.CandidateResult inspectSequencedAssemblyCandidates(
-            CraftPrerequisiteChecks.Binding binding) {
-        if (binding == null || binding.player() == null
-                || !(binding.recipe() instanceof SequencedAssemblyRecipe seq)) {
-            return new CraftPrerequisiteChecks.CandidateResult(List.of(), List.of());
-        }
-        AnalyzedAssembly analyzed = SequencedAssemblyRecipeSupport.analyze(seq);
-        if (analyzed == null) {
-            return new CraftPrerequisiteChecks.CandidateResult(List.of(), List.of());
-        }
-
-        ServerPlayer player = binding.player();
-        Map<MachineAddress, MachineCandidateView> views = new LinkedHashMap<>();
-        List<Component> warnings = new ArrayList<>();
-
-        for (AssemblyStepKind kind : analyzed.requiredKinds()) {
-            List<MachineAddress> addresses = discoverBoundMachines(
-                    player, kind, binding.dimension(), binding.position());
-            if (addresses.isEmpty()) {
-                warnings.add(Component.translatable(
-                        "rsi.create.error.assembly_missing_machine",
-                        Component.translatable(kind.displayLangKey())));
-                continue;
-            }
-            for (MachineAddress addr : addresses) {
-                if (views.containsKey(addr)) continue;
-                ServerLevel lvl = player.server.getLevel(ResourceKey.create(Registries.DIMENSION, addr.dim()));
-                if (lvl == null || !CreateKineticSupport.isPosLoaded(lvl, addr.pos())) {
-                    views.put(addr, new MachineCandidateView(
-                            addr.dim().toString(), addr.pos().getX(), addr.pos().getY(), addr.pos().getZ(),
-                            ItemStack.EMPTY, MachineCandidateView.State.TEMPORARY,
-                            Component.translatable("rsi.create.error.chunk_unloaded")));
-                    continue;
-                }
-                ItemStack icon = new ItemStack(lvl.getBlockState(addr.pos()).getBlock());
-                ProbeOutcome outcome = probeMachine(lvl, addr.pos(), kind, analyzed, null, true);
-                MachineCandidateView.State state = switch (outcome.status()) {
-                    case READY -> MachineCandidateView.State.READY;
-                    case UNLOADED, UNPOWERED, BUSY -> MachineCandidateView.State.TEMPORARY;
-                    case INVALID_STRUCTURE, FILTER_CONFLICT, MODE_CONFLICT -> MachineCandidateView.State.INCOMPATIBLE;
-                };
-                Component statusText = outcome.ready()
-                        ? Component.translatable("rsi.machine_candidate.ready")
-                        : (outcome.reason() != null
-                                ? outcome.reason()
-                                : Component.translatable("rsi.machine_candidate.temporary"));
-                views.put(addr, new MachineCandidateView(
-                        addr.dim().toString(), addr.pos().getX(), addr.pos().getY(), addr.pos().getZ(),
-                        icon, state, statusText));
-            }
-        }
-        return new CraftPrerequisiteChecks.CandidateResult(List.copyOf(views.values()), warnings);
     }
 }

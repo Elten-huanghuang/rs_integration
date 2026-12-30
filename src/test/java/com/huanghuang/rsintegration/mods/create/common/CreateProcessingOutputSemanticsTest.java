@@ -2,6 +2,8 @@ package com.huanghuang.rsintegration.mods.create.common;
 
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.api.recipe.OutputSemantics;
+import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
+import com.huanghuang.rsintegration.crafting.batch.OutputAccounting;
 import com.huanghuang.rsintegration.crafting.batch.OutputContract;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.model.OutputKind;
@@ -360,5 +362,83 @@ class CreateProcessingOutputSemanticsTest extends BootstrapTest {
         assertFalse(handler.supportsDeterministicProjection(mockAllRandom));
         assertEquals(ModRecipeHandler.TerminalMode.ACTUAL_OUTPUT, handler.terminalMode(mockAllRandom));
         assertTrue(handler.requiresTargetedProduction(mockAllRandom, new ItemStack(Items.FLINT)));
+    }
+
+    @Test
+    void buildIdentifiedHandoffAttributesMultiPortItemsFluidsWeightedPoolsAndSurplus() {
+        // 1. 小麦磨粉 3 端口：1x 保底面粉 + 2x 25% 面粉 + 1x 25% 种子
+        ResourceLocation wheatId = new ResourceLocation("create", "milling/wheat");
+        List<RecipeOutputSpec> wheatDeclared = CreateProcessingOutputSemantics.declareProcessingOutputs(
+                wheatId,
+                List.of(
+                        new ProcessingOutput(new ItemStack(Items.BREAD, 1), 1.0F),
+                        new ProcessingOutput(new ItemStack(Items.BREAD, 2), 0.25F),
+                        new ProcessingOutput(new ItemStack(Items.WHEAT_SEEDS, 1), 0.25F)),
+                List.of());
+        OutputContract wheatContract = CreateProcessingOutputSemantics.buildOutputContract(
+                wheatId, wheatDeclared, OutputContract.Source.SLOT);
+
+        // 全额命中（3 面粉 + 1 种子）
+        OperationOutputSource.Handoff fullRoll = CreateProcessingOutputSemantics.buildIdentifiedHandoff(
+                List.of(new ItemStack(Items.BREAD, 3), new ItemStack(Items.WHEAT_SEEDS, 1)),
+                wheatContract);
+        assertEquals(2, fullRoll.stacks().size());
+        assertEquals(3, fullRoll.ports().size());
+        assertTrue(OutputAccounting.assess(wheatContract, 1L, fullRoll.ports()).complete());
+
+        // 仅保底命中（1 面粉，且附带未声明的额外容器剩余物 3 个空桶 -> 必须保留在 stacks 中交付且结算通过）
+        OperationOutputSource.Handoff baseWithSurplus = CreateProcessingOutputSemantics.buildIdentifiedHandoff(
+                List.of(new ItemStack(Items.BREAD, 1), new ItemStack(Items.BUCKET, 3)),
+                wheatContract);
+        assertEquals(2, baseWithSurplus.stacks().size());
+        assertEquals(Items.BUCKET, baseWithSurplus.stacks().get(1).getItem());
+        assertEquals(3, baseWithSurplus.stacks().get(1).getCount());
+        assertEquals(1, baseWithSurplus.ports().size());
+        assertTrue(OutputAccounting.assess(wheatContract, 1L, baseWithSurplus.ports()).complete());
+
+        // 保底面粉缺失（仅剩种子）-> 必须诚实判定未满足保底声明
+        OperationOutputSource.Handoff missingPrimary = CreateProcessingOutputSemantics.buildIdentifiedHandoff(
+                List.of(new ItemStack(Items.WHEAT_SEEDS, 1)),
+                wheatContract);
+        assertFalse(OutputAccounting.assess(wheatContract, 1L, missingPrimary.ports()).complete());
+
+        // 2. 分液池 2 端口：250 mB 水流体凭据 + 1x 玻璃瓶
+        ResourceLocation drainId = new ResourceLocation("create", "emptying/water_bottle");
+        List<RecipeOutputSpec> drainDeclared = CreateProcessingOutputSemantics.declareProcessingOutputs(
+                drainId,
+                List.of(new ProcessingOutput(new ItemStack(Items.GLASS_BOTTLE, 1), 1.0F)),
+                List.of(new FluidStack(Fluids.WATER, 250)),
+                true);
+        OutputContract drainContract = CreateProcessingOutputSemantics.buildOutputContract(
+                drainId, drainDeclared, OutputContract.Source.SLOT, testFluidToken());
+
+        ItemStack waterToken = FluidTokenItem.token(testFluidToken(), new FluidStack(Fluids.WATER, 250));
+        OperationOutputSource.Handoff drainHandoff = CreateProcessingOutputSemantics.buildIdentifiedHandoff(
+                List.of(waterToken, new ItemStack(Items.GLASS_BOTTLE, 1)),
+                drainContract);
+        assertEquals(2, drainHandoff.stacks().size());
+        assertEquals(2, drainHandoff.ports().size());
+        assertTrue(OutputAccounting.assess(drainContract, 1L, drainHandoff.ports()).complete());
+
+        // 缺少返还玻璃瓶 -> 结算失败
+        OperationOutputSource.Handoff missingBottle = CreateProcessingOutputSemantics.buildIdentifiedHandoff(
+                List.of(waterToken), drainContract);
+        assertFalse(OutputAccounting.assess(drainContract, 1L, missingBottle.ports()).complete());
+
+        // 3. 序列装配加权池（精密构件 9 端口，滚出废料金粒）
+        ResourceLocation seqId = new ResourceLocation("create", "sequenced_assembly/precision_mechanism");
+        List<RecipeOutputSpec> seqDeclared = CreateProcessingOutputSemantics.declareWeightedPoolOutputs(
+                seqId,
+                List.of(
+                        new ProcessingOutput(new ItemStack(Items.COMPARATOR), 120.0F),
+                        new ProcessingOutput(new ItemStack(Items.GOLD_NUGGET), 30.0F)));
+        OutputContract seqContract = CreateProcessingOutputSemantics.buildOutputContract(
+                seqId, seqDeclared, OutputContract.Source.SLOT);
+
+        OperationOutputSource.Handoff scrapHandoff = CreateProcessingOutputSemantics.buildIdentifiedHandoff(
+                List.of(new ItemStack(Items.GOLD_NUGGET, 1)), seqContract);
+        assertEquals(1, scrapHandoff.stacks().size());
+        assertEquals(1, scrapHandoff.ports().size());
+        assertTrue(OutputAccounting.assess(seqContract, 1L, scrapHandoff.ports()).complete());
     }
 }

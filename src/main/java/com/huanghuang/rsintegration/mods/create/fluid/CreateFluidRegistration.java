@@ -6,6 +6,7 @@ import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.service.CraftPrerequisiteChecks;
 import com.huanghuang.rsintegration.crafting.service.CraftPrerequisiteChecks.Preview;
 import com.huanghuang.rsintegration.mods.common.MachineWaterSupply;
+import com.huanghuang.rsintegration.mods.create.common.CreateFluidIngredients;
 import com.huanghuang.rsintegration.mods.create.common.CreateKineticSupport;
 import com.huanghuang.rsintegration.mods.create.common.CreateMachineHints;
 import com.huanghuang.rsintegration.mods.create.common.CreateModIds;
@@ -179,8 +180,9 @@ public final class CreateFluidRegistration {
 
         FluidIngredient req = filling.getRequiredFluid();
         int requiredAmount = req.getRequiredAmount();
-        // If tank holds residual fluid, it must match the recipe's FluidIngredient and leave enough space.
-        return req.test(current) && (tank.getCapacity() - current.getAmount() >= requiredAmount);
+        // 若储罐已有残余流体，必须与配方 FluidIngredient 同类同 NBT 且剩余容量足够本次注液。
+        return CreateFluidIngredients.matchesTypeOnly(req, current)
+                && (tank.getCapacity() - current.getAmount() >= requiredAmount);
     }
 
     static boolean acceptsDrain(ItemDrainBlockEntity drain, EmptyingRecipe emptying) {

@@ -37,8 +37,10 @@ import net.minecraft.world.level.block.state.BlockState;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Predicate;
 
 /**
@@ -246,7 +248,8 @@ public final class CreateSawSupport {
 
         FilteringBehaviour filter = CreateKineticSupport.filteringBehaviour(saw);
         boolean filterConfigured = hasConfiguredFilter(filter);
-        Predicate<ItemStack> filterPredicate = stack -> filter == null || !filter.isActive() || filter.test(stack);
+        // 过滤槽为空时放行所有候选配方（由后续多输出检测判断是否提示配置过滤槽），对齐 CreateKineticSupport 语义。
+        Predicate<ItemStack> filterPredicate = stack -> !filterConfigured || filter.test(stack);
 
         boolean sequencedPreempts = false;
         try {
@@ -335,24 +338,56 @@ public final class CreateSawSupport {
         return report(SelectionOutcome.NO_MATCH_OR_CONFLICT, matched.size());
     }
 
-    private static List<Recipe<?>> collectWorldSawRecipes(Level level, boolean allowStonecutting) {
+    static List<Recipe<?>> collectWorldSawRecipes(Level level, boolean allowStonecutting) {
         RecipeManager manager = level.getRecipeManager();
+        if (manager == null) return List.of();
+        return collectWorldSawRecipes(
+                manager, allowStonecutting, resolveCuttingRecipeType(), resolveWoodcuttingRecipeType());
+    }
+
+    /**
+     * 按 {@link RecipeType} 走 {@link RecipeManager#getAllRecipesFor} 索引查询动力锯候选配方，
+     * 避免在大型整合包中全表遍历 {@code manager.getRecipes()}（10k~40k 配方）。
+     * 仅在 Create 注册表未绑定（无头单测环境）或类型索引抛异常时回退扫描并按配方 ID 去重。
+     */
+    static List<Recipe<?>> collectWorldSawRecipes(
+            RecipeManager manager,
+            boolean allowStonecutting,
+            @Nullable RecipeType<?> cuttingType,
+            @Nullable RecipeType<?> woodcuttingType) {
+        if (manager == null) return List.of();
         List<Recipe<?>> all = new ArrayList<>();
-        RecipeType<?> cuttingType = null;
+        boolean typedLookupComplete = cuttingType != null;
         try {
-            cuttingType = AllRecipeTypes.CUTTING.getType();
+            if (cuttingType != null) {
+                appendTypedRecipes(manager, cuttingType, all);
+            }
+            if (woodcuttingType != null) {
+                appendTypedRecipes(manager, woodcuttingType, all);
+            }
+            if (allowStonecutting) {
+                List<StonecutterRecipe> stonecutting = manager.getAllRecipesFor(RecipeType.STONECUTTING);
+                if (stonecutting != null && !stonecutting.isEmpty()) {
+                    all.addAll(stonecutting);
+                }
+            }
+            if (typedLookupComplete) {
+                return all;
+            }
         } catch (RuntimeException | LinkageError ignored) {
-            // Fall back to class check below when registry object is unbound in tests.
-        }
-        RecipeType<?> woodcuttingType = null;
-        try {
-            woodcuttingType = SawBlockEntity.woodcuttingRecipeType.get();
-        } catch (RuntimeException | LinkageError ignored) {
-            // Optional druidcraft compat; null when absent.
+            // 无头单测或非标准 RecipeManager 桩下安全回退到下方去重扫描。
         }
 
+        Set<ResourceLocation> seenIds = new HashSet<>();
+        for (Recipe<?> existing : all) {
+            if (existing != null && existing.getId() != null) {
+                seenIds.add(existing.getId());
+            }
+        }
         for (Recipe<?> recipe : manager.getRecipes()) {
             if (recipe == null) continue;
+            ResourceLocation id = recipe.getId();
+            if (id != null && !seenIds.add(id)) continue;
             RecipeType<?> type = recipe.getType();
             boolean isCutting = (cuttingType != null && type == cuttingType) || recipe instanceof CuttingRecipe;
             boolean isWoodcutting = woodcuttingType != null && type == woodcuttingType;
@@ -363,6 +398,37 @@ public final class CreateSawSupport {
             }
         }
         return all;
+    }
+
+    @Nullable
+    private static RecipeType<?> resolveCuttingRecipeType() {
+        try {
+            return AllRecipeTypes.CUTTING.getType();
+        } catch (RuntimeException | LinkageError ignored) {
+            return null;
+        }
+    }
+
+    @Nullable
+    private static RecipeType<?> resolveWoodcuttingRecipeType() {
+        try {
+            return SawBlockEntity.woodcuttingRecipeType.get();
+        } catch (RuntimeException | LinkageError ignored) {
+            return null;
+        }
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static void appendTypedRecipes(
+            RecipeManager manager, @Nullable RecipeType<?> rawType, List<Recipe<?>> out) {
+        if (rawType == null) return;
+        List<?> typed = manager.getAllRecipesFor((RecipeType) rawType);
+        if (typed == null || typed.isEmpty()) return;
+        for (Object entry : typed) {
+            if (entry instanceof Recipe<?> recipe) {
+                out.add(recipe);
+            }
+        }
     }
 
     private static boolean firstIngredientMatches(Recipe<?> recipe, ItemStack input) {
@@ -403,13 +469,28 @@ public final class CreateSawSupport {
     }
 
     /**
-     * Returns true when {@code appliedRecipe == true} and the next saw tick would drop
-     * {@code remainingTime <= 0} and eject items to funnel/belt/world.
+     * 判断输出槽 {@code 1..slots-1} 中是否实际存在物理产物。
+     * Create 6.0.8 {@code SawBlockEntity.tick()} 在喷出产物并清空 {@code inventory} 后不会重置
+     * {@code appliedRecipe}，必须显式检查输出槽非空以防空截获假成功。
+     */
+    public static boolean hasOutputStacks(@Nullable ProcessingInventory inventory) {
+        if (inventory == null) return false;
+        for (int i = 1; i < inventory.getSlots(); i++) {
+            if (!inventory.getStackInSlot(i).isEmpty()) return true;
+        }
+        return false;
+    }
+
+    /**
+     * 只要 {@code appliedRecipe == true} 且剩余滑出时间落入 2 个 tick 步进安全窗口内即提前截获
+     * （真实切割耗时已在 {@code applyRecipe()} 之前 100% 完成）。
+     * 在 256 RPM 下 {@code step = 10.667f}，{@code 2 * step = 21.333f >= 20.0f}，
+     * 可在 {@code applyRecipe()} 当 tick 立即安全截获，避免 8ms 预算顺延 1 tick 导致产物喷出丢失。
      */
     public static boolean shouldInterceptBeforeEject(
             boolean appliedRecipe, float remainingTime, float speed) {
-        if (!appliedRecipe) return false;
-        return remainingTime <= processingStep(speed) + 0.001F;
+        if (!appliedRecipe || !Float.isFinite(remainingTime) || remainingTime < 0.0F) return false;
+        return remainingTime <= processingStep(speed) * 2.0F + 0.001F;
     }
 
     /**

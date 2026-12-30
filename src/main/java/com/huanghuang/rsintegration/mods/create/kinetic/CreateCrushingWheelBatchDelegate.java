@@ -32,6 +32,8 @@ import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
 
 /**
  * Physical execution delegate for Create 6.0.8 Crushing Wheels
@@ -60,10 +62,12 @@ public final class CreateCrushingWheelBatchDelegate extends CreateAbstractBatchD
     private List<RecipeOutputSpec> declaredOutputs = List.of();
     private List<BlockPos> cachedSupportOffsets = List.of();
     private int expectedDuration = DEFAULT_DURATION;
+    private long earliestExpectedCompletionTick;
     private float lastObservedRemaining = Float.NaN;
     private boolean sawApplied;
     private boolean outputsIntercepted;
     private List<ItemStack> interceptedOutputs = List.of();
+    private Set<UUID> preExistingTaggedEntityIds = Set.of();
     @Nullable
     private Component customFailureMessage;
 
@@ -128,7 +132,14 @@ public final class CreateCrushingWheelBatchDelegate extends CreateAbstractBatchD
     protected List<BlockPos> auxiliaryLockPositions(ServerLevel level, BlockPos machinePos) {
         CreateCrushingWheelSupport.WheelPair pair = CreateCrushingWheelSupport.findPairedWheels(
                 level, machinePos);
+        // 基类默认锁定控制器主坐标，此处补充两侧配对粉碎轮坐标以完成三点锁与领地权限校验。
         return pair == null ? List.of() : pair.positions();
+    }
+
+    @Override
+    protected List<BlockPos> additionalChunkPositions(ServerLevel level, BlockPos machinePos) {
+        // 粉碎轮对可能跨越区块边界，一并纳入 CreateMultiMachineLifecycle 多区块独立保活。
+        return auxiliaryLockPositions(level, machinePos);
     }
 
     @Override
@@ -180,12 +191,10 @@ public final class CreateCrushingWheelBatchDelegate extends CreateAbstractBatchD
         this.expectedDuration = effectiveDuration(acr);
 
         // Pre-check MillingRecipe shadowing when every sample item of the ingredient is overridden by CRUSHING.
-        if (acr instanceof MillingRecipe && !required.isEmpty()) {
-            ItemStack[] samples = required.get(0).ingredient().getItems();
-            if (samples.length > 0 && allSamplesShadowed(level, samples, acr.getId())) {
-                return PreparationResult.fatal("milling fallback shadowed by crushing recipe",
-                        Component.translatable("rsi.create.error.crushing_recipe_conflict"));
-            }
+        if (acr instanceof MillingRecipe mr
+                && CreateCrushingWheelSupport.isMillingShadowedByCrushing(level, mr)) {
+            return PreparationResult.fatal("milling fallback shadowed by crushing recipe",
+                    Component.translatable("rsi.create.error.crushing_recipe_conflict"));
         }
         return PreparationResult.ready();
     }
@@ -212,6 +221,10 @@ public final class CreateCrushingWheelBatchDelegate extends CreateAbstractBatchD
             return false;
         }
 
+        // 投料前快照出口处已有的本控制器标签实体，防止误收旧手动粉碎残留物。
+        preExistingTaggedEntityIds = CreateCrushingWheelSupport.snapshotBypassTaggedEntityIds(
+                level, pos, resolveOutputFacing(level, pos));
+
         // Single-item insertion avoids Create's native stacked container-remainder quirk (only 1 remainder).
         ItemStack leftover = controller.inventory.insertItem(0, input.copy(), false);
         if (!leftover.isEmpty()) {
@@ -228,6 +241,9 @@ public final class CreateCrushingWheelBatchDelegate extends CreateAbstractBatchD
         sawApplied = false;
         outputsIntercepted = false;
         interceptedOutputs = List.of();
+        // 原生粉碎轮单 tick 最大步进封顶 20f，计算最早可能的真实完成 tick（供纯概率 0 产出跨 tick 兜底判定）。
+        long minTicks = Math.max(1L, (long) Math.ceil(expectedDuration / 20.0D));
+        earliestExpectedCompletionTick = level.getGameTime() + minTicks;
         lastObservedRemaining = controller.inventory.remainingTime;
         return true;
     }
@@ -250,16 +266,29 @@ public final class CreateCrushingWheelBatchDelegate extends CreateAbstractBatchD
             return false;
         }
 
-        // Extreme edge case: speed jumped mid-tick and controller ejected between observations.
-        if (sawApplied && controller.inventory.isEmpty()) {
-            BlockState state = current.getBlockState(pos);
-            Direction facing = state.hasProperty(CrushingWheelControllerBlock.FACING)
-                    ? state.getValue(CrushingWheelControllerBlock.FACING)
-                    : Direction.DOWN;
-            interceptedOutputs = CreateCrushingWheelSupport.collectBypassTaggedEntities(current, pos, facing);
-            consumed = true;
-            outputsIntercepted = true;
-            return true;
+        // 高转速（如 256 RPM 单 tick 步进 20f，单件 count==1 时 log2(1)==0 同样封顶 20f/tick）或轮询跨 tick 场景：
+        // 控制器可能在两次 observe 之间连续完成 applyRecipe() 并以 BypassCrushingWheel 实体吐出且清空 inventory
+        // （appliedRecipe 重置为 false）。无论是否观测到 sawApplied，只要检测到本控制器新吐出的专属标签实体即判完成。
+        if (controller.inventory.isEmpty()) {
+            Direction facing = resolveOutputFacing(current, pos);
+            List<ItemStack> ejected = CreateCrushingWheelSupport.collectBypassTaggedEntities(
+                    current, pos, facing, preExistingTaggedEntityIds);
+            if (!ejected.isEmpty()) {
+                interceptedOutputs = ejected;
+                sawApplied = true;
+                consumed = true;
+                outputsIntercepted = true;
+                return true;
+            }
+            // 若此前已观测到 appliedRecipe == true（如纯概率配方本次掷骰 0 产出），或纯概率配方已过最短加工时长且槽空，判完成。
+            if (sawApplied || (outputContract().permitsEmptyResult()
+                    && current.getGameTime() >= earliestExpectedCompletionTick)) {
+                interceptedOutputs = List.of();
+                sawApplied = true;
+                consumed = true;
+                outputsIntercepted = true;
+                return true;
+            }
         }
         return false;
     }
@@ -327,21 +356,49 @@ public final class CreateCrushingWheelBatchDelegate extends CreateAbstractBatchD
 
     @Override
     protected void clearMachineState(BlockEntity be, @Nullable ServerPlayer player) {
+        // 已截获到内存缓冲或机器已完成应用但尚未交付的产物，经 CreatePhysicalRecovery 安全归还，
+        // 即使 player == null 或离线也绝不吞物，且不误报为未消耗原料退款。
         if (outputsIntercepted && !interceptedOutputs.isEmpty()) {
-            consumed = true;
-            for (ItemStack output : interceptedOutputs) {
-                if (!output.isEmpty()) returnPhysicalItem(player, output);
-            }
-            interceptedOutputs = List.of();
+            salvageInterceptedOutputs(player);
         } else if (structureValid() && controller != null && controller.inventory != null
                 && controller.inventory.appliedRecipe) {
             consumed = true;
-            for (ItemStack output : CreateCrushingWheelSupport.interceptOutputSlots(controller.inventory)) {
-                if (!output.isEmpty()) returnPhysicalItem(player, output);
-            }
+            List<ItemStack> intercepted = CreateCrushingWheelSupport.interceptOutputSlots(controller.inventory);
             controller.sendData();
+            returnPhysicalItemsSafely(player, intercepted, pos);
+        } else if (structureValid() && controller != null && controller.inventory != null
+                && controller.inventory.isEmpty() && !outputsIntercepted) {
+            // 若取消恰好落在高速吐出后的同一轮询间隔，顺带抢救本控制器新吐出的专属标签实体。
+            List<ItemStack> ejected = CreateCrushingWheelSupport.collectBypassTaggedEntities(
+                    level, pos, resolveOutputFacing(level, pos), preExistingTaggedEntityIds);
+            if (!ejected.isEmpty()) {
+                consumed = true;
+                outputsIntercepted = true;
+                returnPhysicalItemsSafely(player, ejected, pos);
+            }
         }
         super.clearMachineState(be, player);
+    }
+
+    @Override
+    protected void clearMissingMachineState(@Nullable ServerPlayer player) {
+        salvageInterceptedOutputs(player);
+        super.clearMissingMachineState(player);
+    }
+
+    @Override
+    protected void clearUnavailableMachineState(@Nullable ServerPlayer player) {
+        salvageInterceptedOutputs(player);
+        super.clearUnavailableMachineState(player);
+    }
+
+    private void salvageInterceptedOutputs(@Nullable ServerPlayer player) {
+        if (outputsIntercepted && !interceptedOutputs.isEmpty()) {
+            consumed = true;
+            List<ItemStack> toReturn = interceptedOutputs;
+            interceptedOutputs = List.of();
+            returnPhysicalItemsSafely(player, toReturn, pos);
+        }
     }
 
     @Nullable
@@ -357,31 +414,25 @@ public final class CreateCrushingWheelBatchDelegate extends CreateAbstractBatchD
         declaredOutputs = List.of();
         cachedSupportOffsets = List.of();
         expectedDuration = DEFAULT_DURATION;
+        earliestExpectedCompletionTick = 0L;
         lastObservedRemaining = Float.NaN;
         sawApplied = false;
         outputsIntercepted = false;
         interceptedOutputs = List.of();
+        preExistingTaggedEntityIds = Set.of();
         customFailureMessage = null;
+    }
+
+    private static Direction resolveOutputFacing(ServerLevel current, BlockPos ctrlPos) {
+        BlockState state = current.getBlockState(ctrlPos);
+        return state != null && state.hasProperty(CrushingWheelControllerBlock.FACING)
+                ? state.getValue(CrushingWheelControllerBlock.FACING)
+                : Direction.DOWN;
     }
 
     static int effectiveDuration(@Nullable AbstractCrushingRecipe recipe) {
         if (recipe == null) return DEFAULT_DURATION;
         int duration = recipe.getProcessingDuration();
         return duration > 0 ? duration : DEFAULT_DURATION;
-    }
-
-    private static boolean allSamplesShadowed(
-            ServerLevel level, ItemStack[] samples, ResourceLocation targetId) {
-        boolean checkedAny = false;
-        for (ItemStack sample : samples) {
-            if (sample == null || sample.isEmpty()) continue;
-            checkedAny = true;
-            Optional<ProcessingRecipe<RecipeWrapper>> match =
-                    CreateCrushingWheelSupport.resolveNativeRecipe(level, sample);
-            if (match.isEmpty() || targetId.equals(match.get().getId())) {
-                return false;
-            }
-        }
-        return checkedAny;
     }
 }

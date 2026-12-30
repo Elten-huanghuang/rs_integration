@@ -186,6 +186,19 @@ public final class CreateMillstoneBatchDelegate extends CreateAbstractBatchDeleg
     }
 
     @Override
+    protected boolean detectExternalInputLoss(ServerLevel current, BlockEntity be) {
+        if (!started || consumed || millstone == null
+                || millstone.inputInv == null || millstone.outputInv == null) {
+            return false;
+        }
+        // 原生石磨仅在 timer 归零的 process() 中消耗原料并写入输出槽；
+        // 若 timer > 0 但输入槽被外部抽空且尚无任何产物，说明原料被外部移走。
+        return millstone.timer > 0
+                && millstone.inputInv.getStackInSlot(0).isEmpty()
+                && isOutputInventoryEmpty(millstone.outputInv);
+    }
+
+    @Override
     protected boolean hasProcessingProgress() {
         if (millstone == null) return false;
         int currentTimer = millstone.timer;
@@ -224,13 +237,11 @@ public final class CreateMillstoneBatchDelegate extends CreateAbstractBatchDeleg
 
     @Override
     protected void clearMachineState(BlockEntity be, @Nullable ServerPlayer player) {
-        // If milling already completed right as cancellation arrived, clear finished outputs back
-        // to storage via returnPhysicalItem (never misreporting outputs as refunded inputs).
+        // 若取消到达时石磨已加工完成，通过 CreatePhysicalRecovery 安全归还全部成品，
+        // 即使 player == null 或离线也绝不吞物，且不误报为未消耗原料退款。
         if (structureValid() && (consumed || isMachineCraftFinished(level, be))) {
             consumed = true;
-            for (ItemStack output : collectPhysicalOutputs(player)) {
-                if (!output.isEmpty()) returnPhysicalItem(player, output);
-            }
+            returnPhysicalItemsSafely(player, collectPhysicalOutputs(player), pos);
         }
         super.clearMachineState(be, player);
     }

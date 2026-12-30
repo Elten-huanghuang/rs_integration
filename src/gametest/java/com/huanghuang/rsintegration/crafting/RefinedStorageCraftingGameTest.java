@@ -46,7 +46,7 @@ import java.util.UUID;
 @GameTestHolder(RSIntegrationMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class RefinedStorageCraftingGameTest {
-    @GameTest(template = "infinite_water", timeoutTicks = 240)
+    @GameTest(template = "infinite_water", batch = "sync_material", timeoutTicks = 240)
     public static void workbenchPrefixCompletesBeforeIndependentLedgerReservesFromDisk(GameTestHelper test) {
         var controllerPos = new BlockPos(1, 1, 1);
         var drivePos = new BlockPos(2, 1, 1);

@@ -124,7 +124,8 @@ public final class AltarBindingRegistry {
             "ironfurnaces_blast_furnace", "vanilla_blast_furnace",
             "ironfurnaces_smoker", "vanilla_smoker",
             ModIds.ID_CANDLELIGHT_COOKING_POT, ModIds.ID_FC_COOKING_POT,
-            ModIds.ID_BAKERY_COOKING_POT, ModIds.ID_FC_COOKING_POT);
+            ModIds.ID_BAKERY_COOKING_POT, ModIds.ID_FC_COOKING_POT,
+            "create_crushing_wheel", "create_millstone");
     private static final Set<String> YHK_COOKING_POT_IDS = Set.of(
             "youkaishomecoming_cooking_small",
             "youkaishomecoming_cooking_short",

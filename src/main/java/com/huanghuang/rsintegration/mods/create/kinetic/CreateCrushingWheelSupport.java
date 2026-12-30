@@ -43,8 +43,12 @@ import net.minecraftforge.items.wrapper.RecipeWrapper;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
 
 /**
  * Shared structure, binding, selection-priority, and progress helpers for Create 6.0.8
@@ -362,6 +366,32 @@ public final class CreateCrushingWheelSupport {
         return new SelectionCheck(SelectionStatus.SHADOWED_BY_OTHER_RECIPE, actualId);
     }
 
+    /**
+     * 判断一条 {@link MillingRecipe} 的全部示例输入在粉碎轮原生 {@code CRUSHING -> MILLING}
+     * 优先级下是否均被另一条配方（典型如同名 {@code CrushingRecipe}）遮蔽。
+     * 未被遮蔽的磨粉配方（如 {@code create:milling/cobblestone}、{@code create:milling/wheat}）
+     * 返回 {@code false}，允许在 AUTO 模式下自动回退路由至已绑定的粉碎轮。
+     */
+    public static boolean isMillingShadowedByCrushing(
+            @Nullable Level level, @Nullable MillingRecipe recipe) {
+        if (level == null || recipe == null || recipe.getIngredients().isEmpty()) {
+            return false;
+        }
+        ItemStack[] samples = recipe.getIngredients().get(0).getItems();
+        if (samples.length == 0) return false;
+        ResourceLocation targetId = recipe.getId();
+        boolean checkedAny = false;
+        for (ItemStack sample : samples) {
+            if (sample == null || sample.isEmpty()) continue;
+            checkedAny = true;
+            Optional<ProcessingRecipe<RecipeWrapper>> match = resolveNativeRecipe(level, sample);
+            if (match.isEmpty() || targetId.equals(match.get().getId())) {
+                return false;
+            }
+        }
+        return checkedAny;
+    }
+
     // -------------------------------------------------------------------------
     // ProcessingInventory interception, progress & tagged entity fallback
     // -------------------------------------------------------------------------
@@ -414,18 +444,57 @@ public final class CreateCrushingWheelSupport {
     }
 
     /**
-     * Strict fallback collector for the extreme edge case where outputs already ejected on a sudden
-     * speed jump: ONLY collects alive {@link ItemEntity} instances tagged with
-     * {@code BypassCrushingWheel == ctrlPos}. Never sweeps untagged bystander items.
+     * 构造带 {@code BypassCrushingWheel == ctrlPos} 标签实体的搜索包围盒：
+     * 沿出口方向延伸 4 格并外扩 1.5 格，确保 256 RPM 极速吐出或跨 tick 轮询下落期间仍能精准收回，
+     * 同时配合严格 NBT 坐标匹配与预存 UUID 排除表，绝不误收任何无关掉落物。
+     */
+    static AABB bypassEntitySearchBox(BlockPos ctrlPos, Direction outputFacing) {
+        BlockPos farExit = ctrlPos.relative(outputFacing, 4);
+        return new AABB(ctrlPos).minmax(new AABB(farExit)).inflate(1.5D);
+    }
+
+    /**
+     * 投料前快照控制器附近已存在的 {@code BypassCrushingWheel == ctrlPos} 实体 UUID，
+     * 避免将此前手动粉碎残留的旧掉落物误归属到本次操作。
+     */
+    public static Set<UUID> snapshotBypassTaggedEntityIds(
+            ServerLevel level, BlockPos ctrlPos, Direction outputFacing) {
+        if (!CreateKineticSupport.isPosLoaded(level, ctrlPos)) return Set.of();
+        AABB box = bypassEntitySearchBox(ctrlPos, outputFacing);
+        List<ItemEntity> entities = level.getEntitiesOfClass(ItemEntity.class, box,
+                entity -> entity != null && entity.isAlive() && isTaggedForController(entity, ctrlPos));
+        if (entities == null || entities.isEmpty()) return Set.of();
+        Set<UUID> ids = new HashSet<>(entities.size());
+        for (ItemEntity entity : entities) {
+            UUID id = entity.getUUID();
+            if (id != null) ids.add(id);
+        }
+        return ids.isEmpty() ? Set.of() : Collections.unmodifiableSet(ids);
+    }
+
+    /**
+     * 严格按 {@code BypassCrushingWheel == ctrlPos} 标签回收控制器吐出的产物实体，绝不扫取任何无标签或其他控制器的掉落物。
      */
     public static List<ItemStack> collectBypassTaggedEntities(
             ServerLevel level, BlockPos ctrlPos, Direction outputFacing) {
+        return collectBypassTaggedEntities(level, ctrlPos, outputFacing, Set.of());
+    }
+
+    /**
+     * 严格按 {@code BypassCrushingWheel == ctrlPos} 标签回收本轮新吐出的产物实体（排除投料前已存在的实体 UUID）。
+     */
+    public static List<ItemStack> collectBypassTaggedEntities(
+            ServerLevel level, BlockPos ctrlPos, Direction outputFacing,
+            @Nullable Set<UUID> excludedEntityIds) {
         if (!CreateKineticSupport.isPosLoaded(level, ctrlPos)) return List.of();
-        BlockPos exitPos = ctrlPos.relative(outputFacing);
-        AABB box = new AABB(ctrlPos).minmax(new AABB(exitPos)).inflate(1.5D);
+        AABB box = bypassEntitySearchBox(ctrlPos, outputFacing);
+        Set<UUID> excluded = excludedEntityIds == null ? Set.of() : excludedEntityIds;
         List<ItemEntity> entities = level.getEntitiesOfClass(ItemEntity.class, box,
-                entity -> entity != null && entity.isAlive() && isTaggedForController(entity, ctrlPos));
-        if (entities.isEmpty()) return List.of();
+                entity -> entity != null
+                        && entity.isAlive()
+                        && isTaggedForController(entity, ctrlPos)
+                        && !excluded.contains(entity.getUUID()));
+        if (entities == null || entities.isEmpty()) return List.of();
         List<ItemStack> collected = new ArrayList<>(entities.size());
         for (ItemEntity entity : entities) {
             ItemStack stack = entity.getItem();
