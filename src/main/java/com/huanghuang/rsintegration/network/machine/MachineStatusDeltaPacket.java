@@ -1,21 +1,19 @@
 package com.huanghuang.rsintegration.network.machine;
 
 import com.huanghuang.rsintegration.machine.MachineStatus;
-import com.huanghuang.rsintegration.machine.client.data.MachineStatusCache;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraftforge.network.NetworkEvent;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.Supplier;
 
 /**
  * Server → Client: pushes changed machine statuses for Quick-type bound machines.
  * Sent at tick-end (every 40 ticks), only includes machines whose status has changed.
  */
 public final class MachineStatusDeltaPacket {
+    static final int MAX_ENTRIES = 4096;
 
     private final List<Entry> entries;
     private final long sequence;
@@ -25,7 +23,8 @@ public final class MachineStatusDeltaPacket {
     }
 
     public MachineStatusDeltaPacket(List<Entry> entries, long sequence) {
-        this.entries = entries;
+        validateCount(entries.size());
+        this.entries = List.copyOf(entries);
         this.sequence = sequence;
     }
 
@@ -46,7 +45,8 @@ public final class MachineStatusDeltaPacket {
     }
 
     public static MachineStatusDeltaPacket decode(FriendlyByteBuf buf) {
-        int count = Math.max(0, Math.min(buf.readVarInt(), 4096));
+        int count = buf.readVarInt();
+        validateCount(count);
         List<Entry> list = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
             ResourceLocation dim = buf.readResourceLocation();
@@ -57,18 +57,10 @@ public final class MachineStatusDeltaPacket {
         return new MachineStatusDeltaPacket(list, buf.readableBytes() > 0 ? buf.readVarLong() : 0L);
     }
 
-    // ── Handle (client side) ─────────────────────────────────────
-
-    public static void handle(MachineStatusDeltaPacket packet, Supplier<NetworkEvent.Context> ctx) {
-        ctx.get().enqueueWork(() -> {
-            MachineStatusCache cache = MachineStatusCache.getInstance();
-            if (!cache.acceptSequence(packet.sequence)) return;
-            for (Entry e : packet.entries) {
-                if (e.removed) cache.remove(e.dim, e.pos);
-                else cache.put(e.dim, e.pos, e.status);
-            }
-        });
-        ctx.get().setPacketHandled(true);
+    private static void validateCount(int count) {
+        if (count < 0 || count > MAX_ENTRIES) {
+            throw new IllegalArgumentException("Invalid machine status delta count: " + count);
+        }
     }
 
     // ── Entry ────────────────────────────────────────────────────

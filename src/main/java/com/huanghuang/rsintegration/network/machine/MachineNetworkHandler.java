@@ -28,8 +28,7 @@ import net.minecraftforge.network.NetworkEvent;
 import net.minecraftforge.network.PacketDistributor;
 import net.minecraftforge.network.simple.SimpleChannel;
 
-import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -44,8 +43,7 @@ import java.util.function.Supplier;
 public final class MachineNetworkHandler {
     public static final SimpleChannel CHANNEL = NetworkHandler.CHANNEL;
 
-    private static final Map<UUID, Map<MachineStatusKey, MachineStatus>>
-            lastPushedStatuses = new ConcurrentHashMap<>();
+    private static final Map<UUID, MachineStatusDeltaPublisher> statusPublishers = new ConcurrentHashMap<>();
     private static final Set<UUID> dirtyMachinePlayers =
             ConcurrentHashMap.newKeySet();
     private static int machineScanCounter;
@@ -61,7 +59,7 @@ public final class MachineNetworkHandler {
         reg(channel, NetworkPacketIds.OPEN_BOUND_MACHINE_GUI, OpenBoundMachineGuiPacket.class,
                 OpenBoundMachineGuiPacket::encode, OpenBoundMachineGuiPacket::decode, OpenBoundMachineGuiPacket::handle, NetworkDirection.PLAY_TO_SERVER);
         reg(channel, NetworkPacketIds.MACHINE_STATUS_DELTA, MachineStatusDeltaPacket.class,
-                MachineStatusDeltaPacket::encode, MachineStatusDeltaPacket::decode, MachineStatusDeltaPacket::handle, NetworkDirection.PLAY_TO_CLIENT);
+                MachineStatusDeltaPacket::encode, MachineStatusDeltaPacket::decode, PacketRegistrar::handleS2C, NetworkDirection.PLAY_TO_CLIENT);
         reg(channel, NetworkPacketIds.MACHINE_COLLECT, MachineCollectPacket.class,
                 MachineCollectPacket::encode, MachineCollectPacket::decode, MachineCollectPacket::handle, NetworkDirection.PLAY_TO_SERVER);
         reg(channel, NetworkPacketIds.MACHINE_INSERT, MachineInsertPacket.class,
@@ -128,14 +126,14 @@ public final class MachineNetworkHandler {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
         UUID playerId = player.getUUID();
         GuiOpenRateLimiter.onPlayerLogout(playerId);
-        lastPushedStatuses.remove(playerId);
+        statusPublishers.remove(playerId);
         dirtyMachinePlayers.remove(playerId);
     }
 
     @SubscribeEvent
     public static void onServerStopping(ServerStoppingEvent event) {
         dirtyMachinePlayers.clear();
-        lastPushedStatuses.clear();
+        statusPublishers.clear();
         machineScanCounter = 0;
         machineStatusSequence = 0;
     }
@@ -145,10 +143,16 @@ public final class MachineNetworkHandler {
         machineScanCounter++;
         if (machineScanCounter % 40 != 0) return;
         for (UUID playerId : List.copyOf(dirtyMachinePlayers)) {
+            if (!dirtyMachinePlayers.remove(playerId)) continue;
             ServerPlayer player =
                     findPlayer(event.getServer(), playerId);
-            if (player != null) pushMachineStatusDeltasFor(player);
-            dirtyMachinePlayers.remove(playerId);
+            if (player == null) continue;
+            try {
+                pushMachineStatusDeltasFor(player);
+            } catch (RuntimeException exception) {
+                markMachineStatusDirty(playerId);
+                RsiCore.LOGGER.warn("[RSI-Delta] Will retry machine status sync for {}", playerId, exception);
+            }
         }
     }
 
@@ -156,12 +160,7 @@ public final class MachineNetworkHandler {
             ServerPlayer player) {
         List<MachineBindingService.PlayerEndpoint> endpoints =
                 MachineBindingService.collectPlayerEndpoints(player);
-        Map<MachineStatusKey, MachineStatus> playerLast =
-                lastPushedStatuses.computeIfAbsent(
-                        player.getUUID(),
-                        ignored -> new ConcurrentHashMap<>());
-        List<MachineStatusDeltaPacket.Entry> changed = new ArrayList<>();
-        Set<MachineStatusKey> activeKeys = new HashSet<>();
+        Map<MachineStatusKey, MachineStatus> current = new LinkedHashMap<>();
 
         for (MachineBindingService.PlayerEndpoint endpoint : endpoints) {
             var entry = endpoint.entry();
@@ -182,31 +181,12 @@ public final class MachineNetworkHandler {
 
             MachineStatusKey key =
                     new MachineStatusKey(entry.dim(), entry.pos());
-            activeKeys.add(key);
-            MachineStatus current =
-                    MachineStatusReader.read(machineLevel, entry.pos());
-            MachineStatus last = playerLast.get(key);
-            if (last == null || !current.equals(last)) {
-                changed.add(new MachineStatusDeltaPacket.Entry(
-                        entry.dim(), entry.pos(), current));
-                playerLast.put(key, current);
-            }
+            current.computeIfAbsent(key, k -> MachineStatusReader.read(machineLevel, k.pos()));
         }
 
-        for (MachineStatusKey staleKey :
-                new ArrayList<>(playerLast.keySet())) {
-            if (activeKeys.contains(staleKey)) continue;
-            changed.add(MachineStatusDeltaPacket.Entry.removed(
-                    staleKey.dimension(), staleKey.pos()));
-            playerLast.remove(staleKey);
-        }
-
-        if (!changed.isEmpty()) {
-            CHANNEL.send(
-                    PacketDistributor.PLAYER.with(() -> player),
-                    new MachineStatusDeltaPacket(
-                            changed, ++machineStatusSequence));
-        }
+        statusPublishers.computeIfAbsent(player.getUUID(), ignored -> new MachineStatusDeltaPublisher())
+                .publish(current, () -> ++machineStatusSequence,
+                        packet -> CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), packet));
     }
 
     private static ServerPlayer findPlayer(

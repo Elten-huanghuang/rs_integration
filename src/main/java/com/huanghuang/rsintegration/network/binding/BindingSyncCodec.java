@@ -9,7 +9,8 @@ import java.util.List;
 /** RS 与 BD 绑定快照共享的 wire 格式和分块规则。 */
 public final class BindingSyncCodec {
     public static final int CHUNK_SIZE = 128;
-    public static final int MAX_CHUNKS = 32;
+    public static final int MAX_CHUNKS = 128;
+    static final int MAX_BINDINGS = CHUNK_SIZE * MAX_CHUNKS;
 
     private BindingSyncCodec() {}
 
@@ -20,6 +21,8 @@ public final class BindingSyncCodec {
             int totalChunks) {}
 
     public static void encode(FriendlyByteBuf buffer, Payload payload) {
+        validateHeader(payload.chunkIndex(), payload.totalChunks());
+        validateCount(payload.bindings().size());
         buffer.writeVarLong(payload.generation());
         buffer.writeVarInt(payload.chunkIndex());
         buffer.writeVarInt(payload.totalChunks());
@@ -33,16 +36,9 @@ public final class BindingSyncCodec {
         long generation = buffer.readVarLong();
         int chunkIndex = buffer.readVarInt();
         int totalChunks = buffer.readVarInt();
-        if (chunkIndex < 0 || totalChunks <= 0
-                || totalChunks > MAX_CHUNKS || chunkIndex >= totalChunks) {
-            throw new IllegalArgumentException(
-                    "Invalid binding sync chunk header");
-        }
+        validateHeader(chunkIndex, totalChunks);
         int count = buffer.readVarInt();
-        if (count < 0 || count > CHUNK_SIZE) {
-            throw new IllegalArgumentException(
-                    "Invalid binding sync chunk size: " + count);
-        }
+        validateCount(count);
         List<BindingInfo> bindings = new ArrayList<>(count);
         for (int index = 0; index < count; index++) {
             bindings.add(BindingInfo.decode(buffer));
@@ -51,8 +47,24 @@ public final class BindingSyncCodec {
                 List.copyOf(bindings), generation, chunkIndex, totalChunks);
     }
 
+    private static void validateHeader(int chunkIndex, int totalChunks) {
+        if (chunkIndex < 0 || totalChunks <= 0
+                || totalChunks > MAX_CHUNKS || chunkIndex >= totalChunks) {
+            throw new IllegalArgumentException("Invalid binding sync chunk header");
+        }
+    }
+
+    private static void validateCount(int count) {
+        if (count < 0 || count > CHUNK_SIZE) {
+            throw new IllegalArgumentException("Invalid binding sync chunk size: " + count);
+        }
+    }
+
     public static List<Payload> chunks(
             List<BindingInfo> bindings, long generation) {
+        if (bindings != null && bindings.size() > MAX_BINDINGS) {
+            throw new IllegalArgumentException("Binding snapshot too large: " + bindings.size());
+        }
         List<BindingInfo> source =
                 bindings == null ? List.of() : List.copyOf(bindings);
         int totalChunks = Math.max(

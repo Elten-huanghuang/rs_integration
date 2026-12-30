@@ -15,6 +15,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -135,6 +136,70 @@ class CraftPacketCodecTest extends BootstrapTest {
         assertEquals(1, decoded.changedNodes().size());
         assertEquals(3, decoded.changedNodes().get(0).nodeId());
         assertEquals(0, buf.readableBytes());
+    }
+
+    @Test
+    void movingProgressWindowReplacesOldRunningNodeThenResumesDeltas() {
+        UUID id = UUID.randomUUID();
+        int limit = CraftProgressSnapshot.MAX_NODE_DETAILS;
+        List<NodeProgress> nodes = new ArrayList<>();
+        for (int i = 0; i <= limit; i++) nodes.add(progressNode(i, NodeState.READY, 0));
+        nodes.set(0, progressNode(0, NodeState.RUNNING, 0));
+        var first = progressFrame(id, 1, nodes);
+        nodes.set(0, progressNode(0, NodeState.SUCCEEDED, 2));
+        nodes.set(limit, progressNode(limit, NodeState.RUNNING, 0));
+        var moved = progressFrame(id, 2, nodes);
+        nodes.set(limit, progressNode(limit, NodeState.RUNNING, 1));
+        var updated = progressFrame(id, 3, nodes);
+
+        FriendlyByteBuf buf = buffer();
+        try {
+            assertFalse(CraftProgressPublisher.shouldSendDelta(first, moved, 40));
+            for (var full : List.of(first, moved)) {
+                new CraftProgressPacket(full).encode(buf);
+                CraftProgressTracker.onProgress(CraftProgressPacket.decode(buf).snapshot());
+                assertEquals(0, buf.readableBytes());
+                assertEquals(full.sequence(), CraftProgressTracker.get(id).sequence());
+                assertEquals(full.nodes(), CraftProgressTracker.get(id).nodes());
+            }
+            assertTrue(CraftProgressPublisher.shouldSendDelta(moved, updated, 60));
+            var changed = CraftProgressPublisher.changedNodes(moved, updated);
+            assertEquals(1, changed.size());
+            new CraftProgressDeltaPacket(id, moved.sequence(), updated, changed).encode(buf);
+            CraftProgressTracker.onDelta(CraftProgressDeltaPacket.decode(buf));
+            assertEquals(0, buf.readableBytes());
+            var actual = CraftProgressTracker.get(id);
+            assertEquals(updated.sequence(), actual.sequence());
+            assertEquals(updated.nodes(), actual.nodes());
+            assertEquals(1, actual.runningNodes());
+            assertEquals(List.of(limit), actual.nodes().stream().filter(n -> n.state() == NodeState.RUNNING)
+                    .map(NodeProgress::nodeId).toList());
+        } finally {
+            buf.release();
+            CraftProgressTracker.clear();
+        }
+    }
+
+    @Test
+    void deltaCanAppendButCannotRemoveOrReorderNodeDetails() {
+        UUID id = UUID.randomUUID();
+        var a = progressNode(1, NodeState.RUNNING, 0);
+        var b = progressNode(2, NodeState.READY, 0);
+        var first = progressFrame(id, 1, List.of(a));
+        var both = progressFrame(id, 2, List.of(a, b));
+        assertTrue(CraftProgressPublisher.shouldSendDelta(first, both, 40));
+        assertFalse(CraftProgressPublisher.shouldSendDelta(both, progressFrame(id, 3, List.of(a)), 60));
+        assertFalse(CraftProgressPublisher.shouldSendDelta(both, progressFrame(id, 3, List.of(b, a)), 60));
+    }
+
+    private static NodeProgress progressNode(int id, NodeState state, int completed) {
+        return new NodeProgress(id, state, "test:recipe", "generic", ItemStack.EMPTY,
+                completed, 2, state == NodeState.RUNNING ? 1 : 0, "", CraftProgressSnapshot.Reason.NONE, "", false);
+    }
+
+    private static CraftProgressSnapshot progressFrame(UUID id, int sequence, List<NodeProgress> nodes) {
+        return new CraftProgressSnapshot(id, sequence, CraftProgressSnapshot.Result.RUNNING,
+                CraftProgressSnapshot.Reason.NONE, 0, nodes.size(), 1, "", nodes);
     }
 
     @Test

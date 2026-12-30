@@ -39,6 +39,8 @@ logs/
 # Local agent tooling state
 .agent/
 .agents/
+# Graphify 本地图谱、报告与缓存，包含从子目录运行时的输出
+graphify-out/
 # 本地开发约束文件，保留在工作区而不提交
 /AGENTS.md
 # 本机依赖版本与离线打包快捷入口

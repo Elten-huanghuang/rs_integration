@@ -58,7 +58,15 @@ public final class CraftProgressPublisher {
                                    CraftProgressSnapshot current,
                                    int tickCounter) {
         // 结束后服务端会移除任务，客户端若丢失基线，已无法再拉取最终状态。
-        return previous != null && !current.isTerminal() && tickCounter % 100 != 0;
+        if (previous == null || current.isTerminal() || tickCounter % 100 == 0) return false;
+        // 客户端只能原位更新或在末尾追加。明细窗口淘汰节点或重排时必须整表替换。
+        var before = previous.nodes();
+        var after = current.nodes();
+        if (before.size() > after.size()) return false;
+        for (int i = 0; i < before.size(); i++) {
+            if (before.get(i).nodeId() != after.get(i).nodeId()) return false;
+        }
+        return true;
     }
 
     static List<CraftProgressSnapshot.NodeProgress> changedNodes(

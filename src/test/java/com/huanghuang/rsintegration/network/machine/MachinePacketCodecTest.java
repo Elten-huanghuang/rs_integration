@@ -1,6 +1,12 @@
 package com.huanghuang.rsintegration.network.machine;
 
 import com.huanghuang.rsintegration.machine.bd.BeyondDimensionsMachineOperations;
+import com.huanghuang.rsintegration.machine.MachineState;
+import com.huanghuang.rsintegration.machine.MachineStatus;
+import com.huanghuang.rsintegration.machine.MachineStatusKey;
+import com.huanghuang.rsintegration.machine.client.data.MachineStatusCache;
+import com.huanghuang.rsintegration.network.machine.client.MachineStatusDeltaClientPacketHandler;
+import com.huanghuang.rsintegration.network.packet.ClientPacketBridge;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftStorageEndpoints;
 import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
@@ -35,14 +41,18 @@ import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Predicate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -54,6 +64,102 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 
 class MachinePacketCodecTest extends BootstrapTest {
+    @Test
+    void statusBatchesRetryOnlyUnsentChangesAndApplyInSequence() {
+        var publisher = new MachineStatusDeltaPublisher();
+        var sequence = new AtomicLong(75);
+        var dim = ResourceLocation.parse("minecraft:overworld");
+        var stale = new MachineStatusKey(dim, new BlockPos(-1, 64, 0));
+        var ready = new MachineStatus(MachineState.HAS_OUTPUT, 1, 1,
+                ItemStack.EMPTY, new ItemStack(Items.IRON_INGOT), ItemStack.EMPTY);
+        var current = new LinkedHashMap<MachineStatusKey, MachineStatus>();
+        for (int i = 0; i < 4096; i++) current.put(new MachineStatusKey(dim, new BlockPos(i, 64, 0)), ready);
+        List<MachineStatusDeltaPacket> sent = new ArrayList<>();
+        publisher.publish(Map.of(stale, ready), sequence::incrementAndGet, sent::add);
+        assertThrows(IllegalStateException.class, () -> publisher.publish(current, sequence::incrementAndGet,
+                packet -> {
+                    if (sent.size() == 2) throw new IllegalStateException("模拟最后一批发送失败");
+                    sent.add(packet);
+                }));
+        publisher.publish(current, sequence::incrementAndGet, sent::add);
+        publisher.publish(current, sequence::incrementAndGet, sent::add);
+        assertEquals(List.of(76L, 77L, 79L), sent.stream().map(MachineStatusDeltaPacket::sequence).toList());
+        assertEquals(List.of(1, 4096, 1), sent.stream().map(p -> p.entries().size()).toList());
+        assertEquals(List.of(MachineStatusDeltaPacket.Entry.removed(dim, stale.pos())), sent.get(2).entries());
+
+        MachineStatusDeltaClientPacketHandler.register();
+        var cache = MachineStatusCache.getInstance();
+        cache.clear();
+        FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            for (var packet : sent) {
+                buf.clear();
+                packet.encode(buf);
+                var decoded = MachineStatusDeltaPacket.decode(buf);
+                assertEquals(0, buf.readableBytes());
+                assertEquals(packet.sequence(), decoded.sequence());
+                assertEquals(packet.entries(), decoded.entries());
+                ClientPacketBridge.dispatch(decoded);
+            }
+            ClientPacketBridge.dispatch(sent.get(0));
+            assertEquals(MachineStatus.UNKNOWN, cache.get(dim, stale.pos()));
+            current.forEach((key, status) -> assertEquals(status, cache.get(dim, key.pos())));
+        } finally {
+            cache.clear();
+            buf.release();
+        }
+    }
+
+    @Test
+    void removalOnlyBatchPreservesAll4097Entries() {
+        var publisher = new MachineStatusDeltaPublisher();
+        var sequence = new AtomicLong();
+        var dim = ResourceLocation.parse("minecraft:overworld");
+        var current = new LinkedHashMap<MachineStatusKey, MachineStatus>();
+        for (int i = 0; i < 4097; i++) {
+            current.put(new MachineStatusKey(dim, new BlockPos(i, 64, 0)), MachineStatus.UNKNOWN);
+        }
+        publisher.publish(current, sequence::incrementAndGet, ignored -> {});
+        List<MachineStatusDeltaPacket> removed = new ArrayList<>();
+        publisher.publish(Map.of(), sequence::incrementAndGet, removed::add);
+        assertEquals(List.of(4096, 1), removed.stream().map(p -> p.entries().size()).toList());
+        assertEquals(List.of(3L, 4L), removed.stream().map(MachineStatusDeltaPacket::sequence).toList());
+        for (var packet : removed) {
+            for (var entry : packet.entries()) {
+                assertTrue(entry.removed());
+                assertEquals(MachineStatus.UNKNOWN, current.remove(new MachineStatusKey(entry.dim(), entry.pos())));
+            }
+        }
+        assertTrue(current.isEmpty());
+    }
+
+    @Test
+    void statusPacketsRejectInvalidCountsAndStillReadLegacyPayloads() {
+        var entry = MachineStatusDeltaPacket.Entry.removed(ResourceLocation.parse("minecraft:overworld"), BlockPos.ZERO);
+        assertThrows(IllegalArgumentException.class,
+                () -> new MachineStatusDeltaPacket(Collections.nCopies(4097, entry)));
+        var entries = new ArrayList<>(List.of(entry));
+        var packet = new MachineStatusDeltaPacket(entries);
+        entries.clear();
+        assertEquals(List.of(entry), packet.entries());
+        FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            for (int count : new int[]{-1, 4097}) {
+                buf.clear();
+                buf.writeVarInt(count);
+                assertThrows(IllegalArgumentException.class, () -> MachineStatusDeltaPacket.decode(buf));
+            }
+            buf.clear();
+            buf.writeVarInt(1).writeResourceLocation(entry.dim()).writeBlockPos(entry.pos()).writeBoolean(true);
+            var decoded = MachineStatusDeltaPacket.decode(buf);
+            assertEquals(0L, decoded.sequence());
+            assertEquals(List.of(entry), decoded.entries());
+            assertEquals(0, buf.readableBytes());
+        } finally {
+            buf.release();
+        }
+    }
+
     @Test
     void roundTripsChunkHeaderAndStableEndpointId() {
         UUID bookId = UUID.randomUUID();

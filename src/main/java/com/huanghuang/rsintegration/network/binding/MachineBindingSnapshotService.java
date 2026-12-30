@@ -39,6 +39,12 @@ public final class MachineBindingSnapshotService {
             endpoints = endpoints.stream().filter(endpoint -> BD_TERMINAL.equals(endpoint.itemKey())).toList();
         }
         UUID playerId = player.getUUID();
+        // 同一代快照必须完整送达，超限时保留客户端和服务端的上次成功状态。
+        if (endpoints.size() > BindingSyncCodec.MAX_BINDINGS) {
+            RsiCore.LOGGER.warn("[RSI] Skipping binding snapshot for {}: {} entries exceed limit {}",
+                    playerId, endpoints.size(), BindingSyncCodec.MAX_BINDINGS);
+            return;
+        }
         Stamp stamp = new Stamp(scope, fingerprint(endpoints));
         if (!force && stamp.equals(lastSent.get(playerId))) return;
 

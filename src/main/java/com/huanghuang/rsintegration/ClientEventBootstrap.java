@@ -29,6 +29,7 @@ import com.huanghuang.rsintegration.client.storage.DiskTooltipBackground;
 import com.huanghuang.rsintegration.client.storage.EquipmentTooltipClient;
 import com.huanghuang.rsintegration.feature.resonance.backpack.ResonanceBackpackScreen;
 import com.huanghuang.rsintegration.machine.client.MachineHubPage;
+import com.huanghuang.rsintegration.network.machine.client.MachineStatusDeltaClientPacketHandler;
 import com.huanghuang.rsintegration.mods.aetherworks.client.AetherworksClientSetup;
 import com.huanghuang.rsintegration.mods.distantworlds.client.DistantWorldsClientSetup;
 import com.huanghuang.rsintegration.mods.rs.monitor.RsMonitorNavigationClient;
@@ -156,6 +157,7 @@ public final class ClientEventBootstrap {
         com.huanghuang.rsintegration.machine.client.MachineEntryPolicy.registerFilter();
         com.huanghuang.rsintegration.network.machine.client.RSBindingSyncClientPacketHandler.register();
         com.huanghuang.rsintegration.network.machine.client.MachineFavoritesSyncClientPacketHandler.register();
+        MachineStatusDeltaClientPacketHandler.register();
         com.huanghuang.rsintegration.network.sync.client.JeiNetworkInventoryClientPacketHandler.register();
         if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)) {
             com.huanghuang.rsintegration.network.packet.ClientPacketBridge.bind(
