@@ -22,9 +22,7 @@ import static com.huanghuang.rsintegration.crafting.support.ProductionTargetDisp
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.availability.RevalidationStock;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
-import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
 import com.huanghuang.rsintegration.crafting.recipe.ops.DirectMaterialAllocator;
-import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftStorageEndpoints;
 import com.huanghuang.rsintegration.crafting.graph.ExecutionEquivalence;
@@ -37,7 +35,7 @@ import com.huanghuang.rsintegration.crafting.MaterialSourceSelection;
 import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnostic;
 import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnosticCode;
 import com.huanghuang.rsintegration.crafting.plan.MachineCandidateView;
-import com.huanghuang.rsintegration.crafting.plan.ParallelPlan;
+import com.huanghuang.rsintegration.crafting.service.PreviewWork.CompletedPurePreview;
 import com.huanghuang.rsintegration.crafting.plan.PlanGraphView;
 import com.huanghuang.rsintegration.crafting.plan.PlanOutcome;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
@@ -64,7 +62,6 @@ import com.huanghuang.rsintegration.crafting.planning.PureDemandTreeInspector;
 import com.huanghuang.rsintegration.crafting.planning.PurePlanGraphAdapter;
 import com.huanghuang.rsintegration.crafting.planning.PurePlanningCoverage;
 import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
-import com.huanghuang.rsintegration.crafting.planning.TypedPreviewAdmissionQueue;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 import com.huanghuang.rsintegration.crafting.catalog.RecipeIndex;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
@@ -89,7 +86,6 @@ import com.huanghuang.rsintegration.util.ItemStackUtils;
 import com.huanghuang.rsintegration.util.LogSampler;
 import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.util.metrics.PerformanceMonitor;
-import com.google.gson.JsonElement;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
@@ -111,7 +107,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.RejectedExecutionException;
-import java.util.function.LongPredicate;
 import java.util.function.Predicate;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -204,26 +199,7 @@ public final class CraftPlanningApplicationService {
 
     public static boolean isSnapshotActive(
             ServerPlayer player, PlanningSnapshot snapshot, long previewGeneration) {
-        return isRequestIdentityActive(player, snapshot, previewGeneration)
-                && isPatternSnapshotActive(player, snapshot);
-    }
-
-    private static boolean isRequestIdentityActive(
-            ServerPlayer player, PlanningSnapshot snapshot, long previewGeneration) {
-        return !player.hasDisconnected() && !player.isRemoved()
-                && snapshot.playerId().equals(player.getUUID())
-                && snapshot.requestGeneration() == previewGeneration
-                && CraftPlanningRuntime.planRequests().isCurrent(
-                        player.getUUID(), previewGeneration)
-                && CraftPlanningRevision.isCurrent(snapshot.recipeRevision());
-    }
-
-    private static boolean isPatternSnapshotActive(ServerPlayer player, PlanningSnapshot snapshot) {
-        var stamp = snapshot.patternStamp();
-        if (!stamp.enabled()) return !PatternRequest.enabled();
-        var endpoint = stamp.reference() == null ? null
-                : CraftStorageEndpoints.resolve(stamp.reference(), player).orElse(null);
-        return PlanningStateValidator.patternStateCurrent(player, snapshot, endpoint);
+        return PreviewWork.isSnapshotActive(player, snapshot, previewGeneration);
     }
 
     public static void sendPurePlanningFailure(
@@ -448,21 +424,22 @@ public final class CraftPlanningApplicationService {
         return pure || directTerminal || typed;
     }
 
-    private record CompletedPurePreview(CraftPlanGraph graph,
-                                         ItemStack output, List<RootDemandKey> roots,
-                                         Map<Integer, ParallelPlan> parallelPlans, @Nullable PlanGraphView view) {}
+    /** 同一次预览跨分片不变的参数。存储引用和规划快照由每个阶段传入。 */
+    private record PreviewRequest(
+            ServerPlayer player, ResourceLocation recipeId, Map<String, String> forcedRecipes,
+            @Nullable ResourceLocation dim, @Nullable BlockPos pos, int repeatCount,
+            @Nullable ItemStack baseItem, @Nullable ItemStack clickedOutput, long requestId,
+            long generation, boolean reuseValidatedSnapshot, CraftPlanResultDispatcher.Sink sink,
+            Map<String, ItemStack> materialLocks, PlanningPreferences preferences, boolean inferMode) {}
 
     private record PreparedRoot(PlanningSnapshot snapshot, @Nullable DynamicTargetRecipeProvider.Target target) {}
-
-    private record RootDemandKey(Class<?> predicateType, Object predicate, long count,
-                                InputConsumption consumption) {}
 
     private static void scheduleBindingCapture(
             ServerPlayer player, ResourceLocation recipeId, long generation,
             PreviewBindingCapture capture, PlanningSnapshot snapshot,
             BooleanSupplier sameContext, Consumer<PlanningSnapshot> completed,
             CraftPlanResultDispatcher.Sink sink) {
-        schedulePreviewWork(player, recipeId, generation, snapshot, sameContext,
+        new PreviewWork(player, recipeId, generation, snapshot, sink).schedule(sameContext,
                 budget -> {
                     long start = System.nanoTime();
                     try {
@@ -475,64 +452,14 @@ public final class CraftPlanningApplicationService {
                     var result = capture.result();
                     completed.accept(snapshot.withRecipeGraph(result.graph(), result.blockedOutputIds(),
                             snapshot.mainThreadOnly(), result.blockedMachines()));
-                }, sink);
-    }
-
-    private static void schedulePreviewWork(
-            ServerPlayer player, ResourceLocation recipeId, long generation, PlanningSnapshot snapshot,
-            BooleanSupplier sameContext, LongPredicate advance, Runnable completed,
-            CraftPlanResultDispatcher.Sink sink) {
-        schedulePreviewWork(player, recipeId, generation, snapshot, sameContext, advance, completed, sink,
-                failure -> false);
-    }
-
-    private static void schedulePreviewWork(
-            ServerPlayer player, ResourceLocation recipeId, long generation, PlanningSnapshot snapshot,
-            BooleanSupplier sameContext, LongPredicate advance, Runnable completed,
-            CraftPlanResultDispatcher.Sink sink, Predicate<Throwable> handledFailure) {
-        var queue = CraftPlanningRuntime.typedPreviewRequests();
-        class CaptureTask implements Runnable {
-            private boolean ready;
-
-            void enqueue() {
-                Runnable busy = () -> sink.error(PlanOutcome.RUNTIME_UNAVAILABLE,
-                        IntegrationDiagnostic.error(IntegrationDiagnosticCode.PLANNER_BUSY));
-                var offered = queue.offer(new TypedPreviewAdmissionQueue.Request(
-                        player.getUUID(), generation, System.nanoTime(), this, busy, failure -> {
-                    if (handledFailure.test(failure)) return;
-                    RsiCore.LOGGER.error("[RSI-plan] 预览分片失败：recipe={}", recipeId, failure);
-                    sink.error(PlanOutcome.RUNTIME_UNAVAILABLE,
-                            IntegrationDiagnostic.error(IntegrationDiagnosticCode.INTERNAL_ERROR));
-                }));
-                if (offered == TypedPreviewAdmissionQueue.OfferResult.FULL) busy.run();
-            }
-
-            @Override
-            public void run() {
-                if (!isSnapshotActive(player, snapshot, generation) || !sameContext.getAsBoolean()) {
-                    sink.error(PlanOutcome.RUNTIME_UNAVAILABLE,
-                            IntegrationDiagnostic.error(IntegrationDiagnosticCode.STALE_PLAN));
-                    return;
-                }
-                try (var ignored = snapshot.preferences().materialSources().enter()) {
-                    if (!ready) {
-                        long budget = queue.remainingTickNanos();
-                        if (budget > 0L) ready = advance.test(budget);
-                        enqueue();
-                        return;
-                    }
-                    completed.run();
-                }
-            }
-        }
-        new CaptureTask().enqueue();
+                });
     }
 
     private static void scheduleRootCapture(ServerPlayer player, Recipe<?> recipe, RequestRootCapture capture,
             PlanningSnapshot snapshot, BooleanSupplier sameContext, Map<String, ItemStack> materialLocks,
             Consumer<PlanningSnapshot> completed, CraftPlanResultDispatcher.Sink sink) {
         capture.startSliced();
-        schedulePreviewWork(player, recipe.getId(), snapshot.requestGeneration(), snapshot, sameContext,
+        new PreviewWork(player, recipe.getId(), snapshot.requestGeneration(), snapshot, sink).schedule(sameContext,
                 budget -> {
                     long started = System.nanoTime();
                     try {
@@ -544,7 +471,7 @@ public final class CraftPlanningApplicationService {
                     var result = capture.lockedResult(materialLocks);
                     completed.accept(snapshot.withRecipeGraph(result.graph(), result.blockedOutputIds(),
                             snapshot.mainThreadOnly() || result.hasUnfrozenInputs(), result.blockedMachines()));
-                }, sink, failure -> reportRootCaptureFailure(recipe, sink, failure));
+                }, failure -> reportRootCaptureFailure(recipe, sink, failure));
     }
 
     static boolean reportRootCaptureFailure(Recipe<?> recipe, CraftPlanResultDispatcher.Sink sink,
@@ -570,22 +497,6 @@ public final class CraftPlanningApplicationService {
             return false;
         }
         return true;
-    }
-
-    private static List<RootDemandKey> rootDemandKeys(List<ScaledIngredientSpec> roots) {
-        return roots.stream().filter(root -> root != null && !root.isEmpty())
-                .map(root -> {
-                    Object predicate;
-                    try {
-                        JsonElement serialized = root.ingredient().toJson();
-                        predicate = serialized.deepCopy();
-                    } catch (RuntimeException | LinkageError unsupported) {
-                        // 无法序列化的原生谓词只认同一实例，不能当作相同的材料集合。
-                        predicate = root.ingredient();
-                    }
-                    return new RootDemandKey(root.ingredient().getClass(), predicate, root.count(), root.consumption());
-                })
-                .toList();
     }
 
     public static void tryBuildPlan(ServerPlayer player, ResourceLocation recipeId,
@@ -662,33 +573,38 @@ public final class CraftPlanningApplicationService {
                              PlanningPreferences preferences, boolean inferMode) {
         PlanningPreferences selected = preferences == null ? PlanningPreferences.empty() : preferences;
         try (MaterialSourceSelection.Scope ignored = selected.materialSources().enter()) {
-            tryBuildPlanWithSources(player, recipeId, forcedRecipes, dim, pos, repeatCount, baseItem,
-                    clickedOutput, requestId, previewGeneration, precomputedPlan, precomputedSnapshot,
-                    asyncAttempted, reuseValidatedSnapshot, sink, storageReference, materialLocks,
-                    routedPlan, selected, null, null, inferMode);
+            var request = new PreviewRequest(player, recipeId, forcedRecipes, dim, pos, repeatCount,
+                    baseItem, clickedOutput, requestId, previewGeneration, reuseValidatedSnapshot,
+                    sink, materialLocks, selected, inferMode);
+            tryBuildPlanWithSources(request, storageReference, precomputedPlan, precomputedSnapshot,
+                    asyncAttempted, routedPlan, null, null);
         }
     }
 
-    private static void tryBuildPlanWithSources(ServerPlayer player, ResourceLocation recipeId,
-                             Map<String, String> forcedRecipes,
-                             @Nullable ResourceLocation dim, @Nullable BlockPos pos, int repeatCount,
-                             @Nullable ItemStack baseItem, @Nullable ItemStack clickedOutput,
-                             long requestId, long previewGeneration,
-                             @Nullable PureRecipePlanner.Result precomputedPlan,
-                             @Nullable PlanningSnapshot precomputedSnapshot, boolean asyncAttempted,
-                             boolean reuseValidatedSnapshot, CraftPlanResultDispatcher.Sink sink,
-                             @Nullable StorageReference storageReference,
-                             Map<String, ItemStack> materialLocks,
-                             @Nullable AsyncPurePlanningService.RoutedPlan routedPlan,
-                             PlanningPreferences preferences,
-                             @Nullable CompletedPurePreview completedPure, @Nullable PreparedRoot preparedRoot,
-                             boolean inferMode) {
+    private static void tryBuildPlanWithSources(
+            PreviewRequest request, @Nullable StorageReference storageReference,
+            @Nullable PureRecipePlanner.Result precomputedPlan, @Nullable PlanningSnapshot precomputedSnapshot,
+            boolean asyncAttempted, @Nullable AsyncPurePlanningService.RoutedPlan routedPlan,
+            @Nullable CompletedPurePreview completedPure, @Nullable PreparedRoot preparedRoot) {
         long planStartNanos = System.nanoTime();
-        PlanningPreferences safePreferences = preferences == null
-                ? PlanningPreferences.empty() : preferences;
+        var player = request.player();
+        var recipeId = request.recipeId();
+        var forcedRecipes = request.forcedRecipes();
+        var dim = request.dim();
+        var pos = request.pos();
+        int repeatCount = request.repeatCount();
+        var baseItem = request.baseItem();
+        var clickedOutput = request.clickedOutput();
+        long requestId = request.requestId();
+        long previewGeneration = request.generation();
+        boolean reuseValidatedSnapshot = request.reuseValidatedSnapshot();
+        var sink = request.sink();
+        var materialLocks = request.materialLocks();
+        var safePreferences = request.preferences();
+        boolean inferMode = request.inferMode();
         var suppliedSnapshot = preparedRoot == null ? precomputedSnapshot : preparedRoot.snapshot();
         // 取消、旧请求或旧配方版本的回调沿用原先静默丢弃契约，不访问缓存、网络或发送错误。
-        if (suppliedSnapshot != null && !isRequestIdentityActive(player, suppliedSnapshot, previewGeneration)) return;
+        if (suppliedSnapshot != null && !PreviewWork.isRequestIdentityActive(player, suppliedSnapshot, previewGeneration)) return;
         if (QuestSubmissionTargetIds
                 .isQuestSubmission(recipeId)) {
             // 任务目标是 JEI 虚拟条目，已有专门的计划；刷新数量时不能走普通配方解析。
@@ -969,10 +885,10 @@ public final class CraftPlanningApplicationService {
 
         if (suppliedSnapshot != null) {
             // 解析配方/网络期间仍可能发生重入失效；必须在缓存捷径前复核请求身份。
-            if (!isRequestIdentityActive(player, suppliedSnapshot, previewGeneration)) return;
+            if (!PreviewWork.isRequestIdentityActive(player, suppliedSnapshot, previewGeneration)) return;
             if (!PlanningStateValidator.callbackStateCurrent(player, suppliedSnapshot, planningEndpoint)) {
                 // 只有仍活动的同版本请求因原生样板/权限变化而失效才发送明确终态。
-                if (isRequestIdentityActive(player, suppliedSnapshot, previewGeneration)) {
+                if (PreviewWork.isRequestIdentityActive(player, suppliedSnapshot, previewGeneration)) {
                     sink.error(PlanOutcome.STALE, IntegrationDiagnostic.error(IntegrationDiagnosticCode.STALE_PLAN));
                 }
                 return;
@@ -1115,10 +1031,8 @@ public final class CraftPlanningApplicationService {
                             () -> player.serverLevel() == level && binding.equals(
                                     PlanningStateValidator.bindingFingerprint(player, planDimKey, pos)),
                             materialLocks,
-                            current -> tryBuildPlanWithSources(player, recipeId, forcedRecipes, dim, pos, repeatCount,
-                                    baseItem, clickedOutput, requestId, previewGeneration, null, null,
-                                    false, reuseValidatedSnapshot, sink, planStorageReference, materialLocks,
-                                    null, safePreferences, null, new PreparedRoot(current, dynamicTarget), inferMode),
+                            current -> tryBuildPlanWithSources(request, planStorageReference,
+                                    null, null, false, null, null, new PreparedRoot(current, dynamicTarget)),
                             sink);
                     return;
                 }
@@ -1554,8 +1468,7 @@ public final class CraftPlanningApplicationService {
                     planningSnapshot.recipeGraph());
         }
         if (usedPurePlan && precomputedPlan.feasible()) {
-            if (completedPure != null && (!ItemStack.matches(completedPure.output(), planTargetOutput)
-                    || !completedPure.roots().equals(rootDemandKeys(recursiveRecipeSpecs)))) {
+            if (completedPure != null && !completedPure.matches(planTargetOutput, recursiveRecipeSpecs)) {
                 sink.error(PlanOutcome.RUNTIME_UNAVAILABLE,
                         IntegrationDiagnostic.error(IntegrationDiagnosticCode.STALE_PLAN));
                 return;
@@ -1590,20 +1503,10 @@ public final class CraftPlanningApplicationService {
             }
             if (completedPure == null && previewGeneration > 0L
                     && planGraph.nodes().size() > IMMEDIATE_BINDING_SCAN_RECIPES) {
-                var graph = planGraph;
-                var level = player.serverLevel();
-                var currentSnapshot = planningSnapshot;
-                var work = new ParallelPlanEstimator.Request(player, aggregateAvailableItems(available)).start(graph);
-                var roots = rootDemandKeys(recursiveRecipeSpecs);
-                schedulePreviewWork(player, recipeId, previewGeneration, currentSnapshot,
-                        () -> player.serverLevel() == level && currentSnapshot.bindingFingerprint().equals(
-                                PlanningStateValidator.bindingFingerprint(player, planDimKey, pos)),
-                        work::advance,
-                        () -> tryBuildPlanWithSources(player, recipeId, forcedRecipes, dim, pos, repeatCount,
-                                baseItem, clickedOutput, requestId, previewGeneration, precomputedPlan, currentSnapshot,
-                                true, reuseValidatedSnapshot, sink, planStorageReference, materialLocks, routedPlan,
-                                safePreferences, new CompletedPurePreview(graph, planTargetOutput,
-                                        roots, work.result(), null), null, inferMode), sink);
+                var work = new PreviewWork(player, recipeId, previewGeneration, planningSnapshot, sink);
+                work.estimate(planGraph, planTargetOutput, recursiveRecipeSpecs, aggregateAvailableItems(available),
+                        planDimKey, pos, completed -> tryBuildPlanWithSources(request, planStorageReference,
+                                precomputedPlan, work.snapshot(), true, routedPlan, completed, null));
                 return;
             }
             resolutionSteps = ExecutionEquivalence.projectFlatSteps(planGraph);
@@ -2085,9 +1988,8 @@ public final class CraftPlanningApplicationService {
         Map<Integer, PlanStep> nodeTemplates = new HashMap<>();
         for (var entry : templateIndices.entrySet()) nodeTemplates.put(entry.getKey(), steps.get(entry.getValue()));
         PlanGraphView planGraphView = displayGraph != null
-                ? (reuseTypedEstimates && completedPure.view() != null ? completedPure.view()
-                        : PlanGraphProjection.from(displayGraph, reuseTypedEstimates
-                        ? completedPure.parallelPlans() : parallelEstimates.estimate(displayGraph)))
+                ? PlanGraphProjection.from(displayGraph, reuseTypedEstimates
+                        ? completedPure.parallelPlans() : parallelEstimates.estimate(displayGraph))
                         .withNodePresentations(nodeTemplates)
                 : missingGraphView;
         if (missingGraphView != null) {

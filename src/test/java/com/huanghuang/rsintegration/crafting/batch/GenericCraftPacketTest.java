@@ -70,6 +70,7 @@ import com.huanghuang.rsintegration.crafting.service.CraftMachineBindingSupport;
 import com.huanghuang.rsintegration.crafting.service.CraftMarketPlanService;
 import com.huanghuang.rsintegration.crafting.service.CraftMaxCraftableSearchService;
 import com.huanghuang.rsintegration.crafting.service.CraftPlanCacheKeys;
+import com.huanghuang.rsintegration.crafting.service.CraftPreviewLifecycle;
 import com.huanghuang.rsintegration.crafting.service.CraftPlanDecisionRules;
 import com.huanghuang.rsintegration.crafting.service.CraftPlanDecisionRules.FrozenPlanAssessment;
 import com.huanghuang.rsintegration.crafting.service.CraftPlanResultDispatcher;
@@ -109,6 +110,7 @@ import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.NonNullList;
 import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -915,6 +917,76 @@ class GenericCraftPacketTest extends BootstrapTest {
                 assertEquals(stocked ? PlanOutcome.READY : PlanOutcome.MISSING_INPUTS, response.get().outcome());
                 assertEquals(!stocked, graph.recipesById().containsKey(upstream.getId()));
             }
+        }
+    }
+
+    private enum EstimateScenario { CANCEL, BINDING_CHANGED, COMPLETE }
+
+    @ParameterizedTest
+    @EnumSource(EstimateScenario.class)
+    void largePreviewRechecksContextBeforeResumingAndReusesCachedResponse(EstimateScenario scenario)
+            throws Exception {
+        try (var ctx = new PreviewContext("large_preview")) {
+            var player = ctx.env.player();
+            var playerId = ctx.env.playerId();
+            // 依赖图超过 64 个节点，实际经过分片估算和服务端恢复队列。
+            List<ShapelessRecipe> recipes = new ArrayList<>();
+            Item input = Items.STICK;
+            for (var output : BuiltInRegistries.ITEM.stream()
+                    .filter(item -> item != Items.AIR && item != Items.STICK).limit(66).toList()) {
+                recipes.add(shapeless("estimate_" + recipes.size(), new ItemStack(output), Ingredient.of(input)));
+                input = output;
+            }
+            var recipeId = recipes.get(recipes.size() - 1).getId();
+            ctx.registerRecipes(recipes, List.of());
+            ctx.env.inventory().setItem(0, new ItemStack(Items.STICK));
+            RSIntegrationConfig.REQUIRE_RS_NETWORK_FOR_RECIPE_TREE.set(false);
+            RecipeIndex.warmUpBlocking(ctx.env.level());
+            var sink = mock(CraftPlanResultDispatcher.Sink.class);
+            var requests = CraftPlanningRuntime.planRequests();
+            long generation = requests.begin(playerId, 1L);
+            var queue = CraftPlanningRuntime.typedPreviewRequests();
+            requestPlan(player, recipeId, 1, 1, generation, false, sink, Map.of());
+            // 先完成绑定采集，后台规划回到服务端后应排入并行估算。
+            for (int i = 0; i < 100 && queue.size() > 0; i++) {
+                queue.run(1, System.nanoTime(), -1L, r -> requests.isCurrent(r.playerId(), r.generation()));
+            }
+            var planned = ctx.callbacks.poll(8, TimeUnit.SECONDS);
+            assertNotNull(planned);
+            planned.run();
+            verifyNoInteractions(sink);
+            assertEquals(1, queue.run(1, System.nanoTime(), -1L, r -> requests.isCurrent(r.playerId(), r.generation())));
+            assertEquals(1, queue.size(), "估算完成后应单独排队恢复");
+            verifyNoInteractions(sink);
+            if (scenario == EstimateScenario.CANCEL) {
+                assertTrue(CraftPreviewLifecycle.closePreview(playerId, generation, true));
+                assertEquals(0, queue.size());
+                verifyNoInteractions(sink);
+            } else if (scenario == EstimateScenario.BINDING_CHANGED) {
+                var favorites = MachineFavoritesSavedData.get(player.server);
+                when(favorites.priorityFingerprint(playerId)).thenReturn(1);
+                queue.run(1, System.nanoTime(), -1L, r -> requests.isCurrent(r.playerId(), r.generation()));
+                verify(sink).error(PlanOutcome.RUNTIME_UNAVAILABLE,
+                        IntegrationDiagnostic.error(IntegrationDiagnosticCode.STALE_PLAN));
+                verifyNoMoreInteractions(sink);
+            } else {
+                runPlanningUntil(player, ctx.callbacks, () -> !mockingDetails(sink).getInvocations().isEmpty());
+                var response = ArgumentCaptor.forClass(PlanResponse.class);
+                verify(sink).success(response.capture(), any(PlanningSnapshot.class));
+                verifyNoMoreInteractions(sink);
+                var plan = response.getValue();
+                assertEquals(PlanOutcome.READY, plan.outcome());
+                assertTrue(plan.graph().nodes().size() > 64);
+                var cached = mock(CraftPlanResultDispatcher.Sink.class);
+                requestPlan(player, recipeId, 1, 2, requests.begin(playerId, 2L), false, cached, Map.of());
+                verify(cached).success(same(plan), any(PlanningSnapshot.class));
+                verifyNoMoreInteractions(cached);
+            }
+            if (scenario != EstimateScenario.COMPLETE) {
+                assertNull(CraftPlanningRuntime.planCache().peekLatestForExecution(playerId));
+            }
+            assertEquals(0, queue.size());
+            assertTrue(ctx.callbacks.isEmpty());
         }
     }
 
