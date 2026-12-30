@@ -512,8 +512,10 @@ public final class AltarBindingRegistry {
         if (!isCraftModeUsable(entryLevel, entry.pos(), entry.blockKey())) return;
         if (hasUsableStorageBinding(player, altarDim, entry.pos())) {
             addCompatibleTypeIds(entryType, entry.blockKey(), modTypeIds, blockKeysByType);
-            if (isPmmoSalvageBinding(entry)) {
-                addTypeId(ModIds.ID_PMMO_SALVAGE, entry.blockKey(), modTypeIds, blockKeysByType);
+            for (var matcherEntry : DYNAMIC_TYPE_MATCHERS.entrySet()) {
+                if (matcherEntry.getValue().test(entry)) {
+                    addTypeId(matcherEntry.getKey(), entry.blockKey(), modTypeIds, blockKeysByType);
+                }
             }
         }
     }
@@ -687,8 +689,7 @@ public final class AltarBindingRegistry {
     }
 
     private static boolean isCompatibleOrPmmo(ModType type, ModType entryType, BindingStorage.BindingEntry entry) {
-        return isCompatibleMachineType(type, entryType)
-                || (ModIds.ID_PMMO_SALVAGE.equals(type.id()) && isPmmoSalvageBinding(entry));
+        return isCompatibleMachineType(type, entryType) || matchesDynamicType(type, entry);
     }
 
     private static void collectBindingsForType(ModType type, @Nullable String subTypeHint,
@@ -741,7 +742,9 @@ public final class AltarBindingRegistry {
 
         forEachBindingEntry(player, entry -> {
             ModType entryType = ModType.fromBlockKey(entry.blockKey());
-            if (!type.equals(entryType) && (entry.blockKey() == null || !entry.blockKey().startsWith(familyPrefix))) return;
+            if (!type.equals(entryType)
+                    && !matchesDynamicType(type, entry)
+                    && (entry.blockKey() == null || !entry.blockKey().startsWith(familyPrefix))) return;
             counts[0]++;
             if (isAutomationBlocked(blocked, entry)) { counts[1]++; return; }
             if (!isCompatibleOrPmmo(type, entryType, entry)) { counts[2]++; return; }
@@ -806,8 +809,9 @@ public final class AltarBindingRegistry {
         return false;
     }
 
-    private static boolean isPmmoSalvageBinding(BindingStorage.BindingEntry entry) {
-        var matcher = DYNAMIC_TYPE_MATCHERS.get(ModIds.ID_PMMO_SALVAGE);
+    private static boolean matchesDynamicType(@Nullable ModType type, BindingStorage.BindingEntry entry) {
+        if (type == null || entry == null) return false;
+        var matcher = DYNAMIC_TYPE_MATCHERS.get(type.id());
         return matcher != null && matcher.test(entry);
     }
 
@@ -867,7 +871,8 @@ public final class AltarBindingRegistry {
         if (type == null) return hint;
         String id = type.id();
         if (id.startsWith("vanilla_") || id.startsWith("botania_")
-                || id.startsWith(ModIds.AETHER + "_") || FLAT_SUBTYPE_IDS.contains(id)) {
+                || id.startsWith(ModIds.AETHER + "_") || id.startsWith("create_")
+                || FLAT_SUBTYPE_IDS.contains(id)) {
             return null;
         }
         return switch (id) {

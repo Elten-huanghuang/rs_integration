@@ -85,6 +85,8 @@ def skipMissingTestDependencies = providers.gradleProperty('skipMissingTestDepen
         .getOrElse('false').toBoolean()
 def runMalumNativeTests = providers.gradleProperty('runMalumNativeTests')
         .getOrElse('false').toBoolean()
+def enableCreateRuntime = providers.gradleProperty('enableCreateRuntime')
+        .getOrElse('false').toBoolean()
 def aetherworksTestDirectory = layout.buildDirectory.dir('aetherworks-test-libs').get().asFile
 copy {
     from fileTree(dir: localModJarsDir, include: ['*aetherworks-1.20.1-1.1.2.jar'])
@@ -122,7 +124,8 @@ def modCompileJars = fileTree(dir: localModJarsDir, include: ['*.jar'],
         exclude: ['emi-*.jar', '*irons_spellbooks-1.20.1-3.16.3.jar', 'apothic_staff_rarities-*.jar',
                   'fantasy_ending-1.20.1-2.7.20g-all.jar', 'improve_the_expectations-1.0.2-forge-1.20.1.jar',
                   '*FarmersDelight-1.20.1-*.jar', '*ironfurnaces-*.jar',
-                  '*profound_curse-*.jar', '*rs_integration-*.jar']).matching {
+                  '*profound_curse-*.jar', '*rs_integration-*.jar',
+                  '*create-1.20.1-*.jar']).matching {
     exclude { details ->
         def version = goetyVersionOf(details.file)
         version != null && version != goetyCompileVersion
@@ -177,6 +180,25 @@ repositories {
     maven {
         url = 'https://repo.spongepowered.org/repository/maven-public/'
         content { includeGroup 'org.spongepowered' }
+    }
+    maven {
+        name = 'CreateMod'
+        url = 'https://maven.createmod.net'
+        content {
+            includeGroup 'com.simibubi.create'
+            includeGroup 'net.createmod.ponder'
+            includeGroup 'dev.engine-room.flywheel'
+        }
+    }
+    maven {
+        name = 'CreateRegistrateMirror'
+        url = 'https://maven.ithundxr.dev/mirror'
+        content { includeGroup 'com.tterrag.registrate' }
+    }
+    maven {
+        name = 'Tterrag'
+        url = 'https://maven.tterrag.com'
+        content { includeGroup 'com.tterrag.registrate' }
     }
     mavenCentral()
 }
@@ -318,6 +340,33 @@ dependencies {
             ? "local:emi:${emi_version}+forge" : "dev.emi:emi-forge:${emi_version}"
     compileOnly fg.deobf(emiDependency)
     testImplementation fg.deobf(emiDependency)
+
+    // Create 6.0.8 (official Maven slim + companion libraries; compile/test only, never enters release jar).
+    // 6.0.8-289 matches the official 6.0.8 release commit 1a1a9a2819 and Flywheel 1.0.5.
+    def createSlim = "com.simibubi.create:create-${minecraft_version}:${create_version}:slim"
+    def createPonder = "net.createmod.ponder:Ponder-Forge-${minecraft_version}:${ponder_version}"
+    def createFlywheelApi = "dev.engine-room.flywheel:flywheel-forge-api-${minecraft_version}:${flywheel_version}"
+    def createFlywheelImpl = "dev.engine-room.flywheel:flywheel-forge-${minecraft_version}:${flywheel_version}"
+    def createRegistrate = "com.tterrag.registrate:Registrate:${registrate_version}"
+
+    compileOnly(fg.deobf(createSlim)) { transitive = false }
+    compileOnly(fg.deobf(createPonder)) { transitive = false }
+    compileOnly fg.deobf(createFlywheelApi)
+    compileOnly fg.deobf(createRegistrate)
+
+    testImplementation(fg.deobf(createSlim)) { transitive = false }
+    testImplementation(fg.deobf(createPonder)) { transitive = false }
+    testImplementation fg.deobf(createFlywheelImpl)
+    testImplementation fg.deobf(createRegistrate)
+
+    if (enableCreateRuntime) {
+        runtimeOnly(fg.deobf(createSlim)) { transitive = false }
+        runtimeOnly(fg.deobf(createPonder)) { transitive = false }
+        runtimeOnly fg.deobf(createFlywheelImpl)
+        runtimeOnly fg.deobf(createRegistrate)
+    } else {
+        sourceSets.gametest.java.exclude '**/mods/create/**'
+    }
 
     // Curios
     compileOnly fg.deobf("local:curios-forge:5.14.1+1.20.1")
@@ -819,7 +868,11 @@ tasks.register('verifyReleaseJar') {
                     'tinypinyin',
                     'ahocorasick',
                     'com/github/promeg/',
-                    'dev/emi/emi/'
+                    'dev/emi/emi/',
+                    'com/simibubi/create/',
+                    'net/createmod/',
+                    'dev/engine_room/flywheel/',
+                    'com/tterrag/registrate/'
             ]
             def rsiLicenses = []
             zip.entries().each { entry ->
@@ -827,7 +880,7 @@ tasks.register('verifyReleaseJar') {
                 forbiddenFragments.each { fragment ->
                     if (lowerName.contains(fragment)) {
                         throw new GradleException(
-                                "Release jar contains removed pinyin dependency ${entry.name}: ${archive}")
+                                "Release jar contains forbidden third-party dependency ${entry.name}: ${archive}")
                     }
                 }
                 if (lowerName.startsWith('meta-inf/license_rs_integration')) {

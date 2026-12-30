@@ -33,11 +33,14 @@ import com.huanghuang.rsintegration.machine.client.BindingBackendResolver;
 import com.huanghuang.rsintegration.client.input.GuiNavStack;
 import com.huanghuang.rsintegration.client.recipe.screen.RecipeTargetPicker;
 import com.huanghuang.rsintegration.network.machine.OpenBoundMachineGuiPacket;
+import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.storage.transfer.PlayerUtils;
 import com.huanghuang.rsintegration.util.ModIds;
 import dev.emi.emi.api.recipe.EmiRecipe;
 import dev.emi.emi.api.stack.EmiIngredient;
 import dev.emi.emi.api.stack.EmiStack;
+import dev.emi.emi.runtime.EmiSidebars;
+import dev.emi.emi.screen.RecipeScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
@@ -163,7 +166,8 @@ public final class EmiCraftButtonResolver {
                 ? RecipeTargetPicker.preview(targetRecipe, recipeId,
                         "generic".equals(filter) ? null : dimension, "generic".equals(filter) ? null : machinePos,
                         () -> emiRecipe.getOutputs().stream().map(EmiStack::getItemStack).toList())
-                : createCraftAction(recipeId, dimension, machinePos, filter, baseItem, targetOutput);
+                : createCraftAction(recipeId, dimension, machinePos, filter, baseItem, targetOutput,
+                        nativeRecipe, emiRecipe);
 
         Runnable machineAction = null;
         if (binding != null && modType != null
@@ -221,6 +225,8 @@ public final class EmiCraftButtonResolver {
         if (source instanceof PmmoSalvageRecipe salvage) {
             return salvage.recipeId();
         }
+        ResourceLocation overridden = StandardRecipeIdResolver.resolveOverride(source);
+        if (overridden != null) return RecipeIdNormalizer.normalize(overridden);
         if (backing != null) return backing.getId();
 
         ResourceLocation standard = StandardRecipeIdResolver.resolve(source);
@@ -417,7 +423,8 @@ public final class EmiCraftButtonResolver {
 
     private static Runnable createCraftAction(ResourceLocation recipeId, ResourceLocation dimension,
                                                BlockPos machinePos, String filter, ItemStack base,
-                                               ItemStack targetOutput) {
+                                               ItemStack targetOutput, @Nullable Recipe<?> nativeRecipe,
+                                               EmiRecipe emiRecipe) {
         if ("generic".equals(filter)) {
             return () -> {
                 if (PlanBackgroundClient.openExisting(recipeId, null, null)) return;
@@ -437,16 +444,83 @@ public final class EmiCraftButtonResolver {
         ItemStack capturedBase = base.isEmpty() ? null : base.copy();
         ItemStack capturedOutput = targetOutput.isEmpty() ? null : targetOutput.copy();
         return () -> {
-            if (PlanBackgroundClient.openExisting(recipeId, capturedBase, capturedOutput)) return;
+            ItemStack finalTargetOutput = capturedOutput;
+            if (finalTargetOutput == null && nativeRecipe != null) {
+                finalTargetOutput = focusedStructuredOutput(nativeRecipe, emiRecipe);
+            }
+            if (PlanBackgroundClient.openExisting(recipeId, capturedBase, finalTargetOutput)) return;
             long requestId = PlanningRequestIds.next();
             GenericCraftPacket packet = ClientPlanningPreferences.apply(
                     new GenericCraftPacket(
                             recipeId, true, Map.of(), dimension, machinePos, 1, false,
-                            capturedBase, capturedOutput, requestId));
-            PlanBackgroundClient.startPreview(requestId, packet.recipeId(), capturedBase, capturedOutput);
+                            capturedBase, finalTargetOutput, requestId));
+            PlanBackgroundClient.startPreview(requestId, packet.recipeId(), capturedBase, finalTargetOutput);
             BatchCraftNetworkHandler.CHANNEL.sendToServer(
                     packet);
         };
+    }
+
+    @Nullable
+    private static ItemStack focusedStructuredOutput(Recipe<?> candidate, EmiRecipe emiRecipe) {
+        var handler = ModRecipeHandlers.claimFor(candidate).winner();
+        if (handler == null || !handler.hasStructuredOutputContract(candidate)
+                || !handler.usesFrozenTerminalPrefix(candidate)) {
+            return null;
+        }
+        try {
+            if (!(Minecraft.getInstance().screen instanceof RecipeScreen screen)) {
+                return null;
+            }
+            ItemStack fromResolve = matchingSingleOutput(RecipeScreen.resolve, emiRecipe, candidate, handler);
+            if (!fromResolve.isEmpty()) return fromResolve;
+            if (EmiSidebars.lookupHistory != null && !EmiSidebars.lookupHistory.isEmpty()) {
+                EmiIngredient recent = EmiSidebars.lookupHistory.get(0);
+                ItemStack fromHistory = matchingSingleOutput(recent, emiRecipe, candidate, handler);
+                if (!fromHistory.isEmpty() && allDisplayedRecipesOutput(screen, recent)) {
+                    return fromHistory;
+                }
+            }
+        } catch (LinkageError | RuntimeException exception) {
+            RsiCore.LOGGER.debug("[RSI-EMI] Failed to read focused structured output for {}", candidate.getId(), exception);
+        }
+        return null;
+    }
+
+    private static ItemStack matchingSingleOutput(
+            @Nullable EmiIngredient focused, EmiRecipe emiRecipe,
+            Recipe<?> candidate, com.huanghuang.rsintegration.recipe.ModRecipeHandler handler) {
+        if (focused == null || focused.isEmpty()) return ItemStack.EMPTY;
+        List<EmiStack> stacks = focused.getEmiStacks();
+        if (stacks.size() != 1) return ItemStack.EMPTY;
+        EmiStack focusedStack = stacks.get(0);
+        ItemStack item = focusedStack.getItemStack();
+        if (item.isEmpty()) return ItemStack.EMPTY;
+        boolean inOutputs = emiRecipe.getOutputs().stream()
+                .anyMatch(output -> output != null && output.isEqual(focusedStack));
+        if (!inOutputs) return ItemStack.EMPTY;
+        ItemStack single = item.copyWithCount(1);
+        return handler.requiresTargetedProduction(candidate, single) ? single : ItemStack.EMPTY;
+    }
+
+    private static boolean allDisplayedRecipesOutput(RecipeScreen screen, EmiIngredient focused) {
+        Field recipesField = findFieldUp(screen.getClass(), "recipes");
+        Object raw = readField(screen, recipesField);
+        if (!(raw instanceof Map<?, ?> map) || map.isEmpty()) return false;
+        List<EmiStack> focusedStacks = focused.getEmiStacks();
+        if (focusedStacks.size() != 1) return false;
+        EmiStack target = focusedStacks.get(0);
+        boolean sawRecipe = false;
+        for (Object value : map.values()) {
+            if (!(value instanceof List<?> list)) continue;
+            for (Object entry : list) {
+                if (!(entry instanceof EmiRecipe displayed)) continue;
+                sawRecipe = true;
+                boolean produces = displayed.getOutputs().stream()
+                        .anyMatch(output -> output != null && output.isEqual(target));
+                if (!produces) return false;
+            }
+        }
+        return sawRecipe;
     }
 
     private static void openMachine(ResourceLocation dimension, BlockPos position,

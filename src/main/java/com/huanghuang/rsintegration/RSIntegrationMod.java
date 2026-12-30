@@ -85,6 +85,7 @@ import com.huanghuang.rsintegration.mods.avaritia.AvaritiaRSModule;
 import com.huanghuang.rsintegration.mods.biomancy.BiomancyRSModule;
 import com.huanghuang.rsintegration.mods.bossesdelight.BossesDelightRSModule;
 import com.huanghuang.rsintegration.mods.botania.BotaniaRSModule;
+import com.huanghuang.rsintegration.mods.create.CreateRSModule;
 import com.huanghuang.rsintegration.mods.casualnessdelight.CasualnessDelightRSModule;
 import com.huanghuang.rsintegration.mods.confluence.ConfluenceRSModule;
 import com.huanghuang.rsintegration.mods.crabbersdelight.CrabTrapRecipeResolver;
@@ -266,6 +267,7 @@ public final class RSIntegrationMod {
             mod(ModIds.SRFIX, RSIntegrationConfig.ENABLE_SRFIX, () -> SummoningRitualsRSModule.INSTANCE),
             mod(ModIds.EMBERS, RSIntegrationConfig.ENABLE_EMBERS_ALCHEMY, () -> EreAlchemyRSModule.INSTANCE),
             mod(ModIds.EMBERS, RSIntegrationConfig.ENABLE_EMBERS_MACHINES, () -> EmbersMachinesRSModule.INSTANCE),
+            mod(ModIds.CREATE, RSIntegrationConfig.ENABLE_CREATE, () -> CreateRSModule.INSTANCE),
             mod(ModIds.AETHERWORKS, RSIntegrationConfig.ENABLE_AETHERWORKS, () -> AetherworksRSModule.INSTANCE),
             mod(ModIds.AETHER, RSIntegrationConfig.ENABLE_AETHER, () -> AetherRSModule.INSTANCE),
             mod(ModIds.DEEP_AETHER, RSIntegrationConfig.ENABLE_DEEP_AETHER, () -> DeepAetherRSModule.INSTANCE),
