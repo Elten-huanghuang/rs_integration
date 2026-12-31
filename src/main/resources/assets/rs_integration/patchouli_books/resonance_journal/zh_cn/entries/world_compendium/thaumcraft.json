@@ -1,0 +1,56 @@
+{
+  "category": "rs_integration:world_magic",
+  "icon": "thaumcraft:arcane_worktable",
+  "sortnum": 23,
+  "read_by_default": true,
+  "flag": "mod:thaumcraft",
+  "name": "神秘时代",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "奥术工作台与炼金设备",
+      "text": "奥术工作台、坩埚与神秘炼金塔（上下两格皆可）均可绑定接入递归合成，自动校验玩家研究进度。$(br2)工作台使用台内法杖扣魔并回收保留物；坩埚与炼金塔可自动从附近源质容器取料，避免要素溢出。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "注魔祭坛与附属配方",
+      "text": "绑定已激活的符文矩阵即可自动摆放中心物与基座材料、启动注魔并回收产物及残留物。$(br2)安装$(item)神秘工匠$()（Thaumic Tinkerer）或$(item)神秘基础学$()（Thaumic Bases）时，其标准配方会自动兼容。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "仓储供能与跨维中继",
+      "text": "建造 $(l:resonance_artifacts/resonant_essentia_jar)共振源质罐$() 并接入 $(l:resonance_artifacts/unified_storage_disk)万界归墟盘$()，即可全网混存多种源质并直供坩埚、炼金塔与注魔祭坛。$(br2)搭配 $(l:resonance_artifacts/resonant_vis_relay)共振魔力中继器$() 可跨维传递充能节点魔力，并直充下方工作台法杖。"
+    },
+    {
+      "type": "patchouli:multiblock",
+      "name": "3D 摆放：注魔祭坛核心",
+      "multiblock": {
+        "pattern": [
+          [
+            "   ",
+            " M ",
+            "   "
+          ],
+          [
+            "   ",
+            "   ",
+            "   "
+          ],
+          [
+            "P P",
+            " 0 ",
+            "P P"
+          ]
+        ],
+        "mapping": {
+          "M": "thaumcraft:runic_matrix",
+          "0": "thaumcraft:arcane_pedestal",
+          "P": "thaumcraft:arcane_pedestal"
+        },
+        "symmetrical": true
+      },
+      "enable_visualize": false,
+      "text": "激活符文矩阵并备齐周围奥术基座后绑定矩阵，下单即自动摆料、注魔并回收产物。"
+    }
+  ]
+}

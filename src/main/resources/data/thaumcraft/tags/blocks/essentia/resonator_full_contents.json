@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "rs_integration:resonant_essentia_jar",
+      "required": false
+    }
+  ]
+}

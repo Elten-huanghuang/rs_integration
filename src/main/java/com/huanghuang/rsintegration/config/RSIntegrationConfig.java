@@ -211,6 +211,12 @@ public final class RSIntegrationConfig {
     public static ForgeConfigSpec.BooleanValue ENABLE_AETHER;
     public static ForgeConfigSpec.BooleanValue ENABLE_DEEP_AETHER;
     public static ForgeConfigSpec.BooleanValue ENABLE_ARS_NOUVEAU;
+    public static ForgeConfigSpec.BooleanValue ENABLE_THAUMCRAFT;
+    public static ForgeConfigSpec.IntValue THAUMCRAFT_ESSENTIA_JAR_CAPACITY;
+    public static ForgeConfigSpec.BooleanValue THAUMCRAFT_ESSENTIA_JAR_ACTIVE_INTAKE;
+    public static ForgeConfigSpec.IntValue THAUMCRAFT_VIS_RELAY_BUFFER_CENTIVIS;
+    public static ForgeConfigSpec.IntValue THAUMCRAFT_VIS_RELAY_WORKTABLE_CHARGE_RATE;
+    public static ForgeConfigSpec.BooleanValue ENABLE_THAUMIC_STORAGE_INTEROP;
     public static ForgeConfigSpec.BooleanValue ENABLE_CROCKPOT;
     public static ForgeConfigSpec.BooleanValue ENABLE_FARM_AND_CHARM;
     public static ForgeConfigSpec.BooleanValue ENABLE_CANDLELIGHT;
@@ -731,6 +737,30 @@ public final class RSIntegrationConfig {
                 .comment("启用新生魔艺兼容",
                         "只自动化浸润仪和附魔装置的物品配方；附魔、魔符、反应及染色等涉及 NBT 或世界交互的配方仍需手动完成。")
                 .define("enableArsNouveau", true);
+        ENABLE_THAUMCRAFT = c
+                .comment("启用神秘时代 4 兼容",
+                        "支持奥术工作台、坩埚/炼金炉与注魔祭坛的远程与递归合成，以及共振要素罐与共振 Vis 中继。")
+                .define("enableThaumcraft", true);
+        THAUMCRAFT_ESSENTIA_JAR_CAPACITY = c
+                .comment("单张归墟盘的共振源质容量上限",
+                        "绑定网络内所有已挂载归墟盘共同提供源质容量，按每盘上限累加。")
+                .defineInRange("thaumcraftEssentiaJarCapacity", 65536, 64, 100000000);
+        THAUMCRAFT_ESSENTIA_JAR_ACTIVE_INTAKE = c
+                .comment("启用共振要素罐主动抽取相邻源质",
+                        "开启后共振要素罐会周期性从相邻且吸力更低的源质传输容器主动抽取源质并存入网络。")
+                .define("thaumcraftEssentiaJarActiveIntake", true);
+        THAUMCRAFT_VIS_RELAY_BUFFER_CENTIVIS = c
+                .comment("共振 Vis 中继单要素缓冲上限（centivis）",
+                        "每个绑定 RS 网络对六大初等要素各自可暂存的充能灵气上限（100 cv = 1 Vis）。")
+                .defineInRange("thaumcraftVisRelayBufferCentivis", 500, 100, 10000);
+        THAUMCRAFT_VIS_RELAY_WORKTABLE_CHARGE_RATE = c
+                .comment("共振 Vis 中继为下方奥术工作台法杖充能速率（cv/tick）",
+                        "设为 0 可关闭直接向下方奥术工作台法杖槽补能。")
+                .defineInRange("thaumcraftVisRelayWorktableChargeRate", 10, 0, 100);
+        ENABLE_THAUMIC_STORAGE_INTEROP = c
+                .comment("启用 Thaumic Storage 源质流体协同",
+                        "在安装了 Thaumic Storage 时，允许神秘时代自动合成顺带读取并扣减 RS 网络中已存储的源质流体。")
+                .define("enableThaumicStorageInterop", true);
         ENABLE_CROCKPOT = c
                 .comment("启用烹饪锅兼容",
                         "支持烹饪锅和便携烹饪锅。")

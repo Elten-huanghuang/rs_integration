@@ -1,0 +1,59 @@
+{
+  "category": "rs_integration:resonance_artifacts",
+  "icon": "rs_integration:resonant_vis_relay",
+  "sortnum": 12,
+  "read_by_default": true,
+  "flag": "&mod:refinedstorage,mod:thaumcraft",
+  "extra_recipe_mappings": {
+    "rs_integration:resonant_vis_relay": 1
+  },
+  "name": "Resonant Vis Relay",
+  "pages": [
+    {
+      "type": "patchouli:spotlight",
+      "item": "rs_integration:resonant_vis_relay",
+      "title": "Resonant Vis Relay",
+      "text": "Bridges energized node centivis across dimensions through a shared RS network.$(br2)Buffers all six primal aspects in the active network and serves nearby vis relays and devices."
+    },
+    {
+      "type": "patchouli:crafting",
+      "recipe": "rs_integration:resonant_vis_relay",
+      "text": "Crafting recipe. Bind relays to the same RS network to bridge vis."
+    },
+    {
+      "type": "rs_integration:diagram_magic_network",
+      "header": "Diagram: Cross-Dim Vis",
+      "left_item": "thaumcraft:vis_relay",
+      "right_item": "rs_integration:resonant_vis_relay",
+      "left_tag": "Node",
+      "mid_tag": "Bridge",
+      "right_tag": "Relay",
+      "text": "Intake relays draw from an energized node network; output relays supply $(l:world_compendium/thaumcraft)TC4 devices$() anywhere."
+    },
+    {
+      "type": "patchouli:multiblock",
+      "name": "3D Setup: Worktable Charge",
+      "multiblock": {
+        "pattern": [
+          [
+            "   ",
+            " R ",
+            "   "
+          ],
+          [
+            "   ",
+            " 0 ",
+            "   "
+          ]
+        ],
+        "mapping": {
+          "R": "rs_integration:resonant_vis_relay",
+          "0": "thaumcraft:arcane_worktable"
+        },
+        "symmetrical": true
+      },
+      "enable_visualize": false,
+      "text": "Place directly above an Arcane Worktable to continuously recharge the wand inside."
+    }
+  ]
+}

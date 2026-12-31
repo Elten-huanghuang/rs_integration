@@ -232,7 +232,9 @@ public final class RSIntegrationMod {
             "ironfurnaces_blast_furnace", "ironfurnaces_furnace", "ironfurnaces_smoker",
             "lychee_item_inside_virtual", "lychee_block_interacting",
             "malum", "malum_runic_workbench", "malum_spirit_crucible", "malum_void_favor_virtual",
-            "slashblade", "smithing", "tacz", "touhou_little_maid", "until_eternity_end_crafting",
+            "slashblade", "smithing", "tacz",
+            ModIds.THAUMCRAFT_ARCANE, ModIds.THAUMCRAFT_CRUCIBLE, ModIds.THAUMCRAFT_INFUSION,
+            "touhou_little_maid", "until_eternity_end_crafting",
             "vanilla_anvil", "vanilla_blast_furnace", "vanilla_brewing_stand", "vanilla_campfire",
             "vanilla_furnace", "vanilla_smoker", "vanilla_stonecutter", "wizards_reborn",
             "irons_spellbooks_scroll_forge", "irons_spellbooks_arcane_anvil",
@@ -438,6 +440,26 @@ public final class RSIntegrationMod {
         }
     }
 
+    private static void registerOptionalModule(String modId, ForgeConfigSpec.BooleanValue configFlag, String className) {
+        if (!configFlag.get() || !loaded(modId)) return;
+        try {
+            Object raw = Class.forName(className).getField("INSTANCE").get(null);
+            if (!(raw instanceof IModIntegration module)) return;
+            if (module.modIds().stream().noneMatch(RSIntegrationMod::loaded)) return;
+            module.registerModType();
+            module.registerBindingTargets();
+            module.registerRecipeHandler();
+            module.registerNetworkPackets();
+            module.initCommon();
+            Supplier<DistExecutor.SafeRunnable> clientInit = module.clientInitSupplier();
+            if (clientInit != null) onClient(() -> clientInit.get()::run);
+        } catch (ClassNotFoundException ignored) {
+            LOGGER.debug("[RSI] Optional integration class {} not compiled into this artifact.", className);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            LOGGER.warn("[RSI] Optional integration {} failed to initialize: {}", className, e.toString());
+        }
+    }
+
     private void onCommonSetup(final FMLCommonSetupEvent event) {
         VirtualRecipeCatalogs.registerCatalogProjector(RecipeIndex::projectCatalogRecipe);
         event.enqueueWork(() -> CraftingHelper.register(new UnifiedDiskEnabledCondition.Serializer()));
@@ -494,6 +516,8 @@ public final class RSIntegrationMod {
             Supplier<DistExecutor.SafeRunnable> clientInit = module.clientInitSupplier();
             if (clientInit != null) onClient(() -> clientInit.get()::run);
         }
+        registerOptionalModule(ModIds.THAUMCRAFT, RSIntegrationConfig.ENABLE_THAUMCRAFT,
+                "com.huanghuang.rsintegration.mods.thaumcraft.ThaumcraftRSModule");
         if (enabled(RSIntegrationConfig.ENABLE_FARMINGFORBLOCKHEADS, ModIds.FARMINGFORBLOCKHEADS)) FarmingForBlockheadsRSModule.initCommon();
         if (loaded(ModIds.CONFLUENCE) || loaded(ModIds.TERRA_CURIO)) {
             BindingEventHandler.registerTarget(new BindingEventHandler.MachineBindingTarget(

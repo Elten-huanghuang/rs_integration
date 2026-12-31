@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.feature.resonance.magic.client;
 
 import com.huanghuang.rsintegration.feature.resonance.magic.ResonantMagicBlockMarker;
-import com.huanghuang.rsintegration.feature.resonance.magic.ResonantMagicStorage;
+import com.huanghuang.rsintegration.feature.resonance.magic.ResonantNetworkBindable;
 import com.huanghuang.rsintegration.network.binding.RSBindingHook;
 import net.minecraft.client.Minecraft;
 import com.huanghuang.rsintegration.client.ui.SceneHud;
@@ -28,8 +28,8 @@ public final class ResonantMagicBindingHintOverlay {
                 || !(mc.hitResult instanceof BlockHitResult hit)) return;
         var block = mc.level.getBlockState(hit.getBlockPos()).getBlock();
         if (!(block instanceof ResonantMagicBlockMarker)) return;
-        ResonantMagicStorage entity = mc.level.getBlockEntity(hit.getBlockPos())
-                instanceof ResonantMagicStorage magic ? magic : null;
+        ResonantNetworkBindable entity = mc.level.getBlockEntity(hit.getBlockPos())
+                instanceof ResonantNetworkBindable magic ? magic : null;
 
         // 绑定存储的按键提示由库存卡片绘制。
         if (entity != null && entity.isBound()) return;

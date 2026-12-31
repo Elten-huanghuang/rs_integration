@@ -317,6 +317,18 @@ dependencies {
     modCompileArtifacts.keySet().each { artifact ->
         compileOnly fg.deobf("local.compile:${artifact}:local")
     }
+    def thaumcraftCompileArtifacts = modCompileArtifacts.keySet().findAll {
+        it.startsWith('thaumcraft-') && !it.startsWith('thaumcraft-client-tweaks')
+    }
+    if (!thaumcraftCompileArtifacts.isEmpty()) {
+        thaumcraftCompileArtifacts.each { artifact ->
+            testImplementation fg.deobf("local.compile:${artifact}:local")
+        }
+    } else {
+        sourceSets.main.java.exclude '**/mods/thaumcraft/**'
+        sourceSets.test.java.exclude '**/mods/thaumcraft/**'
+        logger.lifecycle('未检测到 Thaumcraft 编译 JAR，已跳过可选的 mods/thaumcraft 联动源码与测试。')
+    }
     if (profoundCurseVersion != null) {
         compileOnly fg.deobf("local:profound_curse:${profoundCurseVersion}")
     }

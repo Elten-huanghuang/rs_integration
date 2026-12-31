@@ -15,6 +15,8 @@ public final class EquipmentTooltip {
     public enum Kind {
         MANA_POOL("resonant_mana_pool", DiskTooltipEffects.Theme.MANA, 3),
         SOURCE_TANK("resonant_source_tank", DiskTooltipEffects.Theme.SOURCE, 3),
+        ESSENTIA_JAR("resonant_essentia_jar", DiskTooltipEffects.Theme.SOURCE, 3),
+        VIS_RELAY("resonant_vis_relay", DiskTooltipEffects.Theme.RESONANCE, 3),
         PICKUP("rs_pickup_upgrade", DiskTooltipEffects.Theme.DIMENSION, 3),
         MAGNET("rs_magnet_upgrade", DiskTooltipEffects.Theme.DIMENSION, 3),
         REFILL("rs_refill_upgrade", DiskTooltipEffects.Theme.DIMENSION, 3),
@@ -46,7 +48,7 @@ public final class EquipmentTooltip {
 
         String detailKey(int line) {
             return switch (this) {
-                case MANA_POOL, SOURCE_TANK -> switch (line) {
+                case MANA_POOL, SOURCE_TANK, ESSENTIA_JAR, VIS_RELAY -> switch (line) {
                     case 1 -> SharedText.BLOCK_BIND_GUIDE.key();
                     case 3 -> SharedText.BLOCK_UNBIND_GUIDE.key();
                     default -> prefix() + "detail_" + line;
@@ -65,6 +67,8 @@ public final class EquipmentTooltip {
         return switch (id.getPath()) {
             case "resonant_mana_pool" -> Kind.MANA_POOL;
             case "resonant_source_tank" -> Kind.SOURCE_TANK;
+            case "resonant_essentia_jar" -> Kind.ESSENTIA_JAR;
+            case "resonant_vis_relay" -> Kind.VIS_RELAY;
             case "rs_pickup_upgrade" -> Kind.PICKUP;
             case "rs_magnet_upgrade" -> Kind.MAGNET;
             case "rs_refill_upgrade" -> Kind.REFILL;

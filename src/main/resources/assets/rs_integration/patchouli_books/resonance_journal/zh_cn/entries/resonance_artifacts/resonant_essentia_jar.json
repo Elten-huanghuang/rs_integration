@@ -1,0 +1,53 @@
+{
+  "category": "rs_integration:resonance_artifacts",
+  "icon": "rs_integration:resonant_essentia_jar",
+  "sortnum": 11,
+  "read_by_default": true,
+  "flag": "&mod:refinedstorage,mod:thaumcraft",
+  "extra_recipe_mappings": {
+    "rs_integration:resonant_essentia_jar": 1
+  },
+  "name": "共振源质罐",
+  "pages": [
+    {
+      "type": "patchouli:spotlight",
+      "item": "rs_integration:resonant_essentia_jar",
+      "title": "连接仓储的源质罐",
+      "text": "支持多源质混存，兼容管道、蒸馏器、注魔与要素安瓿。$(br2)绑定含 $(l:resonance_artifacts/unified_storage_disk)归墟盘$() 的 RS 网络即可互通；贴上罐子标签可锁定单一源质，空手潜行右键撕除标签。"
+    },
+    {
+      "type": "patchouli:crafting",
+      "recipe": "rs_integration:resonant_essentia_jar",
+      "text": "共振源质罐的合成配方；源质存于磁盘，拆除无复制风险。"
+    },
+    {
+      "type": "rs_integration:diagram_magic_network",
+      "header": "图解：多源质共享网络",
+      "left_item": "rs_integration:unified_storage_disk",
+      "right_item": "rs_integration:resonant_essentia_jar",
+      "left_tag": "归墟盘",
+      "mid_tag": "双向共振",
+      "right_tag": "源质罐",
+      "text": "置于 $(l:world_compendium/thaumcraft)注魔祭坛、坩埚或蒸馏器$() 附近，源质自动存入归墟盘并按需供料。"
+    },
+    {
+      "type": "patchouli:multiblock",
+      "name": "3D 展示：共振源质罐",
+      "multiblock": {
+        "pattern": [
+          [
+            "   ",
+            " 0 ",
+            "   "
+          ]
+        ],
+        "mapping": {
+          "0": "rs_integration:resonant_essentia_jar"
+        },
+        "symmetrical": true
+      },
+      "enable_visualize": false,
+      "text": "支持源质谐振器查看全网源质；手持手札 Shift+右键罐体可直达本页。"
+    }
+  ]
+}

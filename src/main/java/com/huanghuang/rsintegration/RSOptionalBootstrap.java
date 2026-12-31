@@ -16,6 +16,7 @@ import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftStorageEndpo
 import com.huanghuang.rsintegration.feature.resonance.backpack.ResonanceBackpackContainer;
 import com.huanghuang.rsintegration.feature.resonance.magic.ResonantMagicBindingHandler;
 import com.huanghuang.rsintegration.feature.resonance.magic.ResonantMagicBlockEntities;
+import com.huanghuang.rsintegration.feature.resonance.magic.ResonantVisBufferRegistry;
 import com.huanghuang.rsintegration.feature.resonance.magic.client.ResonantMagicBindingHintOverlay;
 import com.huanghuang.rsintegration.feature.resonance.magic.client.ResonantMagicHud;
 import com.huanghuang.rsintegration.feature.unifiedgrid.UnifiedGridActionPacket;
@@ -111,8 +112,10 @@ public final class RSOptionalBootstrap {
         MinecraftForge.EVENT_BUS.addListener(EventPriority.LOWEST,
                 (ServerStoppingEvent event) -> OwnedPatternTasks.beginNormalStop(event.getServer()));
         // 正常关闭凭据必须在普通归墟管理器完成最终保存、解除挂载之后消费。
-        MinecraftForge.EVENT_BUS.addListener(EventPriority.LOWEST, (ServerStoppedEvent event) ->
-                OwnedPatternTasks.finishNormalStop(event.getServer()));
+        MinecraftForge.EVENT_BUS.addListener(EventPriority.LOWEST, (ServerStoppedEvent event) -> {
+            ResonantVisBufferRegistry.clearAll();
+            OwnedPatternTasks.finishNormalStop(event.getServer());
+        });
         MinecraftForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedInEvent event) -> {
             if (event.getEntity() instanceof ServerPlayer player) {
                 int count = OwnedPatternTasks.pendingNotice(player);
@@ -178,6 +181,7 @@ public final class RSOptionalBootstrap {
     }
 
     public static void clearServerState() {
+        ResonantVisBufferRegistry.clearAll();
         VoidUpgradeNetworkHandler.clearServerState();
         RSSidePanelNetworkHandler.clearServerState();
     }

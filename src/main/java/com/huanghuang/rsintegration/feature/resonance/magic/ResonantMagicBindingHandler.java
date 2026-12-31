@@ -50,7 +50,7 @@ public final class ResonantMagicBindingHandler {
             return true;
         }
         BlockEntity raw = event.getLevel().getBlockEntity(event.getPos());
-        if (!(raw instanceof ResonantMagicStorage entity)) {
+        if (!(raw instanceof ResonantNetworkBindable entity)) {
             player.displayClientMessage(Component.translatable(
                     "block.rs_integration.resonant_magic.unavailable"), true);
             return true;

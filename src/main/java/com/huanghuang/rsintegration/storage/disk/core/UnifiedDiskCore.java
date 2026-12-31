@@ -2,12 +2,18 @@ package com.huanghuang.rsintegration.storage.disk.core;
 
 import com.huanghuang.rsintegration.magic.model.MagicResourceKind;
 import com.huanghuang.rsintegration.util.ItemStackUtils;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.fluids.FluidStack;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.UUID;
 
 public final class UnifiedDiskCore {
+    public static final int MAX_ESSENTIA_ASPECTS = 4096;
     public record Limits(int items, int fluids, int entryBytes, int payloadBytes) {
         public Limits expandEntries(int itemCapacity, int fluidCapacity) {
             return new Limits(Math.max(items, itemCapacity), Math.max(fluids, fluidCapacity),
@@ -29,6 +35,8 @@ public final class UnifiedDiskCore {
     private int payloadBytes;
     private final long[] magicAmounts = new long[MagicResourceKind.values().length];
     private final long[] savedMagicAmounts = new long[MagicResourceKind.values().length];
+    private final Map<ResourceLocation, Long> essentiaAmounts = new LinkedHashMap<>();
+    private final Map<ResourceLocation, Long> savedEssentiaAmounts = new LinkedHashMap<>();
 
     public UnifiedDiskCore(UUID worldId, UUID diskId, UUID owner, Limits limits) {
         this.worldId = worldId;
@@ -45,7 +53,12 @@ public final class UnifiedDiskCore {
     }
 
     public ResourceTable table(FrozenKey.Kind kind) { return kind == FrozenKey.Kind.ITEM ? items : fluids; }
-    public boolean dirty() { checkThread(); return items.dirty() || fluids.dirty() || !Arrays.equals(magicAmounts, savedMagicAmounts); }
+    public boolean dirty() {
+        checkThread();
+        return items.dirty() || fluids.dirty()
+                || !Arrays.equals(magicAmounts, savedMagicAmounts)
+                || !essentiaAmounts.equals(savedEssentiaAmounts);
+    }
     public int payloadBytes() { return payloadBytes; }
 
     /** 该魔法资源的当前库存；与物品、流体分开计量。 */
@@ -100,6 +113,103 @@ public final class UnifiedDiskCore {
         checkThread();
         if (amounts == null || amounts.length != savedMagicAmounts.length) return;
         System.arraycopy(amounts, 0, savedMagicAmounts, 0, amounts.length);
+    }
+
+    /** 当前盘内按要素键存储的源质快照；不可变且按要素键字典序排列。 */
+    public Map<ResourceLocation, Long> essentiaSnapshot() {
+        checkThread();
+        if (essentiaAmounts.isEmpty()) return Map.of();
+        return Collections.unmodifiableMap(new TreeMap<>(essentiaAmounts));
+    }
+
+    public long essentiaAmount(ResourceLocation aspectId) {
+        checkThread();
+        if (aspectId == null) return 0L;
+        return essentiaAmounts.getOrDefault(aspectId, 0L);
+    }
+
+    public long totalEssentia() {
+        checkThread();
+        long total = 0L;
+        for (long value : essentiaAmounts.values()) {
+            long sum = total + value;
+            if (sum < 0L) return Long.MAX_VALUE;
+            total = sum;
+        }
+        return total;
+    }
+
+    /**
+     * 写入指定要素的源质，返回实际接受的数量。
+     *
+     * @param simulate {@code true} 时仅模拟不修改库存；{@code false} 时实际写入
+     */
+    public long insertEssentia(ResourceLocation aspectId, long amount, long maxCapacity, boolean simulate) {
+        checkThread();
+        if (aspectId == null || amount <= 0L || maxCapacity <= 0L) return 0L;
+        long current = essentiaAmounts.getOrDefault(aspectId, 0L);
+        if (current == 0L && essentiaAmounts.size() >= MAX_ESSENTIA_ASPECTS) return 0L;
+        long total = totalEssentia();
+        long freeTotal = maxCapacity > total ? maxCapacity - total : 0L;
+        long freeAspect = Long.MAX_VALUE - current;
+        long accepted = Math.min(amount, Math.min(freeTotal, freeAspect));
+        if (accepted <= 0L) return 0L;
+        if (!simulate) {
+            essentiaAmounts.put(aspectId, current + accepted);
+        }
+        return accepted;
+    }
+
+    /**
+     * 取出指定要素的源质，返回实际取出的数量。
+     *
+     * @param simulate {@code true} 时仅模拟不修改库存；{@code false} 时实际扣减
+     */
+    public long extractEssentia(ResourceLocation aspectId, long amount, boolean simulate) {
+        checkThread();
+        if (aspectId == null || amount <= 0L) return 0L;
+        long current = essentiaAmounts.getOrDefault(aspectId, 0L);
+        long taken = Math.min(amount, current);
+        if (taken <= 0L) return 0L;
+        if (!simulate) {
+            if (taken == current) {
+                essentiaAmounts.remove(aspectId);
+            } else {
+                essentiaAmounts.put(aspectId, current - taken);
+            }
+        }
+        return taken;
+    }
+
+    /** 从存档恢复多要素源质库存；非法键或非正数视为损坏。 */
+    public void restoreEssentia(Map<ResourceLocation, Long> amounts) {
+        if (amounts == null || amounts.size() > MAX_ESSENTIA_ASPECTS) {
+            throw new IllegalArgumentException("统一盘源质记录非法");
+        }
+        essentiaAmounts.clear();
+        savedEssentiaAmounts.clear();
+        for (Map.Entry<ResourceLocation, Long> entry : amounts.entrySet()) {
+            ResourceLocation key = entry.getKey();
+            Long value = entry.getValue();
+            if (key == null || value == null || value <= 0L) {
+                throw new IllegalArgumentException("统一盘源质条目非法: " + key + "=" + value);
+            }
+            essentiaAmounts.put(key, value);
+            savedEssentiaAmounts.put(key, value);
+        }
+    }
+
+    public void acknowledgeEssentia(Map<ResourceLocation, Long> amounts) {
+        checkThread();
+        savedEssentiaAmounts.clear();
+        if (amounts == null || amounts.isEmpty()) return;
+        for (Map.Entry<ResourceLocation, Long> entry : amounts.entrySet()) {
+            ResourceLocation key = entry.getKey();
+            Long value = entry.getValue();
+            if (key != null && value != null && value > 0L) {
+                savedEssentiaAmounts.put(key, value);
+            }
+        }
     }
 
     public long goetySouls() { return magicAmount(MagicResourceKind.SOUL); }

@@ -43,6 +43,8 @@ public final class RsiItems {
     public static RegistryObject<Item> UNIFIED_STORAGE_DISK;
     public static RegistryObject<Item> RESONANT_MANA_POOL;
     public static RegistryObject<Item> RESONANT_SOURCE_TANK;
+    public static RegistryObject<Item> RESONANT_ESSENTIA_JAR;
+    public static RegistryObject<Item> RESONANT_VIS_RELAY;
 
     public static final RegistryObject<Item> ALCHEMIST_INK_FLUID =
             ITEMS.register("alchemist_ink_fluid", () -> alchemistInkFactory.get());
