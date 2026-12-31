@@ -3,6 +3,7 @@ package com.huanghuang.rsintegration.crafting.ui;
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.config.PlanUiConfig;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.LightTexture;
@@ -44,6 +45,36 @@ public final class PlanSurface {
                 || !PlanUiConfig.smoothPreviewFont() || !PlanSmoothText.draw(g, f, s, x, y, color, true)) {
             g.drawString(f, s, x, y, color, false);
         }
+    }
+
+    /** 按垂直中线绘制数字或短标签，使平滑字体、Unicode 字体和原版点阵字体均与同行图标对齐。 */
+    public static void strongCentered(GuiGraphics g, Font f, String s, float x, float centerY, int color) {
+        if (g instanceof PlanGraphics && CraftingUiTheme.current() != CraftingUiTheme.CLASSIC
+                && PlanUiConfig.smoothPreviewFont()
+                && PlanSmoothText.draw(g, f, s, x, centerY - 4.25f, color, true)) {
+            return;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        boolean unicode = mc != null && mc.isEnforceUnicode();
+        float drawX = snapToPixels(g, x);
+        float drawY = centeredNumericTextY(g, f, centerY, unicode);
+        g.drawString(f, s, drawX, drawY, color, false);
+    }
+
+    static float centeredNumericTextY(GuiGraphics g, Font f, float centerY, boolean unicode) {
+        int lineHeight = f == null || f.lineHeight <= 0 ? 9 : f.lineHeight;
+        float opticalCenter = lineHeight == 9
+                ? (unicode ? 4.5f : 3.5f)
+                : Math.max(1, lineHeight - 1) * 0.5f;
+        return snapToPixels(g, centerY - opticalCenter);
+    }
+
+    private static float snapToPixels(GuiGraphics g, float value) {
+        if (g instanceof PlanGraphics pg) {
+            float scale = pg.pixelScale();
+            if (scale > 0f) return Math.round(value * scale) / scale;
+        }
+        return value;
     }
 
     public static void button(GuiGraphics g, int x, int y, int w, int h, int fill, int stroke) {

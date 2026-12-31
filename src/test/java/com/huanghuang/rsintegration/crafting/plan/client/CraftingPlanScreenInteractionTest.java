@@ -5,6 +5,7 @@ import com.huanghuang.rsintegration.client.gui.style.TargetBanner;
 import com.huanghuang.rsintegration.client.gui.style.UiBackgroundRenderer;
 import com.huanghuang.rsintegration.client.recipe.screen.JeiCraftingPlanContext;
 import com.huanghuang.rsintegration.client.ui.UiScroll;
+import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnostic;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
@@ -16,6 +17,7 @@ import com.huanghuang.rsintegration.crafting.tree.PlanTreeModel;
 import com.huanghuang.rsintegration.crafting.tree.PlanTreeNode;
 import com.huanghuang.rsintegration.crafting.ui.ClientPlanningPreferences;
 import com.huanghuang.rsintegration.crafting.ui.PlanBackgroundClient;
+import com.huanghuang.rsintegration.crafting.ui.PlanGraphics;
 import com.huanghuang.rsintegration.crafting.ui.PlanScreenHost;
 import com.huanghuang.rsintegration.crafting.ui.PlanUiButton;
 import com.huanghuang.rsintegration.crafting.planning.model.PatternBoundary;
@@ -28,18 +30,22 @@ import com.huanghuang.rsintegration.testutil.RsiTestKit;
 import com.mojang.blaze3d.platform.Window;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.GameNarrator;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.sounds.SoundManager;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraftforge.fml.ModList;
+import org.joml.Matrix4f;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -48,6 +54,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.lwjgl.glfw.GLFW;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -572,6 +579,89 @@ class CraftingPlanScreenInteractionTest extends BootstrapTest {
             assertTrue(screen.keyPressed(GLFW.GLFW_KEY_ENTER, 0, 0));
             verify(requests).request(eq(false), anyLong(), anyMap(), anyMap(), any());
             verify(parent).run();
+        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {20, 25})
+    void cameraBarAlignsCapsuleIconsAndZoomLabelOnSharedMidline(int barHeight) throws Exception {
+        var method = CraftingPlanScreen.class.getDeclaredMethod("drawCamera", GuiGraphics.class, Rect.class, boolean.class);
+        method.setAccessible(true);
+        withClient(game -> {
+            var window = mock(Window.class);
+            when(game.getWindow()).thenReturn(window);
+            when(window.getGuiScale()).thenReturn(4.0);
+            when(game.isEnforceUnicode()).thenReturn(true);
+            Font font = game.font;
+            RsiTestKit.setField(font, "lineHeight", 9);
+
+            var screen = new CraftingPlanScreen(plan(true), 42, mock(CraftingPlanScreen.RequestHandler.class), () -> {});
+            screen.init(game, 640, 360);
+
+            List<float[]> controlVerts = new ArrayList<>();
+            List<float[]> surfaceVerts = new ArrayList<>();
+            PlanGraphics g = mock(PlanGraphics.class);
+            MultiBufferSource.BufferSource buffers = mock(MultiBufferSource.BufferSource.class);
+            when(g.pose()).thenReturn(new PoseStack());
+            when(g.bufferSource()).thenReturn(buffers);
+            when(g.pixelScale()).thenReturn(4.0f);
+            when(buffers.getBuffer(any(RenderType.class))).thenAnswer(call -> {
+                String name = call.<RenderType>getArgument(0).toString();
+                List<float[]> bucket = name.contains("controls.png") ? controlVerts
+                        : name.contains("surfaces.png") ? surfaceVerts : null;
+                VertexConsumer vc = mock(VertexConsumer.class, RETURNS_SELF);
+                if (bucket != null) {
+                    when(vc.vertex(any(Matrix4f.class), anyFloat(), anyFloat(), anyFloat())).thenAnswer(vCall -> {
+                        bucket.add(new float[]{vCall.getArgument(1), vCall.getArgument(2)});
+                        return vc;
+                    });
+                }
+                return vc;
+            });
+
+            Rect bar = new Rect(10, 100, 220, barHeight);
+            int h = Math.min(19, barHeight - 2);
+            int y = bar.y() + (barHeight - h) / 2;
+            float midlineY = y + h * 0.5f;
+
+            CraftingUiTheme.VANILLA.preview(() -> {
+                try {
+                    method.invoke(screen, g, bar, true);
+                } catch (Exception e) {
+                    throw new AssertionError(e);
+                }
+            });
+
+            // 5 个图标（-、+、适应画布、全部折叠、?）全部走图集，不再回退像素 fill。
+            verify(g, never()).fill(anyInt(), anyInt(), anyInt(), anyInt(), anyInt());
+            assertEquals(20, controlVerts.size(), "barHeight=" + barHeight + " 应绘制 5 个图集图标（20 顶点）");
+            for (int i = 0; i < 5; i++) {
+                float minY = Float.POSITIVE_INFINITY, maxY = Float.NEGATIVE_INFINITY;
+                for (int v = 0; v < 4; v++) {
+                    float vy = controlVerts.get(i * 4 + v)[1];
+                    minY = Math.min(minY, vy);
+                    maxY = Math.max(maxY, vy);
+                }
+                assertEquals(midlineY, (minY + maxY) * 0.5f, 1e-5f,
+                        "第 " + i + " 个图标中心应严格对齐胶囊垂直中线");
+            }
+
+            // 胶囊左右留白与内部按钮严格对称（左侧 2px，右侧 2px）。
+            Rect help = getField(screen, "treeHelpButton");
+            float minSurfX = Float.POSITIVE_INFINITY, maxSurfX = Float.NEGATIVE_INFINITY;
+            float minSurfY = Float.POSITIVE_INFINITY, maxSurfY = Float.NEGATIVE_INFINITY;
+            for (float[] v : surfaceVerts) {
+                minSurfX = Math.min(minSurfX, v[0]);
+                maxSurfX = Math.max(maxSurfX, v[0]);
+                minSurfY = Math.min(minSurfY, v[1]);
+                maxSurfY = Math.max(maxSurfY, v[1]);
+            }
+            assertEquals(midlineY, (minSurfY + maxSurfY) * 0.5f, 1e-5f, "胶囊底板垂直中心应与控件中线重合");
+            assertEquals((bar.x() + (help.right() + 2)) * 0.5f, (minSurfX + maxSurfX) * 0.5f, 1e-5f,
+                    "胶囊底板水平左右留白应对称");
+
+            // 100% 文本使用居中基线（Unicode 下视觉中线为 drawY + 4.5 == midlineY）。
+            verify(g).drawString(eq(font), eq("100%"), anyFloat(), eq(midlineY - 4.5f), anyInt(), eq(false));
         });
     }
 }
