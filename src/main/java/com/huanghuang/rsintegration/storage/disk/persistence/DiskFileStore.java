@@ -8,6 +8,7 @@ import com.huanghuang.rsintegration.storage.disk.core.ResourceTable.PageSnapshot
 import com.huanghuang.rsintegration.storage.disk.core.ResourceTable.QuarantinedResource;
 import com.huanghuang.rsintegration.magic.model.MagicResourceDiskStore;
 import com.huanghuang.rsintegration.magic.model.MagicResourceKind;
+import net.minecraft.resources.ResourceLocation;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
@@ -32,12 +33,15 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -47,28 +51,45 @@ public final class DiskFileStore {
     private static final int MAGIC = 0x52534955;
     public static final int FORMAT = 1;
     private static final int MANIFEST_WITH_MAGIC = 2;
+    private static final int MANIFEST_WITH_ESSENTIA = 3;
     private static final String CURRENT_MANIFEST = "manifest.bin";
     private static final String PREVIOUS_MANIFEST = "manifest.previous.bin";
     private static final int SEGMENT_BYTES = 4 * 1024 * 1024;
-    private static final int MANIFEST_BYTES = 1048576 + MagicResourceDiskStore.MAX_BYTES;
+    private static final int MANIFEST_BYTES = 1048576 + MagicResourceDiskStore.MAX_BYTES + EssentiaDiskCodec.MAX_BYTES;
     private static final long PAGE_RETENTION_MILLIS = Duration.ofDays(1).toMillis();
     public record PageFiles(List<String> keys, String amounts) {
         public PageFiles { keys = List.copyOf(keys); }
     }
     public record Manifest(UUID world, UUID disk, UUID owner, Limits limits, long commit,
-                           List<PageFiles> items, List<PageFiles> fluids, List<Long> magic) {
+                           List<PageFiles> items, List<PageFiles> fluids, List<Long> magic,
+                           Map<ResourceLocation, Long> essentia) {
         public Manifest {
             items = List.copyOf(items);
             fluids = List.copyOf(fluids);
             // null 仅表示旧版 manifest；其魔法资源仍从独立文件读取。
             if (magic != null) magic = List.copyOf(magic);
+            essentia = essentia == null || essentia.isEmpty()
+                    ? Map.of() : Collections.unmodifiableMap(new TreeMap<>(essentia));
+        }
+
+        public Manifest(UUID world, UUID disk, UUID owner, Limits limits, long commit,
+                        List<PageFiles> items, List<PageFiles> fluids, List<Long> magic) {
+            this(world, disk, owner, limits, commit, items, fluids, magic, Map.of());
         }
     }
     public record Snapshot(UUID world, UUID disk, UUID owner, Limits limits,
                            int itemPages, int fluidPages, List<PageSnapshot> items, List<PageSnapshot> fluids,
-                           long[] coreMagic) {
+                           long[] coreMagic, Map<ResourceLocation, Long> essentia) {
         public Snapshot {
             coreMagic = coreMagic.clone();
+            essentia = essentia == null || essentia.isEmpty()
+                    ? Map.of() : Collections.unmodifiableMap(new TreeMap<>(essentia));
+        }
+
+        public Snapshot(UUID world, UUID disk, UUID owner, Limits limits,
+                        int itemPages, int fluidPages, List<PageSnapshot> items, List<PageSnapshot> fluids,
+                        long[] coreMagic) {
+            this(world, disk, owner, limits, itemPages, fluidPages, items, fluids, coreMagic, Map.of());
         }
 
         @Override public long[] coreMagic() { return coreMagic.clone(); }
@@ -77,7 +98,7 @@ public final class DiskFileStore {
             core.checkThread();
             return new Snapshot(core.worldId, core.diskId, core.owner, core.limits,
                     core.items.pageCount(), core.fluids.pageCount(), core.items.snapshot(false), core.fluids.snapshot(false),
-                    core.magicSnapshot());
+                    core.magicSnapshot(), core.essentiaSnapshot());
         }
     }
     public record Saved(Manifest manifest, int keySegmentsWritten, int amountPagesWritten) {}
@@ -132,7 +153,9 @@ public final class DiskFileStore {
     private Manifest decodeManifest(byte[] body, UUID id) throws IOException {
         try (DataInputStream input = input(body)) {
             int format = input.readInt();
-            if (format != FORMAT && format != MANIFEST_WITH_MAGIC) throw new IOException("不支持的统一盘格式");
+            if (format != FORMAT && format != MANIFEST_WITH_MAGIC && format != MANIFEST_WITH_ESSENTIA) {
+                throw new IOException("不支持的统一盘格式");
+            }
             UUID world = uuid(input), disk = uuid(input), owner = input.readBoolean() ? uuid(input) : null;
             if (!disk.equals(id)) throw new IOException("统一盘 manifest 身份不一致");
             Limits limits;
@@ -143,14 +166,22 @@ public final class DiskFileStore {
             List<PageFiles> items = readReferences(input, limits.items());
             List<PageFiles> fluids = readReferences(input, limits.fluids());
             List<Long> magic = null;
+            Map<ResourceLocation, Long> essentia = Map.of();
             if (format == MANIFEST_WITH_MAGIC) {
                 if (input.available() != MagicResourceDiskStore.MAX_BYTES) {
                     throw new IOException("manifest 魔法资源记录长度非法");
                 }
                 magic = Arrays.stream(MagicResourceDiskStore.read(input)).boxed().toList();
+            } else if (format == MANIFEST_WITH_ESSENTIA) {
+                byte[] magicBytes = input.readNBytes(MagicResourceDiskStore.MAX_BYTES);
+                if (magicBytes.length != MagicResourceDiskStore.MAX_BYTES) {
+                    throw new IOException("manifest 魔法资源记录截断");
+                }
+                magic = Arrays.stream(MagicResourceDiskStore.read(input(magicBytes))).boxed().toList();
+                essentia = EssentiaDiskCodec.read(input);
             }
             if (input.available() != 0) throw new IOException("manifest 尾随字节");
-            return new Manifest(world, disk, owner, limits, commit, items, fluids, magic);
+            return new Manifest(world, disk, owner, limits, commit, items, fluids, magic, essentia);
         }
     }
 
@@ -241,7 +272,7 @@ public final class DiskFileStore {
                 previous == null ? List.of() : previous.fluids, writes, recovered);
         Manifest result = new Manifest(snapshot.world, snapshot.disk, snapshot.owner, snapshot.limits,
                 previous == null ? 1 : Math.addExact(previous.commit, 1), items, fluids,
-                Arrays.stream(snapshot.coreMagic).boxed().toList());
+                Arrays.stream(snapshot.coreMagic).boxed().toList(), snapshot.essentia);
         byte[] encoded = encodeManifest(result);
         if (encoded.length > MANIFEST_BYTES) throw new IOException("manifest 长度越界");
         beforeCommit.run();
@@ -418,6 +449,9 @@ public final class DiskFileStore {
         } else {
             loadLegacyMagic(core, diskId);
         }
+        if (!manifest.essentia.isEmpty()) {
+            core.restoreEssentia(manifest.essentia);
+        }
         return core;
     }
 
@@ -584,8 +618,9 @@ public final class DiskFileStore {
     }
 
     private byte[] encodeManifest(Manifest manifest) throws IOException {
+        boolean withEssentia = !manifest.essentia.isEmpty();
         return bytes(output -> {
-            output.writeInt(MANIFEST_WITH_MAGIC);
+            output.writeInt(withEssentia ? MANIFEST_WITH_ESSENTIA : MANIFEST_WITH_MAGIC);
             uuid(output, manifest.world); uuid(output, manifest.disk);
             output.writeBoolean(manifest.owner != null);
             if (manifest.owner != null) uuid(output, manifest.owner);
@@ -594,6 +629,9 @@ public final class DiskFileStore {
             output.writeLong(manifest.commit);
             writeReferences(output, manifest.items); writeReferences(output, manifest.fluids);
             MagicResourceDiskStore.write(output, manifest.magic.stream().mapToLong(Long::longValue).toArray());
+            if (withEssentia) {
+                EssentiaDiskCodec.write(output, manifest.essentia);
+            }
         });
     }
 

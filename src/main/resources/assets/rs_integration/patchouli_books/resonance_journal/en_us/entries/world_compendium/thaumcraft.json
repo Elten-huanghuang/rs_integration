@@ -1,0 +1,56 @@
+{
+  "category": "rs_integration:world_magic",
+  "icon": "thaumcraft:arcane_worktable",
+  "sortnum": 23,
+  "read_by_default": true,
+  "flag": "mod:thaumcraft",
+  "name": "Thaumcraft",
+  "pages": [
+    {
+      "type": "rs_integration:section_page",
+      "header": "Arcane Table & Alchemy",
+      "text": "Bind an Arcane Worktable, Crucible, or Thaumatorium (either block) for recursive crafting with research checks.$(br2)Worktables spend wand vis and return retained items; Crucibles and Thaumatoria draw nearby essentia without flux overflow."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Infusion & Addon Recipes",
+      "text": "Bind an active Runic Matrix to stage central and pedestal items, trigger infusion, and recover outputs and remainders automatically.$(br2)Standard recipes from $(item)Thaumic Tinkerer$() and $(item)Thaumic Bases$() are recognized automatically."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "header": "Network Essentia & Vis",
+      "text": "Link a $(l:resonance_artifacts/resonant_essentia_jar)Resonant Essentia Jar$() to your $(l:resonance_artifacts/unified_storage_disk)Guixu Disk$() to store every aspect across the network and supply alchemy or infusion directly.$(br2)Pair with $(l:resonance_artifacts/resonant_vis_relay)Resonant Vis Relays$() to bridge energized centivis across dimensions."
+    },
+    {
+      "type": "patchouli:multiblock",
+      "name": "3D Setup: Infusion Core",
+      "multiblock": {
+        "pattern": [
+          [
+            "   ",
+            " M ",
+            "   "
+          ],
+          [
+            "   ",
+            "   ",
+            "   "
+          ],
+          [
+            "P P",
+            " 0 ",
+            "P P"
+          ]
+        ],
+        "mapping": {
+          "M": "thaumcraft:runic_matrix",
+          "0": "thaumcraft:arcane_pedestal",
+          "P": "thaumcraft:arcane_pedestal"
+        },
+        "symmetrical": true
+      },
+      "enable_visualize": false,
+      "text": "Bind the active Runic Matrix with surrounding Arcane Pedestals for automated staging, infusion, and recovery."
+    }
+  ]
+}

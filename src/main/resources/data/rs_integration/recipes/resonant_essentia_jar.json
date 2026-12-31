@@ -1,0 +1,35 @@
+{
+  "conditions": [
+    {
+      "type": "forge:mod_loaded",
+      "modid": "refinedstorage"
+    },
+    {
+      "type": "forge:mod_loaded",
+      "modid": "thaumcraft"
+    }
+  ],
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "TQT",
+    "QJQ",
+    "TQT"
+  ],
+  "key": {
+    "Q": {
+      "item": "refinedstorage:quartz_enriched_iron"
+    },
+    "T": {
+      "item": "thaumcraft:thaumium_ingot"
+    },
+    "J": {
+      "item": "thaumcraft:warded_jar"
+    }
+  },
+  "result": {
+    "item": "rs_integration:resonant_essentia_jar",
+    "count": 1
+  },
+  "show_notification": true
+}

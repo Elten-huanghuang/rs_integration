@@ -392,6 +392,7 @@ public final class UnifiedDiskManager implements UnifiedDiskHost {
             completed.entry.core.items.acknowledge(completed.snapshot.items());
             completed.entry.core.fluids.acknowledge(completed.snapshot.fluids());
             completed.entry.core.acknowledgeMagic(completed.snapshot.coreMagic());
+            completed.entry.core.acknowledgeEssentia(completed.snapshot.essentia());
         } catch (RuntimeException e) {
             LOGGER.error("[RSI] 统一盘 {} 保存失败，保留 dirty 与旧检查点，等待重试", completed.entry.id, e);
         }

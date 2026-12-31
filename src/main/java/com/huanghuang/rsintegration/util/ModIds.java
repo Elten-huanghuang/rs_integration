@@ -36,6 +36,8 @@ public final class ModIds {
     public static final String MAJRUSZS_ACCESSORIES = "majruszsaccessories";
     public static final String BOTANIA = "botania";
     public static final String ARS_NOUVEAU = "ars_nouveau";
+    public static final String THAUMCRAFT = "thaumcraft";
+    public static final String THAUMIC_STORAGE = "thaumicstorage";
     public static final String LYCHEE = "lychee";
     public static final String BIOMANCY = "biomancy";
     public static final String CTHULHU_CREATURES = "cthulhu_creatures";
@@ -112,6 +114,11 @@ public final class ModIds {
     public static final String ID_ARS_IMBUEMENT = "ars_nouveau_imbuement";
     public static final String ID_ARS_APPARATUS = "ars_nouveau_apparatus";
     public static final String ID_ARS_SCRIBES_TABLE = "ars_nouveau_scribes_table";
+
+    // Thaumcraft 4 (one mod -> three automatable machine types)
+    public static final String THAUMCRAFT_ARCANE = "thaumcraft_arcane";
+    public static final String THAUMCRAFT_CRUCIBLE = "thaumcraft_crucible";
+    public static final String THAUMCRAFT_INFUSION = "thaumcraft_infusion";
 
     // Youkai's Homecoming
     public static final String YOUKAISHOMECOMING = "youkaishomecoming";

@@ -70,6 +70,20 @@ public final class EmiCustomCategories {
                 && ModList.get().isLoaded(ModIds.IRONS_SPELLBOOKS)) {
             registerAlchemistCauldron(registry);
         }
+        if (RSIntegrationConfig.ENABLE_THAUMCRAFT.get()
+                && ModList.get().isLoaded(ModIds.THAUMCRAFT)) {
+            registerThaumcraftStandalone(registry);
+        }
+    }
+
+    private static void registerThaumcraftStandalone(EmiRegistry registry) {
+        try {
+            Class<?> support = Class.forName(
+                    "com.huanghuang.rsintegration.mods.thaumcraft.client.TcEmiSupport");
+            support.getMethod("register", EmiRegistry.class).invoke(null, registry);
+        } catch (ReflectiveOperationException | LinkageError exception) {
+            RsiCore.LOGGER.debug("[RSI-EMI] Thaumcraft standalone EMI support unavailable", exception);
+        }
     }
 
     @SubscribeEvent

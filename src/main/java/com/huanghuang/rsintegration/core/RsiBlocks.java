@@ -20,18 +20,32 @@ public final class RsiBlocks {
     private static volatile Supplier<? extends Block> sourceTankFactory = () -> {
         throw new IllegalStateException("RsiBlocks factory not bound for resonant_source_tank");
     };
+    private static volatile Supplier<? extends Block> essentiaJarFactory = () -> {
+        throw new IllegalStateException("RsiBlocks factory not bound for resonant_essentia_jar");
+    };
+    private static volatile Supplier<? extends Block> visRelayFactory = () -> {
+        throw new IllegalStateException("RsiBlocks factory not bound for resonant_vis_relay");
+    };
 
     public static final RegistryObject<Block> RESONANT_MANA_POOL =
             BLOCKS.register("resonant_mana_pool", () -> manaPoolFactory.get());
     public static final RegistryObject<Block> RESONANT_SOURCE_TANK =
             BLOCKS.register("resonant_source_tank", () -> sourceTankFactory.get());
+    public static final RegistryObject<Block> RESONANT_ESSENTIA_JAR =
+            BLOCKS.register("resonant_essentia_jar", () -> essentiaJarFactory.get());
+    public static final RegistryObject<Block> RESONANT_VIS_RELAY =
+            BLOCKS.register("resonant_vis_relay", () -> visRelayFactory.get());
 
     private RsiBlocks() {}
 
     public static void bindFactories(Supplier<? extends Block> manaPool,
-                                     Supplier<? extends Block> sourceTank) {
+                                     Supplier<? extends Block> sourceTank,
+                                     Supplier<? extends Block> essentiaJar,
+                                     Supplier<? extends Block> visRelay) {
         manaPoolFactory = Objects.requireNonNull(manaPool);
         sourceTankFactory = Objects.requireNonNull(sourceTank);
+        essentiaJarFactory = Objects.requireNonNull(essentiaJar);
+        visRelayFactory = Objects.requireNonNull(visRelay);
     }
 
     public static void init(IEventBus modBus) {

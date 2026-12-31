@@ -1,0 +1,59 @@
+{
+  "category": "rs_integration:resonance_artifacts",
+  "icon": "rs_integration:resonant_vis_relay",
+  "sortnum": 12,
+  "read_by_default": true,
+  "flag": "&mod:refinedstorage,mod:thaumcraft",
+  "extra_recipe_mappings": {
+    "rs_integration:resonant_vis_relay": 1
+  },
+  "name": "共振魔力中继器",
+  "pages": [
+    {
+      "type": "patchouli:spotlight",
+      "item": "rs_integration:resonant_vis_relay",
+      "title": "跨维充能魔力中继",
+      "text": "接入同一 RS 网络后，可将充能节点网络中的六大基础魔力缓存并跨维分发至另一侧中继器。$(br2)缓存仅驻留于网络运行时，高效桥接多处工坊。"
+    },
+    {
+      "type": "patchouli:crafting",
+      "recipe": "rs_integration:resonant_vis_relay",
+      "text": "共振魔力中继器的合成配方，绑定网络即可收发魔力。"
+    },
+    {
+      "type": "rs_integration:diagram_magic_network",
+      "header": "图解：跨维魔力中继",
+      "left_item": "thaumcraft:vis_relay",
+      "right_item": "rs_integration:resonant_vis_relay",
+      "left_tag": "中继器",
+      "mid_tag": "跨维中继",
+      "right_tag": "共振端",
+      "text": "采集端靠近充能节点中继网吸取魔力；输出端即可在任意维度为 $(l:world_compendium/thaumcraft)神秘设备$() 供能。"
+    },
+    {
+      "type": "patchouli:multiblock",
+      "name": "3D 摆放：直充奥术工作台",
+      "multiblock": {
+        "pattern": [
+          [
+            "   ",
+            " R ",
+            "   "
+          ],
+          [
+            "   ",
+            " 0 ",
+            "   "
+          ]
+        ],
+        "mapping": {
+          "R": "rs_integration:resonant_vis_relay",
+          "0": "thaumcraft:arcane_worktable"
+        },
+        "symmetrical": true
+      },
+      "enable_visualize": false,
+      "text": "直接置于奥术工作台正上方，即可自动持续为台内法杖补充基础魔力。"
+    }
+  ]
+}

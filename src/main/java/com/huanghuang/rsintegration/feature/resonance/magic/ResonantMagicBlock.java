@@ -67,7 +67,7 @@ public class ResonantMagicBlock extends Block
     public <T extends BlockEntity> BlockEntityTicker<T> getTicker(Level level, BlockState state,
                                                                     BlockEntityType<T> type) {
         return level.isClientSide ? null : (l, p, s, entity) -> {
-            if (entity instanceof ResonantMagicStorage magic) magic.serverTick();
+            if (entity instanceof ResonantNetworkBindable magic) magic.serverTick();
         };
     }
 

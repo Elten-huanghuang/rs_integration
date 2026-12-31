@@ -42,6 +42,8 @@ public final class ModItems {
     public static RegistryObject<Item> UNIFIED_STORAGE_DISK;
     public static RegistryObject<Item> RESONANT_MANA_POOL;
     public static RegistryObject<Item> RESONANT_SOURCE_TANK;
+    public static RegistryObject<Item> RESONANT_ESSENTIA_JAR;
+    public static RegistryObject<Item> RESONANT_VIS_RELAY;
     public static final RegistryObject<Item> ALCHEMIST_INK_FLUID = RsiItems.ALCHEMIST_INK_FLUID;
     public static final RegistryObject<Item> FLUID_REFUND = RsiItems.FLUID_REFUND;
     public static final RegistryObject<Item> ORDER_TERMINAL = RsiItems.ORDER_TERMINAL;
@@ -77,6 +79,12 @@ public final class ModItems {
                         }
                         if (RESONANT_SOURCE_TANK != null) {
                             output.accept(RESONANT_SOURCE_TANK.get());
+                        }
+                        if (RESONANT_ESSENTIA_JAR != null) {
+                            output.accept(RESONANT_ESSENTIA_JAR.get());
+                        }
+                        if (RESONANT_VIS_RELAY != null) {
+                            output.accept(RESONANT_VIS_RELAY.get());
                         }
                         if (UnifiedDiskVisibility.visible()) output.accept(UNIFIED_STORAGE_DISK.get());
                         output.accept(INFINITY_WATER_DISK.get());
@@ -164,5 +172,11 @@ public final class ModItems {
         RESONANT_SOURCE_TANK = RsiItems.registerOptionalItem("resonant_source_tank",
                 () -> new BlockItem(RsiBlocks.RESONANT_SOURCE_TANK.get(), new Item.Properties()));
         RsiItems.RESONANT_SOURCE_TANK = RESONANT_SOURCE_TANK;
+        RESONANT_ESSENTIA_JAR = RsiItems.registerOptionalItem("resonant_essentia_jar",
+                () -> new BlockItem(RsiBlocks.RESONANT_ESSENTIA_JAR.get(), new Item.Properties()));
+        RsiItems.RESONANT_ESSENTIA_JAR = RESONANT_ESSENTIA_JAR;
+        RESONANT_VIS_RELAY = RsiItems.registerOptionalItem("resonant_vis_relay",
+                () -> new BlockItem(RsiBlocks.RESONANT_VIS_RELAY.get(), new Item.Properties()));
+        RsiItems.RESONANT_VIS_RELAY = RESONANT_VIS_RELAY;
     }
 }
