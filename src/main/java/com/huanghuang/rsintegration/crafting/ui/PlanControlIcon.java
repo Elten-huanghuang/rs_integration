@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.ui;
 
+import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.config.PlanUiConfig;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceLayout.Rect;
@@ -16,7 +17,7 @@ public enum PlanControlIcon {
     EXPAND(0x1c7,0x101,0x101,0,0,0,0x101,0x101,0x1c7),
     RECHECK(0x07c,0x083,0x103,0x007,0,0x1c0,0x181,0x182,0x07c),
     SEARCH(0x078,0x084,0x102,0x102,0x102,0x084,0x07a,0x001,0),
-    FIT(0x1c7,0x101,0x139,0x038,0x038,0,0x101,0x101,0x1c7),
+    FIT(0x1c7,0x101,0x101,0x038,0x038,0x038,0x101,0x101,0x1c7),
     FOLD(0x044,0x028,0x010,0,0x0fe,0,0x010,0x028,0x044),
     UNFOLD(0x010,0x028,0x044,0,0x0fe,0,0x044,0x028,0x010),
     TREE, LIST, FILTER, ALERT, PLAY, PALETTE, CLOSE, PLAYER,
@@ -63,6 +64,11 @@ public enum PlanControlIcon {
 
     /** 按局部 GUI 坐标向当前批次添加着色图标。 */
     public void paint(GuiGraphics g, int centerX, int centerY, int size, int argb) {
+        paint(g, (float) centerX, (float) centerY, size, argb);
+    }
+
+    /** 按浮点局部 GUI 坐标向当前批次添加着色图标，避免奇数尺寸按钮产生半像素偏移。 */
+    public void paint(GuiGraphics g, float centerX, float centerY, int size, int argb) {
         if (size <= 0 || argb >>> 24 == 0 || g.bufferSource() == null) return;
         var matrix = g.pose().last().pose();
         var window = Minecraft.getInstance().getWindow();
@@ -91,9 +97,9 @@ public enum PlanControlIcon {
     public void draw(GuiGraphics g, Rect b, boolean enabled, boolean hover) {
         if (enabled && hover) PlanUiDraw.rounded(g, b.x(), b.y(), b.width(), b.height(), 3, Color.HOVER.value());
         int ink = (!enabled ? Color.DISABLED : hover ? Color.ACCENT : Color.MUTED).value();
-        if (PlanUiConfig.renderingMoonlight() || rows.length == 0) {
+        if (usesAtlas(g)) {
             int size = Math.min(11, Math.min(b.width(), b.height()) - 4);
-            paint(g, b.x() + b.width() / 2, b.y() + b.height() / 2, size, ink);
+            paint(g, b.x() + b.width() * 0.5f, b.y() + b.height() * 0.5f, size, ink);
             return;
         }
         int x = b.x() + (b.width() - 9) / 2, y = b.y() + (b.height() - 9) / 2;
@@ -106,5 +112,10 @@ public enum PlanControlIcon {
                 bits &= ~(((1 << run) - 1) << end);
             }
         }
+    }
+
+    private boolean usesAtlas(GuiGraphics g) {
+        return PlanUiConfig.renderingMoonlight() || rows.length == 0
+                || (g instanceof PlanGraphics && CraftingUiTheme.current() != CraftingUiTheme.CLASSIC);
     }
 }

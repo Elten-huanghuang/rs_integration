@@ -1223,7 +1223,7 @@ public final class CraftingPlanScreen extends Screen {
         boolean hover = b.contains(mouseX, mouseY);
         if (CraftingUiTheme.current() == CraftingUiTheme.CLASSIC && g instanceof PlanGraphics) {
             PlanSurface.nativeButton(g, b.x(), b.y(), b.width(), b.height(), enabled && hover, enabled);
-            icon.paint(g, b.x() + b.width() / 2, b.y() + b.height() / 2, 10,
+            icon.paint(g, b.x() + b.width() * 0.5f, b.y() + b.height() * 0.5f, 10,
                     enabled ? 0xFFFFFFFF : 0xFFA0A0A0);
         } else icon.draw(g, b, enabled, hover);
         if (enabled) chrome.registerHit(b, action, null);
@@ -1714,32 +1714,34 @@ public final class CraftingPlanScreen extends Screen {
         int h = Math.min(19, r.height() - 2), y = r.y() + (r.height() - h) / 2;
         int x = r.x() + 2;
         Rect minus = new Rect(x, y, h, h);
+        Rect one = new Rect(minus.right() + 1, y, 34, h);
+        Rect plus = new Rect(one.right() + 1, y, h, h);
+        Rect fit = new Rect(plus.right() + 3, y, h, h);
+        Rect fold = new Rect(fit.right() + 2, y, h, h);
+        Rect help = new Rect(fold.right() + 2, y, h, h);
         boolean lunar = g instanceof PlanGraphics && CraftingUiTheme.current() != CraftingUiTheme.CLASSIC;
         if (lunar) {
-            PlanSurface.button(g, r.x(), y - 1, 5 * h + 51, h + 2, Color.PANEL.value(), Color.BORDER.value());
+            PlanSurface.button(g, r.x(), y - 1, help.right() - r.x() + 2, h + 2, Color.PANEL.value(), Color.BORDER.value());
             iconButton(g, minus, PlanControlIcon.MINUS, treeZoom > .25, () -> zoomTree(1 / 1.15), "fit");
         } else chrome.button(g, minus, "−", false, treeZoom > 0.25, mouseX, mouseY, () -> zoomTree(1 / 1.15));
         int pct = (int) Math.round(treeZoom * 100);
         if (minus.contains(mouseX, mouseY)) setTip(PlanTooltips.of(PlanTooltips.title("rsi.plan.tooltip.tree_zoom_out"),
                 PlanTooltips.body("rsi.plan.tooltip.tree_zoom_current", pct), PlanTooltips.hint("rsi.plan.tooltip.tree_zoom_hint")));
-        Rect one = new Rect(minus.right() + 1, y, 34, h);
+        String pctText = pct + "%";
         if (lunar) {
-            PlanSurface.strong(g, font, pct + "%", one.x() + (one.width() - font.width(pct + "%")) / 2,
-                    PlanUiDraw.textCenterY(font, y, h), (one.contains(mouseX, mouseY) ? Color.ACCENT : Color.TEXT).value());
+            PlanSurface.strongCentered(g, font, pctText, one.x() + (one.width() - font.width(pctText)) * 0.5f,
+                    y + h * 0.5f, (one.contains(mouseX, mouseY) ? Color.ACCENT : Color.TEXT).value());
             chrome.registerHit(one, () -> zoomTree(1.0 / treeZoom), null);
-        } else chrome.button(g, one, pct + "%", false, true, mouseX, mouseY, () -> zoomTree(1.0 / treeZoom));
+        } else chrome.button(g, one, pctText, false, true, mouseX, mouseY, () -> zoomTree(1.0 / treeZoom));
         if (one.contains(mouseX, mouseY)) setTip(PlanTooltips.of(PlanTooltips.title(
                 treeLayout.isIconLod() ? "rsi.plan.workspace.lod_icon" : "rsi.plan.workspace.lod_standard", pct),
                 PlanTooltips.body("rsi.plan.tooltip.tree_lod"), PlanTooltips.hint("rsi.plan.workspace.reset_zoom")));
-        Rect plus = new Rect(one.right() + 1, y, h, h);
         if (lunar) iconButton(g, plus, PlanControlIcon.PLUS, treeZoom < 2.2, () -> zoomTree(1.15), "fit");
         else chrome.button(g, plus, "+", false, treeZoom < 2.2, mouseX, mouseY, () -> zoomTree(1.15));
         if (plus.contains(mouseX, mouseY)) setTip(PlanTooltips.of(PlanTooltips.title("rsi.plan.tooltip.tree_zoom_in"),
                 PlanTooltips.body("rsi.plan.tooltip.tree_zoom_current", pct), PlanTooltips.hint("rsi.plan.tooltip.tree_zoom_hint")));
-        Rect fit = new Rect(plus.right() + 3, y, h, h);
         iconButton(g, fit, PlanControlIcon.FIT, true, this::fitTree, "fit");
         if (fit.contains(mouseX, mouseY)) setTip(PlanTooltips.action("rsi.plan.workspace.fit", "rsi.plan.tooltip.tree_fit", "rsi.plan.tooltip.shortcut_fit"));
-        Rect fold = new Rect(fit.right() + 2, y, h, h);
         iconButton(g, fold, expanded ? PlanControlIcon.FOLD : PlanControlIcon.UNFOLD, !onlyMissingTree, () -> {
             treeNavigation.setAllExpanded(!expanded);
             fitTree();
@@ -1748,7 +1750,6 @@ public final class CraftingPlanScreen extends Screen {
                 ? List.of(PlanTooltips.body("rsi.plan.tooltip.missing_keep_open"))
                 : PlanTooltips.action(expanded ? "rsi.plan.collapse_all" : "rsi.plan.expand_all",
                 expanded ? "rsi.plan.tooltip.tree_collapse" : "rsi.plan.tooltip.tree_expand"));
-        Rect help = new Rect(fold.right() + 2, y, h, h);
         treeHelpButton = help;
         if (lunar) {
             PlanControlIcon.HELP.draw(g, help, true, treeHelpPinned || help.contains(mouseX, mouseY));
@@ -1776,7 +1777,7 @@ public final class CraftingPlanScreen extends Screen {
                 if (g instanceof PlanGraphics) {
                     PlanControlIcon icon = state == Color.ERROR ? PlanControlIcon.ALERT
                             : state == Color.ACCENT ? PlanControlIcon.CRAFT : PlanControlIcon.CHECK;
-                    icon.paint(g, left + 2, y + h / 2, 9, state.value());
+                    icon.paint(g, left + 2f, y + h * 0.5f, 9, state.value());
                     left -= 5;
                 } else PlanUiDraw.rounded(g, left, y + h / 2 - 2, 5, 5, 2, state.value());
                 left -= 8;
