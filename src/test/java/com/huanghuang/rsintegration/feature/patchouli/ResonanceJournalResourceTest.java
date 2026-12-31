@@ -204,7 +204,7 @@ class ResonanceJournalResourceTest {
         assertTrue(validEntryIds.contains("secrets/goose_doll"));
         assertTrue(validEntryIds.contains("secrets/lovin_doll"));
         assertTrue(validEntryIds.contains("secrets/kk_doll"));
-        assertTrue(validEntryIds.contains("resonance_artifacts/phoebe_doll"));
+        assertTrue(validEntryIds.contains("secrets/phoebe_doll"));
 
         // 校验欢迎页与 LiveStatusProcessor 中的内部跳转链接均真实存在。
         for (JsonObject langObj : List.of(zhLang, enLang)) {
@@ -270,6 +270,7 @@ class ResonanceJournalResourceTest {
                     assertEquals("rs_integration:world_tech", catId, context);
                 }
                 if (rel.startsWith("secrets/")) {
+                    assertEquals("rs_integration:secrets", catId, context);
                     assertTrue(entry.has("secret") && entry.get("secret").getAsBoolean(),
                             "彩蛋条目必须标记 secret=true: " + context);
                     assertFalse(entry.has("read_by_default") && entry.get("read_by_default").getAsBoolean(),
@@ -397,9 +398,11 @@ class ResonanceJournalResourceTest {
         for (String flag : List.of(
                 ResonanceJournalIds.FLAG_UNIFIED_DISK,
                 ResonanceJournalIds.FLAG_NATIVE_PATTERN,
+                ResonanceJournalIds.FLAG_PATTERN_BUTTON,
                 ResonanceJournalIds.FLAG_GOETY_CAULDRON,
                 ResonanceJournalIds.FLAG_CREATE,
                 ResonanceJournalIds.FLAG_BINDING,
+                ResonanceJournalIds.FLAG_FOOD_ORDER,
                 ResonanceJournalIds.FLAG_AUTO_EAT,
                 ResonanceJournalIds.FLAG_CONTAINER_TRANSFER,
                 ResonanceJournalIds.FLAG_DISK_MANIPULATOR,

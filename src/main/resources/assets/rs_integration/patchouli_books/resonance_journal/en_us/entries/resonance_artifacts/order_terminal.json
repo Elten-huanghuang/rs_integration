@@ -21,6 +21,18 @@
     },
     {
       "type": "rs_integration:section_page",
+      "flag": "rs_integration:food_order",
+      "header": "Filters and sorting",
+      "text": "Open the menu beside Search and choose Plain, Effects, History, Orderable, Favorites, or Nutrition.$(br2)Use the arrow keys and Enter to choose. Esc or a second click closes the menu. Your selection stays active and you can use the list right away."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "flag": "rs_integration:food_order",
+      "header": "Choose a dish",
+      "text": "Click a dish for details. After closing the menu, press Enter to order the selected dish.$(br2)If there is no recipe, use Take One to check storage. Nothing is withdrawn if you already have a serving."
+    },
+    {
+      "type": "rs_integration:section_page",
       "header": "Order One or All",
       "text": "Missing intermediate ingredients craft automatically and queue across your bound cooking appliances.$(br2)Pairs cleanly with $(l:daily_utilities/auto_eat)Auto-Eat$() to raise diversity heart bonuses."
     },

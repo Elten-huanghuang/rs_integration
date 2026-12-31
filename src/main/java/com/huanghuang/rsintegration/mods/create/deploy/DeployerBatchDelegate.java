@@ -294,7 +294,7 @@ public final class DeployerBatchDelegate extends CreateAbstractBatchDelegate {
                 && !heldSession.initialHeld().isEmpty()
                 && !heldSession.isToolStockInitialized()) {
             return PreparationResult.retry("deployer main hand occupied",
-                    Component.translatable("rsi.create.deploy.error.deployer_hand_occupied"));
+                    Component.translatable(CreateDeployerSupport.HAND_OCCUPIED));
         }
         return PreparationResult.ready();
     }
@@ -490,12 +490,21 @@ public final class DeployerBatchDelegate extends CreateAbstractBatchDelegate {
             return null;
         }
         DeployerItemHandler handler = CreateDeployerSupport.itemHandler(activeDeployer);
-        if (handler == null || CreateDeployerSupport.hasOverflowItems(handler)
-                || !handler.getHeld().isEmpty() || depotBehaviour == null || !depotBehaviour.isEmpty()) {
+        String blocker = null;
+        if (handler == null) {
+            blocker = "rsi.create.deploy.error.deployer_not_ready";
+        } else if (CreateDeployerSupport.hasOverflowItems(handler)) {
+            blocker = "rsi.create.deploy.error.deployer_overflow_not_empty";
+        } else if (!handler.getHeld().isEmpty()) {
+            blocker = CreateDeployerSupport.HAND_OCCUPIED;
+        } else if (depotBehaviour == null || !depotBehaviour.isEmpty()) {
+            blocker = "rsi.create.error.inputs_occupied";
+        }
+        if (blocker != null) {
             awaitingWaitingToFeed = false;
             deferredFeedFailed = true;
-            preemptionErrorMessage = Component.translatable("rsi.create.error.inputs_occupied");
-            return failObservation("deployer occupied while waiting to feed");
+            preemptionErrorMessage = Component.translatable(blocker);
+            return failObservation("deployer blocked while waiting to feed: " + blocker);
         }
         if (!feedInputsNow(List.copyOf(deferredFeedMaterials), handler, state)) {
             awaitingWaitingToFeed = false;

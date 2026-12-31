@@ -35,12 +35,10 @@ import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelNetworkHandler;
 import com.huanghuang.rsintegration.client.input.RSIKeyBindings;
 import com.huanghuang.rsintegration.feature.voidupgrade.RSVoidUpgradeItem;
 import com.huanghuang.rsintegration.feature.voidupgrade.network.VoidUpgradeNetworkHandler;
-import com.huanghuang.rsintegration.crafting.progress.protocol.MonitorOpenPacket;
 import com.huanghuang.rsintegration.mods.rs.RSGridSearchCache;
 import com.huanghuang.rsintegration.mods.rs.monitor.RsMonitorNavigationClient;
 import com.huanghuang.rsintegration.mods.rs.monitor.RsMonitorNavigationServer;
 import com.huanghuang.rsintegration.mods.rs.monitor.RsMonitorPackets;
-import com.huanghuang.rsintegration.storage.StorageBackendDescriptors;
 import com.huanghuang.rsintegration.storage.disk.rs.UnifiedDiskFactory;
 import com.huanghuang.rsintegration.storage.disk.rs.UnifiedDiskRoot;
 import com.huanghuang.rsintegration.storage.disk.rs.UnifiedDiskItem;
@@ -128,9 +126,7 @@ public final class RSOptionalBootstrap {
         registerResonanceMenuAccess();
         com.huanghuang.rsintegration.mods.rs.monitor.RsMonitorServer.registerMenuExtractor();
         RsMonitorPackets.register(com.huanghuang.rsintegration.network.packet.NetworkHandler.CHANNEL);
-        MonitorOpenPacket.registerBackendOpener(
-                StorageBackendDescriptors.REFINED_STORAGE.backendId(),
-                RsMonitorNavigationServer::openForTask);
+        RsMonitorNavigationServer.registerOpener();
         VoidUpgradeNetworkHandler.register();
         UnifiedDiskTooltipPackets.register();
         com.huanghuang.rsintegration.storage.disk.rs.UnifiedDiskManager.registerItemHooks();

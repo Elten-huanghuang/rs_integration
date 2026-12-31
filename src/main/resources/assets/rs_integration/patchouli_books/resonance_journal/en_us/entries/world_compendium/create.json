@@ -19,7 +19,7 @@
     {
       "type": "rs_integration:section_page",
       "header": "Grind and Cut",
-      "text": "Empty the Millstone. Bind either of two aligned, counter-rotating Crushing Wheels. They try crushing before milling.$(br2)Face the Saw up and filter by output to select a cut."
+      "text": "Empty the Millstone. Bind either aligned, counter-rotating Crushing Wheel. Wheels try crushing before milling. Batches of like items fit one stack (up to 64) and all possible drops. Container returns or unknown yields run singly.$(br2)Face the Saw up and filter by output to select a cut."
     },
     {
       "type": "rs_integration:section_page",
@@ -34,7 +34,7 @@
     {
       "type": "rs_integration:section_page",
       "header": "Deployers",
-      "text": "Face the Deployer down in Use mode, two blocks above a Depot. Remove redstone power and allow the held item through the filter.$(br2)A ready Deployer handles eligible item applications."
+      "text": "Face down in Use mode, two blocks above a Depot. Remove redstone power.$(br2)Each filter and held catalyst is checked separately. Consumables and tools that wear need an empty hand. If all matching hands are occupied, clear one and recalculate to enable ordering."
     },
     {
       "type": "rs_integration:section_page",
@@ -44,12 +44,12 @@
     {
       "type": "rs_integration:section_page",
       "header": "Crafter Arrays",
-      "text": "Face all Crafters the same way. Route arrows to one exit without loops. Bind any Crafter.$(br2)Use an empty Depot or dedicated empty chest. On cancellation, check the exit for uncollected items."
+      "text": "Face all Crafters alike. Route arrows to one exit without loops. Bind any Crafter.$(br2)Point the last arrow at an empty Depot or dedicated empty chest. Recipes without remainders also allow automatic pickup at the front of the last Crafter in open air. Check the exit after cancellation."
     },
     {
       "type": "rs_integration:section_page",
       "header": "Assembly",
-      "text": "Bind a machine for each step. Let intermediate items pass through filters. Chance results such as Precision Mechanisms use actual yields.$(br2)Recovered parts keep their progress on cancellation."
+      "text": "Bind one machine per operation type. Start with an empty Deployer and allow all held ingredients. An upward Saw must accept intermediate cuts.$(br2)Precision Mechanisms use actual yields. Recovered parts keep their progress."
     },
     {
       "type": "rs_integration:section_page",

@@ -2,6 +2,9 @@ package com.huanghuang.rsintegration.crafting.plan;
 
 import com.huanghuang.rsintegration.crafting.plan.client.MissingMaterialBookmarkList;
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
+import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
 import com.huanghuang.rsintegration.crafting.planning.model.PatternBoundary;
 import com.huanghuang.rsintegration.feature.pattern.PatternPendingPreview;
 import com.huanghuang.rsintegration.feature.pattern.PatternBatchStock;
@@ -63,6 +66,37 @@ class PlanResponsePacketBoundsTest extends BootstrapTest {
             assertEquals(dependency.toString(), message.getArgs()[0]);
         } finally {
             buf.release();
+        }
+    }
+
+    @Test
+    void unresolvedPatternShowsOnlyTheAffectedMaterialAndReasonAfterRoundTrip() {
+        var recipe = ResourceLocation.parse("test:pattern");
+        var output = new ItemStack(Items.IRON_INGOT, 2);
+        var unknown = new PatternBoundary(null, true);
+        var root = PatternPendingPreview.root(recipe, output, 3, null, null, null, null, null, unknown);
+        var decoded = PlanResponsePacket.decodePayload(PlanResponsePacket.encodePayload(root, 1L)).plan();
+        assertEquals("minecraft:iron_ingot", decoded.diagnostics().get(0).arguments().get(2));
+        assertEquals("6", decoded.diagnostics().get(0).arguments().get(3));
+
+        var normal = new MaterialRef(ResourceLocation.parse("minecraft:gold_ingot"), "");
+        var limited = new MaterialRef(ResourceLocation.parse("minecraft:iron_axe"), "{Damage:9}", false, true);
+        var fluid = MaterialRef.fluid(ResourceLocation.parse("minecraft:water"));
+        for (var candidate : List.of(limited, fluid)) {
+            var alternatives = candidate.isFluid() ? List.of(fluid) : List.of(normal, candidate);
+            var demand = new IngredientRef(alternatives, 2).withPatternBoundary(unknown);
+            var result = PureRecipePlanner.pendingFreshOutput(demand, Map.of());
+            var preview = PatternPendingPreview.result(recipe, output, 1, null, null, null, null, null,
+                    PatternStamp.DISABLED, result);
+            var plan = PlanResponsePacket.decodePayload(PlanResponsePacket.encodePayload(preview, 2L)).plan();
+            var diagnostic = plan.diagnostics().get(0);
+            assertTrue(diagnostic.patternReadOnly());
+            assertNull(plan.graph());
+            assertEquals(candidate.resourceId().toString(), diagnostic.arguments().get(2));
+            assertFalse(diagnostic.arguments().toString().contains("Damage"));
+            var message = assertInstanceOf(TranslatableContents.class, diagnostic.clientMessage().getContents());
+            assertEquals(candidate.isFluid() ? "rsi.plan.failure.native_pattern_fluid"
+                    : "rsi.plan.failure.native_pattern_predicate", message.getKey());
         }
     }
 

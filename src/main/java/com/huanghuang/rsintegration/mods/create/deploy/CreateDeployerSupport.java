@@ -41,6 +41,7 @@ import java.util.List;
  * and NEVER force-loads chunks.</p>
  */
 public final class CreateDeployerSupport {
+    static final String HAND_OCCUPIED = "rsi.create.deploy.error.deployer_hand_occupied";
     /** Total Deployer animation ticks: 1000 expanding + 1000 retracting. */
     public static final int TOTAL_CYCLE_TICKS = 2000;
     public static final int PHASE_TICKS = 1000;

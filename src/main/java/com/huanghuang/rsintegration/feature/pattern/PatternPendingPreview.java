@@ -48,9 +48,12 @@ public final class PatternPendingPreview {
 
     public static PureRecipePlanner.Result rootPlan(ItemStack output, int repeat, PatternBoundary boundary) {
         long count = Math.multiplyExact((long) output.getCount(), repeat);
-        var demand = new IngredientRef(List.of(ImmutableRecipeGraphProjector.material(output, true)),
+        return PureRecipePlanner.pendingFreshOutput(rootDemand(output, count, boundary), Map.of());
+    }
+
+    private static IngredientRef rootDemand(ItemStack output, long count, PatternBoundary boundary) {
+        return new IngredientRef(List.of(ImmutableRecipeGraphProjector.material(output, true)),
                 count, NbtMatchMode.STACK_IDENTITY).withPatternBoundary(boundary);
-        return PureRecipePlanner.pendingFreshOutput(demand, Map.of());
     }
 
     public static PlanResponse root(ResourceLocation recipe, ItemStack output, int repeat,
@@ -59,7 +62,7 @@ public final class PatternPendingPreview {
                                     @Nullable StorageReference storage, PatternBoundary boundary) {
         long count = Math.multiplyExact((long) output.getCount(), repeat);
         return response(recipe, output, repeat, dimension, pos, base, clicked, storage,
-                List.of(diagnostic(boundary, count)));
+                List.of(diagnostic(boundary, count, rootDemand(output, count, boundary))));
     }
 
     public static PlanResponse result(ResourceLocation recipe, ItemStack output, int repeat,
@@ -80,11 +83,11 @@ public final class PatternPendingPreview {
         } else {
             for (var group : grouping.groups()) {
                 if (diagnostics.size() == MAX_VISIBLE_DEMANDS) break;
-                diagnostics.add(diagnostic(group.target(), group.amount(), false));
+                diagnostics.add(IntegrationDiagnostic.patternPending(itemId(group.target()), group.amount(), false));
             }
             for (var row : grouping.unverified()) {
                 if (diagnostics.size() == MAX_VISIBLE_DEMANDS) break;
-                diagnostics.add(diagnostic(row.boundary(), row.amount()));
+                diagnostics.add(diagnostic(row.boundary(), row.amount(), row.demand()));
             }
             int rows = Math.addExact(grouping.groups().size(), grouping.unverified().size());
             if (rows > MAX_VISIBLE_DEMANDS) {
@@ -274,20 +277,27 @@ public final class PatternPendingPreview {
         }
     }
 
-    private static IntegrationDiagnostic diagnostic(PatternBoundary boundary, long quantity) {
+    private static IntegrationDiagnostic diagnostic(PatternBoundary boundary, long quantity, IngredientRef demand) {
+        // 只发送材料标识，不传原始 NBT，也不把展示用的候选当作可执行目标。
+        if (boundary.target() == null) {
+            for (int i = 0; i < demand.alternatives().size(); i++) {
+                var candidate = demand.alternatives().get(i);
+                if (!PatternDependencyBoundaries.staticItem(candidate, demand.modeAt(i))) {
+                    return IntegrationDiagnostic.patternUnsupportedInput(candidate.resourceId(), quantity, candidate.isFluid());
+                }
+            }
+        }
+        String id = boundary.target() == null ? demand.alternatives().get(0).resourceId().toString()
+                : itemId(boundary.target());
         return switch (boundary.reason()) {
-            case LOOKUP_UNVERIFIED -> IntegrationDiagnostic.patternLookupUnverified(itemId(boundary.target()), quantity);
-            case ACTIVE_CONSTRAINT -> IntegrationDiagnostic.patternActiveConstraint(itemId(boundary.target()), quantity);
-            default -> diagnostic(boundary.target(), quantity, boundary.unknown());
+            case LOOKUP_UNVERIFIED -> IntegrationDiagnostic.patternLookupUnverified(id, quantity);
+            case ACTIVE_CONSTRAINT -> IntegrationDiagnostic.patternActiveConstraint(id, quantity);
+            default -> IntegrationDiagnostic.patternPending(id, quantity, boundary.unknown());
         };
     }
 
-    private static IntegrationDiagnostic diagnostic(@Nullable PatternTarget target, long quantity, boolean unknown) {
-        return IntegrationDiagnostic.patternPending(itemId(target), quantity, unknown);
-    }
-
-    private static String itemId(@Nullable PatternTarget target) {
-        return target == null ? "?" : BuiltInRegistries.ITEM.getKey(target.item()).toString();
+    private static String itemId(PatternTarget target) {
+        return BuiltInRegistries.ITEM.getKey(target.item()).toString();
     }
 
     private static PlanResponse response(ResourceLocation recipe, ItemStack output, int repeat,

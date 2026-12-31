@@ -61,6 +61,19 @@ public final class PlanSurface {
         g.drawString(f, s, drawX, drawY, color, false);
     }
 
+    /** 键帽按可见字形居中。原版字体末尾有一格字距，平滑字体本身已在字宽内居中。 */
+    public static void keyLabel(GuiGraphics g, Font f, String key, float centerX, float centerY, int color) {
+        float x = centerX - f.width(key) * 0.5f;
+        if (g instanceof PlanGraphics && CraftingUiTheme.current() != CraftingUiTheme.CLASSIC
+                && PlanUiConfig.smoothPreviewFont()
+                && PlanSmoothText.draw(g, f, key, x, centerY - 4.25f, color, false)) {
+            return;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        float y = centeredNumericTextY(g, f, centerY, mc != null && mc.isEnforceUnicode());
+        g.drawString(f, key, snapToPixels(g, x + 0.5f), y, color, false);
+    }
+
     static float centeredNumericTextY(GuiGraphics g, Font f, float centerY, boolean unicode) {
         int lineHeight = f == null || f.lineHeight <= 0 ? 9 : f.lineHeight;
         float opticalCenter = lineHeight == 9

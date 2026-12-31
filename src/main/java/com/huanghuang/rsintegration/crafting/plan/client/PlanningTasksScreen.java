@@ -19,6 +19,7 @@ import com.huanghuang.rsintegration.crafting.plan.PlanMaterialBill;
 import com.huanghuang.rsintegration.crafting.plan.PlanOutcome;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressTracker;
+import com.huanghuang.rsintegration.crafting.progress.client.ExecutionMonitorClient;
 import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.quantity.CompactQuantityFormat;
 import com.huanghuang.rsintegration.crafting.ui.CraftWorkspaceNavigation;
@@ -302,7 +303,7 @@ public final class PlanningTasksScreen extends ControlCenterScreen {
                 () -> rows.size(), () -> countByFilter(Filter.ATTENTION) > 0, b -> {}));
         executionMonitorButton = addRenderableWidget(new NavTabButton(nav.tabX(1), nav.tabY(), tabW, 20,
                 Component.translatable("rsi.planning.tasks.executions"), false,
-                host == null ? () -> monitorCount : host::rsi$monitorTaskCount,
+                host == null ? () -> ExecutionMonitorClient.taskCount(previous, monitorCount) : host::rsi$monitorTaskCount,
                 () -> monitorNotice != null || (host == null ? monitorFailed : host.rsi$monitorNeedsAttention()), b -> openExecutionMonitor()));
         updateExecutionMonitorTooltip();
         addRenderableWidget(new NavTabButton(nav.tabX(2), nav.tabY(), tabW, 20, Component.translatable("rsi.control_center.machines"), false,

@@ -2,6 +2,8 @@ package com.huanghuang.rsintegration.crafting.service;
 
 import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
+import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnostic;
 import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnosticCode;
 import com.huanghuang.rsintegration.crafting.plan.PlanOutcome;
@@ -11,6 +13,7 @@ import com.huanghuang.rsintegration.crafting.planning.AsyncPurePlanningService.R
 import com.huanghuang.rsintegration.crafting.planning.PlanningSnapshot;
 import com.huanghuang.rsintegration.crafting.planning.PureDemandTreeInspector;
 import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
@@ -83,12 +86,30 @@ public final class CraftPlanResultDispatcher {
                 plan == null ? null : plan.status(), coverage == null ? null : coverage.noSupply());
     }
 
+    private static String shortageResource(IngredientKey key) {
+        if (key.item() instanceof FluidTokenItem) {
+            var fluid = FluidTokenItem.resource(key.stack(1));
+            if (fluid != null) return fluid.id() + " (mB)";
+        }
+        return String.valueOf(BuiltInRegistries.ITEM.getKey(key.item()));
+    }
+
     private static void logIncomplete(PlanResponse plan, long requestId, long previewGeneration) {
         if (plan.outcome() != PlanOutcome.MISSING_INPUTS
                 && !plan.outcome().incomplete()) return;
         var graph = plan.graph();
         var diagnostic = plan.diagnostics().isEmpty() ? null : plan.diagnostics().get(0).code();
         long shortages = plan.materials().values().stream().filter(a -> a.missingCount() > 0).count();
+        if (shortages > 0 && RsiCore.LOGGER.isDebugEnabled()) {
+            // 流体显示实际注册名与单位，不输出玩家物品的 NBT。
+            var details = plan.materials().entrySet().stream()
+                    .filter(entry -> entry.getValue().missingCount() > 0)
+                    .limit(8)
+                    .map(entry -> shortageResource(entry.getKey()) + " " + entry.getValue())
+                    .toList();
+            RsiCore.LOGGER.debug("[RSI-plan] recipe={} request={} shortages={} details={}",
+                    plan.recipeId(), requestId, shortages, details);
+        }
         if (graph == null) {
             // 无图预览按独立步骤展开，不能用全零的图统计代替实际缺料信息。
             RsiCore.LOGGER.info(

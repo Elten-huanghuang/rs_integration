@@ -154,6 +154,24 @@ class CraftingBatchConsolidatedTest3 {
             assertEquals(MaterialAvailability.UNKNOWN, RecipeAvailabilityChecker.evaluate(null, Map.of()));
             assertEquals(MaterialAvailability.UNKNOWN, RecipeAvailabilityChecker.evaluate(List.of(), Map.of()));
         }
+        @Test void patternProbeOnlyCarriesTheRecipeAndCannotReuseMachineResults() {
+            var key = RecipeAvailabilityKey.pattern(id("smelt"));
+            assertNotEquals(key, RecipeAvailabilityKey.of(key.recipeId(), ResourceLocation.parse("minecraft:overworld"),
+                    BlockPos.ZERO, null, null));
+            assertThrows(IllegalArgumentException.class, () -> RecipeAvailabilityKey.of(
+                    key.recipeId(), null, null, null, new ItemStack(Items.DIAMOND)));
+            var buf = new FriendlyByteBuf(Unpooled.buffer());
+            try {
+                var req = new RecipeAvailabilityRequestPacket(key, 124);
+                req.encode(buf);
+                assertEquals(req, RecipeAvailabilityRequestPacket.decode(buf));
+                var result = new RecipeAvailabilityResultPacket(key, 124, MaterialAvailability.PATTERN);
+                result.encode(buf);
+                assertEquals(result, RecipeAvailabilityResultPacket.decode(buf));
+                assertFalse(buf.isReadable());
+            } finally { buf.release(); }
+        }
+
         @Test void packetsPreserveVariantMachineAndRequestTicket() {
             ItemStack out = new ItemStack(Items.ENCHANTED_BOOK); out.getOrCreateTag().putInt("level", 2);
             var key = RecipeAvailabilityKey.of(id("recipe"), ResourceLocation.parse("minecraft:overworld"), new BlockPos(1, 2, 3), new ItemStack(Items.BOOK), out);

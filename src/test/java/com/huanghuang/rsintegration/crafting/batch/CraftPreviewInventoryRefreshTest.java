@@ -41,6 +41,19 @@ import static org.mockito.Mockito.*;
 
 class CraftPreviewInventoryRefreshTest extends BootstrapTest {
     @Test
+    void installedIngredientsInvalidateBothTerminalAndNestedPreviews() {
+        var type = mock(ModType.class);
+        when(type.hasContextualInputs()).thenReturn(true);
+        assertTrue(CraftPlanningApplicationService.requiresFreshPreview(type, null));
+        var step = mock(PlanStep.class);
+        when(step.modType()).thenReturn(type);
+        var plan = mock(PlanResponse.class);
+        when(plan.steps()).thenReturn(List.of(step));
+        when(plan.canConfirmExecution()).thenReturn(true);
+        assertTrue(CraftPlanningApplicationService.requiresFreshPreview(null, plan));
+    }
+
+    @Test
     void crockPotTerminalAndNestedStepBothRequireFreshPreview() {
         var type = mock(ModType.class);
         when(type.id()).thenReturn("crockpot");

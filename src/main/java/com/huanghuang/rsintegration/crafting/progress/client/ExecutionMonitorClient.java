@@ -8,6 +8,7 @@ import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.crafting.ui.CraftWorkspaceNavigation;
 import com.huanghuang.rsintegration.crafting.ui.PlanBackgroundClient;
 import com.huanghuang.rsintegration.storage.StorageReference;
+import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.MenuAccess;
@@ -21,6 +22,11 @@ import java.util.UUID;
 public final class ExecutionMonitorClient {
     private static long nextRequest;
     private static Pending pending;
+    private static Target countTarget;
+    private static long countRequest;
+    private static long nextCountRefresh;
+    private static long countExpires;
+    private static int visibleCount = -1;
 
     static {
         registerNavigation();
@@ -46,6 +52,27 @@ public final class ExecutionMonitorClient {
         return new Target(null, latest);
     }
 
+    /** 独立页没有 RS 菜单监听器，按点击监控时的目标限频查询。宿主页直接读合并列表。 */
+    public static int taskCount(@Nullable Screen previous, int localCount) {
+        if (CraftWorkspaceNavigation.isMonitorScreen(previous)) return localCount;
+        var minecraft = Minecraft.getInstance();
+        if (minecraft == null || minecraft.getConnection() == null) return localCount;
+        long now = Util.getMillis();
+        var current = target();
+        if (!current.equals(countTarget)) {
+            countTarget = current;
+            countRequest = 0;
+            visibleCount = -1;
+        }
+        if (now >= nextCountRefresh) {
+            nextCountRefresh = now + 1000;
+            countRequest = ++nextRequest;
+            NetworkHandler.CHANNEL.sendToServer(new MonitorOpenPacket(
+                    countRequest, current.network(), current.craftId(), -1, true));
+        }
+        return visibleCount >= 0 && now < countExpires ? visibleCount : localCount;
+    }
+
     public static void open() {
         Target target = target();
         send(target, null);
@@ -68,6 +95,14 @@ public final class ExecutionMonitorClient {
     }
 
     public static void accept(MonitorNavigationResultPacket packet) {
+        if (packet.result() == MonitorNavigationResultPacket.Result.COUNT) {
+            if (countRequest != 0 && packet.requestId() == countRequest) {
+                visibleCount = packet.taskCount();
+                countExpires = Util.getMillis() + 2500;
+                countRequest = 0;
+            }
+            return;
+        }
         if (pending == null || pending.request() != packet.requestId()) return;
         var request = pending;
         pending = null;
@@ -96,5 +131,10 @@ public final class ExecutionMonitorClient {
         return previous instanceof MenuAccess<?> access && currentMenu != access.getMenu() ? null : previous;
     }
 
-    public static void clear() { pending = null; }
+    public static void clear() {
+        pending = null;
+        countTarget = null;
+        countRequest = nextCountRefresh = countExpires = 0;
+        visibleCount = -1;
+    }
 }

@@ -9,12 +9,48 @@
     {
       "type": "rs_integration:section_page",
       "header": "Read-Only Preview & Delegation",
-      "text": "Preview RS pattern sub-orders, exact identity, tags, available/to-craft counts.$(br2)$(warn)Enable enableNativePatternPreview (off by default) on the server; select the storage network. Inventory/backpacks may stay selected. Actual initial inputs must come from that network; no automatic transfer of carried items.$()"
+      "text": "Servers enable enableNativePatternPreview by default. Existing worlds keep their settings. Select network storage to preview the pattern and shortages.$(br2)All initial inputs must come from that network. Carried items stay with you."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "flag": "rs_integration:pattern_button",
+      "header": "Feeding a Furnace via a Chest",
+      "text": "Put a processing pattern in the Crafter. Route inputs through a chest to the furnace and return outputs to the same RS network.$(br2)No furnace binding is needed. JEI or EMI shows $(item)+$() when the output and tags match a pattern. Check the preview before confirming."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "flag": "rs_integration:pattern_button",
+      "header": "If the Button Is Missing",
+      "text": "Check that the current network can see the pattern and that its output and tags match. Allow a few seconds for changes to appear.$(br2)Several recipes may yield the same item. The pattern supplies the actual inputs. Verify them in the preview."
     },
     {
       "type": "rs_integration:section_page",
       "header": "Conflict & Complexity Checks",
       "text": "Before dispatching, the planner automatically flags:$(br2)$(li)Shared external stock conflicts, count overflow, or invalid patterns.$(li)Recursive pattern loops or graphs too complex to expand."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "flag": "rs_integration:native_pattern",
+      "header": "Choosing Ingredients",
+      "text": "If a slot accepts several items, the planner tries stock first, then ordinary recipes. Your ingredient and route choices still apply.$(br2)It will not order an arbitrary alternative from RS. Other inputs with exact targets can still use patterns."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "flag": "rs_integration:native_pattern",
+      "header": "Fluid and Item Inputs",
+      "text": "Fluids use mB. To compact honey, check liquid honey in the selected network. If stock runs short, the planner looks for recipes that produce it.$(br2)Bottles count as items. They need a recipe to release the honey."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "flag": "rs_integration:native_pattern",
+      "header": "External Sources",
+      "text": "Ordinary steps can use enabled external sources. No delegation is needed when stock and external supplies cover the item demand.$(br2)Native orders require verified inputs from the same RS network. External supplies do not count as network stock."
+    },
+    {
+      "type": "rs_integration:section_page",
+      "flag": "rs_integration:native_pattern",
+      "header": "Reusing Tools",
+      "text": "A reusable tool can serve several batches. For example, a Deployer can remove wax from many copper blocks with one suitable axe.$(br2)For recipes that wear tools down, check the remaining durability and keep a spare if the tool may break."
     },
     {
       "type": "rs_integration:section_page",

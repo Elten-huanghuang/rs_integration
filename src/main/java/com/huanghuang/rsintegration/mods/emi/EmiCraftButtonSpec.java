@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.emi;
 
+import com.huanghuang.rsintegration.feature.pattern.client.PatternRecipeButton;
 import com.huanghuang.rsintegration.registry.ModType;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -13,5 +14,6 @@ record EmiCraftButtonSpec(
         Component tooltip,
         Runnable craftAction,
         @Nullable Runnable machineAction,
-        @Nullable RecipeAvailabilityKey availabilityKey
+        @Nullable RecipeAvailabilityKey availabilityKey,
+        @Nullable PatternRecipeButton pattern
 ) {}

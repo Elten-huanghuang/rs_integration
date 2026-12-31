@@ -4,6 +4,11 @@ import com.huanghuang.rsintegration.crafting.batch.ModPlanningHooks;
 import com.huanghuang.rsintegration.crafting.batch.VanillaSmithingSupport;
 
 import com.huanghuang.rsintegration.crafting.recipe.ops.RecipeIngredients;
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
+import com.huanghuang.rsintegration.feature.pattern.guard.PatternExecutionGate;
+import com.huanghuang.rsintegration.feature.pattern.lookup.PatternRequest;
+import com.huanghuang.rsintegration.feature.pattern.model.PatternTarget;
+import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.crafting.support.RecipeStageGate;
@@ -43,10 +48,25 @@ public final class RecipeAvailabilityChecker {
     private RecipeAvailabilityChecker() {}
 
     public static MaterialAvailability check(ServerPlayer player, RecipeAvailabilityKey key) {
+        if (key.patternOnly() && !PatternExecutionGate.enabled(player)) return MaterialAvailability.UNKNOWN;
         Recipe<?> recipe = CraftRecipeResolver.resolve(player.serverLevel(), key.recipeId());
         if (recipe == null) return MaterialAvailability.UNKNOWN;
         if (RecipeStageGate.isRecipeLocked(recipe, player)) return MaterialAvailability.UNKNOWN;
         ModType type = CraftMachineBindingSupport.resolveExecutionModType(player, recipe, key.dimension(), key.machinePos());
+        if (key.patternOnly()) {
+            // 和不带坐标的计划入口使用同一网络。只查服务端确定的产物，不读库存或计算原生任务。
+            if (DynamicTargetRecipeProvider.find(recipe) != null || recipe instanceof CraftingRecipe) {
+                return MaterialAvailability.UNKNOWN;
+            }
+            var output = CraftMachineBindingSupport.routeRecipeOutput(type,
+                    ModRecipeHandlers.tryGetResultItem(recipe, player.serverLevel().registryAccess()));
+            if (output.isEmpty() || output.getItem() instanceof FluidTokenItem) return MaterialAvailability.UNKNOWN;
+            var endpoint = CraftPlanStorageService.resolveEndpoint(player, null, null, type);
+            if (endpoint == null || !CraftStorageEndpoints.isRefinedStorage(endpoint)) return MaterialAvailability.UNKNOWN;
+            var patterns = PatternRequest.open(player, endpoint.session());
+            return patterns.probe(PatternTarget.of(output)) == PatternRequest.Decision.HIT
+                    ? MaterialAvailability.PATTERN : MaterialAvailability.UNKNOWN;
+        }
         var dimension = ResourceKey.create(Registries.DIMENSION, key.dimension());
         var machineLevel = player.server.getLevel(dimension);
         if (CraftExecutionPolicy.requiresBoundMachine(recipe, type)

@@ -551,6 +551,7 @@ class CraftNodeRuntimeBufferedProgressTest extends BootstrapTest {
         when(group.materialPlan()).thenReturn(plan);
         when(group.getChildCount()).thenReturn(1);
         when(group.getMaterialOperations()).thenReturn(1);
+        when(group.materialBuilder()).thenReturn(new CountedOperationMaterials.Builder(1, 1));
         var produced = new ItemStack(Items.IRON_INGOT);
         produced.getOrCreateTag().putString("source", "graph");
         var key = MaterialKey.of(produced);

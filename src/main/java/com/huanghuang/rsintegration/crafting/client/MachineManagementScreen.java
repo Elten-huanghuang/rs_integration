@@ -29,6 +29,7 @@ import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
 
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressTracker;
+import com.huanghuang.rsintegration.crafting.progress.client.ExecutionMonitorClient;
 
 import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot;
 
@@ -312,7 +313,7 @@ public final class MachineManagementScreen extends ControlCenterScreen {
 
         addRenderableWidget(new NavTabButton(nav.tabX(1), nav.tabY(), tabW, 20, Component.translatable("rsi.planning.tasks.executions"), false,
 
-                host == null ? this::executionCount : host::rsi$monitorTaskCount,
+                host == null ? () -> ExecutionMonitorClient.taskCount(parent, executionCount()) : host::rsi$monitorTaskCount,
 
                 host == null ? MachineManagementScreen::hasFailedExecution : host::rsi$monitorNeedsAttention,
 

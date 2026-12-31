@@ -83,7 +83,8 @@ final class EmiCraftButtonWidget extends Widget {
     }
 
     private boolean isVisible() {
-        return AltarCraftButtons.isVisible(spec.recipeId(), spec.modType());
+        return spec.pattern() != null ? spec.pattern().visible()
+                : AltarCraftButtons.isVisible(spec.recipeId(), spec.modType());
     }
 
     private boolean isDuplicateRequest() {

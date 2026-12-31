@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.mods.embers;
 
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mods.IModIntegration;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.util.ModIds;
 import net.minecraftforge.common.ForgeConfigSpec;
 
@@ -20,13 +21,14 @@ public final class EmbersMachinesRSModule implements IModIntegration {
     public void registerModType() {
         register(ModIds.ID_EMBERS_MELTER, "MeltingRecipe", "melter", "melting", EmbersMelterBatchDelegate.class);
         register(ModIds.ID_EMBERS_MIXER, "MixingRecipe", "mixer_centrifuge", "mixing", EmbersMixerBatchDelegate.class);
-        register(ModIds.ID_EMBERS_STAMPER, "StampingRecipe", "stamper", "stamping", EmbersStamperBatchDelegate.class);
+        register(ModIds.ID_EMBERS_STAMPER, "StampingRecipe", "stamper", "stamping", EmbersStamperBatchDelegate.class)
+                .withContextualInputs();
         register(ModIds.ID_EMBERS_MINI_BOILER, "BoilingRecipe", "mini_boiler", "boiling", EmbersMiniBoilerBatchDelegate.class);
     }
 
-    private static void register(String id, String implName, String blockName, String jeiName, Class<?> delegate) {
+    private static ModType register(String id, String implName, String blockName, String jeiName, Class<?> delegate) {
         String impl = "com.rekindled.embers.recipe." + implName;
-        typeJei(id, s(impl), s(blockName), delegateSupplier(delegate.getName()),
+        return typeJei(id, s(impl), s(blockName), delegateSupplier(delegate.getName()),
                 pairs("embers:" + jeiName, id), pairs(impl, id))
                 .rejectPureProjection("余烬机器与外部流体罐、印模和物理产物共用状态");
     }

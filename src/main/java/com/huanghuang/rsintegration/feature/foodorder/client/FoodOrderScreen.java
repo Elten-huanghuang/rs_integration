@@ -52,7 +52,7 @@ public final class FoodOrderScreen extends Screen {
     private FoodOrderButton orderOneButton, orderAllButton;
     private FoodOrderDropdown filterDropdown;
     private FoodOrderBookmarkButton bookmarkButton;
-    private Path favoritesPath;
+    private final Path favoritesPath;
 
     private Component sources = Component.empty();
     private Component notice = Component.empty();
@@ -73,7 +73,14 @@ public final class FoodOrderScreen extends Screen {
     private UiRect panel = UiRect.EMPTY, listRect = UiRect.EMPTY, detailRect = UiRect.EMPTY;
     private int buttonY;
 
-    public FoodOrderScreen() { super(Component.translatable("rsi.food_order.title")); }
+    public FoodOrderScreen() {
+        this(FMLPaths.CONFIGDIR.get().resolve("rs_integration").resolve("food-order-favorites.json"));
+    }
+
+    FoodOrderScreen(Path favoritesPath) {
+        super(Component.translatable("rsi.food_order.title"));
+        this.favoritesPath = favoritesPath;
+    }
 
     @Override
     protected void init() {
@@ -85,9 +92,8 @@ public final class FoodOrderScreen extends Screen {
         buttonY = panel.bottom() - 22;
         int dy = panel.y() + 42;
         detailRect = new UiRect(listRect.right() + 10, dy, Math.max(40, panel.w() - lw - 26), Math.max(30, buttonY - 12 - dy));
-        if (favoritesPath == null) {
-            favoritesPath = FMLPaths.CONFIGDIR.get().resolve("rs_integration").resolve("food-order-favorites.json");
-            if (!favorites.load(favoritesPath)) RsiCore.LOGGER.warn("[RSI-FoodOrder] Cannot load favorites: {}", favoritesPath);
+        if (searchBox == null && !favorites.load(favoritesPath)) {
+            RsiCore.LOGGER.warn("[RSI-FoodOrder] Cannot load favorites: {}", favoritesPath);
         }
 
         String query = searchBox == null ? "" : searchBox.getValue();
@@ -193,7 +199,7 @@ public final class FoodOrderScreen extends Screen {
         if (e == null) return;
         var key = ForgeRegistries.ITEMS.getKey(e.stack().getItem());
         if (!favorites.toggle(key)) return;
-        try { if (favoritesPath != null) favorites.save(favoritesPath); }
+        try { favorites.save(favoritesPath); }
         catch (IOException ex) {
             favorites.toggle(key);
             RsiCore.LOGGER.warn("[RSI-FoodOrder] 保存食物收藏失败，路径 {}", favoritesPath, ex);
@@ -374,9 +380,11 @@ public final class FoodOrderScreen extends Screen {
             searchBox.setFocused(false);
             if (getFocused() == searchBox) setFocused(null);
         }
-        if (filterDropdown != null && filterDropdown.isExpanded()) {
-            if (filterDropdown.mouseClicked(mx, my, button)) return true;
-            if (getFocused() == filterDropdown) setFocused(null);
+        if (filterDropdown != null) {
+            // 弹层优先接收点击。收起时同步释放界面焦点，列表和空白处不会自行接管焦点。
+            boolean handled = filterDropdown.isExpanded() && filterDropdown.mouseClicked(mx, my, button);
+            if (getFocused() == filterDropdown && !filterDropdown.isExpanded()) setFocused(null);
+            if (handled) return true;
         }
         if (button == 0) {
             int height = listRect.h() - 2;
@@ -429,7 +437,11 @@ public final class FoodOrderScreen extends Screen {
 
     @Override
     public boolean keyPressed(int key, int scan, int mods) {
-        if (filterDropdown != null && (filterDropdown.isExpanded() || filterDropdown.isFocused()) && filterDropdown.keyPressed(key, scan, mods)) return true;
+        if (filterDropdown != null && (filterDropdown.isExpanded() || filterDropdown.isFocused())
+                && filterDropdown.keyPressed(key, scan, mods)) {
+            if (!filterDropdown.isExpanded() && getFocused() == filterDropdown) setFocused(null);
+            return true;
+        }
         if (searchBox != null && searchBox.isFocused()) return super.keyPressed(key, scan, mods);
         if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) { orderSelected(); return true; }
         if (key == GLFW.GLFW_KEY_R && Screen.hasControlDown()) { requestRefresh(); return true; }

@@ -16,14 +16,54 @@ import org.junit.jupiter.api.Test;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 class DefaultResonanceInventoryTest extends BootstrapTest {
+    @Test
+    void curioCallbackDoesNotRescanTheSamePlayerOrHideOtherPlayers() {
+        ServerPlayer player = mock(ServerPlayer.class);
+        ServerPlayer other = mock(ServerPlayer.class);
+        FakeView disk = new FakeView(List.of());
+        FakeView otherDisk = new FakeView(List.of());
+        AtomicInteger scans = new AtomicInteger();
+        List<ResonanceStorageResolvers.Resolver> resolvers = new ArrayList<>();
+        resolvers.add(current -> {
+            if (current == other) {
+                assertTrue(ResonanceStorageResolvers.resolveAll(player, resolvers).isEmpty());
+                return otherDisk;
+            }
+            // 模拟扫描 Curios 时再次触发 hasItem，限制次数避免回归时真的耗尽栈。
+            if (scans.incrementAndGet() == 1) {
+                assertTrue(ResonanceStorageResolvers.resolveAll(player, resolvers).isEmpty());
+                assertEquals(List.of(otherDisk), ResonanceStorageResolvers.resolveAll(other, resolvers));
+            }
+            return disk;
+        });
+
+        assertEquals(List.of(disk), ResonanceStorageResolvers.resolveAll(player, resolvers));
+        assertEquals(List.of(disk), ResonanceStorageResolvers.resolveAll(player, resolvers));
+        assertEquals(2, scans.get());
+    }
+
+    @Test
+    void failedResolutionDoesNotBlockTheNextLookup() {
+        ServerPlayer player = mock(ServerPlayer.class);
+        FakeView disk = new FakeView(List.of());
+        ResonanceStorageResolvers.Resolver failing = current -> {
+            throw new AssertionError("中断本次解析");
+        };
+
+        assertThrows(AssertionError.class, () -> ResonanceStorageResolvers.resolveAll(player, List.of(failing)));
+        assertEquals(List.of(disk), ResonanceStorageResolvers.resolveAll(player, List.of(current -> disk)));
+    }
+
     @Test
     void snapshotSupportsIdentityModesAndExactTransactionalExtraction() {
         ItemStack water = potion("water", null);

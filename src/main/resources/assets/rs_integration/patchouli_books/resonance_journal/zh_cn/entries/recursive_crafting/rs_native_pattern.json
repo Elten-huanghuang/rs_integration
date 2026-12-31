@@ -9,12 +9,48 @@
     {
       "type": "rs_integration:section_page",
       "header": "只读预览与委托前置",
-      "text": "预览 RS 样板子单、精确身份、标签及可用量、待制作量。$(br2)$(warn)服务端启用 enableNativePatternPreview（默认关），勾选存储网络。可同时勾选物品栏/背包；初料实际须来自该网络，不会自动转移随身物品。$()"
+      "text": "服务端 enableNativePatternPreview 默认开启，旧存档沿用原设置。勾选存储网络即可预览样板和缺料。$(br2)初料须来自同一网络。可同时勾选物品栏或背包，系统不会自动转移随身材料。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "flag": "rs_integration:pattern_button",
+      "header": "用箱子转送熔炉材料",
+      "text": "在装配室放入加工样板，让箱子把原料送进熔炉，成品送回同一 RS 网络。$(br2)无需绑定熔炉。JEI / EMI 的熔炼配方按产物和标签匹配样板，命中后显示$(item)＋$()。点击预览，核对原料后再确认。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "flag": "rs_integration:pattern_button",
+      "header": "看不到加号时",
+      "text": "先确认当前网络能看到装配室的样板，并检查目标物品及标签是否一致。修改样板后，等几秒让列表刷新。$(br2)同一种成品可能有多条熔炼配方。委托使用样板中写入的原料，请在预览里核对。"
     },
     {
       "type": "rs_integration:section_page",
       "header": "冲突与复杂度校验",
       "text": "提交委托前，规划器会自动检测以下异常并给出明确标记：$(br2)$(li)共享外部库存冲突、数量溢出、样板失效。$(li)样板递归循环或依赖图计算过于复杂。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "flag": "rs_integration:native_pattern",
+      "header": "多选材料怎么补",
+      "text": "一格能用多种材料时，规划器优先使用符合条件的库存。缺料时会尝试普通配方，保留你的选材和路线设置。$(br2)系统不会替你任选一种材料向 RS 下单。其他明确指定的原料仍可匹配样板。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "flag": "rs_integration:native_pattern",
+      "header": "流体与物品",
+      "text": "流体按 mB 计算。制作蜂蜜块时，先检查所选网络的液态蜂蜜。库存不足会尝试可用的产液配方。$(br2)蜂蜜瓶属于物品，须通过可用配方取出蜂蜜。多选材料、返还容器和特殊标签仍按配方条件处理。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "flag": "rs_integration:native_pattern",
+      "header": "外部供料与委托",
+      "text": "普通步骤仍可使用你启用的外部材料源。物品现货与外部供料足够时，无需委托。$(br2)原生委托的初料必须在同一 RS 网络中核验。外部供料不会重复计入网络库存。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "flag": "rs_integration:native_pattern",
+      "header": "工具能用多少次",
+      "text": "配方保留工具时，同一件工具可以连续加工多批。例如机械手给铜块去蜡，一把符合条件的斧头就能反复用。$(br2)会磨损的工具按配方扣耐久。如果中途会损坏，记得备好替换工具。"
     },
     {
       "type": "rs_integration:section_page",

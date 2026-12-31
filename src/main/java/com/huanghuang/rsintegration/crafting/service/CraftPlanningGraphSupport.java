@@ -24,7 +24,6 @@ import com.huanghuang.rsintegration.crafting.recipe.ops.RecipeIngredients;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.registry.ModType;
-import com.huanghuang.rsintegration.util.ModIds;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -273,8 +272,7 @@ public final class CraftPlanningGraphSupport {
     }
 
     public static boolean hasContextualInputs(ImmutableRecipeGraph.RecipeNode node) {
-        return ModIds.ID_EMBERS_STAMPER.equals(node.modTypeId())
-                || ModIds.ID_EMBERS_ALCHEMY.equals(node.modTypeId());
+        return ModType.byId(node.modTypeId()).hasContextualInputs();
     }
 
     public static ImmutableRecipeGraph selectMachineRoot(

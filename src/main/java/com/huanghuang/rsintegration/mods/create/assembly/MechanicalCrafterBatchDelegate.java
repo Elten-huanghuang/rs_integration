@@ -352,7 +352,7 @@ public final class MechanicalCrafterBatchDelegate extends CreateAbstractBatchDel
         currentTickTerminalState = initial;
         lastTerminalPhase = initial.phase();
         lastTerminalCountdown = initial.countDown();
-        outputCollector.ensureOpenAirCaptureArmedIfNeeded(level, initial.phase(), initial.countDown());
+        outputCollector.ensureOpenAirCaptureArmedIfNeeded(level, layout, initial.phase(), initial.countDown());
         return true;
     }
 
@@ -378,7 +378,7 @@ public final class MechanicalCrafterBatchDelegate extends CreateAbstractBatchDel
 
         // 开放空气单产物模式：延迟到 CRAFTING 尾声/INSERTING 才启动精确窄盒世界捕获。
         if (!outputCollector.ensureOpenAirCaptureArmedIfNeeded(
-                current, termState.phase(), termState.countDown())) {
+                current, layout, termState.phase(), termState.countDown())) {
             customFailureMessage = Component.translatable("rsi.create.error.workstation_busy");
             return false;
         }

@@ -31,12 +31,13 @@ import com.huanghuang.rsintegration.crafting.plan.PlanOutcome;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.PlanStep;
 import com.huanghuang.rsintegration.crafting.tree.PlanTreeModel;
+import com.huanghuang.rsintegration.feature.pattern.lookup.PatternRequest;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
+import com.huanghuang.rsintegration.testutil.RsiTestKit;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Recipe;
@@ -46,7 +47,6 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -59,7 +59,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 class CraftPlanOutcomeResolverTest extends BootstrapTest {
     @Test
@@ -102,9 +101,8 @@ class CraftPlanOutcomeResolverTest extends BootstrapTest {
         var root = new RecipeNode(ResourceLocation.parse("test:bound_furnace"), output, 1,
                 List.of(new IngredientRef(List.of(input), 1).withSlotBinding(MachineSlotBinding.SHARED_BUFFER)));
         var graph = new ImmutableRecipeGraph(Map.of(output, List.of(root)));
-        var player = mock(ServerPlayer.class);
-        var playerId = UUID.randomUUID();
-        when(player.getUUID()).thenReturn(playerId);
+        var player = RsiTestKit.mockEnv().player();
+        var playerId = player.getUUID();
         var requests = CraftPlanningRuntime.planRequests();
         var accepted = new AtomicInteger();
         try {
@@ -112,7 +110,8 @@ class CraftPlanOutcomeResolverTest extends BootstrapTest {
                 var callbacks = new LinkedBlockingQueue<Runnable>();
                 long generation = requests.begin(playerId);
                 var snapshot = PlanningSnapshotFactory.capture(playerId, generation, root.recipeId(),
-                        Map.of(new StackKey(Items.RAW_IRON, null), 1L), Map.of(), graph, "", "", false);
+                        Map.of(new StackKey(Items.RAW_IRON, null), 1L), Map.of(), graph, "", "", false)
+                        .withPatternStamp(PatternRequest.open(player, null).stamp());
                 requests.submit(snapshot, 1, callbacks::add, 10, completed -> {
                     assertTrue(completed.result().feasible());
                     if (CraftPlanningApplicationService.isSnapshotActive(player, completed.snapshot(), generation)) {

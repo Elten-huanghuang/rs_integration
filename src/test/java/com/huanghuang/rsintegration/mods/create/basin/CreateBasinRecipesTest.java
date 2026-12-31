@@ -2,6 +2,12 @@ package com.huanghuang.rsintegration.mods.create.basin;
 
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
+import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.feature.pattern.PatternDependencyBoundaries;
+import com.huanghuang.rsintegration.feature.pattern.lookup.PatternRequest;
+import com.huanghuang.rsintegration.feature.pattern.model.PatternStamp;
 import com.huanghuang.rsintegration.mods.create.common.CreateModIds;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
@@ -32,6 +38,7 @@ import net.minecraftforge.fluids.FluidStack;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -450,6 +457,27 @@ class CreateBasinRecipesTest extends BootstrapTest {
                 RegistryAccess.EMPTY,
                 true, true, true);
         assertTrue(potionFiltered.isSafe());
+    }
+
+    @Test
+    void fluidOnlyCompactingKeepsMillibucketsWhenNativePatternsAreEnabled() {
+        var recipe = mockCompacting(ResourceLocation.parse("create:compacting/test_fluid"), List.of(),
+                List.of(FluidIngredient.fromFluid(Fluids.WATER, 1000)),
+                List.of(new ProcessingOutput(new ItemStack(Items.ICE), 1.0F)), List.of(), HeatCondition.NONE);
+        CreateBasinRegistration.registerModTypes();
+        var handler = new CreateCompactingRecipeHandler(ModType.byId(CreateModIds.ID_COMPACTING), testFluidToken());
+        var specs = handler.getIngredients(recipe);
+        assertEquals(1, specs.size());
+        var input = ImmutableRecipeGraphProjector.projectIngredient(specs.get(0));
+        assertNotNull(input);
+        assertEquals(1000L, input.count());
+        assertTrue(input.alternatives().get(0).isFluid());
+        var consumer = new RecipeNode(recipe.getId(), ImmutableRecipeGraphProjector.material(new ItemStack(Items.ICE), true),
+                1, List.of(input));
+        var request = mock(PatternRequest.class);
+        when(request.stamp()).thenReturn(new PatternStamp(null, null, PatternStamp.Mode.AUTHORIZED, 1, 0));
+        var boundaries = new PatternDependencyBoundaries(request, Map.of(), PlanningPreferences.empty(), Map.of(), id -> Map.of());
+        assertNull(boundaries.resolve(consumer, 0, input));
     }
 
     @Test

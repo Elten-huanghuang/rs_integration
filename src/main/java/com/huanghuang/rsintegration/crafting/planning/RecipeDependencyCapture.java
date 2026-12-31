@@ -1,4 +1,5 @@
 package com.huanghuang.rsintegration.crafting.planning;
+import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
 
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
@@ -475,9 +476,12 @@ public final class RecipeDependencyCapture {
         if (previous.equals(next) && sameRawIdentity(previous, next)) return previous;
         boolean hadBoundary = previous.stream().anyMatch(input -> input.patternBoundary() != null);
         if (hadBoundary) {
-            if (previous.size() != next.size()) throw new IllegalArgumentException("样板委托消费端布局已改变，需重新规划");
+            // 已装在机器上的末尾催化剂可以省去。其余端口须原位保留，不能转移或丢弃委托证据。
+            if (previous.size() != next.size() && !onlyInstalledCatalystsRemoved(previous, next)) {
+                throw new IllegalArgumentException("样板委托消费端布局已改变，需重新规划");
+            }
             var preserved = new ArrayList<>(next);
-            for (int i = 0; i < previous.size(); i++) {
+            for (int i = 0; i < next.size(); i++) {
                 var before = previous.get(i);
                 var after = next.get(i);
                 if (before.patternBoundary() == null) continue;
@@ -497,6 +501,22 @@ public final class RecipeDependencyCapture {
         var frozen = List.copyOf(next);
         boundaryContextInputs.put(key, frozen);
         return frozen;
+    }
+
+    private static boolean onlyInstalledCatalystsRemoved(List<IngredientRef> previous, List<IngredientRef> next) {
+        if (next.isEmpty() || next.size() >= previous.size()) return false;
+        for (int i = next.size(); i < previous.size(); i++) {
+            var omitted = previous.get(i);
+            if (omitted.role() != DemandRole.CATALYST || omitted.patternBoundary() != null
+                    || omitted.transition() != null) return false;
+        }
+        for (int i = 0; i < next.size(); i++) {
+            var before = previous.get(i);
+            var after = next.get(i);
+            if (before.rawTagIdentity() != after.rawTagIdentity()
+                    || !before.equals(after.withPatternBoundary(before.patternBoundary()))) return false;
+        }
+        return true;
     }
 
     private static boolean sameRawIdentity(List<IngredientRef> a, List<IngredientRef> b) {

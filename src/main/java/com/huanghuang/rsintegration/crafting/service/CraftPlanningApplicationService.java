@@ -50,7 +50,6 @@ import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjec
 import com.huanghuang.rsintegration.crafting.planning.PlanCache;
 import com.huanghuang.rsintegration.feature.pattern.PatternDependencyBoundaries;
 import com.huanghuang.rsintegration.feature.pattern.PatternDemandGroups;
-import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.feature.pattern.lookup.PatternRequest;
 import com.huanghuang.rsintegration.feature.pattern.PatternPendingPreview;
 import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
@@ -961,11 +960,6 @@ public final class CraftPlanningApplicationService {
                         && !safePreferences.isNoRecipe(targetOutput)) {
                     var boundary = boundaries.rootBoundary(targetOutput);
                     if (boundary != null) {
-                        if (targetOutput.getItem() instanceof FluidTokenItem) {
-                            // 不用标记物品数量冒充真实流体根需求（mB），只报告尚未支持。
-                            sink.error(PlanOutcome.UNSUPPORTED_SEMANTICS, PatternPendingPreview.unverified());
-                            return;
-                        }
                         if (!PatternRequest.isCurrent(player, planningEndpoint.session(), stamp)) {
                             sink.error(PlanOutcome.STALE, IntegrationDiagnostic.error(IntegrationDiagnosticCode.STALE_PLAN));
                             return;
@@ -2352,12 +2346,11 @@ public final class CraftPlanningApplicationService {
     }
 
     private static boolean requiresContextualPreview(@Nullable ModType terminalType, @Nullable PlanResponse plan) {
-        if (terminalType != null && (ModIds.ID_EMBERS_STAMPER.equals(terminalType.id())
-                || ModIds.ID_EMBERS_ALCHEMY.equals(terminalType.id())
+        if (terminalType != null && (terminalType.hasContextualInputs()
                 || "crockpot".equals(terminalType.id())
                 || ModIds.ID_SUMMONING_RITUALS.equals(terminalType.id()))) return true;
         return plan != null && plan.steps().stream().anyMatch(step ->
-                step.modType() != null && (ModIds.ID_EMBERS_STAMPER.equals(step.modType().id())
+                step.modType() != null && (step.modType().hasContextualInputs()
                         || "crockpot".equals(step.modType().id())));
     }
 

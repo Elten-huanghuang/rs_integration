@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.mods.create.kinetic;
 
 import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;
 import com.huanghuang.rsintegration.crafting.batch.OutputContract;
+import com.huanghuang.rsintegration.crafting.batch.ParallelBatchSizing;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.progress.model.MachineCycleProgress;
 import com.huanghuang.rsintegration.mods.create.common.CreateAbstractBatchDelegate;
@@ -47,8 +48,7 @@ import java.util.UUID;
  *     <li>Verifies the controller is unoccupied and native recipe lookup matches the requested
  *     recipe before inserting (preventing both wrong-recipe execution and item destruction for
  *     unmatchable items).</li>
- *     <li>Inserts single items ({@code count == 1}) per operation, avoiding Create's native
- *     container-remainder quirk where stacked inputs only yield 1 container remainder.</li>
+ *     <li>仅对输入可堆叠、无容器返还且最大产出可放入输出槽的配方合批。</li>
  *     <li>Intercepts {@code inventory} slots {@code 1..31} when {@code appliedRecipe == true}
  *     right before ejection for 0-drop, 100% ownership-isolated output collection, with a strict
  *     {@code BypassCrushingWheel}-tagged entity fallback for extreme speed-jump edge cases.</li>
@@ -61,6 +61,8 @@ public final class CreateCrushingWheelBatchDelegate extends CreateAbstractBatchD
     private AbstractCrushingRecipe crushingRecipe;
     private List<RecipeOutputSpec> declaredOutputs = List.of();
     private List<BlockPos> cachedSupportOffsets = List.of();
+    private int batchCapacity = 1;
+    private int batchOperations = 1;
     private int expectedDuration = DEFAULT_DURATION;
     private long earliestExpectedCompletionTick;
     private float lastObservedRemaining = Float.NaN;
@@ -189,6 +191,7 @@ public final class CreateCrushingWheelBatchDelegate extends CreateAbstractBatchD
         this.crushingRecipe = acr;
         this.declaredOutputs = CreateProcessingOutputSemantics.declareProcessingOutputs(acr, false);
         this.expectedDuration = effectiveDuration(acr);
+        this.batchCapacity = CreateCrushingWheelSupport.batchCapacity(controller.inventory, acr, required);
 
         // Pre-check MillingRecipe shadowing when every sample item of the ingredient is overridden by CRUSHING.
         if (acr instanceof MillingRecipe mr
@@ -200,11 +203,38 @@ public final class CreateCrushingWheelBatchDelegate extends CreateAbstractBatchD
     }
 
     @Override
+    public int preferredParallelBatchSize(int totalOperations, int workerCount) {
+        return ParallelBatchSizing.boundedEvenShare(totalOperations, workerCount, batchCapacity);
+    }
+
+    @Override
+    public void prepareGraphBatch(int executions) {
+        if (started) throw new IllegalStateException("粉碎轮已启动，不能调整批量");
+        if (executions < 1 || executions > batchCapacity) {
+            throw new IllegalArgumentException("粉碎轮批量超出安全范围: " + executions);
+        }
+        batchOperations = executions;
+    }
+
+    @Override
+    protected int requiredMaterialCount(IngredientSpec spec) {
+        return ParallelBatchSizing.multipliedCount(spec.count(), batchOperations);
+    }
+
+    @Override
+    protected int outputOperations() {
+        return batchOperations;
+    }
+
+    @Override
     protected boolean placeInputs(List<ItemStack> materials) {
         if (controller == null || crushingRecipe == null || materials.size() != 1) return false;
         ItemStack input = materials.get(0);
-        if (input == null || input.isEmpty() || input.getCount() != 1) return false;
-        if (controller.isOccupied()) return false;
+        if (input == null || input.isEmpty() || input.getCount() != batchOperations) return false;
+        if (controller.isOccupied() || controller.inventory == null) return false;
+        if (batchOperations > 1 && (input.hasCraftingRemainingItem()
+                || input.getMaxStackSize() < batchOperations
+                || controller.inventory.getSlotLimit(0) < batchOperations)) return false;
 
         // Verify native CRUSHING -> MILLING selection BEFORE touching ProcessingInventory.
         // Never call insertItem(..., simulate=true) because ProcessingInventory invokes callback on simulate!
@@ -221,11 +251,13 @@ public final class CreateCrushingWheelBatchDelegate extends CreateAbstractBatchD
             return false;
         }
 
+        // 重载后同 ID 的新配方可能有不同的产出上限，拒绝按旧容量投料。
+        if (batchOperations > 1 && nativeMatch.orElse(null) != crushingRecipe) return false;
+
         // 投料前快照出口处已有的本控制器标签实体，防止误收旧手动粉碎残留物。
         preExistingTaggedEntityIds = CreateCrushingWheelSupport.snapshotBypassTaggedEntityIds(
                 level, pos, resolveOutputFacing(level, pos));
 
-        // Single-item insertion avoids Create's native stacked container-remainder quirk (only 1 remainder).
         ItemStack leftover = controller.inventory.insertItem(0, input.copy(), false);
         if (!leftover.isEmpty()) {
             if (leftover.getCount() < input.getCount()) {
@@ -356,6 +388,11 @@ public final class CreateCrushingWheelBatchDelegate extends CreateAbstractBatchD
 
     @Override
     protected void clearMachineState(BlockEntity be, @Nullable ServerPlayer player) {
+        if (!started) {
+            // 启动前被占用时只退回尚未投入的任务材料，不能取走外部放入的物品。
+            super.clearUnavailableMachineState(player);
+            return;
+        }
         // 已截获到内存缓冲或机器已完成应用但尚未交付的产物，经 CreatePhysicalRecovery 安全归还，
         // 即使 player == null 或离线也绝不吞物，且不误报为未消耗原料退款。
         if (outputsIntercepted && !interceptedOutputs.isEmpty()) {
@@ -413,6 +450,8 @@ public final class CreateCrushingWheelBatchDelegate extends CreateAbstractBatchD
         crushingRecipe = null;
         declaredOutputs = List.of();
         cachedSupportOffsets = List.of();
+        batchCapacity = 1;
+        batchOperations = 1;
         expectedDuration = DEFAULT_DURATION;
         earliestExpectedCompletionTick = 0L;
         lastObservedRemaining = Float.NaN;

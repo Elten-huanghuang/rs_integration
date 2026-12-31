@@ -18,9 +18,11 @@ import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.simibubi.create.content.kinetics.deployer.DeployerBlockEntity;
+import com.simibubi.create.content.kinetics.deployer.ItemApplicationRecipe;
 import com.simibubi.create.content.kinetics.deployer.ManualApplicationRecipe;
-import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.crafting.Recipe;
@@ -50,6 +52,9 @@ public final class CreateDeployRegistration {
     private static final String DEPLOYER_BLOCK_CLASS =
             "com.simibubi.create.content.kinetics.deployer.DeployerBlock";
 
+    private static final Preview HAND_OCCUPIED = Preview.of(
+            List.of(Component.translatable(CreateDeployerSupport.HAND_OCCUPIED)), true);
+
     private static final AtomicBoolean BINDINGS_REGISTERED = new AtomicBoolean(false);
     private static final AtomicBoolean STATE_RULES_REGISTERED = new AtomicBoolean(false);
     private static final AtomicBoolean PREREQUISITE_CHECKS_REGISTERED = new AtomicBoolean(false);
@@ -65,6 +70,7 @@ public final class CreateDeployRegistration {
                         delegateSupplier(DeployerBatchDelegate.class.getName()),
                         pairs(CreateModIds.JEI_DEPLOYING, CreateModIds.ID_DEPLOYER),
                         pairs(DEPLOYER_RECIPE_CLASS, CreateModIds.ID_DEPLOYER))
+                .withContextualInputs()
                 .allowDeterministicProjection("机械手装配仅投影必出主产物，催化剂与耐久工具按实际语义结算");
 
         // Manual Item Application: virtual (no fictional machine!). Intentionally passes null for
@@ -132,7 +138,7 @@ public final class CreateDeployRegistration {
 
         CraftPrerequisiteChecks.SERVER.registerPreview(
                 CreateDeployRegistration::inspectDeployerPreview,
-                false,
+                true,
                 CreateModIds.ID_DEPLOYER);
 
         CraftPrerequisiteChecks.SERVER.registerPreview(
@@ -179,30 +185,16 @@ public final class CreateDeployRegistration {
             return Preview.of(List.of(Component.translatable("rsi.create.error.recipe")), true);
         }
 
-        if (binding.position() != null && player != null && player.server != null) {
-            ServerLevel level = ServerLevelLookup.resolveLevel(player.server, binding.dimension(), player);
-            BlockPos pos = binding.position();
-            if (CreateKineticSupport.isPosLoaded(level, pos)) {
-                CreateDeployerSupport.StructureCheck structure = CreateDeployerSupport.validateStructure(level, pos);
-                if (!structure.valid()) {
-                    if (structure.errorMessage() != null) warnings.add(structure.errorMessage());
-                    blocked = true;
-                } else if (structure.deployer() != null) {
-                    DeployerBlockEntity deployer = structure.deployer();
-                    CreateDeployerSupport.DeployerState state = CreateDeployerSupport.readDeployerState(deployer);
-                    String blockKey = CreateDeployerSupport.checkPreFeedBlockReason(
-                            deployer, state, CreateDeployerSupport.itemHandler(deployer), null, inputs.held());
-                    if (blockKey != null) {
-                        warnings.add(Component.translatable(blockKey));
-                        if ("rsi.create.deploy.error.deployer_punch_mode".equals(blockKey)
-                                || "rsi.create.deploy.error.deployer_filter_mismatch".equals(blockKey)) {
-                            blocked = true;
-                        }
-                    }
-                }
-            }
+        if (player != null && player.server != null) {
+            Preview machines = inspectBoundDeployers(binding, inputs);
+            warnings.addAll(machines.warnings());
+            blocked = machines.blocked();
         }
 
+        // 中间步骤不携带前置合成列表，工具供应由整单规划核算，避免误报待合成的工具缺失。
+        if (binding.position() == null && binding.dimension() == null && steps.isEmpty()) {
+            return Preview.of(warnings, blocked);
+        }
         IngredientSpec heldSpec = CreateDeployToolSemantics.heldItemSpec(inputs.held(), inputs.keepHeldItem());
         if (heldSpec.role() == DemandRole.DURABILITY) {
             var toolCheck = CreateDeployToolSemantics.evaluateToolPlan(
@@ -212,6 +204,72 @@ public final class CreateDeployRegistration {
             blocked |= toolCheck.blocksExecution();
         }
         return Preview.of(warnings, blocked);
+    }
+
+    private static Preview inspectBoundDeployers(
+            CraftPrerequisiteChecks.Binding binding, CreateDeployerSupport.RecipeInputs inputs) {
+        ServerPlayer player = binding.player();
+        Recipe<?> recipe = binding.recipe();
+        // 已装催化剂会从需求中扣除，此时只能按持有该催化剂的机器判断。
+        if (inputs.keepHeldItem() && recipe instanceof ItemApplicationRecipe app) {
+            var installed = DeployerRecipeHandler.findInstalledCatalyst(player, app, true);
+            if (installed != null) return inspectMachine(installed, inputs, true);
+        }
+
+        // JEI 给出的坐标可能属于另一种材料，中间步骤也可能完全没有坐标。
+        var machines = AltarBindingRegistry.getBoundMachinesForRecipe(
+                player, ModType.byId(CreateModIds.ID_DEPLOYER), recipe.getId());
+        Preview waiting = null;
+        Preview blocked = null;
+        for (var machine : machines) {
+            ServerLevel level = player.server.getLevel(ResourceKey.create(Registries.DIMENSION, machine.dim()));
+            var pos = machine.pos();
+            if (!CreateKineticSupport.arePositionsLoaded(level, pos, pos.below(), pos.below(2))) continue;
+            var check = CreateDeployerSupport.validateStructure(level, pos);
+            Preview candidate = inspectMachine(check, inputs, false);
+            if (!candidate.blocked()) {
+                if (candidate.warnings().isEmpty()) return candidate;
+                if (waiting == null) waiting = candidate;
+            } else if (blocked == null || HAND_OCCUPIED.equals(candidate)) {
+                blocked = candidate;
+            }
+        }
+        if (waiting != null) return waiting;
+        if (blocked != null) return blocked;
+        if (machines.isEmpty() && binding.position() != null) {
+            ServerLevel level = ServerLevelLookup.resolveLevel(player.server, binding.dimension(), player);
+            if (CreateKineticSupport.isPosLoaded(level, binding.position())) {
+                return inspectMachine(CreateDeployerSupport.validateStructure(level, binding.position()), inputs, false);
+            }
+        }
+        return Preview.info(List.of());
+    }
+
+    private static Preview inspectMachine(CreateDeployerSupport.StructureCheck structure,
+                                          CreateDeployerSupport.RecipeInputs inputs, boolean reuse) {
+        DeployerBlockEntity deployer = structure.deployer();
+        if (!structure.valid() || deployer == null) {
+            var error = structure.errorMessage();
+            return Preview.of(error == null ? List.of() : List.of(error), true);
+        }
+        var state = CreateDeployerSupport.readDeployerState(deployer);
+        var handler = CreateDeployerSupport.itemHandler(deployer);
+        // 派生的 _using_deployer 配方可能未经过绑定注册表的过滤槽检查。
+        if (!reuse && !CreateDeployerSupport.filterAllowsAnyCandidate(deployer, inputs.held())) {
+            return Preview.of(List.of(Component.translatable("rsi.create.deploy.error.deployer_filter_mismatch")), true);
+        }
+        if (!inputs.keepHeldItem() && state.isUseMode()) {
+            if (handler == null || deployer.getPlayer() == null) {
+                return Preview.of(List.of(Component.translatable("rsi.create.deploy.error.deployer_not_ready")), true);
+            }
+            if (!handler.getHeld().isEmpty()) return HAND_OCCUPIED;
+        }
+        String key = CreateDeployerSupport.checkPreFeedBlockReason(deployer, state, handler,
+                reuse ? DeployerHeldItemSession.readFakePlayerMainHand(deployer) : null, null);
+        if (key == null) return Preview.info(List.of());
+        return Preview.of(List.of(Component.translatable(key)),
+                "rsi.create.deploy.error.deployer_punch_mode".equals(key)
+                        || "rsi.create.deploy.error.deployer_filter_mismatch".equals(key));
     }
 
     static Preview inspectItemApplicationPreview(CraftPrerequisiteChecks.Binding binding, List<PlanStep> steps) {

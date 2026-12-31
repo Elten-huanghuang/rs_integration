@@ -1,14 +1,22 @@
 package com.huanghuang.rsintegration.mods.create.kinetic;
 
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
+import com.huanghuang.rsintegration.crafting.batch.CountedOperationMaterials;
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate;
+import com.huanghuang.rsintegration.crafting.batch.InputBufferPlan;
 import com.huanghuang.rsintegration.crafting.batch.MachineOperation;
+import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
+import com.huanghuang.rsintegration.crafting.batch.OperationLifecycle;
+import com.huanghuang.rsintegration.crafting.batch.OperationStartContext;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
+import com.huanghuang.rsintegration.crafting.loadbalancer.ParallelCraftGroup;
 import com.huanghuang.rsintegration.crafting.progress.model.MachineCycleProgress;
 import com.huanghuang.rsintegration.mods.create.common.CreateModIds;
 import com.huanghuang.rsintegration.mods.create.common.CreateMultiMachineLifecycle;
 import com.huanghuang.rsintegration.mods.create.common.CreateWorkstationLocks;
 import com.huanghuang.rsintegration.network.ProtectionChecker;
+import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry.BoundMachine;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.storage.StorageOperationMode;
@@ -53,6 +61,8 @@ import net.minecraftforge.items.wrapper.RecipeWrapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 
 import java.util.ArrayList;
@@ -69,6 +79,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -291,7 +302,32 @@ class CreateCrushingWheelKineticTest extends BootstrapTest {
     }
 
     @Test
-    void delegateNeverCallsSimulateInsertInterceptsBeforeEjectAndRollsBackSafely() {
+    void boundsWholeStacksByEveryCandidateAndWorstCaseDrops() {
+        ProcessingInventory inventory = new ProcessingInventory(stack -> {});
+        ResourceLocation id = new ResourceLocation("create", "crushing/test");
+        var gravel = new ItemStack(Items.GRAVEL);
+        var spec = new IngredientSpec(Ingredient.of(gravel), 1);
+        var sand = new ProcessingOutput(new ItemStack(Items.SAND), 1.0F);
+        var tool = new ProcessingOutput(new ItemStack(Items.IRON_AXE), 0.001F);
+        var crushing = mockCrushingRecipe(id, gravel, List.of(sand, tool), 100);
+        assertEquals(30, CreateCrushingWheelSupport.batchCapacity(inventory, crushing, List.of(spec)),
+                "即使斧头全部掉落，也要为沙子保留一格");
+        var fullStack = new ProcessingOutput(new ItemStack(Items.SAND, 64), 1.0F);
+        when(crushing.getRollableResults()).thenReturn(List.of(fullStack, tool));
+        assertEquals(15, CreateCrushingWheelSupport.batchCapacity(inventory, crushing, List.of(spec)));
+        when(crushing.getRollableResults()).thenReturn(List.of());
+        assertEquals(1, CreateCrushingWheelSupport.batchCapacity(inventory, crushing, List.of(spec)));
+        var milling = mockMillingRecipe(id, gravel, List.of(sand), 100);
+        assertEquals(64, CreateCrushingWheelSupport.batchCapacity(inventory, milling, List.of(spec)));
+        var limited = new IngredientSpec(Ingredient.of(Items.GRAVEL, Items.SNOWBALL), 1);
+        assertEquals(16, CreateCrushingWheelSupport.batchCapacity(inventory, milling, List.of(limited)));
+        var returning = new IngredientSpec(Ingredient.of(Items.GRAVEL, Items.HONEY_BOTTLE), 1);
+        assertEquals(1, CreateCrushingWheelSupport.batchCapacity(inventory, milling, List.of(returning)));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 7, 64})
+    void delegateNeverCallsSimulateInsertInterceptsBeforeEjectAndRollsBackSafely(int count) {
         BlockPos wheelLeft = new BlockPos(0, 64, 0);
         BlockPos ctrlPos = new BlockPos(1, 64, 0);
         BlockPos wheelRight = new BlockPos(2, 64, 0);
@@ -389,9 +425,15 @@ class CreateCrushingWheelKineticTest extends BootstrapTest {
         delegate.setStorageEndpoint(endpoint);
         assertEquals(IBatchDelegate.PreparationState.READY,
                 delegate.prepare(player, crushingId, overworld.location(), ctrlPos).state());
-        assertTrue(delegate.startPreparedOperation(player, List.of(new ItemStack(Items.GRAVEL, 1)), sharedLedger));
+        assertEquals(64, delegate.preferredParallelBatchSize(128, 1));
+        assertEquals(33, delegate.preferredParallelBatchSize(65, 2));
+        assertThrows(IllegalArgumentException.class, () -> delegate.prepareGraphBatch(65));
+        assertTrue(spyInventory.isEmpty());
+        if (count > 1) delegate.prepareGraphBatch(count);
+        assertTrue(delegate.startPreparedOperation(player, List.of(new ItemStack(Items.GRAVEL, count)), sharedLedger));
         assertEquals(0, simulateCalls.get(), "MUST NEVER call ProcessingInventory.insertItem(..., true)!");
         assertEquals(Items.GRAVEL, spyInventory.getStackInSlot(0).getItem());
+        assertEquals(count, spyInventory.getStackInSlot(0).getCount());
         assertEquals(250.0F, spyInventory.recipeDuration);
 
         // Mid-processing observation.
@@ -402,7 +444,7 @@ class CreateCrushingWheelKineticTest extends BootstrapTest {
 
         // Apply triggered: outputs in slots 1..31, remainingTime = 15f > step (10.24f) -> still WORKING!
         spyInventory.clear();
-        spyInventory.setStackInSlot(1, new ItemStack(Items.SAND, 1));
+        spyInventory.setStackInSlot(1, new ItemStack(Items.SAND, count));
         spyInventory.setStackInSlot(2, new ItemStack(Items.FLINT, 1));
         spyInventory.appliedRecipe = true;
         spyInventory.recipeDuration = 250.0F;
@@ -415,7 +457,12 @@ class CreateCrushingWheelKineticTest extends BootstrapTest {
         assertEquals(MachineOperation.CraftPhase.DONE, delegate.observe(level).phase());
         assertTrue(spyInventory.isEmpty(), "Inventory must be cleared upon interception to guarantee 0-drop!");
 
-        List<ItemStack> outputs = delegate.outputSource().collectFinal(player).stacks();
+        var collection = new OperationLifecycle(delegate).collect(player, count, List::of);
+        assertNotNull(collection.settlement());
+        assertTrue(collection.settlement().complete());
+        List<ItemStack> outputs = collection.stacks();
+        assertEquals(count, outputs.get(0).getCount());
+        assertEquals(1, outputs.get(1).getCount(), "只移交实际掉落的一块燧石");
         assertEquals(2, outputs.size());
         assertEquals(Items.SAND, outputs.get(0).getItem());
         assertEquals(Items.FLINT, outputs.get(1).getItem());
@@ -427,16 +474,43 @@ class CreateCrushingWheelKineticTest extends BootstrapTest {
         cancelDelegate.setStorageEndpoint(endpoint);
         assertEquals(IBatchDelegate.PreparationState.READY,
                 cancelDelegate.prepare(player, crushingId, overworld.location(), ctrlPos).state());
-        assertTrue(cancelDelegate.startPreparedOperation(player, List.of(new ItemStack(Items.GRAVEL, 1)), sharedLedger));
+        var type = ModType.CUSTOM_GUI;
+        var machine = new BoundMachine(overworld.location(), ctrlPos, type, null);
+        var group = new ParallelCraftGroup(List.of(machine), type, crushingId, player,
+                count, false, cancelDelegate.concurrencyCapabilities(), endpoint,
+                1, ignored -> cancelDelegate, cancelDelegate);
+        var pool = new CountedOperationMaterials.Pool().add(
+                CountedOperationMaterials.Origin.INITIAL, new ItemStack(Items.GRAVEL), count);
+        group.setCountedOperationMaterials(group.materialBuilder()
+                .add(group.materialPlan().entries().get(0), pool).build());
+        assertTrue(group.start(OperationStartContext.chainReserved(player, sharedLedger,
+                MaterialPlan.none(), List.of(), InputBufferPlan.none())));
+        assertEquals(count, group.getRunningOperations());
+        assertEquals(count, spyInventory.getStackInSlot(0).getCount());
         spyInventory.remainingTime = 180.0F;
         spyInventory.appliedRecipe = false;
 
-        cancelDelegate.recover(player, "cancelled");
+        group.recover(player, "cancelled");
         assertTrue(spyInventory.isEmpty());
-        List<ItemStack> recovered = cancelDelegate.failureRecoveredInputs();
+        List<ItemStack> recovered = group.failureRecoveredInputs();
         assertNotNull(recovered);
         assertEquals(1, recovered.size());
         assertEquals(Items.GRAVEL, recovered.get(0).getItem());
+        assertEquals(count, recovered.get(0).getCount());
+
+        // 任务准备后外部输入先占用槽 0，启动失败不得动外来的材料。
+        var blocked = new CreateCrushingWheelBatchDelegate();
+        blocked.setStorageEndpoint(endpoint);
+        assertEquals(IBatchDelegate.PreparationState.READY,
+                blocked.prepare(player, crushingId, overworld.location(), ctrlPos).state());
+        blocked.prepareGraphBatch(count);
+        spyInventory.setStackInSlot(0, new ItemStack(Items.STONE, 5));
+        assertFalse(blocked.startPreparedOperation(player, List.of(new ItemStack(Items.GRAVEL, count)), sharedLedger));
+        blocked.recover(player, "occupied");
+        assertEquals(5, spyInventory.getStackInSlot(0).getCount());
+        assertEquals(Items.STONE, spyInventory.getStackInSlot(0).getItem());
+        assertEquals(1, blocked.failureRecoveredInputs().size());
+        assertEquals(count, blocked.failureRecoveredInputs().get(0).getCount());
         assertEquals(0, CreateWorkstationLocks.activeLockCount());
         assertEquals(0, simulateCalls.get());
     }
@@ -608,14 +682,15 @@ class CreateCrushingWheelKineticTest extends BootstrapTest {
             delegate.setStorageEndpoint(endpoint);
             assertEquals(IBatchDelegate.PreparationState.READY,
                     delegate.prepare(player, crushingId, overworld.location(), ctrlPos).state());
+            delegate.prepareGraphBatch(32);
             assertTrue(delegate.startPreparedOperation(
-                    player, List.of(new ItemStack(Items.GRAVEL, 1)), sharedLedger));
+                    player, List.of(new ItemStack(Items.GRAVEL, 32)), sharedLedger));
             assertEquals(Set.of("0,0", "1,0"), forcedChunks,
                     "跨区块边界的控制器与左轮必须独立保活两个区块而不互相覆盖");
 
             // 进入应用后截获窗口，将产物截获到内存缓冲
             inventory.clear();
-            inventory.setStackInSlot(1, new ItemStack(Items.SAND, 1));
+            inventory.setStackInSlot(1, new ItemStack(Items.SAND, 32));
             inventory.setStackInSlot(2, new ItemStack(Items.FLINT, 1));
             inventory.appliedRecipe = true;
             inventory.remainingTime = 2.0F;
@@ -627,6 +702,7 @@ class CreateCrushingWheelKineticTest extends BootstrapTest {
             delegate.recover(null, "offline cancel after interception and block break");
 
             assertEquals(2, recoveredToStorage.size(), "已截获到内存的产物在方块消失+离线取消时绝不可丢失");
+            assertEquals(32, recoveredToStorage.get(0).getCount());
             assertEquals(Items.SAND, recoveredToStorage.get(0).getItem());
             assertEquals(Items.FLINT, recoveredToStorage.get(1).getItem());
             assertTrue(forcedChunks.isEmpty(), "取消清理后跨区块保活票据必须全部释放");

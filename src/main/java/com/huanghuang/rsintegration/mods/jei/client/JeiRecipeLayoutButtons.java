@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.jei.client;
 
+import com.huanghuang.rsintegration.feature.pattern.client.PatternRecipeButton;
 import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.client.recipe.screen.AltarCraftButtons;
@@ -293,6 +294,16 @@ public final class JeiRecipeLayoutButtons {
                         filter, selectableSmithing ? selectable : recipe, recipeMachineType,
                         externalProcessId);
                 if (binding == null) {
+                    var pattern = selectable == null ? PatternRecipeButton.candidate(recipe, recipeId) : null;
+                    if (pattern != null) {
+                        layoutIndices.add(i);
+                        positions.add(new ButtonBounds(0, 0, 10, 10));
+                        recipeIds.add(recipeId);
+                        AltarCraftButtons.addConditional(recipeId, pattern::preview, pattern.tooltip(), pattern::visible);
+                        hasMachineGui.add(false);
+                        buttonsAdded++;
+                        continue;
+                    }
                     if (isFa) faNoBinding++;
                     if (isFaOrTlm) {
                         RsiCore.LOGGER.warn("[RSI-JEI-Mixin] FA/TLM recipe {} (filter={}) findBinding returned null — no bound item in inventory?",

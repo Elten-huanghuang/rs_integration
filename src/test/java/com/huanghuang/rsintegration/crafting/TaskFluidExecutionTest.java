@@ -7,6 +7,7 @@ import com.huanghuang.rsintegration.api.ResourceMatchMode;
 import com.huanghuang.rsintegration.api.execution.*;
 import com.huanghuang.rsintegration.api.machine.*;
 import com.huanghuang.rsintegration.api.recipe.*;
+import com.huanghuang.rsintegration.crafting.batch.CountedOperationMaterials;
 import com.huanghuang.rsintegration.crafting.batch.InputBufferPlan;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.crafting.batch.OperationStartContext;
@@ -298,6 +299,7 @@ class TaskFluidExecutionTest extends BootstrapTest {
         RsiTestKit.setField(chain, "graphMaterials", broker); RsiTestKit.setField(chain, "materialAccount", account); RsiTestKit.setField(chain, "virtualInventory", new ArrayList<ItemStack>());
         ParallelCraftGroup grp = mock(ParallelCraftGroup.class);
         when(grp.getChildCount()).thenReturn(1); when(grp.getMaterialOperations()).thenReturn(1); when(grp.usesTaskFluidInputs()).thenReturn(true);
+        when(grp.materialBuilder()).thenReturn(new CountedOperationMaterials.Builder(1, 1));
         when(grp.materialPlan()).thenReturn(MaterialPlan.graphSlots(List.of(new IngredientSpec(Ingredient.of(Items.IRON_INGOT), 2))));
         assertNotNull(invoke(chain, "reserveCountedOperationMaterials", new Class<?>[]{ParallelCraftGroup.class, ServerPlayer.class, ExtractionLedger.class, MaterialBroker.ReservationToken.class}, grp, player, ExtractionLedger.external(), tok));
         assertEquals(0, broker.available(prod, fl)); assertEquals(3, broker.checkout(tok).fragments().size());

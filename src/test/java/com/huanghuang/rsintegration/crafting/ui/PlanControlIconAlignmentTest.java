@@ -100,6 +100,26 @@ class PlanControlIconAlignmentTest extends BootstrapTest {
     }
 
     @Test
+    void hudShortcutCentersInkInsideOddWidthKeyWithUnicodeAndVanillaFonts() {
+        var game = mock(Minecraft.class);
+        Font font = mock(Font.class);
+        RsiTestKit.setField(font, "lineHeight", 9);
+        when(font.width("P")).thenReturn(4, 6);
+        PlanGraphics g = mock(PlanGraphics.class);
+        when(g.pixelScale()).thenReturn(3.0f);
+        try (var mc = mockStatic(Minecraft.class)) {
+            mc.when(Minecraft::getInstance).thenReturn(game);
+            when(game.isEnforceUnicode()).thenReturn(true, false);
+            CraftingUiTheme.CLASSIC.preview(() -> {
+                PlanSurface.keyLabel(g, font, "P", 15.5f, 30.5f, -1);
+                PlanSurface.keyLabel(g, font, "P", 15.5f, 30.5f, -1);
+            });
+            verify(g).drawString(font, "P", 14f, 26f, -1, false);
+            verify(g).drawString(font, "P", 13f, 27f, -1, false);
+        }
+    }
+
+    @Test
     void strongCenteredAlignsUnicodeAndAsciiDigitsToCapsuleMidline() {
         var game = mock(Minecraft.class);
         Font font = mock(Font.class);

@@ -24,6 +24,7 @@ import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
 import net.minecraftforge.items.IItemHandler;
 
@@ -52,8 +53,7 @@ import java.util.UUID;
  *         <ul>
  *             <li>严禁使用通配 {@code ItemStack.EMPTY} 或大包围盒调用 {@link CraftOutputInterceptor#arm}。</li>
  *             <li>含容器剩余物的配方若终端指向开放空气，直接拒绝并提示在出口放置置物台或专用空容器。</li>
- *             <li>无剩余物的单产物开放空气出口，延迟到 {@code CRAFTING} 尾声（{@code countDown <= 60} 或临近产出）
- *             才以精确 {@code expectedOutput} 与出口点窄盒（{@code 0.35} 半径）启动捕获。</li>
+ *             <li>无剩余物时只在合成尾声监听终端正面的原生掉落点，并按预期主产物收取。</li>
  *             <li>关闭捕获句柄时，{@code drainAndClose()} 返回的任何真实物品严禁静默丢弃，必须通过
  *             {@link CreatePhysicalRecovery} 安全归还。</li>
  *         </ul>
@@ -61,10 +61,10 @@ import java.util.UUID;
  * </ul>
  */
 final class MechanicalCrafterOutputCollector {
-    /** 开放空气出口在 CRAFTING 倒计时剩余不超过该值时才启动精确窄盒世界捕获（约 3 秒内）。 */
-    static final int OPEN_AIR_CAPTURE_COUNTDOWN_THRESHOLD = 60;
-    /** 开放空气出口窄盒半径（对应 Create {@code dropItem}: terminalCenter + 0.75 * targetDir 落在 outputPos 近端）。 */
-    static final double OPEN_AIR_CAPTURE_INFLATE = 0.35D;
+    // Create 的倒计时单位不是游戏刻。按最高每刻 250 单位留出四刻，避免轮询错过高速出料。
+    private static final int OPEN_AIR_CAPTURE_COUNTDOWN_THRESHOLD = 1000;
+    private static final double EJECT_OFFSET = 0.75D;
+    private static final double CAPTURE_SIZE = 0.125D;
 
     /** 单类预期产出预算（精确物品类型 + NBT + 剩余可收取上限）。 */
     static final class ExpectedOutputEntry {
@@ -333,12 +333,12 @@ final class MechanicalCrafterOutputCollector {
 
     /**
      * 开放空气出口延迟启动精确世界掉落捕获：
-     * 仅在进入 {@code CRAFTING} 尾声（{@code countDown <= OPEN_AIR_CAPTURE_COUNTDOWN_THRESHOLD}）或
-     * {@code INSERTING} 时 arm，严禁通配 {@code ItemStack.EMPTY}，仅捕获精确 {@code expectedPrimary}
-     * 且包围盒收窄至 {@code outputPos}（半径 {@code 0.35}）。
+     * 箭头只决定插入哪个容器。没有容器时，Create 从终端正面弹出成品，
+     * 倒计时可能一步跨过零并直接回到 IDLE，必须在弹出前就监听实际生成点。
      */
     boolean ensureOpenAirCaptureArmedIfNeeded(
-            ServerLevel level, String terminalPhase, int terminalCountdown) {
+            ServerLevel level, MechanicalCrafterTopology.GridLayout layout,
+            String terminalPhase, int terminalCountdown) {
         if (hasOutputDepot || hasOutputContainer || worldCaptureHandle != null) {
             return true;
         }
@@ -351,7 +351,8 @@ final class MechanicalCrafterOutputCollector {
         if (!readyToArm) {
             return true;
         }
-        AABB narrowBox = new AABB(outputPos).inflate(OPEN_AIR_CAPTURE_INFLATE);
+        Vec3 spawn = Vec3.atCenterOf(layout.terminalPos()).relative(layout.front(), EJECT_OFFSET);
+        AABB narrowBox = AABB.ofSize(spawn, CAPTURE_SIZE, CAPTURE_SIZE, CAPTURE_SIZE);
         worldCaptureHandle = captureArmer.arm(
                 level.dimension(), narrowBox, expectedPrimary.copy(), false);
         return worldCaptureHandle != null;

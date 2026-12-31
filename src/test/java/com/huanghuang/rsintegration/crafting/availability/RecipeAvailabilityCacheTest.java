@@ -52,6 +52,19 @@ class RecipeAvailabilityCacheTest {
                 cache.get(key, 31, (k, t) -> tickets.add(t)));
     }
 
+    @Test void patternAccessExpiresOnNetworkInvalidationAndUnansweredRefresh() {
+        var cache = new RecipeAvailabilityCache();
+        var probe = RecipeAvailabilityKey.pattern(key(0).recipeId());
+        List<Long> tickets = new ArrayList<>();
+        cache.get(probe, 0, (k, t) -> tickets.add(t));
+        cache.accept(probe, tickets.get(0), MaterialAvailability.PATTERN, 10);
+        assertEquals(MaterialAvailability.PATTERN, cache.get(probe, 2000, (k, t) -> tickets.add(t)));
+        assertEquals(MaterialAvailability.UNKNOWN, cache.get(probe, 4000, (k, t) -> tickets.add(t)));
+        cache.accept(probe, tickets.get(2), MaterialAvailability.PATTERN, 4010);
+        cache.invalidate();
+        assertEquals(MaterialAvailability.UNKNOWN, cache.get(probe, 4020, (k, t) -> tickets.add(t)));
+    }
+
     @Test void invalidationDoesNotReuseTicketsOrMachineResults() {
         var cache = new RecipeAvailabilityCache();
         List<Long> tickets = new ArrayList<>();

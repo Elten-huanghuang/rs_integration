@@ -537,7 +537,12 @@ public abstract class CreateAbstractBatchDelegate extends AbstractBatchDelegate 
     @Override
     public OperationOutputSource outputSource() {
         return player -> CreateProcessingOutputSemantics.buildIdentifiedHandoff(
-                takeVerifiedResults(player), outputContract());
+                takeVerifiedResults(player), outputContract(), outputOperations());
+    }
+
+    /** 产物端口按单份配方声明，实物归属按本次实际执行次数核算。 */
+    protected int outputOperations() {
+        return 1;
     }
 
     private List<ItemStack> takeVerifiedResults(ServerPlayer player) {

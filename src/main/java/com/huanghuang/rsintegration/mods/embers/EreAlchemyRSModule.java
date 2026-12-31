@@ -30,6 +30,7 @@ public final class EreAlchemyRSModule implements IModIntegration {
         BatchDelegateRegistry.register(ModIds.ID_EMBERS_ALCHEMY, s("com.rekindled.embers."), s("embers"), s(),
                 delegateSupplier("com.huanghuang.rsintegration.mods.embers.EreAlchemyBatchDelegate"),
                 delegateSupplier("com.huanghuang.rsintegration.mods.embers.EreAlchemyInferDelegate"))
+                .withContextualInputs()
                 .rejectPureProjection("alchemy inference and tablet locking require serial per-operation preparation");
         ModType.configureJei(ModIds.ID_EMBERS_ALCHEMY,
                 pairs("embers:alchemy", "embers"), pairs("com.rekindled.embers.", "embers"));

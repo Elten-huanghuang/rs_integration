@@ -99,17 +99,53 @@ class RsMonitorNavigationTest extends BootstrapTest {
     }
 
     @Test void previewReferenceRequiresCurrentAccessAndCannotFallBackToAnotherNetwork() {
+        RsMonitorNavigationServer.registerOpener();
         var fixture = new Fixture();
+        var request = new MonitorOpenPacket(1, fixture.reference, null, -1);
         try (var access = mockStatic(RSIntegrationNetwork.class);
              var resolver = mockStatic(RefinedStorageBackend.class);
              var menus = mockStatic(RsMonitorMenus.class)) {
-            assertEquals(Result.DENIED, RsMonitorNavigationServer.openForTask(fixture.player, fixture.reference, false));
+            assertEquals(Result.DENIED, request.open(fixture.player).result());
             resolver.verifyNoInteractions();
             access.when(() -> RSIntegrationNetwork.hasCurrentNetworkAccess(fixture.player, fixture.reference)).thenReturn(true);
             resolver.when(() -> RefinedStorageBackend.resolveNativeNetwork(fixture.reference, fixture.player))
                     .thenReturn(fixture.network);
-            assertEquals(Result.OPENED, RsMonitorNavigationServer.openForTask(fixture.player, fixture.reference, false));
+            assertEquals(Result.OPENED, request.open(fixture.player).result());
             menus.verify(() -> RsMonitorMenus.open(fixture.player, fixture.network));
+        }
+    }
+
+    @Test void badgeCountsNativeTasksAndOnlyOwnChainsOnTheSameNetworkWithoutOpeningMenu() {
+        RsMonitorNavigationServer.registerOpener();
+        var fixture = new Fixture();
+        var request = new MonitorOpenPacket(7, fixture.reference, null, -1, true);
+        var manager = mock(AsyncCraftManager.class);
+        var local = mock(AsyncCraftChain.class);
+        var other = mock(AsyncCraftChain.class);
+        when(local.monitorStorageReference()).thenReturn(fixture.reference);
+        when(other.monitorStorageReference()).thenReturn(new StorageReference(fixture.reference.backendId(), "another"));
+        when(manager.activeCraftsFor(fixture.player.getUUID())).thenReturn(List.of(local, other));
+        var first = mock(ICraftingTask.class);
+        var second = mock(ICraftingTask.class);
+        when(fixture.nativeManager.getTasks()).thenReturn(List.of(first, second));
+        try (var singleton = mockStatic(AsyncCraftManager.class);
+             var access = mockStatic(RSIntegrationNetwork.class);
+             var resolver = mockStatic(RefinedStorageBackend.class);
+             var menus = mockStatic(RsMonitorMenus.class)) {
+            singleton.when(AsyncCraftManager::getInstance).thenReturn(manager);
+            assertEquals(-1, request.open(fixture.player).taskCount());
+            resolver.verifyNoInteractions();
+            access.when(() -> RSIntegrationNetwork.hasCurrentNetworkAccess(fixture.player, fixture.reference)).thenReturn(true);
+            resolver.when(() -> RefinedStorageBackend.resolveNativeNetwork(fixture.reference, fixture.player))
+                    .thenReturn(fixture.network);
+            var count = request.open(fixture.player);
+            assertEquals(Result.COUNT, count.result());
+            assertEquals(3, count.taskCount());
+            when(fixture.nativeManager.getTasks()).thenReturn(List.of());
+            assertEquals(1, request.open(fixture.player).taskCount());
+            when(fixture.network.getSecurityManager().hasPermission(Permission.AUTOCRAFTING, fixture.player)).thenReturn(false);
+            assertEquals(-1, request.open(fixture.player).taskCount());
+            menus.verifyNoInteractions();
         }
     }
 

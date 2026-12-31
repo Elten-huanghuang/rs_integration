@@ -63,6 +63,11 @@ public record IntegrationDiagnostic(
                 unknown ? "unknown" : "pending", boundedPatternDisplay(itemId), Long.toString(quantity));
     }
 
+    public static IntegrationDiagnostic patternUnsupportedInput(ResourceLocation id, long quantity, boolean fluid) {
+        return error(IntegrationDiagnosticCode.UNSUPPORTED_RECIPE, PATTERN_CONTEXT,
+                fluid ? "native_fluid" : "native_predicate", boundedPatternDisplay(id.toString()), Long.toString(quantity));
+    }
+
     public static IntegrationDiagnostic patternLookupUnverified(String itemId, long quantity) {
         return error(IntegrationDiagnosticCode.UNSUPPORTED_RECIPE, PATTERN_CONTEXT,
                 "native_lookup_unverified", boundedPatternDisplay(itemId), Long.toString(quantity));
@@ -223,6 +228,14 @@ public record IntegrationDiagnostic(
             }
             if (arguments.size() == 4 && "unknown".equals(arguments.get(1))) {
                 return Component.translatable("rsi.plan.failure.native_pattern_unknown",
+                        itemName(arguments.get(2)), arguments.get(3));
+            }
+            if (arguments.size() == 4 && "native_fluid".equals(arguments.get(1))) {
+                return Component.translatable("rsi.plan.failure.native_pattern_fluid",
+                        arguments.get(2), arguments.get(3));
+            }
+            if (arguments.size() == 4 && "native_predicate".equals(arguments.get(1))) {
+                return Component.translatable("rsi.plan.failure.native_pattern_predicate",
                         itemName(arguments.get(2)), arguments.get(3));
             }
             if (arguments.size() == 4 && "native_lookup_unverified".equals(arguments.get(1))) {

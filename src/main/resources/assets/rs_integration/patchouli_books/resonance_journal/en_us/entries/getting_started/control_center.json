@@ -19,7 +19,7 @@
     {
       "type": "rs_integration:section_page",
       "header": "Tab 2: Live Monitor & Diagnostics",
-      "text": "$(li)Shows active tasks with step/material summaries, step search, diagnostic status filters, and an 'Active Steps Only' toggle.$(li)Displays elapsed time and actionable status hints to pinpoint stalled machines immediately."
+      "text": "For RS, the Monitor tab counts native tasks on the target network plus your active RSI tasks there.$(br2)Open it to check elapsed time, steps and materials. Search steps, filter by diagnostic status or select Active Steps Only."
     },
     {
       "type": "rs_integration:section_page",

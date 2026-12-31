@@ -2,6 +2,12 @@ package com.huanghuang.rsintegration.client.recipe;
 import com.huanghuang.rsintegration.client.recipe.screen.JeiCraftButtonInputHandler;
 import com.huanghuang.rsintegration.client.recipe.screen.AltarCraftButtons;
 
+import com.huanghuang.rsintegration.client.recipe.screen.RecipeAvailabilityClient;
+import com.huanghuang.rsintegration.crafting.availability.MaterialAvailability;
+import com.huanghuang.rsintegration.crafting.availability.RecipeAvailabilityKey;
+import com.huanghuang.rsintegration.feature.pattern.client.PatternRecipeButton;
+import com.huanghuang.rsintegration.feature.pattern.guard.PatternConfigRevision;
+import net.minecraft.resources.ResourceLocation;
 import mezz.jei.gui.recipes.RecipesGui;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
@@ -23,6 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 
 class JeiCraftButtonInputHandlerTest {
     private final AtomicInteger crafts = new AtomicInteger();
@@ -45,6 +52,27 @@ class JeiCraftButtonInputHandlerTest {
 
         assertTrue(event.isCanceled());
         assertEquals(1, crafts.get());
+    }
+
+    @Test
+    void patternButtonAcceptsClicksOnlyAfterServerConfirmsTheOutput() {
+        var key = RecipeAvailabilityKey.pattern(ResourceLocation.parse("test:smelt_iron"));
+        try (var config = mockStatic(PatternConfigRevision.class);
+             var availability = mockStatic(RecipeAvailabilityClient.class)) {
+            config.when(PatternConfigRevision::enabled).thenReturn(true);
+            var pattern = new PatternRecipeButton(key);
+            AltarCraftButtons.addConditional(key.recipeId(), crafts::incrementAndGet, pattern.tooltip(), pattern::visible);
+            AltarCraftButtons.updateBounds(0, 10, 20, 10, 10);
+            availability.when(() -> RecipeAvailabilityClient.get(key)).thenReturn(MaterialAvailability.UNKNOWN);
+            assertEquals(-1, AltarCraftButtons.hitTest(15, 25));
+            availability.when(() -> RecipeAvailabilityClient.get(key)).thenReturn(MaterialAvailability.PATTERN);
+            assertEquals(0, AltarCraftButtons.hitTest(15, 25));
+            assertEquals(0, AltarCraftButtons.getMachineGuiCount());
+            AltarCraftButtons.triggerClick(0);
+            assertEquals(1, crafts.get());
+            config.when(PatternConfigRevision::enabled).thenReturn(false);
+            assertEquals(-1, AltarCraftButtons.hitTest(15, 25));
+        }
     }
 
     @Test

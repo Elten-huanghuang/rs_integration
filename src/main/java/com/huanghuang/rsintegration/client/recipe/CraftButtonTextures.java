@@ -20,7 +20,7 @@ public final class CraftButtonTextures {
     public static void craft(GuiGraphics graphics, int x, int y, int width, int height,
                               MaterialAvailability state, boolean hovered) {
         int index = switch (state) {
-            case UNKNOWN -> 0;
+            case UNKNOWN, PATTERN -> 0;
             case MISSING -> 2;
             case READY -> 4;
         } + (hovered ? 1 : 0);

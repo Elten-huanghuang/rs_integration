@@ -7,7 +7,13 @@ import com.huanghuang.rsintegration.crafting.batch.OutputContract;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.model.PatternBoundary;
+import com.huanghuang.rsintegration.crafting.service.CraftPlanningGraphSupport;
+import com.huanghuang.rsintegration.crafting.service.CraftPrerequisiteChecks;
+import com.huanghuang.rsintegration.feature.pattern.model.PatternTarget;
 import com.huanghuang.rsintegration.crafting.progress.model.MachineCycleProgress;
 import com.huanghuang.rsintegration.feature.resonance.api.ResonanceStorageView;
 import com.huanghuang.rsintegration.mods.create.common.CreateModIds;
@@ -59,6 +65,7 @@ import net.minecraftforge.common.capabilities.ForgeCapabilities;
 import net.minecraftforge.common.util.LazyOptional;
 import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.ItemStackHandler;
+import net.minecraftforge.server.ServerLifecycleHooks;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -71,6 +78,7 @@ import org.mockito.MockedStatic;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
@@ -220,6 +228,288 @@ class CreateDeployerHandlerAndDelegateTest extends BootstrapTest {
             List<IngredientSpec> plannedMismatch = handler.getPlanningIngredients(recipe, fixture.player, full);
             assertEquals(2, plannedMismatch.size());
             assertEquals(DemandRole.CATALYST, plannedMismatch.get(1).role());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void differentHandsReuseOnlyTheMatchingDeployerRegardlessOfBindingOrder(boolean matchingFirst) {
+        var first = new DeployerFixture();
+        var second = new DeployerFixture(first.level, first.deployerPos.east(3));
+        var recipe = mockDeployingRecipe("create:deploying/copper_tiles_from_removing_wax",
+                Ingredient.of(Items.WAXED_COPPER_BLOCK), Ingredient.of(Items.STONE_AXE, Items.IRON_AXE),
+                true, List.of(new ProcessingOutput(new ItemStack(Items.COPPER_BLOCK), 1.0F)));
+        first.registerRecipe(recipe);
+        second.registerRecipe(recipe);
+        var player = first.player;
+        var type = ModType.byId(CreateModIds.ID_DEPLOYER);
+        var dim = Level.OVERWORLD.location();
+        var left = new AltarBindingRegistry.BoundMachine(dim, first.deployerPos, type, CreateModIds.ID_DEPLOYER);
+        var right = new AltarBindingRegistry.BoundMachine(dim, second.deployerPos, type, CreateModIds.ID_DEPLOYER);
+        var order = matchingFirst ? List.of(right, left) : List.of(left, right);
+        var handler = new DeployerRecipeHandler();
+        var full = handler.getIngredients(recipe);
+        var output = ImmutableRecipeGraphProjector.material(new ItemStack(Items.COPPER_BLOCK), true);
+        var boundary = new PatternBoundary(PatternTarget.of(new ItemStack(Items.WAXED_COPPER_BLOCK)), false);
+        var base = ImmutableRecipeGraphProjector.projectIngredient(full.get(0)).withPatternBoundary(boundary);
+        var catalyst = ImmutableRecipeGraphProjector.projectIngredient(full.get(1));
+        var node = new RecipeNode(recipe.getId(), output, 1, List.of(base, catalyst),
+                type.id(), CreateModIds.RECIPE_TYPE_DEPLOYING);
+        var graph = new ImmutableRecipeGraph(Map.of(output, List.of(node)), Map.of(node.recipeId(), node), true);
+        var other = new ItemStack(Items.IRON_PICKAXE);
+        var axe = new ItemStack(Items.IRON_AXE);
+        axe.setDamageValue(7);
+        first.heldSlot.set(other.copy());
+        second.heldSlot.set(axe.copy());
+        when(first.server.isSameThread()).thenReturn(true);
+        try (var lifecycle = mockStatic(ServerLifecycleHooks.class);
+             var bindings = mockStatic(AltarBindingRegistry.class);
+             var tickets = mockStatic(ForcedChunkTicketManager.class)) {
+            lifecycle.when(ServerLifecycleHooks::getCurrentServer).thenReturn(first.server);
+            bindings.when(() -> AltarBindingRegistry.getBoundMachinesForRecipe(player, type, recipe.getId()))
+                    .thenReturn(order);
+            assertEquals(1, handler.getPlanningIngredients(recipe, player, full).size());
+            var withAxe = CraftPlanningGraphSupport.scopedBindingAwareGraph(
+                    player, graph, recipe.getId(), false, true, true).graph();
+            assertEquals(List.of(base), withAxe.recipesById().get(recipe.getId()).inputs());
+            // 换手、切换拳击模式、过滤器排斥时，不能继续沿用上一次命中的手持工具。
+            second.heldSlot.set(new ItemStack(Items.STICK));
+            assertEquals(2, handler.getPlanningIngredients(recipe, player, full).size());
+            var withoutAxe = CraftPlanningGraphSupport.scopedBindingAwareGraph(
+                    player, graph, recipe.getId(), false, true, true).graph();
+            assertEquals(List.of(base, catalyst), withoutAxe.recipesById().get(recipe.getId()).inputs());
+            second.heldSlot.set(axe.copy());
+            second.mode = "PUNCH";
+            assertEquals(2, handler.getPlanningIngredients(recipe, player, full).size());
+            second.mode = "USE";
+            when(second.filter.getFilter()).thenReturn(new ItemStack(Items.STONE_AXE));
+            when(second.filter.test(any(ItemStack.class))).thenAnswer(inv -> inv.<ItemStack>getArgument(0).is(Items.STONE_AXE));
+            assertEquals(2, handler.getPlanningIngredients(recipe, player, full).size());
+            when(second.filter.getFilter()).thenReturn(ItemStack.EMPTY);
+            assertEquals(1, handler.getPlanningIngredients(recipe, player, full).size());
+
+            var wrong = first.newDelegate();
+            assertEquals(IBatchDelegate.PreparationState.RETRY,
+                    wrong.prepare(player, recipe.getId(), dim, first.deployerPos).state());
+            var matching = second.newDelegate();
+            assertEquals(IBatchDelegate.PreparationState.READY,
+                    matching.prepare(player, recipe.getId(), dim, second.deployerPos).state());
+            assertTrue(matching.startPreparedOperation(player, List.of(new ItemStack(Items.WAXED_COPPER_BLOCK)),
+                    ExtractionLedger.external()));
+            assertTrue(first.depotInv.getStackInSlot(0).isEmpty());
+            assertTrue(second.depotInv.getStackInSlot(0).is(Items.WAXED_COPPER_BLOCK));
+            assertTrue(ItemStack.matches(other, first.heldSlot.get()));
+            assertTrue(ItemStack.matches(axe, second.heldSlot.get()));
+            matching.recover(player, "cancel");
+            assertTrue(ItemStack.matches(other, first.heldSlot.get()));
+            assertTrue(ItemStack.matches(axe, second.heldSlot.get()));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void waxAndUnwaxUseSeparateHandsWithThreeBindingsAndAnUnrelatedPreviewAnchor(boolean filtered) {
+        var axe = new DeployerFixture();
+        var waxA = new DeployerFixture(axe.level, axe.deployerPos.south());
+        var waxB = new DeployerFixture(axe.level, axe.deployerPos.south(2));
+        var machines = List.of(axe, waxA, waxB);
+        var wax = mockDeployingRecipe("create:deploying/wax", Ingredient.of(Items.OXIDIZED_COPPER),
+                Ingredient.of(Items.HONEYCOMB_BLOCK), true,
+                List.of(new ProcessingOutput(new ItemStack(Items.WAXED_OXIDIZED_COPPER), 1.0F)));
+        var unwax = mockDeployingRecipe("create:deploying/unwax", Ingredient.of(Items.WAXED_OXIDIZED_COPPER),
+                Ingredient.of(Items.STONE_AXE, Items.IRON_AXE), true,
+                List.of(new ProcessingOutput(new ItemStack(Items.OXIDIZED_COPPER), 1.0F)));
+        var player = axe.player;
+        var dim = Level.OVERWORLD.location();
+        var type = ModType.byId(CreateModIds.ID_DEPLOYER);
+        var bound = machines.stream().map(m -> new AltarBindingRegistry.BoundMachine(
+                dim, m.deployerPos, type, CreateModIds.ID_DEPLOYER)).toList();
+        for (var machine : machines) {
+            Item held = machine == axe ? Items.IRON_AXE : Items.HONEYCOMB_BLOCK;
+            machine.heldSlot.set(new ItemStack(held));
+            doReturn(machine == axe ? unwax : wax).when(machine.deployer).getRecipe(any(ItemStack.class));
+            if (filtered) {
+                when(machine.filter.getFilter()).thenReturn(new ItemStack(held));
+                when(machine.filter.test(any(ItemStack.class))).thenAnswer(inv -> inv.<ItemStack>getArgument(0).is(held));
+            }
+        }
+        var handler = new DeployerRecipeHandler();
+        try (var bindings = mockStatic(AltarBindingRegistry.class);
+             var tickets = mockStatic(ForcedChunkTicketManager.class)) {
+            for (var recipe : List.of(wax, unwax)) {
+                var id = recipe.getId();
+                var manager = axe.level.getRecipeManager();
+                doReturn(Optional.of(recipe)).when(manager).byKey(id);
+                bindings.when(() -> AltarBindingRegistry.getBoundMachinesForRecipe(player, type, id)).thenReturn(bound);
+                var anchor = recipe == wax ? axe : waxA;
+                var preview = CreateDeployRegistration.inspectDeployerPreview(
+                        new CraftPrerequisiteChecks.Binding(player, recipe, dim, anchor.deployerPos, axe.endpoint), List.of());
+                assertFalse(preview.blocked(), () -> id + " " + preview.warnings());
+                assertTrue(preview.warnings().isEmpty());
+                var inputs = handler.getPlanningIngredients(recipe, player, handler.getIngredients(recipe));
+                Item base = recipe == wax ? Items.OXIDIZED_COPPER : Items.WAXED_OXIDIZED_COPPER;
+                assertEquals(1, inputs.size());
+                assertEquals(DemandRole.CONSUMED, inputs.get(0).role());
+                var active = new ArrayList<DeployerBatchDelegate>();
+                for (var machine : machines) {
+                    var delegate = machine.newDelegate();
+                    var result = delegate.prepare(player, id, dim, machine.deployerPos);
+                    boolean matches = (recipe == unwax) == (machine == axe);
+                    assertEquals(matches, result.state() == IBatchDelegate.PreparationState.READY);
+                    if (matches) {
+                        assertTrue(delegate.startPreparedOperation(player, List.of(new ItemStack(base)), ExtractionLedger.external()));
+                        active.add(delegate);
+                    }
+                    assertEquals(matches, machine.depotInv.getStackInSlot(0).is(base));
+                }
+                assertEquals(recipe == wax ? 2 : 1, active.size());
+                active.forEach(delegate -> delegate.recover(player, "cancel"));
+                for (var machine : machines) {
+                    assertTrue(machine.depotBehaviour.isEmpty());
+                    assertTrue(machine.heldSlot.get().is(machine == axe ? Items.IRON_AXE : Items.HONEYCOMB_BLOCK));
+                }
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void consumablePreviewRequiresOneCompatibleEmptyHandEvenWithoutAnAnchor(boolean anchored) {
+        var axe = new DeployerFixture();
+        var wax = new DeployerFixture(axe.level, axe.deployerPos.south());
+        var recipe = mockDeployingRecipe("create:item_application/copper_casing_from_wood_using_deployer",
+                Ingredient.of(Items.STRIPPED_OAK_WOOD), Ingredient.of(Items.COPPER_INGOT), false,
+                List.of(new ProcessingOutput(new ItemStack(Items.COPPER_BLOCK), 1.0F)));
+        var id = recipe.getId();
+        var dim = Level.OVERWORLD.location();
+        var type = ModType.byId(CreateModIds.ID_DEPLOYER);
+        var machines = List.of(axe, wax).stream().map(m -> new AltarBindingRegistry.BoundMachine(
+                dim, m.deployerPos, type, CreateModIds.ID_DEPLOYER)).toList();
+        var binding = new CraftPrerequisiteChecks.Binding(axe.player, recipe, anchored ? dim : null,
+                anchored ? axe.deployerPos : null, axe.endpoint);
+        axe.heldSlot.set(new ItemStack(Items.IRON_AXE));
+        wax.heldSlot.set(new ItemStack(Items.HONEYCOMB, 3));
+        try (var bindings = mockStatic(AltarBindingRegistry.class)) {
+            bindings.when(() -> AltarBindingRegistry.getBoundMachinesForRecipe(axe.player, type, id)).thenReturn(machines);
+            var busy = CreateDeployRegistration.inspectDeployerPreview(binding, List.of());
+            assertTrue(busy.blocked());
+            assertEquals(List.of(Component.translatable("rsi.create.deploy.error.deployer_hand_occupied")), busy.warnings());
+            assertEquals(3, wax.heldSlot.get().getCount());
+            assertTrue(CreateWorkstationLocks.tryAcquire(dim, wax.depotPos, this));
+            try {
+                assertEquals(busy, CreateDeployRegistration.inspectDeployerPreview(binding, List.of()),
+                        "其他订单占用主手时也不能把这一台算成空手");
+            } finally {
+                CreateWorkstationLocks.release(dim, wax.depotPos, this);
+            }
+            wax.heldSlot.set(ItemStack.EMPTY);
+            when(wax.filter.getFilter()).thenReturn(new ItemStack(Items.HONEYCOMB));
+            when(wax.filter.test(any(ItemStack.class))).thenReturn(false);
+            assertTrue(CreateDeployRegistration.inspectDeployerPreview(binding, List.of()).blocked());
+            when(wax.filter.getFilter()).thenReturn(ItemStack.EMPTY);
+            wax.state = "EXPANDING";
+            var ready = CreateDeployRegistration.inspectDeployerPreview(binding, List.of());
+            assertFalse(ready.blocked());
+            assertTrue(ready.warnings().isEmpty());
+            assertTrue(axe.heldSlot.get().is(Items.IRON_AXE));
+            wax.heldSlot.set(new ItemStack(Items.COPPER_INGOT));
+            assertTrue(CreateDeployRegistration.inspectDeployerPreview(binding, List.of()).blocked());
+        }
+    }
+
+    @Test
+    void intermediateWearToolRequiresFreeHandButToolSupplyBelongsToWholePlan() {
+        var fixture = new DeployerFixture();
+        var recipe = mockDeployingRecipe("create:deploying/wear_tool", Ingredient.of(Items.STONE),
+                Ingredient.of(Items.IRON_AXE), false,
+                List.of(new ProcessingOutput(new ItemStack(Items.GRAVEL), 1.0F)));
+        var id = recipe.getId();
+        var type = ModType.byId(CreateModIds.ID_DEPLOYER);
+        var machine = new AltarBindingRegistry.BoundMachine(
+                Level.OVERWORLD.location(), fixture.deployerPos, type, CreateModIds.ID_DEPLOYER);
+        var binding = new CraftPrerequisiteChecks.Binding(fixture.player, recipe, null, null, fixture.endpoint);
+        try (var bindings = mockStatic(AltarBindingRegistry.class)) {
+            bindings.when(() -> AltarBindingRegistry.getBoundMachinesForRecipe(fixture.player, type, id))
+                    .thenReturn(List.of(machine));
+            fixture.heldSlot.set(new ItemStack(Items.IRON_AXE));
+            var occupied = CreateDeployRegistration.inspectDeployerPreview(binding, List.of());
+            assertTrue(occupied.blocked());
+            assertEquals(List.of(Component.translatable("rsi.create.deploy.error.deployer_hand_occupied")), occupied.warnings());
+            fixture.heldSlot.set(ItemStack.EMPTY);
+            assertFalse(CreateDeployRegistration.inspectDeployerPreview(binding, List.of()).blocked());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"deployer_hand_occupied", "deployer_overflow_not_empty", "inputs_occupied"})
+    void deferredFeedReportsTheChangedSlotAndLeavesForeignItemsAlone(String reason) {
+        var fixture = new DeployerFixture();
+        var recipe = mockDeployingRecipe("create:deploying/late_occupant", Ingredient.of(Items.STICK),
+                Ingredient.of(Items.COPPER_INGOT), false,
+                List.of(new ProcessingOutput(new ItemStack(Items.COPPER_BLOCK), 1.0F)));
+        fixture.registerRecipe(recipe);
+        fixture.state = "EXPANDING";
+        var delegate = fixture.newDelegate();
+        assertEquals(IBatchDelegate.PreparationState.READY, delegate.prepare(
+                fixture.player, recipe.getId(), Level.OVERWORLD.location(), fixture.deployerPos).state());
+        try (var tickets = mockStatic(ForcedChunkTicketManager.class)) {
+            assertTrue(delegate.startPreparedOperation(fixture.player,
+                    List.of(new ItemStack(Items.STICK), new ItemStack(Items.COPPER_INGOT)), ExtractionLedger.external()));
+            var foreign = new ItemStack(Items.HONEYCOMB, 3);
+            switch (reason) {
+                case "deployer_hand_occupied" -> fixture.heldSlot.set(foreign);
+                case "deployer_overflow_not_empty" -> fixture.overflowItems.add(foreign);
+                default -> fixture.depotInv.setStackInSlot(0, foreign);
+            }
+            fixture.gameTime++;
+            fixture.state = "WAITING";
+            var observation = delegate.observe(fixture.level);
+            assertEquals(MachineOperation.CraftPhase.FAILED, observation.phase());
+            var key = (reason.equals("inputs_occupied") ? "rsi.create.error." : "rsi.create.deploy.error.") + reason;
+            assertEquals(Component.translatable(key), delegate.craftFailureMessage(observation));
+            delegate.recover(fixture.player, "late_occupant");
+            var refunded = delegate.failureRecoveredInputs();
+            assertEquals(2, refunded.size());
+            assertTrue(refunded.stream().anyMatch(stack -> stack.is(Items.STICK)));
+            assertTrue(refunded.stream().anyMatch(stack -> stack.is(Items.COPPER_INGOT)));
+            var remaining = switch (reason) {
+                case "deployer_hand_occupied" -> fixture.heldSlot.get();
+                case "deployer_overflow_not_empty" -> fixture.overflowItems.get(0);
+                default -> fixture.depotInv.getStackInSlot(0);
+            };
+            assertTrue(remaining.is(Items.HONEYCOMB));
+            assertEquals(3, remaining.getCount());
+        }
+    }
+
+    @Test
+    void changedHandAfterPreparationCannotReceiveBaseOrSupplyWearAndConsumableInputs() {
+        var fixture = new DeployerFixture();
+        var player = fixture.player;
+        var dim = Level.OVERWORLD.location();
+        var axe = new ItemStack(Items.IRON_AXE);
+        for (var held : List.of(Items.IRON_AXE, Items.GOLD_INGOT)) {
+            var recipe = mockDeployingRecipe("create:deploying/consume_held", Ingredient.of(Items.STONE),
+                    Ingredient.of(held), false, List.of(new ProcessingOutput(new ItemStack(Items.GRAVEL), 1.0F)));
+            fixture.registerRecipe(recipe);
+            fixture.heldSlot.set(new ItemStack(held));
+            assertEquals(IBatchDelegate.PreparationState.RETRY,
+                    fixture.newDelegate().prepare(player, recipe.getId(), dim, fixture.deployerPos).state());
+            assertTrue(fixture.heldSlot.get().is(held));
+        }
+        var recipe = mockDeployingRecipe("create:deploying/keep_axe", Ingredient.of(Items.WAXED_COPPER_BLOCK),
+                Ingredient.of(Items.IRON_AXE), true, List.of(new ProcessingOutput(new ItemStack(Items.COPPER_BLOCK), 1.0F)));
+        fixture.registerRecipe(recipe);
+        fixture.heldSlot.set(axe);
+        var delegate = fixture.newDelegate();
+        assertEquals(IBatchDelegate.PreparationState.READY,
+                delegate.prepare(player, recipe.getId(), dim, fixture.deployerPos).state());
+        fixture.heldSlot.set(new ItemStack(Items.STICK));
+        try (var tickets = mockStatic(ForcedChunkTicketManager.class)) {
+            assertFalse(delegate.startPreparedOperation(player, List.of(new ItemStack(Items.WAXED_COPPER_BLOCK)),
+                    ExtractionLedger.external()));
+            assertTrue(fixture.depotBehaviour.isEmpty());
+            assertTrue(fixture.heldSlot.get().is(Items.STICK));
         }
     }
 
@@ -882,7 +1172,7 @@ class CreateDeployerHandlerAndDelegateTest extends BootstrapTest {
 
     private static final class DeployerFixture {
         final MinecraftServer server = mock(MinecraftServer.class);
-        final ServerLevel level = mock(ServerLevel.class);
+        final ServerLevel level;
         final ServerPlayer player = mock(ServerPlayer.class);
         final Inventory playerInv = new Inventory(player);
         final RecipeManager recipeManager = mock(RecipeManager.class);
@@ -896,8 +1186,8 @@ class CreateDeployerHandlerAndDelegateTest extends BootstrapTest {
         final ItemStackHandler depotInv = new ItemStackHandler(9);
         final BlockState deployerState = mock(BlockState.class);
 
-        final BlockPos deployerPos = new BlockPos(10, 66, 10);
-        final BlockPos depotPos = deployerPos.below(2);
+        final BlockPos deployerPos;
+        final BlockPos depotPos;
         final AtomicReference<ItemStack> heldSlot = new AtomicReference<>(ItemStack.EMPTY);
         final DeployerFakePlayer fakePlayer = DeployTestFixtures.createFakePlayer(fakeInv, heldSlot::get);
         final List<ItemStack> overflowItems = new ArrayList<>();
@@ -909,6 +1199,13 @@ class CreateDeployerHandlerAndDelegateTest extends BootstrapTest {
         long gameTime = 100L;
 
         DeployerFixture() {
+            this(mock(ServerLevel.class), new BlockPos(10, 66, 10));
+        }
+
+        DeployerFixture(ServerLevel level, BlockPos pos) {
+            this.level = level;
+            this.deployerPos = pos;
+            this.depotPos = pos.below(2);
             // Player & server wiring
             setFieldQuietly(player, "server", server);
             when(player.getServer()).thenReturn(server);

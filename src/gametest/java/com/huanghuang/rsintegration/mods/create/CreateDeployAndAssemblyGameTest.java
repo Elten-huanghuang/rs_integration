@@ -2,7 +2,11 @@ package com.huanghuang.rsintegration.mods.create;
 
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.crafting.runtime.AsyncCraftManager;
+import com.huanghuang.rsintegration.crafting.service.CraftPlanningRuntime;
+import com.huanghuang.rsintegration.crafting.service.CraftRequestCoordinator;
+import com.huanghuang.rsintegration.mods.create.assembly.MechanicalCrafterTopology;
 import com.huanghuang.rsintegration.mods.create.common.CreateModIds;
+import com.huanghuang.rsintegration.mods.create.deploy.CreateDeployerSupport;
 import com.huanghuang.rsintegration.mods.create.deploy.CreateSpecialCraftingSupport;
 import com.simibubi.create.AllBlocks;
 import com.simibubi.create.AllItems;
@@ -12,6 +16,7 @@ import com.simibubi.create.content.kinetics.base.DirectionalKineticBlock;
 import com.simibubi.create.content.kinetics.base.HorizontalKineticBlock;
 import com.simibubi.create.content.kinetics.base.RotatedPillarKineticBlock;
 import com.simibubi.create.content.kinetics.crafter.MechanicalCrafterBlock;
+import com.simibubi.create.content.kinetics.crafter.MechanicalCrafterBlockEntity;
 import com.simibubi.create.content.kinetics.deployer.DeployerBlockEntity;
 import com.simibubi.create.foundation.recipe.ItemCopyingRecipe;
 import net.createmod.catnip.math.Pointing;
@@ -19,6 +24,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.ItemStack;
@@ -38,6 +44,58 @@ import net.minecraftforge.gametest.PrefixGameTestTemplate;
 @GameTestHolder(RSIntegrationMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class CreateDeployAndAssemblyGameTest {
+
+    @GameTest(template = "create_arena", batch = "create", timeoutTicks = 600)
+    public static void copperCasingNeedsAnEmptyBoundDeployer(GameTestHelper test) {
+        var session = CreateGameTestHarness.createSession(test, "RSICopperHand",
+                new BlockPos(1, 1, 1), new BlockPos(2, 1, 1));
+        var first = new BlockPos(4, 3, 3);
+        var second = first.south(2);
+        for (var pos : new BlockPos[]{first, second}) {
+            test.setBlock(pos.below(2), AllBlocks.DEPOT.getDefaultState());
+            test.setBlock(pos, AllBlocks.DEPLOYER.getDefaultState()
+                    .setValue(DirectionalKineticBlock.FACING, Direction.DOWN)
+                    .setValue(DirectionalAxisKineticBlock.AXIS_ALONG_FIRST_COORDINATE, true));
+            CreateGameTestHarness.placeMotor(test, pos.east(), Direction.WEST, 256);
+            session.bind(pos, CreateModIds.ID_DEPLOYER, AllBlocks.DEPLOYER.get());
+        }
+        CreateGameTestHarness.waitReadyThen(session, () -> {
+            var axe = CreateDeployerSupport.itemHandler((DeployerBlockEntity) test.getBlockEntity(first));
+            var wax = CreateDeployerSupport.itemHandler((DeployerBlockEntity) test.getBlockEntity(second));
+            axe.set(new ItemStack(Items.IRON_AXE));
+            wax.set(new ItemStack(Items.HONEYCOMB, 3));
+            session.putItem(Items.STRIPPED_OAK_WOOD, 1);
+            session.putItem(Items.COPPER_INGOT, 1);
+            var recipe = ResourceLocation.fromNamespaceAndPath("create",
+                    "item_application/copper_casing_from_wood_using_deployer");
+            long id = CreateGameTestHarness.nextRequestId();
+            CraftRequestCoordinator.accept(session.player, CreateGameTestHarness.request(
+                    recipe, true, id, 1, session.storageRef(), null, ItemStack.EMPTY), false);
+            test.startSequence().thenWaitUntil(() -> test.assertTrue(
+                    CraftPlanningRuntime.publishedPlan(session.player.getUUID(), id) != null, "应收到铜机壳预览"))
+                    .thenExecute(() -> {
+                        var plan = CraftPlanningRuntime.publishedPlan(session.player.getUUID(), id).plan();
+                        test.assertTrue(!plan.canConfirmExecution() && plan.modWarnings().contains(
+                                Component.translatable("rsi.create.deploy.error.deployer_hand_occupied")),
+                                "两台都占用时应明确提示主手占用并阻止下单");
+                        test.assertTrue(axe.getHeld().is(Items.IRON_AXE) && wax.getHeld().getCount() == 3
+                                && session.itemCount(Items.STRIPPED_OAK_WOOD) == 1
+                                && session.itemCount(Items.COPPER_INGOT) == 1, "阻断不能动手持物或原料");
+                        wax.set(ItemStack.EMPTY);
+                        CreateGameTestHarness.previewAndConfirm(session, recipe, 1, null, ItemStack.EMPTY, null, () ->
+                                test.startSequence().thenWaitUntil(() -> test.assertTrue(
+                                        session.itemCount(AllBlocks.COPPER_CASING.asItem()) == 1
+                                                && !AsyncCraftManager.getInstance().hasActiveChainFor(session.player.getUUID()),
+                                        "清空第二台后应完成铜机壳并回存"))
+                                        .thenExecute(() -> {
+                                            test.assertTrue(axe.getHeld().is(Items.IRON_AXE) && wax.getHeld().isEmpty()
+                                                    && session.itemCount(Items.STRIPPED_OAK_WOOD) == 0
+                                                    && session.itemCount(Items.COPPER_INGOT) == 0, "仅第二台可接料");
+                                            session.cleanup();
+                                        }).thenSucceed());
+                    });
+        });
+    }
 
     @GameTest(template = "create_arena", batch = "create", timeoutTicks = 600)
     public static void deployerCogwheelAndSandpaperPolishingEndToEnd(GameTestHelper test) {
@@ -95,7 +153,16 @@ public final class CreateDeployAndAssemblyGameTest {
 
     @GameTest(template = "create_arena", batch = "create", timeoutTicks = 700)
     public static void mechanicalCrafter5x5CrushingWheelAndExternalChestProtection(GameTestHelper test) {
-        var session = CreateGameTestHarness.createSession(test, "RSICreateCrafter",
+        runCrushingWheelCraft(test, true);
+    }
+
+    @GameTest(template = "create_arena", batch = "create", timeoutTicks = 700)
+    public static void mechanicalCrafter5x5OpenAirReturnsBothWheels(GameTestHelper test) {
+        runCrushingWheelCraft(test, false);
+    }
+
+    private static void runCrushingWheelCraft(GameTestHelper test, boolean useChest) {
+        var session = CreateGameTestHarness.createSession(test, useChest ? "RSICreateCrafter" : "RSICrafterAir",
                 new BlockPos(1, 1, 1), new BlockPos(2, 1, 1));
 
         // 搭建 5x5 粉碎轮专用 21 格动力合成器阵列（面向 NORTH：+col=WEST, +row=DOWN，所有格汇入底行中心 (4,1,5) 指向 DOWN 至 (4,0,5) 出口空箱）
@@ -112,7 +179,7 @@ public final class CreateDeployAndAssemblyGameTest {
         // row = 0..4 对应 y = 6,5,4,3,2 (+row = DOWN)
         // 终端在 row=4, col=2 => (4, 2, 5)，指向 DOWN 吐入 (4, 1, 5) 空箱
         BlockPos outputChestPos = new BlockPos(4, 1, 5);
-        test.setBlock(outputChestPos, Blocks.CHEST.defaultBlockState());
+        test.setBlock(outputChestPos, useChest ? Blocks.CHEST.defaultBlockState() : Blocks.AIR.defaultBlockState());
         BlockPos terminalPos = new BlockPos(4, 2, 5);
 
         for (int row = 0; row < 5; row++) {
@@ -156,22 +223,28 @@ public final class CreateDeployAndAssemblyGameTest {
 
             ResourceLocation crushingWheelRecipe = ResourceLocation.fromNamespaceAndPath("create", "mechanical_crafting/crushing_wheel");
             CreateGameTestHarness.previewAndConfirm(session, crushingWheelRecipe, 1, null, ItemStack.EMPTY, null, () -> {
-                var chest = (ChestBlockEntity) test.getBlockEntity(outputChestPos);
-                test.startSequence()
-                        .thenIdle(5)
-                        .thenExecute(() -> {
-                            // 合成途中人为往出口箱放入 64 颗无关钻石，验证归属白名单绝不误取！
-                            chest.setItem(10, new ItemStack(Items.DIAMOND, 64));
-                        })
-                        .thenWaitUntil(() -> test.assertTrue(
+                var sequence = test.startSequence();
+                if (useChest) {
+                    var terminal = (MechanicalCrafterBlockEntity) test.getBlockEntity(terminalPos);
+                    var chest = (ChestBlockEntity) test.getBlockEntity(outputChestPos);
+                    // 确认订单后仍可能排队，须等阵列实际启动，再验证外来物品保护。
+                    sequence.thenWaitUntil(() -> test.assertTrue(
+                                    MechanicalCrafterTopology.PHASE_CRAFTING.equals(MechanicalCrafterTopology.readPhase(terminal)),
+                                    "动力合成器应进入合成阶段"))
+                            .thenExecute(() -> chest.setItem(10, new ItemStack(Items.DIAMOND, 64)));
+                }
+                sequence.thenWaitUntil(() -> test.assertTrue(
                                 session.itemCount(AllBlocks.CRUSHING_WHEEL.asItem()) == 2
                                         && !AsyncCraftManager.getInstance().hasActiveChainFor(session.player.getUUID()),
                                 "5x5 动力合成器应真实合成并交付 2 粉碎轮"))
                         .thenExecute(() -> {
-                            test.assertTrue(session.itemCount(Items.DIAMOND) == 0,
-                                    "绝不得从出口箱误取外部放入的钻石进入 RS");
-                            test.assertTrue(chest.getItem(10).is(Items.DIAMOND) && chest.getItem(10).getCount() == 64,
-                                    "出口箱内 64 颗无关钻石必须完好保留");
+                            if (useChest) {
+                                var chest = (ChestBlockEntity) test.getBlockEntity(outputChestPos);
+                                test.assertTrue(session.itemCount(Items.DIAMOND) == 0,
+                                        "绝不得从出口箱误取外部放入的钻石进入 RS");
+                                test.assertTrue(chest.getItem(10).is(Items.DIAMOND) && chest.getItem(10).getCount() == 64,
+                                        "出口箱内 64 颗无关钻石必须完好保留");
+                            }
                             test.assertTrue(session.itemCount(AllItems.ANDESITE_ALLOY.get()) == 0
                                     && session.itemCount(Items.OAK_PLANKS) == 0
                                     && session.itemCount(Items.STONE) == 0, "21 格原料应全部精确消耗");

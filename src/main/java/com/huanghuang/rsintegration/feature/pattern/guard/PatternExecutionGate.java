@@ -3,7 +3,7 @@ package com.huanghuang.rsintegration.feature.pattern.guard;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import net.minecraft.server.level.ServerPlayer;
 
-/** 通用执行准入：默认关闭，必须由服务器配置显式开启；实际计划仍逐项核验权限、同网材料及原生证书。 */
+/** 通用执行准入：服务器可关闭委托；实际计划仍逐项核验权限、同网材料及原生证书。 */
 public final class PatternExecutionGate {
     private PatternExecutionGate() {}
 

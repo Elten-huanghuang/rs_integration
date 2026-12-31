@@ -25,6 +25,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BooleanSupplier;
 
 /** Manages JEI "+" button positions and click handlers for crafting recipes. */
 @OnlyIn(Dist.CLIENT)
@@ -95,7 +96,14 @@ public final class AltarCraftButtons {
                            BlockPos machinePos, ModType modType) {
         BUTTONS.add(new CraftButton(
                 new ButtonBounds(x, y, w, h), handler, tooltip,
-                recipeId, dim, machinePos, modType));
+                recipeId, dim, machinePos, modType, null));
+    }
+
+    /** 异步核验的入口共享绘制和点击条件，未命中时不拦截原版输入。 */
+    public static void addConditional(ResourceLocation recipeId, Runnable handler, Component tooltip,
+                                      BooleanSupplier visible) {
+        BUTTONS.add(new CraftButton(new ButtonBounds(0, 0, 10, 10), handler, tooltip,
+                recipeId, null, null, null, visible));
     }
 
     public static int getButtonCount() { return BUTTONS.size(); }
@@ -194,7 +202,8 @@ public final class AltarCraftButtons {
     public static boolean isVisible(int index) {
         if (index < 0 || index >= BUTTONS.size()) return false;
         CraftButton button = BUTTONS.get(index);
-        return isVisible(button.recipeId(), button.modType());
+        return (button.visible() == null || button.visible().getAsBoolean())
+                && isVisible(button.recipeId(), button.modType());
     }
 
     public static boolean isVisible(ResourceLocation recipeId, @Nullable ModType type) {
@@ -225,7 +234,7 @@ public final class AltarCraftButtons {
     public record CraftButtonData(
             ResourceLocation recipeId,
             @Nullable ResourceLocation dim,
-            BlockPos machinePos,
+            @Nullable BlockPos machinePos,
             ModType modType,
             Component tooltip
     ) {}
@@ -240,15 +249,15 @@ public final class AltarCraftButtons {
     private record CraftButton(
             ButtonBounds bounds, Runnable handler, Component tooltip,
             ResourceLocation recipeId, @Nullable ResourceLocation dim,
-            BlockPos machinePos, ModType modType) {
+            @Nullable BlockPos machinePos, ModType modType, @Nullable BooleanSupplier visible) {
         public CraftButton withRecipeId(ResourceLocation recipeId) {            return new CraftButton(
                     bounds, handler, tooltip, recipeId,
-                    dim, machinePos, modType);
+                    dim, machinePos, modType, visible);
         }
 
         public CraftButton withBounds(ButtonBounds bounds) {            return new CraftButton(
                     bounds, handler, tooltip, recipeId,
-                    dim, machinePos, modType);
+                    dim, machinePos, modType, visible);
         }
     }
 

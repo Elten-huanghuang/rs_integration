@@ -3,6 +3,7 @@ package com.huanghuang.rsintegration.mods.emi;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 import com.huanghuang.rsintegration.util.SharedText;
 import com.huanghuang.rsintegration.machine.client.ClientBindingLookup;
+import com.huanghuang.rsintegration.feature.pattern.client.PatternRecipeButton;
 import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.feature.ftbquests.client.QuestSubmissionClient;
@@ -117,7 +118,7 @@ public final class EmiCraftButtonResolver {
             ResourceLocation recipeId = QuestSubmissionTargetIds.of(quest.questId());
             Runnable action = () -> QuestSubmissionClient.preview(quest.questId());
             return Optional.of(new EmiCraftButtonSpec(recipeId, null,
-                    SharedText.CRAFT_AND_SUBMIT_QUEST.text(), action, null, null));
+                    SharedText.CRAFT_AND_SUBMIT_QUEST.text(), action, null, null, null));
         }
         if (sourceRecipe == null) return Optional.empty();
 
@@ -153,7 +154,12 @@ public final class EmiCraftButtonResolver {
             }
             binding = findBinding(
                     filter, selectableSmithing ? targetRecipe : sourceRecipe, backingRecipe, bindingType);
-            if (binding == null) return Optional.empty();
+            if (binding == null) {
+                var pattern = targetRecipe == null ? PatternRecipeButton.candidate(nativeRecipe, recipeId) : null;
+                if (pattern == null) return Optional.empty();
+                return Optional.of(new EmiCraftButtonSpec(recipeId, null, pattern.tooltip(),
+                        pattern::preview, null, null, pattern));
+            }
             dimension = binding.dim();
             machinePos = binding.pos();
         }
@@ -184,7 +190,7 @@ public final class EmiCraftButtonResolver {
         return Optional.of(new EmiCraftButtonSpec(recipeId, modType,
                 RecipeCraftTooltip.resolve(filter, recipeModType, binding), craftAction, machineAction,
                 selectable ? null : RecipeAvailabilityKey.of(
-                        recipeId, dimension, machinePos, baseItem, targetOutput)));
+                        recipeId, dimension, machinePos, baseItem, targetOutput), null));
     }
 
     @Nullable

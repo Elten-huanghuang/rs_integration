@@ -48,12 +48,15 @@ public final class RsMonitorServer {
         return RefinedStorageReference.fromNetwork(network);
     }
 
+    static List<AsyncCraftChain> visibleChains(ServerPlayer player, StorageReference reference) {
+        return AsyncCraftManager.getInstance().activeCraftsFor(player.getUUID()).stream()
+                .filter(chain -> reference.equals(chain.monitorStorageReference())).toList();
+    }
+
     public static void synchronize(ServerPlayer player, CraftingMonitorContainerMenu menu,
                                    MonitorScopeState state) {
         StorageReference reference = authorizedNetwork(player, menu);
-        List<AsyncCraftChain> chains = reference == null ? List.of()
-                : AsyncCraftManager.getInstance().activeCraftsFor(player.getUUID()).stream()
-                .filter(chain -> reference.equals(chain.monitorStorageReference())).toList();
+        List<AsyncCraftChain> chains = reference == null ? List.of() : visibleChains(player, reference);
         var previous = state.current();
         var changed = state.update(reference, chains.stream().map(AsyncCraftChain::getCraftId).toList());
         if (changed == null) {

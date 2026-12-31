@@ -21,6 +21,18 @@
     },
     {
       "type": "rs_integration:section_page",
+      "flag": "rs_integration:food_order",
+      "header": "筛选与排序",
+      "text": "点击搜索框右侧的菜单，选择普通食物、效果食物、已食用、可做、收藏或饱食度排序。$(br2)可用方向键选择，按回车确认。按 Esc 或再次点击按钮可收起菜单。收起后保留所选模式，可以直接操作列表，无需再点搜索框。"
+    },
+    {
+      "type": "rs_integration:section_page",
+      "flag": "rs_integration:food_order",
+      "header": "选择食物",
+      "text": "单击食物可查看详情。菜单收起后，按回车可对选中的食物下单。$(br2)如果显示「没有可用配方」，可以点「取一份」尝试取出库存成品。随身已有一份时不会重复取出。"
+    },
+    {
+      "type": "rs_integration:section_page",
       "header": "单点排程与自动补料",
       "text": "点击「点一份」或「全部下单」后，缺失的中间食材会先行自动合成，再依次派发给已绑定的各类厨具烹制。$(br2)成菜后搭配 $(l:daily_utilities/auto_eat)自动进食$() 食用，可高效累积饮食多样性上限；它同时也是合成某只隐藏玩偶的材料。"
     },

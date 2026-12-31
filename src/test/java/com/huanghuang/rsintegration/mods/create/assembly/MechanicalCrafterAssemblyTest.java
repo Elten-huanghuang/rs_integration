@@ -1,11 +1,14 @@
 package com.huanghuang.rsintegration.mods.create.assembly;
 
+import com.huanghuang.rsintegration.crafting.CraftOutputInterceptor;
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate.PreparationResult;
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate.PreparationState;
+import com.huanghuang.rsintegration.crafting.batch.OperationLifecycle;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.progress.model.MachineCycleProgress;
+import com.huanghuang.rsintegration.mixin.minecraft.accessor.ItemEntityAccessor;
 import com.huanghuang.rsintegration.mods.create.assembly.MechanicalCrafterTopology.Cell;
 import com.huanghuang.rsintegration.mods.create.assembly.MechanicalCrafterTopology.CrafterNode;
 import com.huanghuang.rsintegration.mods.create.assembly.MechanicalCrafterTopology.GridLayout;
@@ -43,6 +46,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.players.PlayerList;
 import net.minecraft.world.Containers;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.CraftingBookCategory;
@@ -56,8 +60,10 @@ import net.minecraft.world.item.crafting.ShapelessRecipe;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
 import net.minecraftforge.common.util.LazyOptional;
+import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 import net.minecraftforge.items.ItemStackHandler;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -94,6 +100,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.withSettings;
 import static org.mockito.Mockito.when;
 
 /**
@@ -606,6 +613,68 @@ class MechanicalCrafterAssemblyTest extends BootstrapTest {
     // 8. Wave 2 P1-4: 开放空气无通配捕获、含剩余物拒绝开放空气、关闭捕获区绝不丢物
     // -------------------------------------------------------------------------
 
+    @ParameterizedTest
+    @ValueSource(ints = {2, 4, 9})
+    void openAirCollectsWholeStackInFrontEvenWhenCrafterSkipsInserting(int count) {
+        ServerLevel level = mock(ServerLevel.class);
+        when(level.dimension()).thenReturn(Level.OVERWORLD);
+        when(level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
+        when(level.isLoaded(any(BlockPos.class))).thenReturn(true);
+        when(level.hasChunkAt(any(BlockPos.class))).thenReturn(true);
+        BlockPos pos = new BlockPos(13, -60, -37);
+        var phase = new AtomicReference<>(MechanicalCrafterTopology.PHASE_IDLE);
+        var countdown = new AtomicInteger();
+        var terminal = mockCrafter(pos, Direction.WEST, Direction.SOUTH, phase, countdown);
+        when(terminal.getSpeed()).thenReturn(256.0f);
+        when(level.getBlockEntity(pos)).thenReturn(terminal);
+        doAnswer(call -> {
+            terminal.getInventory().setStackInSlot(0, ItemStack.EMPTY);
+            phase.set(MechanicalCrafterTopology.PHASE_CRAFTING);
+            countdown.set(2000);
+            return null;
+        }).when(terminal).checkCompletedRecipe(true);
+        var recipe = testMechanicalRecipe(ResourceLocation.parse("create:mechanical_crafting/open_air"),
+                1, 1, NonNullList.of(Ingredient.EMPTY, Ingredient.of(Items.IRON_INGOT)),
+                new ItemStack(Items.IRON_NUGGET, count), true);
+        var delegate = new MechanicalCrafterBatchDelegate();
+        delegate.initForTest(level, pos, recipe, MechanicalCrafterRecipeHandler.extractNonEmptyIngredients(recipe));
+        assertTrue(delegate.bindMachine(level, terminal));
+        assertEquals(PreparationState.READY, delegate.validateMachinePreconditions(null).state());
+        var input = new ItemStack(Items.IRON_INGOT);
+        delegate.addRemainingForTest(input);
+        assertTrue(delegate.placeInputs(List.of(input)));
+        delegate.markStartedForTest();
+        int before = CraftOutputInterceptor.activeZoneCount();
+        try {
+            // 上次观测后可在几刻内完成出料，直接从 CRAFTING 进入 IDLE。
+            countdown.set(750);
+            assertFalse(delegate.isProcessingFinished(level, terminal));
+            assertEquals(before + 1, CraftOutputInterceptor.activeZoneCount());
+            var entity = mock(ItemEntity.class, withSettings().extraInterfaces(ItemEntityAccessor.class));
+            when(entity.getItem()).thenReturn(new ItemStack(Items.IRON_NUGGET, count));
+            when(entity.position()).thenReturn(Vec3.atCenterOf(pos.south()));
+            var unrelated = new EntityJoinLevelEvent(entity, level);
+            CraftOutputInterceptor.onEntityJoin(unrelated);
+            assertFalse(unrelated.isCanceled(), "不要拦截箭头指向格的外来掉落物");
+            when(entity.position()).thenReturn(new Vec3(12.75, -59.5, -36.5));
+            var output = new EntityJoinLevelEvent(entity, level);
+            CraftOutputInterceptor.onEntityJoin(output);
+            assertTrue(output.isCanceled());
+            phase.set(MechanicalCrafterTopology.PHASE_IDLE);
+            countdown.set(0);
+            assertTrue(delegate.isProcessingFinished(level, terminal));
+            assertEquals(before, CraftOutputInterceptor.activeZoneCount());
+            var collection = new OperationLifecycle(delegate).collect(null, 1, List::of);
+            assertNotNull(collection.settlement());
+            assertTrue(collection.settlement().complete());
+            assertEquals(1, collection.stacks().size());
+            assertEquals(count, collection.stacks().get(0).getCount());
+            assertTrue(delegate.collectPhysicalOutputs(null).isEmpty());
+        } finally {
+            delegate.clearMissingMachineState(null);
+        }
+    }
+
     @Test
     void openAirRejectsRemainderRecipesUsesNarrowExactCaptureAndReturnsBufferedItemsOnClose() {
         ServerLevel level = mock(ServerLevel.class);
@@ -684,7 +753,7 @@ class MechanicalCrafterAssemblyTest extends BootstrapTest {
         // 刚进入 CRAFTING (countdown=2000) 时不得提前 arm 捕获区！
         assertFalse(exactDelegate.outputCollectorForTest().isWorldCaptureArmed());
 
-        // 倒计时进入尾声 (countdown=40 <= 60) -> 必须使用精确 GOLD_INGOT（绝非 EMPTY）+ outputPos 窄盒 arm！
+        // 仅在尾声监听终端正面，使用真实产物过滤。
         termCountdown.set(40);
         assertFalse(exactDelegate.isProcessingFinished(level, termBe));
         assertTrue(exactDelegate.outputCollectorForTest().isWorldCaptureArmed());
@@ -692,7 +761,8 @@ class MechanicalCrafterAssemblyTest extends BootstrapTest {
         assertEquals(Items.GOLD_INGOT, armedExpected.get().getItem());
         assertEquals(1, armedExpected.get().getCount());
         assertNotNull(armedBox.get());
-        assertTrue(armedBox.get().getXsize() < 2.0D, "世界捕获盒必须收窄至 outputPos 附近（<= 1.7 格宽）");
+        assertTrue(armedBox.get().contains(10.5, 64.5, 11.25));
+        assertFalse(armedBox.get().contains(Vec3.atCenterOf(airOutPos)));
 
         // 模拟区块/实体丢失清理（player == null）：closeAndReturnWorldCapture 绝不丢弃缓冲中的金锭！
         exactDelegate.clearMissingMachineState(null);

@@ -1251,10 +1251,11 @@ public final class RSIntegrationConfig {
                 .defineListAllowEmpty("freeWaterMachines", DEFAULT_FREE_WATER_MACHINES,
                         value -> value instanceof String name && name.matches("[a-z0-9_]+"));
         ENABLE_NATIVE_PATTERN_PREVIEW = s
-                .comment("默认关闭。开启后优先匹配当前选定 RS 网络的精确原生样板，并展示原生子树计算结果。",
+                .comment("默认开启。优先匹配当前选定 RS 网络的精确原生样板，并展示原生子树计算结果。",
                         "仅自动合成开启、标准原生任务与精确实物来源可核验、其实际初料全部由选中的同一网络支付且联合材料账通过时，才允许玩家明确确认执行。",
-                        "可同时勾选随身或背包；实际依靠随身补料、空标签身份、流体目标、未知来源、非精确或无法安全交付的任务仅预览，不会自动转移材料或派单。")
-                .define("enableNativePatternPreview", false);
+                        "流体、多选材料、工具、返还物及无法精确匹配的材料沿用普通配方和外部材料源。",
+                        "可同时勾选随身或背包。依靠随身补料、原始标签或来源无法核实、无法安全交付的原生任务仅预览，不会自动转移材料或派单。")
+                .define("enableNativePatternPreview", true);
         ENABLE_CATALYST_RECIPE_PREFERENCE = s
                 .comment("优先可重复使用催化剂配方",
                         "自动识别 CraftTweaker 的 .reuse() 输入；无法解析催化剂路线时仍可使用普通配方。")

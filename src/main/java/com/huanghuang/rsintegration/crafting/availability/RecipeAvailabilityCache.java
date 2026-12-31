@@ -25,6 +25,9 @@ public final class RecipeAvailabilityCache {
             requests = 0;
         }
         MaterialAvailability state = entry == null ? MaterialAvailability.UNKNOWN : entry.state;
+        // 样板命中决定按钮能否点击。切换随身网络或上次刷新超时后，必须重新确认。
+        if (state == MaterialAvailability.PATTERN && (entry.stale || entry.pending
+                || now < entry.time || now - entry.time >= 2 * REFRESH_MS)) state = MaterialAvailability.UNKNOWN;
         if (requests >= 32) return state;
         requests++;
         long ticket = ++nextTicket;

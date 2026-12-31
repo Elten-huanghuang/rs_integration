@@ -13,6 +13,17 @@ import net.minecraft.world.level.material.Fluids;
 import net.minecraftforge.fluids.FluidStack;
 
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
+import com.huanghuang.rsintegration.crafting.availability.MaterialAvailability;
+import com.huanghuang.rsintegration.crafting.availability.RecipeAvailabilityKey;
+import com.huanghuang.rsintegration.crafting.endpoint.SessionCraftStorageEndpoint;
+import com.huanghuang.rsintegration.crafting.service.CraftPlanStorageService;
+import com.huanghuang.rsintegration.crafting.service.CraftRecipeResolver;
+import com.huanghuang.rsintegration.crafting.service.RecipeAvailabilityChecker;
+import com.huanghuang.rsintegration.crafting.support.RecipeStageGate;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.crafting.CookingBookCategory;
+import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.item.crafting.SmeltingRecipe;
 import com.huanghuang.rsintegration.feature.pattern.lookup.PatternRequest;
 import com.huanghuang.rsintegration.feature.pattern.model.PatternTarget;
 import com.huanghuang.rsintegration.storage.StorageReference;
@@ -89,6 +100,44 @@ class NativePatternLookupTest extends BootstrapTest {
         assertTrue(NativePatternExtractionFence.supportedVersion("1.12.4"));
         for (String unknown : new String[]{"1.12.2", "1.12.5", "1.13.0", "1.12.3-custom", "", null}) {
             assertFalse(NativePatternExtractionFence.supportedVersion(unknown));
+        }
+    }
+
+    @Test void unboundSmeltingButtonNeedsAnExactAuthorizedPatternAndNeverStartsCrafting() {
+        assertTrue(original.getDefault());
+        var fixture = new Fixture();
+        var level = mock(ServerLevel.class);
+        when(player.serverLevel()).thenReturn(level);
+        when(player.getServer()).thenReturn(player.server);
+        var id = ResourceLocation.parse("test:unbound_smelting");
+        var output = new ItemStack(Items.IRON_INGOT);
+        var recipe = new SmeltingRecipe(id, "", CookingBookCategory.MISC,
+                Ingredient.of(Items.RAW_IRON), output, 0, 200);
+        var key = RecipeAvailabilityKey.pattern(id);
+        var auto = RSIntegrationConfig.ENABLE_AUTO_CRAFTING;
+        var enabled = mock(ForgeConfigSpec.BooleanValue.class);
+        RSIntegrationConfig.ENABLE_AUTO_CRAFTING = enabled;
+        when(enabled.get()).thenReturn(true);
+        try (var recipes = mockStatic(CraftRecipeResolver.class);
+             var stages = mockStatic(RecipeStageGate.class);
+             var storage = mockStatic(CraftPlanStorageService.class)) {
+            recipes.when(() -> CraftRecipeResolver.resolve(level, id)).thenReturn(recipe);
+            storage.when(() -> CraftPlanStorageService.resolveEndpoint(eq(player), isNull(), isNull(), any()))
+                    .thenReturn(new SessionCraftStorageEndpoint(fixture.session));
+            var tagged = output.copy();
+            tagged.getOrCreateTag().putInt("grade", 2);
+            fixture.outputs(tagged);
+            assertEquals(MaterialAvailability.UNKNOWN, RecipeAvailabilityChecker.check(player, key));
+            fixture.outputs(output);
+            assertEquals(MaterialAvailability.PATTERN, RecipeAvailabilityChecker.check(player, key));
+            when(fixture.security.hasPermission(Permission.AUTOCRAFTING, player)).thenReturn(false);
+            assertEquals(MaterialAvailability.UNKNOWN, RecipeAvailabilityChecker.check(player, key));
+            when(fixture.security.hasPermission(Permission.AUTOCRAFTING, player)).thenReturn(true);
+            when(config.get()).thenReturn(false);
+            assertEquals(MaterialAvailability.UNKNOWN, RecipeAvailabilityChecker.check(player, key));
+            assertTrue(fixture.manager.getTasks().isEmpty());
+        } finally {
+            RSIntegrationConfig.ENABLE_AUTO_CRAFTING = auto;
         }
     }
 

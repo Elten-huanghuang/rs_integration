@@ -54,7 +54,8 @@ class ModsRsMonitorConsolidatedTest {
                 for (var request : List.of(new MonitorOpenPacket(1, network, null, -1),
                         new MonitorOpenPacket(2, null, UUID.randomUUID(), -1),
                         new MonitorOpenPacket(3, null, null, -1),
-                        new MonitorOpenPacket(4, null, null, 17))) {
+                        new MonitorOpenPacket(4, null, null, 17),
+                        new MonitorOpenPacket(5, network, null, -1, true))) {
                     request.encode(buffer);
                     assertEquals(request, MonitorOpenPacket.decode(buffer));
                 }
@@ -72,6 +73,10 @@ class ModsRsMonitorConsolidatedTest {
                 var result = new MonitorNavigationResultPacket(12, MonitorNavigationResultPacket.Result.GENERIC, network);
                 result.encode(buffer);
                 assertEquals(result, MonitorNavigationResultPacket.decode(buffer));
+                var count = new MonitorNavigationResultPacket(13, MonitorNavigationResultPacket.Result.COUNT, network, 3);
+                count.encode(buffer);
+                assertEquals(count, MonitorNavigationResultPacket.decode(buffer));
+                assertThrows(IllegalArgumentException.class, () -> new MonitorOpenPacket(5, null, null, 17, true));
                 assertFalse(buffer.isReadable());
                 assertThrows(IllegalArgumentException.class, () -> new MonitorOpenPacket(4, network, UUID.randomUUID(), -1));
                 assertThrows(IllegalArgumentException.class, () -> new MonitorOpenPacket(0, null, null, -1));

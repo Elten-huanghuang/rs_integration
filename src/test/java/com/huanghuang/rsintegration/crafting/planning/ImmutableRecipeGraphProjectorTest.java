@@ -3,9 +3,12 @@ package com.huanghuang.rsintegration.crafting.planning;
 import com.huanghuang.rsintegration.feature.pattern.model.PatternStamp;
 
 import com.google.gson.JsonParser;
+import com.huanghuang.rsintegration.crafting.DeepPlanningFixture;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
+import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.*;
@@ -488,33 +491,227 @@ class ImmutableRecipeGraphProjectorTest extends BootstrapTest {
             }
         }
 
-        @Test void unresolvedProductionIdentityUsesFullStockOrStopsBeforeOrdinaryProducers() {
-            var iron = new MaterialRef(ResourceLocation.parse("minecraft:iron_ingot"), "");
-            var gold = new MaterialRef(ResourceLocation.parse("minecraft:gold_ingot"), "");
-            var demand = new IngredientRef(List.of(iron, gold), 3L, NbtMatchMode.ANY);
-            var root = new RecipeNode(id("root"), testMat("output"), 1L, List.of(demand));
-            var ordinary = new RecipeNode(id("iron"), iron, 1L, List.of(any(testMat("ore"))));
-            var graph = new ImmutableRecipeGraph(Map.of(root.output(), List.of(root), iron, List.of(ordinary)));
+        @Test void contextualRemovalCannotDiscardPatternOrChangeRetainedPorts() {
+            var base = any(mcMat("iron_ingot")).withRawTagIdentity(RawTagIdentity.ABSENT);
+            var delegated = base.withPatternBoundary(boundary(new ItemStack(Items.IRON_INGOT)));
+            var catalyst = new IngredientRef(List.of(mcMat("iron_axe")), 1, NbtMatchMode.ANY, DemandRole.CATALYST);
+            var root = new RecipeNode(id("installed"), testMat("output"), 1, List.of(delegated, catalyst));
+            var server = mock(MinecraftServer.class);
+            when(server.isSameThread()).thenReturn(true);
+            try (var lifecycle = mockStatic(ServerLifecycleHooks.class)) {
+                lifecycle.when(ServerLifecycleHooks::getCurrentServer).thenReturn(server);
+                var graph = new ImmutableRecipeGraph(Map.of(root.output(), List.of(root)), Map.of(root.recipeId(), root), true);
+                var projected = ImmutableRecipeGraphProjector.captureContextualDependencies(graph, root.recipeId(),
+                        node -> List.of(base));
+                assertEquals(List.of(delegated), projected.recipesById().get(root.recipeId()).inputs());
+                for (var changed : List.of(catalyst, base.withCount(2), base.withRawTagIdentity(RawTagIdentity.EMPTY))) {
+                    assertThrows(IllegalArgumentException.class, () ->
+                            ImmutableRecipeGraphProjector.captureContextualDependencies(graph, root.recipeId(),
+                                    node -> List.of(changed)));
+                }
+                var consumed = new RecipeNode(id("consumed"), root.output(), 1, List.of(delegated, any(mcMat("coal"))));
+                var required = new ImmutableRecipeGraph(Map.of(root.output(), List.of(consumed)), Map.of(consumed.recipeId(), consumed), true);
+                assertThrows(IllegalArgumentException.class, () ->
+                        ImmutableRecipeGraphProjector.captureContextualDependencies(required, consumed.recipeId(),
+                                node -> List.of(base)));
+            }
+        }
+
+        private PatternRequest authorizedRequest() {
             var request = mock(PatternRequest.class);
             when(request.stamp()).thenReturn(new PatternStamp(null, null, PatternStamp.Mode.AUTHORIZED, 1L, 0L));
-            var resolver = new PatternDependencyBoundaries(request, Map.of(), PlanningPreferences.empty(), Map.of(), id -> Map.of());
+            return request;
+        }
 
-            var cut = ImmutableRecipeGraphProjector.captureRequestDependencies(graph, root.recipeId(),
-                    resource -> fail("身份未知的消费边不得采集普通或动态生产者"), resolver);
-            assertFalse(cut.recipesByOutput().containsKey(iron));
-            var roots = cut.recipesById().get(root.recipeId()).inputs();
-            assertTrue(roots.get(0).patternBoundary().unknown());
-            assertNull(roots.get(0).patternBoundary().target());
+        private ImmutableRecipeGraph capture(PatternRequest request, RecipeNode root, RecipeNode... producers) {
+            var nodes = new HashMap<MaterialRef, List<RecipeNode>>();
+            nodes.put(root.output(), List.of(root));
+            for (var producer : producers) nodes.put(producer.output(), List.of(producer));
+            var resolver = new PatternDependencyBoundaries(request, Map.of(), PlanningPreferences.empty(),
+                    Map.of(), id -> Map.of());
+            return ImmutableRecipeGraphProjector.captureRequestDependencies(new ImmutableRecipeGraph(nodes),
+                    root.recipeId(), resource -> List.of(), resolver);
+        }
 
-            var full = PureRecipePlanner.resolve(cut, Map.of(iron, 3L), roots, 32);
-            assertTrue(full.feasible());
-            assertFalse(full.hasPendingPatterns());
-            var shortage = PureRecipePlanner.resolve(cut, Map.of(gold, 1L), roots, 32);
-            assertTrue(shortage.hasPendingPatterns());
-            assertFalse(shortage.feasible());
+        @Test void alternativesUseInventoryThenOrdinaryRecipesWithoutGuessingAPattern() {
+            var iron = mcMat("iron_ingot");
+            var gold = mcMat("gold_ingot");
+            var ore = mcMat("iron_ore");
+            var request = authorizedRequest();
+            var producer = new RecipeNode(id("smelt"), iron, 1, List.of(any(ore).withPolicy(false, null)));
+            for (var demand : List.of(new IngredientRef(List.of(iron, gold), 2, NbtMatchMode.ANY),
+                    new IngredientRef(List.of(iron, gold), 2, NbtMatchMode.ANY, DemandRole.CONSUMED,
+                            true, null, List.of(NbtMatchMode.ANY, NbtMatchMode.EXACT)))) {
+                var root = new RecipeNode(id("press"), testMat("plate"), 1, List.of(demand));
+                var graph = capture(request, root, producer);
+                assertFalse(graph.hasPatternBoundaries());
+                var roots = graph.recipesById().get(root.recipeId()).inputs();
+                var stocked = PureRecipePlanner.resolve(graph, Map.of(gold, 2L, ore, 2L), roots, 32);
+                assertTrue(stocked.feasible());
+                assertTrue(stocked.steps().isEmpty());
+                var produced = PureRecipePlanner.resolve(graph, Map.of(ore, 2L), roots, 32);
+                assertTrue(produced.feasible(), produced.toString());
+                assertEquals(producer.recipeId(), produced.steps().get(0).recipeId());
+                var missing = PureRecipePlanner.resolve(graph, Map.of(), roots, 32);
+                assertFalse(missing.feasible());
+                assertFalse(missing.hasPendingPatterns());
+            }
+            verify(request, never()).probe(nullable(PatternTarget.class));
+        }
+
+        @Test void keepHeldAxesAreBorrowedAcrossBatchesAndExactSiblingStillDelegates() {
+            var axes = Ingredient.of(Items.STONE_AXE, Items.IRON_AXE);
+            var catalyst = ImmutableRecipeGraphProjector.projectIngredient(
+                    new IngredientSpec(axes, 1, DemandRole.CATALYST));
+            var axe = new MaterialRef(mcMat("iron_axe").itemId(), "{Damage:7}");
+            var copper = mcMat("copper_ingot");
+            var input = any(copper).withRawTagIdentity(RawTagIdentity.ABSENT);
+            var root = new RecipeNode(id("remove_wax"), testMat("tiles"), 1, List.of(input, catalyst));
+            var request = authorizedRequest();
+            var target = PatternTarget.of(new ItemStack(Items.COPPER_INGOT));
+            when(request.probe(target)).thenReturn(PatternRequest.Decision.HIT);
+            var graph = capture(request, root);
+            var inputs = graph.recipesById().get(root.recipeId()).inputs();
+            assertNull(inputs.get(1).patternBoundary());
+            assertEquals(new PatternBoundary(target, false), inputs.get(0).patternBoundary());
+            var stocked = PureRecipePlanner.resolve(graph, Map.of(axe, 1L, copper, 4L),
+                    List.of(any(root.output()).withCount(4)), 32);
+            assertTrue(stocked.feasible(), stocked.toString());
+            assertEquals(1L, stocked.remaining().get(axe));
+            var shortage = PureRecipePlanner.resolve(graph, Map.of(axe, 1L), inputs, 32);
             assertEquals(1, shortage.pendingPatterns().size());
-            assertTrue(shortage.pendingPatterns().get(0).boundary().unknown());
-            assertNull(shortage.pendingPatterns().get(0).boundary().target());
+            assertEquals(target, shortage.pendingPatterns().get(0).boundary().target());
+            var noAxe = PureRecipePlanner.resolve(graph, Map.of(copper, 1L), inputs, 32);
+            assertFalse(noAxe.feasible());
+            assertFalse(noAxe.hasPendingPatterns());
+        }
+
+        @Test void toolsKeepTheirOwnProductionAndWearRulesWithPatternsEnabled() {
+            var request = authorizedRequest();
+            var iron = mcMat("iron_ingot");
+            var tool = mcMat("iron_pickaxe");
+            var makeTool = new RecipeNode(id("make_tool"), tool, 1, List.of(any(iron).withPolicy(false, null)));
+            var reusable = new IngredientRef(List.of(tool), 1, NbtMatchMode.ANY, DemandRole.CATALYST)
+                    .withRawTagIdentity(RawTagIdentity.ABSENT);
+            var press = new RecipeNode(id("press"), testMat("plate"), 1, List.of(reusable));
+            var produced = PureRecipePlanner.resolve(capture(request, press, makeTool), Map.of(iron, 1L),
+                    List.of(any(press.output()).withCount(3)), 32);
+            assertTrue(produced.feasible(), produced.toString());
+            assertEquals(1L, produced.remaining().get(tool));
+
+            var wear = ImmutableRecipeGraphProjector.projectFixedMachineWear(new IngredientSpec(
+                    Ingredient.of(Items.STONE_PICKAXE, Items.IRON_PICKAXE), 1, InputConsumption.durability(1L)));
+            var cutter = new RecipeNode(id("cut"), testMat("part"), 1, List.of(wear));
+            var graph = capture(request, cutter);
+            assertFalse(graph.hasPatternBoundaries());
+            var worn = new MaterialRef(tool.itemId(), "{Damage:5}");
+            var cut = PureRecipePlanner.resolve(graph, Map.of(worn, 1L), List.of(any(cutter.output()).withCount(2)), 32);
+            assertTrue(cut.feasible(), cut.toString());
+            assertEquals(1L, cut.remaining().get(new MaterialRef(tool.itemId(), "{Damage:7}")));
+            var nearlyBroken = new MaterialRef(tool.itemId(), "{Damage:249}");
+            var shortage = PureRecipePlanner.resolve(graph, Map.of(nearlyBroken, 1L),
+                    List.of(any(cutter.output()).withCount(2)), 32);
+            assertFalse(shortage.feasible());
+            assertFalse(shortage.hasPendingPatterns());
+            verify(request, never()).probe(nullable(PatternTarget.class));
+        }
+
+        @Test void fluidsKeepStockProductionAndRealShortagesWithAnActivePatternDirectory() {
+            var honey = MaterialRef.fluid(ResourceLocation.parse("create:honey"));
+            var bottle = mcMat("honey_bottle");
+            var drain = new RecipeNode(id("empty_bottle"), honey, 250, List.of(any(bottle).withPolicy(false, null)));
+            var request = authorizedRequest();
+            var resolver = new PatternDependencyBoundaries(request, Map.of(), PlanningPreferences.empty(),
+                    Map.of(), id -> Map.of());
+            assertNull(resolver.rootBoundary(new ItemStack(InkFluidTestFixtures.tokenItem(), 1000)));
+            for (var choices : List.of(List.of(honey), List.of(honey, MaterialRef.fluid(id("other_honey"))))) {
+                var input = new IngredientRef(choices, 1000, NbtMatchMode.EXACT);
+                var root = new RecipeNode(id("compact_honey"), mcMat("honey_block"), 1, List.of(input));
+                var graph = capture(request, root, drain);
+                assertFalse(graph.hasPatternBoundaries());
+                var roots = graph.recipesById().get(root.recipeId()).inputs();
+                var stocked = PureRecipePlanner.resolve(graph, Map.of(honey, 1000L), roots, 64);
+                assertTrue(stocked.feasible(), stocked.toString());
+                assertTrue(stocked.steps().isEmpty());
+                var produced = PureRecipePlanner.resolve(graph, Map.of(honey, 500L, bottle, 2L), roots, 64);
+                assertTrue(produced.feasible(), produced.toString());
+                assertEquals(List.of(new PureRecipePlanner.PlannedStep(drain.recipeId(), 2L)), produced.steps());
+                var missing = PureRecipePlanner.resolve(graph, Map.of(honey, 999L), roots, 64);
+                assertFalse(missing.feasible());
+                assertFalse(missing.hasPendingPatterns());
+                assertEquals(PureRecipePlanner.FailureReason.MISSING_INPUTS, missing.failureReason());
+            }
+            verify(request, never()).probe(nullable(PatternTarget.class));
+        }
+
+        @Test void itemOfferCannotCoverAFluidWithTheSameRegistryName() {
+            var request = authorizedRequest();
+            var liquid = MaterialRef.fluid(mcMat("honey_bottle").resourceId());
+            var root = new RecipeNode(id("fluid_only"), mcMat("honey_block"), 1, List.of(any(liquid).withCount(1000)));
+            var graph = capture(request, root);
+            var inputs = graph.recipesById().get(root.recipeId()).inputs();
+            var offer = DeepPlanningFixture.paidOffer(id("external"), Items.HONEY_BOTTLE, 1000L);
+            var plan = PureRecipePlanner.resolveWithSourceStock(graph, Map.of(liquid, 999L), inputs,
+                    80, 5000, 100, Long.MAX_VALUE, Set.of(), Map.of(), PlanningPreferences.empty(), true, offer);
+            assertFalse(plan.feasible());
+            assertFalse(plan.hasPendingPatterns());
+            assertEquals(PureRecipePlanner.FailureReason.MISSING_INPUTS, plan.failureReason());
+            verify(request, never()).probe(nullable(PatternTarget.class));
+        }
+
+        @Test void fluidProducerUsesExternalOffersBeforeDelegatingOnlyTheRemainingItemShortage() {
+            var request = authorizedRequest();
+            var bottle = mcMat("honey_bottle");
+            var honey = MaterialRef.fluid(ResourceLocation.parse("create:honey"));
+            var target = PatternTarget.of(new ItemStack(Items.HONEY_BOTTLE));
+            when(request.probe(target)).thenReturn(PatternRequest.Decision.HIT);
+            var root = new RecipeNode(id("compact"), mcMat("honey_block"), 1, List.of(any(honey).withCount(1000)));
+            var drain = new RecipeNode(id("drain"), honey, 1000,
+                    List.of(any(bottle).withCount(4).withRawTagIdentity(RawTagIdentity.ABSENT)));
+            var graph = capture(request, root, drain);
+            var inputs = graph.recipesById().get(root.recipeId()).inputs();
+            assertNull(inputs.get(0).patternBoundary());
+            assertEquals(target, graph.recipesById().get(drain.recipeId()).inputs().get(0).patternBoundary().target());
+            for (long offer : List.of(2L, 3L)) {
+                var quote = DeepPlanningFixture.paidOffer(id("external_bottles"), Items.HONEY_BOTTLE, offer);
+                var result = PureRecipePlanner.resolveWithSourceStock(graph, Map.of(bottle, 1L), inputs,
+                        80, 5000, 100, Long.MAX_VALUE, Set.of(), Map.of(), PlanningPreferences.empty(), true, quote);
+                assertEquals(offer == 3, result.feasible(), result.toString());
+                var uses = result.materialFlow().events().stream()
+                        .filter(PureRecipePlanner.MaterialUse.class::isInstance)
+                        .map(PureRecipePlanner.MaterialUse.class::cast).toList();
+                assertEquals(1L, uses.stream().mapToLong(use -> use.materials().getOrDefault(bottle, 0L)).sum());
+                var shares = uses.stream().flatMap(use -> use.sourceShares().stream()).toList();
+                assertEquals(offer, shares.stream().mapToLong(share -> share.count()).sum());
+                assertTrue(shares.stream().allMatch(share -> share.source().equals(id("external_bottles"))
+                        && share.key().item() == Items.HONEY_BOTTLE));
+                if (offer == 3) {
+                    assertFalse(result.hasPendingPatterns());
+                } else {
+                    assertEquals(1, result.pendingPatterns().size());
+                    assertEquals(1L, result.pendingPatterns().get(0).amount());
+                    assertEquals(target, result.pendingPatterns().get(0).boundary().target());
+                }
+            }
+            verify(request).probe(target);
+        }
+
+        @Test void mixedPredicatesKeepOrdinaryProducersWithoutGuessingAPattern() {
+            var iron = mcMat("iron_ingot");
+            var gold = mcMat("gold_ingot");
+            var ore = mcMat("iron_ore");
+            var demand = new IngredientRef(List.of(iron, gold), 3L, NbtMatchMode.ANY, DemandRole.CONSUMED,
+                    true, null, List.of(NbtMatchMode.ANY, NbtMatchMode.PARTIAL));
+            var root = new RecipeNode(id("root"), testMat("output"), 1L, List.of(demand));
+            var ordinary = new RecipeNode(id("iron"), iron, 1L, List.of(any(ore).withPolicy(false, null)));
+            var request = authorizedRequest();
+            var graph = capture(request, root, ordinary);
+            var roots = graph.recipesById().get(root.recipeId()).inputs();
+            assertFalse(graph.hasPatternBoundaries());
+            assertTrue(PureRecipePlanner.resolve(graph, Map.of(ore, 3L), roots, 32).feasible());
+            var shortage = PureRecipePlanner.resolve(graph, Map.of(gold, 1L), roots, 32);
+            assertFalse(shortage.hasPendingPatterns());
+            assertFalse(shortage.feasible());
             verify(request, never()).probe(nullable(PatternTarget.class));
         }
 
@@ -582,11 +779,16 @@ class ImmutableRecipeGraphProjectorTest extends BootstrapTest {
             verify(request, times(2)).probe(target);
         }
 
-        @Test void unsupportedIdentitiesAreNotMissesButExplicitOrdinaryAndDisabledPathsStayOrdinary() {
+        @Test void nonDelegableInputsStayOrdinaryWithoutProbingNativePatterns() {
             var iron = new MaterialRef(ResourceLocation.parse("minecraft:iron_ingot"), "");
             var gold = new MaterialRef(ResourceLocation.parse("minecraft:gold_ingot"), "");
             var multiple = new IngredientRef(List.of(iron, gold), 1L, NbtMatchMode.ANY);
-            var unsupported = List.of(multiple, any(iron),
+            var unsupported = List.of(any(iron),
+                    any(iron).withRawTagIdentity(RawTagIdentity.ABSENT).withTransition(
+                            new FrozenInputTransition.Replace(new FrozenInputTransition.Remainder(gold, 1)),
+                            DemandRole.CONTAINER_RETURNING),
+                    new IngredientRef(List.of(iron), 1L, NbtMatchMode.EXACT, DemandRole.FUEL)
+                            .withRawTagIdentity(RawTagIdentity.ABSENT),
                     new IngredientRef(List.of(iron), 1L, NbtMatchMode.PARTIAL),
                     new IngredientRef(List.of(iron), 1L, NbtMatchMode.SLASHBLADE),
                     new IngredientRef(List.of(MaterialRef.fluid(ResourceLocation.parse("minecraft:water"))), 1L),
@@ -597,10 +799,7 @@ class ImmutableRecipeGraphProjectorTest extends BootstrapTest {
             when(request.stamp()).thenReturn(new PatternStamp(null, null, PatternStamp.Mode.AUTHORIZED, 1L, 0L));
             var resolver = new PatternDependencyBoundaries(request, Map.of(), PlanningPreferences.empty(), Map.of(), id -> Map.of());
             for (var input : unsupported) {
-                var boundary = resolver.resolve(root, 0, input);
-                assertNotNull(boundary);
-                assertTrue(boundary.unknown());
-                assertNull(boundary.target());
+                assertNull(resolver.resolve(root, 0, input));
             }
             assertNull(resolver.resolve(root, 0, multiple.withPolicy(false, null)));
             var forced = new PatternDependencyBoundaries(request, Map.of(iron.itemId(), id("local_iron"),
@@ -608,7 +807,7 @@ class ImmutableRecipeGraphProjectorTest extends BootstrapTest {
             assertNull(forced.resolve(root, 0, multiple));
             assertNull(forced.resolve(root, 0, any(iron)));
             var partlyForced = new PatternDependencyBoundaries(request, Map.of(iron.itemId(), id("local_iron")), PlanningPreferences.empty(), Map.of(), id -> Map.of());
-            assertTrue(partlyForced.resolve(root, 0, multiple).unknown());
+            assertNull(partlyForced.resolve(root, 0, multiple));
             for (var mode : List.of(PatternStamp.Mode.DISABLED, PatternStamp.Mode.UNAVAILABLE)) {
                 when(request.stamp()).thenReturn(new PatternStamp(null, null, mode, 0L, 0L));
                 for (var input : unsupported) assertNull(resolver.resolve(root, 0, input));
@@ -722,12 +921,9 @@ class ImmutableRecipeGraphProjectorTest extends BootstrapTest {
             assertEquals(boundary, marked.withCount(100L).patternBoundary());
             assertEquals(2, PureDemandNormalizer.mergeEquivalent(List.of(absentInput, marked)).size());
             var lost = new IngredientRef(absentInput.alternatives(), 1L, NbtMatchMode.STACK_IDENTITY);
-            var unknown = resolver.resolve(root, 0, lost);
-            assertNotNull(unknown);
-            assertTrue(unknown.unknown());
-            assertNull(unknown.target(), "不能以空标签命中猜原始身份");
-            when(request.probe(PatternTarget.of(empty))).thenReturn(PatternRequest.Decision.MISS);
-            assertNull(resolver.resolve(root, 0, lost), "两个可能精确键都未命中才证明普通路径安全");
+            assertNull(resolver.resolve(root, 0, lost), "原始身份丢失时保留普通配方，不能猜测空标签样板");
+            verify(request, times(2)).probe(PatternTarget.of(absent));
+            verify(request, times(2)).probe(PatternTarget.of(empty));
         }
     }
 

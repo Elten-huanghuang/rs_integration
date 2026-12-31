@@ -269,9 +269,10 @@ final class CraftProgressHud {
         String counts = I18n.get("rsi.progress.hud.counts", plans, running);
         int countsX = right - f.width(counts);
         String key = fit(f, CraftProgressKeybind.translatedKeyMessage().getString(), countsX - left - 10);
-        int keyWidth = Math.max(13, f.width(key) + 6);
-        PlanSurface.button(g, left, y + 4, keyWidth, 13, Color.SELECTED.value(), Color.ACTIVE_BORDER.value());
-        g.drawString(f, key, left + (keyWidth - f.width(key)) / 2, y + 7, Color.ACCENT.value(), false);
+        int keyHeight = 13;
+        int keyWidth = Math.max(keyHeight, f.width(key) + 6);
+        PlanSurface.button(g, left, y + 4, keyWidth, keyHeight, Color.SELECTED.value(), Color.ACTIVE_BORDER.value());
+        PlanSurface.keyLabel(g, f, key, left + keyWidth * 0.5f, y + 4 + keyHeight * 0.5f, Color.ACCENT.value());
         int labelX = left + keyWidth + 5;
         g.drawString(f, fit(f, I18n.get("rsi.center.title"), countsX - labelX - 4), labelX, y + 7, Color.MUTED.value(), false);
         g.drawString(f, counts, countsX, y + 7, Color.MUTED.value(), false);

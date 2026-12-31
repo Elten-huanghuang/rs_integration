@@ -1,6 +1,8 @@
 package com.huanghuang.rsintegration.mods.create.kinetic;
 
+import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
 import com.huanghuang.rsintegration.crafting.progress.model.MachineCycleProgress;
 import com.huanghuang.rsintegration.crafting.recipe.RecipeAliasHooks;
 import com.huanghuang.rsintegration.mods.create.common.CreateExclusionRules;
@@ -17,6 +19,7 @@ import com.simibubi.create.content.kinetics.crusher.CrushingWheelControllerBlock
 import com.simibubi.create.content.kinetics.crusher.CrushingWheelControllerBlockEntity;
 import com.simibubi.create.content.kinetics.millstone.MillingRecipe;
 import com.simibubi.create.content.processing.recipe.ProcessingInventory;
+import com.simibubi.create.content.processing.recipe.ProcessingOutput;
 import com.simibubi.create.content.processing.recipe.ProcessingRecipe;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -291,6 +294,49 @@ public final class CreateCrushingWheelSupport {
         return (speedA > 0.0F) != (speedB > 0.0F);
     }
 
+    /** 调度时还不知道会选中哪个候选物，所有候选都要能安全地整批投入。 */
+    static int batchCapacity(ProcessingInventory inventory, AbstractCrushingRecipe recipe,
+                             List<IngredientSpec> required) {
+        if (inventory == null || required.size() != 1 || recipe.getIngredients().size() != 1
+                || !recipe.getFluidIngredients().isEmpty() || !recipe.getFluidResults().isEmpty()
+                || (recipe.getClass() != CrushingRecipe.class && recipe.getClass() != MillingRecipe.class)) {
+            return 1;
+        }
+        IngredientSpec spec = required.get(0);
+        if (spec.count() != 1 || spec.role() != DemandRole.CONSUMED
+                || !IngredientMatcher.hasCompleteItemList(spec.ingredient())) return 1;
+        ItemStack[] candidates = spec.ingredient().getItems();
+        if (candidates.length == 0) return 1;
+        int limit = Math.min(64, inventory.getSlotLimit(0));
+        for (ItemStack candidate : candidates) {
+            // Create 每次 applyRecipe 只取一次容器返还，合并会吞掉其余容器。
+            if (candidate == null || candidate.isEmpty() || candidate.hasCraftingRemainingItem()) return 1;
+            limit = Math.min(limit, candidate.getMaxStackSize());
+        }
+        List<ProcessingOutput> outputs = recipe.getRollableResults();
+        if (limit <= 1 || outputs == null || outputs.isEmpty()) return 1;
+        for (ProcessingOutput output : outputs) {
+            if (output == null || output.getClass() != ProcessingOutput.class
+                    || output.getStack() == null || output.getStack().isEmpty()
+                    || output.getStack().getMaxStackSize() <= 0
+                    || !(output.getChance() > 0 && output.getChance() <= 1)) return 1;
+        }
+        // 槽 0 为输入。每项概率产物都按全掉落预留，重复项分开计，避免超槽被原生机器丢弃。
+        int low = 1;
+        while (low < limit) {
+            int batch = (low + limit + 1) / 2;
+            long free = inventory.getSlots() - 1L;
+            for (ProcessingOutput output : outputs) {
+                ItemStack stack = output.getStack();
+                free -= 1L + ((long) batch * stack.getCount() - 1L) / stack.getMaxStackSize();
+                if (free < 0) break;
+            }
+            if (free >= 0) low = batch;
+            else limit = batch - 1;
+        }
+        return low;
+    }
+
     // -------------------------------------------------------------------------
     // Native Create 6.0.8 recipe selection priority: CRUSHING -> MILLING
     // -------------------------------------------------------------------------
@@ -303,7 +349,7 @@ public final class CreateCrushingWheelSupport {
             @Nullable Level level, ItemStack input) {
         if (level == null || input == null || input.isEmpty()) return Optional.empty();
         ItemStackHandler single = new ItemStackHandler(1);
-        single.setStackInSlot(0, input.copyWithCount(1));
+        single.setStackInSlot(0, input.copy());
         RecipeWrapper wrapper = new RecipeWrapper(single);
         try {
             Optional<ProcessingRecipe<RecipeWrapper>> crushing = AllRecipeTypes.CRUSHING.find(wrapper, level);

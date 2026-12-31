@@ -32,7 +32,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.entity.player.Inventory;
+import com.huanghuang.rsintegration.testutil.RsiTestKit;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
@@ -197,9 +197,8 @@ class PlanningStateValidatorTest extends BootstrapTest {
 
     @Test
     void livePreviewSurvivesSupplyLossButExecutionAndContextChecksStayStrict() {
-        ServerPlayer player = mock(ServerPlayer.class);
-        UUID playerId = UUID.randomUUID();
-        when(player.getUUID()).thenReturn(playerId);
+        ServerPlayer player = RsiTestKit.mockEnv().player();
+        UUID playerId = player.getUUID();
         PlanRequestService requests = mock(PlanRequestService.class);
         when(requests.isCurrent(playerId, 1)).thenReturn(true);
         StorageReference reference = new StorageReference(new StorageBackendId("test"), "dimension:network:1");
@@ -207,7 +206,7 @@ class PlanningStateValidatorTest extends BootstrapTest {
         PlanningSnapshot original = new PlanningSnapshot(playerId, 1, CraftPlanningRevision.current(),
                 new ResourceLocation("test", "target"), Map.of(new StackKey(Items.COAL, null), 8L), Map.of(),
                 new ImmutableRecipeGraph(Map.of()), PlanningStateValidator.networkFingerprint(reference, Map.of()),
-                "binding", false);
+                "binding", false).withPatternStamp(PatternRequest.open(player, endpoint.session()).stamp());
         PlanResponse plan = planRequiring(new ItemStack(Items.COAL), 8);
         PlanResponseDraft draft = mock(PlanResponseDraft.class);
         when(draft.graph()).thenReturn(plan.graph());
@@ -246,17 +245,16 @@ class PlanningStateValidatorTest extends BootstrapTest {
 
     @Test
     void executionGraphRejectsAnOutdatedToolIdentityAndAcceptsTheReplannedTool() {
-        var player = mock(ServerPlayer.class);
-        var inventory = new Inventory(player);
-        when(player.getInventory()).thenReturn(inventory);
+        var player = RsiTestKit.mockEnv().player();
+        var inventory = player.getInventory();
         var tool = new ItemStack(Items.IRON_AXE);
         tool.setDamageValue(1);
         var toolAfterUse = tool.copy();
         toolAfterUse.setDamageValue(2);
-        var original = new PlanningSnapshot(UUID.randomUUID(), 1, CraftPlanningRevision.current(),
+        var original = new PlanningSnapshot(player.getUUID(), 1, CraftPlanningRevision.current(),
                 ResourceLocation.parse("test:target"), Map.of(StackKey.of(tool, true), 1L), Map.of(),
                 new ImmutableRecipeGraph(Map.of()), PlanningStateValidator.networkFingerprint(null, Map.of()),
-                "binding", false);
+                "binding", false).withPatternStamp(PatternRequest.open(player, null).stamp());
         inventory.items.set(0, toolAfterUse);
         inventory.items.set(1, new ItemStack(Items.DIAMOND, 5));
 
@@ -286,13 +284,13 @@ class PlanningStateValidatorTest extends BootstrapTest {
 
     @Test
     void unreadableNetworkCannotTriggerARequoteOrBlockSufficientCarriedStock() {
-        var player = mock(ServerPlayer.class);
+        var player = RsiTestKit.mockEnv().player();
         var endpoint = mock(CraftStorageEndpoint.class);
         var reference = new StorageReference(new StorageBackendId("test"), "dimension:network:1");
-        var original = new PlanningSnapshot(UUID.randomUUID(), 1, CraftPlanningRevision.current(),
+        var original = new PlanningSnapshot(player.getUUID(), 1, CraftPlanningRevision.current(),
                 new ResourceLocation("test", "target"), Map.of(), Map.of(),
                 new ImmutableRecipeGraph(Map.of()), PlanningStateValidator.networkFingerprint(reference, Map.of()),
-                "binding", false);
+                "binding", false).withPatternStamp(PatternRequest.open(player, endpoint.session()).stamp());
         var sources = original.preferences().materialSources();
         var coal = new ItemStack(Items.COAL);
         var carried = Map.of(StackKey.of(coal, true), 8L);

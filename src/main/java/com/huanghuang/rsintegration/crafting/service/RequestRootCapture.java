@@ -61,7 +61,9 @@ public final class RequestRootCapture {
         this.preview = preview;
         this.terminal = terminal;
         this.rootAlreadyLocked = true;
-        this.captureInputs = null;
+        // 请求根已经按本次数量与现场状态冻结，子配方仍须识别机器上的催化剂。
+        this.captureInputs = node -> node.recipeId().equals(recipe.getId()) ? null
+                : CraftPlanningGraphSupport.contextualInputs(player, node, false, unsupported);
         this.budget = budget;
         this.root = prepareRoot(target, modType, specs, frozenInputs, available);
         if (root == null) result = new BindingAwareGraph(new ImmutableRecipeGraph(Map.of()), Set.of(), true);

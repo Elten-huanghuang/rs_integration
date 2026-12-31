@@ -40,6 +40,7 @@ public final class ModType {
     private final String[] blockKeyKeywords;
     private final String[] blockKeyPrefixes;
     private final boolean virtual;
+    private volatile boolean contextualInputs;
     private volatile String pureProjectionReason;
     private volatile PureProjectionAudit pureProjectionAudit = PureProjectionAudit.UNAUDITED;
     private volatile String pureProjectionAuditReason = "not audited for pure projection";
@@ -118,6 +119,16 @@ public final class ModType {
         pureProjectionAuditReason = reason;
         pureProjectionAudit = PureProjectionAudit.UNSUPPORTED;
         return this;
+    }
+
+    /** 机器上的实物会改变本次用料，递归采集和预览复用都必须检查现场。 */
+    public ModType withContextualInputs() {
+        contextualInputs = true;
+        return this;
+    }
+
+    public boolean hasContextualInputs() {
+        return contextualInputs;
     }
 
     public ModType allowDeterministicProjection(String reason) {

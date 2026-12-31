@@ -30,7 +30,10 @@ import com.huanghuang.rsintegration.crafting.planning.PlanCache;
 import com.huanghuang.rsintegration.crafting.planning.PlanningSnapshot;
 import com.huanghuang.rsintegration.crafting.planning.PlanningStateValidator;
 import com.huanghuang.rsintegration.storage.StorageBackendId;
+import com.huanghuang.rsintegration.feature.pattern.lookup.PatternRequest;
 import com.huanghuang.rsintegration.storage.StorageReference;
+import com.huanghuang.rsintegration.storage.StorageSession;
+import com.huanghuang.rsintegration.testutil.RsiTestKit;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
@@ -50,7 +53,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -69,10 +71,12 @@ class MalumConfirmedPreviewTest extends BootstrapTest {
         ResourceLocation recipeId = new ResourceLocation("thaumcraft", "ichor2");
         BlockPos altar = new BlockPos(300, 64, 200);
         ModType malum = ModType.byId("malum");
-        ServerPlayer player = mock(ServerPlayer.class);
-        when(player.getUUID()).thenReturn(UUID.randomUUID());
+        ServerPlayer player = RsiTestKit.mockEnv().player();
         StorageReference reference = new StorageReference(new StorageBackendId(backend), "test:network:1");
         CraftStorageEndpoint endpoint = mock(CraftStorageEndpoint.class);
+        var session = mock(StorageSession.class);
+        when(session.reference()).thenReturn(reference);
+        when(endpoint.session()).thenReturn(session);
         // 原版物品替代整合包注册物品；数量、配方类型和网络协议使用生产代码。
         ItemStack seed = new ItemStack(Items.SLIME_BALL);
         Map<StackKey, Long> available = Map.of(StackKey.of(seed, true), 1L,
@@ -101,7 +105,8 @@ class MalumConfirmedPreviewTest extends BootstrapTest {
         var key = CraftPlanCacheKeys.key(player.getUUID(), recipeId, Map.of(), operations, null, malum);
         var snapshot = new PlanningSnapshot(player.getUUID(), 1, key.recipeRevision(), recipeId,
                 available, Map.of(), new ImmutableRecipeGraph(Map.of()),
-                PlanningStateValidator.networkFingerprint(reference, available), "altar-binding", false);
+                PlanningStateValidator.networkFingerprint(reference, available), "altar-binding", false)
+                .withPatternStamp(PatternRequest.open(player, session).stamp());
         var plan = new PlanResponse(true, "ichor", seed.copyWithCount(2), List.of(), Map.of(), List.of(),
                 recipeId.toString(), malum.id(), Level.OVERWORLD.location().toString(),
                 altar.getX(), altar.getY(), altar.getZ(), List.of(), operations,

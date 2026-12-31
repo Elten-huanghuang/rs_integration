@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.create.deploy;
 
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
@@ -16,6 +17,7 @@ import com.simibubi.create.content.kinetics.deployer.ItemApplicationRecipe;
 import com.simibubi.create.content.processing.recipe.ProcessingRecipe;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
@@ -99,14 +101,23 @@ public final class DeployerRecipeHandler extends CreateProcessingRecipeHandlerBa
      */
     public static boolean hasMatchingInstalledCatalyst(
             @Nullable ServerPlayer player, @Nullable ItemApplicationRecipe recipe) {
+        return findInstalledCatalyst(player, recipe, false) != null;
+    }
+
+    /** 规划和执行只查是否已装。预览优先展示可工作的匹配机器，全部停机时保留等待提示。 */
+    @Nullable
+    static CreateDeployerSupport.StructureCheck findInstalledCatalyst(
+            @Nullable ServerPlayer player, @Nullable ItemApplicationRecipe recipe, boolean preview) {
         if (player == null || player.getInventory() == null || recipe == null || !recipe.shouldKeepHeldItem()) {
-            return false;
+            return null;
         }
         var server = player.getServer() != null ? player.getServer() : player.server;
-        if (server == null) return false;
+        if (server == null) return null;
         Ingredient heldIngredient = recipe.getRequiredHeldItem();
-        if (heldIngredient == null || heldIngredient.isEmpty()) return false;
+        if (heldIngredient == null || heldIngredient.isEmpty()) return null;
         ModType deployerType = ModType.byId(CreateModIds.ID_DEPLOYER);
+        CreateDeployerSupport.StructureCheck waiting = null;
+        int logged = 0;
         for (AltarBindingRegistry.BoundMachine bound : AltarBindingRegistry.getBoundMachinesForRecipe(
                 player, deployerType, recipe.getId())) {
             ServerLevel level = server.getLevel(ResourceKey.create(Registries.DIMENSION, bound.dim()));
@@ -116,17 +127,22 @@ public final class DeployerRecipeHandler extends CreateProcessingRecipeHandlerBa
             if (!check.valid() || check.deployer() == null) continue;
             DeployerBlockEntity deployer = check.deployer();
             CreateDeployerSupport.DeployerState state = CreateDeployerSupport.readDeployerState(deployer);
-            if (!state.isUseMode()) continue;
             DeployerFakePlayer fakePlayer = deployer.getPlayer();
             if (fakePlayer == null) continue;
             ItemStack currentHeld = fakePlayer.getMainHandItem();
-            if (!currentHeld.isEmpty()
-                    && heldIngredient.test(currentHeld)
-                    && CreateDeployerSupport.filterAllowsHeldItem(deployer, currentHeld)) {
-                return true;
+            boolean matches = !currentHeld.isEmpty() && heldIngredient.test(currentHeld);
+            boolean allowed = matches && CreateDeployerSupport.filterAllowsHeldItem(deployer, currentHeld);
+            if (preview && logged++ < 8 && RsiCore.LOGGER.isDebugEnabled()) {
+                RsiCore.LOGGER.debug("[RSI-Deployer] recipe={} dim={} pos={} held={} useMode={} matches={} reusable={}",
+                        recipe.getId(), bound.dim(), pos, BuiltInRegistries.ITEM.getKey(currentHeld.getItem()),
+                        state.isUseMode(), matches, allowed && state.isUseMode());
             }
+            if (!state.isUseMode() || !allowed) continue;
+            if (!preview || CreateDeployerSupport.checkPreFeedBlockReason(deployer, state,
+                    CreateDeployerSupport.itemHandler(deployer), currentHeld, heldIngredient) == null) return check;
+            if (waiting == null) waiting = check;
         }
-        return false;
+        return waiting;
     }
 
     @Override

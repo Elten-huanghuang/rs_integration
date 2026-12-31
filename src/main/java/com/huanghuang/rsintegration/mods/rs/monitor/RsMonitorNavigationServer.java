@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.rs.monitor;
 
+import com.huanghuang.rsintegration.crafting.progress.protocol.MonitorNavigationResultPacket;
 import com.huanghuang.rsintegration.crafting.progress.protocol.MonitorNavigationResultPacket.Result;
 import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
 import com.huanghuang.rsintegration.storage.StorageReference;
@@ -36,10 +37,19 @@ public final class RsMonitorNavigationServer {
 
     private RsMonitorNavigationServer() {}
 
-    public static Result openForTask(ServerPlayer player, StorageReference reference, boolean ownsCraft) {
-        // 计划里的坐标仅用于定位；只有当前访问上下文或本人正在执行的订单才允许导航。
-        if (!ownsCraft && !RSIntegrationNetwork.hasCurrentNetworkAccess(player, reference)) return Result.DENIED;
-        return openMonitor(player, RefinedStorageBackend.resolveNativeNetwork(reference, player));
+    private static MonitorNavigationResultPacket openForTask(MonitorOpenPacket request, ServerPlayer player,
+                                                              StorageReference reference, boolean ownsCraft) {
+        // 查询计数与打开菜单共用访问校验，拒绝时不给出任何原生任务信息。
+        if (!ownsCraft && !RSIntegrationNetwork.hasCurrentNetworkAccess(player, reference)) {
+            return request.result(Result.DENIED, null);
+        }
+        var network = RefinedStorageBackend.resolveNativeNetwork(reference, player);
+        if (!request.countOnly()) return request.result(openMonitor(player, network), null);
+        var permission = checkPermission(player, network);
+        if (permission != Result.OPENED) return request.result(permission, null);
+        // 与监控菜单的合并列表一致，只返回条数，不构建任务明细。
+        int count = network.getCraftingManager().getTasks().size() + RsMonitorServer.visibleChains(player, reference).size();
+        return new MonitorNavigationResultPacket(request.requestId(), Result.COUNT, reference, count);
     }
 
     static Result openMonitor(ServerPlayer player, @Nullable INetwork network) {

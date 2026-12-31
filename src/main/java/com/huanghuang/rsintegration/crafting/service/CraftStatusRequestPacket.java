@@ -8,6 +8,7 @@ import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.runtime.AsyncCraftChain;
 import com.huanghuang.rsintegration.crafting.runtime.AsyncCraftManager;
 import com.huanghuang.rsintegration.util.PlayerRateLimiter;
+import com.huanghuang.rsintegration.crafting.progress.protocol.MonitorOpenPacket;
 import net.minecraft.Util;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
@@ -106,9 +107,11 @@ public final class CraftStatusRequestPacket {
 
     public static void onPlayerLogout(UUID playerId) {
         STATUS_COOLDOWN.remove(playerId);
+        MonitorOpenPacket.onPlayerLogout(playerId);
     }
 
     public static void clearServerState() {
         STATUS_COOLDOWN.clear();
+        MonitorOpenPacket.clearServerState();
     }
 }

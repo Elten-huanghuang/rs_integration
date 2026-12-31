@@ -9,16 +9,23 @@ import net.minecraft.world.item.ItemStack;
 import javax.annotation.Nullable;
 import java.util.Objects;
 
-/** A displayed recipe variant and its selected machine; stack tags are owned copies. */
-public record RecipeAvailabilityKey(ResourceLocation recipeId, ResourceLocation dimension,
-                                    BlockPos machinePos, CompoundTag base, CompoundTag output) {
+/** 有机器位置时检查材料，无位置时只按配方 ID 点查原生样板。 */
+public record RecipeAvailabilityKey(ResourceLocation recipeId, @Nullable ResourceLocation dimension,
+                                    @Nullable BlockPos machinePos, CompoundTag base, CompoundTag output) {
     public RecipeAvailabilityKey {
         Objects.requireNonNull(recipeId);
-        Objects.requireNonNull(dimension);
-        machinePos = Objects.requireNonNull(machinePos).immutable();
+        if ((dimension == null) != (machinePos == null)) throw new IllegalArgumentException("机器位置不完整");
+        if (machinePos != null) machinePos = machinePos.immutable();
+        else if (!base.isEmpty() || !output.isEmpty()) throw new IllegalArgumentException("样板点查不接受客户端产物");
         base = Objects.requireNonNull(base).copy();
         output = Objects.requireNonNull(output).copy();
     }
+
+    public static RecipeAvailabilityKey pattern(ResourceLocation recipeId) {
+        return new RecipeAvailabilityKey(recipeId, null, null, new CompoundTag(), new CompoundTag());
+    }
+
+    public boolean patternOnly() { return dimension == null; }
 
     public static RecipeAvailabilityKey of(ResourceLocation recipeId, ResourceLocation dimension,
                                             BlockPos pos, @Nullable ItemStack base,
@@ -37,6 +44,8 @@ public record RecipeAvailabilityKey(ResourceLocation recipeId, ResourceLocation 
 
     public void encode(FriendlyByteBuf buf) {
         buf.writeResourceLocation(recipeId);
+        buf.writeBoolean(patternOnly());
+        if (patternOnly()) return;
         buf.writeResourceLocation(dimension);
         buf.writeBlockPos(machinePos);
         buf.writeNbt(base);
@@ -44,7 +53,9 @@ public record RecipeAvailabilityKey(ResourceLocation recipeId, ResourceLocation 
     }
 
     public static RecipeAvailabilityKey decode(FriendlyByteBuf buf) {
-        return new RecipeAvailabilityKey(buf.readResourceLocation(), buf.readResourceLocation(),
+        var recipeId = buf.readResourceLocation();
+        if (buf.readBoolean()) return pattern(recipeId);
+        return new RecipeAvailabilityKey(recipeId, buf.readResourceLocation(),
                 buf.readBlockPos(), Objects.requireNonNull(buf.readNbt()),
                 Objects.requireNonNull(buf.readNbt()));
     }

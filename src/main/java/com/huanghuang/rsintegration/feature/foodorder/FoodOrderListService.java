@@ -417,7 +417,7 @@ public final class FoodOrderListService {
             FoodOrderKind kind = switch (availability) {
                 case READY -> FoodOrderKind.READY;
                 case MISSING -> FoodOrderKind.MISSING;
-                case UNKNOWN -> FoodOrderKind.WAITING;
+                case UNKNOWN, PATTERN -> FoodOrderKind.WAITING;
             };
             return new Evaluation(kind, specs);
         } catch (Throwable throwable) {
