@@ -33,8 +33,8 @@ public final class MobModelDollBlock extends Block implements EntityBlock {
     public static final EnumProperty<DollDisplayStyle> STYLE = DecorativeDollBlock.STYLE;
     private final Supplier<BlockEntityType<MobModelDollBlockEntity>> blockEntityType;
 
-    private static final VoxelShape SHAPE_NORMAL = Shapes.box(2.0 / 16.0, 0.0, 2.0 / 16.0, 14.0 / 16.0, 14.0 / 16.0, 14.0 / 16.0);
-    private static final VoxelShape SHAPE_MINI = Shapes.box(2.0 / 16.0, 0.0, 2.0 / 16.0, 14.0 / 16.0, 8.0 / 16.0, 14.0 / 16.0);
+    private static final VoxelShape SHAPE_NORMAL = Shapes.box(1.5 / 16.0, 0.0, 1.5 / 16.0, 14.5 / 16.0, 15.5 / 16.0, 14.5 / 16.0);
+    private static final VoxelShape SHAPE_MINI = Shapes.box(1.5 / 16.0, 0.0, 1.5 / 16.0, 14.5 / 16.0, 10.0 / 16.0, 14.5 / 16.0);
     private static final VoxelShape SHAPE_BIG = Shapes.box(1.0 / 16.0, 0.0, 1.0 / 16.0, 15.0 / 16.0, 16.0 / 16.0, 15.0 / 16.0);
 
     public MobModelDollBlock(BlockBehaviour.Properties properties,
