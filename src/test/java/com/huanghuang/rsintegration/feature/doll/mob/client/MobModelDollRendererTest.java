@@ -1,8 +1,11 @@
 package com.huanghuang.rsintegration.feature.doll.mob.client;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.huanghuang.rsintegration.feature.doll.DollDisplayStyle;
+import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
@@ -19,6 +22,8 @@ import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
@@ -35,7 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-class MobModelDollRendererTest {
+class MobModelDollRendererTest extends BootstrapTest {
     @Test
     void previewConstructionIsBoundedWhenVisibleTypesExceedCacheCapacity() {
         MobModelPreviewCache<Object> cache = new MobModelPreviewCache<>(256, 4);
@@ -137,6 +142,98 @@ class MobModelDollRendererTest {
             assertEquals("minecraft:copy_nbt", functions.get(1).getAsJsonObject().get("function").getAsString());
             assertEquals("EntityId", functions.get(1).getAsJsonObject().getAsJsonArray("ops")
                     .get(0).getAsJsonObject().get("source").getAsString());
+        }
+    }
+
+    @Test
+    void pedestalModelAndTextureAlignWithRendererStageAndHaveNoCoplanarZFighting() throws Exception {
+        ClassLoader cl = getClass().getClassLoader();
+        try (InputStream texStream = cl.getResourceAsStream("assets/rs_integration/textures/block/mob_model_pedestal.png")) {
+            assertNotNull(texStream);
+            BufferedImage image = ImageIO.read(texStream);
+            assertNotNull(image);
+            assertEquals(64, image.getWidth());
+            assertEquals(64, image.getHeight());
+            for (int y = 0; y < image.getHeight(); y++) {
+                for (int x = 0; x < image.getWidth(); x++) {
+                    int alpha = (image.getRGB(x, y) >>> 24) & 0xFF;
+                    assertEquals(255, alpha, "底座粒子贴图不应含透明像素: (" + x + "," + y + ")");
+                }
+            }
+        }
+
+        record EmittedFace(String dir, float plane, float a0, float a1, float b0, float b1, String element) {}
+        List<EmittedFace> emitted = new ArrayList<>();
+        Float stageTopY = null;
+        boolean hasNorthNameplate = false;
+
+        try (InputStream modelStream = cl.getResourceAsStream("assets/rs_integration/models/block/mob_model_doll.json")) {
+            assertNotNull(modelStream);
+            JsonObject model = JsonParser.parseReader(new InputStreamReader(modelStream, StandardCharsets.UTF_8))
+                    .getAsJsonObject();
+            assertEquals("minecraft:block/block", model.get("parent").getAsString());
+            JsonArray elements = model.getAsJsonArray("elements");
+            assertNotNull(elements);
+            assertTrue(elements.size() >= 10, "新底座应具备多层立体结构元素");
+
+            for (JsonElement elem : elements) {
+                JsonObject obj = elem.getAsJsonObject();
+                String name = obj.get("name").getAsString();
+                JsonArray from = obj.getAsJsonArray("from");
+                JsonArray to = obj.getAsJsonArray("to");
+                float x0 = from.get(0).getAsFloat(), y0 = from.get(1).getAsFloat(), z0 = from.get(2).getAsFloat();
+                float x1 = to.get(0).getAsFloat(), y1 = to.get(1).getAsFloat(), z1 = to.get(2).getAsFloat();
+                assertTrue(x0 >= 0F && x0 < x1 && x1 <= 16F, "X 越界: " + name);
+                assertTrue(y0 >= 0F && y0 < y1 && y1 <= 16F, "Y 越界: " + name);
+                assertTrue(z0 >= 0F && z0 < z1 && z1 <= 16F, "Z 越界: " + name);
+
+                if ("Stage".equals(name)) {
+                    stageTopY = y1;
+                    assertTrue((x1 - x0) >= 10.88F && (z1 - z0) >= 10.88F,
+                            "丝绒展台水平跨度应容纳 MAX_WIDTH=0.68（10.88 格）满宽生物");
+                }
+
+                JsonObject faces = obj.getAsJsonObject("faces");
+                assertNotNull(faces);
+                if ("Nameplate".equals(name) && faces.has("north")) {
+                    hasNorthNameplate = true;
+                }
+                for (Map.Entry<String, JsonElement> entry : faces.entrySet()) {
+                    String dir = entry.getKey();
+                    JsonArray uv = entry.getValue().getAsJsonObject().getAsJsonArray("uv");
+                    float u0 = uv.get(0).getAsFloat(), v0 = uv.get(1).getAsFloat();
+                    float u1 = uv.get(2).getAsFloat(), v1 = uv.get(3).getAsFloat();
+                    assertTrue(u0 >= 0F && u0 < u1 && u1 <= 16F && v0 >= 0F && v0 < v1 && v1 <= 16F,
+                            "UV 非法: " + name + "." + dir);
+                    switch (dir) {
+                        case "west" -> emitted.add(new EmittedFace(dir, x0, y0, y1, z0, z1, name));
+                        case "east" -> emitted.add(new EmittedFace(dir, x1, y0, y1, z0, z1, name));
+                        case "down" -> emitted.add(new EmittedFace(dir, y0, x0, x1, z0, z1, name));
+                        case "up" -> emitted.add(new EmittedFace(dir, y1, x0, x1, z0, z1, name));
+                        case "north" -> emitted.add(new EmittedFace(dir, z0, x0, x1, y0, y1, name));
+                        case "south" -> emitted.add(new EmittedFace(dir, z1, x0, x1, y0, y1, name));
+                        default -> throw new AssertionError("未知朝向: " + dir);
+                    }
+                }
+            }
+        }
+
+        assertNotNull(stageTopY, "底座模型必须包含 Stage 元素");
+        assertEquals(MobModelDollBlockEntityRenderer.PEDESTAL_TOP_Y * 16.0F, stageTopY, 1e-4F,
+                "Stage 顶面高度必须与 BER 的 PEDESTAL_TOP_Y 完全一致");
+        assertTrue(hasNorthNameplate, "底座正面（north）应配备黄铜铭牌以明确朝向");
+
+        for (int i = 0; i < emitted.size(); i++) {
+            EmittedFace f1 = emitted.get(i);
+            for (int j = i + 1; j < emitted.size(); j++) {
+                EmittedFace f2 = emitted.get(j);
+                if (f1.dir().equals(f2.dir()) && Math.abs(f1.plane() - f2.plane()) < 1e-4F) {
+                    float oa = Math.min(f1.a1(), f2.a1()) - Math.max(f1.a0(), f2.a0());
+                    float ob = Math.min(f1.b1(), f2.b1()) - Math.max(f1.b0(), f2.b0());
+                    assertFalse(oa > 1e-4F && ob > 1e-4F,
+                            "存在同向共面重叠（Z-fighting 风险）: " + f1.element() + " vs " + f2.element() + " @" + f1.dir());
+                }
+            }
         }
     }
 

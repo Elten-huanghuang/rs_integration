@@ -20,7 +20,7 @@ import javax.annotation.Nullable;
 
 /** Renders the miniature mob entity standing on top of the placed Mob Model Doll pedestal. */
 public final class MobModelDollBlockEntityRenderer implements BlockEntityRenderer<MobModelDollBlockEntity> {
-    private static final float PEDESTAL_TOP_Y = 2.0F / 16.0F;
+    static final float PEDESTAL_TOP_Y = 3.25F / 16.0F;
     /** Nearby pedestals keep live entity rendering; distant pedestals (> 10 blocks) replay baked static meshes. */
     static final double LIVE_RENDER_DISTANCE = 10.0;
     static final double LIVE_RENDER_DISTANCE_SQR = LIVE_RENDER_DISTANCE * LIVE_RENDER_DISTANCE;
